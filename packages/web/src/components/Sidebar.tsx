@@ -1318,6 +1318,7 @@ function BottomNav(): JSX.Element {
     if (row.closest('.sidebar-window') !== null) return;
     useUiStore.getState().setSidebarCollapsed(true);
   };
+  const onWaiting = section(['waiting'], '/waiting');
   return (
     <>
       <nav className="sb-bottom" data-testid="bottom-nav" onClick={closeDrawerAfterPick}>
@@ -1354,6 +1355,14 @@ function BottomNav(): JSX.Element {
               Inbox
             </OpenableLink>
           )}
+          <OpenableLink
+            to="/waiting"
+            opens={{ kind: 'page', page: 'waiting' }}
+            className={`nav-row ${onWaiting ? 'active' : ''}`}
+            data-testid="nav-waiting"
+          >
+            Waiting
+          </OpenableLink>
           <OpenableLink
             to="/pads"
             opens={{ kind: 'page', page: 'pads' }}
