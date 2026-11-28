@@ -220,6 +220,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
     const gemini = geminis[before]!;
     await vi.waitFor(() => expect(gemini.sent.length).toBeGreaterThan(0));
     return {
+      sessionId,
       gemini,
       hangUp: () => {
         ws.send(encodeAudio({ type: 'audio.session_end' }));
@@ -475,7 +476,7 @@ describe('a voice call, end to end', () => {
     c.gemini.say({ toolCall: { functionCalls: [{ id: 'e1', name: 'end_call', args: {} }] } });
     c.gemini.say({ serverContent: { turnComplete: true } });
     await expect(c.closed).resolves.toBe('ended_by_agent');
-    const r = (await w.call(chatId, 'gone')) as {
+    const r = (await w.call(chatId, c.sessionId)) as {
       closed: Promise<string>;
       geminiCount: () => number;
     };
