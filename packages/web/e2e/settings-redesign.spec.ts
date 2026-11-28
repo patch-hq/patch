@@ -393,21 +393,25 @@ test.describe('Settings — behaviour', () => {
     await reportHost(page, { harnessMcpServers: [PLAYWRIGHT_MCP], patchMcpEnabled: true });
     await expect(page.getByTestId('mcp-server-patch-enabled')).toBeChecked();
     await page.getByTestId('mcp-server-patch-enabled').click({ force: true });
-    expect(await wsSent(page)).toContainEqual({
-      type: 'host.settings',
-      hostId: 'd1',
-      patchMcpEnabled: false,
-    });
+    await expect
+      .poll(() => wsSent(page))
+      .toContainEqual({
+        type: 'host.settings',
+        hostId: 'd1',
+        patchMcpEnabled: false,
+      });
     await expect(page.getByTestId('mcp-server-playwright')).toContainText(
       'npx @playwright/mcp --headless',
     );
 
     await page.getByTestId('mcp-server-playwright-enabled').click({ force: true });
-    expect(await wsSent(page)).toContainEqual({
-      type: 'host.settings',
-      hostId: 'd1',
-      harnessMcpServers: [{ ...PLAYWRIGHT_MCP, enabled: false }],
-    });
+    await expect
+      .poll(() => wsSent(page))
+      .toContainEqual({
+        type: 'host.settings',
+        hostId: 'd1',
+        harnessMcpServers: [{ ...PLAYWRIGHT_MCP, enabled: false }],
+      });
 
     await page.getByTestId('mcp-add').click();
     await page.getByTestId('mcp-editor-name').fill('bad name!');
