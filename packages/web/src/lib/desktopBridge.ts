@@ -4,7 +4,7 @@
 // browser surface simply has no desktop bridge, and callers no-op.
 
 import { useEffect, useState } from 'react';
-import type { NotifyActions, NotifyKind } from '@patch/wire';
+import type { NotifyActions, NotifyKind, Timer } from '@patch/wire';
 
 /** What main asks the renderer to actually send (spec/09 § Notification actions). */
 export type NotificationSendPayload = {
@@ -64,6 +64,13 @@ export interface PatchDesktopBridge {
   onNotificationSend?(cb: (payload: NotificationSendPayload) => void): () => void;
   /** The renderer's answer back — did the send actually go out. */
   notificationSendResult?(requestId: string, ok: boolean): void;
+  /**
+   * spec/16 § Timers and alarms — every live timer, so main can ring one
+   * natively while the window is hidden (page timers are throttled there).
+   */
+  timersChanged?(timers: Timer[]): void;
+  /** The Stop button on a ringing timer's native notification. */
+  onTimerStop?(cb: (e: { timerId: string }) => void): () => void;
   openChat?(id: string): void;
   onNavigate?(cb: (e: { path: string }) => void): () => void;
   /** ⌃Space global hotkey → start a voice note (target thread). */

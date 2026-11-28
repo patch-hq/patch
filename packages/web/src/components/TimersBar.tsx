@@ -7,6 +7,7 @@ import { Pause, Play, X } from 'lucide-react';
 import type { Timer } from '@patch/wire';
 import { useTimersStore } from '../stores/timersStore.js';
 import { startAlarm } from '../lib/alarmSound.js';
+import { getDesktopBridge } from '../lib/desktopBridge.js';
 
 export function clockLeft(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -57,6 +58,17 @@ function TimerRow({ timer, now }: { timer: Timer; now: number }): JSX.Element {
   );
 }
 
+/** Whether the page is on screen; a hidden desktop window is rung by the shell instead. */
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
+  useEffect(() => {
+    const on = (): void => setVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
+  return visible;
+}
+
 export function TimersBar(): JSX.Element | null {
   const timers = useTimersStore((s) => s.timers);
   const [now, setNow] = useState(() => Date.now());
@@ -67,7 +79,12 @@ export function TimersBar(): JSX.Element | null {
     const h = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(h);
   }, [timers.length]);
-  useEffect(() => (ringing ? startAlarm() : undefined), [ringing]);
+  // In the desktop app a hidden window is rung natively by the shell (page
+  // timers are throttled there), so the page sounds only while it is visible:
+  // one ring, never two.
+  const pageVisible = usePageVisible();
+  const sounds = ringing && (getDesktopBridge()?.timersChanged === undefined || pageVisible);
+  useEffect(() => (sounds ? startAlarm() : undefined), [sounds]);
   if (timers.length === 0) return null;
   return (
     <div className="timers-bar" data-testid="timers-bar" role="status">
