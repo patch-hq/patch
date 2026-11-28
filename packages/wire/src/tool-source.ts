@@ -3,7 +3,7 @@
 // "Timers", "Chats"). Web and mobile both draw that line, so it is derived
 // here, once, from the tool's name alone.
 
-import { voiceToolGroupOf, VOICE_TOOL_GROUPS } from './voice-tool-groups.js';
+import { toolGroupOf, TOOL_GROUPS } from './tool-groups.js';
 
 /** A built-in agent tool's source. */
 const BUILT_IN_SOURCE: Record<string, string> = {
@@ -71,7 +71,7 @@ export function toolSource(tool: string | undefined): string {
   }
   const bare = PATCH_TOOL_SOURCE.find(([re]) => re.test(tool))?.[1];
   if (bare !== undefined) return bare;
-  const group = voiceToolGroupOf(tool);
-  if (group !== undefined) return VOICE_TOOL_GROUPS.find((g) => g.id === group)?.label ?? 'Patch';
+  const group = toolGroupOf(tool);
+  if (group !== undefined) return TOOL_GROUPS.find((g) => g.id === group)?.label ?? 'Patch';
   return 'Tools';
 }
