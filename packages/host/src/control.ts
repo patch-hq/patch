@@ -1094,10 +1094,15 @@ interface ErrorEnvelope {
   message: string;
 }
 
-const NOT_DELIVERED_SNOOZED = {
+/**
+ * Returned to an agent that alerts the user from a snoozed chat. The alert WAS
+ * delivered; this is how the chat learns it is snoozed, so it keeps alerting for
+ * anything the user needs to see rather than assuming they are reading along.
+ */
+const DELIVERED_WHILE_SNOOZED = {
   ok: true,
-  delivered: false,
-  reason: 'chat is snoozed',
+  snoozed: true,
+  note: 'This chat is snoozed: the user is not watching its output until it is unsnoozed. Alert them with patch_notify for anything they need to see.',
 } as const;
 
 function isSnoozedNow(state: { snoozedUntil: number | null } | undefined): boolean {
@@ -4217,10 +4222,9 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       durationMs: Date.now() - start,
       ok: true,
     });
-    // A snoozed chat is silent on every channel (spec/09 § Snoozed chats): the
-    // server drops the event above. Say so, or the agent believes the user was
-    // asked and waits for a reply nobody was prompted to give.
-    if (isSnoozedNow(opts.daemon!.chatState.get(callerChatId))) return NOT_DELIVERED_SNOOZED;
+    // A snoozed chat's own alerts still get through (spec/09 § Snoozed chats);
+    // tell it it is snoozed.
+    if (isSnoozedNow(opts.daemon!.chatState.get(callerChatId))) return DELIVERED_WHILE_SNOOZED;
     return { ok: true };
   });
 
@@ -4281,7 +4285,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
     app.log.info({ chatId: callerChatId, task, why }, 'patch_ask_human: blocked on the user');
     toolLog({ tool: 'patch_ask_human', callerChatId, durationMs: Date.now() - start, ok: true });
-    if (isSnoozedNow(state)) return NOT_DELIVERED_SNOOZED;
+    if (isSnoozedNow(state)) return DELIVERED_WHILE_SNOOZED;
     return { ok: true };
   });
 
