@@ -14,7 +14,7 @@ import { Toggle } from '../../components/Toggle.js';
 import { patchShared } from './sharedWrite.js';
 import { DeviceRow, useDevices } from './DevicesPage.js';
 import { VoiceProfilesGroup } from './VoiceProfilesGroup.js';
-import { VoiceAgentGroup } from './VoiceAgentGroup.js';
+import { CatalogLine, VoiceAgentGroup, useVoiceCatalog } from './VoiceAgentGroup.js';
 import { DirectCallsGroup } from './DirectCallsGroup.js';
 import { Group, Note, Pills, Row, SettingsPage } from './ui.js';
 import { DEFAULT_VOICE_DEVICE_PROMPT, PAUSE_WHEN_QUIET_CHOICES } from '@patch/wire';
@@ -106,13 +106,6 @@ function CallsGroup(): JSX.Element {
   );
 }
 
-const ELEVENLABS_MODELS = [
-  { id: 'eleven_flash_v2_5', label: 'Flash v2.5 (fastest)' },
-  { id: 'eleven_turbo_v2_5', label: 'Turbo v2.5' },
-  { id: 'eleven_multilingual_v2', label: 'Multilingual v2 (richer)' },
-  { id: 'eleven_v3', label: 'v3 (most expressive)' },
-] as const;
-
 /** The account's ElevenLabs voices for host speech, listed by whichever online host holds the key. */
 function ElevenLabsVoiceRow(): JSX.Element {
   const elevenLabsVoice = usePreferencesStore((s) => s.preferences.elevenLabsVoice);
@@ -162,6 +155,8 @@ function DeviceDirectRows(): JSX.Element {
   const ttsBackend = usePreferencesStore((s) => s.preferences.ttsBackend) ?? 'kokoro';
   const elevenLabsModel = usePreferencesStore((s) => s.preferences.elevenLabsModel);
   const loaded = usePreferencesStore((s) => s.loaded);
+  const catalog = useVoiceCatalog('elevenlabs');
+  const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
   return (
     <>
       <Row
@@ -183,24 +178,24 @@ function DeviceDirectRows(): JSX.Element {
         <Row
           title="Model"
           sub={
-            elevenLabsModel === undefined
-              ? 'Fast for conversation, richer for announcements'
-              : undefined
+            <CatalogLine
+              view={catalog}
+              provider="elevenlabs"
+              count={models.length}
+              noun="model"
+              testid="elevenlabs-model-list"
+            />
           }
         >
           <select
             aria-label="Model"
             data-testid="elevenlabs-model"
             value={elevenLabsModel ?? ''}
-            disabled={!loaded}
-            onChange={(e) =>
-              void patchShared('model', {
-                elevenLabsModel: e.target.value as (typeof ELEVENLABS_MODELS)[number]['id'],
-              })
-            }
+            disabled={!loaded || models.length === 0}
+            onChange={(e) => void patchShared('model', { elevenLabsModel: e.target.value })}
           >
             {elevenLabsModel === undefined ? <option value="">Automatic</option> : null}
-            {ELEVENLABS_MODELS.map((m) => (
+            {models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
               </option>

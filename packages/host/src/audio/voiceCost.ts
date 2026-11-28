@@ -459,6 +459,9 @@ const ELEVENLABS_CREDITS_PER_CHAR: Record<string, number> = {
   eleven_turbo_v2: 0.5,
   eleven_multilingual_v2: 1,
   eleven_v3: 1,
+  eleven_v3_conversational: 0.5,
+  eleven_v4: 1,
+  eleven_v4_turbo: 0.5,
 };
 
 /** One synthesis request to a paid speech provider, as the ledger keeps it. */

@@ -65,9 +65,7 @@ const HostStateFile = z
     /** Speech engine and ElevenLabs voice (`host.settings`). Absent = Kokoro. */
     ttsBackend: z.enum(['kokoro', 'elevenlabs']).optional(),
     elevenLabsVoice: z.string().min(1).optional(),
-    elevenLabsModel: z
-      .enum(['eleven_flash_v2_5', 'eleven_turbo_v2_5', 'eleven_multilingual_v2', 'eleven_v3'])
-      .optional(),
+    elevenLabsModel: z.string().min(1).optional(),
     /**
      * How many user messages between auto-regen of the chat name
      * (`host.settings` → `chatNameInterval`). `0` disables periodic regen.
