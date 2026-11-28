@@ -88,6 +88,18 @@ describe('ElevenLabsBackend.synthesize', () => {
     expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe(ELEVENLABS_ANNOUNCE_MODEL);
   });
 
+  test('speech defaults to the current v4 models and prices each at the rate ElevenLabs lists', () => {
+    expect(ELEVENLABS_LIVE_MODEL).toBe('eleven_v4_turbo');
+    expect(ELEVENLABS_ANNOUNCE_MODEL).toBe('eleven_v4');
+    // Per character, from each model's `character_cost_multiplier` in GET /v1/models.
+    expect(speechCostUsd('eleven_v4_turbo', 1000)).toBe(speechCostUsd('eleven_flash_v2_5', 1000));
+    expect(speechCostUsd('eleven_v3_conversational', 1000)).toBe(
+      speechCostUsd('eleven_flash_v2_5', 1000),
+    );
+    expect(speechCostUsd('eleven_v4', 1000)).toBe(speechCostUsd('eleven_multilingual_v2', 1000));
+    expect(speechCostUsd('eleven_v4', 1000)).not.toBeNull();
+  });
+
   test('a sample split across network chunks is rejoined', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(streamOf([1, 0, 2], [0, 3, 0]));
     const b = createElevenLabs({ apiKey: 'k'.repeat(20), logger, fetchImpl });

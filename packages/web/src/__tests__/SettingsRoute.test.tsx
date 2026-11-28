@@ -1019,14 +1019,29 @@ describe('Settings → Dictation and Voice', () => {
       );
     });
 
-    it('chooses an ElevenLabs model and writes it to the account', async () => {
+    it('chooses an ElevenLabs model from the provider list and writes it to the account', async () => {
+      usePresenceStore.getState().setHostOnline('d1', true);
+      reportHost('d1', {
+        voiceKeys: { gemini: false, openai: false, groq: false, elevenlabs: true },
+        voiceCatalog: {
+          elevenlabs: {
+            at: 1,
+            speechModels: [
+              { id: 'eleven_v4_turbo', label: 'Eleven v4 Turbo' },
+              { id: 'eleven_v3_conversational', label: 'Eleven v3 Conversational' },
+            ],
+          },
+        },
+      });
       const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { ttsBackend: 'elevenlabs' } });
       renderSettings('/settings/voice');
       const select = await screen.findByTestId('elevenlabs-model');
-      fireEvent.change(select, { target: { value: 'eleven_v3' } });
-      await waitFor(() => expect(server.writes).toContainEqual({ elevenLabsModel: 'eleven_v3' }));
+      fireEvent.change(select, { target: { value: 'eleven_v3_conversational' } });
+      await waitFor(() =>
+        expect(server.writes).toContainEqual({ elevenLabsModel: 'eleven_v3_conversational' }),
+      );
     });
 
     it('says each host uses its own default until a voice is chosen', async () => {

@@ -2937,10 +2937,8 @@ export const SharedSettings = z
     ttsBackend: z.enum(['kokoro', 'elevenlabs']).optional(),
     /** The ElevenLabs voice id to speak with, from the account's own list. */
     elevenLabsVoice: z.string().min(1).optional(),
-    /** The ElevenLabs speech model. Absent: fast model for conversation, richer one for announcements. */
-    elevenLabsModel: z
-      .enum(['eleven_flash_v2_5', 'eleven_turbo_v2_5', 'eleven_multilingual_v2', 'eleven_v3'])
-      .optional(),
+    /** The ElevenLabs speech model id, from the provider's own list. Absent: the low-latency model for conversation, the full one for announcements. */
+    elevenLabsModel: z.string().min(1).optional(),
     /**
      * The account's one voice agent setup (spec/07 § The voice agent): provider,
      * then each provider's model, voice and how it sounds.
@@ -3833,9 +3831,7 @@ export const HostInfoEvent = z
     /** The speech engine and ElevenLabs voice this host is using (`host.settings`). */
     ttsBackend: z.enum(['kokoro', 'elevenlabs']).optional(),
     elevenLabsVoice: z.string().min(1).optional(),
-    elevenLabsModel: z
-      .enum(['eleven_flash_v2_5', 'eleven_turbo_v2_5', 'eleven_multilingual_v2', 'eleven_v3'])
-      .optional(),
+    elevenLabsModel: z.string().min(1).optional(),
     /**
      * The voices on this host's ElevenLabs account, cloned and designed ones
      * included. Present only while the host holds a key; `elevenLabsVoicesError`

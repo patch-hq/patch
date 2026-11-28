@@ -17,15 +17,12 @@ import { speechCostUsd, type SpeechUsage } from './voiceCost.js';
 
 export const ELEVENLABS_BASE_URL = 'https://api.elevenlabs.io';
 /** Low-latency model: conversation turns, where the first audio matters. */
-export const ELEVENLABS_LIVE_MODEL = 'eleven_flash_v2_5';
-/** Higher-quality model: announcements and briefings, spoken once. */
-export const ELEVENLABS_ANNOUNCE_MODEL = 'eleven_multilingual_v2';
+export const ELEVENLABS_LIVE_MODEL = 'eleven_v4_turbo';
+/** Full-quality model: announcements and briefings, spoken once. */
+export const ELEVENLABS_ANNOUNCE_MODEL = 'eleven_v4';
 
-export type ElevenLabsTtsModel =
-  | 'eleven_flash_v2_5'
-  | 'eleven_turbo_v2_5'
-  | 'eleven_multilingual_v2'
-  | 'eleven_v3';
+/** A speech model id, as ElevenLabs' own model list names it. */
+export type ElevenLabsTtsModel = string;
 
 /** Voice Design model: turns a description into candidate voices. */
 export const ELEVENLABS_DESIGN_MODEL = 'eleven_ttv_v3';
