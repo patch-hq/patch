@@ -101,7 +101,11 @@ const config: ExpoConfig = {
   // 0.2.7: the home-screen call widget (plugins/withCallWidget.js) and the Call
   // launcher shortcut are native, so the patch://call link that they fire must
   // not be expected by a 0.2.6 APK.
-  runtimeVersion: '0.2.7',
+  //
+  // 0.2.8: PatchMediaKey (plugins/withPhoneControl.js) — the experimental phone
+  // control calls that module and throws when it is missing, so this JS must not
+  // reach a 0.2.7 APK.
+  runtimeVersion: '0.2.8',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -229,6 +233,7 @@ const config: ExpoConfig = {
     './plugins/withImagePaste',
     './plugins/withCrashCapture',
     './plugins/withCallWidget',
+    './plugins/withPhoneControl',
     [
       'expo-splash-screen',
       {

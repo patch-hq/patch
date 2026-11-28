@@ -6,6 +6,7 @@
 // and the account feed, spec/03); a host is never asked. NO FALLBACK on auth —
 // bad/missing JWT throws at hello-time.
 
+import { handlePhoneControl } from '../lib/phoneControl';
 import { createSpeechEngineReporter, type SpeechEngineReporter } from '@patch/wire/direct-call';
 import { currentSpeechEngines } from '../lib/directCall';
 import { useNotificationsStore } from '../stores/notificationsStore';
@@ -1046,6 +1047,11 @@ export class PatchWs {
     }
     if (event.type === 'patch.browser_view.form') {
       useBrowserHandoffStore.getState().applyForm(event);
+      return;
+    }
+    // Experimental: a chat asked this phone to do something (patch_phone).
+    if (event.type === 'phone.control') {
+      handlePhoneControl(event.command);
       return;
     }
     // spec/07 § A call can move between devices — a call live on another

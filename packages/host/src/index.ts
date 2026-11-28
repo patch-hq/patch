@@ -2526,6 +2526,7 @@ async function startHost(
   let backgroundAccount: SharedSettings['backgroundAccount'] =
     DEFAULT_SHARED_SETTINGS.backgroundAccount;
   let webBotAuthEnabled = false;
+  let experimentalFeatures = false;
 
   // The account's Manager and Speakers model (Settings → Manager). Undefined
   // until the server's first settings push; applied again whenever it changes
@@ -2544,6 +2545,7 @@ async function startHost(
   let endpointSettings: SharedSettings['modelEndpoints'];
   let endpointKeys: Record<string, string> | undefined;
   const applySharedHostSettings = (shared: SharedSettings): void => {
+    experimentalFeatures = shared.experimentalFeatures;
     if (shared.agentIdentity.enabled !== webBotAuthEnabled) {
       webBotAuthEnabled = shared.agentIdentity.enabled;
       daemon.setWebBotAuth(webBotAuthEnabled ? webBotAuth : undefined);
@@ -6895,6 +6897,7 @@ async function startHost(
       (await audioServer?.endOpenCall(chatId, goodbye)) ?? false,
     agentsCanCall: () => agentsCanCall,
     emitWire: emit,
+    experimentalFeatures: () => experimentalFeatures,
     publishArtifact: artifactPublisher.publish,
     padRequest: padClient.request,
     accountsRpc: accountsClient.request,
