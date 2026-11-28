@@ -181,6 +181,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
         throw new Error('a voice agent call does not submit turns itself');
       },
       onCallEnded: (info) => glue.callEnded(info),
+      onCallSwitched: (chatId) => daemon.recordCallNote(chatId, 'Switched to a new call'),
     });
     server = Object.assign(handle, { port: handle.address().port });
   };
@@ -482,6 +483,19 @@ describe('a voice call, end to end', () => {
     };
     await expect(r.closed).resolves.toBe('ended_by_agent');
     expect(r.geminiCount()).toBe(0);
+  });
+
+  it('a redial naming a session this host never held (it restarted) opens a new call, with a single chat line', async () => {
+    const chatId = await begin();
+    const r = (await w.call(chatId, 'held-before-the-restart')) as {
+      geminiCount: () => number;
+    };
+    await vi.waitFor(() => expect(r.geminiCount()).toBe(1));
+    await vi.waitFor(() =>
+      expect(w.banners().filter((b) => b.includes('Switched to a new call'))).toEqual([
+        '[call] Switched to a new call',
+      ]),
+    );
   });
 
   it('leaves a banner for a call that handed nothing off', async () => {
