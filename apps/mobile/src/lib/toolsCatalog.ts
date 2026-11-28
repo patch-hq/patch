@@ -290,6 +290,14 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'message: string, deviceId?: string',
   },
   {
+    name: patchToolId('patch_phone'),
+    label: 'patch_phone',
+    category: 'patch',
+    description:
+      'Controls the linked phone (experimental): media keys, podcast links, APK installs.',
+    params: 'command: { kind: media | podcast | install, ... }',
+  },
+  {
     name: patchToolId('patch_ask_human'),
     label: 'patch_ask_human',
     category: 'patch',

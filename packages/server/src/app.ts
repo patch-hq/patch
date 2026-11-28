@@ -1356,6 +1356,24 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       });
       return;
     }
+    if (event.type === 'phone.control') {
+      // Experimental: relay to every connected phone. No confirmation comes
+      // back, so a phone that is not connected is said so in the bell rather
+      // than dropped.
+      const reached = wsHub.sendToKind('mobile', event);
+      if (reached === 0) {
+        log.warn(
+          { chatId: event.chatId, kind: event.command.kind },
+          'phone.control: no phone connected',
+        );
+        notificationLog.add({
+          chatId: event.chatId,
+          message: `Could not reach your phone (${event.command.kind}): the app is not connected.`,
+          importance: 'normal',
+        });
+      }
+      return;
+    }
     if (event.type === 'patch.call') {
       void callOrchestrator.startCall(event).catch((err: unknown) => {
         log.warn({ err: (err as Error).message }, 'patch.call start failed');

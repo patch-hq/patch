@@ -152,6 +152,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_pad_reply',
         'patch_pad_update',
         'patch_peek',
+        'patch_phone',
         'patch_surface',
         'patch_search_chats',
         'patch_send_back',

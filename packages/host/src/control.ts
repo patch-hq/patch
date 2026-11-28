@@ -29,6 +29,7 @@ import { imageSize } from './imageSize.js';
 import {
   BACKEND_IDS,
   MeetingAgentNotesEdit,
+  PhoneCommand,
   ReminderEvery,
   isReservedSpecialThread,
   TimersRequestEvent,
@@ -160,6 +161,8 @@ export interface BuildOptions {
   jobs?: AsyncJobsInterface;
   /** Optional upstream emit hook — used to surface cross-chat tool events for audit. */
   emitWire?: (event: WireEvent) => void;
+  /** Whether Settings → Experimental features is on (gates patch_phone). */
+  experimentalFeatures?: () => boolean;
   /**
    * Is another host linked right now (spec/03 § Cross-chat tools: "A call
    * naming an offline host returns an error to the calling agent, naming the
@@ -995,6 +998,8 @@ const SurfaceBody = z
     callerChatId: z.string().min(1),
   })
   .strict();
+
+const PhoneBody = z.object({ callerChatId: z.string().min(1), command: PhoneCommand }).strict();
 
 const NotifyBody = z
   .object({
@@ -4257,6 +4262,36 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     // tell it it is snoozed.
     if (isSnoozedNow(opts.daemon!.chatState.get(callerChatId))) return DELIVERED_WHILE_SNOOZED;
     return { ok: true };
+  });
+
+  // patch_phone (experimental): control the linked phone from a chat.
+  app.post('/internal/phone', async (req, reply) => {
+    if (require503(reply)) return;
+    if (!opts.experimentalFeatures?.()) {
+      return reply.code(403).send({
+        error: 'experimental_off',
+        message: 'patch_phone is experimental: turn on Settings → Experimental features first',
+      } satisfies ErrorEnvelope);
+    }
+    const parsed = PhoneBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
+    }
+    const { callerChatId, command } = parsed.data;
+    if (!opts.daemon!.chatState.has(callerChatId)) {
+      return reply.code(404).send({
+        error: 'chat_not_found',
+        message: `chat not found: ${callerChatId}`,
+      } satisfies ErrorEnvelope);
+    }
+    if (!opts.emitWire) {
+      return reply.code(503).send({
+        error: 'not_connected',
+        message: 'this host has no server link to reach the phone through',
+      } satisfies ErrorEnvelope);
+    }
+    opts.emitWire({ type: 'phone.control', chatId: callerChatId, command });
+    return { ok: true, note: 'sent to the phone; delivery is not confirmed' };
   });
 
   // patch_ask_human. The escalation that permissions and questions do not

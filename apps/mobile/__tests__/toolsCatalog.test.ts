@@ -30,6 +30,7 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_stop',
   'patch_notify',
   'patch_speak',
+  'patch_phone',
   'patch_ask_human',
   'patch_surface',
   'patch_artifact',

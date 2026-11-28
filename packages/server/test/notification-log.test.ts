@@ -152,4 +152,26 @@ describe('notification REST', () => {
       await built.app.close();
     }
   });
+
+  it('tells the user when a phone.control command finds no phone connected', async () => {
+    const { jwt, built, hostLink } = await boot();
+    try {
+      hostLink.emit({
+        type: 'phone.control',
+        chatId: 'chat-a',
+        command: { kind: 'media', action: 'pause' },
+      });
+      const res = await built.app.inject({
+        method: 'GET',
+        url: '/api/notifications',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.json().items[0]).toMatchObject({
+        chatId: 'chat-a',
+        message: expect.stringContaining('Could not reach your phone (media)'),
+      });
+    } finally {
+      await built.app.close();
+    }
+  });
 });

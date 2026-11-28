@@ -10831,6 +10831,43 @@ export const VoiceResultEvent = z
   .strict();
 export type VoiceResultEvent = z.infer<typeof VoiceResultEvent>;
 
+// ---------------------------------------------------------------------------
+// phone.control — host → server → every connected phone (experimental).
+
+/** What a chat can ask the linked phone to do. */
+export const PhoneCommand = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('media'),
+      action: z.enum(['play', 'pause', 'toggle', 'next', 'previous', 'stop']),
+    })
+    .strict(),
+  /** Open a podcast or episode link in whatever app on the phone handles it. */
+  z.object({ kind: z.literal('podcast'), url: z.string().url().max(2048) }).strict(),
+  /** Download an APK and hand it to Android's installer (the user still confirms). */
+  z
+    .object({
+      kind: z.literal('install'),
+      apkUrl: z.string().url().max(2048),
+      label: z.string().min(1).max(80),
+    })
+    .strict(),
+]);
+export type PhoneCommand = z.infer<typeof PhoneCommand>;
+
+/**
+ * Daemon-emitted: an agent in `chatId` called patch_phone. The server relays it
+ * to every connected mobile surface; there is no delivery confirmation.
+ */
+export const PhoneControlEvent = z
+  .object({
+    type: z.literal('phone.control'),
+    chatId: z.string().min(1),
+    command: PhoneCommand,
+  })
+  .strict();
+export type PhoneControlEvent = z.infer<typeof PhoneControlEvent>;
+
 /** Server → all surfaces: ring on this surface. */
 export const ChatCallRequestEvent = z
   .object({
@@ -11630,6 +11667,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   // Notifications
   NotifyEvent,
   PatchCallEvent,
+  PhoneControlEvent,
   VoiceResultEvent,
   ChatCallRequestEvent,
   ChatSpeakEvent,
@@ -11976,6 +12014,7 @@ export const EVENT_SCHEMAS = {
   'patch.secrets.response': PatchSecretsResponseEvent,
   notify: NotifyEvent,
   'patch.call': PatchCallEvent,
+  'phone.control': PhoneControlEvent,
   'voice.result': VoiceResultEvent,
   'chat.call_request': ChatCallRequestEvent,
   'chat.speak': ChatSpeakEvent,
