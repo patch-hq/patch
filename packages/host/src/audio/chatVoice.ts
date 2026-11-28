@@ -151,7 +151,7 @@ export interface ChatVoice {
   /** An app call opened: its quiet `Call started` line in the chat. */
   callStarted(init: SessionInit): void;
   /** A provider's session limit ended a call's provider session and the call went on in a new one. */
-  callSwitched(info: { init: SessionInit; chatId: string }): void;
+  providerSessionSwitched(info: { init: SessionInit; chatId: string }): void;
   /** A direct call opened on its device. */
   directCallStarted(info: { chatId: string }): void;
   callEnded(info: {
@@ -894,7 +894,7 @@ export function createChatVoice(deps: {
       note(init.chatId, 'Call started');
     },
 
-    callSwitched({ chatId }) {
+    providerSessionSwitched({ chatId }) {
       note(chatId, 'The call reached its limit, so Patch started a new one');
     },
 

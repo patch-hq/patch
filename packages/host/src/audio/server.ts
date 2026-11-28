@@ -340,7 +340,7 @@ export interface AudioServerOptions {
    * spec/07 § A provider's session limit — a call's provider session reached its
    * limit and the call went on in a new one, on `chatId`.
    */
-  onCallSwitched?: (info: { init: SessionInit; chatId: string }) => void;
+  onProviderSessionSwitched?: (info: { init: SessionInit; chatId: string }) => void;
   /** Test hooks. */
   nowMs?: () => number;
   /**
@@ -1259,7 +1259,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               'audio: provider session limit reached, the call went on in a new session',
             );
             sendAudioFn({ type: 'audio.call_switched', sessionId: start.sessionId });
-            opts.onCallSwitched?.({ init: sessionInit, chatId: carry.chatId });
+            opts.onProviderSessionSwitched?.({ init: sessionInit, chatId: carry.chatId });
           } catch (err) {
             log.error(
               { err: (err as Error).message, sessionId: start.sessionId },

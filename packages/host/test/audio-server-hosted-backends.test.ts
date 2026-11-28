@@ -362,7 +362,7 @@ describe('audio server — hosted backends on every app surface', () => {
     const ended: Array<Parameters<NonNullable<AudioServerOptions['onCallEnded']>>[0]> = [];
     const s = await start({}, undefined, {
       ...on('gemini'),
-      onCallSwitched: (info) => switched.push({ chatId: info.chatId }),
+      onProviderSessionSwitched: (info) => switched.push({ chatId: info.chatId }),
       onCallEnded: (info) => ended.push(info),
     });
     const surface = await openSurface(s.port, 'limit-g', 'voice-call', 'call');
@@ -408,7 +408,7 @@ describe('audio server — hosted backends on every app surface', () => {
     const switched: unknown[] = [];
     const s = await start({}, undefined, {
       ...on('openai'),
-      onCallSwitched: (info) => switched.push(info.chatId),
+      onProviderSessionSwitched: (info) => switched.push(info.chatId),
     });
     const surface = await openSurface(s.port, 'limit-o', 'voice-call', 'call');
     await until(() =>

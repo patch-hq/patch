@@ -7435,7 +7435,7 @@ async function startHost(
     }),
     makeTimeline: (init) => chatVoice.makeTimeline(init),
     onCallStarted: (init) => chatVoice.callStarted(init),
-    onCallSwitched: (info) => chatVoice.callSwitched(info),
+    onProviderSessionSwitched: (info) => chatVoice.providerSessionSwitched(info),
     onCallEnded: (info) => chatVoice.callEnded(info),
     onCallSwitched: (chatId) => daemon.recordCallNote(chatId, 'Switched to a new call'),
   });

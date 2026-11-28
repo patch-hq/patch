@@ -654,7 +654,7 @@ describe('chat voice glue', () => {
       const { daemon, events, folder, glue } = setup();
       const chatId = await daemon.spawnChat({ folder });
       events.length = 0;
-      glue.callSwitched({ init: init(chatId), chatId });
+      glue.providerSessionSwitched({ init: init(chatId), chatId });
       expect(lines(events)).toEqual([
         '[call] The call reached its limit, so Patch started a new one',
       ]);
