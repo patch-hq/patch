@@ -49,6 +49,8 @@ export interface HostDescriptionInput {
   updatePending?: boolean | undefined;
   /** Why the last update attempt was refused, in words a surface can show. */
   updateRefused?: string | undefined;
+  /** An update is ready and waits for the last open voice call to end. */
+  updateWaitingForCalls?: boolean | undefined;
   permissionModeDefault: SdkPermissionMode;
   permissionOverrides: number;
   /**
@@ -163,6 +165,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     updateAvailable: input.updateAvailable,
     ...(input.updatePending ? { updatePending: true } : {}),
     ...(input.updateRefused ? { updateRefused: input.updateRefused } : {}),
+    ...(input.updateWaitingForCalls ? { updateWaitingForCalls: true } : {}),
     permissionModeDefault: input.permissionModeDefault,
     permissionOverrides: input.permissionOverrides,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),

@@ -142,6 +142,7 @@ export async function startServer(
             running,
             busy: () => audioCalls.active() > 0,
             log: (msg) => app.log.info(msg),
+            logError: (msg) => app.log.error(msg),
           }),
         }
       : {}),

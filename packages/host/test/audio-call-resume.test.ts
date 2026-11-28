@@ -74,6 +74,7 @@ let server: (AudioServerHandle & { port: number }) | undefined;
 let geminis: FakeGemini[] = [];
 let announced: Array<{ sessionId: string; active: boolean }> = [];
 let ended: string[] = [];
+let switched: string[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers({
@@ -90,6 +91,7 @@ async function start(): Promise<void> {
   geminis = [];
   announced = [];
   ended = [];
+  switched = [];
   const agent = fakeVoiceAgent();
   const handle = await startAudioServer({
     host: '127.0.0.1',
@@ -110,6 +112,7 @@ async function start(): Promise<void> {
     } as unknown as new (url: string) => WsSocket,
     onCallSession: (info) => announced.push(info),
     onCallEnded: (info) => ended.push(info.init.sessionId),
+    onCallSwitched: (chatId) => switched.push(chatId),
   });
   server = Object.assign(handle, { port: handle.address().port });
 }
@@ -234,6 +237,17 @@ describe('a dropped call is held and resumed', () => {
     expect(reason).toBe('ended_by_agent');
     expect(geminis).toHaveLength(1);
     expect(announced.map((c) => c.active)).toEqual([true, false]);
+  });
+
+  test('a redial naming a session this host never held (it restarted) opens a new call and the chat is told once', async () => {
+    await start();
+    const device = await dial('s2', 'held-before-the-restart');
+    await io(() => geminis.length > 0 && switched.length > 0);
+    expect(geminis).toHaveLength(1);
+    expect(server!.sessionById('s2')).toBeDefined();
+    expect(switched).toEqual(['c1']);
+    expect(announced.map((c) => [c.sessionId, c.active])).toEqual([['s2', true]]);
+    expect(device.closed).toBe(false);
   });
 
   test('the user ending the call ends it at once: it is not held', async () => {
