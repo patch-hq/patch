@@ -72,65 +72,90 @@ function words(id: string): string {
 function toolCallPhrase(
   tool: string,
   args: Record<string, unknown>,
-  chatName?: (chatId: string) => string | undefined,
+  chatName: ((chatId: string) => string | undefined) | undefined,
+  done: boolean,
 ): string {
+  // A settled call says what happened ("Read poll.ts"); a running one what is
+  // happening ("Reading poll.ts"). Same words either way, so the box does not
+  // change shape when the call returns.
+  const say = (past: string, present: string): string => (done ? past : present);
   switch (tool) {
     case 'Read': {
       const path = str(args, 'file_path');
-      return path ? `Reading ${fileName(path)}` : 'Reading a file';
+      return path
+        ? `${say('Read', 'Reading')} ${fileName(path)}`
+        : `${say('Read', 'Reading')} a file`;
     }
     case 'Write': {
       const path = str(args, 'file_path');
-      return path ? `Writing ${fileName(path)}` : 'Writing a file';
+      return path
+        ? `${say('Wrote', 'Writing')} ${fileName(path)}`
+        : `${say('Wrote', 'Writing')} a file`;
     }
     case 'Edit':
     case 'MultiEdit': {
       const path = str(args, 'file_path');
-      return path ? `Editing ${fileName(path)}` : 'Editing a file';
+      return path
+        ? `${say('Edited', 'Editing')} ${fileName(path)}`
+        : `${say('Edited', 'Editing')} a file`;
     }
     case 'NotebookEdit': {
       const path = str(args, 'notebook_path') ?? str(args, 'file_path');
-      return path ? `Editing ${fileName(path)}` : 'Editing a notebook';
+      return path
+        ? `${say('Edited', 'Editing')} ${fileName(path)}`
+        : `${say('Edited', 'Editing')} a notebook`;
     }
     case 'Glob': {
       const pattern = str(args, 'pattern');
-      return pattern ? `Finding files matching ${pattern}` : 'Finding files';
+      return pattern
+        ? `${say('Found', 'Finding')} files matching ${pattern}`
+        : `${say('Found', 'Finding')} files`;
     }
     case 'Grep': {
       const pattern = str(args, 'pattern');
-      return pattern ? `Searching for "${pattern}"` : 'Searching files';
+      return pattern
+        ? `${say('Searched', 'Searching')} for "${pattern}"`
+        : `${say('Searched', 'Searching')} files`;
     }
     case 'Bash': {
       const command = str(args, 'command');
-      return command ? `Running "${clip(command, MAX_COMMAND)}"` : 'Running a command';
+      return command
+        ? `${say('Ran', 'Running')} "${clip(command, MAX_COMMAND)}"`
+        : `${say('Ran', 'Running')} a command`;
     }
     case 'WebFetch': {
       const url = str(args, 'url');
-      return url ? `Fetching ${url}` : 'Fetching a page';
+      return url ? `${say('Fetched', 'Fetching')} ${url}` : `${say('Fetched', 'Fetching')} a page`;
     }
     case 'WebSearch': {
       const query = str(args, 'query');
-      return query ? `Searching the web for "${query}"` : 'Searching the web';
+      return query
+        ? `${say('Searched', 'Searching')} the web for "${query}"`
+        : `${say('Searched', 'Searching')} the web`;
     }
     case 'Task':
     case 'Agent': {
       const agent = str(args, 'subagent_type');
-      return agent ? `Running the ${agent} agent` : 'Running an agent';
+      return agent
+        ? `${say('Ran', 'Running')} the ${agent} agent`
+        : `${say('Ran', 'Running')} an agent`;
     }
     case 'Skill': {
       const skill = str(args, 'skill');
-      return skill ? `Using the ${skill} skill` : 'Using a skill';
+      return skill
+        ? `${say('Used', 'Using')} the ${skill} skill`
+        : `${say('Used', 'Using')} a skill`;
     }
     case 'TodoWrite':
-      return 'Updating the todo list';
+      return say('Updated the todo list', 'Updating the todo list');
     case 'ToolSearch':
-      return 'Loading tools';
+      return say('Loaded tools', 'Loading tools');
   }
   // A background agent row names the agent (its title, else the start of its
   // prompt), not the tool that started it: "Using patch agent" said nothing.
   if (/^(mcp__patch__)?patch_(agent|delegate)$/.test(tool)) {
     const label = str(args, 'title') ?? str(args, 'prompt');
-    return label ? clip(label, MAX_DESCRIPTION) : 'Starting an agent';
+    return label ? clip(label, MAX_DESCRIPTION) : say('Started an agent', 'Starting an agent');
   }
   if (/^(mcp__patch__)?patch_send_to$/.test(tool)) {
     const id = str(args, 'chatId');
@@ -138,8 +163,9 @@ function toolCallPhrase(
     return name ? `Sent to ${clip(name, MAX_DESCRIPTION)}` : 'Sent to another chat';
   }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
-  if (mcp) return `Using ${words(mcp[1] === 'patch' ? mcp[2]! : `${mcp[1]} ${mcp[2]}`)}`;
-  return `Using ${words(tool)}`;
+  // The server is the box's source line, so the sentence names only the tool.
+  const name = words(mcp ? mcp[2]! : tool);
+  return `${say('Used', 'Using')} ${name}`;
 }
 
 /**
@@ -152,6 +178,8 @@ export function toolCallSummary(
   tool: string | undefined,
   rawArgs: unknown,
   chatName?: (chatId: string) => string | undefined,
+  /** The call has returned: say what happened, not what is happening. */
+  done = false,
 ): string {
   const args =
     typeof rawArgs === 'object' && rawArgs !== null ? (rawArgs as Record<string, unknown>) : {};
@@ -160,7 +188,7 @@ export function toolCallSummary(
     const line = clip(described, MAX_DESCRIPTION);
     return line.charAt(0).toUpperCase() + line.slice(1);
   }
-  return tool ? toolCallPhrase(tool, args, chatName) : 'Using a tool';
+  return tool ? toolCallPhrase(tool, args, chatName, done) : done ? 'Used a tool' : 'Using a tool';
 }
 
 /**

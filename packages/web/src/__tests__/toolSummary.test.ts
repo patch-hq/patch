@@ -29,9 +29,7 @@ describe('toolCallSummary — plain language, no tool id', () => {
       expect(text).toMatch(/^[A-Z]/);
     }
     expect(toolCallSummary('Bash', { description: 'list the files' })).toBe('List the files');
-    expect(toolCallSummary('mcp__playwright__browser_click', {})).toBe(
-      'Using playwright browser click',
-    );
+    expect(toolCallSummary('mcp__playwright__browser_click', {})).toBe('Using browser click');
   });
 });
 
@@ -257,5 +255,25 @@ describe('toolCallSummary — background agents name themselves', () => {
   });
   it('falls back to the prompt start only when no title was given', () => {
     expect(toolCallSummary('patch_agent', { prompt: 'Do the thing' })).toBe('Do the thing');
+  });
+});
+
+// Tool-box redesign: a settled call says what happened, a running one what is
+// happening, in the same words, so the box does not change shape on return.
+describe('toolCallSummary — tense', () => {
+  it('reads past tense once the call has returned', () => {
+    const args = { file_path: '/a/b/poll.ts' };
+    expect(toolCallSummary('Read', args)).toBe('Reading poll.ts');
+    expect(toolCallSummary('Read', args, undefined, true)).toBe('Read poll.ts');
+    expect(toolCallSummary('Edit', args, undefined, true)).toBe('Edited poll.ts');
+    expect(toolCallSummary('Bash', { command: 'pnpm test' }, undefined, true)).toBe(
+      'Ran "pnpm test"',
+    );
+    expect(toolCallSummary('mcp__todoist__add_task', {}, undefined, true)).toBe('Used add task');
+  });
+  it('keeps a model-written description as it is', () => {
+    expect(toolCallSummary('Bash', { description: 'list open PRs' }, undefined, true)).toBe(
+      'List open PRs',
+    );
   });
 });

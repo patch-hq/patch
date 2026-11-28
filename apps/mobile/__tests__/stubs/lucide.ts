@@ -84,6 +84,7 @@ export const Terminal = icon('Terminal');
 export const TriangleAlert = icon('TriangleAlert');
 export const Bell = icon('Bell');
 export const Circle = icon('Circle');
+export const CircleAlert = icon('CircleAlert');
 export const CircleCheck = icon('CircleCheck');
 export const CircleDot = icon('CircleDot');
 export const FolderSearch = icon('FolderSearch');

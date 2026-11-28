@@ -4,7 +4,15 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderRN, findAllHost, byTestId, actAsync, actSync, flush } from './testUtils/render';
+import {
+  renderRN,
+  findAllHost,
+  findHost,
+  byTestId,
+  actAsync,
+  actSync,
+  flush,
+} from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
@@ -69,6 +77,7 @@ describe('Skill tool call row', () => {
     skillCall('buy');
     const r = renderRN(<ChatDetailScreen />);
     await actAsync(flush);
+    actSync(() => findHost(r.root, byTestId('tool-call-summary')).props.onPress());
     expect(skillsMock).toHaveBeenCalledWith('/home/tom/project', 'h1');
     const link = findAllHost(r.root, byTestId('tool-call-skill-link'));
     expect(link).toHaveLength(1);
@@ -84,6 +93,7 @@ describe('Skill tool call row', () => {
     skillCall('ghost');
     const r = renderRN(<ChatDetailScreen />);
     await actAsync(flush);
+    actSync(() => findHost(r.root, byTestId('tool-call-summary')).props.onPress());
     expect(findAllHost(r.root, byTestId('tool-call-skill-link'))).toHaveLength(0);
     expect(findAllHost(r.root, byTestId('tool-call-skill-unavailable'))).toHaveLength(1);
   });
@@ -93,6 +103,7 @@ describe('Skill tool call row', () => {
     skillCall('buy');
     const r = renderRN(<ChatDetailScreen />);
     await actAsync(flush);
+    actSync(() => findHost(r.root, byTestId('tool-call-summary')).props.onPress());
     const note = findAllHost(r.root, byTestId('tool-call-skill-unavailable'));
     expect(note).toHaveLength(1);
     expect(JSON.stringify(note[0]!.props.children)).toContain('boom');

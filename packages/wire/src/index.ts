@@ -208,6 +208,7 @@ export * from './goal-outcome.js';
 // § Manager view). Shared by the desktop strip and the phone's Chats tab.
 export * from './snooze.js';
 export * from './tool-runs.js';
+export * from './tool-source.js';
 export * from './chat-move.js';
 export * from './sweep-prompt.js';
 export * from './manager-prompt.js';

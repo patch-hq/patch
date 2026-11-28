@@ -43,9 +43,7 @@ describe('toolCallSummary — plain language, no tool id', () => {
       expect(text).toMatch(/^[A-Z]/);
     }
     expect(toolCallSummary('Bash', { description: 'list the files' })).toBe('List the files');
-    expect(toolCallSummary('mcp__playwright__browser_click', {})).toBe(
-      'Using playwright browser click',
-    );
+    expect(toolCallSummary('mcp__playwright__browser_click', {})).toBe('Using browser click');
   });
 });
 
@@ -440,5 +438,17 @@ describe('agent message rows', () => {
       'c-b',
       'c-c',
     ]);
+  });
+});
+
+// Tool-box redesign: a settled call says what happened, a running one what is
+// happening (mirrors web's tense test).
+describe('toolCallSummary — tense', () => {
+  it('reads past tense once the call has returned', () => {
+    const args = { file_path: '/a/b/poll.ts' };
+    expect(toolCallSummary('Read', args)).toBe('Reading poll.ts');
+    expect(toolCallSummary('Read', args, undefined, true)).toBe('Read poll.ts');
+    expect(toolCallSummary('Edit', args, undefined, true)).toBe('Edited poll.ts');
+    expect(toolCallSummary('mcp__todoist__add_task', {}, undefined, true)).toBe('Used add task');
   });
 });

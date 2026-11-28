@@ -110,7 +110,7 @@ describe('ChatRoute — patch_notify deepLink', () => {
     });
     renderChat();
     expect(screen.queryByTestId('tool-call-deeplink')).toBeNull();
-    expect(screen.getByTestId('notify-box')?.textContent).toContain('Patch notify');
+    expect(screen.getByTestId('notify-box')?.textContent).toContain('Notifications');
   });
 
   it('renders links in the message as clickable anchors', () => {
@@ -166,7 +166,7 @@ describe('ChatRoute — patch_notify deepLink', () => {
     renderChat();
     const box = screen.getByTestId('notify-box');
     expect(box.textContent).toContain('Halfway there');
-    expect(box.textContent).toContain('Patch notify');
+    expect(box.textContent).toContain('Notifications');
     expect(box.textContent).not.toContain('patch_notify');
   });
 });

@@ -281,7 +281,7 @@ describe('running tool call', () => {
       seq: 3,
     });
     renderChat();
-    expect(screen.getByTestId('tool-group-latest').textContent).toBe('List the repo');
+    expect(screen.getByTestId('tool-source').textContent).toBe('List the repo');
     act(() => {
       store.applyEvent({
         type: 'chat.tool_result',
@@ -305,7 +305,7 @@ describe('running tool call', () => {
         seq: 6,
       });
     });
-    expect(screen.queryByTestId('tool-group-latest')).toBeNull();
+    expect(screen.getByTestId('tool-source').textContent).toBe('Terminal');
   });
 });
 

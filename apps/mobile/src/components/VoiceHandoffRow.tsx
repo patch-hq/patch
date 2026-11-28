@@ -5,11 +5,12 @@
 // here and nowhere else in the transcript.
 
 import * as React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { ArrowRight, ArrowRightLeft, ChevronRight } from 'lucide-react-native';
+import { Text, View } from 'react-native';
+import { ArrowRight } from 'lucide-react-native';
 import { ChatMarkdown } from './ChatMarkdown';
 import { useNow } from './CallParts';
-import { radii, space, textMin, useTheme } from '../lib/theme';
+import { space, textMin, useTheme } from '../lib/theme';
+import { ToolBox, boxTime } from './ToolBox';
 import { handoffStateLabel } from '../lib/voiceHandoff';
 import type { VoiceHandoffView } from '../stores/chatStore';
 
@@ -27,103 +28,59 @@ function Direction({ from, to }: { from: string; to: string }): React.ReactEleme
 export function VoiceHandoffRow({
   request,
   handoff,
+  at,
 }: {
   /** The request as the hand-off's own message holds it. */
   request: string;
   /** Where it stands; absent on a record from before hand-off state was kept. */
   handoff: VoiceHandoffView | undefined;
+  /** When it was asked. */
+  at: number | undefined;
 }): React.ReactElement {
   const colors = useTheme();
-  const [open, setOpen] = React.useState(false);
   const now = useNow(handoff?.state === 'working');
   const state = handoffStateLabel(handoff, now);
   const text = handoff?.request ?? request;
+  const who = handoff?.from ? `${handoff.from} asked the agent` : 'Asked the agent';
+  const line =
+    text
+      .split('\n')
+      .find((l) => l.trim() !== '')
+      ?.trim() ?? '';
   return (
-    <View
+    <ToolBox
       testID="voice-handoff"
-      style={{
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: space.sm,
-        marginBottom: space.sm,
-      }}
+      state={
+        handoff?.state === 'failed'
+          ? 'failed'
+          : handoff?.state === 'waiting' || handoff?.state === 'working'
+            ? 'working'
+            : 'done'
+      }
+      summary={`${who}: ${line}`}
+      source={state !== null ? `Hand-off · ${state}` : 'Hand-off'}
+      time={boxTime(at)}
     >
-      <View style={{ marginTop: 3, opacity: 0.8 }}>
-        <ArrowRightLeft size={14} color={colors.ink3} />
-      </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Pressable
-          testID="voice-handoff-toggle"
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          onPress={() => setOpen((o) => !o)}
-          style={{ minHeight: 44, justifyContent: 'center' }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-            <Text style={{ fontSize: textMin, fontWeight: '600', color: colors.ink2 }}>
-              {handoff?.from ? `${handoff.from} asked the agent` : 'Asked the agent'}
-            </Text>
-            <View style={{ flex: 1 }} />
-            {state !== null ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                {handoff?.state === 'working' ? (
-                  <ActivityIndicator size="small" color={colors.ink3} />
-                ) : null}
-                <Text
-                  testID="voice-handoff-state"
-                  style={{
-                    fontSize: textMin,
-                    color: handoff?.state === 'failed' ? colors.red : colors.ink3,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {state}
-                </Text>
-              </View>
-            ) : null}
-            <View style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}>
-              <ChevronRight size={16} color={colors.ink3} />
-            </View>
+      <View testID="voice-handoff-body" style={{ gap: space.sm }}>
+        <View>
+          <Direction from="Voice" to="Agent" />
+          <Text style={{ fontSize: 16, color: colors.ink, marginTop: 3 }}>{text}</Text>
+        </View>
+        {handoff?.state === 'answered' && handoff.answer !== undefined ? (
+          <View testID="voice-handoff-answer">
+            <Direction from="Agent" to="Voice" />
+            <ChatMarkdown content={handoff.answer} color={colors.ink} />
           </View>
-          {open ? null : (
-            <Text numberOfLines={1} style={{ fontSize: textMin, color: colors.ink3, marginTop: 1 }}>
-              {text}
+        ) : null}
+        {handoff?.state === 'failed' ? (
+          <View testID="voice-handoff-error">
+            <Direction from="Agent" to="Voice" />
+            <Text style={{ fontSize: 16, color: colors.ink, marginTop: 3 }}>
+              Failed: {handoff.error ?? 'no reason given'}
             </Text>
-          )}
-        </Pressable>
-        {open ? (
-          <View
-            testID="voice-handoff-body"
-            style={{
-              marginTop: space.xs,
-              paddingHorizontal: space.md,
-              paddingVertical: space.sm,
-              borderRadius: radii.md,
-              backgroundColor: colors.bgSoft,
-              gap: space.sm,
-            }}
-          >
-            <View>
-              <Direction from="Voice" to="Agent" />
-              <Text style={{ fontSize: textMin, color: colors.ink, marginTop: 3 }}>{text}</Text>
-            </View>
-            {handoff?.state === 'answered' && handoff.answer !== undefined ? (
-              <View testID="voice-handoff-answer">
-                <Direction from="Agent" to="Voice" />
-                <ChatMarkdown content={handoff.answer} color={colors.ink} />
-              </View>
-            ) : null}
-            {handoff?.state === 'failed' ? (
-              <View testID="voice-handoff-error">
-                <Direction from="Agent" to="Voice" />
-                <Text style={{ fontSize: textMin, color: colors.ink, marginTop: 3 }}>
-                  Failed: {handoff.error ?? 'no reason given'}
-                </Text>
-              </View>
-            ) : null}
           </View>
         ) : null}
       </View>
-    </View>
+    </ToolBox>
   );
 }

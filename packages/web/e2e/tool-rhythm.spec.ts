@@ -26,9 +26,9 @@ test('a tool row sits evenly between the prose around it and the working dots', 
   // the messages carrying their timestamp strip as they do in a real chat.
   await expect(page.locator('[data-testid="msg-meta"]').first()).toHaveCount(1);
   expect(gaps).toEqual([16, 16, 16, 16, 16, 16]);
-  await expect(page.locator('[data-testid="tool-group-summary"]').first()).toHaveText(
-    '▸Searched for 1 pattern, read 1 file',
-  );
+  await expect(
+    page.locator('[data-testid="tool-group-summary"] .tool-summary-text').first(),
+  ).toHaveText('Searched for 1 pattern, read 1 file');
   // Tool rows use the transcript's body size, the same as the prose around them.
   const sizes = await page.evaluate(() => ({
     row: getComputedStyle(document.querySelector('.tool-group .tool-summary-text')!).fontSize,

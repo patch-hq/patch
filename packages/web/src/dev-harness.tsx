@@ -566,6 +566,23 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
+  // The mockup's call (design/manager-voice-tools): every tool call in the one
+  // box style, hand-offs as one row each, the phone mark right of the user's own
+  // voice bubbles. Drives the tool-box e2e and the PR screenshots.
+  {
+    chatId: 'chat_boxes',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'Manager',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'running', since: 0 },
+    openCallIds: ['w1'],
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
   // Words said in a call, user and assistant, for the call-mark e2e (spec/07).
   {
     chatId: 'chat_voice',
@@ -1971,7 +1988,112 @@ const handoffEntries: ChatEventEntry[] = [
     at: 4,
   },
 ];
+const T0 = Date.now() - 5 * 60_000;
+const boxesEntries: ChatEventEntry[] = [
+  {
+    seq: 1,
+    kind: 'message',
+    role: 'user',
+    voice: true,
+    content: 'Make the living room lights a bit less bright',
+    at: T0,
+  },
+  {
+    seq: 2,
+    kind: 'tool_call',
+    tool: 'mcp__home_assistant__light_turn_on',
+    toolArgs: { entity: 'light.living_room', brightness_pct: 60 },
+    callId: 'a1',
+    startedAt: T0 + 5_000,
+    at: T0 + 5_000,
+  },
+  {
+    seq: 3,
+    kind: 'tool_result',
+    tool: 'mcp__home_assistant__light_turn_on',
+    callId: 'a1',
+    toolResult: { ok: true },
+    at: T0 + 6_000,
+  },
+  { seq: 4, kind: 'message', role: 'assistant', voice: true, content: 'Done.', at: T0 + 7_000 },
+  {
+    seq: 5,
+    kind: 'message',
+    role: 'user',
+    voice: true,
+    content: 'How are my chats getting on?',
+    at: T0 + 60_000,
+  },
+  {
+    seq: 6,
+    kind: 'message',
+    role: 'user',
+    voiceHandoff: true,
+    content: '[voice hand-off \u2022 web] How are my chats getting on?',
+    at: T0 + 61_000,
+  },
+  {
+    seq: 8,
+    kind: 'message',
+    role: 'user',
+    voice: true,
+    content: 'Oh, and add salt to the grocery list',
+    at: T0 + 70_000,
+  },
+  {
+    seq: 9,
+    kind: 'tool_call',
+    tool: 'mcp__todoist__add_task',
+    toolArgs: { content: 'Salt', project: 'Groceries' },
+    callId: 'a2',
+    startedAt: T0 + 72_000,
+    at: T0 + 72_000,
+  },
+  {
+    seq: 10,
+    kind: 'tool_result',
+    tool: 'mcp__todoist__add_task',
+    callId: 'a2',
+    toolResult: { ok: true },
+    at: T0 + 73_000,
+  },
+  { seq: 11, kind: 'message', role: 'assistant', voice: true, content: 'Added.', at: T0 + 74_000 },
+  {
+    seq: 12,
+    kind: 'message',
+    role: 'user',
+    voice: true,
+    content: 'Ask the portfolio chat to rebuild the deploy pipeline',
+    at: T0 + 200_000,
+  },
+  {
+    seq: 13,
+    kind: 'tool_call',
+    tool: 'mcp__todoist__get_tasks',
+    toolArgs: { project: 'Groceries' },
+    callId: 'w1',
+    startedAt: Date.now() - 160_000,
+    at: T0 + 201_000,
+  },
+];
 useChatStore.setState((s) => ({
+  voiceHandoffs: {
+    ...s.voiceHandoffs,
+    chat_boxes: {
+      6: {
+        handoffId: 'h1',
+        rowSeq: 6,
+        request: 'How are my chats getting on?',
+        sentAt: T0 + 61_000,
+        endedAt: T0 + 61_000 + 68_000,
+        state: 'answered',
+        answer:
+          '14 chats. Two need you: Redesign Ripen (the phone is not plugged in) and Make Patch public. The rest are finished.',
+        answerSeqs: [],
+        seq: 7,
+      },
+    },
+  },
   delegateUpdates: {
     ...s.delegateUpdates,
     chat_delegate: {
@@ -2004,6 +2126,7 @@ useChatStore.setState((s) => ({
   timelines: {
     ...s.timelines,
     chat_handoff: handoffEntries,
+    chat_boxes: boxesEntries,
     chat_bus: [...markdownReply, ...monitorEntries],
     chat_md: [...markdownReply, compactionEntry],
     chat_table: wideTableReply,

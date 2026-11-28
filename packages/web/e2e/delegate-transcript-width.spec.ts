@@ -25,7 +25,7 @@ test('the delegate transcript bubble is as wide as its text needs, not a sliver'
   );
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/app/dev-harness.html?chat=chat_delegate');
-  await page.locator('[data-testid="delegate-open-transcript"]').click();
+  await page.locator('[data-testid="tool-call-summary"]').click();
   const bubble = page.locator('[data-testid="delegate-transcript-msg"] .content');
   await expect(bubble).toBeVisible();
   const box = await bubble.boundingBox();

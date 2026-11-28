@@ -103,8 +103,9 @@ describe('ChatRoute — Skill tool call', () => {
     });
     renderChat();
 
+    expect(screen.getByTestId('tool-call-summary').textContent).toContain('plant');
+    screen.getByTestId('tool-call-summary').click();
     const link = await screen.findByTestId('tool-call-skill-link');
-    expect(link.textContent).toContain('plant');
     expect(link.getAttribute('title')).toBe('Sow what is in season.');
     expect(screen.queryByTestId('tool-call-skill-unavailable')).toBeNull();
 
@@ -137,6 +138,7 @@ describe('ChatRoute — Skill tool call', () => {
     });
     renderChat();
 
+    screen.getByTestId('tool-call-summary').click();
     const reason = await screen.findByTestId('tool-call-skill-unavailable');
     expect(reason.textContent).toContain('outside this folder');
     expect(screen.queryByTestId('tool-call-skill-link')).toBeNull();

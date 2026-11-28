@@ -89,8 +89,8 @@ describe('patch_delegate tool row', () => {
   it('shows a fixed Started pill and Open transcript row once the ack lands', () => {
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(findHost(r.root, byTestId('delegate-status-pill')), 'Started')).toBe(true);
-    expect(findHost(r.root, byTestId('delegate-open-transcript'))).toBeDefined();
+    expect(hasText(findHost(r.root, byTestId('tool-source')), 'Agents · Started')).toBe(true);
+    expect(findHost(r.root, byTestId('delegate-tool-call-summary'))).toBeDefined();
   });
 
   it('falls back to the ordinary collapsed row before the ack has landed', () => {
@@ -103,7 +103,7 @@ describe('patch_delegate tool row', () => {
       callId: 'call-1',
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('delegate-status-pill'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('delegate-tool-call'))).toHaveLength(0);
     expect(findAllHost(r.root, byTestId('delegate-tool-call'))).toHaveLength(0);
   });
 
@@ -125,8 +125,8 @@ describe('patch_delegate tool row', () => {
       seq: 2,
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(findHost(r.root, byTestId('delegate-status-pill')), 'Running')).toBe(true);
-    expect(findHost(r.root, byTestId('delegate-open-transcript'))).toBeDefined();
+    expect(hasText(findHost(r.root, byTestId('tool-source')), 'Agents · Running')).toBe(true);
+    expect(findHost(r.root, byTestId('delegate-tool-call-summary'))).toBeDefined();
   });
 
   it('does not re-colour the spawn pill when the child later runs again or settles', () => {
@@ -147,7 +147,7 @@ describe('patch_delegate tool row', () => {
           seq,
         });
       });
-      expect(hasText(findHost(r.root, byTestId('delegate-status-pill')), 'Started')).toBe(true);
+      expect(hasText(findHost(r.root, byTestId('tool-source')), 'Agents · Started')).toBe(true);
     }
   });
 
@@ -164,7 +164,7 @@ describe('patch_delegate tool row', () => {
         seq: 3,
       });
     });
-    expect(hasText(findHost(r.root, byTestId('delegate-status-pill')), 'Started')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('tool-source')), 'Agents · Started')).toBe(true);
   });
 
   it('is a collapsible row: collapsed by default, expands inline to the transcript, collapses again', async () => {
@@ -174,7 +174,7 @@ describe('patch_delegate tool row', () => {
     expect(getDelegateHistory).not.toHaveBeenCalled();
 
     await actAsync(async () => {
-      findHost(r.root, byTestId('delegate-open-transcript')).props.onPress();
+      findHost(r.root, byTestId('delegate-tool-call-summary')).props.onPress();
       await flush();
     });
     expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
@@ -184,7 +184,7 @@ describe('patch_delegate tool row', () => {
     expect(routerMock.push).not.toHaveBeenCalled();
 
     await actAsync(async () => {
-      findHost(r.root, byTestId('delegate-open-transcript')).props.onPress();
+      findHost(r.root, byTestId('delegate-tool-call-summary')).props.onPress();
       await flush();
     });
     expect(findAllHost(r.root, byTestId('delegate-transcript-stream'))).toHaveLength(0);
@@ -196,7 +196,7 @@ describe('patch_delegate tool row', () => {
     getDelegateHistory.mockRejectedValueOnce(new Error('chat_not_found'));
     const r = renderRN(<ChatDetailScreen />);
     await actAsync(async () => {
-      findHost(r.root, byTestId('delegate-open-transcript')).props.onPress();
+      findHost(r.root, byTestId('delegate-tool-call-summary')).props.onPress();
       await flush();
     });
     expect(findAllHost(r.root, byTestId('delegate-transcript-error'))).toHaveLength(1);
@@ -209,7 +209,7 @@ describe('patch_delegate tool row', () => {
       content: [{ type: 'text', text: JSON.stringify({ id: 'sub-1', label: 'draft the email' }) }],
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findHost(r.root, byTestId('delegate-status-pill'))).toBeDefined();
+    expect(findHost(r.root, byTestId('tool-source'))).toBeDefined();
   });
 
   it('leaves patch_delegate_list / patch_delegate_stop on the ordinary collapsed row', () => {
@@ -222,7 +222,7 @@ describe('patch_delegate tool row', () => {
       callId: 'call-1',
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('delegate-status-pill'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('delegate-tool-call'))).toHaveLength(0);
   });
 });
 

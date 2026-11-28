@@ -1,7 +1,7 @@
 // Monitors (historical) — `Monitor` and `TaskStop` are disallowed native tools
 // now (sdkBackend.ts's `DISALLOWED_NATIVE_TOOLS`, spec/14 § Monitors
 // (historical)), so no chat can arm a new one. A transcript that predates the
-// change still replays: the `Monitor` call reads as `Monitor · <description>`
+// change still replays: the `Monitor` call reads as `Watching <description>`
 // with its command on the row, same as any other tool-call row.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -109,7 +109,7 @@ describe('ChatRoute — monitors (historical replay)', () => {
     renderChat();
     const rows = screen.getAllByTestId('tool-call');
     const text = rows.map((r) => r.textContent ?? '').join('\n');
-    expect(text).toContain('Monitor · errors in deploy.log');
+    expect(text).toContain('Watching errors in deploy.log');
     expect(text).toContain('tail -f deploy.log');
   });
 

@@ -85,7 +85,7 @@ test.describe('a call is the chat, spoken', () => {
     await expect(page.getByTestId('voice-live-bubble')).toHaveCount(0);
   });
 
-  test('a hand-off is one row in the voice gutter that opens to both sides; a finished call leaves its cost', async ({
+  test('a hand-off is one box that opens to both sides; a finished call leaves its cost', async ({
     page,
   }) => {
     await page.goto(CALL);
@@ -109,19 +109,17 @@ test.describe('a call is the chat, spoken', () => {
     });
     await emit(page, handoff(9002, { state: 'waiting' }));
     const row = page.getByTestId('voice-handoff');
+    const source = row.getByTestId('tool-source');
     await expect(row).toContainText('Asked the agent');
     await expect(row).toContainText('Add milk to the shopping list');
     await expect(row).not.toContainText('[voice');
-    await expect(page.getByTestId('voice-handoff-state')).toHaveText('waiting');
-    // A row, not a bubble or a card: one line, its mark in the gutter beside it.
+    await expect(source).toHaveText('Hand-off · waiting');
+    // The one tool-call box: a working dot for its icon, not a bubble.
     await expect(row).not.toHaveClass(/msg-user/);
-    const line = await page.getByTestId('voice-handoff-toggle').boundingBox();
-    expect(line!.height).toBeLessThan(40);
-    const mark = await row.locator('.ho-mark').boundingBox();
-    expect(mark!.x + mark!.width).toBeLessThanOrEqual(line!.x + 8);
+    await expect(row.getByTestId('tool-icon')).toHaveAttribute('data-state', 'working');
 
     await emit(page, handoff(9003, { state: 'working', startedAt: Date.now() - 24_000 }));
-    await expect(page.getByTestId('voice-handoff-state')).toContainText('working 0:2');
+    await expect(source).toContainText('working 0:2');
     await emit(page, {
       type: 'chat.message',
       chatId: CHAT,
@@ -139,10 +137,11 @@ test.describe('a call is the chat, spoken', () => {
         answerSeqs: [9004],
       }),
     );
-    await expect(page.getByTestId('voice-handoff-state')).toHaveText('answered in 38s');
+    await expect(source).toHaveText('Hand-off · answered in 38s');
+    await expect(row.getByTestId('tool-icon')).toHaveAttribute('data-state', 'done');
     // The answer belongs to the row: not a second copy in the transcript.
     await expect(page.getByTestId('chat-stream').getByText('Added milk.')).toHaveCount(0);
-    await page.getByTestId('voice-handoff-toggle').click();
+    await page.getByTestId('voice-handoff-summary').click();
     await expect(page.getByTestId('voice-handoff-body')).toContainText('Voice');
     await expect(page.getByTestId('voice-handoff-body')).toContainText(
       'Add milk to the shopping list',
