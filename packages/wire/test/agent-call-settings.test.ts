@@ -74,7 +74,6 @@ describe('agent call wire fields', () => {
       chatId: 'c',
       role: 'voice-call',
       token: 't',
-      surfaceHasAec: true,
       callReason: 'Need a decision',
     });
     expect(start.callReason).toBe('Need a decision');

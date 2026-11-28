@@ -82,7 +82,6 @@ async function openCall(port: number, sessionId: string, chatId: string) {
       role: 'voice-call',
       mode: 'call',
       token: mintToken(sessionId, chatId),
-      surfaceHasAec: true,
     }),
   );
   return { ws, events };

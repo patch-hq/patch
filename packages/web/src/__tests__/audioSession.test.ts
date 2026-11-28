@@ -198,7 +198,6 @@ describe('audioSession', () => {
       chatId: 'c1',
       role: 'voice-note',
       token: 'tok-abc',
-      surfaceHasAec: true,
     });
   });
 
@@ -425,7 +424,6 @@ describe('audioSession', () => {
         chatId: 'c1',
         role: 'voice-note',
         token: 'tok',
-        surfaceHasAec: true,
       }),
     });
     expect(onError).not.toHaveBeenCalled();

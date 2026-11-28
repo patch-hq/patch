@@ -393,7 +393,6 @@ async function openAttempt(
       role: 'voice-call' as const,
       token: tok.token,
       // The phone's microphone runs the platform echo cancel; the host bypasses its own.
-      surfaceHasAec: true,
       mode: useVoiceStore.getState().callMode,
       ...(addressWord !== null ? { addressWord } : {}),
       ...(opts.takeOver ? { takeOver: true } : {}),

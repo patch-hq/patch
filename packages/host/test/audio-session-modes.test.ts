@@ -7,7 +7,6 @@
 import { describe, test, expect } from 'vitest';
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
-import type { AecProcessor } from '../src/audio/aec.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
 import type { KokoroBackend, KokoroSynthesis } from '../src/audio/kokoro.js';
 import {
@@ -28,13 +27,6 @@ class SilentVad implements Vad {
   }
   reset(): void {}
   async close(): Promise<void> {}
-}
-
-class StubAec implements AecProcessor {
-  process(mic: Int16Array): Int16Array {
-    return mic;
-  }
-  reset(): void {}
 }
 
 const whisper: WhisperBackend = {
@@ -64,7 +56,6 @@ function makeSession(init: Partial<SessionInit> = {}): {
   const submitted: string[] = [];
   const deps: SessionDeps = {
     vad: new SilentVad(),
-    aec: new StubAec(),
     whisper,
     kokoro,
     logger,
@@ -83,7 +74,6 @@ function makeSession(init: Partial<SessionInit> = {}): {
       surfaceKind: 'web',
       chatId: 'chat1',
       role: 'voice-call',
-      surfaceHasAec: true,
       ...init,
     },
     deps,

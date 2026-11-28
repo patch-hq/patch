@@ -162,7 +162,6 @@ const init = (chatId: string): SessionInit => ({
   surfaceKind: 'desktop',
   chatId,
   role: 'voice-call',
-  surfaceHasAec: true,
 });
 
 const handoffs = (events: WireEvent[]) =>

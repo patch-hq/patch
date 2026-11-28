@@ -93,7 +93,6 @@ async function openSurface(
       chatId: 'c1',
       role,
       token: mintToken(sessionId),
-      surfaceHasAec: true,
       ...(mode ? { mode } : {}),
     }),
   );
@@ -764,7 +763,6 @@ describe('audio server — hosted backends on every app surface', () => {
         chatId: 'c1',
         role: 'voice-device-conv',
         token: mintToken('dev-1', 'device-kitchen'),
-        surfaceHasAec: false,
       }),
     );
     await until(() => expect(openai).toHaveLength(1));

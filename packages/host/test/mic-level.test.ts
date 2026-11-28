@@ -71,7 +71,6 @@ describe('a call whose microphone sends silence', () => {
         surfaceKind: 'desktop',
         chatId: 'c',
         role: 'voice-call',
-        surfaceHasAec: true,
       },
       {
         logger: pino({ level: 'silent' }),

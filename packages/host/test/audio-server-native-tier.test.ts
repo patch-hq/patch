@@ -173,7 +173,6 @@ describe('audio server — voice config matrix selection', () => {
           sessionId: 's-native-1',
           chatId: 'c1',
         }),
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -206,7 +205,6 @@ describe('audio server — voice config matrix selection', () => {
           sessionId: 's-device-1',
           chatId: 'c1',
         }),
-        surfaceHasAec: false,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -224,7 +222,6 @@ describe('audio server — voice config matrix selection', () => {
       chatId: 'c1',
       role: 'voice-note',
       token: mintToken({ accountId: 'a', surfaceId: 'surf', sessionId, chatId: 'c1' }),
-      surfaceHasAec: true,
     });
   }
   const dictation = (tidy = false): Partial<VoiceConfig> => ({
@@ -345,7 +342,6 @@ describe('audio server — voice config matrix selection', () => {
           sessionId: 's-nokey-1',
           chatId: 'c1',
         }),
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -376,7 +372,6 @@ describe('audio server — voice config matrix selection', () => {
           sessionId: 's-openai-1',
           chatId: 'c1',
         }),
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -407,7 +402,6 @@ describe('audio server — voice config matrix selection', () => {
           sessionId: 's-alert-1',
           chatId: 'c1',
         }),
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -429,7 +423,6 @@ describe('audio server — voice config matrix selection', () => {
         chatId: 'c1',
         role: 'voice-call',
         token: mintToken({ accountId: 'a', surfaceId: 'surf', sessionId: 's-fb-1', chatId: 'c1' }),
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);

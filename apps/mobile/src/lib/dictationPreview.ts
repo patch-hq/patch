@@ -71,7 +71,6 @@ export function startDictationPreview(
             chatId,
             role: 'voice-note',
             token: tok.token,
-            surfaceHasAec: true,
           }),
         );
         open = true;

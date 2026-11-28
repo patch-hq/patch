@@ -100,7 +100,6 @@ async function open(
       chatId: 'c1',
       role,
       token: mintToken({ surfaceId, sessionId, chatId: 'c1' }),
-      surfaceHasAec: true,
       ...(role === 'voice-call' ? { mode: 'call' as const } : {}),
     }),
   );

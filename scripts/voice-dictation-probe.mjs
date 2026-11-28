@@ -140,7 +140,6 @@ ws.send(
     chatId: CHAT_ID,
     role: 'voice-note',
     token,
-    surfaceHasAec: true,
   }),
 );
 

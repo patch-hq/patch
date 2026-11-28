@@ -173,7 +173,6 @@ function start(
       chatId: o.chatId,
       role: o.role ?? 'voice-call',
       token: o.token,
-      surfaceHasAec: o.surfaceKind === 'web' || o.surfaceKind === 'mobile',
       ...(o.deviceId !== undefined ? { deviceId: o.deviceId } : {}),
     }),
   );

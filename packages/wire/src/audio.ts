@@ -441,12 +441,6 @@ export const AudioSessionStartEvent = z
      */
     token: z.string(),
     /**
-     * Whether the surface has hardware/OS-level AEC (phone, browser).
-     * If true, host-side AEC3 is bypassed for this session. The voice
-     * device sets this to false — the host must run AEC there.
-     */
-    surfaceHasAec: z.boolean(),
-    /**
      * Daemon-minted voice token forwarded to a `surfaceKind: 'device'`
      * session via the control-plane `session_start` frame (B-23-3
      * recommended resolution: host pushes the token rather than the

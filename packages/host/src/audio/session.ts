@@ -1,7 +1,7 @@
 // Voice session orchestrator (group 13).
 //
 // One instance per active audio WSS connection. Owns the per-session VAD,
-// AEC, current chatId (focus-follow), and the state machine:
+// current chatId (focus-follow), and the state machine:
 //
 //   connecting → listening → transcribing → thinking → speaking → listening
 //
@@ -14,7 +14,6 @@ import type { ChatInputSource, WireEvent } from '@patch/wire';
 import type { AudioSurfaceKind, AudioSessionMode } from '@patch/wire/audio';
 import type { AudioEvent } from '@patch/wire/audio';
 import type { Vad } from './vad.js';
-import type { AecProcessor } from './aec.js';
 import type { LiveTranscriptStream, WhisperBackend } from './whisper.js';
 import type { KokoroBackend, KokoroSynthesis } from './kokoro.js';
 import { modeRequiresAddress } from '@patch/wire/audio';
@@ -38,7 +37,6 @@ export interface SessionInit {
   surfaceKind: AudioSurfaceKind;
   chatId: string;
   role: AudioSessionRole;
-  surfaceHasAec: boolean;
   /**
    * Physical voice-device identity. Present iff `surfaceKind === 'device'`.
    * Drives the `[voice • device:<deviceId>]` turn tag + TTS auto-route back to
@@ -64,7 +62,6 @@ export interface SessionInit {
 
 export interface SessionDeps {
   vad: Vad;
-  aec: AecProcessor;
   whisper: WhisperBackend;
   kokoro: KokoroBackend;
   logger: Logger;
@@ -229,8 +226,6 @@ export function parseYesNo(text: string): boolean | null {
 // longer pays a fresh `Int16Array(total)` + `mergeFrames` copy inside the
 // <800ms STT budget window.
 const UTTERANCE_CAP_SAMPLES = 30 * 16000;
-// AEC reference tail: 200ms @ 16 kHz = 3200 samples (group 14, M4).
-const REF_TAIL_CAP = 3200;
 
 // --- live (interim) transcript, spec/03 `audio.transcript_partial` ----------
 // Emitted only by a backend that declares partials worth attempting
@@ -297,13 +292,6 @@ export class VoiceSession implements VoiceSessionLike {
   private suppressedThisTurn = false;
   /** Timestamps for the latency-budget telemetry. */
   private utteranceEndTs?: number;
-  /**
-   * AEC reference ring buffer (200ms @ 16kHz). `refWrite` is the write
-   * head; `refFilled` clamps reads while we're warming up.
-   */
-  private readonly refRing: Int16Array = new Int16Array(REF_TAIL_CAP);
-  private refWrite = 0;
-  private refFilled = 0;
   /**
    * spec/07 ## Voice-input modes — mode 1 (voice note): a note is a SINGLE
    * utterance bounded by the GESTURE, not by VAD silence. "Either gesture, esc
@@ -533,14 +521,10 @@ export class VoiceSession implements VoiceSessionLike {
         'voice-session: first mic frame in',
       );
     }
-    // AEC: subtract the recent TTS ref signal (only meaningful in 'speaking').
-    let cleaned = pcm;
-    if (this.state === 'speaking' && !this.init.surfaceHasAec) {
-      const ref = this.alignRefTo(pcm.length);
-      cleaned = this.deps.aec.process(pcm, ref);
-    }
-    // VAD on the cleaned signal.
-    const result = await this.deps.vad.feed(cleaned, (cleaned.length / 16000) * 1000);
+    // VAD on the mic as it arrives. Every surface cancels its own speaker's
+    // echo before the audio leaves it (spec/07 § Barge-in), so there is
+    // nothing to subtract here.
+    const result = await this.deps.vad.feed(pcm, (pcm.length / 16000) * 1000);
     if (result.event === 'utterance_start' || result.event === 'utterance_end') {
       this.vadEvents += 1;
       this.deps.logger.info(
@@ -577,25 +561,25 @@ export class VoiceSession implements VoiceSessionLike {
       this.openLiveStream();
     }
     if (this.state === 'listening' || this.state === 'speaking') {
-      if (this.state === 'listening') this.liveStream?.push(cleaned.slice());
-      // Append `cleaned` into the pre-allocated utterance buffer. If the
+      if (this.state === 'listening') this.liveStream?.push(pcm.slice());
+      // Append `pcm` into the pre-allocated utterance buffer. If the
       // utterance overflows 30s, drop the head — STT can't usefully work
       // on a half-hour utterance anyway.
       const room = this.utterance.length - this.utteranceLen;
-      if (cleaned.length <= room) {
-        this.utterance.set(cleaned, this.utteranceLen);
-        this.utteranceLen += cleaned.length;
+      if (pcm.length <= room) {
+        this.utterance.set(pcm, this.utteranceLen);
+        this.utteranceLen += pcm.length;
       } else {
         // Slide window: keep the tail.
-        const keep = this.utterance.length - cleaned.length;
+        const keep = this.utterance.length - pcm.length;
         if (keep > 0) {
           this.utterance.copyWithin(0, this.utteranceLen - keep, this.utteranceLen);
-          this.utterance.set(cleaned, keep);
+          this.utterance.set(pcm, keep);
           this.utteranceLen = this.utterance.length;
         } else {
-          // cleaned is itself larger than the buffer — drop oldest, keep
-          // the tail of `cleaned`.
-          this.utterance.set(cleaned.subarray(cleaned.length - this.utterance.length), 0);
+          // pcm is itself larger than the buffer — drop oldest, keep
+          // the tail of `pcm`.
+          this.utterance.set(pcm.subarray(pcm.length - this.utterance.length), 0);
           this.utteranceLen = this.utterance.length;
         }
       }
@@ -789,57 +773,6 @@ export class VoiceSession implements VoiceSessionLike {
       .finally(() => {
         this.partialInFlight = false;
       });
-  }
-
-  /**
-   * Kokoro-emitted PCM is sent to the surface AND retained in `refTail`
-   * so AEC can subtract it from incoming mic frames. Only relevant when
-   * `surfaceHasAec === false`.
-   */
-  private retainRef(pcm16: Int16Array): void {
-    if (this.init.surfaceHasAec) return;
-    // `pcm16` is already 16 kHz (resampled in speak() before send), matching
-    // the 16 kHz mic stream the AEC subtracts it from.
-    const cap = this.refRing.length;
-    let w = this.refWrite;
-    for (let i = 0; i < pcm16.length; i++) {
-      this.refRing[w] = pcm16[i]!;
-      w = (w + 1) % cap;
-    }
-    this.refWrite = w;
-    this.refFilled = Math.min(cap, this.refFilled + pcm16.length);
-  }
-
-  /**
-   * Build a contiguous `len`-sample view of the most-recent reference
-   * audio. We pre-allocate a scratch buffer the first time `len` exceeds
-   * the prior request — typical mic frames are 480 samples so this
-   * stabilises on one allocation.
-   */
-  private refScratch: Int16Array = new Int16Array(0);
-  private alignRefTo(len: number): Int16Array {
-    if (this.refScratch.length < len) this.refScratch = new Int16Array(len);
-    const out = this.refScratch.subarray(0, len);
-    const cap = this.refRing.length;
-    if (this.refFilled === 0) {
-      out.fill(0);
-      return out;
-    }
-    // Most-recent `min(len, refFilled)` samples; pad the head with zeros.
-    const avail = Math.min(len, this.refFilled);
-    const padHead = len - avail;
-    if (padHead > 0) out.subarray(0, padHead).fill(0);
-    // The newest sample is at refRing[(refWrite - 1 + cap) % cap]. We want
-    // the last `avail` samples in chronological order ending there.
-    let readStart = (this.refWrite - avail + cap) % cap;
-    if (readStart + avail <= cap) {
-      out.set(this.refRing.subarray(readStart, readStart + avail), padHead);
-    } else {
-      const head = cap - readStart;
-      out.set(this.refRing.subarray(readStart, cap), padHead);
-      out.set(this.refRing.subarray(0, avail - head), padHead + head);
-    }
-    return out;
   }
 
   /**
@@ -1251,8 +1184,6 @@ export class VoiceSession implements VoiceSessionLike {
         if (chunk.first) {
           firstFrameLatency = Date.now() - ttsStart;
         }
-        // AEC reference is always 16 kHz (the mic stream is 16 kHz).
-        this.retainRef(decimate24kTo16k(chunk.pcm));
         if (isDevice) {
           device24Chunks.push(chunk.pcm);
           continue;
@@ -1483,37 +1414,6 @@ export class VoiceSession implements VoiceSessionLike {
 }
 
 // --- helpers --------------------------------------------------------------
-
-/**
- * 24kHz → 16kHz with a small low-pass pre-filter (group 14, M5).
- *
- * The previous version was a naive 3:2 sample drop which aliases content
- * above 8kHz back into the audible band, polluting the AEC reference.
- * We now apply a 4-tap simple averaging LPF (a low-cost approximation of
- * a polyphase LPF — coefficients [1,2,2,1]/6, near-zero at the Nyquist
- * boundary) before dropping every 3rd sample. The output sample-count
- * matches the previous implementation's so callers don't need updating.
- *
- * Limitation: this is a shallow LPF; group 23 may swap in a proper
- * polyphase resampler if the AEC convergence shows residual aliased
- * artefacts on real voice-device audio.
- */
-function decimate24kTo16k(pcm: Int16Array): Int16Array {
-  const out = new Int16Array(Math.floor((pcm.length * 2) / 3));
-  let j = 0;
-  for (let i = 0; i < pcm.length; i++) {
-    if (i % 3 === 2) continue;
-    // 4-tap symmetric LPF [1, 2, 2, 1] / 6; clip indices to handle the
-    // first three samples without per-sample undefined checks.
-    const a = i >= 2 ? pcm[i - 2]! : 0;
-    const b = i >= 1 ? pcm[i - 1]! : 0;
-    const c = pcm[i]!;
-    const d = i + 1 < pcm.length ? pcm[i + 1]! : 0;
-    const filtered = (a + 2 * b + 2 * c + d) / 6;
-    out[j++] = Math.round(filtered);
-  }
-  return out.subarray(0, j);
-}
 
 /**
  * 24 kHz → 48 kHz clean 2x upsampler for the physical voice DEVICE.

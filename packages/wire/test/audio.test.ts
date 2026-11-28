@@ -27,7 +27,6 @@ const FIXTURES: { [K in AudioEventType]: Extract<AudioEvent, { type: K }> } = {
     chatId: 'chat1',
     role: 'voice-call',
     token: 'aaaa.bbbb',
-    surfaceHasAec: true,
   },
   'audio.session_end': { type: 'audio.session_end', sessionId: 'sess1', reason: 'user' },
   'audio.mode': { type: 'audio.mode', sessionId: 'sess1', mode: 'hands-free' },
@@ -144,7 +143,6 @@ describe('@patch/wire/audio codec', () => {
       chatId: 'chat1',
       role: 'voice-device-conv',
       token: 'aaaa.bbbb',
-      surfaceHasAec: false,
     };
     expect(decodeAudio(encodeAudio(ev))).toEqual(ev);
   });
@@ -159,7 +157,6 @@ describe('@patch/wire/audio codec', () => {
       chatId: 'chat1',
       role: 'voice-device-conv',
       token: '',
-      surfaceHasAec: false,
       voiceToken: 'cccc.dddd',
     };
     const decoded = decodeAudio(encodeAudio(ev));
@@ -215,7 +212,6 @@ describe('validateDeviceIdCoupling', () => {
     chatId: 'chat1',
     role: 'voice-call',
     token: 'aaaa.bbbb',
-    surfaceHasAec: true,
   };
 
   test('returns null when a device session carries a deviceId', () => {

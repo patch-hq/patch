@@ -192,7 +192,6 @@ ws.send(
     chatId: CHAT_ID,
     role: 'voice-call',
     token,
-    surfaceHasAec: true,
     mode: 'call',
   }),
 );

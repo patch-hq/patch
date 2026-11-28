@@ -423,7 +423,9 @@ The user can interrupt a streaming agent response by speaking. Mechanism (host-s
 
 - Continue feeding mic audio to Silero-VAD even while Kokoro is streaming TTS to the surface.
 - When VAD fires (user is speaking), host stops the Kokoro stream, drops in-flight TTS audio, and routes the new utterance to Whisper.
-- Phone and web speakers have hardware/OS-level AEC, so the agent's own TTS playback isn't picked up as user speech. Voice device needs host-side AEC (see `16-voice-device.md`).
+- Every surface cancels its own speaker's echo before the mic audio leaves it, so the agent's own playback isn't picked up as user speech: the OS on phone, web and desktop, the XMOS chip on a voice device (`16-voice-device.md` § Interrupting a reply). The host runs no echo canceller of its own, and `audio.session_start` carries no flag about it.
+- When it fires, the host tells the surface with `audio.barge_in` and the surface stops playing at once, dropping whatever it has buffered. This is the same on every surface and every engine: a provider that interrupts its own reply (OpenAI, Gemini Live, ElevenLabs Agents) sends it when the provider says so, and a host-speech conversation sends it when the host's VAD fires.
+- In a host-speech conversation the reply is the agent's own message and is written whole; the interruption is recorded by the user's next utterance, which follows it in the chat. Only a voice agent's reply is a voice message that is cut back to what was heard.
 
 A voice reply is one message in the chat, at the seq it was given when its first word arrived. It is written then and changed in place at that seq as more words come, when the user cuts in, and when the provider corrects it; it is never added a second time and never moves, and a reply that finishes after a later agent message keeps its own place. Every surface draws the chat strictly in seq order. A reply is always finished, whether it ended, was cut, or the call closed or failed first, so a seq is never left empty. The provider's own paragraph breaks are kept, so a reply reads as paragraphs.
 

@@ -45,7 +45,7 @@ No JavaScript files. No Rust on the Node side.
 - Loopback control HTTP via Fastify on a Unix domain socket at `~/.patch/daemon.sock`.
 - MCP server (`patch-tools-server`) implemented with @modelcontextprotocol/sdk, launched per SDK query, communicates over UDS.
 - Silero VAD via onnxruntime-node, reading `silero_vad.onnx` out of the host's own install directory (§ Two shipping shapes).
-- AEC: NLMS pure-TS canceller in the host; ~12-18 dB attenuation; voice device firmware does the heavy lifting via hardware AEC.
+- Echo: no canceller on the host; each surface cancels its own speaker's echo (the OS on phone, web and desktop; the XMOS chip on the voice device).
 - Kokoro and local Whisper are provisioned after install, per host (`02-host.md` § Optional components). The host creates the Python environment (uv) and downloads those weights on demand.
 - Whisper backend is pluggable per the `speechBackend` setting (`02-host.md` § Speech set-up):
   - `groq`: direct REST call to Groq's Whisper endpoint. Nothing to install.

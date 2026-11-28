@@ -89,7 +89,6 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
             chatId: 'c1',
             role: 'voice-call',
             token: mintToken(sessionId),
-            surfaceHasAec: true,
             mode: 'call',
             ...(resumes !== null ? { resumes } : {}),
           }),
@@ -200,7 +199,6 @@ test('ending a call whose line dropped ends the held host session at once', asyn
       chatId: 'c1',
       role: 'voice-call',
       token: mintToken('s1'),
-      surfaceHasAec: true,
       mode: 'call',
     }),
   );

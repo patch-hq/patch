@@ -100,7 +100,6 @@ async function openCall(
       chatId: o.chatId,
       role: 'voice-call',
       token: mintToken(o),
-      surfaceHasAec: true,
       mode: 'call',
       ...(o.takeOver ? { takeOver: true } : {}),
       ...(o.resumes !== undefined ? { resumes: o.resumes } : {}),

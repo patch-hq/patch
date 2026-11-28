@@ -108,7 +108,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
     val rec =
       AudioRecord(
         // VOICE_COMMUNICATION engages the platform's echo cancel and noise
-        // suppression — spec/07 relies on device-side AEC (surfaceHasAec=true).
+        // suppression — spec/07 § Barge-in relies on each surface cancelling its own echo.
         MediaRecorder.AudioSource.VOICE_COMMUNICATION,
         SAMPLE_RATE,
         AudioFormat.CHANNEL_IN_MONO,

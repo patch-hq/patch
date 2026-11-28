@@ -95,7 +95,6 @@ describe('audio server — voice component missing', () => {
         chatId: 'c1',
         role: 'voice-device-conv',
         token: mintToken({ accountId: 'a', surfaceId: 'surf', sessionId, chatId: 'c1' }),
-        surfaceHasAec: true,
       }),
     );
     expect(await recvOne(ws)).toMatchObject({
