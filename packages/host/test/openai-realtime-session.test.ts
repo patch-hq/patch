@@ -19,6 +19,7 @@ import {
 } from './helpers/fakeVoiceAgentLink.js';
 import type { SessionInit } from '../src/audio/session.js';
 import type { AudioEvent } from '@patch/wire/audio';
+import { liveToolbox } from './helpers/liveToolbox.js';
 import { FakeTimeline } from './gemini-live-session.test.js';
 import type { VoiceProfile } from '@patch/wire';
 import { RecentVoices } from '../src/audio/speakerId.js';
@@ -139,6 +140,23 @@ describe('the opening line', () => {
     const session = new OpenAIRealtimeSession(makeInit(), deps);
     const ws = await open(session, last);
     expect(ws.ofType('response.create')).toHaveLength(0);
+    await session.close();
+  });
+});
+
+describe('a server changing its tools during a call', () => {
+  test('OpenAI takes the new tools in a session.update for the next turn', async () => {
+    const live = liveToolbox();
+    const { deps, last } = makeDeps({ toolbox: live.toolbox });
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    const names = (u: unknown): string[] =>
+      (u as { session: { tools: Array<{ name: string }> } }).session.tools.map((t) => t.name);
+    expect(names(ws.ofType('session.update')[0])).toContain('home__GetState');
+    expect(names(ws.ofType('session.update')[0])).not.toContain('home__SetLight');
+    live.addTool();
+    await vi.waitFor(() => expect(ws.ofType('session.update')).toHaveLength(2));
+    expect(names(ws.ofType('session.update')[1])).toContain('home__SetLight');
     await session.close();
   });
 });

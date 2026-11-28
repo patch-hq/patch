@@ -13,13 +13,13 @@ import React from 'react';
 import { Alert, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  VOICE_TOOL_GROUPS,
+  TOOL_GROUPS,
   mcpServerSummary,
   voiceToolCount,
   voiceToolCountNote,
   withVoiceToolSwitch,
   type McpServerConfig,
-  type VoiceToolGroup,
+  type ToolGroup,
 } from '@patch/wire';
 import { applyMcpDraft, commandLine, envText, serverTarget } from '../../lib/mcpServers';
 import { space, useTheme } from '../../lib/theme';
@@ -65,13 +65,17 @@ export function McpPage(): React.ReactElement {
           subtitle="Built in"
           right={<RowValue>Always on</RowValue>}
         />
-        {host !== null && gap === null && host.host?.voiceToolGroupsOff !== undefined
-          ? VOICE_TOOL_GROUPS.map((g) => (
+        {host !== null &&
+        gap === null &&
+        host.host?.voiceToolGroupsOff !== undefined &&
+        host.host.agentToolGroupsOff !== undefined
+          ? TOOL_GROUPS.map((g) => (
               <GroupRow
                 key={g.id}
                 host={host}
                 group={g}
                 off={host.host?.voiceToolGroupsOff ?? []}
+                agentOff={host.host?.agentToolGroupsOff ?? []}
               />
             ))
           : null}
@@ -158,10 +162,12 @@ function GroupRow({
   host,
   group,
   off,
+  agentOff,
 }: {
   host: HostPresence;
-  group: (typeof VOICE_TOOL_GROUPS)[number];
-  off: readonly VoiceToolGroup[];
+  group: (typeof TOOL_GROUPS)[number];
+  off: readonly ToolGroup[];
+  agentOff: readonly ToolGroup[];
 }): React.ReactElement {
   const conn = usePresenceStore((s) => s.connection);
   const reachable = conn === 'connected' && host.online;
@@ -175,7 +181,19 @@ function GroupRow({
           testID={`mcp-group-${group.id}`}
           label={group.label}
           voice={!off.includes(group.id)}
+          {...(group.agentTools.length > 0 ? { agent: !agentOff.includes(group.id) } : {})}
           disabled={!reachable}
+          onAgent={(on) =>
+            void sendHostSettings(
+              host.hostId,
+              {
+                agentToolGroupsOff: on
+                  ? agentOff.filter((x) => x !== group.id)
+                  : [...agentOff, group.id],
+              },
+              'Agent tools',
+            )
+          }
           onVoice={(on) =>
             void sendHostSettings(
               host.hostId,

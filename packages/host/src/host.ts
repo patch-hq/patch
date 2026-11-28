@@ -23,7 +23,7 @@ import type {
   HostProviderKey,
   McpServerConfig,
   McpServerTools,
-  VoiceToolGroup,
+  ToolGroup,
 } from '@patch/wire';
 import type { SdkPermissionMode } from './chatState.js';
 import type { LinkDrop } from './linkDropCause.js';
@@ -140,7 +140,9 @@ export interface HostDescriptionInput {
   /** Whether Patch's own tools server is wired into chats (Settings → MCP). Absent = host predates it. */
   patchMcpEnabled?: boolean | undefined;
   /** Patch's own voice tool groups switched off for the voice (Settings → MCP). */
-  voiceToolGroupsOff: VoiceToolGroup[];
+  voiceToolGroupsOff: ToolGroup[];
+  /** Patch's own tool groups switched off for every chat's agent (Settings → Tools). */
+  agentToolGroupsOff: ToolGroup[];
   /** The tools each MCP server offered when last read, by server name. */
   mcpTools: Record<string, McpServerTools>;
   /** Always true now: the shipped Manager/Speakers CLAUDE.md always loads. */
@@ -229,6 +231,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     harnessMcpServers: input.harnessMcpServers,
     ...(input.patchMcpEnabled !== undefined ? { patchMcpEnabled: input.patchMcpEnabled } : {}),
     voiceToolGroupsOff: input.voiceToolGroupsOff,
+    agentToolGroupsOff: input.agentToolGroupsOff,
     mcpTools: input.mcpTools,
     harnessClaudeMdEnabled: input.harnessClaudeMdEnabled,
     ...(input.lastDisconnect !== undefined ? { lastDisconnect: input.lastDisconnect } : {}),

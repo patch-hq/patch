@@ -394,6 +394,7 @@ describe('Settings → MCP: tools for the voice', () => {
       hostName: 'mac',
       harnessMcpServers: [HOME],
       voiceToolGroupsOff: ['timers'],
+      agentToolGroupsOff: ['timers'],
       mcpTools: {
         home: {
           tools: [
@@ -485,5 +486,17 @@ describe('Settings → MCP: tools for the voice', () => {
     expect(sent).toEqual([
       { type: 'host.settings', hostId: 'd1', voiceToolGroupsOff: ['timers', 'chats'] },
     ]);
+  });
+
+  it('a built-in group has an Agent switch that sends the whole off list; a group with no agent tools has none', async () => {
+    const { sent } = fakeWs();
+    reportHome();
+    await openPage();
+    expect((screen.getByTestId('mcp-group-timers-agent') as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByTestId('mcp-group-chats-agent'));
+    expect(sent).toEqual([
+      { type: 'host.settings', hostId: 'd1', agentToolGroupsOff: ['timers', 'chats'] },
+    ]);
+    expect(screen.queryByTestId('mcp-group-tasks-agent')).toBeNull();
   });
 });

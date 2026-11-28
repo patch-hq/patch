@@ -7,6 +7,8 @@ import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ToolsList } from '../src/components/ToolsList';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
+import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore } from '../src/stores/chatStore';
 import { useToolsStore } from '../src/stores/toolsStore';
 import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 
@@ -48,6 +50,24 @@ describe('ToolsList', () => {
     // from the sheet is caught here. Dropped from 64 to 55 when the job and
     // device tools moved to the CLI.
     expect(switches.length).toBe(56);
+  });
+});
+
+describe('ToolsList — a tool group off for every agent (Settings → Tools)', () => {
+  it('shows a tool of an off group as off and not switchable', () => {
+    useChatStore.setState({ chats: { c1: { chatId: 'c1', hostId: 'h1' } as never } });
+    usePresenceStore.setState({
+      hosts: { h1: { host: { agentToolGroupsOff: ['timers'] } } as never },
+    });
+    const r = renderRN(<ToolsList chatId="c1" />);
+    const wake = findHost(r.root, byTestId('tool-toggle-patch_wake_me'));
+    expect(wake.props.value).toBe(false);
+    expect(wake.props.disabled).toBe(true);
+    const send = findHost(r.root, byTestId('tool-toggle-patch_send_to'));
+    expect(send.props.value).toBe(true);
+    expect(send.props.disabled).toBeFalsy();
+    usePresenceStore.setState({ hosts: {} });
+    useChatStore.setState({ chats: {} });
   });
 });
 

@@ -72,7 +72,7 @@ import type {
   ChatErrorCode,
   McpServerConfig,
   McpServerTools,
-  VoiceToolGroup,
+  ToolGroup,
   WireEvent,
   RateLimitWindow,
   PatchActivityResponseEvent,
@@ -1213,7 +1213,9 @@ async function startHost(
   let patchMcpEnabled = persistedHostState.patchMcpEnabled ?? true;
   // The voice's tools (spec/07 § Voice tools): which of Patch's own tool groups
   // are off for it, and what each MCP server offered when last read, for Settings.
-  let voiceToolGroupsOff: VoiceToolGroup[] = persistedHostState.voiceToolGroupsOff ?? [];
+  let voiceToolGroupsOff: ToolGroup[] = persistedHostState.voiceToolGroupsOff ?? [];
+  // Patch's own tool groups off for every chat's agent: applied to each turn's disabled tools.
+  let agentToolGroupsOff: ToolGroup[] = persistedHostState.agentToolGroupsOff ?? [];
   let mcpTools: Record<string, McpServerTools> = {};
   const voiceToolbox = new VoiceToolbox({
     logger,
@@ -1275,6 +1277,7 @@ async function startHost(
       memoryEnabled: harnessMemoryEnabled,
       mcpServers: enabledMcpServers(harnessMcpServers),
       patchMcpEnabled,
+      agentToolGroupsOff,
     });
   };
 
@@ -1737,6 +1740,7 @@ async function startHost(
       harnessMcpServers,
       patchMcpEnabled,
       voiceToolGroupsOff,
+      agentToolGroupsOff,
       mcpTools,
       // Always true: kept on the report so a surface that still reads it
       // shows the (only) state rather than "unsupported".
@@ -4137,6 +4141,12 @@ async function startHost(
           voiceToolGroupsOff = event.voiceToolGroupsOff;
           hostStateStore.update({ voiceToolGroupsOff });
           logger.info({ voiceToolGroupsOff }, 'voice tool groups changed');
+        }
+        if (event.agentToolGroupsOff !== undefined) {
+          agentToolGroupsOff = event.agentToolGroupsOff;
+          hostStateStore.update({ agentToolGroupsOff });
+          applyHarnessConfig();
+          logger.info({ agentToolGroupsOff }, 'agent tool groups changed');
         }
         if (event.refreshMcpTools === true) void refreshMcpTools();
         if (event.harnessClaudeMdEnabled === false) ignoreClaudeMdOff('host.settings');

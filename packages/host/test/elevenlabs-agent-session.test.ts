@@ -18,6 +18,7 @@ import {
 } from './helpers/fakeVoiceAgentLink.js';
 import type { SessionInit } from '../src/audio/session.js';
 import type { AudioEvent, AudioSessionMode } from '@patch/wire/audio';
+import { liveToolbox } from './helpers/liveToolbox.js';
 import { FakeTimeline } from './gemini-live-session.test.js';
 
 const logger = pino({ level: 'silent' });
@@ -132,6 +133,28 @@ async function open(session: ElevenLabsAgentSession, last: { ws?: FakeWs }): Pro
   await vi.waitFor(() => expect(session.getState()).toBe('listening'));
   return ws;
 }
+
+describe('a server changing its tools during a call', () => {
+  test('says on the call bar that ElevenLabs cannot change tools mid-call, and sends nothing', async () => {
+    const live = liveToolbox();
+    const { deps, last, events } = makeDeps({ toolbox: live.toolbox });
+    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const ws = await open(session, last);
+    const sentBefore = ws.sent.length;
+    live.addTool();
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'audio.error',
+          code: 'voice_mcp_unavailable',
+          message: expect.stringMatching(/home changed its tools: ElevenLabs cannot change tools/),
+        }),
+      ),
+    );
+    expect(ws.sent.length).toBe(sentBefore);
+    await session.close();
+  });
+});
 
 const audioChunk = (samples: number) => ({
   type: 'audio',

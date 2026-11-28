@@ -22,6 +22,8 @@
 import { useEffect, useState, type JSX } from 'react';
 import { useMatch } from 'react-router-dom';
 import { useUiStore } from '../stores/uiStore.js';
+import { agentToolGroupOf } from '@patch/wire';
+import { useChatStore } from '../stores/chatStore.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 import { TOOL_CATALOG, type ToolCategory } from '../lib/toolsCatalog.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -143,6 +145,11 @@ export function ToolsPanel(): JSX.Element | null {
   // Subscribe to the OFF set so a toggle re-renders the switches live.
   const disabledByChat = useToolsStore((s) => s.disabledByChat);
   const toggle = useToolsStore((s) => s.toggle);
+  // Groups of Patch's tools switched off for every chat on this chat's host (Settings → Tools).
+  const groupsOff = usePresenceStore((s) => {
+    const hostId = chatId === null ? undefined : useChatStore.getState().chats[chatId]?.hostId;
+    return hostId ? s.hosts[hostId]?.host?.agentToolGroupsOff : undefined;
+  });
   // `useMatch` (not the raw pathname) so the comparison is against the DECODED
   // chatId the route carries, the same value the header opened the panel with.
   const routeChatId = useMatch('/chats/:chatId')?.params.chatId ?? null;
@@ -208,7 +215,9 @@ export function ToolsPanel(): JSX.Element | null {
               <h3 className="tools-group-title">{CATEGORY_LABEL[cat]}</h3>
               <ul className="tools-list">
                 {TOOL_CATALOG.filter((t) => t.category === cat).map((t) => {
-                  const isOff = disabled.includes(t.name);
+                  const group = agentToolGroupOf(t.name);
+                  const groupOff = group !== undefined && groupsOff?.includes(group) === true;
+                  const isOff = groupOff || disabled.includes(t.name);
                   return (
                     <li className="tool-row" data-testid={`tool-row-${t.label}`} key={t.name}>
                       <div className="tool-row-main">
@@ -218,7 +227,14 @@ export function ToolsPanel(): JSX.Element | null {
                             checked={!isOff}
                             onChange={() => toggle(chatId, t.name)}
                             testid={`tool-toggle-${t.label}`}
-                            title={isOff ? 'Off' : 'On'}
+                            disabled={groupOff}
+                            title={
+                              groupOff
+                                ? 'Off for every chat, in Settings → Tools'
+                                : isOff
+                                  ? 'Off'
+                                  : 'On'
+                            }
                           />
                         </div>
                         <p className="tool-row-desc">{t.description}</p>

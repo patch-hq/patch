@@ -1,33 +1,49 @@
-// Patch's own voice tools, grouped for Settings → MCP (spec/07 § Voice tools).
+// Patch's own tools, grouped for Settings → Tools (spec/07 § Voice tools).
 //
-// A user turns a whole group off for the voice, not single built-in tools. The
-// lists are the tools' own names, the same strings the host declares to every
-// voice provider; the host drops a group's tools from a call when it is off.
+// A user turns a whole group off for the voice and, separately, for every
+// chat's agent on the host; not single built-in tools. `tools` are the voice's
+// own names, the strings the host declares to every voice provider; the host
+// drops a group's tools from a call when its Voice switch is off. `agentTools`
+// are the same group's tools on Patch's MCP server (`patch_*`); the host adds
+// them to every chat's disabled tools when its Agent switch is off. A group
+// with no `agentTools` has no Agent switch: there is nothing for it to turn off.
 // Tools in no group (look back, switch chat, end call, and the hand-off pair)
 // are always on: a call cannot work without them, and hand-off has its own
 // setting (Settings → Voice calls).
 
-import type { McpServerConfig, McpServerTools, VoiceToolGroup } from './events.js';
+import type { McpServerConfig, McpServerTools, ToolGroup } from './events.js';
 
-export interface VoiceToolGroupInfo {
-  id: VoiceToolGroup;
+export interface ToolGroupInfo {
+  id: ToolGroup;
   label: string;
   description: string;
+  /** The voice's tool names. */
   tools: readonly string[];
+  /** The group's tools on Patch's MCP server, by bare name (no `mcp__patch__`). */
+  agentTools: readonly string[];
 }
 
-export const VOICE_TOOL_GROUPS: readonly VoiceToolGroupInfo[] = [
+export const TOOL_GROUPS: readonly ToolGroupInfo[] = [
   {
     id: 'chats',
     label: 'Chats',
     description: "Find a chat, see how it's doing, send it a message",
     tools: ['find_chats', 'chat_status', 'send_to_chat'],
+    agentTools: [
+      'patch_list_chats',
+      'patch_search_chats',
+      'patch_peek',
+      'patch_history',
+      'patch_activity',
+      'patch_send_to',
+    ],
   },
   {
     id: 'timers',
     label: 'Timers',
     description: 'Set, change, cancel and list timers',
     tools: ['set_timer', 'change_timer', 'cancel_timer', 'list_timers'],
+    agentTools: ['patch_wake_me', 'patch_loop', 'patch_cancel_wake', 'patch_wake_status'],
   },
   {
     id: 'tasks',
@@ -41,12 +57,30 @@ export const VOICE_TOOL_GROUPS: readonly VoiceToolGroupInfo[] = [
       'calendar_agenda',
       'add_event',
     ],
+    agentTools: [],
   },
 ];
 
 /** The group a built-in voice tool belongs to, or undefined for an always-on tool. */
-export function voiceToolGroupOf(tool: string): VoiceToolGroup | undefined {
-  return VOICE_TOOL_GROUPS.find((g) => g.tools.includes(tool))?.id;
+export function toolGroupOf(tool: string): ToolGroup | undefined {
+  return TOOL_GROUPS.find((g) => g.tools.includes(tool))?.id;
+}
+
+/** The id the host gates a Patch MCP tool on (the same id a chat's own tool switch uses). */
+export function patchToolId(tool: string): string {
+  return `mcp__patch__${tool}`;
+}
+
+/** Every Patch MCP tool id a chat's agent loses when these groups' Agent switches are off. */
+export function agentDisabledToolIds(groupsOff: readonly ToolGroup[]): string[] {
+  return TOOL_GROUPS.filter((g) => groupsOff.includes(g.id)).flatMap((g) =>
+    g.agentTools.map(patchToolId),
+  );
+}
+
+/** The group whose Agent switch is off for this tool id, if any. */
+export function agentToolGroupOf(toolId: string): ToolGroup | undefined {
+  return TOOL_GROUPS.find((g) => g.agentTools.map(patchToolId).includes(toolId))?.id;
 }
 
 /** Patch's own voice tools that are in no group and so always on: hand-off, look back, end call, switch chat. */
@@ -84,11 +118,11 @@ export function withVoiceToolSwitch<T extends Pick<McpServerConfig, 'voiceOff'>>
 /** How many tools the voice has, given what is on: Patch's own, then every MCP server's not turned off. */
 export function voiceToolCount(
   servers: readonly McpServerConfig[],
-  groupsOff: readonly VoiceToolGroup[],
+  groupsOff: readonly ToolGroup[],
   read: Readonly<Record<string, McpServerTools>>,
 ): number {
   let n = VOICE_ALWAYS_ON_TOOLS.length;
-  for (const g of VOICE_TOOL_GROUPS) if (!groupsOff.includes(g.id)) n += g.tools.length;
+  for (const g of TOOL_GROUPS) if (!groupsOff.includes(g.id)) n += g.tools.length;
   for (const s of servers) {
     const r = read[s.name];
     if (!s.voice || r === undefined || 'error' in r) continue;

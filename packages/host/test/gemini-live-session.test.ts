@@ -13,6 +13,7 @@ import {
   DEFAULT_GEMINI_LIVE_MODEL,
   type GeminiLiveDeps,
 } from '../src/audio/gemini-live.js';
+import { liveToolbox } from './helpers/liveToolbox.js';
 import { MockVad } from '../src/audio/vad.js';
 import type { SessionInit } from '../src/audio/session.js';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
@@ -141,6 +142,28 @@ async function openSession(
   await vi.waitFor(() => expect(session.getState()).toBe('listening'));
   return ws;
 }
+
+describe('GeminiLiveSession — a server changing its tools during a call', () => {
+  test('says on the call bar that Gemini cannot change tools mid-call, and sends nothing', async () => {
+    const live = liveToolbox();
+    const { deps, lastWs, audioEvents } = makeDeps({ toolbox: live.toolbox });
+    const session = new GeminiLiveSession(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    const sentBefore = ws.sent.length;
+    live.addTool();
+    await vi.waitFor(() =>
+      expect(audioEvents).toContainEqual(
+        expect.objectContaining({
+          type: 'audio.error',
+          code: 'voice_mcp_unavailable',
+          message: expect.stringMatching(/home changed its tools: Gemini cannot change tools/),
+        }),
+      ),
+    );
+    expect(ws.sent.length).toBe(sentBefore);
+    await session.close();
+  });
+});
 
 describe('GeminiLiveSession — connect + setup', () => {
   test("a call answering an agent's ring opens with its reason once setup is done", async () => {

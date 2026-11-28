@@ -2699,6 +2699,30 @@ describe('Host ChatRunner', () => {
       expect(sdk.lastOptions()?.disabledTools).toBeUndefined();
     });
 
+    // spec/07 § Voice tools — a group off for the agent is a ceiling over every
+    // chat's own switches: its tools are disabled on every turn, beside the chat's.
+    it('an agent tool group switched off disables its Patch tools on every chat, beside the chat own off set', async () => {
+      const { daemon, sdk, folder } = setup();
+      daemon.setHarnessConfig({ agentToolGroupsOff: ['chats'] });
+      sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
+      const chatId = await daemon.spawnChat({ folder });
+      await daemon.sendInput({ chatId, message: 'go', localId: 'L1', disabledTools: ['Bash'] });
+      await new Promise((r) => setTimeout(r, 20));
+      const off = sdk.lastOptions()?.disabledTools ?? [];
+      expect(off).toContain('Bash');
+      expect(off).toContain('mcp__patch__patch_send_to');
+      expect(off).toContain('mcp__patch__patch_list_chats');
+      expect(off).not.toContain('mcp__patch__patch_wake_me');
+      // The chat's own set is untouched: the group is applied per turn, not stored on the chat.
+      expect(daemon.chatState.get(chatId)?.disabledTools).toEqual(['Bash']);
+
+      daemon.setHarnessConfig({ agentToolGroupsOff: [] });
+      sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
+      await daemon.sendInput({ chatId, message: 'again', localId: 'L2', disabledTools: ['Bash'] });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(sdk.lastOptions()?.disabledTools).toEqual(['Bash']);
+    });
+
     it('passes harnessConfig.systemPrompt through to the SDK when set (Task 3)', async () => {
       const { daemon, sdk, folder } = setup();
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);

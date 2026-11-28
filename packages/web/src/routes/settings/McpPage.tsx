@@ -11,7 +11,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import {
   McpServerList,
-  VOICE_TOOL_GROUPS,
+  TOOL_GROUPS,
   mcpServerSummary,
   voiceToolCount,
   voiceToolCountNote,
@@ -200,6 +200,7 @@ function ServerList({
   const [editing, setEditing] = useState<string | null>(null);
   const pushError = useUiStore((s) => s.pushError);
   const groupsOff = host.host?.voiceToolGroupsOff;
+  const agentGroupsOff = host.host?.agentToolGroupsOff;
   const read = host.host?.mcpTools ?? {};
 
   /** Validate and send the whole list. Returns whether it went. */
@@ -229,12 +230,13 @@ function ServerList({
             />
           )}
         </Row>
-        {groupsOff === undefined
+        {groupsOff === undefined || agentGroupsOff === undefined
           ? null
-          : VOICE_TOOL_GROUPS.map((g) => (
+          : TOOL_GROUPS.map((g) => (
               <Row key={g.id} title={g.label} sub={g.description} testid={`mcp-group-${g.id}`}>
                 <Switches
                   voice={!groupsOff.includes(g.id)}
+                  {...(g.agentTools.length > 0 ? { agent: !agentGroupsOff.includes(g.id) } : {})}
                   voiceTestid={`mcp-group-${g.id}-voice`}
                   agentTestid={`mcp-group-${g.id}-agent`}
                   onVoice={(on) =>
@@ -242,6 +244,13 @@ function ServerList({
                       voiceToolGroupsOff: on
                         ? groupsOff.filter((x) => x !== g.id)
                         : [...groupsOff, g.id],
+                    })
+                  }
+                  onAgent={(on) =>
+                    void sendHostSettings(host, {
+                      agentToolGroupsOff: on
+                        ? agentGroupsOff.filter((x) => x !== g.id)
+                        : [...agentGroupsOff, g.id],
                     })
                   }
                 />

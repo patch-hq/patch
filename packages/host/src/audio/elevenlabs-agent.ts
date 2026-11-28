@@ -509,6 +509,9 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       speakAbout: (text) => this.sendJson({ type: 'user_message', text }),
       isIdle: () => this.setupDone && !this.audioOpen && this.state === 'listening',
       playbackLeftMs: () => Math.max(this.reply?.leftMs() ?? 0, this.lastReply?.leftMs() ?? 0),
+      // The agent and its tools are created for the call before it connects; the conversation
+      // socket has no message to change them.
+      reloadTools: () => 'ElevenLabs cannot change tools during a call; the next call has them',
     });
   }
 

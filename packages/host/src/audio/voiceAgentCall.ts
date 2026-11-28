@@ -41,7 +41,7 @@ import {
   type VoiceToolSpec,
   voiceAgentTools,
 } from './voiceAgent.js';
-import { voiceToolGroupOf } from '@patch/wire';
+import { toolGroupOf } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
 import type { McpVoiceSet, VoiceToolbox } from './voiceTools.js';
 
@@ -55,6 +55,12 @@ export interface VoiceAgentEngine {
   isIdle(): boolean;
   /** How long the surface has still to play of what the voice agent has said. */
   playbackLeftMs(): number;
+  /**
+   * Give the open session the call's tools as they are now (`VoiceAgentCall.tools`).
+   * Returns null when the provider took them for the next turn, or why it cannot
+   * change tools mid-session (the call bar shows it; the next call has them).
+   */
+  reloadTools(): string | null;
 }
 
 /**
@@ -116,6 +122,9 @@ export class VoiceAgentCall {
   private open = 0;
   /** The MCP servers' tools this call was given, read when it began. */
   private mcp: McpVoiceSet | undefined;
+  /** What the provider was last asked to declare, so a refresh can be told from a no-op. */
+  private declared = '';
+  private stopWatching: (() => void) | undefined;
 
   constructor(opts: VoiceAgentCallOptions) {
     this.opts = opts;
@@ -160,12 +169,41 @@ export class VoiceAgentCall {
     quick?: readonly VoiceToolSpec[];
   }): VoiceToolSpec[] {
     if (!this.mcp) throw new Error('voice call: tools declared before they were loaded');
+    this.declared = declarationKey(this.mcp.specs);
     const off = new Set(this.opts.toolbox.groupsOff());
     const own = [...(opts.quick ?? []), ...voiceAgentTools(opts)].filter((t) => {
-      const group = voiceToolGroupOf(t.name);
+      const group = toolGroupOf(t.name);
       return group === undefined || !off.has(group);
     });
     return [...own, ...this.mcp.specs];
+  }
+
+  /**
+   * A server's tool list changed: read the servers' tools again and give the
+   * provider session the new set. A provider that cannot change tools mid-session
+   * says why, shown on the call bar; a failed read is shown too, and the call
+   * keeps the tools it has.
+   */
+  private async refreshTools(server: string): Promise<void> {
+    if (this.closed || !this.engine) return;
+    const warn = (message: string): void =>
+      this.opts.sendAudio({
+        type: 'audio.error',
+        code: 'voice_mcp_unavailable',
+        message,
+        sessionId: this.opts.sessionId,
+      });
+    try {
+      const next = await this.opts.toolbox.open();
+      if (this.closed || !this.engine) return;
+      if (declarationKey(next.specs) === this.declared) return;
+      this.mcp = next;
+      const why = this.engine.reloadTools();
+      if (why !== null) warn(`${server} changed its tools: ${why}`);
+    } catch (err) {
+      this.opts.logger.error({ server, err: String(err) }, 'voice: tools refresh failed');
+      warn(`${server} changed its tools but they could not be read: ${(err as Error).message}`);
+    }
   }
 
   /** The chat the call is on now. */
@@ -216,6 +254,10 @@ export class VoiceAgentCall {
   attach(engine: VoiceAgentEngine): void {
     this.engine = engine;
     this.live = true;
+    // A server that announces a changed tool list reaches the next turn (spec/07 § Voice tools).
+    this.stopWatching = this.opts.toolbox.onToolsChanged((server) => {
+      void this.refreshTools(server);
+    });
     const pending = this.pendingContext;
     this.pendingContext = [];
     for (const text of pending) engine.addContext(text);
@@ -231,6 +273,7 @@ export class VoiceAgentCall {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.stopWatching?.();
     if (this.pushes.length > 0 || this.open > 0) {
       this.opts.logger.warn(
         { sessionId: this.opts.sessionId, pushes: this.pushes.length, openHandoffs: this.open },
@@ -489,4 +532,9 @@ export class VoiceAgentCall {
       `voice: ${event}`,
     );
   }
+}
+
+/** A stable identity for a set of declared tools: changes when a name, description or schema does. */
+function declarationKey(specs: readonly VoiceToolSpec[]): string {
+  return JSON.stringify(specs.map((t) => [t.name, t.description, t.schema]));
 }
