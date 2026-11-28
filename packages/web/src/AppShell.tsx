@@ -25,6 +25,7 @@ import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThread
 import { ColumnDivider } from './components/ColumnDivider.js';
 import { OfflineBanner } from './components/OfflineBanner.js';
 import { TimersBar } from './components/TimersBar.js';
+import { initDesktopTimers } from './lib/desktopTimers.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
@@ -426,6 +427,10 @@ export function AppShell(): JSX.Element {
   useEffect(() => {
     initNotificationActionBridge();
   }, []);
+
+  // spec/16 § Timers and alarms — the desktop shell rings a timer natively when
+  // its window is hidden; this hands it the timers and takes its Stop back.
+  useEffect(() => initDesktopTimers(), []);
 
   // Electron bridge: the embedded web panel is a SIDE panel (spec/14 § Links
   // and the web panel). Main docks it to the right edge and tells the renderer

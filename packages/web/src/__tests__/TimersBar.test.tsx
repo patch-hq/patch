@@ -71,3 +71,31 @@ describe('TimersBar', () => {
     expect(clockLeft(5_000)).toBe('0:05');
   });
 });
+
+describe('TimersBar in the desktop shell', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    vi.mocked(startAlarm).mockClear();
+    useTimersStore.setState({ timers: [timer({ state: 'ringing' })] });
+    (window as unknown as { patch?: unknown }).patch = { timersChanged: vi.fn() };
+  });
+  afterEach(() => {
+    delete (window as unknown as { patch?: unknown }).patch;
+    vi.useRealTimers();
+  });
+
+  it('does not sound the page alarm while the window is hidden: the shell rings it', () => {
+    const vis = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    render(<TimersBar />);
+    expect(startAlarm).not.toHaveBeenCalled();
+    vis.mockRestore();
+  });
+
+  it('sounds it while the window is visible', () => {
+    const vis = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    render(<TimersBar />);
+    expect(startAlarm).toHaveBeenCalledTimes(1);
+    vis.mockRestore();
+  });
+});

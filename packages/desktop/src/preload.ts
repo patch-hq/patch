@@ -131,6 +131,16 @@ contextBridge.exposeInMainWorld('patch', {
   notificationSendResult(requestId: string, ok: boolean): void {
     ipcRenderer.send('patch:notification-send-result', { requestId, ok });
   },
+  // spec/16 § Timers and alarms — every live timer goes to main, which rings a
+  // ringing one natively while the window is hidden; its Stop comes back here.
+  timersChanged(timers: unknown[]): void {
+    ipcRenderer.send('patch:timers', timers);
+  },
+  onTimerStop(cb: (e: { timerId: string }) => void): () => void {
+    const handler = (_: unknown, payload: { timerId: string }): void => cb(payload);
+    ipcRenderer.on('patch:timer-stop', handler);
+    return () => ipcRenderer.removeListener('patch:timer-stop', handler);
+  },
   onNavigate(cb: (e: { path: string }) => void): () => void {
     const handler = (_: unknown, payload: { path: string }): void => cb(payload);
     ipcRenderer.on('patch:navigate', handler);

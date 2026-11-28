@@ -103,6 +103,7 @@ import { SystemPresence } from './system-presence';
 import { loadFirstRun, type SetupChoice } from './first-run-api';
 import { NotificationsMaster } from './notificationsMaster';
 import { toastSound, type NotifyPriority } from './toastSound';
+import { RING_REPEAT_MS, TimerRinger, type RingingTimer } from './timer-ring';
 import {
   MeetingDetector,
   SystemAudio,
@@ -1492,6 +1493,54 @@ function showNativeNotification(opts: {
 }
 
 /**
+ * A ringing timer with the window hidden (spec/16 § Timers and alarms): the
+ * page's own timers are throttled there, so the ring is raised from here as a
+ * native notification with the urgent sound and a Stop button (macOS), raised
+ * again every few seconds until the timer stops. The renderer forwards every
+ * `timers.changed` (`patch:timers`); Stop goes back to it (`patch:timer-stop`)
+ * because it owns the credential to cancel the timer on the server.
+ */
+const timerToasts = new Map<string, Notification>();
+const timerRinger = new TimerRinger({
+  windowVisible: () =>
+    mainWindow !== null &&
+    !mainWindow.isDestroyed() &&
+    mainWindow.isVisible() &&
+    !mainWindow.isMinimized(),
+  show: ({ id, title, body }) => {
+    if (notificationsMaster().isOff()) return;
+    timerToasts.get(id)?.close();
+    const n = new Notification({
+      title,
+      body,
+      ...toastSound('urgent'),
+      ...(process.platform === 'darwin'
+        ? { actions: [{ type: 'button' as const, text: 'Stop' }] }
+        : {}),
+    });
+    n.on('click', () => {
+      if (!mainWindow) mainWindow = createMainWindow();
+      mainWindow.show();
+      mainWindow.focus();
+    });
+    n.on('action', (_e: unknown, index: number) => {
+      if (index !== 0) return;
+      if (!mainWindow) mainWindow = createMainWindow();
+      sendWhenReady(mainWindow, 'patch:timer-stop', { timerId: id });
+    });
+    timerToasts.set(id, n);
+    n.show();
+  },
+  withdraw: (id) => {
+    timerToasts.get(id)?.close();
+    timerToasts.delete(id);
+  },
+  repeatMs: RING_REPEAT_MS,
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (h) => clearInterval(h as NodeJS.Timeout),
+});
+
+/**
  * A Reply/Approve/Deny/option/quickReply tap decided to mean something real
  * (not `ignore`). Hands it to the renderer to actually send — it owns the WS
  * — and shows "Sent" / "Not sent — tap to retry" on the result, keeping
@@ -1684,6 +1733,11 @@ function registerIpc(): void {
       resolve?.(payload.ok);
     },
   );
+  // spec/16 § Timers and alarms — every live timer, from the renderer's socket.
+  ipcMain.on('patch:timers', (_e, timers: unknown) => {
+    if (!Array.isArray(timers)) throw new Error('patch:timers expects an array of timers');
+    timerRinger.update(timers as RingingTimer[]);
+  });
   ipcMain.handle('patch:get-events', () => eventLog);
   ipcMain.handle('patch:meeting-detection:get-state', () => meetingDetectionState);
   // The lightbox's Copy image: Chromium's async clipboard rejects an image write
