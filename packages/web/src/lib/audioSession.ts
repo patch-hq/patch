@@ -329,8 +329,6 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
         chatId,
         role,
         token: minted.token,
-        // Browsers have OS/hardware AEC, so the host bypasses its own.
-        surfaceHasAec: true,
         ...(opts.mode !== undefined ? { mode: opts.mode } : {}),
         ...(opts.addressWord !== undefined ? { addressWord: opts.addressWord } : {}),
         ...(opts.takeOver === true ? { takeOver: true } : {}),

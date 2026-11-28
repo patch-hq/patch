@@ -143,7 +143,6 @@ export function speakInterrupt(chatId: string, message: string): void {
             chatId,
             role: 'announcement',
             token: tok.token,
-            surfaceHasAec: true,
           }),
         );
         ws.send(JSON.stringify({ type: 'audio.speak', sessionId: tok.sessionId, text: message }));

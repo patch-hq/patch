@@ -83,7 +83,6 @@ async function deviceConversation(
       chatId: 'c1',
       role: 'voice-device-conv',
       token: token(sessionId),
-      surfaceHasAec: false,
     }),
   );
   return { events, ws };
@@ -200,7 +199,6 @@ describe('audio server — speech to text setting on a host-speech conversation'
         chatId: 'c1',
         role: 'announcement',
         token: token(sessionId),
-        surfaceHasAec: true,
       }),
     );
     ws.send(encodeAudio({ type: 'audio.speak', sessionId, text: 'The build finished.' }));
@@ -241,7 +239,6 @@ describe('audio server — speech to text setting on a host-speech conversation'
         chatId: 'c1',
         role: 'announcement',
         token: token(sessionId),
-        surfaceHasAec: true,
       }),
     );
     await vi.waitFor(() => expect(events.some((e) => e.type === 'audio.error')).toBe(true), {

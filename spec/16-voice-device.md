@@ -53,9 +53,18 @@ A bad or revoked token, or a `hello` naming a different device, closes the socke
   - `audio.state` with `state` one of `listening`, `transcribing`, `thinking`, `speaking`
   - `audio.transcript_final` once the user's words are in (`addressed: false` when Patch decided they weren't for it)
   - `audio.tts_chunk` when reply audio starts, `audio.tts_end` when it is complete
+  - `audio.barge_in` when the user has spoken over the reply (below)
   - `audio.error`
 
-Patch normalises reply audio to near full scale. How loud it plays, how it is shown and how interruption works are the device's business.
+Patch normalises reply audio to near full scale. How loud it plays and how it is shown are the device's business. Interruption is not: see below.
+
+## Interrupting a reply
+
+The device keeps streaming its microphone for the whole of a reply. It relies on the XMOS audio chip's echo cancellation to remove its own voice from the mic, and sends the mic turned down while it plays (the device's own setting, so the user is still heard over it). Patch runs no echo cancelling of its own.
+
+Patch decides that the user is speaking over the reply, the same way it does for an app: the voice agent's own detection on OpenAI, Gemini Live and ElevenLabs Agents, and the host's VAD in a host-speech conversation (`07-voice-app.md` § Barge-in). It then sends `audio.barge_in`. The device stops playing at once, drops everything it has buffered, shows listening and keeps the session open: the user's words are already on their way up, and nothing reconnects. The chat records the cut as `07-voice-app.md` § Barge-in describes.
+
+The wake word and the button also interrupt a reply, since the device hears them itself: it ends the session and opens a fresh one straight away to listen.
 
 ## A conversation
 

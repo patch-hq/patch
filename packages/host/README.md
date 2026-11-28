@@ -164,20 +164,11 @@ v5 (`state` / `stateN`); a v4 model file would throw at the first
 frame's probability) — adequate for the 30 ms tick budget. Group 23
 tightens this alongside the voice-device firmware.
 
-### AEC choice
+### Echo
 
-The host ships a **pure-TS NLMS canceller**
-(`packages/host/src/audio/aec.ts`, `NlmsAec`) — ~12-18 dB attenuation
-once converged (~250 ms). Chosen over WebRTC AEC3 (no maintained N-API
-binding) and speexdsp (also a native build) for the v1 cut. The
-voice-device's hardware AEC reference path (group 23) does most of the
-work; the host-side filter is the second line of defence. Phone/web/
-desktop surfaces set `surfaceHasAec: true` on `audio.session_start` and
-the host switches to `PassThroughAec`.
-
-AEC3 is deferred to a future revision if NLMS proves insufficient on
-real rooms with the shipped voice device. The choice is isolated at
-the `AecProcessor` interface so the swap is mechanical.
+The host runs no echo canceller. Every surface removes its own speaker's
+echo before the mic audio leaves it: the OS on phone, web and desktop, the
+XMOS chip on the voice device (`spec/07-voice-app.md` § Barge-in).
 
 ### Audio error codes
 
@@ -221,7 +212,6 @@ sock.onopen = () => {
       chatId,
       role: 'voice-call',
       token,
-      surfaceHasAec: true,
     }),
   );
 };

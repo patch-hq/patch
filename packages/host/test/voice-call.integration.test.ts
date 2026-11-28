@@ -206,7 +206,6 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
         chatId,
         role: 'voice-call',
         token: mintToken(sessionId, chatId),
-        surfaceHasAec: true,
         ...(resumes !== undefined ? { resumes } : {}),
       }),
     );

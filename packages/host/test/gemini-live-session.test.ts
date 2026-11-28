@@ -56,7 +56,6 @@ function makeInit(overrides: Partial<SessionInit> = {}): SessionInit {
     surfaceKind: 'web',
     chatId: 'chat-1',
     role: 'voice-call',
-    surfaceHasAec: true,
     ...overrides,
   };
 }

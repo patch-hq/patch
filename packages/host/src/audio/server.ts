@@ -56,7 +56,6 @@ import {
 import { VoiceComponentMissingError } from '../voiceComponent.js';
 import { MockVad, type Vad } from './vad.js';
 import { startCallHeartbeat, type CallHeartbeat } from './call-heartbeat.js';
-import { NlmsAec, PassThroughAec, type AecProcessor } from './aec.js';
 import type { WhisperBackend } from './whisper.js';
 import type { KokoroBackend } from './kokoro.js';
 import { GeminiLiveSession } from './gemini-live.js';
@@ -135,8 +134,6 @@ export interface AudioServerOptions {
   kokoro: KokoroBackend;
   /** Build a per-session VAD (factory so each session gets a fresh state). */
   makeVad?: () => Vad;
-  /** Build a per-session AEC. Default: NLMS for !surfaceHasAec, pass-through otherwise. */
-  makeAec?: (surfaceHasAec: boolean) => AecProcessor;
   /**
    * Submit the user-turn to the host's chat pipeline. The audio server
    * is intentionally agnostic to the host internals — wire it up at
@@ -341,7 +338,7 @@ export interface AudioServerOptions {
    * Test hook: substitute the WebSocket constructor a native-tier session
    * uses to dial Gemini Live, so the audio-server test suite can exercise the
    * real tier-selection branch end-to-end without opening a real connection
-   * (mirrors `makeVad`/`makeAec` above). Threaded straight to
+   * (mirrors `makeVad` above). Threaded straight to
    * `GeminiLiveDeps.wsCtor`.
    */
   geminiWsCtor?: new (url: string) => import('ws').WebSocket;
@@ -960,7 +957,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           surfaceKind: start.surfaceKind,
           chatId: start.chatId,
           role: start.role,
-          surfaceHasAec: start.surfaceHasAec,
           ...(start.deviceId !== undefined ? { deviceId: start.deviceId } : {}),
           ...(start.mode !== undefined ? { mode: start.mode } : {}),
           ...(start.addressWord !== undefined ? { addressWord: start.addressWord } : {}),
@@ -1279,13 +1275,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               : resolveStt();
           const vad = buildVad();
           if (vad === null) return;
-          const aec = (
-            opts.makeAec ??
-            ((hasAec: boolean): AecProcessor => (hasAec ? new PassThroughAec() : new NlmsAec()))
-          )(start.surfaceHasAec);
           session = new VoiceSession(sessionInit, {
             vad,
-            aec,
             whisper,
             kokoro: opts.kokoro,
             logger: sessionLog,

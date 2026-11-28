@@ -325,7 +325,6 @@ function startSession(
         sessionId,
         chatId: CHAT,
       }),
-      surfaceHasAec: true,
     }),
   );
 }

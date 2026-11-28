@@ -281,7 +281,6 @@ ws.send(
     chatId: CHAT_ID,
     role: 'voice-call',
     token: mint.token,
-    surfaceHasAec: true,
     mode: MODE,
   }),
 );

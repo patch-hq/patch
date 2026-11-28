@@ -1346,7 +1346,6 @@ describe('src/index.ts main() — full host boot', () => {
           chatId,
           role: 'voice-device-conv',
           token,
-          surfaceHasAec: false,
           deviceId: 'device-9',
         }),
       );
@@ -1459,7 +1458,6 @@ describe('src/index.ts main() — full host boot', () => {
           chatId,
           role: 'voice-call',
           token,
-          surfaceHasAec: true,
         }),
       );
       await new Promise((r) => setTimeout(r, 200));
@@ -1544,7 +1542,6 @@ describe('src/index.ts main() — full host boot', () => {
           chatId: chatA,
           role: 'voice-call',
           token,
-          surfaceHasAec: true,
         }),
       );
       await new Promise((r) => setTimeout(r, 200));
@@ -1630,7 +1627,6 @@ describe('src/index.ts main() — full host boot', () => {
           chatId,
           role: 'voice-device-conv',
           token,
-          surfaceHasAec: false,
         }),
       );
       // Accepted (not rejected `session_not_found`) proves `chatExists` found
@@ -1681,7 +1677,6 @@ describe('src/index.ts main() — full host boot', () => {
           chatId,
           role: 'voice-call',
           token,
-          surfaceHasAec: true,
         }),
       );
       await new Promise((r) => setTimeout(r, 300));
@@ -1748,7 +1743,6 @@ describe('src/index.ts main() — full host boot', () => {
           chatId,
           role: 'voice-device-conv',
           token,
-          surfaceHasAec: false,
         }),
       );
       // Give the session_start handshake a moment to be accepted before
@@ -4574,7 +4568,6 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
           chatId,
           role: 'voice-note',
           token,
-          surfaceHasAec: true,
         }),
       );
       await closed;
@@ -4632,7 +4625,6 @@ describe('src/index.ts main() — provider keys set from Settings (spec/02 § Pr
         chatId,
         role: 'voice-note',
         token,
-        surfaceHasAec: true,
       }),
     );
     return { first: await first, close: () => ws.close() };

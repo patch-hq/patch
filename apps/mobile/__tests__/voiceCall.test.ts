@@ -562,7 +562,6 @@ describe('audio WS message dispatch', () => {
           chatId: 'c1',
           role: 'voice-call',
           token: 't',
-          surfaceHasAec: true,
         }),
       ),
     ).not.toThrow();

@@ -6,7 +6,6 @@
 import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
-import type { AecProcessor } from '../src/audio/aec.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
 import type { KokoroBackend, KokoroSynthesis } from '../src/audio/kokoro.js';
 import {
@@ -72,13 +71,6 @@ class ScriptedVad implements Vad {
   async close(): Promise<void> {}
 }
 
-class StubAec implements AecProcessor {
-  process(mic: Int16Array): Int16Array {
-    return mic;
-  }
-  reset(): void {}
-}
-
 function mockWhisper(text: string): WhisperBackend {
   return {
     async transcribe() {
@@ -135,7 +127,6 @@ function depsForTest(args: {
 }): SessionDeps {
   return {
     vad: args.vad,
-    aec: new StubAec(),
     whisper: args.whisper,
     kokoro: args.kokoro,
     logger,
@@ -162,7 +153,6 @@ const initBase = {
   surfaceKind: 'web' as const,
   chatId: 'chat1',
   role: 'voice-call' as const,
-  surfaceHasAec: true,
 };
 
 describe('VoiceSession', () => {
@@ -289,7 +279,6 @@ describe('VoiceSession', () => {
         ...initBase,
         surfaceKind: 'device',
         role: 'voice-device-conv',
-        surfaceHasAec: false,
         chatId: 'thread_speakers',
         deviceId: 'kitchen',
       },
@@ -346,6 +335,49 @@ describe('VoiceSession', () => {
     const vad = new ScriptedVad(['utterance_start', 'utterance_end', 'utterance_start']);
     const session = new VoiceSession(
       initBase,
+      depsForTest({
+        whisper: mockWhisper('hello'),
+        kokoro: mockKokoro({
+          chunks: 20,
+          onCancel: () => {
+            cancelled = true;
+          },
+        }),
+        vad,
+        capturedAudio: audio,
+        binaryFrames: [],
+        reply: 'a long sentence the user wants to interrupt',
+      }),
+    );
+    session.onSessionStart();
+    // Two mic frames: start + end → STT → SDK → TTS begins (state=speaking).
+    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(new Int16Array(480));
+    // Spin briefly until the orchestrator transitions to 'speaking'.
+    for (let i = 0; i < 50; i++) {
+      if (session.getState() === 'speaking') break;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(session.getState()).toBe('speaking');
+    // Inject a mic frame whose VAD fires utterance_start.
+    await session.onMicFrame(new Int16Array(480));
+    // Allow speak() to wind down.
+    await session.waitForSpeakDone();
+    expect(cancelled).toBe(true);
+    const bargeIns = audio.filter((e) => e.type === 'audio.barge_in');
+    expect(bargeIns.length).toBe(1);
+    const bargedTtsEnd = audio.find((e) => e.type === 'audio.tts_end' && e.bargedIn === true);
+    expect(bargedTtsEnd).toBeDefined();
+  });
+
+  test('a voice device is interrupted by its own mic stream: VAD start during speaking sends audio.barge_in, with no host echo cancelling', async () => {
+    const audio: AudioEvent[] = [];
+    let cancelled = false;
+    // Script: end → STT runs → speak() loop iterates Kokoro chunks. We
+    // fire utterance_start on the next mic frame to trigger barge-in.
+    const vad = new ScriptedVad(['utterance_start', 'utterance_end', 'utterance_start']);
+    const session = new VoiceSession(
+      { ...initBase, surfaceKind: 'device' as const, deviceId: 'kitchen' },
       depsForTest({
         whisper: mockWhisper('hello'),
         kokoro: mockKokoro({
@@ -553,7 +585,6 @@ describe('VoiceSession', () => {
         ...initBase,
         surfaceKind: 'device',
         role: 'voice-device-conv',
-        surfaceHasAec: false,
         chatId: 'thread_speakers',
         deviceId: 'kitchen',
       },
@@ -625,7 +656,6 @@ describe('VoiceSession', () => {
         ...initBase,
         surfaceKind: 'device',
         role: 'voice-device-conv',
-        surfaceHasAec: false,
         chatId: 'thread_speakers',
         deviceId: 'kitchen',
       },
@@ -1105,7 +1135,6 @@ describe('VoiceSession — speak() diag/guard branches', () => {
         ...initBase,
         surfaceKind: 'device',
         role: 'voice-device-conv',
-        surfaceHasAec: false,
         chatId: 'thread_speakers',
         deviceId: 'kitchen',
       },
@@ -1156,7 +1185,6 @@ describe('VoiceSession — speak() diag/guard branches', () => {
         ...initBase,
         surfaceKind: 'device',
         role: 'voice-device-conv',
-        surfaceHasAec: false,
         chatId: 'thread_speakers',
         deviceId: 'kitchen',
       },
@@ -1258,125 +1286,6 @@ describe('VoiceSession — utterance ring-buffer overflow (group 14 M3)', () => 
     expect(transcribedSamples).toBe(480_000);
   });
 });
-
-// --- AEC reference-ring alignment (alignRefTo) branch coverage -------------
-// `alignRefTo` (session.ts, private) feeds the host-side AEC its "what TTS
-// was just played" reference window. It has three shapes depending on how
-// much TTS has been retained relative to the requested mic-frame length:
-//   (a) nothing retained yet            → all-zero (refFilled === 0)
-//   (b) partially retained (< len)      → zero-padded head (padHead > 0)
-//   (c) retained samples wrap the ring  → two-part copy across the boundary
-// Driven directly via the private `retainRef`/`alignRefTo` methods (cast
-// through `unknown`, matching the existing private-field pokes elsewhere in
-// this file, e.g. the `deps.submitUserTurn` override in the voice-note
-// describe block below) — deterministic and free of streaming/timing races.
-interface AlignRefTestAccess {
-  retainRef(pcm: Int16Array): void;
-  alignRefTo(len: number): Int16Array;
-  readonly refRing: Int16Array;
-  readonly refWrite: number;
-  readonly refFilled: number;
-}
-
-describe('VoiceSession — AEC reference-ring alignment (alignRefTo branches)', () => {
-  test('onMicFrame during "speaking" with surfaceHasAec=false routes the frame through alignRefTo + the host AEC', async () => {
-    const vad = new ScriptedVad([]); // never fires — no barge-in noise
-    let processCalls = 0;
-    const aec: AecProcessor = {
-      process: (mic) => {
-        processCalls++;
-        return mic;
-      },
-      reset() {},
-    };
-    let releaseGate!: () => void;
-    const gate = new Promise<void>((r) => {
-      releaseGate = r;
-    });
-    const gatedKokoro: KokoroBackend = {
-      isReady: () => true,
-      async close() {},
-      async synthesize(): Promise<KokoroSynthesis> {
-        async function* gen(): AsyncGenerator<{ pcm: Int16Array; first: boolean }> {
-          yield { pcm: new Int16Array(240), first: true };
-          await gate;
-        }
-        return { iterator: gen(), async cancel() {} };
-      },
-    };
-    const deps = depsForTest({
-      whisper: mockWhisper(''),
-      kokoro: gatedKokoro,
-      vad,
-      capturedAudio: [],
-      binaryFrames: [],
-      reply: 'ok',
-    });
-    deps.aec = aec;
-    const session = new VoiceSession({ ...initBase, surfaceHasAec: false }, deps);
-    session.onSessionStart();
-    const speaking = session.speak('hello');
-    for (let i = 0; i < 100; i++) {
-      if (session.getState() === 'speaking') break;
-      await new Promise((r) => setTimeout(r, 2));
-    }
-    expect(session.getState()).toBe('speaking');
-    await session.onMicFrame(new Int16Array(480));
-    expect(processCalls).toBe(1);
-    releaseGate();
-    await speaking;
-  });
-
-  test('refFilled===0 (nothing retained), partial-fill zero-padding, and ring wraparound are all exercised', () => {
-    const session = new VoiceSession(
-      { ...initBase, surfaceHasAec: false }, // engages retainRef/alignRefTo
-      depsForTest({
-        whisper: mockWhisper(''),
-        kokoro: mockKokoro(),
-        vad: new ScriptedVad([]),
-        capturedAudio: [],
-        binaryFrames: [],
-        reply: 'ok',
-      }),
-    );
-    const s = session as unknown as AlignRefTestAccess;
-
-    // (a) Nothing retained yet → all-zero (the refFilled === 0 early return).
-    const outEmpty = s.alignRefTo(480);
-    expect(Array.from(outEmpty)).toEqual(new Array(480).fill(0));
-
-    // (b) Partial fill: 100 retained samples < the 480 requested → the head
-    // is zero-padded (padHead > 0), no wraparound.
-    const chunk1 = new Int16Array(100);
-    for (let i = 0; i < chunk1.length; i++) chunk1[i] = 1000 + i; // distinct ramp
-    s.retainRef(chunk1);
-    const outPartial = s.alignRefTo(480);
-    expect(Array.from(outPartial.subarray(0, 380))).toEqual(new Array(380).fill(0));
-    expect(Array.from(outPartial.subarray(380))).toEqual(Array.from(chunk1));
-
-    // (c) Retain enough more that the ring (REF_TAIL_CAP = 3200) fills AND
-    // wraps such that the NEXT 480-sample align request straddles the wrap
-    // boundary (readStart + avail > cap) — the two-segment copy branch.
-    const chunk2 = new Int16Array(3150);
-    for (let i = 0; i < chunk2.length; i++) chunk2[i] = 2000 + i;
-    s.retainRef(chunk2);
-    expect(s.refFilled).toBe(3200); // ring is now full
-    expect(s.refWrite).toBeLessThan(480); // guarantees the wrap below
-
-    const outWrapped = s.alignRefTo(480);
-    // Independently recompute the expected window using the SAME formula,
-    // reading straight off the (inspectable) ring — robust to the exact
-    // numbers while still proving the wraparound branch executed correctly.
-    const cap = s.refRing.length;
-    const avail = Math.min(480, s.refFilled);
-    const readStart = (s.refWrite - avail + cap) % cap;
-    expect(readStart + avail).toBeGreaterThan(cap); // really is the wrap case
-    const expected = new Int16Array(480);
-    for (let i = 0; i < avail; i++) expected[i] = s.refRing[(readStart + i) % cap]!;
-    expect(Array.from(outWrapped)).toEqual(Array.from(expected));
-  });
-});
-
 describe('VoiceSession — finalizeNote driven by buffered mic audio (not the inject seam)', () => {
   test('finalizeNote with nothing buffered (utteranceLen === 0) returns false without running a turn', async () => {
     let submits = 0;
@@ -1640,7 +1549,6 @@ describe('VoiceSession — device TTS-chunk audio.tts_chunk firstFrameLatencyMs 
         ...initBase,
         surfaceKind: 'device',
         role: 'voice-device-conv',
-        surfaceHasAec: false,
         chatId: 'thread_speakers',
         deviceId: 'kitchen',
       },
@@ -1719,7 +1627,6 @@ describe('VoiceSession — barge-in during the device-audio SEND loop (post-resa
         ...initBase,
         surfaceKind: 'device',
         role: 'voice-device-conv',
-        surfaceHasAec: false,
         chatId: 'thread_speakers',
         deviceId: 'kitchen',
       },

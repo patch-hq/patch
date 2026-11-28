@@ -371,7 +371,6 @@ function startWhisperDictation(
               chatId,
               role: 'voice-note',
               token: tok.token,
-              surfaceHasAec: true,
             }),
           );
         } catch (e) {
@@ -575,7 +574,6 @@ function startStreamDictation(
             chatId,
             role: 'voice-note',
             token: tok.token,
-            surfaceHasAec: true,
           }),
         );
         wsOpen = true;

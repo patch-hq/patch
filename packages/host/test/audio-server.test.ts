@@ -121,7 +121,6 @@ describe('audio WSS server', () => {
         chatId: 'c1',
         role: 'voice-device-conv',
         token: 'aaaa.zzzz',
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -149,7 +148,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -179,7 +177,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token: token1,
-        surfaceHasAec: true,
       }),
     );
     // Allow the server to consume the JTI.
@@ -204,7 +201,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token: token2,
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws2);
@@ -233,7 +229,6 @@ describe('audio WSS server', () => {
           chatId: 'c',
           role: 'voice-device-conv',
           token,
-          surfaceHasAec: true,
         }),
       );
       sockets.push(ws);
@@ -256,7 +251,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token: token3,
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws3);
@@ -310,7 +304,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -361,7 +354,6 @@ describe('audio WSS server', () => {
         chatId: 'thread_speakers',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: false,
       }),
     );
     const msg = await recvOne(ws);
@@ -389,7 +381,6 @@ describe('audio WSS server', () => {
         chatId: 'thread_speakers',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: false,
         deviceId: 'kitchen',
       }),
     );
@@ -418,7 +409,6 @@ describe('audio WSS server', () => {
         chatId: 'thread_speakers',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: false,
         deviceId: 'voice-pe-canned',
       }),
     );
@@ -524,7 +514,6 @@ describe('audio WSS server', () => {
         chatId: 'chat-speak-fail',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -573,7 +562,6 @@ describe('audio WSS server', () => {
           chatId: 'c',
           role: 'voice-call',
           token: callToken,
-          surfaceHasAec: true,
         }),
       );
       await new Promise((r) => setTimeout(r, 50));
@@ -600,7 +588,6 @@ describe('audio WSS server', () => {
           chatId: 'thread_speakers',
           role: 'voice-device-conv',
           token: devToken,
-          surfaceHasAec: false,
           deviceId: 'kitchen',
         }),
       );
@@ -638,7 +625,6 @@ describe('audio WSS server', () => {
           chatId: 'thread_speakers',
           role: 'voice-device-conv',
           token,
-          surfaceHasAec: false,
           deviceId: 'kitchen',
         }),
       );
@@ -708,7 +694,6 @@ describe('audio WSS server', () => {
         chatId: 'chat-a',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -743,7 +728,6 @@ describe('audio WSS server', () => {
           chatId: 'c1',
           role: 'voice-call',
           token,
-          surfaceHasAec: true,
         }),
       );
       await new Promise((r) => setTimeout(r, 50));
@@ -780,7 +764,6 @@ describe('audio WSS server', () => {
         chatId: 'chat-B',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -814,7 +797,6 @@ describe('audio WSS server', () => {
         chatId: 'GONE_CHAT',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -846,7 +828,6 @@ describe('audio WSS server', () => {
           chatId: 'draft:h1',
           role,
           token,
-          surfaceHasAec: true,
         }),
       );
       return ws;
@@ -891,7 +872,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token: 'forged.signature',
-        surfaceHasAec: true,
       }),
     );
     const c2 = await close2;
@@ -945,7 +925,6 @@ describe('audio WSS server', () => {
           chatId: 'note-chat',
           role: 'voice-note',
           token,
-          surfaceHasAec: true,
         }),
       );
       await new Promise((r) => setTimeout(r, 30));
@@ -1003,7 +982,6 @@ describe('audio WSS server', () => {
           chatId: 'nc',
           role: 'voice-note',
           token,
-          surfaceHasAec: true,
         }),
       );
       await new Promise((r) => setTimeout(r, 30));
@@ -1171,7 +1149,6 @@ describe('audio WSS server', () => {
           chatId: 'c',
           role: 'voice-device-conv',
           token: 'forged.bad', // rejected -> server tries to send audio.error back
-          surfaceHasAec: true,
         }),
       );
       // Give the server a moment to process + attempt (and fail) its reply.
@@ -1199,7 +1176,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1251,7 +1227,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1278,7 +1253,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1328,7 +1302,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1367,7 +1340,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -1393,7 +1365,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -1420,7 +1391,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     const msg = await recvOne(ws);
@@ -1472,7 +1442,6 @@ describe('audio WSS server', () => {
           chatId: 'note-chat-err',
           role: 'voice-note',
           token,
-          surfaceHasAec: true,
         }),
       );
       await new Promise((r) => setTimeout(r, 30));
@@ -1528,7 +1497,6 @@ describe('audio WSS server', () => {
         chatId: 'thread_speakers',
         role: 'voice-device-conv',
         token: deviceToken,
-        surfaceHasAec: false,
         deviceId: 'kitchen',
       }),
     );
@@ -1549,7 +1517,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-call',
         token: callToken,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1599,7 +1566,6 @@ describe('audio WSS server', () => {
         chatId: 'chat-inj',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1648,7 +1614,6 @@ describe('audio WSS server', () => {
         chatId: 'chat-err',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1692,7 +1657,6 @@ describe('audio WSS server', () => {
         chatId: 'chat-speak',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1737,7 +1701,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token: token1,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1768,7 +1731,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token: token2,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1805,7 +1767,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1828,7 +1789,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1876,7 +1836,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -1961,7 +1920,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token: tokenA,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 40));
@@ -1979,7 +1937,6 @@ describe('audio WSS server', () => {
         chatId: 'c',
         role: 'voice-device-conv',
         token: tokenB,
-        surfaceHasAec: true,
       }),
     );
     await new Promise((r) => setTimeout(r, 40));

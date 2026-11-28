@@ -7,7 +7,6 @@
 import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
-import type { AecProcessor } from '../src/audio/aec.js';
 import {
   createWhisper,
   PartialBudgetExhaustedError,
@@ -68,13 +67,6 @@ class ScriptedVad implements Vad {
   async close(): Promise<void> {}
 }
 
-class StubAec implements AecProcessor {
-  process(mic: Int16Array): Int16Array {
-    return mic;
-  }
-  reset(): void {}
-}
-
 const kokoro: KokoroBackend = {
   isReady: () => true,
   async close() {},
@@ -110,7 +102,6 @@ function makeSession(args: {
 }): VoiceSession {
   const deps: SessionDeps = {
     vad: args.vad,
-    aec: new StubAec(),
     whisper: args.whisper,
     kokoro,
     logger,
@@ -129,7 +120,6 @@ function makeSession(args: {
       surfaceKind: 'web',
       chatId: 'chat1',
       role: args.role ?? 'voice-note',
-      surfaceHasAec: true,
     },
     deps,
   );

@@ -163,7 +163,6 @@ for (const mode of ['call', 'hands-free'] as const) {
               'mode',
               'role',
               'sessionId',
-              'surfaceHasAec',
               'surfaceId',
               'surfaceKind',
               'token',

@@ -279,7 +279,7 @@ function makeSileroVad(ort: SileroOrt, cfgOverride?: Partial<VadConfig>): Vad {
       // `?? 0` is unreachable: `data` is a Float32Array and we've just
       // checked `data.length > 0`, so `data[0]` is always a number, never
       // undefined (typed-array numeric indices never return undefined —
-      // same reasoning as the AEC hot-path, see aec.ts header).
+      // typed-array numeric indices never return undefined).
       return out.output.data[0] ?? 0; /* v8 ignore next */
     }
     throw new Error('Silero VAD: model output missing `output` tensor');

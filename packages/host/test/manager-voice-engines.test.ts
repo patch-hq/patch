@@ -48,7 +48,6 @@ const init = (overrides: Partial<SessionInit> = {}): SessionInit => ({
   surfaceKind: 'mobile',
   chatId: MANAGER_CHAT_ID,
   role: 'voice-call',
-  surfaceHasAec: true,
   ...overrides,
 });
 
