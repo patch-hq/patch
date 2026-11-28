@@ -9,7 +9,7 @@
 
 import * as FileSystem from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { Linking, NativeModules } from 'react-native';
+import { Linking, NativeModules, Platform } from 'react-native';
 import type { PhoneCommand } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
 
@@ -21,6 +21,7 @@ interface PatchMediaKeyNativeModule {
 }
 
 function mediaKey(): PatchMediaKeyNativeModule {
+  if (Platform.OS !== 'android') throw new Error('media keys are only available on Android');
   const mod = NativeModules['PatchMediaKey'] as PatchMediaKeyNativeModule | undefined;
   if (!mod) throw new Error('the PatchMediaKey native module is missing from this build');
   return mod;
