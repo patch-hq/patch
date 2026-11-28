@@ -64,7 +64,7 @@ import {
   type VoiceAgentLink,
   type VoiceToolSpec,
 } from './voiceAgent.js';
-import { VoiceAgentCall } from './voiceAgentCall.js';
+import { VoiceAgentCall, type CallCarry } from './voiceAgentCall.js';
 import { elevenSchema } from './toolSchemas.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import { ChatLookupError } from './chatLookup.js';
@@ -149,6 +149,14 @@ export interface ElevenLabsAgentDeps {
   voice?: string;
   /** The conversation is gone for good; the audio server ends the surface session. */
   onFatal?: (message: string) => void;
+  /**
+   * The provider ended this session at its own session limit. The call goes on:
+   * the audio server closes this session and starts a new one from `carry`
+   * (spec/07 § A provider's session limit).
+   */
+  onLimit: (carry: CallCarry) => void;
+  /** Set when this session carries on a call whose last provider session reached its limit. */
+  carry?: CallCarry;
   /** Test seams. */
   /** Override of {@link SETUP_TIMEOUT_MS}. */
   setupTimeoutMs?: number;
@@ -236,6 +244,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
             },
       logger: deps.logger,
       toolbox: deps.toolbox,
+      ...(deps.carry ? { carry: deps.carry } : {}),
       sendAudio: deps.sendAudio,
       ...(init.callReason !== undefined ? { callReason: init.callReason } : {}),
     });
@@ -291,7 +300,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       tokens: ZERO_TOKENS,
       stt: null,
       agentSeconds: this.openedAt === undefined ? 0 : Math.max(0, (end - this.openedAt) / 1000),
-      ...(this.conversationId !== undefined ? { conversationId: this.conversationId } : {}),
+      ...(this.conversationId !== undefined ? { conversationIds: [this.conversationId] } : {}),
     };
   }
 
@@ -871,9 +880,15 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     if (this.closed) return;
     const why = typeof reason === 'string' ? reason : reason?.toString('utf8');
     const hitLimit = code === 1000 && /max call duration/i.test(why ?? '');
-    const message = hitLimit
-      ? 'The call reached its time limit. Retry to continue.'
-      : `ElevenLabs Agents closed the session (code ${code}${why ? `: ${why}` : ''})`;
+    if (hitLimit && !this.setupWaiter && !this.fatal) {
+      this.deps.logger.info(
+        { sessionId: this.init.sessionId },
+        'elevenlabs-agent: call limit reached',
+      );
+      this.deps.onLimit(this.call.carry());
+      return;
+    }
+    const message = `ElevenLabs Agents closed the session (code ${code}${why ? `: ${why}` : ''})`;
     if (this.setupWaiter) {
       const w = this.setupWaiter;
       this.setupWaiter = undefined;

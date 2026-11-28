@@ -3865,6 +3865,11 @@ async function startHost(
         }
         return;
       }
+      if (event.type === 'patch.voice.direct_call_start') {
+        // spec/07 § Call lines — a direct call opened on its device.
+        chatVoice.directCallStarted({ chatId: event.chatId });
+        return;
+      }
       if (event.type === 'patch.voice.direct_call_end') {
         // spec/07 § Call cost — a direct call ended on its device: price what its
         // cloud engines were sent, keep it, and leave its line in the chat.
@@ -4805,6 +4810,7 @@ async function startHost(
       updateVoiceMessage: (r) => daemon.updateVoiceMessage(r),
       recordCallSummary: (chatId, line) => daemon.recordCallSummary(chatId, line),
       recordCallNote: (chatId, line) => daemon.recordCallNote(chatId, line),
+      deliverVoiceResult: (result) => daemon.deliverVoiceResult(result),
       recordVoiceHandoff: (handoff) => daemon.recordVoiceHandoff(handoff),
       recordVoiceToolCall: (r) => daemon.recordVoiceToolCall(r),
       recordVoiceToolResult: (r) => daemon.recordVoiceToolResult(r),
@@ -7428,6 +7434,8 @@ async function startHost(
       recent: recentVoices,
     }),
     makeTimeline: (init) => chatVoice.makeTimeline(init),
+    onCallStarted: (init) => chatVoice.callStarted(init),
+    onCallSwitched: (info) => chatVoice.callSwitched(info),
     onCallEnded: (info) => chatVoice.callEnded(info),
     onCallSwitched: (chatId) => daemon.recordCallNote(chatId, 'Switched to a new call'),
   });

@@ -743,6 +743,19 @@ export const AudioPassedToAgentEvent = z
   .strict();
 export type AudioPassedToAgentEvent = z.infer<typeof AudioPassedToAgentEvent>;
 
+/**
+ * Host -> surface: the provider's session limit ended its session and the call
+ * went on in a new one. The call bar does not change; the device plays the
+ * switch-over sound (spec/07 § A provider's session limit).
+ */
+export const AudioCallSwitchedEvent = z
+  .object({
+    type: z.literal('audio.call_switched'),
+    sessionId: z.string().min(1),
+  })
+  .strict();
+export type AudioCallSwitchedEvent = z.infer<typeof AudioCallSwitchedEvent>;
+
 export const AudioErrorCode = z.enum([
   'auth_failed',
   'token_expired',
@@ -828,6 +841,11 @@ export const AudioErrorCode = z.enum([
   'voice_tool_failed',
   /** An MCP server's tools could not be read for this call; the call carries on without them. */
   'voice_mcp_unavailable',
+  /**
+   * A provider's session limit ended its session and a new one could not be
+   * opened to carry the call on. Ends the call.
+   */
+  'voice_session_limit',
 ]);
 export type AudioErrorCode = z.infer<typeof AudioErrorCode>;
 
@@ -1010,6 +1028,7 @@ export const AudioEvent = z.discriminatedUnion('type', [
   AudioCallLogEvent,
   AudioChatSwitchedEvent,
   AudioPassedToAgentEvent,
+  AudioCallSwitchedEvent,
 ]);
 export type AudioEvent = z.infer<typeof AudioEvent>;
 export type AudioEventType = AudioEvent['type'];
@@ -1032,6 +1051,7 @@ export const AUDIO_EVENT_SCHEMAS = {
   'audio.call_log': AudioCallLogEvent,
   'audio.chat_switched': AudioChatSwitchedEvent,
   'audio.passed_to_agent': AudioPassedToAgentEvent,
+  'audio.call_switched': AudioCallSwitchedEvent,
 } as const satisfies Record<AudioEventType, z.ZodTypeAny>;
 
 export function encodeAudio(event: AudioEvent): string {

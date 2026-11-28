@@ -75,7 +75,7 @@ import {
   type VoiceAgentLink,
   type VoiceToolSpec,
 } from './voiceAgent.js';
-import { VoiceAgentCall } from './voiceAgentCall.js';
+import { VoiceAgentCall, type CallCarry } from './voiceAgentCall.js';
 import { geminiSchema } from './toolSchemas.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import { ChatLookupError } from './chatLookup.js';
@@ -145,6 +145,14 @@ export interface GeminiLiveDeps {
    * a dead engine and shows the failure instead of "Listening".
    */
   onFatal?: (message: string) => void;
+  /**
+   * The provider ended this session at its own session limit. The call goes on:
+   * the audio server closes this session and starts a new one from `carry`
+   * (spec/07 § A provider's session limit).
+   */
+  onLimit: (carry: CallCarry) => void;
+  /** Set when this session carries on a call whose last provider session reached its limit. */
+  carry?: CallCarry;
   /** Test seam: substitute the WebSocket constructor (mirrors persistent-ws.ts). */
   wsCtor?: new (url: string) => WsSocket;
   /** Test seam: override the connect URL entirely (skips the real Google endpoint). */
@@ -192,6 +200,8 @@ interface GeminiServerMessage {
     functionCalls?: Array<{ id: string; name: string; args?: Record<string, unknown> }>;
   };
   toolCallCancellation?: { ids?: string[] };
+  /** Gemini is about to end the session at its limit. */
+  goAway?: { timeLeft?: string };
 }
 
 interface GeminiUsageMetadata {
@@ -312,6 +322,8 @@ export class GeminiLiveSession implements VoiceSessionLike {
   private micQueue: string[] = [];
   private closed = false;
   private fatal = false;
+  /** Gemini has said it is ending the session at its limit: the close that follows is that. */
+  private goAway = false;
   private setupCompleteWaiters: Array<() => void> = [];
   private gate?: AddressGate;
   /** Frames the gate produced before the WS handshake finished. */
@@ -385,6 +397,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
       toolbox: deps.toolbox,
       sendAudio: deps.sendAudio,
       ...(init.callReason !== undefined ? { callReason: init.callReason } : {}),
+      ...(deps.carry ? { carry: deps.carry } : {}),
     });
     if (deps.gate) {
       this.gate = new AddressGate({
@@ -560,6 +573,13 @@ export class GeminiLiveSession implements VoiceSessionLike {
       sessionId: this.init.sessionId,
     });
     this.deps.onFatal?.(message);
+  }
+
+  /** The provider's session limit ended this session: the call carries on in a new one. */
+  private limitReached(): void {
+    if (this.fatal || this.closed) return;
+    this.log('session limit reached');
+    this.deps.onLimit(this.call.carry());
   }
 
   private async connect(): Promise<void> {
@@ -739,6 +759,10 @@ export class GeminiLiveSession implements VoiceSessionLike {
     const unhandled = Object.keys(msg).filter(
       (k) => !['serverContent', 'usageMetadata', 'toolCall', 'toolCallCancellation'].includes(k),
     );
+    if (msg.goAway) {
+      this.goAway = true;
+      this.log('session limit coming', { timeLeft: msg.goAway.timeLeft });
+    }
     if (unhandled.length > 0) this.log('server message', { keys: unhandled });
     if (msg.usageMetadata) {
       this.turnUsage = geminiUsageTokens(msg.usageMetadata);
@@ -1247,6 +1271,10 @@ export class GeminiLiveSession implements VoiceSessionLike {
     if (this.closed) return;
     const why = typeof reason === 'string' ? reason : reason?.toString('utf8');
     this.deps.logger.warn({ sessionId: this.init.sessionId, code, why }, 'gemini-live: ws closed');
+    if (this.goAway) {
+      this.limitReached();
+      return;
+    }
     // NO SILENT FAILURES: Gemini hanging up on an open call used to be only a
     // log line, leaving the surface on "Listening" over a dead engine.
     this.die(`Gemini Live closed the session (code ${code ?? 'unknown'}${why ? `: ${why}` : ''})`);

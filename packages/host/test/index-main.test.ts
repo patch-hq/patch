@@ -1485,7 +1485,7 @@ describe('src/index.ts main() — full host boot', () => {
               e.chatId === chatId &&
               e.role === 'system' &&
               typeof e.content === 'string' &&
-              e.content.startsWith('[call] Call 0:') &&
+              e.content.startsWith('[call] Call ended · 0:') &&
               e.content.includes('· Gemini') &&
               !e.content.includes('agent'),
           ),

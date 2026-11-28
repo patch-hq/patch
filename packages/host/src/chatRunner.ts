@@ -9371,6 +9371,16 @@ export class Daemon {
   }
 
   /**
+   * spec/07 § Answers after hang-up — an answer a call was owed lands once it
+   * has ended. The server reaches the user with it: spoken on the voice device
+   * the call was on, else spoken or notified by the account's reach setting.
+   */
+  deliverVoiceResult(result: { chatId: string; message: string; deviceId?: string }): void {
+    if (!this.chatState.has(result.chatId)) throw new ChatNotFoundError(result.chatId);
+    this.emit({ type: 'voice.result', ...result });
+  }
+
+  /**
    * spec/07 § The voice agent and the chat's agent — where a hand-off stands,
    * recorded so every surface draws it on the hand-off's own row, now and on
    * reload.

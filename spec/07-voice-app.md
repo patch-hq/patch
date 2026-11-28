@@ -141,7 +141,30 @@ A call's context is kept bounded, so cost per turn does not climb as the call ru
 
 Where the provider reports it (Gemini's prompt tokens, OpenAI's response input tokens), the host logs the context size each turn.
 
-The summary lands in the chat as one quiet line when the session ends — `Call 0:52 · Gemini Flash · $0.012`, at the moment the call ends, with nothing to wait for. The host keeps every session's costing on disk and reports this month's and all-time totals per host on `host.host.voiceUsage` — calls, tokens (Gemini and OpenAI, as the providers reported them) and ElevenLabs credits (as ElevenLabs charged them, plus speech at its per-character rate), and the ElevenLabs plan's credits used this period as last read. Settings → Voice calls → Usage shows them summed across every host, in those units rather than dollars.
+The summary lands in the chat as one quiet line when the session ends — `Call ended · 0:52 · Gemini Flash · $0.012`, at the moment the call ends, with nothing to wait for (§ Call lines). A call that went on past a provider's session limit (§ A provider's session limit) is one call: its line adds up every provider session it ran, and so does its ledger entry. The host keeps every session's costing on disk and reports this month's and all-time totals per host on `host.host.voiceUsage` — calls, tokens (Gemini and OpenAI, as the providers reported them) and ElevenLabs credits (as ElevenLabs charged them, plus speech at its per-character rate), and the ElevenLabs plan's credits used this period as last read. Settings → Voice calls → Usage shows them summed across every host, in those units rather than dollars.
+
+### Call lines
+
+A call leaves quiet system lines in its chat, in the same style as the cost line, on every surface and kind of call (the voice agent, hands-free, a call to the Manager, a direct call):
+
+- `Call started`, when the call opens.
+- `Call ended · 4:12 · Gemini Flash · $0.012`, when it ends. This is the cost line (§ Call cost) with the word `ended`; there is no second line. When answers are still owed (a hand-off or a message to another chat that has not answered) it ends with `1 job still running`, or `N hand-offs still running`.
+- `The call reached its limit, so Patch started a new one`, when a provider's session limit ended its session and the call went on in a new one (§ A provider's session limit). The device plays the switch-over sound (§ Call sounds).
+
+A direct call runs on its device, so the device tells the chat's host when it opens (`patch.voice.direct_call_start`, from `POST /api/voice/direct/start`) and when it ends (`patch.voice.direct_call_end`), and the host writes both lines. A voice agent call that never connected writes `Call ended · it never connected`, not a cost.
+
+### A provider's session limit
+
+A provider ends a session at its own limit: ElevenLabs at the call's maximum duration (one hour, § Fixed timings), Gemini Live at its session limit (it sends `goAway`, then closes), OpenAI Realtime at its 60 minute limit (an `error` with the code `session_expired`). That ends the provider's session, never the call. The host closes it and opens a new session on the same provider and the same surface, from the chat as it stands (the start context, as a fresh call has) and from what the call carries: the chat it is on now, the hand-offs it still owes and the answers waiting to be spoken. The surface keeps its call bar and its audio socket; it is told with `audio.call_switched`, plays the switch-over sound, and the chat gets its line (§ Call lines). The mechanism is the host's audio server, the same for every provider and surface. Only a close the provider announced as its limit is carried on: any other close of a provider's session still ends the call with the error, and a new session that cannot be opened ends it with `voice_session_limit`, never silently. Cost is added across the sessions (§ Call cost).
+
+### Answers after hang-up
+
+A call can end while answers are still owed: a hand-off the chat's agent is still working on, or a message to another chat that has not replied. The answer is written in the chat as ever (the hand-off row, the other chat's reply), and it also reaches the user, so it is never left only in the chat. When it lands the host sends `voice.result {chatId, message, deviceId?}` and the server reaches the user by the rules of `09-notifications.md` § Reaching the user:
+
+- A call on a voice device names the device (`deviceId`): the answer is spoken there (the `speakers` channel, which pushes it when the device is not reachable).
+- Otherwise, under `auto-notify` the answer is spoken aloud on the surface the user is at, as a speak-only agent call is (§ Speaking with no session open); under `notify` it is a notification that opens the chat. A snoozed chat stays silent, as for any other notification.
+
+The message is the answer in plain words, shortened if long (the whole answer is in the chat); a failure says what failed.
 
 ## Direct calls
 
@@ -313,7 +336,7 @@ Fixed, with the reason:
 | 12 s                                  | ElevenLabs agent created, connected and started                                                                                       | Under the 15 s above, so the stage that stalled is named                                                                                                                                                   |
 | 8 s                                   | A tunnelled audio session waits for its host's bridge                                                                                 | Under the 15 s above, so `host_unreachable` lands first                                                                                                                                                    |
 | 5 min                                 | A voice token, and the server's route for its session                                                                                 | One dial; a token is never reused                                                                                                                                                                          |
-| 1 h                                   | ElevenLabs call limit (`max_duration_seconds`)                                                                                        | Left unset, ElevenLabs cuts calls at about 10 minutes; one hour bounds a call left open                                                                                                                    |
+| 1 h                                   | ElevenLabs call limit (`max_duration_seconds`); the call goes on in a new conversation (§ A provider's session limit)                 | Left unset, ElevenLabs cuts calls at about 10 minutes; one hour bounds each conversation's spend                                                                                                           |
 | 1.8 s                                 | Silence that ends a turn on Gemini (`silenceDurationMs`, and the hands-free gate's end of utterance)                                  | Gemini's default ends the turn on every "um"                                                                                                                                                               |
 | 400 ms                                | A spoken hand-off claim waits for its tool call before it counts as false (Gemini)                                                    | The tool call can land just after the turn that spoke the words completes                                                                                                                                  |
 | 30 s                                  | Hands-free follow-up window (§ Session modes)                                                                                         | The spec's rule for answering without the address word                                                                                                                                                     |
@@ -494,18 +517,19 @@ A paused call is not announced as live to other devices, and an agent's call rin
 
 The device plays each sound itself; none comes from the provider or costs anything. The sounds are defined once (`packages/web/src/lib/callSoundSynth.ts`): the web and desktop app play them from that definition, and the phone plays the same definitions rendered to files.
 
-| State                             | Sound                                                  |
-| --------------------------------- | ------------------------------------------------------ |
-| Connecting                        | A soft single-note pulse, repeating until connected    |
-| Connected                         | A short rising two-note                                |
-| Passed to agent                   | A single low tick                                      |
-| Reconnecting                      | A muted two-tone, repeating, like a line searching     |
-| Reconnected                       | The connected sound                                    |
-| Paused                            | Two soft descending notes                              |
-| Ended                             | A descending three-note                                |
-| Agent calling you                 | A rising three-note triplet, repeated while it rings   |
-| Agent working (direct calls only) | Two quiet alternating notes, continuous while it works |
-| Failed (the call cannot go on)    | A low falling triple                                   |
+| State                                  | Sound                                                  |
+| -------------------------------------- | ------------------------------------------------------ |
+| Connecting                             | A soft single-note pulse, repeating until connected    |
+| Connected                              | A short rising two-note                                |
+| Passed to agent                        | A single low tick                                      |
+| Reconnecting                           | A muted two-tone, repeating, like a line searching     |
+| Reconnected                            | The connected sound                                    |
+| Paused                                 | Two soft descending notes                              |
+| Ended                                  | A descending three-note                                |
+| Agent calling you                      | A rising three-note triplet, repeated while it rings   |
+| Agent working (direct calls only)      | Two quiet alternating notes, continuous while it works |
+| Switched over (provider session limit) | Two soft notes, a rising fourth                        |
+| Failed (the call cannot go on)         | A low falling triple                                   |
 
 #### Session modes
 

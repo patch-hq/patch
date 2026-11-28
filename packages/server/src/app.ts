@@ -22,6 +22,7 @@ import {
   isOutboxEvent,
   signInQuestion,
   type ChatInputEvent,
+  type NotifyEvent,
   type HealthzResponse,
   type WireEvent,
   CLOSE_SERVER_RESTARTING,
@@ -131,6 +132,7 @@ import type { HooksInterface } from './hooks/types.js';
 import { HostHealthTracker } from './host-health.js';
 import { NotificationRouter, type PushBackend } from './notifications/router.js';
 import { CallOrchestrator } from './notifications/call-orchestrator.js';
+import { deliverVoiceResult } from './notifications/voice-result.js';
 import { ChatCompletionNotifier } from './notifications/chat-complete.js';
 import { AwaitingPermissionNotifier } from './notifications/awaiting-permission.js';
 import { ReplyRouter } from './notifications/reply-router.js';
@@ -1284,31 +1286,49 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   hostLink.onEvent((event) => awaitingPermissionNotifier.observe(event));
 
   // Wire the host-link → notification + reply routing.
+  // A notification an agent or the host raised: logged on the bell, then routed.
+  const routeNotify = (event: NotifyEvent, agentSent: boolean): void => {
+    // Snoozed chats are silent everywhere, the bell included (spec/09 §
+    // Snoozed chats); the router drops the delivery, this drops the log line.
+    // Except what the agent chose to alert the user about (patch_notify,
+    // patch_ask_human): they are not watching a snoozed chat, so that is the
+    // only way they hear from it.
+    const until = chatRegistry.get(event.chatId)?.snoozedUntil ?? null;
+    if (!agentSent && until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now())) return;
+    // Agent-sent only: a call ring is not a message (spec/09 § bell).
+    if (event.kind !== 'call') {
+      notificationLog.add({
+        chatId: event.chatId,
+        message: event.message,
+        importance: event.priority ?? 'normal',
+        ...(event.deepLink ? { deepLink: event.deepLink } : {}),
+      });
+    }
+    void notificationRouter
+      .route(event, { suppressOn: 'chat-open', agentSent })
+      .catch((err: unknown) => {
+        log.warn({ err: (err as Error).message }, 'notify route failed');
+      });
+  };
   hostLink.onEvent((event) => {
     if (event.type === 'notify') {
-      // Snoozed chats are silent everywhere, the bell included (spec/09 §
-      // Snoozed chats); the router drops the delivery, this drops the log line.
-      // Except what the agent chose to alert the user about (patch_notify,
-      // patch_ask_human): they are not watching a snoozed chat, so that is the
-      // only way they hear from it.
       const agentSent =
         event.kind === undefined || event.kind === 'message' || event.kind === 'ask';
-      const until = chatRegistry.get(event.chatId)?.snoozedUntil ?? null;
-      if (!agentSent && until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now())) return;
-      // Agent-sent only: a call ring is not a message (spec/09 § bell).
-      if (event.kind !== 'call') {
-        notificationLog.add({
-          chatId: event.chatId,
-          message: event.message,
-          importance: event.priority ?? 'normal',
-          ...(event.deepLink ? { deepLink: event.deepLink } : {}),
-        });
-      }
-      void notificationRouter
-        .route(event, { suppressOn: 'chat-open', agentSent })
-        .catch((err: unknown) => {
-          log.warn({ err: (err as Error).message }, 'notify route failed');
-        });
+      routeNotify(event, agentSent);
+      return;
+    }
+    // spec/07 § Answers after hang-up — an answer a call was owed lands once it
+    // has ended; it reaches the user by the same rules as any other interrupt.
+    if (event.type === 'voice.result') {
+      deliverVoiceResult(event, {
+        // A call's answer is not something an agent chose to alert about: a snoozed chat stays silent.
+        notify: (notify) => routeNotify(notify, false),
+        speak: (speak) =>
+          void callOrchestrator.startCall(speak).catch((err: unknown) => {
+            log.warn({ err: (err as Error).message }, 'voice result: speaking it failed');
+          }),
+        reach: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).reach,
+      });
       return;
     }
     if (event.type === 'patch.call') {

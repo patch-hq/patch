@@ -347,6 +347,157 @@ describe('audio server — hosted backends on every app surface', () => {
     expect(ended[0]!.endedAt).toBeGreaterThanOrEqual(ended[0]!.startedAt);
   });
 
+  // --- a provider's session limit (spec/07 § A provider's session limit) ---
+
+  const usage = (audioIn: number, audioOut: number) => ({
+    serverContent: { turnComplete: true },
+    usageMetadata: {
+      promptTokensDetails: [{ modality: 'AUDIO', tokenCount: audioIn }],
+      responseTokensDetails: [{ modality: 'AUDIO', tokenCount: audioOut }],
+    },
+  });
+
+  test('a Gemini session limit carries the call on in a new session: the surface stays on the call, hears the switch-over sound cue, and both sessions are costed as one call', async () => {
+    const switched: Array<{ chatId: string }> = [];
+    const ended: Array<Parameters<NonNullable<AudioServerOptions['onCallEnded']>>[0]> = [];
+    const s = await start({}, undefined, {
+      ...on('gemini'),
+      onCallSwitched: (info) => switched.push({ chatId: info.chatId }),
+      onCallEnded: (info) => ended.push(info),
+    });
+    const surface = await openSurface(s.port, 'limit-g', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    gemini[0]!.emit('message', JSON.stringify(usage(120, 40)), false);
+    gemini[0]!.emit('message', JSON.stringify({ goAway: { timeLeft: '10s' } }), false);
+    gemini[0]!.emit('close', 1000, Buffer.from(''));
+
+    await until(() => expect(gemini).toHaveLength(2));
+    await until(() =>
+      expect(surface.events).toContainEqual({ type: 'audio.call_switched', sessionId: 'limit-g' }),
+    );
+    expect(switched).toEqual([{ chatId: 'c1' }]);
+    // The call is still on: no error shown, the socket is open.
+    expect(surface.events.some((e) => e.type === 'audio.error')).toBe(false);
+    expect(surface.ws.readyState).toBe(WebSocket.OPEN);
+    // The new session starts from the start context, as a fresh call does.
+    const setup = JSON.parse(gemini[1]!.sent[0]!) as {
+      setup: { systemInstruction: { parts: [{ text: string }] } };
+    };
+    expect(setup.setup.systemInstruction.parts[0].text).toContain('THE CHAT AS IT STANDS');
+    // The session the call lives on now is the new one.
+    await until(() => expect(s.sessionsOnChat('c1')).toHaveLength(1));
+
+    gemini[1]!.emit('message', JSON.stringify(usage(30, 10)), false);
+    surface.ws.send(JSON.stringify({ type: 'audio.session_end' }));
+    surface.ws.close();
+    await until(() => expect(ended).toHaveLength(1));
+    expect(ended[0]!.engine.tokens).toEqual({
+      textIn: 0,
+      audioIn: 150,
+      cachedIn: 0,
+      textOut: 0,
+      audioOut: 50,
+    });
+  });
+
+  test('an OpenAI session limit carries the call on the same way', async () => {
+    const switched: unknown[] = [];
+    const s = await start({}, undefined, {
+      ...on('openai'),
+      onCallSwitched: (info) => switched.push(info.chatId),
+    });
+    const surface = await openSurface(s.port, 'limit-o', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    openai[0]!.serverSend({ type: 'error', error: { code: 'session_expired', message: 'limit' } });
+    await until(() => expect(openai).toHaveLength(2));
+    await until(() =>
+      expect(surface.events).toContainEqual({ type: 'audio.call_switched', sessionId: 'limit-o' }),
+    );
+    expect(switched).toEqual(['c1']);
+    expect(surface.events.some((e) => e.type === 'audio.error')).toBe(false);
+    surface.ws.close();
+  });
+
+  test('an ElevenLabs call limit carries the call on in a new conversation, and both are costed', async () => {
+    const ended: Array<Parameters<NonNullable<AudioServerOptions['onCallEnded']>>[0]> = [];
+    const s = await start(
+      {},
+      { elevenlabs: true },
+      {
+        ...on('elevenlabs'),
+        onCallEnded: (info) => ended.push(info),
+      },
+    );
+    const surface = await openSurface(s.port, 'limit-e', 'voice-call', 'call');
+    const meta = (id: string) =>
+      JSON.stringify({
+        type: 'conversation_initiation_metadata',
+        conversation_initiation_metadata_event: {
+          conversation_id: id,
+          agent_output_audio_format: 'pcm_24000',
+          user_input_audio_format: 'pcm_16000',
+        },
+      });
+    await until(() => expect(eleven).toHaveLength(1));
+    (eleven[0] as unknown as EventEmitter).emit('message', meta('conv-1'));
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    (eleven[0] as unknown as EventEmitter).emit(
+      'close',
+      1000,
+      Buffer.from('Max call duration exceeded'),
+    );
+    await until(() => expect(eleven).toHaveLength(2));
+    await until(() =>
+      expect(surface.events).toContainEqual({ type: 'audio.call_switched', sessionId: 'limit-e' }),
+    );
+    expect(surface.events.some((e) => e.type === 'audio.error')).toBe(false);
+    (eleven[1] as unknown as EventEmitter).emit('message', meta('conv-2'));
+    surface.ws.send(JSON.stringify({ type: 'audio.session_end' }));
+    surface.ws.close();
+    await until(() => expect(ended).toHaveLength(1));
+    expect(ended[0]!.engine.conversationIds).toEqual(['conv-1', 'conv-2']);
+  });
+
+  test('a call that cannot be carried on after its limit ends loudly, never silently', async () => {
+    const s = await start({}, undefined, {
+      ...on('gemini'),
+      // The next session cannot be made: the timeline is what the session needs first.
+      makeTimeline: (() => {
+        let n = 0;
+        return () => {
+          if (++n > 1) throw new Error('no timeline for the second session');
+          return { userSaid() {}, beginReply: () => ({ set() {}, finish() {} }) };
+        };
+      })(),
+    });
+    const surface = await openSurface(s.port, 'limit-x', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    gemini[0]!.emit('message', JSON.stringify({ goAway: {} }), false);
+    gemini[0]!.emit('close', 1000, Buffer.from(''));
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.error', code: 'voice_session_limit' }),
+      ),
+    );
+    await surface.closed;
+  });
+
   test('a dictation is never costed as a call', async () => {
     const ended: unknown[] = [];
     const s = await start({}, undefined, {

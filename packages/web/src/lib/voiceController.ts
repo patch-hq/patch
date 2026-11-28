@@ -566,6 +566,7 @@ async function openCallSession(
         onNotice: (m) => useUiStore.getState().pushError(m),
         onChatSwitched: (id) => useVoiceStore.getState().setCallChat(id),
         onPassedToAgent: () => playCallSound('passed-to-agent'),
+        onCallSwitched: () => playCallSound('switched'),
         onHeartbeat: (frame) => l.heartbeat(attempt, frame),
         onError: (m) => {
           // The host went away under the call (it restarted, or the server

@@ -129,6 +129,10 @@ describe('a direct call on the phone', () => {
       '/api/voice/direct/turn',
       { chatId: 'c1', text: 'is the build green' },
     ]);
+    // spec/07 § Call lines — the chat's host is told the call opened, once.
+    expect(posts.filter(([p]) => p === '/api/voice/direct/start')).toEqual([
+      ['/api/voice/direct/start', { chatId: 'c1' }],
+    ]);
     useChatStore.setState({
       chats: { c1: { chatId: 'c1', chatStatus: { state: 'running', since: 5 } } },
     } as never);

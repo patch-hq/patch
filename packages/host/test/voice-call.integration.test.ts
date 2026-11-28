@@ -307,7 +307,7 @@ describe('a voice call, end to end', () => {
     c.hangUp();
     await vi.waitFor(() => expect(w.banners()).toHaveLength(1));
     // Two agent turns ran, at $0.20 each; neither is on the banner.
-    expect(w.banners()[0]).toMatch(/^\[call\] Call 0:\d\d · Gemini Flash · \$0/);
+    expect(w.banners()[0]).toMatch(/^\[call\] Call ended · 0:\d\d · Gemini Flash · \$0/);
     expect(w.banners()[0]).not.toMatch(/agent|\$0\.[2-9]/);
   });
 

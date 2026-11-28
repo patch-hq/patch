@@ -144,6 +144,8 @@ Under `auto-notify` the first two rungs are unchanged; the third does not ring. 
 
 When a sustained voice session IS open, both settings are moot — a `patch_call` speaks into that session (`07-voice-app.md` § Which surface it reaches), because ringing a user who is demonstrably already connected is the wrong doorbell.
 
+An answer a voice call was owed that lands after the call has ended follows the same setting (`07-voice-app.md` § Answers after hang-up): said on the voice device the call was on, else spoken aloud on the surface the user is at under `auto-notify`, or a notification that opens the chat under `notify`. The host sends it as `voice.result`, and the server applies the rules above, snoozed chats included.
+
 Silencing Patch altogether is the operating system's job, not a fourth value here: Do Not Disturb already does it, for every app at once.
 
 ## Direct replies vs `patch_notify`

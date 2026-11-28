@@ -72,7 +72,8 @@ import {
   type ElevenLabsFetch,
 } from './elevenlabs-agent.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
-import type { EngineCosting } from './voiceCost.js';
+import { mergeEngineCostings, type EngineCosting } from './voiceCost.js';
+import type { CallCarry } from './voiceAgentCall.js';
 import { verifyVoiceToken, VoiceTokenError, type VoiceTokenClaims } from './token-verifier.js';
 import { readKey, type KeySource } from './keySource.js';
 import { DeepgramDictationSession } from './deepgram-dictation.js';
@@ -335,6 +336,11 @@ export interface AudioServerOptions {
     endedAt: number;
     engine: EngineCosting;
   }) => void;
+  /**
+   * spec/07 § A provider's session limit — a call's provider session reached its
+   * limit and the call went on in a new one, on `chatId`.
+   */
+  onCallSwitched?: (info: { init: SessionInit; chatId: string }) => void;
   /** Test hooks. */
   nowMs?: () => number;
   /**
@@ -431,7 +437,10 @@ export interface AudioServerHandle {
 }
 
 interface ActiveSession {
+  /** The provider session the call is on now; a provider's session limit swaps it. */
   session: VoiceSessionLike;
+  /** What the provider sessions that reached their limit used, oldest first (spec/07 § Call cost). */
+  priorEngines: EngineCosting[];
   /** The session's id on the wire: its frames name it, whichever connection carries them. */
   id: string;
   /**
@@ -572,7 +581,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         chatId: active.session.getCurrentChatId(),
         startedAt: active.call.startedAt,
         endedAt: Date.now(),
-        engine: active.session.engineCosting(),
+        engine: mergeEngineCostings([...active.priorEngines, active.session.engineCosting()]),
       });
     }
     const stats = {
@@ -737,6 +746,12 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     /** The session this connection is on: its own, or the held one it resumed. */
     let key = urlSessionId;
     let pendingBinaryMeta: { samples: number } | undefined;
+    /**
+     * The provider session the call is on now. A provider's session limit swaps
+     * it for a new one mid-call (spec/07 § A provider's session limit), so
+     * frames always go to the call's entry, never to a session held here.
+     */
+    const current = (): VoiceSessionLike | undefined => sessions.get(key)?.session;
 
     ws.on('message', (data: Buffer | string, isBinary: boolean) => {
       if (isBinary) {
@@ -813,9 +828,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // still sends them, which is right: the phone is still with them.
         const live = sessions.get(key);
         if (live) live.lastActivityAt = Date.now();
-        void session.onMicFrame(pcm).catch((err: Error) => {
-          log.warn({ err: err.message }, 'audio: mic frame error');
-        });
+        void current()
+          ?.onMicFrame(pcm)
+          .catch((err: Error) => {
+            log.warn({ err: err.message }, 'audio: mic frame error');
+          });
         return;
       }
       // Text frame — JSON control envelope.
@@ -1153,70 +1170,116 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             'voice profiles are not applied on this engine; switch the device to OpenAI to use them',
           );
         }
-        if (voiceSurface !== 'dictation' && backend === 'gemini') {
-          const geminiKey = readKey(opts.geminiApiKey)!;
-          if (refuseChoice()) return;
+        // One voice agent session on the chosen provider. Also what a provider's
+        // session limit opens in place of the one that ended, from the call's
+        // `carry`; null when a refusal has already been sent.
+        const openHosted = (init: SessionInit, carry?: CallCarry): VoiceSessionLike | null => {
           if (!opts.makeTimeline) throw new Error('audio server: hosted voice needs makeTimeline');
-          const geminiVad = buildVad();
-          if (geminiVad === null) return;
-          session = new GeminiLiveSession(sessionInit, {
-            timeline: opts.makeTimeline(sessionInit),
+          const common = {
+            timeline: opts.makeTimeline(init),
             logger: sessionLog,
             sendAudio: sendAudioFn,
             sendBinary: hostedSendBinary,
             ...voiceAgentDeps(),
-            apiKey: geminiKey,
-            gate: {
-              makeVad: (): Vad => geminiVad,
-              transcriber: opts.whisper,
-            },
-            // refuseChoice() has refused a session with no model.
-            model: setup.model!,
             onFatal,
-            ...(device ? { spokenAloud: device.prompt() } : {}),
+            onLimit,
+            ...(carry ? { carry } : {}),
             ...managerDeps,
-            ...(opts.geminiWsCtor ? { wsCtor: opts.geminiWsCtor } : {}),
-            ...(opts.geminiWsUrl ? { wsUrl: opts.geminiWsUrl } : {}),
-          });
-        } else if (voiceSurface !== 'dictation' && backend === 'openai') {
-          const openaiKey = readKey(opts.openaiApiKey)!;
-          if (refuseChoice()) return;
-          if (!opts.makeTimeline) throw new Error('audio server: hosted voice needs makeTimeline');
-          session = new OpenAIRealtimeSession(sessionInit, {
-            timeline: opts.makeTimeline(sessionInit),
-            logger: sessionLog,
-            sendAudio: sendAudioFn,
-            sendBinary: hostedSendBinary,
-            ...voiceAgentDeps(),
-            apiKey: openaiKey,
-            // refuseChoice() has refused a session with no model.
-            model: setup.model!,
-            onFatal,
-            ...(device ? { device } : {}),
-            ...managerDeps,
-            ...(opts.openaiWsCtor ? { wsCtor: opts.openaiWsCtor } : {}),
-            ...(opts.openaiWsUrl ? { wsUrl: opts.openaiWsUrl } : {}),
-          });
-        } else if (voiceSurface !== 'dictation' && backend === 'elevenlabs') {
-          const elevenKey = readKey(opts.elevenLabsApiKey)!;
-          if (refuseChoice()) return;
-          if (!opts.makeTimeline) throw new Error('audio server: hosted voice needs makeTimeline');
-          session = new ElevenLabsAgentSession(sessionInit, {
-            timeline: opts.makeTimeline(sessionInit),
-            logger: sessionLog,
-            sendAudio: sendAudioFn,
-            sendBinary: hostedSendBinary,
-            ...voiceAgentDeps(),
-            apiKey: elevenKey,
-            // refuseChoice() has refused a session with no model.
+          };
+          if (backend === 'gemini') {
+            const geminiVad = buildVad();
+            if (geminiVad === null) return null;
+            return new GeminiLiveSession(init, {
+              ...common,
+              apiKey: readKey(opts.geminiApiKey)!,
+              gate: {
+                makeVad: (): Vad => geminiVad,
+                transcriber: opts.whisper,
+              },
+              // refuseChoice() has refused a session with no model.
+              model: setup.model!,
+              ...(device ? { spokenAloud: device.prompt() } : {}),
+              ...(opts.geminiWsCtor ? { wsCtor: opts.geminiWsCtor } : {}),
+              ...(opts.geminiWsUrl ? { wsUrl: opts.geminiWsUrl } : {}),
+            });
+          }
+          if (backend === 'openai') {
+            return new OpenAIRealtimeSession(init, {
+              ...common,
+              apiKey: readKey(opts.openaiApiKey)!,
+              model: setup.model!,
+              ...(device ? { device } : {}),
+              ...(opts.openaiWsCtor ? { wsCtor: opts.openaiWsCtor } : {}),
+              ...(opts.openaiWsUrl ? { wsUrl: opts.openaiWsUrl } : {}),
+            });
+          }
+          return new ElevenLabsAgentSession(init, {
+            ...common,
+            apiKey: readKey(opts.elevenLabsApiKey)!,
             llm: setup.model!,
-            onFatal,
             ...(device ? { spokenAloud: device.prompt() } : {}),
-            ...managerDeps,
             ...(opts.elevenLabsWsCtor ? { wsCtor: opts.elevenLabsWsCtor } : {}),
             ...(opts.elevenLabsFetch ? { fetchImpl: opts.elevenLabsFetch } : {}),
             ...(opts.elevenLabsApiBase ? { apiBase: opts.elevenLabsApiBase } : {}),
           });
+        };
+        // spec/07 § A provider's session limit — the provider ended its session
+        // at its own limit. The call is not over: a new provider session takes
+        // its place, starting from the chat as it stands and carrying what the
+        // call still owes; the device plays the switch-over sound.
+        const onLimit = (carry: CallCarry): void => {
+          const entry = sessions.get(start.sessionId);
+          if (entry === undefined) return;
+          try {
+            const prior = entry.session;
+            const closing = prior.close();
+            entry.priorEngines.push(prior.engineCosting());
+            closing.catch((err: Error) => {
+              log.warn(
+                { err: err.message, sessionId: start.sessionId },
+                'audio: old session close',
+              );
+            });
+            // The ring's reason was told at the start; the carried call is not a new ring.
+            const { callReason: _told, ...rest } = sessionInit;
+            const next = openHosted(
+              { ...rest, chatId: carry.chatId, mode: prior.getMode() },
+              carry,
+            );
+            if (next === null) throw new Error('the new provider session could not be opened');
+            entry.session = next;
+            next.onSessionStart();
+            if (entry.held !== undefined) next.setLine(false);
+            log.info(
+              {
+                sessionId: start.sessionId,
+                chatId: carry.chatId,
+                switches: entry.priorEngines.length,
+              },
+              'audio: provider session limit reached, the call went on in a new session',
+            );
+            sendAudioFn({ type: 'audio.call_switched', sessionId: start.sessionId });
+            opts.onCallSwitched?.({ init: sessionInit, chatId: carry.chatId });
+          } catch (err) {
+            log.error(
+              { err: (err as Error).message, sessionId: start.sessionId },
+              'audio: could not carry the call on after its provider session limit',
+            );
+            const message = `The call reached its limit and could not carry on: ${(err as Error).message}`;
+            sendAudioFn({
+              type: 'audio.error',
+              code: 'voice_session_limit',
+              message,
+              sessionId: start.sessionId,
+            });
+            onFatal(message);
+          }
+        };
+        if (hosted) {
+          if (refuseChoice()) return;
+          const made = openHosted(sessionInit);
+          if (made === null) return;
+          session = made;
         } else if (dictationEngine === 'local') {
           // Parakeet on this computer runs in the desktop app and never opens a
           // session here. One that arrives is a surface that cannot run it (a
@@ -1303,6 +1366,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         session.onSessionStart();
         sessions.set(start.sessionId, {
           session,
+          priorEngines: [],
           id: start.sessionId,
           link,
           lastActivityAt: Date.now(),
@@ -1375,9 +1439,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             rejectConn(ws, 'invalid_frame', 'speak sessionId mismatch with this session');
             return;
           }
-          void session.speak(parsed.text).catch((err: Error) => {
-            log.warn({ err: err.message, sessionId: urlSessionId }, 'audio: speak failed');
-          });
+          void current()
+            ?.speak(parsed.text)
+            .catch((err: Error) => {
+              log.warn({ err: err.message, sessionId: urlSessionId }, 'audio: speak failed');
+            });
           break;
         }
         case 'audio.mode': {
@@ -1387,7 +1453,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           }
           // spec/07 § Session modes — one session, two policies: both modes run
           // on the one voice agent, so the switch is always in place.
-          session.setMode(parsed.mode);
+          current()?.setMode(parsed.mode);
           break;
         }
         case 'audio.session_end': {

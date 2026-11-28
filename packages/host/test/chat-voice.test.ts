@@ -24,11 +24,11 @@ import type { VoiceSessionLike } from '../src/audio/voice-session-like.js';
 import type { SessionInit } from '../src/audio/session.js';
 import type { StartMessage } from '../src/audio/voiceAgent.js';
 import { createChatLookup, type ChatEntry } from '../src/audio/chatLookup.js';
-import { costDirectCall, ZERO_TOKENS } from '../src/audio/voiceCost.js';
+import { costDirectCall, ZERO_TOKENS, type RealCharge } from '../src/audio/voiceCost.js';
 
 const silent = pino({ level: 'silent' });
 
-function setup() {
+function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'patch-chatvoice-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-chatvoice-folder-')));
   const events: WireEvent[] = [];
@@ -114,6 +114,7 @@ function setup() {
     ledger,
     logger: silent,
     onCosted,
+    ...extra,
     // The host's clock, so ages read from the record and from events agree.
     now: () => Date.UTC(2026, 9, 4, 12),
   });
@@ -552,7 +553,7 @@ describe('chat voice glue', () => {
       },
     });
     expect(messages(events).map((m) => [m.role, m.content])).toEqual([
-      ['system', '[call] Call 0:52 · Gemini Flash · $0.017 · 5,000 tokens in / 600 out'],
+      ['system', '[call] Call ended · 0:52 · Gemini Flash · $0.017 · 5,000 tokens in / 600 out'],
     ]);
     const t = ledger.totals(Date.UTC(2026, 9, 10));
     expect(t.monthCalls).toBe(1);
@@ -578,13 +579,13 @@ describe('chat voice glue', () => {
       }),
     );
     expect(messages(events).map((m) => [m.role, m.content])).toEqual([
-      ['system', '[call] Call 1:05 · Groq Whisper → Android · $0.00022'],
+      ['system', '[call] Call ended · 1:05 · Groq Whisper → Android · $0.00022'],
     ]);
     expect(ledger.totals(Date.UTC(2026, 9, 10)).monthCalls).toBe(1);
     expect(onCosted).toHaveBeenCalledTimes(1);
   });
 
-  it('writes no call line for an ElevenLabs agent that never opened', async () => {
+  it('writes no cost line, only that it never connected, for an ElevenLabs agent that never opened', async () => {
     const { daemon, events, folder, glue, onCosted } = setup();
     const chatId = await daemon.spawnChat({ folder });
     glue.callEnded({
@@ -601,7 +602,9 @@ describe('chat voice glue', () => {
       },
     });
     await new Promise((r) => setTimeout(r, 20));
-    expect(messages(events)).toEqual([]);
+    expect(messages(events).map((m) => m.content)).toEqual([
+      '[call] Call ended · it never connected',
+    ]);
     expect(onCosted).not.toHaveBeenCalled();
   });
 
@@ -611,6 +614,203 @@ describe('chat voice glue', () => {
     const tl = glue.makeTimeline(init(chatId));
     for (const blank of ['', '   ', '…', '...', ' . ', '?']) tl.userSaid(chatId, blank);
     expect(messages(events)).toEqual([]);
+  });
+
+  describe('after the call has ended (spec/07 § Answers after hang-up, § Call lines)', () => {
+    const results = (events: WireEvent[]) =>
+      events.filter(
+        (e): e is Extract<WireEvent, { type: 'voice.result' }> => e.type === 'voice.result',
+      );
+    const lines = (events: WireEvent[]) =>
+      messages(events)
+        .filter((m) => m.role === 'system')
+        .map((m) => m.content);
+    const endCall = (glue: ReturnType<typeof setup>['glue'], chatId: string) =>
+      glue.callEnded({
+        init: init(chatId),
+        chatId,
+        startedAt: Date.UTC(2026, 9, 4, 12),
+        endedAt: Date.UTC(2026, 9, 4, 12, 4, 12),
+        engine: { backend: 'local', model: 'local', tokens: null, stt: null },
+      });
+
+    it('a call opening leaves a quiet Call started line', async () => {
+      const { daemon, events, folder, glue } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      events.length = 0;
+      glue.callStarted(init(chatId));
+      expect(lines(events)).toEqual(['[call] Call started']);
+    });
+
+    it('a direct call opening leaves the same line', async () => {
+      const { daemon, events, folder, glue } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      events.length = 0;
+      glue.directCallStarted({ chatId });
+      expect(lines(events)).toEqual(['[call] Call started']);
+    });
+
+    it('a provider limit leaves a line saying the call carried on in a new session', async () => {
+      const { daemon, events, folder, glue } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      events.length = 0;
+      glue.callSwitched({ init: init(chatId), chatId });
+      expect(lines(events)).toEqual([
+        '[call] The call reached its limit, so Patch started a new one',
+      ]);
+    });
+
+    it('the end line is the cost line, one line, saying a job is still running', async () => {
+      const { daemon, events, folder, glue, byId, holdTurns } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      const { session } = fakeSession(chatId);
+      byId.set('sess-1', session);
+      holdTurns();
+      glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
+      events.length = 0;
+      endCall(glue, chatId);
+      expect(lines(events)).toEqual([
+        '[call] Call ended · 4:12 · Local · $0 · 1 job still running',
+      ]);
+    });
+
+    it('says how many hand-offs are still running when there are several', async () => {
+      const { daemon, events, folder, glue, byId, holdTurns } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      byId.set('sess-1', fakeSession(chatId).session);
+      holdTurns();
+      glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'one', source });
+      glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'two', source });
+      events.length = 0;
+      endCall(glue, chatId);
+      expect(lines(events)[0]).toMatch(/ · 2 hand-offs still running$/);
+    });
+
+    it('a call that ran in two ElevenLabs conversations has both charges added in its one line', async () => {
+      const lookup = vi.fn(
+        async (id: string): Promise<RealCharge> =>
+          id === 'conv-1'
+            ? { credits: 100, usd: null, creditsLeft: 900 }
+            : { credits: 40, usd: null, creditsLeft: 860 },
+      );
+      const { daemon, events, folder, glue } = setup({ lookupRealCharge: lookup });
+      const chatId = await daemon.spawnChat({ folder });
+      events.length = 0;
+      glue.callEnded({
+        init: init(chatId),
+        chatId,
+        startedAt: Date.UTC(2026, 9, 4, 12),
+        endedAt: Date.UTC(2026, 9, 4, 13, 2),
+        engine: {
+          backend: 'elevenlabs',
+          model: 'claude-haiku-4-5',
+          tokens: ZERO_TOKENS,
+          stt: null,
+          agentSeconds: 3725,
+          conversationIds: ['conv-1', 'conv-2'],
+        },
+      });
+      await vi.waitFor(() => expect(lines(events)).toHaveLength(1));
+      expect(lookup).toHaveBeenCalledTimes(2);
+      expect(lines(events)[0]).toBe(
+        '[call] Call ended · 62:00 · ElevenLabs Haiku · 140 credits · 860 left this month',
+      );
+    });
+
+    it('a call that ends owing nothing says nothing is running', async () => {
+      const { daemon, events, folder, glue } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      events.length = 0;
+      endCall(glue, chatId);
+      expect(lines(events)).toEqual(['[call] Call ended · 4:12 · Local · $0']);
+    });
+
+    it('a hand-off answered after hang-up reaches the user, and is still on its chat row', async () => {
+      const { daemon, events, folder, glue, byId, holdTurns, releaseTurns } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      byId.set('sess-1', fakeSession(chatId).session);
+      holdTurns();
+      glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
+      byId.delete('sess-1');
+      endCall(glue, chatId);
+      expect(results(events)).toEqual([]);
+      releaseTurns();
+      await vi.waitFor(() => expect(results(events)).toHaveLength(1));
+      // A call on a computer: no device named, the server's reach rules decide.
+      expect(results(events)[0]).toEqual({
+        type: 'voice.result',
+        chatId,
+        message: 'agent says hi',
+      });
+      expect(handoffs(events).at(-1)).toMatchObject({ state: 'answered', answer: 'agent says hi' });
+    });
+
+    it('an answer after a call on a voice device names that device, so it is said there', async () => {
+      const { daemon, events, folder, glue, byId, holdTurns, releaseTurns } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      byId.set('sess-1', fakeSession(chatId).session);
+      holdTurns();
+      glue.link.passToAgent({
+        sessionId: 'sess-1',
+        chatId,
+        request: 'Add milk',
+        source: { kind: 'voice-device', deviceId: 'kitchen' },
+      });
+      byId.delete('sess-1');
+      endCall(glue, chatId);
+      releaseTurns();
+      await vi.waitFor(() => expect(results(events)).toHaveLength(1));
+      expect(results(events)[0]).toMatchObject({ chatId, deviceId: 'kitchen' });
+    });
+
+    it('a hand-off that fails after hang-up reaches the user with the failure', async () => {
+      const { daemon, events, folder, glue, byId } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      byId.set('sess-1', fakeSession(chatId).session);
+      daemon.sendInput = (): Promise<void> => Promise.reject(new Error('the agent is gone'));
+      glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
+      byId.delete('sess-1');
+      endCall(glue, chatId);
+      await vi.waitFor(() => expect(results(events)).toHaveLength(1));
+      expect(results(events)[0]!.message).toBe('"Add milk" failed: the agent is gone');
+    });
+
+    it('a call still open gets its answer pushed, not sent after hang-up', async () => {
+      const { daemon, events, folder, glue, byId, open, holdTurns, releaseTurns } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      const { session, pushed } = fakeSession(chatId);
+      byId.set('sess-1', session);
+      open.push(session);
+      holdTurns();
+      glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
+      releaseTurns();
+      await vi.waitFor(() => expect(pushed).toHaveLength(1));
+      expect(results(events)).toEqual([]);
+    });
+
+    it('a message to another chat that has not answered counts as a job still running', async () => {
+      const { daemon, events, folder, glue, listing, replies } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      const other = await daemon.spawnChat({ folder });
+      listing.push({ chatId: other, name: 'Garden', status: 'active' } as ChatEntry);
+      const sent = await glue.link.sendToChat({
+        sessionId: 'sess-1',
+        chatId,
+        chat: 'Garden',
+        message: 'water the ferns',
+      });
+      if (!sent.ok) throw new Error('not sent');
+      events.length = 0;
+      endCall(glue, chatId);
+      expect(lines(events)[0]).toMatch(/ · 1 job still running$/);
+      replies.get(other)!.resolve('done');
+      await sent.reply;
+    });
+
+    it('an unreachable chat is logged, not thrown into the provider', async () => {
+      const { glue } = setup();
+      expect(() => glue.link.afterHangup({ chatId: 'nope', source, text: 'late' })).not.toThrow();
+    });
   });
 
   it('puts the line in the chat the moment the call ends, whatever the agent is doing', async () => {
@@ -635,7 +835,7 @@ describe('chat voice glue', () => {
       messages(events)
         .filter((m) => m.role === 'system')
         .map((m) => m.content),
-    ).toEqual(['[call] Call 0:10 · Local · $0']);
+    ).toEqual(['[call] Call ended · 0:10 · Local · $0']);
     releaseTurns();
     await turn;
   });

@@ -388,6 +388,14 @@ export function newDirectCallMeter(): DirectCallMeter {
   return { utteranceSeconds: [], ttsRequests: 0, ttsCharacters: 0 };
 }
 
+/** Tell the chat's host a direct call has opened, so it leaves the `Call started` line. */
+export async function reportDirectCallStart(args: {
+  post: DirectCallPost;
+  chatId: string;
+}): Promise<void> {
+  await args.post('/api/voice/direct/start', { chatId: args.chatId });
+}
+
 /**
  * Tell the chat's host the call has ended, with what its cloud engines were
  * sent, so it costs the call and writes its line into the chat. Every direct

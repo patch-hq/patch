@@ -182,8 +182,48 @@ export interface EngineCosting {
   stt: SttUsage | null;
   /** ElevenLabs only: seconds the agent conversation was open (what it bills by). */
   agentSeconds?: number;
-  /** ElevenLabs only: the conversation id, to ask ElevenLabs what it charged. */
-  conversationId?: string;
+  /**
+   * ElevenLabs only: the conversation ids, to ask ElevenLabs what it charged.
+   * One per provider session; a call that reached a provider's session limit
+   * has more than one (spec/07 § A provider's session limit).
+   */
+  conversationIds?: string[];
+}
+
+const addStt = (a: SttUsage, b: SttUsage): SttUsage => ({
+  requests: a.requests + b.requests,
+  audioSeconds: a.audioSeconds + b.audioSeconds,
+  billedSeconds: a.billedSeconds + b.billedSeconds,
+});
+
+/**
+ * What one call used across its provider sessions, oldest first: a provider's
+ * session limit ends a session and the call goes on in the next, so the call's
+ * cost is all of them. Every part is the same provider and model.
+ */
+export function mergeEngineCostings(parts: EngineCosting[]): EngineCosting {
+  const [first, ...rest] = parts;
+  if (first === undefined) throw new Error('a call has at least one provider session to cost');
+  return rest.reduce<EngineCosting>((a, b) => {
+    if (a.backend !== b.backend || a.model !== b.model) {
+      throw new Error(
+        `a call's provider sessions share one engine, got ${a.backend}/${a.model} and ${b.backend}/${b.model}`,
+      );
+    }
+    const agentSeconds =
+      a.agentSeconds === undefined && b.agentSeconds === undefined
+        ? undefined
+        : (a.agentSeconds ?? 0) + (b.agentSeconds ?? 0);
+    const conversationIds = [...(a.conversationIds ?? []), ...(b.conversationIds ?? [])];
+    return {
+      backend: a.backend,
+      model: a.model,
+      tokens: a.tokens && b.tokens ? addTokens(a.tokens, b.tokens) : (a.tokens ?? b.tokens),
+      stt: a.stt && b.stt ? addStt(a.stt, b.stt) : (a.stt ?? b.stt),
+      ...(agentSeconds !== undefined ? { agentSeconds } : {}),
+      ...(conversationIds.length > 0 ? { conversationIds } : {}),
+    };
+  }, first);
 }
 
 /** What ElevenLabs reported for a call and the plan after it. A failed lookup is `error`, never a guess. */
@@ -198,6 +238,23 @@ export type RealCharge =
     }
   | { error: string };
 
+/**
+ * What ElevenLabs charged across a call's conversations, oldest first. One that
+ * could not be read makes the whole call's charge unknown, never a partial sum.
+ */
+export function mergeRealCharges(charges: RealCharge[]): RealCharge {
+  const failed = charges.flatMap((c) => ('error' in c ? [c.error] : []));
+  if (failed.length > 0) return { error: failed.join('; ') };
+  const ok = charges as Exclude<RealCharge, { error: string }>[];
+  const last = ok[ok.length - 1]!;
+  return {
+    credits: ok.reduce((n, c) => n + c.credits, 0),
+    usd: ok.every((c) => c.usd !== null) ? ok.reduce((n, c) => n + (c.usd ?? 0), 0) : null,
+    creditsLeft: last.creditsLeft,
+    ...(last.leftError !== undefined ? { leftError: last.leftError } : {}),
+  };
+}
+
 /** One costed session, as stored on disk and summarised into the chat. */
 export interface CallCosting {
   sessionId: string;
@@ -210,7 +267,7 @@ export interface CallCosting {
   tokens: EngineTokens | null;
   stt: SttUsage | null;
   agentSeconds?: number;
-  conversationId?: string;
+  conversationIds?: string[];
   /** `null` = the engine's price is unknown. */
   engineUsd: number | null;
   /** ElevenLabs: what the call really cost, from ElevenLabs. */
@@ -296,7 +353,7 @@ export function costCall(args: {
     tokens: engine.tokens,
     stt: engine.stt,
     ...(engine.agentSeconds !== undefined ? { agentSeconds: engine.agentSeconds } : {}),
-    ...(engine.conversationId !== undefined ? { conversationId: engine.conversationId } : {}),
+    ...(engine.conversationIds !== undefined ? { conversationIds: engine.conversationIds } : {}),
     engineUsd,
     handoffs: args.handoffs,
   };
@@ -352,9 +409,18 @@ function realChargeParts(real: RealCharge | undefined): string[] {
   return out;
 }
 
-/** The one quiet line a session leaves in its chat. */
-export function callSummaryLine(c: CallCosting): string {
-  const parts = [`Call ${formatDuration(c.endedAt - c.startedAt)}`, engineName(c)];
+/** What a call that has ended still owes, for its line: absent when nothing. */
+export function stillRunning(owed: number): string | null {
+  if (owed <= 0) return null;
+  return owed === 1 ? '1 job still running' : `${owed} hand-offs still running`;
+}
+
+/**
+ * The one quiet line a session leaves in its chat when it ends (spec/07 § Call
+ * lines): that it ended, how long it was, what it cost, and what it still owes.
+ */
+export function callSummaryLine(c: CallCosting, owed = 0): string {
+  const parts = [`Call ended · ${formatDuration(c.endedAt - c.startedAt)}`, engineName(c)];
   if (c.backend === 'elevenlabs') {
     parts.push(...realChargeParts(c.real));
   } else {
@@ -368,6 +434,8 @@ export function callSummaryLine(c: CallCosting): string {
       parts.push(`${tin.toLocaleString('en-GB')} tokens in / ${tout.toLocaleString('en-GB')} out`);
     }
   }
+  const running = stillRunning(owed);
+  if (running !== null) parts.push(running);
   return parts.join(' · ');
 }
 

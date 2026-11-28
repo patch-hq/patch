@@ -69,6 +69,7 @@ function makeDeps(overrides: Partial<ElevenLabsAgentDeps> = {}, failPath?: strin
   const last: { ws?: FakeWs } = {};
   const { link, passed } = fakeVoiceAgentLink();
   const onFatal = vi.fn();
+  const onLimit = vi.fn();
   const timeline = new FakeTimeline();
   let n = 0;
   const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
@@ -105,10 +106,11 @@ function makeDeps(overrides: Partial<ElevenLabsAgentDeps> = {}, failPath?: strin
     wsCtor,
     fetchImpl: fetchImpl as unknown as ElevenLabsAgentDeps['fetchImpl'],
     onFatal,
+    onLimit,
     timeline,
     ...overrides,
   };
-  return { deps, events, binary, rest, last, passed, link, onFatal, timeline };
+  return { deps, events, binary, rest, last, passed, link, onFatal, onLimit, timeline };
 }
 
 const metadata = (out = 'pcm_24000', inp = 'pcm_16000') => ({
@@ -248,14 +250,24 @@ describe('ElevenLabsAgentSession — provisioning', () => {
     ]);
   });
 
-  test('hitting the max call duration is reported as a time limit, not a generic close', async () => {
-    const { deps, events, onFatal, last } = makeDeps();
+  test('hitting the max call duration carries the call on in a new session, with no error', async () => {
+    const { deps, events, onFatal, onLimit, last } = makeDeps();
     const session = new ElevenLabsAgentSession(makeInit(), deps);
     const ws = await open(session, last);
     ws.emit('close', 1000, Buffer.from('Max call duration exceeded'));
-    expect(onFatal).toHaveBeenCalled();
-    const err = events.find((e) => e.type === 'audio.error') as { message: string };
-    expect(err.message).toBe('The call reached its time limit. Retry to continue.');
+    expect(onLimit).toHaveBeenCalledTimes(1);
+    expect(onLimit.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1', openHandoffs: 0 });
+    expect(onFatal).not.toHaveBeenCalled();
+    expect(events.some((e) => e.type === 'audio.error')).toBe(false);
+  });
+
+  test('any other close is still a failure, never taken for the limit', async () => {
+    const { deps, onFatal, onLimit, last } = makeDeps();
+    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.emit('close', 1011, Buffer.from('internal'));
+    expect(onLimit).not.toHaveBeenCalled();
+    expect(onFatal).toHaveBeenCalledTimes(1);
   });
 
   test('a rejected provisioning call is fatal and reported — no fallback', async () => {

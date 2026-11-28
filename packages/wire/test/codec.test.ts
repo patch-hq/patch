@@ -1796,6 +1796,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     ok: true,
     pcmBase64: 'AAA=',
   },
+  'patch.voice.direct_call_start': { type: 'patch.voice.direct_call_start', chatId: 'c1' },
   'patch.voice.direct_call_end': {
     type: 'patch.voice.direct_call_end',
     chatId: 'c1',
@@ -1955,6 +1956,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     chatId: 'c1',
     message: 'urgent: prod is down, picking up?',
   },
+  'voice.result': { type: 'voice.result', chatId: 'c1', message: 'Milk is on the list' },
   'chat.call_request': {
     type: 'chat.call_request',
     callId: 'call-1',
@@ -2390,6 +2392,14 @@ describe('codec', () => {
   test('decode rejects chat.call_response with invalid response', () => {
     const bad = { type: 'chat.call_response', callId: 'c', response: 'maybe' };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
+  });
+
+  test('voice.result carries the voice device the call was on, and refuses an empty answer', () => {
+    const ev = { type: 'voice.result', chatId: 'c1', message: 'done', deviceId: 'kitchen' };
+    expect(decode(encode(ev as WireEvent))).toEqual(ev);
+    expect(() =>
+      decode(JSON.stringify({ type: 'voice.result', chatId: 'c1', message: '' })),
+    ).toThrow(WireDecodeError);
   });
 
   test('decode rejects patch.call missing chatId', () => {

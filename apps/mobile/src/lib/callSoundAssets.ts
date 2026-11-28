@@ -11,6 +11,7 @@ import paused from '../../assets/sounds/call_paused.wav';
 import ended from '../../assets/sounds/call_ended.wav';
 import agentCalling from '../../assets/sounds/call_agent_calling.wav';
 import agentWorking from '../../assets/sounds/call_agent_working.wav';
+import switched from '../../assets/sounds/call_switched.wav';
 import failed from '../../assets/sounds/call_failed.wav';
 import type { CallSoundName } from './callSounds';
 
@@ -24,5 +25,6 @@ export const CALL_SOUND_ASSETS: Record<CallSoundName, number> = {
   ended,
   'agent-calling': agentCalling,
   'agent-working': agentWorking,
+  switched,
   failed,
 };

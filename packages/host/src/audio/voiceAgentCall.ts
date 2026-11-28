@@ -57,6 +57,18 @@ export interface VoiceAgentEngine {
   playbackLeftMs(): number;
 }
 
+/**
+ * What a call holds that outlives its provider session: where it is, the
+ * hand-offs still owed and the answers waiting to be spoken. A provider's
+ * session limit ends the session, not the call; the next session starts from
+ * this (spec/07 § A provider's session limit).
+ */
+export interface CallCarry {
+  chatId: string;
+  openHandoffs: number;
+  pushes: Push[];
+}
+
 export interface VoiceAgentCallOptions {
   link: VoiceAgentLink;
   sessionId: string;
@@ -69,6 +81,8 @@ export interface VoiceAgentCallOptions {
   toolbox: VoiceToolbox;
   /** The call answers an agent's ring: why it rang (spec/07 § Agent-initiated voice). */
   callReason?: string;
+  /** Set when this session carries on a call whose last provider session reached its limit. */
+  carry?: CallCarry;
 }
 
 /**
@@ -78,7 +92,7 @@ export interface VoiceAgentCallOptions {
 export const GOODBYE_MAX_MS = 15_000;
 
 /** A pushed message waiting for a quiet moment. */
-interface Push {
+export interface Push {
   text: string;
   handoffSettled: boolean;
   queuedAt: number;
@@ -105,7 +119,16 @@ export class VoiceAgentCall {
 
   constructor(opts: VoiceAgentCallOptions) {
     this.opts = opts;
-    this.chat = opts.chatId;
+    this.chat = opts.carry?.chatId ?? opts.chatId;
+    if (opts.carry) {
+      this.open = opts.carry.openHandoffs;
+      this.pushes.push(...opts.carry.pushes);
+    }
+  }
+
+  /** What the next provider session needs to carry this call on (see {@link CallCarry}). */
+  carry(): CallCarry {
+    return { chatId: this.chat, openHandoffs: this.open, pushes: [...this.pushes] };
   }
 
   /**
@@ -220,8 +243,18 @@ export class VoiceAgentCall {
    * Something for the voice agent to speak about. Held until the line is
    * quiet; sent in the order pushes arrived.
    */
-  push(text: string, opts: { handoffSettled?: boolean } = {}): void {
-    if (this.closed) return;
+  push(text: string, opts: { handoffSettled?: boolean; afterHangup?: string } = {}): void {
+    if (this.closed) {
+      // The call has ended: an answer it was owed reaches the user another way.
+      if (opts.afterHangup !== undefined) {
+        this.opts.link.afterHangup({
+          chatId: this.chat,
+          source: this.opts.source,
+          text: opts.afterHangup,
+        });
+      }
+      return;
+    }
     this.pushes.push({ text, handoffSettled: opts.handoffSettled === true, queuedAt: Date.now() });
     this.flush();
   }
@@ -297,7 +330,12 @@ export class VoiceAgentCall {
           return await link.chatStatus(this.chat, arg('chat'));
         case SEND_TO_CHAT_TOOL_NAME: {
           const message = arg('message');
-          const sent = await link.sendToChat({ chatId: this.chat, chat: arg('chat'), message });
+          const sent = await link.sendToChat({
+            sessionId,
+            chatId: this.chat,
+            chat: arg('chat'),
+            message,
+          });
           if (!sent.ok) return sent.message;
           this.handoffOpened();
           this.opts.sendAudio({ type: 'audio.passed_to_agent', sessionId });
@@ -397,7 +435,7 @@ export class VoiceAgentCall {
             [`Chat: ${name}`, `Your message: ${message}`],
             text,
           ),
-          { handoffSettled: true },
+          { handoffSettled: true, afterHangup: `${name} replied: ${text.trim()}` },
         );
       },
       (err: Error) => {
@@ -411,7 +449,7 @@ export class VoiceAgentCall {
             [`Chat: ${name}`, `Your message: ${message}`],
             `It failed: ${err.message}`,
           ),
-          { handoffSettled: true },
+          { handoffSettled: true, afterHangup: `${name} could not answer: ${err.message}` },
         );
       },
     );

@@ -121,6 +121,7 @@ function makeDeps(overrides: Partial<GeminiLiveDeps> = {}): {
     apiKey: 'test-key',
     wsCtor,
     timeline,
+    onLimit: vi.fn(),
     ...overrides,
   };
   return { deps, audioEvents, binaryFrames, lastWs, passed, link, timeline };
@@ -795,6 +796,32 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
       code: 'gemini_unavailable',
       message: expect.stringContaining('1011: internal'),
     });
+  });
+
+  test('Gemini ending the session at its limit (goAway, then close) carries the call on, with no error', async () => {
+    const onFatal = vi.fn();
+    const onLimit = vi.fn();
+    const { deps, lastWs, audioEvents } = makeDeps({ onFatal, onLimit });
+    const session = new GeminiLiveSession(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    ws.serverSend({ goAway: { timeLeft: '30s' } });
+    expect(onLimit).not.toHaveBeenCalled();
+    ws.emit('close', 1000, Buffer.from(''));
+    expect(onLimit).toHaveBeenCalledTimes(1);
+    expect(onLimit.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1', openHandoffs: 0 });
+    expect(onFatal).not.toHaveBeenCalled();
+    expect(audioEvents.some((e) => e.type === 'audio.error')).toBe(false);
+  });
+
+  test('Gemini closing with no goAway is still a failure, never taken for a limit', async () => {
+    const onLimit = vi.fn();
+    const onFatal = vi.fn();
+    const { deps, lastWs } = makeDeps({ onLimit, onFatal });
+    const session = new GeminiLiveSession(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    ws.emit('close', 1011, Buffer.from('internal'));
+    expect(onLimit).not.toHaveBeenCalled();
+    expect(onFatal).toHaveBeenCalledTimes(1);
   });
 
   test('Gemini closing before setupComplete (bad model/key) fails the session instead of hanging', async () => {

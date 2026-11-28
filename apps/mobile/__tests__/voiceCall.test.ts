@@ -529,6 +529,14 @@ describe('audio WS message dispatch', () => {
     expect(playCallSoundMock).toHaveBeenCalledWith('passed-to-agent');
   });
 
+  it('audio.call_switched plays the switch-over sound and leaves the call as it was', async () => {
+    const sock = await openCall();
+    playCallSoundMock.mockClear();
+    sock.emitMessage(JSON.stringify({ type: 'audio.call_switched', sessionId: 'sess-1' }));
+    expect(playCallSoundMock).toHaveBeenCalledWith('switched');
+    expect(useVoiceStore.getState().activeSession?.sessionId).toBe('sess-1');
+  });
+
   it('audio.chat_switched moves the call, and its notification, to the new chat', async () => {
     const sock = await openCall();
     sock.emitMessage(

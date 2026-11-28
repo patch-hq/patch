@@ -143,6 +143,10 @@ describe('direct call', () => {
         close: () => {},
       }),
     });
+    // spec/07 § Call lines — the chat's host is told the call opened, once.
+    expect(posts.filter(([p]) => p.endsWith('/start'))).toEqual([
+      ['/api/voice/direct/start', { chatId: 'c1' }],
+    ]);
     render(<VoiceBar />);
     // The line is up once the microphone is: connected plays, connecting stops.
     expect(sounds.cues).toContain('connected');

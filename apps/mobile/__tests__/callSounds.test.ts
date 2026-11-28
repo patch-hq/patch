@@ -16,6 +16,7 @@ vi.mock('../src/lib/callSoundAssets', () => ({
     ended: 7,
     'agent-calling': 8,
     'agent-working': 9,
+    switched: 11,
     failed: 10,
   },
 }));
@@ -55,10 +56,11 @@ describe('call sounds', () => {
 
   it('preloads every sound from its own bundled file at app start, loops marked', async () => {
     await preloadCallSounds();
-    expect(native.preload).toHaveBeenCalledTimes(10);
+    expect(native.preload).toHaveBeenCalledTimes(11);
     expect(native.preload).toHaveBeenCalledWith('reconnected', 'call_sound_5', false);
     expect(native.preload).toHaveBeenCalledWith('connecting', 'call_sound_1', true);
     expect(native.preload).toHaveBeenCalledWith('agent-working', 'call_sound_9', true);
+    expect(native.preload).toHaveBeenCalledWith('switched', 'call_sound_11', false);
   });
 
   it('starting the connecting loop reaches the native player in the same tick', () => {

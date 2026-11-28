@@ -216,6 +216,7 @@ describe('Gemini Live on a Manager call', () => {
     });
     await vi.waitFor(() => expect(ws.toolResponses()).toHaveLength(1));
     expect(link.sendToChat).toHaveBeenCalledWith({
+      sessionId: expect.any(String),
       chatId: MANAGER_CHAT_ID,
       chat: 'garden',
       message: 'use ferns',
@@ -243,6 +244,7 @@ describe('Gemini Live on a Manager call', () => {
     await vi.waitFor(() => expect(ws.toolResponses()).toHaveLength(1));
     expect(ws.toolResponses()[0]!['response'].result).toBe('received');
     expect(link.sendToChat).toHaveBeenCalledWith({
+      sessionId: expect.any(String),
       chatId: 'chat-1',
       chat: 'garden',
       message: 'status?',
@@ -416,6 +418,7 @@ describe('OpenAI Realtime on a Manager call', () => {
     expect(item).toMatchObject({ type: 'function_call_output', call_id: 'o1' });
     expect(JSON.parse(item.output).result).toBe('received');
     expect(link.sendToChat).toHaveBeenCalledWith({
+      sessionId: expect.any(String),
       chatId: MANAGER_CHAT_ID,
       chat: 'garden',
       message: 'use ferns',
@@ -537,6 +540,7 @@ describe('ElevenLabs Agents on a Manager call', () => {
     expect(result['is_error']).toBe(false);
     expect(result['result']).toBe('received');
     expect(sendLink.sendToChat).toHaveBeenCalledWith({
+      sessionId: expect.any(String),
       chatId: MANAGER_CHAT_ID,
       chat: 'garden',
       message: 'use ferns',
