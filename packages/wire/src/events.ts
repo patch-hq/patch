@@ -2623,8 +2623,8 @@ const McpServerBase = {
     .regex(/^[A-Za-z0-9_-]{1,64}$/)
     .refine((n) => n !== 'patch', { message: '"patch" is reserved for Patch\'s own tools' }),
   enabled: z.boolean(),
-  // Everything is on for the voice until switched off.
-  voice: z.boolean().default(true),
+  // Chosen when the server is saved (a new one starts on); never assumed.
+  voice: z.boolean(),
   voiceOff: z.array(z.string().min(1)).default([]),
 };
 export const McpServerConfig = z.union([

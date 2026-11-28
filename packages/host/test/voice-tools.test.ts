@@ -11,7 +11,6 @@ import type { McpServerConfig, ToolGroup } from '@patch/wire';
 import { VoiceToolbox } from '../src/audio/voiceTools.js';
 import { VoiceAgentCall } from '../src/audio/voiceAgentCall.js';
 import type { VoiceAgentLink } from '../src/audio/voiceAgent.js';
-import { elevenSchema, geminiSchema, openaiSchema } from '../src/audio/toolSchemas.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -138,7 +137,7 @@ describe('a call through MCP', () => {
     });
     await call.loadTools();
     const names = call
-      .tools({ handoff: 'auto', lookBack: true, switchChat: true })
+      .tools({ provider: 'elevenlabs', handoff: 'auto', lookBack: true, switchChat: true })
       .map((t) => t.name);
     expect(names).toContain('pass_to_agent');
     expect(names).toContain('home__GetState');
@@ -163,11 +162,48 @@ describe('a call through MCP', () => {
     });
     await call.loadTools();
     const names = call
-      .tools({ handoff: 'auto', lookBack: true, switchChat: true })
+      .tools({ provider: 'elevenlabs', handoff: 'auto', lookBack: true, switchChat: true })
       .map((t) => t.name);
     expect(names).not.toContain('find_chats');
     expect(names).not.toContain('send_to_chat');
     expect(names).toContain('end_call');
+  });
+});
+
+describe('a tool a provider cannot take', () => {
+  it('is left out of the call, logged and shown on the call bar, and the call carries on', async () => {
+    const { toolbox, state } = setup([config()]);
+    state.server.tool(
+      'SetAttrs',
+      'Set free-form attributes',
+      { attrs: z.record(z.string()) },
+      async () => ({
+        content: [{ type: 'text', text: 'ok' }],
+      }),
+    );
+    const errors: string[] = [];
+    const call = new VoiceAgentCall({
+      link: link(),
+      toolbox,
+      sessionId: 's',
+      chatId: 'c',
+      source: { kind: 'voice-app', surfaceKind: 'web', sessionId: 's' },
+      logger,
+      sendAudio: (e) => {
+        if (e.type === 'audio.error') errors.push(e.message);
+      },
+    });
+    await call.loadTools();
+    const opts = { handoff: 'auto', lookBack: true, switchChat: true } as const;
+    const names = call.tools({ provider: 'elevenlabs', ...opts }).map((t) => t.name);
+    expect(names).toContain('home__GetState');
+    expect(names).not.toContain('home__SetAttrs');
+    expect(errors).toEqual(['home: 1 tool left out on ElevenLabs: SetAttrs']);
+    // OpenAI takes free-form objects, so there it stays.
+    expect(call.tools({ provider: 'openai', ...opts }).map((t) => t.name)).toContain(
+      'home__SetAttrs',
+    );
+    expect(errors).toHaveLength(1);
   });
 });
 
@@ -189,7 +225,9 @@ describe('a server changing its tools during a call', () => {
     return { state, call, errors, reload: reload };
   }
   const names = (call: VoiceAgentCall): string[] =>
-    call.tools({ handoff: 'auto', lookBack: true, switchChat: true }).map((t) => t.name);
+    call
+      .tools({ provider: 'elevenlabs', handoff: 'auto', lookBack: true, switchChat: true })
+      .map((t) => t.name);
   const attach = (call: VoiceAgentCall, reloadTools: () => string | null): void =>
     call.attach({
       addContext: () => undefined,
@@ -245,34 +283,5 @@ describe('a server changing its tools during a call', () => {
     }));
     await new Promise((r) => setTimeout(r, 50));
     expect(reloaded).toBe(0);
-  });
-});
-
-describe('provider schemas', () => {
-  const schema = {
-    $schema: 'http://json-schema.org/draft-07/schema#',
-    type: 'object',
-    additionalProperties: false,
-    properties: {
-      entity: { type: 'string' },
-      level: { type: ['integer', 'null'], minimum: 0 },
-      names: { type: 'array', items: { type: 'string' } },
-    },
-    required: ['entity'],
-  };
-  it('gemini: upper-case types, no unions or additionalProperties', () => {
-    const g = geminiSchema(schema) as Record<string, any>;
-    expect(g.type).toBe('OBJECT');
-    expect(g.additionalProperties).toBeUndefined();
-    expect(g.properties.level).toMatchObject({ type: 'INTEGER', nullable: true });
-    expect(g.properties.names.items.type).toBe('STRING');
-  });
-  it('openai: as given, minus $schema', () => {
-    expect((openaiSchema(schema) as Record<string, unknown>)['$schema']).toBeUndefined();
-  });
-  it('elevenlabs: every property is described', () => {
-    const e = elevenSchema(schema) as Record<string, any>;
-    expect(e.properties.entity.description).toBe('entity');
-    expect(e.required).toEqual(['entity']);
   });
 });

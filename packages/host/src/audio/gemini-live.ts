@@ -73,10 +73,8 @@ import {
   SEND_TO_CHAT_TOOL_NAME,
   voiceAgentInstructions,
   type VoiceAgentLink,
-  type VoiceToolSpec,
 } from './voiceAgent.js';
-import { VoiceAgentCall, type CallCarry } from './voiceAgentCall.js';
-import { geminiSchema } from './toolSchemas.js';
+import { VoiceAgentCall, type CallCarry, type DeclaredTool } from './voiceAgentCall.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import { ChatLookupError } from './chatLookup.js';
 import {
@@ -263,11 +261,11 @@ export const FALSE_CLAIM_CORRECTION =
   "the user's real request from the conversation.";
 
 /** A NON_BLOCKING declaration for one of the voice's tools. */
-function geminiTool(t: VoiceToolSpec): GeminiFunctionDeclaration {
+function geminiTool(t: DeclaredTool): GeminiFunctionDeclaration {
   return {
     name: t.name,
     description: t.description,
-    parameters: geminiSchema(t.schema),
+    parameters: t.parameters,
     behavior: 'NON_BLOCKING',
   };
 }
@@ -615,6 +613,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
     await this.call.loadTools();
     const tools = this.call
       .tools({
+        provider: 'gemini',
         handoff: manager ? 'never' : (this.deps.handoff ?? 'auto'),
         lookBack: true,
         switchChat: !manager,

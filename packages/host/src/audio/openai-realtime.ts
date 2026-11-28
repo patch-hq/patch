@@ -84,10 +84,8 @@ import {
   SWITCH_CHAT_TOOL_NAME,
   voiceAgentInstructions,
   type VoiceAgentLink,
-  type VoiceToolSpec,
 } from './voiceAgent.js';
-import { VoiceAgentCall, type CallCarry } from './voiceAgentCall.js';
-import { openaiSchema } from './toolSchemas.js';
+import { VoiceAgentCall, type CallCarry, type DeclaredTool } from './voiceAgentCall.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import { ChatLookupError } from './chatLookup.js';
 import {
@@ -439,6 +437,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     const history = this.historyAllowed();
     const manager = this.deps.manager !== undefined;
     const tools = this.call.tools({
+      provider: 'openai',
       // A Manager call has its own tools and no agent behind it; `never` has no agent either.
       handoff: manager ? 'never' : this.effectiveHandoff(),
       lookBack: history,
@@ -1126,12 +1125,12 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
 }
 
 /** One of the voice agent's tools in Realtime's function shape. */
-function realtimeTool(t: VoiceToolSpec): Record<string, unknown> {
+function realtimeTool(t: DeclaredTool): Record<string, unknown> {
   return {
     type: 'function',
     name: t.name,
     description: t.description,
-    parameters: openaiSchema(t.schema),
+    parameters: t.parameters,
   };
 }
 

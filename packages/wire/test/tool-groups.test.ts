@@ -16,6 +16,7 @@ const server = McpServerConfig.parse({
   url: 'http://ha.local/api/mcp',
   tokenSecret: 'HA_TOKEN',
   enabled: true,
+  voice: true,
 });
 const read: McpServerTools = {
   tools: [
@@ -26,13 +27,24 @@ const read: McpServerTools = {
 };
 
 describe('MCP server config', () => {
-  it('everything is on for the voice until switched off', () => {
+  it('every tool is on for the voice until switched off', () => {
     expect(server).toMatchObject({ voice: true, voiceOff: [] });
+  });
+  it('a server saved without a Voice choice is refused', () => {
+    expect(
+      McpServerConfig.safeParse({ name: 'x', url: 'http://h/mcp', enabled: true }).success,
+    ).toBe(false);
   });
   it('is a command or a URL, not both', () => {
     expect(
-      McpServerConfig.safeParse({ name: 'x', command: 'a', args: [], env: {}, enabled: true })
-        .success,
+      McpServerConfig.safeParse({
+        name: 'x',
+        command: 'a',
+        args: [],
+        env: {},
+        enabled: true,
+        voice: true,
+      }).success,
     ).toBe(true);
     expect(
       McpServerConfig.safeParse({
@@ -42,6 +54,7 @@ describe('MCP server config', () => {
         env: {},
         url: 'http://h/mcp',
         enabled: true,
+        voice: true,
       }).success,
     ).toBe(false);
   });

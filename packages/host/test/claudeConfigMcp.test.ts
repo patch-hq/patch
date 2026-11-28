@@ -46,7 +46,7 @@ describe('discoverClaudeMcpServers', () => {
       args: ['@playwright/mcp@latest', '--headless'],
       env: {},
       enabled: true,
-      voice: false,
+      voice: true,
       voiceOff: [],
     });
   });
@@ -65,7 +65,7 @@ describe('discoverClaudeMcpServers', () => {
         args: [],
         env: {},
         enabled: true,
-        voice: false,
+        voice: true,
         voiceOff: [],
       },
     ]);
@@ -86,7 +86,7 @@ describe('discoverClaudeMcpServers', () => {
         args: [],
         env: {},
         enabled: true,
-        voice: false,
+        voice: true,
         voiceOff: [],
       },
     ]);
@@ -97,7 +97,7 @@ describe('discoverClaudeMcpServers', () => {
         args: [],
         env: {},
         enabled: true,
-        voice: false,
+        voice: true,
         voiceOff: [],
       },
     ]);
@@ -123,7 +123,7 @@ describe('discoverClaudeMcpServers', () => {
         args: [],
         env: {},
         enabled: true,
-        voice: false,
+        voice: true,
         voiceOff: [],
       },
     ]);
