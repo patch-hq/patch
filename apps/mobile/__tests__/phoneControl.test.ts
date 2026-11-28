@@ -7,6 +7,7 @@ const startActivityAsync = vi.fn();
 const downloadAsync = vi.fn();
 
 vi.mock('react-native', () => ({
+  Platform: { OS: 'android' },
   NativeModules: { PatchMediaKey: { send: (a: string) => send(a) } },
   Linking: { openURL: (u: string) => openURL(u) },
 }));
