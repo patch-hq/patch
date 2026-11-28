@@ -310,6 +310,19 @@ describe('cloud engines', () => {
     ]);
   });
 
+  it('tells the chat’s host a direct call opened', async () => {
+    const { reportDirectCallStart } = await import('../src/direct-call-runtime.js');
+    const posts: [string, object][] = [];
+    await reportDirectCallStart({
+      post: async <T>(path: string, body: object) => {
+        posts.push([path, body]);
+        return undefined as T;
+      },
+      chatId: 'c1',
+    });
+    expect(posts).toEqual([['/api/voice/direct/start', { chatId: 'c1' }]]);
+  });
+
   it('a failed request is not counted', async () => {
     const { cloudSpeechToText, newDirectCallMeter } = await import('../src/direct-call-runtime.js');
     const meter = newDirectCallMeter();

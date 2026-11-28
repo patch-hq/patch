@@ -11,6 +11,9 @@ import {
   ELEVENLABS_USD_PER_CREDIT,
   engineCostUsd,
   formatUsd,
+  mergeEngineCostings,
+  mergeRealCharges,
+  stillRunning,
   ZERO_TOKENS,
   type EngineCosting,
 } from '../src/audio/voiceCost.js';
@@ -62,7 +65,7 @@ describe('costing a call', () => {
     const c = costCall({ ...base, engine: gemini, handoffs: 0 });
     expect(c.engineUsd).toBeCloseTo((3000 * 3 + 2000 * 0.5 + 600 * 12) / 1e6, 9);
     expect(callSummaryLine(c)).toBe(
-      'Call 0:52 · Gemini Flash · $0.017 · 5,000 tokens in / 600 out',
+      'Call ended · 0:52 · Gemini Flash · $0.017 · 5,000 tokens in / 600 out',
     );
   });
 
@@ -95,7 +98,7 @@ describe('costing a call', () => {
       handoffs: 0,
     });
     expect(c.engineUsd).toBeCloseTo((30 * 0.04) / 3600, 9);
-    expect(callSummaryLine(c)).toBe('Call 0:52 · Local · $0.00033');
+    expect(callSummaryLine(c)).toBe('Call ended · 0:52 · Local · $0.00033');
   });
 
   it('prices each speech to text model at its own rate; one not in the table has no price', () => {
@@ -123,7 +126,9 @@ describe('a direct call', () => {
     expect(c.direct?.stt).toMatchObject({ requests: 2, audioSeconds: 32, billedSeconds: 40 });
     const want = (40 * 0.04) / 3600 + 600 * 0.5 * ELEVENLABS_USD_PER_CREDIT;
     expect(c.engineUsd).toBeCloseTo(want, 9);
-    expect(callSummaryLine(c)).toBe(`Call 0:52 · Groq Whisper → ElevenLabs · ${formatUsd(want)}`);
+    expect(callSummaryLine(c)).toBe(
+      `Call ended · 0:52 · Groq Whisper → ElevenLabs · ${formatUsd(want)}`,
+    );
   });
 
   it('costs nothing on the device’s own engines, and still leaves its line', () => {
@@ -132,7 +137,7 @@ describe('a direct call', () => {
       tts: { engine: 'kokoro', model: 'kokoro-82m', requests: 0, characters: 0 },
     });
     expect(c.engineUsd).toBe(0);
-    expect(callSummaryLine(c)).toBe('Call 0:52 · Parakeet → Kokoro · $0');
+    expect(callSummaryLine(c)).toBe('Call ended · 0:52 · Parakeet → Kokoro · $0');
   });
 
   it('a cloud engine with no price here leaves the price off rather than guessing', () => {
@@ -141,7 +146,7 @@ describe('a direct call', () => {
       tts: { engine: 'openai', model: 'tts-1', requests: 1, characters: 10 },
     });
     expect(c.engineUsd).toBeNull();
-    expect(callSummaryLine(c)).toBe('Call 0:52 · ElevenLabs Scribe → OpenAI');
+    expect(callSummaryLine(c)).toBe('Call ended · 0:52 · ElevenLabs Scribe → OpenAI');
   });
 
   it('counts on the ledger: a call, its dollars, and ElevenLabs credits for its speech', () => {
@@ -249,13 +254,13 @@ describe('ElevenLabs Agents', () => {
     tokens: ZERO_TOKENS,
     stt: null,
     agentSeconds: 52,
-    conversationId: 'conv_1',
+    conversationIds: ['conv_1'],
   };
 
   it('has no written-down dollar rate: the price comes from ElevenLabs', () => {
     const c = costCall({ ...base, engine, handoffs: 1 });
     expect(c.engineUsd).toBeNull();
-    expect(c.conversationId).toBe('conv_1');
+    expect(c.conversationIds).toEqual(['conv_1']);
     expect(callSummaryLine(c)).toContain('cost not checked');
   });
 
@@ -283,5 +288,83 @@ describe('ElevenLabs Agents', () => {
     expect(callSummaryLine(c)).not.toContain('unknown');
     c.real = { error: 'HTTP 401' };
     expect(callSummaryLine(c)).toContain('cost unavailable');
+  });
+});
+
+describe('a call that went on past a provider session limit (spec/07 § A provider’s session limit)', () => {
+  const part = (n: number): EngineCosting => ({
+    backend: 'gemini',
+    model: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+    tokens: { ...ZERO_TOKENS, audioIn: 1000 * n, audioOut: 100 * n },
+    stt: null,
+  });
+
+  it('is costed as one call: every session’s tokens added', () => {
+    const merged = mergeEngineCostings([part(1), part(2)]);
+    expect(merged.tokens).toEqual({ ...ZERO_TOKENS, audioIn: 3000, audioOut: 300 });
+    expect(mergeEngineCostings([part(1)])).toEqual(part(1));
+  });
+
+  it('adds ElevenLabs minutes and keeps every conversation, to ask what each cost', () => {
+    const e = (id: string, seconds: number): EngineCosting => ({
+      backend: 'elevenlabs',
+      model: 'claude-haiku-4-5',
+      tokens: ZERO_TOKENS,
+      stt: null,
+      agentSeconds: seconds,
+      conversationIds: [id],
+    });
+    const merged = mergeEngineCostings([e('conv-1', 3600), e('conv-2', 125)]);
+    expect(merged.agentSeconds).toBe(3725);
+    expect(merged.conversationIds).toEqual(['conv-1', 'conv-2']);
+  });
+
+  it('refuses to merge sessions of different engines rather than guess', () => {
+    expect(() =>
+      mergeEngineCostings([part(1), { ...part(1), backend: 'openai', model: 'gpt-realtime-2.1' }]),
+    ).toThrow(/share one engine/);
+    expect(() => mergeEngineCostings([])).toThrow(/at least one/);
+  });
+
+  it('adds what ElevenLabs charged for each conversation; one it could not read makes it unknown', () => {
+    expect(
+      mergeRealCharges([
+        { credits: 100, usd: 0.5, creditsLeft: 900 },
+        { credits: 40, usd: 0.2, creditsLeft: 860 },
+      ]),
+    ).toEqual({ credits: 140, usd: expect.closeTo(0.7, 9), creditsLeft: 860 });
+    expect(
+      mergeRealCharges([
+        { credits: 100, usd: null, creditsLeft: 900 },
+        { credits: 40, usd: 0.2, creditsLeft: 860 },
+      ]),
+    ).toMatchObject({ credits: 140, usd: null });
+    expect(
+      mergeRealCharges([{ credits: 1, usd: 0, creditsLeft: 1 }, { error: 'no charge yet' }]),
+    ).toEqual({
+      error: 'no charge yet',
+    });
+  });
+});
+
+describe('the call’s end line (spec/07 § Call lines)', () => {
+  const c = costCall({
+    ...base,
+    engine: {
+      backend: 'local',
+      model: 'whisper-large-v3-turbo',
+      tokens: null,
+      stt: { requests: 0, audioSeconds: 0, billedSeconds: 0 },
+    },
+    handoffs: 0,
+  });
+
+  it('says what is still running, singular and plural, and nothing when nothing is', () => {
+    expect(stillRunning(0)).toBeNull();
+    expect(stillRunning(1)).toBe('1 job still running');
+    expect(stillRunning(3)).toBe('3 hand-offs still running');
+    expect(callSummaryLine(c)).toBe('Call ended · 0:52 · Local · $0');
+    expect(callSummaryLine(c, 1)).toBe('Call ended · 0:52 · Local · $0 · 1 job still running');
+    expect(callSummaryLine(c, 2).endsWith(' · 2 hand-offs still running')).toBe(true);
   });
 });

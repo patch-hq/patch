@@ -274,7 +274,12 @@ export interface VoiceAgentLink {
    * does. Resolves once that chat has it; `reply` settles with its reply when
    * its turn ends. Rejects when the message was not delivered.
    */
-  sendToChat(req: { chatId: string; chat: string; message: string }): Promise<SendToChatOutcome>;
+  sendToChat(req: {
+    sessionId: string;
+    chatId: string;
+    chat: string;
+    message: string;
+  }): Promise<SendToChatOutcome>;
   /** Where another chat stands, read for the call on `chatId`. */
   chatStatus(chatId: string, chat: string): Promise<string>;
   /**
@@ -283,6 +288,11 @@ export interface VoiceAgentLink {
    * or no, answer it. Returns whether they did.
    */
   answerPermission(chatId: string, words: string): boolean;
+  /**
+   * An answer the call still owed lands after it ended (spec/07 § Answers after
+   * hang-up): reach the user with it, in plain words. Never left only in the chat.
+   */
+  afterHangup(req: { chatId: string; source: VoiceTurnSource; text: string }): void;
   /** Hang the call up as the agent ending it (`ended_by_agent`): a clean end, not a drop. */
   endCall(sessionId: string): void;
   /** Move the call to another chat on this host; the host re-announces it. */

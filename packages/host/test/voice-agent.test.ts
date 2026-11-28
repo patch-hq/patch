@@ -275,6 +275,89 @@ describe('VoiceAgentCall', () => {
     expect(spoken).toHaveLength(1);
   });
 
+  test('a chat’s reply that lands after the call ended reaches the user, in plain words', async () => {
+    let reply!: (text: string) => void;
+    const { link, afterHangup } = fakeVoiceAgentLink({
+      sendToChat: async () => ({
+        ok: true,
+        name: 'Laptop build',
+        reply: new Promise<string>((r) => (reply = r)),
+      }),
+    });
+    const { call, engine, spoken } = makeCall(link);
+    call.attach(engine);
+    await call.runTool(SEND_TO_CHAT_TOOL_NAME, { chat: 'laptop', message: 'run tests' });
+    call.close();
+    reply('All 212 tests pass.');
+    await vi.waitFor(() => expect(afterHangup).toHaveLength(1));
+    expect(afterHangup[0]).toEqual({
+      chatId: 'chat-1',
+      text: 'Laptop build replied: All 212 tests pass.',
+    });
+    expect(spoken).toEqual([]);
+  });
+
+  test('a chat that fails to answer after the call ended reaches the user as a failure', async () => {
+    let fail!: (err: Error) => void;
+    const { link, afterHangup } = fakeVoiceAgentLink({
+      sendToChat: async () => ({
+        ok: true,
+        name: 'Laptop build',
+        reply: new Promise<string>((_, reject) => (fail = reject)),
+      }),
+    });
+    const { call, engine } = makeCall(link);
+    call.attach(engine);
+    await call.runTool(SEND_TO_CHAT_TOOL_NAME, { chat: 'laptop', message: 'x' });
+    call.close();
+    fail(new Error('rate limited'));
+    await vi.waitFor(() => expect(afterHangup).toHaveLength(1));
+    expect(afterHangup[0]!.text).toBe('Laptop build could not answer: rate limited');
+  });
+
+  test('a push with nothing to say after hang-up is dropped, not sent', () => {
+    const { link, afterHangup } = fakeVoiceAgentLink();
+    const { call, engine } = makeCall(link);
+    call.attach(engine);
+    call.close();
+    call.push('an unprompted reply');
+    expect(afterHangup).toEqual([]);
+  });
+
+  test('a provider session limit carries the call on: its chat, owed hand-offs and waiting answers', async () => {
+    const { call, engine, setIdle } = makeCall();
+    call.attach(engine);
+    await call.runTool(PASS_TO_AGENT_TOOL_NAME, { request: 'x' });
+    setIdle(false);
+    call.push('an answer waiting for a quiet line', { handoffSettled: true });
+    call.setChat('chat-2');
+    const carry = call.carry();
+    expect(carry).toMatchObject({ chatId: 'chat-2', openHandoffs: 1 });
+    expect(carry.pushes).toHaveLength(1);
+
+    // The next provider session starts from it and speaks what was waiting.
+    const events: AudioEvent[] = [];
+    const next = new VoiceAgentCall({
+      link: fakeVoiceAgentLink().link,
+      sessionId: 's1',
+      chatId: 'chat-1',
+      source: { kind: 'voice-app', surfaceKind: 'web', sessionId: 's1' },
+      logger,
+      sendAudio: (e) => events.push(e),
+      carry,
+    });
+    const spoken: string[] = [];
+    next.attach({
+      addContext: () => undefined,
+      speakAbout: (t) => spoken.push(t),
+      isIdle: () => true,
+      playbackLeftMs: () => 0,
+    });
+    expect(next.chatId).toBe('chat-2');
+    expect(spoken).toEqual(['an answer waiting for a quiet line']);
+    expect(next.openHandoffs()).toBe(0);
+  });
+
   test('a reply with no answer in it is a receipt: nothing is pushed and the send closes', async () => {
     const { link } = fakeVoiceAgentLink({
       sendToChat: async () => ({ ok: true, name: 'Laptop build', reply: Promise.resolve('  ') }),

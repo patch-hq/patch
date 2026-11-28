@@ -25,6 +25,7 @@ export type CallSoundName =
   | 'ended'
   | 'agent-calling'
   | 'agent-working'
+  | 'switched'
   | 'failed';
 
 export type LoopingSound = 'connecting' | 'reconnecting' | 'agent-calling' | 'agent-working';

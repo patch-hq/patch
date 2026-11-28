@@ -525,6 +525,15 @@ describe('voiceController', () => {
     endVoiceCall();
   });
 
+  it('the switch-over sound plays when a provider session limit carries the call on', async () => {
+    const sound = vi.mocked(playCallSound);
+    await startVoiceCall('c1');
+    sound.mockClear();
+    lastCallbacks?.onCallSwitched?.();
+    expect(sound.mock.calls).toEqual([['switched']]);
+    endVoiceCall();
+  });
+
   it('the call bar follows the voice agent to another chat', async () => {
     await startVoiceCall('c1');
     lastCallbacks?.onChatSwitched?.('c2');

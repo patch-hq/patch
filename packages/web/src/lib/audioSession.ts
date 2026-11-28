@@ -67,6 +67,8 @@ export interface AudioSessionCallbacks {
   onNotice?(message: string): void;
   /** The voice agent passed a request to the chat's agent (it plays the passed to agent sound). */
   onPassedToAgent?(): void;
+  /** A provider's session limit ended its session and the call went on in a new one. */
+  onCallSwitched?(): void;
   /** The voice agent moved the call to another chat (spec/07 § A call stays on its chat). */
   onChatSwitched?(chatId: string): void;
   /** WSS closed (clean or otherwise), with the close reason when one was given. */
@@ -439,6 +441,9 @@ function dispatchFrame(frame: AudioEvent, cb: AudioSessionCallbacks, stopTts: ()
       return;
     case 'audio.passed_to_agent':
       cb.onPassedToAgent?.();
+      return;
+    case 'audio.call_switched':
+      cb.onCallSwitched?.();
       return;
     case 'audio.chat_switched':
       cb.onChatSwitched?.(frame.chatId);

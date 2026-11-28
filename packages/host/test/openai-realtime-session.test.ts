@@ -92,6 +92,7 @@ function makeDeps(overrides: Partial<OpenAIRealtimeDeps> = {}): {
     model: 'gpt-realtime-2.1-mini',
     wsCtor,
     onFatal,
+    onLimit: vi.fn(),
     timeline,
     ...overrides,
   };
@@ -365,6 +366,20 @@ describe('OpenAIRealtimeSession', () => {
         message: expect.stringContaining('no audio'),
       }),
     );
+  });
+
+  test('the session limit carries the call on: no error shown, the call handed to the next session', async () => {
+    const onLimit = vi.fn();
+    const { deps, last, events, onFatal } = makeDeps({ onLimit });
+    const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
+    ws.serverSend({
+      type: 'error',
+      error: { code: 'session_expired', message: 'maximum duration of 60 minutes' },
+    });
+    expect(onLimit).toHaveBeenCalledTimes(1);
+    expect(onLimit.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1' });
+    expect(onFatal).not.toHaveBeenCalled();
+    expect(events.some((e) => e.type === 'audio.error')).toBe(false);
   });
 
   test('a failed response, an error event, and a failed transcription all surface as openai_unavailable', async () => {

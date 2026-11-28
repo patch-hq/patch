@@ -82,6 +82,7 @@ const FIXTURES: { [K in AudioEventType]: Extract<AudioEvent, { type: K }> } = {
   },
   'audio.chat_switched': { type: 'audio.chat_switched', sessionId: 'sess1', chatId: 'chat2' },
   'audio.passed_to_agent': { type: 'audio.passed_to_agent', sessionId: 'sess1' },
+  'audio.call_switched': { type: 'audio.call_switched', sessionId: 'sess1' },
 };
 
 describe('@patch/wire/audio codec', () => {

@@ -199,6 +199,41 @@ describe('direct call routes', () => {
     }
   });
 
+  it('start tells the chat’s host a direct call opened, so it leaves the Call started line', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/start',
+        headers: auth,
+        payload: { chatId: 'c1' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.sent.find((e) => e.type === 'patch.voice.direct_call_start')).toEqual({
+        type: 'patch.voice.direct_call_start',
+        chatId: 'c1',
+      });
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('start refuses a chat that does not exist', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/start',
+        headers: auth,
+        payload: { chatId: 'nope' },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(hostLink.sent.some((e) => e.type === 'patch.voice.direct_call_start')).toBe(false);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('end tells the chat’s host the call ended, with what the device counted, stamped with its kind', async () => {
     const { built, hostLink, auth } = await makeApp();
     try {

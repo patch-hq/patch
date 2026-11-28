@@ -10249,6 +10249,15 @@ export const DirectCallUsage = z
   .strict();
 export type DirectCallUsage = z.infer<typeof DirectCallUsage>;
 
+/** Server → host: a direct call opened on a device; the chat gets its `Call started` line. */
+export const PatchVoiceDirectCallStartEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_call_start'),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type PatchVoiceDirectCallStartEvent = z.infer<typeof PatchVoiceDirectCallStartEvent>;
+
 export const PatchVoiceDirectCallEndEvent = z
   .object({
     type: z.literal('patch.voice.direct_call_end'),
@@ -10787,6 +10796,29 @@ export const PatchCallEvent = z
   })
   .strict();
 export type PatchCallEvent = z.infer<typeof PatchCallEvent>;
+
+// ---------------------------------------------------------------------------
+// voice.result — host → server: an answer a call still owed lands after hang-up.
+
+/**
+ * Daemon-emitted: a hand-off or a message to another chat that a voice call
+ * passed on has its answer, and the call has ended. The server reaches the user
+ * (spec/09 § Reaching the user): spoken on the voice device the call was on,
+ * else spoken or notified by the account's reach setting. Never left only in
+ * the chat.
+ */
+export const VoiceResultEvent = z
+  .object({
+    type: z.literal('voice.result'),
+    /** The chat the answer is about: a notification opens it. */
+    chatId: z.string().min(1),
+    /** What to say or show: the answer, in plain words. */
+    message: z.string().min(1),
+    /** The voice device the call was on, when it was on one: the answer is spoken there. */
+    deviceId: z.string().min(1).optional(),
+  })
+  .strict();
+export type VoiceResultEvent = z.infer<typeof VoiceResultEvent>;
 
 /** Server → all surfaces: ring on this surface. */
 export const ChatCallRequestEvent = z
@@ -11558,6 +11590,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchVoiceDirectTranscribeResponseEvent,
   PatchVoiceDirectSpeakRequestEvent,
   PatchVoiceDirectSpeakResponseEvent,
+  PatchVoiceDirectCallStartEvent,
   PatchVoiceDirectCallEndEvent,
   // Composer attachment store
   PatchAttachmentStoreRequestEvent,
@@ -11586,6 +11619,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   // Notifications
   NotifyEvent,
   PatchCallEvent,
+  VoiceResultEvent,
   ChatCallRequestEvent,
   ChatSpeakEvent,
   ChatCallResponseEvent,
@@ -11907,6 +11941,7 @@ export const EVENT_SCHEMAS = {
   'patch.voice.direct_transcribe_response': PatchVoiceDirectTranscribeResponseEvent,
   'patch.voice.direct_speak_request': PatchVoiceDirectSpeakRequestEvent,
   'patch.voice.direct_speak_response': PatchVoiceDirectSpeakResponseEvent,
+  'patch.voice.direct_call_start': PatchVoiceDirectCallStartEvent,
   'patch.voice.direct_call_end': PatchVoiceDirectCallEndEvent,
   'patch.attachment.store_request': PatchAttachmentStoreRequestEvent,
   'patch.attachment.store_response': PatchAttachmentStoreResponseEvent,
@@ -11930,6 +11965,7 @@ export const EVENT_SCHEMAS = {
   'patch.secrets.response': PatchSecretsResponseEvent,
   notify: NotifyEvent,
   'patch.call': PatchCallEvent,
+  'voice.result': VoiceResultEvent,
   'chat.call_request': ChatCallRequestEvent,
   'chat.speak': ChatSpeakEvent,
   'chat.call_response': ChatCallResponseEvent,

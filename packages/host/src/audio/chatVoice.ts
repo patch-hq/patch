@@ -25,6 +25,7 @@ import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
 import {
   callSummaryLine,
   costCall,
+  mergeRealCharges,
   type CallCosting,
   type EngineCosting,
   type RealCharge,
@@ -101,8 +102,14 @@ export interface ChatVoiceHost {
     createdAt: number;
   }): void;
   recordCallSummary(chatId: string, line: string): void;
-  /** A quiet `[call]` line in the chat (a resumed call). */
+  /** A quiet `[call]` line in the chat (a call's start, a hand-off marker, a switch-over). */
   recordCallNote(chatId: string, line: string): void;
+  /**
+   * An answer a call still owed lands after it ended: reach the user with it
+   * (spec/07 § Answers after hang-up). `deviceId` is the voice device the call
+   * was on, when it was on one.
+   */
+  deliverVoiceResult(result: { chatId: string; message: string; deviceId?: string }): void;
   /** Record where a hand-off stands (`chat.voice_handoff`): every surface draws it on its row. */
   recordVoiceHandoff(handoff: VoiceHandoffRecord): void;
   /** Show a tool the voice ran through an MCP server in the chat, as any tool call is. */
@@ -141,6 +148,12 @@ export interface ChatVoice {
   handoffStarted(info: { chatId: string; handoffId: string }): void;
   /** Feed every outbound wire event through here. */
   observe(event: WireEvent): void;
+  /** An app call opened: its quiet `Call started` line in the chat. */
+  callStarted(init: SessionInit): void;
+  /** A provider's session limit ended a call's provider session and the call went on in a new one. */
+  callSwitched(info: { init: SessionInit; chatId: string }): void;
+  /** A direct call opened on its device. */
+  directCallStarted(info: { chatId: string }): void;
   callEnded(info: {
     init: SessionInit;
     chatId: string;
@@ -159,6 +172,8 @@ export interface ChatVoice {
 interface Handoff {
   record: VoiceHandoffRecord;
   sessionId: string;
+  /** Who made it: a voice device's answer is spoken on it once the call is over. */
+  source: VoiceTurnSource;
 }
 
 /** What the chat's agent is doing now, from the host's own events. */
@@ -179,6 +194,9 @@ interface ChatNow {
 
 /** The longest pushed answer: the voice says the gist, and the whole text is in the chat. */
 const PUSH_MAX_CHARS = 6_000;
+
+/** The longest an answer is when it reaches the user after hang-up: said or shown, not read out in full. */
+const RESULT_MAX_CHARS = 600;
 
 const cap = (text: string, max: number): string => {
   const t = text.trim();
@@ -224,6 +242,39 @@ export function createChatVoice(deps: {
   const now = deps.now ?? Date.now;
   // Hand-offs made so far, per call session; read and cleared when the call is costed.
   const handoffCounts = new Map<string, number>();
+  /**
+   * Answers each call is still owed, by session: its hand-offs and its messages to
+   * other chats that have not answered. Read at hang-up for the end line; an
+   * answer that lands later reaches the user (see {@link reachUser}).
+   */
+  const owedBySession = new Map<string, number>();
+  const owe = (sessionId: string): void => {
+    owedBySession.set(sessionId, (owedBySession.get(sessionId) ?? 0) + 1);
+  };
+  const settleOwed = (sessionId: string): void => {
+    const left = (owedBySession.get(sessionId) ?? 0) - 1;
+    if (left > 0) owedBySession.set(sessionId, left);
+    else owedBySession.delete(sessionId);
+  };
+  /**
+   * spec/07 § Answers after hang-up — an answer a call was owed lands after it
+   * ended. It is said on the voice device the call was on, else the server
+   * speaks or notifies by the account's reach setting. Never left only in the chat.
+   */
+  const reachUser = (chatId: string, source: VoiceTurnSource, text: string): void => {
+    try {
+      daemon.deliverVoiceResult({
+        chatId,
+        message: cap(text, RESULT_MAX_CHARS),
+        ...(source.kind === 'voice-device' ? { deviceId: source.deviceId } : {}),
+      });
+    } catch (err) {
+      logger.error(
+        { chatId, err: (err as Error).message },
+        'voice: an answer after hang-up could not reach the user',
+      );
+    }
+  };
   /** Every hand-off of every open call, by the localId its turn carries. */
   const handoffs = new Map<string, Handoff>();
   const chats = new Map<string, ChatNow>();
@@ -286,6 +337,7 @@ export function createChatVoice(deps: {
   ): void => {
     const r = h.record;
     if (r.state === 'answered' || r.state === 'failed') return;
+    settleOwed(h.sessionId);
     const session = deps.sessionById?.(h.sessionId);
     const where = session ? chatFact(session, r.chatId) : [];
     const answer = 'answer' in outcome ? cap(outcome.answer, PUSH_MAX_CHARS) : '';
@@ -296,9 +348,15 @@ export function createChatVoice(deps: {
         : { ...r, state: 'failed', endedAt: now(), error: outcome.error },
     );
     if (!session) {
-      logger.warn(
+      logger.info(
         { sessionId: h.sessionId, chatId: r.chatId, state: h.record.state },
-        'voice: the call ended before its hand-off was answered; the answer is in the chat',
+        'voice: the call ended before its hand-off was answered; reaching the user with it',
+      );
+      handoffs.delete(r.handoffId);
+      reachUser(
+        r.chatId,
+        h.source,
+        'answer' in outcome ? answer : `"${r.request}" failed: ${outcome.error}`,
       );
       return;
     }
@@ -460,8 +518,9 @@ export function createChatVoice(deps: {
           ? { from: `the call from "${chatLabel(callChat)}"` }
           : {}),
       };
-      const h: Handoff = { sessionId, record };
+      const h: Handoff = { sessionId, record, source };
       handoffs.set(localId, h);
+      owe(sessionId);
       publish(h, record);
       handoffCounts.set(sessionId, (handoffCounts.get(sessionId) ?? 0) + 1);
       // `done` resolves as soon as the message is queued behind a running turn, so
@@ -517,7 +576,7 @@ export function createChatVoice(deps: {
       return deps.lookup.findChats(query, chatId);
     },
 
-    async sendToChat({ chatId, chat, message }): Promise<SendToChatOutcome> {
+    async sendToChat({ sessionId, chatId, chat, message }): Promise<SendToChatOutcome> {
       let target: ChatEntry;
       try {
         target = await deps.lookup.resolve(chat, chatId);
@@ -554,6 +613,7 @@ export function createChatVoice(deps: {
           ? `-> "${name}" (was archived; this brings it back): ${message}`
           : `-> "${name}": ${message}`,
       );
+      owe(sessionId);
       // Read from the server's record by the message's own id, so it is this
       // message's reply even when the chat was busy and took it later.
       const reply = deps
@@ -568,12 +628,19 @@ export function createChatVoice(deps: {
             throw err;
           },
         )
-        .finally(() => awaitingReply.delete(key));
+        .finally(() => {
+          awaitingReply.delete(key);
+          settleOwed(sessionId);
+        });
       return { ok: true, name, reply };
     },
 
     chatStatus(chatId, chat) {
       return deps.lookup.chatStatus(chat, chatId);
+    },
+
+    afterHangup({ chatId, source, text }) {
+      reachUser(chatId, source, text);
     },
 
     endCall(sessionId) {
@@ -619,13 +686,13 @@ export function createChatVoice(deps: {
    * costed: the agent turns a hand-off runs are the chat's own and are not a
    * call's expense, so there is nothing to wait for and the line lands at hang-up.
    */
-  async function cost(info: Parameters<ChatVoice['callEnded']>[0]): Promise<void> {
+  async function cost(info: Parameters<ChatVoice['callEnded']>[0], owed: number): Promise<void> {
     const { init, chatId, startedAt, endedAt, engine } = info;
     // A voice agent that never opened was never a call: no conversation, nothing
     // billed. A "Call 0:12 … cost unavailable" line would read as a live call.
     if (
       engine.backend === 'elevenlabs' &&
-      engine.conversationId === undefined &&
+      engine.conversationIds === undefined &&
       engine.agentSeconds === 0
     ) {
       logger.warn(
@@ -633,6 +700,7 @@ export function createChatVoice(deps: {
         'voice: the ElevenLabs agent never opened, no call line written',
       );
       handoffCounts.delete(init.sessionId);
+      note(chatId, 'Call ended · it never connected');
       return;
     }
     const costing = costCall({
@@ -646,13 +714,15 @@ export function createChatVoice(deps: {
     });
     handoffCounts.delete(init.sessionId);
     if (engine.backend === 'elevenlabs') {
-      if (engine.conversationId === undefined || !deps.lookupRealCharge) {
+      if (engine.conversationIds === undefined || !deps.lookupRealCharge) {
         const error = 'no conversation id or ElevenLabs key to look the charge up with';
         logger.error({ sessionId: init.sessionId }, `voice: ${error}`);
         costing.real = { error };
       } else {
         try {
-          costing.real = await deps.lookupRealCharge(engine.conversationId);
+          costing.real = mergeRealCharges(
+            await Promise.all(engine.conversationIds.map((id) => deps.lookupRealCharge!(id))),
+          );
         } catch (err) {
           logger.error(
             { sessionId: init.sessionId, err: (err as Error).message },
@@ -662,15 +732,15 @@ export function createChatVoice(deps: {
         }
       }
     }
-    settle(costing);
+    settle(costing, owed);
   }
 
   /** Keep a costed call on the ledger and leave its line in the chat. */
-  function settle(costing: CallCosting): void {
+  function settle(costing: CallCosting, owed = 0): void {
     deps.ledger.record(costing);
     logger.info({ costing }, 'voice: call costed');
     try {
-      daemon.recordCallSummary(costing.chatId, callSummaryLine(costing));
+      daemon.recordCallSummary(costing.chatId, callSummaryLine(costing, owed));
     } catch (err) {
       logger.error(
         { chatId: costing.chatId, err: (err as Error).message },
@@ -820,12 +890,30 @@ export function createChatVoice(deps: {
       settle(costing);
     },
 
+    callStarted(init) {
+      note(init.chatId, 'Call started');
+    },
+
+    callSwitched({ chatId }) {
+      note(chatId, 'The call reached its limit, so Patch started a new one');
+    },
+
+    directCallStarted({ chatId }) {
+      note(chatId, 'Call started');
+    },
+
     callEnded(info) {
+      // What is still unanswered stays, so its answer finds its row when it lands.
       for (const [id, h] of handoffs) {
-        if (h.sessionId === info.init.sessionId) handoffs.delete(id);
+        if (
+          h.sessionId === info.init.sessionId &&
+          (h.record.state === 'answered' || h.record.state === 'failed')
+        ) {
+          handoffs.delete(id);
+        }
       }
       callChats.delete(info.init.sessionId);
-      void cost(info).catch((err: Error) =>
+      void cost(info, owedBySession.get(info.init.sessionId) ?? 0).catch((err: Error) =>
         logger.error({ err: err.message }, 'voice: costing the call failed'),
       );
     },

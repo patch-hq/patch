@@ -17,6 +17,7 @@ export type CallSoundName =
   | 'ended'
   | 'agent-calling'
   | 'agent-working'
+  | 'switched'
   | 'failed';
 
 export interface CallSoundSpec {
@@ -147,6 +148,17 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
         note(c, t + i * 0.8, i % 2 ? G4 : E4, 0.7, { gain: 0.035, attack: 0.25 });
       }
       return 4.8;
+    },
+  },
+  // Switched-over: a provider's session limit ended its session and the call
+  // went on in a new one. Two soft triangle notes, a rising fourth, unlike the
+  // connected sound because the call never dropped.
+  switched: {
+    loop: false,
+    draw: (c, t) => {
+      note(c, t, A4, 0.14, { type: 'triangle', gain: 0.1 });
+      note(c, t + 0.12, 587.33, 0.3, { type: 'triangle', gain: 0.1 });
+      return 0.5;
     },
   },
   // A call that failed for good: a low falling triple. Not one of the designed

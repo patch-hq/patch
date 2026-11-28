@@ -37,9 +37,12 @@ export function fakeVoiceAgentLink(
   link: VoiceAgentLink;
   passed: Array<{ sessionId: string; chatId: string; request: string }>;
   calls: string[];
+  /** What the call asked to reach the user with after it had ended. */
+  afterHangup: Array<{ chatId: string; text: string; deviceId?: string }>;
 } {
   const passed: Array<{ sessionId: string; chatId: string; request: string }> = [];
   const calls: string[] = [];
+  const afterHangup: Array<{ chatId: string; text: string; deviceId?: string }> = [];
   const link: VoiceAgentLink = {
     startContext: vi.fn(
       opts.startContext ?? ((): StartContext => ({ text: FAKE_START_CONTEXT, catchUp: null })),
@@ -78,6 +81,13 @@ export function fakeVoiceAgentLink(
       calls.push(`permission:${chatId}:${words}`);
       return false;
     }),
+    afterHangup: vi.fn((req) => {
+      afterHangup.push({
+        chatId: req.chatId,
+        text: req.text,
+        ...(req.source.kind === 'voice-device' ? { deviceId: req.source.deviceId } : {}),
+      });
+    }),
     endCall: vi.fn((sessionId: string) => {
       calls.push(`end:${sessionId}`);
     }),
@@ -86,5 +96,5 @@ export function fakeVoiceAgentLink(
         (async (): Promise<SwitchOutcome> => ({ ok: false, message: 'No chat matches "x".' })),
     ),
   };
-  return { link, passed, calls };
+  return { link, passed, calls, afterHangup };
 }

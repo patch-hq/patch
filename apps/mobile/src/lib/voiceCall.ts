@@ -550,6 +550,9 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       // The user spoke over the agent; the native session has already cut playback.
       useVoiceStore.getState().setCallPhase('listening');
       break;
+    case 'audio.call_switched':
+      void playCallSound('switched');
+      break;
     case 'audio.passed_to_agent':
       void playCallSound('passed-to-agent');
       break;

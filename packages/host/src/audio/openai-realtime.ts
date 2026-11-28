@@ -86,7 +86,7 @@ import {
   type VoiceAgentLink,
   type VoiceToolSpec,
 } from './voiceAgent.js';
-import { VoiceAgentCall } from './voiceAgentCall.js';
+import { VoiceAgentCall, type CallCarry } from './voiceAgentCall.js';
 import { openaiSchema } from './toolSchemas.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import { ChatLookupError } from './chatLookup.js';
@@ -140,6 +140,14 @@ export interface OpenAIRealtimeDeps {
    * a dead engine and shows the failure.
    */
   onFatal?: (message: string) => void;
+  /**
+   * The provider ended this session at its own session limit. The call goes on:
+   * the audio server closes this session and starts a new one from `carry`
+   * (spec/07 § A provider's session limit).
+   */
+  onLimit: (carry: CallCarry) => void;
+  /** Set when this session carries on a call whose last provider session reached its limit. */
+  carry?: CallCarry;
   /** A voice device's session: the spoken-aloud prompt and who is speaking (spec/16). */
   device?: DeviceVoiceDeps;
   /** Test seam: substitute the WebSocket constructor. */
@@ -294,6 +302,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
             },
       logger: deps.logger,
       toolbox: deps.toolbox,
+      ...(deps.carry ? { carry: deps.carry } : {}),
       sendAudio: deps.sendAudio,
       ...(init.callReason !== undefined ? { callReason: init.callReason } : {}),
     });
@@ -371,6 +380,16 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
       message,
       sessionId: this.init.sessionId,
     });
+  }
+
+  /** The provider's session limit ended this session: the call carries on in a new one. */
+  private limitReached(): void {
+    if (this.fatal || this.closed) return;
+    this.deps.logger.info(
+      { sessionId: this.init.sessionId },
+      'openai-realtime: session limit reached',
+    );
+    this.deps.onLimit(this.call.carry());
   }
 
   private die(message: string): void {
@@ -581,6 +600,11 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
         return;
       }
       case 'error': {
+        // The 60 minute session limit: Realtime says so and closes the socket.
+        if (ev.error?.code === 'session_expired' && !this.setupWaiter) {
+          this.limitReached();
+          return;
+        }
         const message = `OpenAI Realtime error${ev.error?.code ? ` (${ev.error.code})` : ''}: ${ev.error?.message ?? 'unknown'}`;
         if (this.setupWaiter) {
           const w = this.setupWaiter;

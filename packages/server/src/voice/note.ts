@@ -535,6 +535,30 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     return reply.code(200).send({ ok: true, pcmBase64: result.pcmBase64, sampleRate: 24000 });
   });
 
+  // A direct call has opened on its device (spec/07 § Call lines): the chat's host
+  // leaves the quiet `Call started` line.
+  const StartBody = z.object({ chatId: z.string().min(1) }).strict();
+  app.post('/api/voice/direct/start', async (req, reply) => {
+    let auth;
+    try {
+      auth = await requireAuth(req, deps.registry);
+    } catch (e) {
+      return reply
+        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
+        .send({ error: (e as Error).message });
+    }
+    const body = StartBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+    if (!deps.chatRegistry.get(body.data.chatId)) {
+      return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
+    }
+    deps.hostLink.send(auth.surfaceId, {
+      type: 'patch.voice.direct_call_start',
+      chatId: body.data.chatId,
+    });
+    return reply.code(200).send({ ok: true });
+  });
+
   // A direct call has ended on its device (spec/07 § Call cost): the chat's host
   // prices what the device counted its cloud engines were sent and writes the
   // call's line into the chat. The surface kind is the authenticated surface's.

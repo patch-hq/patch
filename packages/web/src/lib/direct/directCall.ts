@@ -14,6 +14,7 @@ import {
 import {
   newDirectCallMeter,
   reportDirectCallEnd,
+  reportDirectCallStart,
   startDirectCall as startRuntime,
   type DirectCall,
   type DirectCallMeter,
@@ -137,6 +138,9 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     startedAt: Date.now(),
     meter: newDirectCallMeter(),
   };
+  reportDirectCallStart({ post: deps.post ?? api.voiceDirect, chatId }).catch((e: Error) =>
+    useUiStore.getState().pushError(`The call's start was not recorded: ${e.message}`),
+  );
   await openLine(call);
 }
 
