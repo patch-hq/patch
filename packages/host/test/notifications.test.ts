@@ -264,7 +264,7 @@ describe('UDS /internal/notify', () => {
     }
   });
 
-  it('says delivered:false when the caller chat is snoozed', async () => {
+  it('tells a snoozed caller chat it is snoozed, and still delivers', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawnChat({ folder });
     await daemon.setSnoozed(chatId, Date.now() + 3_600_000);
@@ -282,7 +282,8 @@ describe('UDS /internal/notify', () => {
         payload: { message: 'log in', priority: 'normal', callerChatId: chatId },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ ok: true, delivered: false, reason: 'chat is snoozed' });
+      expect(res.json()).toMatchObject({ ok: true, snoozed: true });
+      expect(upstream.some((e) => e.type === 'notify' && e.chatId === chatId)).toBe(true);
     } finally {
       await app.close();
     }

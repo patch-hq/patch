@@ -1288,8 +1288,13 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     if (event.type === 'notify') {
       // Snoozed chats are silent everywhere, the bell included (spec/09 §
       // Snoozed chats); the router drops the delivery, this drops the log line.
+      // Except what the agent chose to alert the user about (patch_notify,
+      // patch_ask_human): they are not watching a snoozed chat, so that is the
+      // only way they hear from it.
+      const agentSent =
+        event.kind === undefined || event.kind === 'message' || event.kind === 'ask';
       const until = chatRegistry.get(event.chatId)?.snoozedUntil ?? null;
-      if (until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now())) return;
+      if (!agentSent && until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now())) return;
       // Agent-sent only: a call ring is not a message (spec/09 § bell).
       if (event.kind !== 'call') {
         notificationLog.add({
@@ -1299,9 +1304,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
           ...(event.deepLink ? { deepLink: event.deepLink } : {}),
         });
       }
-      void notificationRouter.route(event, { suppressOn: 'chat-open' }).catch((err: unknown) => {
-        log.warn({ err: (err as Error).message }, 'notify route failed');
-      });
+      void notificationRouter
+        .route(event, { suppressOn: 'chat-open', agentSent })
+        .catch((err: unknown) => {
+          log.warn({ err: (err as Error).message }, 'notify route failed');
+        });
       return;
     }
     if (event.type === 'patch.call') {

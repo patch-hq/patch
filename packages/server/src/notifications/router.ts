@@ -126,6 +126,14 @@ export interface RouteOptions {
   suppressOn?: 'any' | 'computer' | 'chat-open';
 
   /**
+   * The agent itself chose to alert the user (`patch_notify`, `patch_ask_human`).
+   * A snoozed chat is silent for everything Patch raises on its own, but the user
+   * is not watching it, so what the agent deliberately sends is the only way they
+   * hear from it: it is delivered despite the snooze.
+   */
+  agentSent?: boolean;
+
+  /**
    * `desktop` channel only: skip a surface that already has `event.chatId`
    * focused (`chat.focus_change`) — it is already looking at the chat, so the
    * toast is spec/09 § Chat completion / § Waiting on you's own doorbell, not
@@ -181,7 +189,7 @@ export class NotificationRouter {
 
   /** Route an inbound `notify` event from the host. */
   async route(event: NotifyEvent, opts: RouteOptions = {}): Promise<void> {
-    if (this.deps.isChatSnoozed?.(event.chatId)) {
+    if (opts.agentSent !== true && this.deps.isChatSnoozed?.(event.chatId)) {
       this.deps.logger.info(
         { chatId: event.chatId, kind: event.kind },
         'notify dropped: chat is snoozed',

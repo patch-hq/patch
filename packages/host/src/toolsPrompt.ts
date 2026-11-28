@@ -45,7 +45,9 @@ similar:
   with \`patch_pad_collect\` — do not ask them to press Send.
 - To reach the user when they are not already reading the conversation — a long
   build finished, a watched condition tripped — use \`patch_notify\`. Do not use
-  it to reply to a turn they just sent.
+  it to reply to a turn they just sent. A snoozed chat is one the user is not
+  watching until it is unsnoozed: \`patch_notify\` still reaches them, so use it
+  for anything they need to see.
 - For a sub-task you want run on its own — scoped research, a chunk of a
   larger job — use \`patch_agent\`, not a native subagent tool and not
   \`patch_spawn\` (that makes a chat the user has to deal with). It is a
