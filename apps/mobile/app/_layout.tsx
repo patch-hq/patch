@@ -33,6 +33,7 @@ import { resolveDeepLink } from '../src/lib/deepLink';
 import { initShareIntent } from '../src/lib/nativeShare';
 import { useShareStore } from '../src/stores/shareStore';
 import { startVoiceNote } from '../src/lib/voiceNote';
+import { startVoiceCall } from '../src/lib/voiceCall';
 import { useBatchWatcher } from '../src/lib/batchNotifier';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
 import { IncomingCallSheet } from '../src/components/IncomingCallSheet';
@@ -200,6 +201,8 @@ export default function RootLayout(): React.ReactElement | null {
       if (!action) return;
       if (action.kind === 'voice-note') {
         startVoiceNote(action.chatId);
+      } else if (action.kind === 'call') {
+        startVoiceCall(action.chatId);
       } else if (action.kind === 'navigate') {
         navigateWhenReady(action.route as NavTarget);
       }

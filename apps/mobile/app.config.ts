@@ -97,7 +97,11 @@ const config: ExpoConfig = {
   // 0.2.6: the call's sounds play with the call's own audio usage, so they follow
   // its route to a Bluetooth headset; a native change, so this JS must not reach a
   // 0.2.5 APK.
-  runtimeVersion: '0.2.6',
+  //
+  // 0.2.7: the home-screen call widget (plugins/withCallWidget.js) and the Call
+  // launcher shortcut are native, so the patch://call link that they fire must
+  // not be expected by a 0.2.6 APK.
+  runtimeVersion: '0.2.7',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -224,6 +228,7 @@ const config: ExpoConfig = {
     './plugins/withShareIntent',
     './plugins/withImagePaste',
     './plugins/withCrashCapture',
+    './plugins/withCallWidget',
     [
       'expo-splash-screen',
       {

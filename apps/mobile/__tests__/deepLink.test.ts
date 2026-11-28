@@ -16,6 +16,14 @@ describe('resolveDeepLink (launcher long-press shortcuts + patch:// links)', () 
     });
   });
 
+  it('routes patch://call to a call on the named chat, Manager by default', () => {
+    expect(resolveDeepLink('patch://call?chat=thread_speakers')).toEqual({
+      kind: 'call',
+      chatId: 'thread_speakers',
+    });
+    expect(resolveDeepLink('patch://call')).toEqual({ kind: 'call', chatId: 'thread_manager' });
+  });
+
   it('routes the New chat shortcut to the new-chat sheet', () => {
     expect(resolveDeepLink('patch://new-chat')).toEqual({
       kind: 'navigate',

@@ -125,6 +125,7 @@ const withManifestNodes = (config) =>
 const withShortcutStrings = (config) =>
   withStringsXml(config, (cfg) => {
     const want = {
+      shortcut_call_manager: 'Call Manager',
       shortcut_manager_voice_note: 'Manager voice note',
       shortcut_new_chat: 'New chat',
       shortcut_open_speakers: 'Open Speakers',
@@ -161,6 +162,9 @@ const NETWORK_SECURITY_XML = `<?xml version="1.0" encoding="utf-8"?>
 
 const SHORTCUTS_XML = `<?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="call_manager" android:enabled="true" android:shortcutShortLabel="@string/shortcut_call_manager">
+    <intent android:action="android.intent.action.VIEW" android:data="patch://call?chat=thread_manager" android:targetClass="${PKG}.MainActivity" android:targetPackage="${PKG}" />
+  </shortcut>
   <shortcut android:shortcutId="manager_voice_note" android:enabled="true" android:shortcutShortLabel="@string/shortcut_manager_voice_note">
     <intent android:action="android.intent.action.VIEW" android:data="patch://voice-note?chat=thread_manager" android:targetClass="${PKG}.MainActivity" android:targetPackage="${PKG}" />
   </shortcut>

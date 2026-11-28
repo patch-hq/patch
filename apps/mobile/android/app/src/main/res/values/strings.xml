@@ -2,8 +2,10 @@
   <string name="app_name">Patch</string>
   <string name="shortcut_manager_voice_note" translatable="false">Manager voice note</string>
   <string name="shortcut_new_chat" translatable="false">New chat</string>
+  <string name="shortcut_call_manager" translatable="false">Call Manager</string>
+  <string name="call_widget_label" translatable="false">Call Patch</string>
   <string name="shortcut_open_speakers" translatable="false">Open Speakers</string>
-  <string name="expo_runtime_version">0.2.6</string>
+  <string name="expo_runtime_version">0.2.7</string>
   <string name="expo_splash_screen_resize_mode" translatable="false">contain</string>
   <string name="expo_splash_screen_status_bar_translucent" translatable="false">false</string>
 </resources>
