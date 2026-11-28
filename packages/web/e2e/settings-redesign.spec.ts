@@ -76,6 +76,8 @@ const PLAYWRIGHT_MCP = {
   args: ['@playwright/mcp', '--headless'],
   env: {},
   enabled: true,
+  // Every stored server carries its Voice choice (the wire requires it).
+  voice: true,
 };
 
 /** Content on every page that could push a phone-width layout sideways. */
