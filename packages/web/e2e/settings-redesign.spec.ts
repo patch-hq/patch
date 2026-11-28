@@ -435,6 +435,9 @@ test.describe('Settings — behaviour', () => {
           args: ['mcp-server-fetch'],
           env: { FETCH_UA: 'patch' },
           enabled: true,
+          // A new server is offered to the voice agent, every tool on.
+          voice: true,
+          voiceOff: [],
         },
       ],
     });
