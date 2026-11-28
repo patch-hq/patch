@@ -550,6 +550,14 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
         this.state !== 'speaking' &&
         this.state !== 'transcribing',
       playbackLeftMs: () => Math.max(this.reply?.leftMs() ?? 0, this.lastReply?.leftMs() ?? 0),
+      // `session.update` replaces the session's tools; the next response uses them.
+      reloadTools: () => {
+        this.sendJson({
+          type: 'session.update',
+          session: { type: 'realtime', ...this.speakerConfig() },
+        });
+        return null;
+      },
     });
   }
 

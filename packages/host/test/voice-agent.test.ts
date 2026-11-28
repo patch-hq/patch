@@ -21,7 +21,7 @@ import {
   type VoiceAgentEngine,
 } from '../src/audio/voiceAgentCall.js';
 import { SpokenReply } from '../src/audio/spokenReply.js';
-import { fakeVoiceAgentLink } from './helpers/fakeVoiceAgentLink.js';
+import { emptyToolbox, fakeVoiceAgentLink } from './helpers/fakeVoiceAgentLink.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -188,6 +188,7 @@ describe('VoiceAgentCall', () => {
     const call = new VoiceAgentCall({
       ...(callReason !== undefined ? { callReason } : {}),
       link,
+      toolbox: emptyToolbox(),
       sessionId: 's1',
       chatId: 'chat-1',
       source: { kind: 'voice-app', surfaceKind: 'web', sessionId: 's1' },
@@ -202,6 +203,7 @@ describe('VoiceAgentCall', () => {
       speakAbout: (t) => spoken.push(t),
       isIdle: () => idle,
       playbackLeftMs: () => 0,
+      reloadTools: () => null,
     };
     return { call, events, engine, spoken, context, setIdle: (v: boolean) => (idle = v) };
   }

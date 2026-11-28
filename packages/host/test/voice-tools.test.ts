@@ -1,12 +1,13 @@
 // The MCP servers' tools on a voice call (spec/07 § Voice tools), against a real
 // MCP server and the real SDK client joined by an in-memory transport.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { McpServerConfig, VoiceToolGroup } from '@patch/wire';
+import type { McpServerConfig, ToolGroup } from '@patch/wire';
 import { VoiceToolbox } from '../src/audio/voiceTools.js';
 import { VoiceAgentCall } from '../src/audio/voiceAgentCall.js';
 import type { VoiceAgentLink } from '../src/audio/voiceAgent.js';
@@ -36,17 +37,18 @@ function config(over: Partial<McpServerConfig> = {}): McpServerConfig {
   } as McpServerConfig;
 }
 
-function setup(initial: McpServerConfig[], groupsOff: VoiceToolGroup[] = []) {
+function setup(initial: McpServerConfig[], groupsOff: ToolGroup[] = []) {
   const state = { servers: initial, groupsOff, server: homeServer() };
   const toolbox = new VoiceToolbox({
     logger,
     servers: () => state.servers,
     groupsOff: () => state.groupsOff,
     secrets: () => undefined,
-    connect: async () => {
+    connect: async (_spec, changed) => {
       const [a, b] = InMemoryTransport.createLinkedPair();
       await state.server.connect(b);
       const client = new Client({ name: 't', version: '1' });
+      client.setNotificationHandler(ToolListChangedNotificationSchema, () => changed());
       await client.connect(a);
       return client;
     },
@@ -166,6 +168,83 @@ describe('a call through MCP', () => {
     expect(names).not.toContain('find_chats');
     expect(names).not.toContain('send_to_chat');
     expect(names).toContain('end_call');
+  });
+});
+
+describe('a server changing its tools during a call', () => {
+  function open(reload: () => string | null) {
+    const { state, toolbox } = setup([config()]);
+    const errors: string[] = [];
+    const call = new VoiceAgentCall({
+      link: link(),
+      toolbox,
+      sessionId: 's',
+      chatId: 'c',
+      source: { kind: 'voice-app', surfaceKind: 'web', sessionId: 's' },
+      logger,
+      sendAudio: (e) => {
+        if (e.type === 'audio.error') errors.push(e.message);
+      },
+    });
+    return { state, call, errors, reload: reload };
+  }
+  const names = (call: VoiceAgentCall): string[] =>
+    call.tools({ handoff: 'auto', lookBack: true, switchChat: true }).map((t) => t.name);
+  const attach = (call: VoiceAgentCall, reloadTools: () => string | null): void =>
+    call.attach({
+      addContext: () => undefined,
+      speakAbout: () => undefined,
+      isIdle: () => true,
+      playbackLeftMs: () => 0,
+      reloadTools,
+    });
+
+  it('gives the provider the new tools when the server announces them', async () => {
+    const { state, call } = open(() => null);
+    await call.loadTools();
+    expect(names(call)).not.toContain('home__SetLight');
+    let reloaded = 0;
+    attach(call, () => {
+      reloaded++;
+      return null;
+    });
+    state.server.tool('SetLight', 'Set a light', { entity: z.string() }, async () => ({
+      content: [{ type: 'text', text: 'ok' }],
+    }));
+    await vi.waitFor(() => expect(reloaded).toBe(1));
+    expect(names(call)).toContain('home__SetLight');
+    expect(call.handles('home__SetLight')).toBe(true);
+  });
+
+  it('says on the call bar when the provider cannot change tools mid-call', async () => {
+    const { state, call, errors } = open(() => null);
+    await call.loadTools();
+    attach(call, () => 'Gemini cannot change tools during a call; the next call has them');
+    state.server.tool('SetLight', 'Set a light', { entity: z.string() }, async () => ({
+      content: [{ type: 'text', text: 'ok' }],
+    }));
+    await vi.waitFor(() => expect(errors).toHaveLength(1));
+    expect(errors[0]).toMatch(/home changed its tools: Gemini cannot change tools/);
+  });
+
+  it('does nothing when the announced list is the same, and stops after the call closes', async () => {
+    const { state, call } = open(() => null);
+    await call.loadTools();
+    names(call);
+    let reloaded = 0;
+    attach(call, () => {
+      reloaded++;
+      return null;
+    });
+    state.server.sendToolListChanged();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reloaded).toBe(0);
+    call.close();
+    state.server.tool('SetLight', 'Set a light', { entity: z.string() }, async () => ({
+      content: [{ type: 'text', text: 'ok' }],
+    }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reloaded).toBe(0);
   });
 });
 

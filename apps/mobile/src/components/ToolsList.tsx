@@ -14,6 +14,8 @@
 import React from 'react';
 import { ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { agentToolGroupOf } from '@patch/wire';
+import { useChatStore } from '../stores/chatStore';
 import { TOOL_CATALOG, type ToolCategory } from '../lib/toolsCatalog';
 import { useToolsStore } from '../stores/toolsStore';
 import { usePresenceStore } from '../stores/presenceStore';
@@ -116,6 +118,11 @@ export function ToolsList({ chatId }: { chatId: string }): React.ReactElement {
   const disabledByChat = useToolsStore((s) => s.disabledByChat);
   const toggle = useToolsStore((s) => s.toggle);
   const disabled = disabledByChat[chatId] ?? [];
+  // Groups of Patch's tools switched off for every chat on this chat's host (Settings → Tools).
+  const groupsOff = usePresenceStore((s) => {
+    const hostId = useChatStore.getState().chats[chatId]?.hostId;
+    return hostId ? s.hosts[hostId]?.host?.agentToolGroupsOff : undefined;
+  });
 
   return (
     <ScrollView
@@ -138,7 +145,9 @@ export function ToolsList({ chatId }: { chatId: string }): React.ReactElement {
             {CATEGORY_LABEL[cat]}
           </Text>
           {TOOL_CATALOG.filter((t) => t.category === cat).map((t) => {
-            const isOff = disabled.includes(t.name);
+            const group = agentToolGroupOf(t.name);
+            const groupOff = group !== undefined && groupsOff?.includes(group) === true;
+            const isOff = groupOff || disabled.includes(t.name);
             return (
               <View
                 key={t.name}
@@ -171,6 +180,10 @@ export function ToolsList({ chatId }: { chatId: string }): React.ReactElement {
                 <Switch
                   testID={`tool-toggle-${t.label}`}
                   value={!isOff}
+                  disabled={groupOff}
+                  accessibilityHint={
+                    groupOff ? 'Off for every chat, in Settings → Tools' : undefined
+                  }
                   onValueChange={() => toggle(chatId, t.name)}
                 />
               </View>

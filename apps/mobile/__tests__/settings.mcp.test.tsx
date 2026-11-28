@@ -283,6 +283,7 @@ describe('tools for the voice', () => {
       runsManager: true,
       harnessMcpServers: [home],
       voiceToolGroupsOff: ['timers'],
+      agentToolGroupsOff: ['timers'],
       mcpTools: {
         home: {
           tools: [
@@ -324,6 +325,19 @@ describe('tools for the voice', () => {
       hostId: 'd1',
       voiceToolGroupsOff: ['timers', 'chats'],
     });
+  });
+
+  it('a built-in group has an Agent switch; a group with no agent tools has none', async () => {
+    const r = render(<McpPage />);
+    await actAsync(() =>
+      findHost(r.root, byTestId('mcp-group-chats-enabled')).props.onValueChange(false),
+    );
+    expect(send).toHaveBeenCalledWith({
+      type: 'host.settings',
+      hostId: 'd1',
+      agentToolGroupsOff: ['timers', 'chats'],
+    });
+    expect(r.root.findAll((n) => n.props?.testID === 'mcp-group-tasks-enabled')).toHaveLength(0);
   });
 
   it('the editor switches a tool off by name and saves only the off list', async () => {

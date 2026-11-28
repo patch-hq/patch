@@ -3,7 +3,10 @@ import {
   McpServerConfig,
   mcpServerSummary,
   voiceToolCount,
-  voiceToolGroupOf,
+  toolGroupOf,
+  TOOL_GROUPS,
+  agentDisabledToolIds,
+  agentToolGroupOf,
   withVoiceToolSwitch,
   type McpServerTools,
 } from '../src/index.js';
@@ -68,7 +71,29 @@ describe('voice tool switches', () => {
     expect(voiceToolCount([], ['chats'], {})).toBe(base - 3);
   });
   it('groups the built-in tools', () => {
-    expect(voiceToolGroupOf('set_timer')).toBe('timers');
-    expect(voiceToolGroupOf('end_call')).toBeUndefined();
+    expect(toolGroupOf('set_timer')).toBe('timers');
+    expect(toolGroupOf('end_call')).toBeUndefined();
+  });
+});
+
+describe('agent tool groups', () => {
+  it('an off group disables its Patch MCP tools by their gating ids, and nothing else', () => {
+    expect(agentDisabledToolIds([])).toEqual([]);
+    const off = agentDisabledToolIds(['timers']);
+    expect(off).toContain('mcp__patch__patch_wake_me');
+    expect(off).not.toContain('mcp__patch__patch_send_to');
+    expect(agentToolGroupOf('mcp__patch__patch_send_to')).toBe('chats');
+    expect(agentToolGroupOf('mcp__patch__patch_spawn')).toBeUndefined();
+  });
+  it('no tool is in two groups, on either side', () => {
+    const agent = TOOL_GROUPS.flatMap((g) => g.agentTools);
+    const voice = TOOL_GROUPS.flatMap((g) => g.tools);
+    expect(new Set(agent).size).toBe(agent.length);
+    expect(new Set(voice).size).toBe(voice.length);
+  });
+  it('a group with no Patch tool for agents has no Agent switch to turn off', () => {
+    expect(TOOL_GROUPS.filter((g) => g.agentTools.length === 0).map((g) => g.id)).toEqual([
+      'tasks',
+    ]);
   });
 });

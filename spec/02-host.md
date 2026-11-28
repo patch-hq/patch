@@ -1309,6 +1309,8 @@ No tool-surface scoping. Every chat gets every tool. A coding chat can in princi
 
 ### What else a chat gets, beside `patch`
 
+A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Settings → Tools (MCP), `07-voice-app.md` § Voice tools) has its `patch_*` tools added to every turn's disabled tools, beside the chat's own off set.
+
 By default a fresh host adds nothing beyond `patch` itself — Settings → MCP seeds a host with the `playwright` + `chrome-devtools` pair `disabled`, so nothing but `patch` reaches a chat until a user turns one on.
 
 Two more sources feed the same `mcpServers` option, both merged in by the host rather than left to the SDK (which does not merge them itself):

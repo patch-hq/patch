@@ -204,6 +204,8 @@ import {
   SPECIAL_THREAD_IDS,
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
+  type ToolGroup,
+  agentDisabledToolIds,
 } from '@patch/wire';
 import { modelHasCapability, patchToolsOmittedFor, type ProviderCapability } from '@patch/wire';
 import { permissionModeChangeLine } from './permissionMode.js';
@@ -796,6 +798,8 @@ export interface HostOptions {
     mcpServers?: McpServerConfig[];
     /** Settings → MCP: false leaves Patch's own `patch` tools server out of every turn. Absent = on. */
     patchMcpEnabled?: boolean;
+    /** Settings → Tools: Patch's own tool groups off for every chat's agent. */
+    agentToolGroupsOff?: ToolGroup[];
   };
   /**
    * The chats' own history log (spec/04 § History). Omitted → one rooted
@@ -3203,7 +3207,20 @@ export class Daemon {
     memoryEnabled?: boolean;
     mcpServers?: McpServerConfig[];
     patchMcpEnabled?: boolean;
+    agentToolGroupsOff?: ToolGroup[];
   } = {};
+
+  /**
+   * The tools a chat's agent loses this turn: what the user switched off for
+   * the chat, plus every tool of a group whose Agent switch is off on this
+   * host (spec/07 § Voice tools). A group off is a ceiling: a chat can switch
+   * more off, never a tool of an off group back on.
+   */
+  private effectiveDisabledTools(chatOff: string[] | undefined): string[] | undefined {
+    const groupOff = agentDisabledToolIds(this.harnessConfig.agentToolGroupsOff ?? []);
+    if (groupOff.length === 0) return chatOff;
+    return [...new Set([...(chatOff ?? []), ...groupOff])];
+  }
 
   /** Update the per-host harness config — applies to the next turn. */
   setHarnessConfig(config: {
@@ -3213,6 +3230,7 @@ export class Daemon {
     memoryEnabled?: boolean;
     mcpServers?: McpServerConfig[];
     patchMcpEnabled?: boolean;
+    agentToolGroupsOff?: ToolGroup[];
   }): void {
     this.harnessConfig = config;
   }
@@ -9928,7 +9946,7 @@ export class Daemon {
       ...(state.model !== undefined ? { model: state.model } : {}),
       ...(state.effort !== undefined ? { effort: state.effort } : {}),
       permissionMode: this.chatPermissionMode(chatId),
-      disabledTools: state.disabledTools,
+      disabledTools: this.effectiveDisabledTools(state.disabledTools),
       onReapRefused: (message: string) => this.announceReapRefused(chatId, message),
       onPermissionRequest: (req: {
         tool: string;
@@ -11343,11 +11361,11 @@ export class Daemon {
       // of whatever the user has toggled off for this chat.
       disabledTools: state.subagent
         ? [
-            ...(state.disabledTools ?? []),
+            ...(this.effectiveDisabledTools(state.disabledTools) ?? []),
             ...(state.subagent.disallowedTools ?? []),
             ...SUBAGENT_DISALLOWED_PATCH_TOOLS,
           ]
-        : state.disabledTools,
+        : this.effectiveDisabledTools(state.disabledTools),
       // Wired for EVERY mode: the underlying SDK decides internally whether
       // to actually invoke this, based on its own per-mode rules AND its own
       // safety checks — `auto`'s classifier and `bypassPermissions` normally

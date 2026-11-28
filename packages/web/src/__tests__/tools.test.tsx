@@ -8,6 +8,8 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useToolsStore, loadDisabledFromStorage } from '../stores/toolsStore.js';
+import { useChatStore } from '../stores/chatStore.js';
+import { TOOL_GROUPS, patchToolId as groupToolId } from '@patch/wire';
 import { useBatchStore } from '../stores/batchStore.js';
 import { SidebarViewMenu } from '../components/SidebarViewMenu.js';
 import { TOOL_CATALOG, describeTool, patchToolId, PATCH_MCP_PREFIX } from '../lib/toolsCatalog.js';
@@ -547,5 +549,41 @@ describe('ToolsPanel — editing a Patch tool prompt', () => {
     renderPanel();
     expect(screen.queryByTestId('tool-prompt-edit-Bash')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tool-prompt-edit-patch_history')).not.toBeInTheDocument();
+  });
+});
+
+describe('ToolsPanel — a tool group off for every agent (Settings → Tools)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    useToolsStore.getState()._reset();
+    useUiStore.setState({ toolsPanelChatId: 'c1' });
+    useChatStore.setState({
+      chats: { c1: { chatId: 'c1', hostId: 'h1' } as never },
+    });
+    usePresenceStore.setState({
+      hosts: { h1: { host: { agentToolGroupsOff: ['timers'] } } as unknown as HostPresence },
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    usePresenceStore.setState({ hosts: {} });
+    useChatStore.setState({ chats: {} });
+  });
+
+  it('shows a tool of an off group as off and not switchable, and leaves other groups alone', () => {
+    renderPanel();
+    const wake = screen.getByTestId('tool-toggle-patch_wake_me') as HTMLInputElement;
+    expect(wake.checked).toBe(false);
+    expect(wake.disabled).toBe(true);
+    const send = screen.getByTestId('tool-toggle-patch_send_to') as HTMLInputElement;
+    expect(send.checked).toBe(true);
+    expect(send.disabled).toBe(false);
+  });
+
+  it('every tool a group names is a tool the panel lists', () => {
+    const listed = new Set(TOOL_CATALOG.map((t) => t.name));
+    for (const g of TOOL_GROUPS) {
+      for (const t of g.agentTools) expect(listed.has(groupToolId(t)), t).toBe(true);
+    }
   });
 });

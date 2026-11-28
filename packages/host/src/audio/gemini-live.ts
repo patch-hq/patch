@@ -666,6 +666,8 @@ export class GeminiLiveSession implements VoiceSessionLike {
       },
       isIdle: () => this.isIdleForResult(),
       playbackLeftMs: () => Math.max(this.reply?.leftMs() ?? 0, this.lastReply?.leftMs() ?? 0),
+      // Gemini Live fixes a session's tools in its setup message and has no frame to change them.
+      reloadTools: () => 'Gemini cannot change tools during a call; the next call has them',
     });
   }
 

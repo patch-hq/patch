@@ -2648,9 +2648,9 @@ export type McpServerConfig = z.infer<typeof McpServerConfig>;
 export type StdioMcpServerConfig = Extract<McpServerConfig, { command: string }>;
 export type HttpMcpServerConfig = Extract<McpServerConfig, { url: string }>;
 
-/** The groups of Patch's own voice tools a user can switch off for the voice (Settings → MCP). */
-export const VoiceToolGroup = z.enum(['chats', 'timers', 'tasks']);
-export type VoiceToolGroup = z.infer<typeof VoiceToolGroup>;
+/** The groups of Patch's own tools a user can switch off, for the voice and for every chat's agent (Settings → Tools). */
+export const ToolGroup = z.enum(['chats', 'timers', 'tasks']);
+export type ToolGroup = z.infer<typeof ToolGroup>;
 
 /** One tool a server offers right now, as Settings lists it. */
 export const McpToolInfo = z.object({ name: z.string().min(1), description: z.string() }).strict();
@@ -3987,8 +3987,10 @@ export const HostInfoEvent = z
      * the host predates it.
      */
     patchMcpEnabled: z.boolean().optional(),
-    /** Patch's own voice tool groups switched off for the voice on this host. */
-    voiceToolGroupsOff: z.array(VoiceToolGroup).optional(),
+    /** Patch's own tool groups switched off for the voice on this host. */
+    voiceToolGroupsOff: z.array(ToolGroup).optional(),
+    /** Patch's own tool groups switched off for every chat's agent on this host. */
+    agentToolGroupsOff: z.array(ToolGroup).optional(),
     /**
      * The tools each MCP server offered when the host last read it, by server
      * name. Stated unconditionally once supported; absent means the host predates it.
@@ -6310,8 +6312,10 @@ export const HostSettingsEvent = z
     harnessMcpServers: McpServerList.optional(),
     /** Turn Patch's own tools server on or off for every chat on this host. */
     patchMcpEnabled: z.boolean().optional(),
-    /** Patch's own voice tool groups switched off for the voice (replaces the list). */
-    voiceToolGroupsOff: z.array(VoiceToolGroup).optional(),
+    /** Patch's own tool groups switched off for the voice (replaces the list). */
+    voiceToolGroupsOff: z.array(ToolGroup).optional(),
+    /** Patch's own tool groups switched off for every chat's agent (replaces the list). */
+    agentToolGroupsOff: z.array(ToolGroup).optional(),
     /** Read every MCP server's tools again now. */
     refreshMcpTools: z.literal(true).optional(),
     /**

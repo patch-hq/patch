@@ -16,7 +16,7 @@
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Logger } from 'pino';
-import type { McpServerConfig, McpServerTools, VoiceToolGroup } from '@patch/wire';
+import type { McpServerConfig, McpServerTools, ToolGroup } from '@patch/wire';
 import { connectMcpClient, mcpConnectionKey, type SecretLookup } from '../mcpClient.js';
 import type { VoiceToolSpec } from './voiceAgent.js';
 
@@ -46,7 +46,7 @@ export interface VoiceToolboxDeps {
   /** The host's MCP servers, read at each call so an edit reaches the next one. */
   servers: () => McpServerConfig[];
   /** Patch's own tool groups turned off for the voice. */
-  groupsOff: () => VoiceToolGroup[];
+  groupsOff: () => ToolGroup[];
   secrets: SecretLookup;
   /** Told what each server offered whenever it is listed, for Settings. */
   onListed?: (tools: Record<string, McpServerTools>) => void;
@@ -61,10 +61,17 @@ export function declaredName(server: string, tool: string): string {
 
 export class VoiceToolbox {
   private readonly clients = new Map<string, Promise<Client>>();
+  private readonly changeListeners = new Set<(server: string) => void>();
 
   constructor(private readonly deps: VoiceToolboxDeps) {}
 
-  groupsOff(): VoiceToolGroup[] {
+  /** Told the server's name whenever a server announces that its tool list changed. Returns how to stop. */
+  onToolsChanged(listener: (server: string) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  groupsOff(): ToolGroup[] {
     return this.deps.groupsOff();
   }
 
@@ -80,10 +87,14 @@ export class VoiceToolbox {
             onToolsChanged: changed,
           }));
       p = connect(spec, () => {
-        // The next read lists again anyway; refresh Settings' view of it now.
-        void this.describeOne(spec).catch((err: unknown) =>
-          this.deps.logger.warn({ server: spec.name, err: String(err) }, 'voice: re-list failed'),
-        );
+        // Refresh Settings' view of it, then tell every call open: each reads the list again.
+        void this.describeOne(spec)
+          .catch((err: unknown) =>
+            this.deps.logger.warn({ server: spec.name, err: String(err) }, 'voice: re-list failed'),
+          )
+          .finally(() => {
+            for (const l of this.changeListeners) l(spec.name);
+          });
       });
       this.clients.set(key, p);
       p.catch(() => this.clients.delete(key));
