@@ -307,14 +307,14 @@ describe('voice device control on the server', () => {
     hello(ws, 'dev-kitchen');
     await log.waitFor(() => log.frames.some((f) => f.type === 'timers'));
     hostLink.emit({
-      type: 'voice.timers.request',
+      type: 'timers.request',
       requestId: 'req-1',
       action: 'set',
       seconds: 1,
       label: 'eggs',
       deviceId: 'dev-kitchen',
     } as unknown as WireEvent);
-    const answer = hostLink.sent.find((x) => x.event.type === 'voice.timers.response')!
+    const answer = hostLink.sent.find((x) => x.event.type === 'timers.response')!
       .event as unknown as { requestId: string; ok: boolean; message: string };
     expect(answer).toMatchObject({ requestId: 'req-1', ok: true });
     expect(answer.message).toContain('eggs');

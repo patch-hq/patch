@@ -124,7 +124,11 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_browser_open',
         'patch_call',
         'patch_capture_screen',
+        'patch_cancel_timer',
         'patch_cancel_wake',
+        'patch_list_timers',
+        'patch_set_timer',
+        'patch_update_timer',
         'patch_wake_status',
         'patch_doc_comment',
         'patch_end_call',
@@ -822,5 +826,90 @@ describe('patch_search_chats — full MCP round-trip with a configured searchAcc
     });
     expect(r.statusCode).toBe(503);
     await bare.close();
+  });
+});
+
+describe('timer tools — full MCP round-trip through the shared timers request', () => {
+  const home = mkdtempSync(join(tmpdir(), 'patch-mcp-timer-'));
+  const daemon = new Daemon({
+    hostId: 'd1',
+    metaStore: createMetaStore(home),
+    sdkBackend: createMockSdkBackend(),
+    oauthAccessToken: 'tok',
+    emit: () => undefined,
+    logger: silent,
+  });
+  const socketPath = join(home, 'daemon.sock');
+  const asked: unknown[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let app: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let client: any;
+
+  beforeAll(async () => {
+    app = await buildControl({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs: new MemoryJobsStore(),
+      timers: async (req) => {
+        asked.push(req);
+        if (req.timer === 'nope') throw new Error('No timer matches "nope".');
+        return 'done';
+      },
+    });
+    await app.listen({ path: socketPath });
+    const server = buildPatchToolsServer({
+      hostSocketPath: socketPath,
+      chatId: 'caller-timer-1',
+      localKey: LOCAL_KEY,
+    });
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    client = new Client({ name: 'test', version: '0.0.0' });
+    await Promise.all([server.connect(serverT), client.connect(clientT)]);
+  });
+
+  afterAll(async () => {
+    await client?.close();
+    await app?.close();
+  });
+
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await client.callTool({ name, arguments: args })) as {
+      content: { text: string }[];
+      isError?: boolean;
+    };
+
+  it('set, update, cancel and list pass the same request the voice sends', async () => {
+    await call('patch_set_timer', { seconds: 600, label: 'pasta' });
+    await call('patch_set_timer', { at: '2026-12-01T07:00:00Z' });
+    await call('patch_update_timer', {
+      timer: 'pasta',
+      paused: true,
+      addSeconds: 30,
+      label: 'rice',
+    });
+    await call('patch_cancel_timer', { timer: 'rice' });
+    const listed = await call('patch_list_timers', {});
+    expect(JSON.parse(listed.content[0]!.text)).toEqual({ message: 'done' });
+    expect(asked).toEqual([
+      { action: 'set', seconds: 600, label: 'pasta' },
+      { action: 'set', at: Date.parse('2026-12-01T07:00:00Z') },
+      { action: 'update', timer: 'pasta', paused: true, addSeconds: 30, label: 'rice' },
+      { action: 'cancel', timer: 'rice' },
+      { action: 'list' },
+    ]);
+  });
+
+  it('a refusal is the tool error, with the reason', async () => {
+    const res = await call('patch_cancel_timer', { timer: 'nope' });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]!.text).toContain('No timer matches');
+  });
+
+  it('a time that is not a time fails before anything is asked', async () => {
+    asked.length = 0;
+    const res = await call('patch_set_timer', { at: 'tea time' });
+    expect(res.isError).toBe(true);
+    expect(asked).toEqual([]);
   });
 });

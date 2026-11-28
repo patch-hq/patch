@@ -17,7 +17,7 @@
 // `createManagerVoiceTools`, the host-side implementation the engines call.
 
 import type { Logger } from 'pino';
-import { DEFAULT_MANAGER_VOICE_PROMPT } from '@patch/wire';
+import { DEFAULT_MANAGER_VOICE_PROMPT, type TimerRequest } from '@patch/wire';
 import {
   CHAT_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
@@ -46,7 +46,7 @@ export const ADD_EVENT_TOOL_NAME = 'add_event';
 export const ASK_AGENT_TOOL_NAME = 'ask_agent';
 export const SET_TIMER_TOOL_NAME = 'set_timer';
 export const CANCEL_TIMER_TOOL_NAME = 'cancel_timer';
-export const CHANGE_TIMER_TOOL_NAME = 'change_timer';
+export const UPDATE_TIMER_TOOL_NAME = 'update_timer';
 export const LIST_TIMERS_TOOL_NAME = 'list_timers';
 
 export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
@@ -159,15 +159,17 @@ export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
     ),
   },
   {
-    name: CHANGE_TIMER_TOOL_NAME,
+    name: UPDATE_TIMER_TOOL_NAME,
     description:
-      'Change a running timer: add or take off time, or set a new time left. Give add_seconds ' +
-      'or set_seconds.',
+      'Change a timer: pause it, resume it, add or take off time, set a new time left, or ' +
+      'rename it. Give what to change; more than one at once is fine.',
     schema: stringParamsSchema(
       {
         timer: "The timer's label or id; empty when there is only one.",
         add_seconds: 'Seconds to add; negative to take off ("two more minutes" is 120).',
         set_seconds: 'Make it this many seconds from now, replacing the time left.',
+        state: 'The word "pause" to hold it, or "resume" to start it again; otherwise empty.',
+        rename: 'A new name for it; otherwise empty.',
       },
       [],
     ),
@@ -261,18 +263,6 @@ export interface ManagerQuickContext {
   deviceId?: string;
 }
 
-/** A timer action as the host asks the server to carry it out (the server keeps the state). */
-export interface ManagerTimerRequest {
-  action: 'set' | 'cancel' | 'change' | 'list';
-  deviceId?: string;
-  label?: string;
-  seconds?: number;
-  at?: number;
-  timer?: string;
-  setSeconds?: number;
-  addSeconds?: number;
-}
-
 export interface ManagerVoiceTools {
   /** Who the voice is told it is (`host.settings` → `managerVoicePrompt`). Absent: the built-in text. */
   voicePrompt?: () => string;
@@ -294,7 +284,7 @@ export interface ManagerVoiceHostDeps {
   /** Run the calendar tool with these arguments; resolves with its output. */
   calendar(args: string[]): Promise<string>;
   /** Timers and alarms live on the server; resolves with what to tell the user, rejects on a refusal. */
-  timers(req: ManagerTimerRequest): Promise<string>;
+  timers(req: TimerRequest): Promise<string>;
   /** Hand a request to the Manager chat's own agent; resolves once it has it. */
   askAgent(request: string): Promise<void>;
   /** A quiet `[call]` line in the Manager chat. */
@@ -324,21 +314,30 @@ function timerRequest(
   name: string,
   args: Record<string, string>,
   deviceId: string | undefined,
-): ManagerTimerRequest {
+): TimerRequest {
   const timer = (args['timer'] ?? '').trim();
   if (name === LIST_TIMERS_TOOL_NAME) return { action: 'list' };
   if (name === CANCEL_TIMER_TOOL_NAME) return { action: 'cancel', timer };
-  if (name === CHANGE_TIMER_TOOL_NAME) {
+  if (name === UPDATE_TIMER_TOOL_NAME) {
     const add = seconds(args, 'add_seconds');
     const set = seconds(args, 'set_seconds');
-    if (add === undefined && set === undefined) {
-      throw new ChatLookupError('Say how much to add, or the new time left.');
+    const state = (args['state'] ?? '').trim().toLowerCase();
+    if (state !== '' && state !== 'pause' && state !== 'resume') {
+      throw new ChatLookupError('State is "pause" or "resume".');
+    }
+    const rename = (args['rename'] ?? '').trim();
+    if (add === undefined && set === undefined && state === '' && rename === '') {
+      throw new ChatLookupError(
+        'Say what to change: pause, resume, add time, the new time, or a name.',
+      );
     }
     return {
-      action: 'change',
+      action: 'update',
       timer,
       ...(add !== undefined ? { addSeconds: add } : {}),
       ...(set !== undefined ? { setSeconds: set } : {}),
+      ...(state !== '' ? { paused: state === 'pause' } : {}),
+      ...(rename !== '' ? { label: rename } : {}),
     };
   }
   const secs = seconds(args, 'seconds');
@@ -486,7 +485,7 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
         name === SET_TIMER_TOOL_NAME ||
         name === LIST_TIMERS_TOOL_NAME ||
         name === CANCEL_TIMER_TOOL_NAME ||
-        name === CHANGE_TIMER_TOOL_NAME
+        name === UPDATE_TIMER_TOOL_NAME
       ) {
         return deps.timers(timerRequest(name, args, ctx?.deviceId));
       }

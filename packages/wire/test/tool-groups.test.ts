@@ -85,6 +85,7 @@ describe('voice tool switches', () => {
   });
   it('groups the built-in tools', () => {
     expect(toolGroupOf('set_timer')).toBe('timers');
+    expect(toolGroupOf('update_timer')).toBe('timers');
     expect(toolGroupOf('end_call')).toBeUndefined();
   });
 });
@@ -108,5 +109,13 @@ describe('agent tool groups', () => {
     expect(TOOL_GROUPS.filter((g) => g.agentTools.length === 0).map((g) => g.id)).toEqual([
       'tasks',
     ]);
+  });
+});
+
+describe('the Timers Agent switch covers the agent timer tools', () => {
+  it('turning it off disables set, update, cancel and list', () => {
+    const off = agentDisabledToolIds(['timers']);
+    for (const t of ['set', 'update', 'cancel', 'list'])
+      expect(off).toContain(`mcp__patch__patch_${t}_timer${t === 'list' ? 's' : ''}`);
   });
 });

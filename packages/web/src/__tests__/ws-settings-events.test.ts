@@ -160,3 +160,18 @@ describe('PatchWs dispatch — chat.error claude_settings_invalid', () => {
     ws.close();
   });
 });
+
+describe('PatchWs dispatch — timers.changed', () => {
+  it('replaces the timers list with every live timer', async () => {
+    const { useTimersStore } = await import('../stores/timersStore.js');
+    const { ws, fake } = await connectAndOpen();
+    const t = { id: 'a1', label: 'tea', kind: 'timer', endsAt: 5, totalMs: 1000, state: 'running' };
+    fake.receive({ type: 'timers.changed', timers: [t] });
+    await vi.waitFor(() =>
+      expect(useTimersStore.getState().timers.map((x) => x.id)).toEqual(['a1']),
+    );
+    fake.receive({ type: 'timers.changed', timers: [] });
+    await vi.waitFor(() => expect(useTimersStore.getState().timers).toEqual([]));
+    ws.close();
+  });
+});

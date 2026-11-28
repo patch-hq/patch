@@ -3530,63 +3530,70 @@ export const NotificationsChangedEvent = z
 export type NotificationsChangedEvent = z.infer<typeof NotificationsChangedEvent>;
 
 /** A timer or alarm Patch is keeping (spec/16 § Timers and alarms). */
-export const VoiceTimer = z
+export const Timer = z
   .object({
     id: z.string().min(1),
     /** What the user called it ("pasta"); empty when they did not. */
     label: z.string(),
     kind: z.enum(['timer', 'alarm']),
-    /** Wall-clock ms when it goes off. */
+    /** Wall-clock ms when it goes off. Meaningless while `paused`: read `leftMs`. */
     endsAt: z.number().int(),
     /** Ms the timer was set for, so a display can draw how much is left. */
     totalMs: z.number().int().positive(),
-    /** `running` until it goes off; `ringing` until someone stops it. */
-    state: z.enum(['running', 'ringing']),
-    /** The voice device that set it; it rings there first. Absent when set from an app. */
+    /** `running` until it goes off; `paused` holds its time; `ringing` until someone stops it. */
+    state: z.enum(['running', 'paused', 'ringing']),
+    /** Ms left while `paused`; absent otherwise. */
+    leftMs: z.number().int().positive().optional(),
+    /** The voice device that set it; it rings there first. Absent when set from an app or an agent. */
     deviceId: z.string().min(1).optional(),
   })
   .strict();
-export type VoiceTimer = z.infer<typeof VoiceTimer>;
+export type Timer = z.infer<typeof Timer>;
 
-/** Host → server: a voice tool's timer action. The server owns the state. */
-export const VoiceTimersRequestEvent = z
+/** Host → server: a timer tool's action, from the voice or from a chat's agent. The server owns the state. */
+export const TimersRequestEvent = z
   .object({
-    type: z.literal('voice.timers.request'),
+    type: z.literal('timers.request'),
     requestId: z.string().min(1),
-    action: z.enum(['set', 'cancel', 'change', 'list']),
+    action: z.enum(['set', 'update', 'cancel', 'list']),
     /** The device the conversation is on, when it is one. */
     deviceId: z.string().min(1).optional(),
+    /** `set`: its name. `update`: rename it to this. */
     label: z.string().optional(),
     /** `set`: how long from now. */
     seconds: z.number().positive().optional(),
     /** `set`: an alarm for this wall-clock time, ms since epoch. */
     at: z.number().int().optional(),
-    /** `cancel` / `change`: which timer, by id or label. Empty picks the only one. */
+    /** `update` / `cancel`: which timer, by id or label. Empty picks the only one. */
     timer: z.string().optional(),
-    /** `change`: replace the time left with this many seconds from now. */
+    /** `update`: replace the time left with this many seconds from now. */
     setSeconds: z.number().positive().optional(),
-    /** `change`: add (or, negative, take off) this many seconds. */
+    /** `update`: add (or, negative, take off) this many seconds. */
     addSeconds: z.number().optional(),
+    /** `update`: true pauses, false resumes. */
+    paused: z.boolean().optional(),
   })
   .strict();
-export type VoiceTimersRequestEvent = z.infer<typeof VoiceTimersRequestEvent>;
+export type TimersRequestEvent = z.infer<typeof TimersRequestEvent>;
+/** A timer action before it is addressed: what a voice or an agent tool asks for. */
+export type TimerRequest = Omit<TimersRequestEvent, 'type' | 'requestId'>;
 
-/** Server → host: the outcome, in words the voice can say. `ok: false` is a refusal to report. */
-export const VoiceTimersResponseEvent = z
+/** Server → host: the outcome, in words to say or show. `ok: false` is a refusal to report. */
+export const TimersResponseEvent = z
   .object({
-    type: z.literal('voice.timers.response'),
+    type: z.literal('timers.response'),
     requestId: z.string().min(1),
     ok: z.boolean(),
     message: z.string(),
   })
   .strict();
-export type VoiceTimersResponseEvent = z.infer<typeof VoiceTimersResponseEvent>;
+export type TimersResponseEvent = z.infer<typeof TimersResponseEvent>;
 
 /** Server → surfaces: the timers changed (one set, changed, rang, stopped). Carries every live timer. */
 export const TimersChangedEvent = z
   .object({
     type: z.literal('timers.changed'),
-    timers: z.array(VoiceTimer),
+    timers: z.array(Timer),
   })
   .strict();
 export type TimersChangedEvent = z.infer<typeof TimersChangedEvent>;
@@ -11361,8 +11368,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   SettingsChangedEvent,
   NotificationsChangedEvent,
   TimersChangedEvent,
-  VoiceTimersRequestEvent,
-  VoiceTimersResponseEvent,
+  TimersRequestEvent,
+  TimersResponseEvent,
   SettingsSecretUpdateEvent,
   SettingsAdoptRequestEvent,
   SettingsAdoptResponseEvent,
@@ -11720,8 +11727,8 @@ export const EVENT_SCHEMAS = {
   'settings.changed': SettingsChangedEvent,
   'notifications.changed': NotificationsChangedEvent,
   'timers.changed': TimersChangedEvent,
-  'voice.timers.request': VoiceTimersRequestEvent,
-  'voice.timers.response': VoiceTimersResponseEvent,
+  'timers.request': TimersRequestEvent,
+  'timers.response': TimersResponseEvent,
   'settings.secret_update': SettingsSecretUpdateEvent,
   'settings.adopt.request': SettingsAdoptRequestEvent,
   'settings.adopt.response': SettingsAdoptResponseEvent,

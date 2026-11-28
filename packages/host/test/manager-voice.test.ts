@@ -119,14 +119,28 @@ describe('timer tools', () => {
     expect(new Date(calls[1]!).toISOString()).toBe('2026-07-01T06:00:00.000Z');
   });
 
-  test('change_timer needs an amount, and cancel_timer passes the name through', async () => {
+  test('update_timer needs a change; pause, resume, add, set and rename all pass through', async () => {
     const { deps, tools } = makeHost();
-    await expect(tools.quick('change_timer', { timer: 'pasta' })).rejects.toThrow(
-      /how much to add/,
-    );
-    await tools.quick('change_timer', { timer: 'pasta', add_seconds: '120' });
+    await expect(tools.quick('update_timer', { timer: 'pasta' })).rejects.toThrow(/what to change/);
+    await expect(tools.quick('update_timer', { state: 'hold' })).rejects.toThrow(/pause/);
+    await tools.quick('update_timer', { timer: 'pasta', add_seconds: '120' });
+    await tools.quick('update_timer', { timer: 'pasta', state: 'pause' });
+    await tools.quick('update_timer', {
+      timer: 'pasta',
+      state: 'resume',
+      rename: 'rice',
+      set_seconds: '60',
+    });
     await tools.quick('cancel_timer', { timer: 'pasta' });
-    expect(deps.timers).toHaveBeenCalledWith({ action: 'change', timer: 'pasta', addSeconds: 120 });
+    expect(deps.timers).toHaveBeenCalledWith({ action: 'update', timer: 'pasta', addSeconds: 120 });
+    expect(deps.timers).toHaveBeenCalledWith({ action: 'update', timer: 'pasta', paused: true });
+    expect(deps.timers).toHaveBeenCalledWith({
+      action: 'update',
+      timer: 'pasta',
+      setSeconds: 60,
+      paused: false,
+      label: 'rice',
+    });
     expect(deps.timers).toHaveBeenCalledWith({ action: 'cancel', timer: 'pasta' });
   });
 

@@ -9,6 +9,8 @@
 import { createSpeechEngineReporter, type SpeechEngineReporter } from '@patch/wire/direct-call';
 import { currentSpeechEngines } from '../lib/directCall';
 import { useNotificationsStore } from '../stores/notificationsStore';
+import { useTimersStore } from '../stores/timersStore';
+import { dismissStoppedTimerNotifications } from '../lib/timerNotifications';
 import { useViewPositionStore } from '../stores/viewPositionStore';
 import { AppState, type AppStateStatus, type NativeEventSubscription } from 'react-native';
 import {
@@ -915,6 +917,14 @@ export class PatchWs {
       usePresenceStore
         .getState()
         .setClaudeSettings(event.hostId, event.settingsJson, event.memories);
+      return;
+    }
+    // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.
+    if (event.type === 'timers.changed') {
+      useTimersStore.getState().apply(event.timers);
+      void dismissStoppedTimerNotifications(event.timers).catch((e: Error) =>
+        useUiStore.getState().pushError(`clearing timer notification failed: ${e.message}`),
+      );
       return;
     }
     // spec/09 § bell — the agent-notification log changed; refetch.

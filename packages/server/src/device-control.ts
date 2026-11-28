@@ -25,7 +25,7 @@ import {
 import type { Registry } from './registry.js';
 import type { ChatRegistry } from './chat-registry.js';
 import { mintVoiceToken } from './voice/token.js';
-import type { VoiceTimer } from '@patch/wire';
+import type { Timer } from '@patch/wire';
 
 export const DEVICE_CONTROL_PATH = '/device/control';
 
@@ -63,7 +63,7 @@ export interface DeviceControlDeps {
    */
   keepalive?: { pingIntervalMs: number; silenceTimeoutMs: number };
   /** Timers and alarms (spec/16 § Timers and alarms): read on connect, told when one is stopped. */
-  timers?: { list: () => VoiceTimer[]; stop: (timerId: string) => boolean };
+  timers?: { list: () => Timer[]; stop: (timerId: string) => boolean };
   /** Test seam: credential verifier. */
   verifyCredential?: typeof verifySurfaceCredential;
 }
@@ -105,7 +105,7 @@ export interface DeviceControlHandle {
   /** Speak an announcement on the right device(s). Returns how many it went to (0: none reachable). */
   announce(a: Announcement): number;
   /** Tell every connected device the timers as they now stand. */
-  syncTimers(timers: VoiceTimer[]): void;
+  syncTimers(timers: Timer[]): void;
   /** Close a device's connection (after its token is revoked). */
   disconnect(deviceId: string): void;
 }
@@ -129,13 +129,13 @@ export function registerDeviceControlRoute(
    * timer sounds on the device that set it, or on every device when the setter
    * is not connected, so an alarm is never lost to an unplugged speaker.
    */
-  const timersFor = (deviceId: string, timers: VoiceTimer[]): DeviceControlOutbound => ({
+  const timersFor = (deviceId: string, timers: Timer[]): DeviceControlOutbound => ({
     type: 'timers',
     serverNow: now(),
     timers: timers
       .filter(
         (t) =>
-          t.state === 'running' ||
+          t.state !== 'ringing' ||
           t.deviceId === deviceId ||
           t.deviceId === undefined ||
           !live.has(t.deviceId),
@@ -147,11 +147,12 @@ export function registerDeviceControlRoute(
         endsAt: t.endsAt,
         totalMs: t.totalMs,
         state: t.state,
+        ...(t.leftMs !== undefined ? { leftMs: t.leftMs } : {}),
         own: t.deviceId === deviceId,
       })),
   });
 
-  const syncTimers = (timers: VoiceTimer[]): void => {
+  const syncTimers = (timers: Timer[]): void => {
     for (const [deviceId, e] of live) send(e.socket, timersFor(deviceId, timers));
   };
 

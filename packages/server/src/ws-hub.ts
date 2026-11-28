@@ -179,6 +179,8 @@ export interface WsHubDeps {
   logger: Logger;
   /** The shared settings as a surface may see them, sent in every greeting. */
   sharedSettings?: () => WireEvent;
+  /** Every live timer, sent in every greeting so a surface that reconnects is current. */
+  timersSnapshot?: () => WireEvent;
   registry: Registry;
   presence: PresenceTracker;
   hostLink: HostLink;
@@ -1398,6 +1400,8 @@ export class WsHub {
     // The shared settings, from the greeting alone (spec/03 § Settings).
     const shared = this.deps.sharedSettings?.();
     if (shared) socket.send(encode(shared));
+    const timersNow = this.deps.timersSnapshot?.();
+    if (timersNow) socket.send(encode(timersNow));
 
     return conn;
   }

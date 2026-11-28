@@ -136,6 +136,14 @@ async function register(): Promise<void> {
       if (n.request.content.data?.['kind'] === 'view_position') {
         return { shouldShowAlert: false, shouldPlaySound: false, shouldSetBadge: false };
       }
+      // A timer going off: the phone's own alarm sound, even with the app open.
+      if (n.request.content.data?.['kind'] === 'timer') {
+        return {
+          shouldShowAlert: !notificationsOff(),
+          shouldPlaySound: true,
+          shouldSetBadge: false,
+        };
+      }
       const aboutOpenChat =
         AppState.currentState === 'active' &&
         n.request.content.data?.['chatId'] === useChatStore.getState().activeChatId;

@@ -475,6 +475,77 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
   );
 
+  // ---- timers (patch_set_timer / update / cancel / list) -------------------
+  // The same server-held store the voice's timer tools use; Patch counts down,
+  // shows it and rings it on the user's devices. Refusals come back as the
+  // tool's error with the reason ("no timer matches pasta").
+  const timerCall = async (req: Record<string, unknown>) =>
+    toolResult(await uds<unknown>({ method: 'POST', path: '/internal/timers', body: req }));
+  const TIMER_WHICH =
+    'Which timer: its label or id (from patch_list_timers). Empty when there is only one.';
+  server.registerTool(
+    'patch_set_timer',
+    {
+      description:
+        'Start a timer ("ten minutes") or set an alarm (a clock time). Patch keeps it, shows it and rings it on the user\'s devices when it is done, whether or not this chat is still running. Give `seconds` for a timer or `at` for an alarm. This is for the user\'s own timers; to be woken yourself use patch_wake_me.',
+      inputSchema: {
+        seconds: z.number().positive().optional().describe('A timer: how long, in seconds.'),
+        at: z
+          .string()
+          .optional()
+          .describe(
+            'An alarm: the time with its UTC offset, ISO 8601 (2026-12-01T07:00:00+00:00).',
+          ),
+        label: z.string().optional().describe('What it is for ("pasta").'),
+      },
+    },
+    async ({ seconds, at, label }) => {
+      let atMs: number | undefined;
+      if (at !== undefined) {
+        atMs = Date.parse(at);
+        if (Number.isNaN(atMs)) throw new Error(`"${at}" is not a time.`);
+      }
+      return timerCall({
+        action: 'set',
+        ...(seconds !== undefined ? { seconds } : {}),
+        ...(atMs !== undefined ? { at: atMs } : {}),
+        ...(label !== undefined ? { label } : {}),
+      });
+    },
+  );
+  server.registerTool(
+    'patch_update_timer',
+    {
+      description:
+        'Change a timer: pause it, resume it, add or take off time, set the time left, or rename it. Give at least one change; several at once is fine. A timer that is already ringing cannot be changed: cancel it.',
+      inputSchema: {
+        timer: z.string().optional().describe(TIMER_WHICH),
+        paused: z.boolean().optional().describe('true pauses it, false resumes it.'),
+        addSeconds: z.number().optional().describe('Seconds to add; negative takes time off.'),
+        setSeconds: z.number().positive().optional().describe('Make this the time left.'),
+        label: z.string().optional().describe('A new name.'),
+      },
+    },
+    async (args) => timerCall({ action: 'update', ...args }),
+  );
+  server.registerTool(
+    'patch_cancel_timer',
+    {
+      description: 'Cancel a timer or alarm, or stop one that is ringing.',
+      inputSchema: { timer: z.string().optional().describe(TIMER_WHICH) },
+    },
+    async (args) => timerCall({ action: 'cancel', ...args }),
+  );
+  server.registerTool(
+    'patch_list_timers',
+    {
+      description:
+        'The timers and alarms that are set, how long each has left, and which are paused or ringing. Read-only.',
+      inputSchema: {},
+    },
+    async () => timerCall({ action: 'list' }),
+  );
+
   // ---- patch_wake_status --------------------------------------------------
   server.registerTool(
     'patch_wake_status',

@@ -3,19 +3,21 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { VoiceTimer } from '@patch/wire';
+import type { Timer } from '@patch/wire';
 import { TimerService, speakDuration } from '../src/timers.js';
 
 const logger = pino({ level: 'silent' });
 
 describe('TimerService', () => {
   let dir: string;
-  let changes: VoiceTimer[][];
+  let changes: Timer[][];
+  let rang: Timer[];
   const make = (file?: string): TimerService =>
     new TimerService({
       logger,
       ...(file ? { file } : {}),
       onChanged: (t) => changes.push(t),
+      onRing: (t) => rang.push(t),
     });
 
   beforeEach(() => {
@@ -23,6 +25,7 @@ describe('TimerService', () => {
     vi.setSystemTime(new Date('2026-11-20T10:00:00Z'));
     dir = mkdtempSync(join(tmpdir(), 'patch-timers-'));
     changes = [];
+    rang = [];
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -32,7 +35,7 @@ describe('TimerService', () => {
   it('sets a timer, reads it back, and rings it when it is done', () => {
     const svc = make();
     const out = svc.handle({
-      type: 'voice.timers.request',
+      type: 'timers.request',
       requestId: 'r',
       action: 'set',
       seconds: 600,
@@ -41,7 +44,7 @@ describe('TimerService', () => {
     });
     expect(out).toEqual({ ok: true, message: 'Timer set: the pasta timer, 10 minutes.' });
     vi.advanceTimersByTime(4 * 60_000);
-    const listed = svc.handle({ type: 'voice.timers.request', requestId: 'r', action: 'list' });
+    const listed = svc.handle({ type: 'timers.request', requestId: 'r', action: 'list' });
     expect(listed.message).toContain('the pasta timer has 6 minutes left');
     // Reading state never creates a timer.
     expect(svc.list()).toHaveLength(1);
@@ -54,14 +57,14 @@ describe('TimerService', () => {
   it('an alarm for a wall-clock time is kind alarm; a past time is refused', () => {
     const svc = make();
     const past = svc.handle({
-      type: 'voice.timers.request',
+      type: 'timers.request',
       requestId: 'r',
       action: 'set',
       at: Date.now() - 1000,
     });
     expect(past.ok).toBe(false);
     const ok = svc.handle({
-      type: 'voice.timers.request',
+      type: 'timers.request',
       requestId: 'r',
       action: 'set',
       at: Date.now() + 3600_000,
@@ -74,12 +77,12 @@ describe('TimerService', () => {
   it('changes and cancels by label, and says when the label is ambiguous', () => {
     const svc = make();
     const set = (label: string, seconds: number): void => {
-      svc.handle({ type: 'voice.timers.request', requestId: 'r', action: 'set', seconds, label });
+      svc.handle({ type: 'timers.request', requestId: 'r', action: 'set', seconds, label });
     };
     set('pasta', 600);
     set('pasta sauce', 300);
     const ambiguous = svc.handle({
-      type: 'voice.timers.request',
+      type: 'timers.request',
       requestId: 'r',
       action: 'cancel',
       timer: 'pasta',
@@ -87,15 +90,15 @@ describe('TimerService', () => {
     expect(ambiguous.ok).toBe(false);
     expect(ambiguous.message).toContain('Several timers match');
     const changed = svc.handle({
-      type: 'voice.timers.request',
+      type: 'timers.request',
       requestId: 'r',
-      action: 'change',
+      action: 'update',
       timer: 'sauce',
       addSeconds: 120,
     });
-    expect(changed.message).toBe('the pasta sauce timer now has 7 minutes left.');
+    expect(changed.message).toBe('the pasta sauce timer has 7 minutes left.');
     const gone = svc.handle({
-      type: 'voice.timers.request',
+      type: 'timers.request',
       requestId: 'r',
       action: 'cancel',
       timer: 'sauce',
@@ -105,9 +108,73 @@ describe('TimerService', () => {
     svc.close();
   });
 
+  it('pauses, resumes, renames and retimes; a paused timer does not ring', () => {
+    const svc = make();
+    svc.handle({ type: 'timers.request', requestId: 'r', action: 'set', seconds: 600 });
+    vi.advanceTimersByTime(60_000);
+    const paused = svc.handle({
+      type: 'timers.request',
+      requestId: 'r',
+      action: 'update',
+      paused: true,
+    });
+    expect(paused.message).toBe('the 10 minutes timer is paused with 9 minutes left.');
+    expect(svc.list()[0]).toMatchObject({ state: 'paused', leftMs: 540_000 });
+    vi.advanceTimersByTime(60 * 60_000);
+    expect(svc.list()[0]!.state).toBe('paused');
+    expect(rang).toEqual([]);
+    svc.handle({
+      type: 'timers.request',
+      requestId: 'r',
+      action: 'update',
+      addSeconds: 60,
+      label: 'rice',
+    });
+    expect(svc.list()[0]).toMatchObject({ state: 'paused', leftMs: 600_000, label: 'rice' });
+    svc.handle({
+      type: 'timers.request',
+      requestId: 'r',
+      action: 'update',
+      paused: false,
+      setSeconds: 30,
+    });
+    expect(svc.list()[0]).toMatchObject({ state: 'running', label: 'rice' });
+    expect(svc.list()[0]!.leftMs).toBeUndefined();
+    vi.advanceTimersByTime(30_000);
+    expect(svc.list()[0]!.state).toBe('ringing');
+    expect(rang.map((t) => t.label)).toEqual(['rice']);
+    const ringing = svc.handle({
+      type: 'timers.request',
+      requestId: 'r',
+      action: 'update',
+      paused: true,
+    });
+    expect(ringing.ok).toBe(false);
+    svc.close();
+  });
+
+  it('an update that changes nothing is refused', () => {
+    const svc = make();
+    svc.handle({ type: 'timers.request', requestId: 'r', action: 'set', seconds: 600 });
+    expect(svc.handle({ type: 'timers.request', requestId: 'r', action: 'update' }).ok).toBe(false);
+    svc.close();
+  });
+
+  it('a paused timer survives a restart still paused', () => {
+    const file = join(dir, 'timers.json');
+    const a = make(file);
+    a.handle({ type: 'timers.request', requestId: 'r', action: 'set', seconds: 600 });
+    a.handle({ type: 'timers.request', requestId: 'r', action: 'update', paused: true });
+    a.close();
+    vi.advanceTimersByTime(3_600_000);
+    const b = make(file);
+    expect(b.list()[0]).toMatchObject({ state: 'paused', leftMs: 600_000 });
+    b.close();
+  });
+
   it('stopping a ringing timer removes it; an unknown id is reported', () => {
     const svc = make();
-    svc.handle({ type: 'voice.timers.request', requestId: 'r', action: 'set', seconds: 5 });
+    svc.handle({ type: 'timers.request', requestId: 'r', action: 'set', seconds: 5 });
     vi.advanceTimersByTime(5000);
     const id = svc.list()[0]!.id;
     expect(svc.stop(id)).toBe(true);
@@ -118,7 +185,7 @@ describe('TimerService', () => {
 
   it('a ringing timer nobody stops is silenced after ten minutes', () => {
     const svc = make();
-    svc.handle({ type: 'voice.timers.request', requestId: 'r', action: 'set', seconds: 5 });
+    svc.handle({ type: 'timers.request', requestId: 'r', action: 'set', seconds: 5 });
     vi.advanceTimersByTime(5000 + 10 * 60_000);
     expect(svc.list()).toEqual([]);
     svc.close();
@@ -128,7 +195,7 @@ describe('TimerService', () => {
     const file = join(dir, 'timers.json');
     const a = make(file);
     a.handle({
-      type: 'voice.timers.request',
+      type: 'timers.request',
       requestId: 'r',
       action: 'set',
       seconds: 900,
@@ -138,9 +205,9 @@ describe('TimerService', () => {
     vi.advanceTimersByTime(60_000);
     const b = make(file);
     expect(b.list()).toHaveLength(1);
-    expect(
-      b.handle({ type: 'voice.timers.request', requestId: 'r', action: 'list' }).message,
-    ).toContain('14 minutes left');
+    expect(b.handle({ type: 'timers.request', requestId: 'r', action: 'list' }).message).toContain(
+      '14 minutes left',
+    );
     b.close();
     writeFileSync(file, '{not json');
     expect(() => make(file)).toThrow();

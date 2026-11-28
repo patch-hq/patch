@@ -142,7 +142,7 @@ export type DeviceErrorFrame = z.infer<typeof DeviceErrorFrame>;
 /**
  * Every live timer, sent on connect and after each change. The device draws
  * the ring from it: `running` counts down to `endsAt` (the device converts to
- * its own clock with `serverNow`), `ringing` plays the alarm until stopped.
+ * its own clock with `serverNow`), `paused` holds `leftMs`, `ringing` plays the alarm until stopped.
  * `ringing` timers whose `deviceId` is another device ring here too.
  */
 export const DeviceTimersFrame = z
@@ -157,7 +157,9 @@ export const DeviceTimersFrame = z
           kind: z.enum(['timer', 'alarm']),
           endsAt: z.number().int(),
           totalMs: z.number().int().positive(),
-          state: z.enum(['running', 'ringing']),
+          state: z.enum(['running', 'paused', 'ringing']),
+          /** Ms left while `paused`: it does not count down. */
+          leftMs: z.number().int().positive().optional(),
           /** True when this device set it: it counts down on the ring only here. */
           own: z.boolean(),
         })
