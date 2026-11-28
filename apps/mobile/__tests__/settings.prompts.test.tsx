@@ -6,6 +6,7 @@ import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DEFAULT_WATCH_CHECK_IN_PROMPT } from '@patch/wire';
 import { AgentPage, LayerEditor } from '../src/components/settings/AgentBehaviorSection';
+import { VoicePersonEditor } from '../src/components/settings/VoiceProfilesSection';
 import { GoalsPage } from '../src/components/settings/GoalsSection';
 import {
   ManagerPage,
@@ -93,6 +94,7 @@ describe('Settings prompts', () => {
           'voice-relay-unprompted',
           'voice-relay-failure',
           'voice-device',
+          'voice-guest',
         ],
       ],
       [<MeetingsPage key="me" />, ['meeting-now', 'meeting-notes', 'meeting-actions']],
@@ -186,6 +188,60 @@ describe('the check-in prompt editor', () => {
     });
     expect(api.setPreferences).toHaveBeenCalledWith({
       watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT,
+    });
+  });
+});
+
+describe("a recognised person's prompt", () => {
+  const eleanor = {
+    id: 'p1',
+    name: 'Eleanor',
+    access: 'household' as const,
+    prompt: '',
+    samples: 0,
+  };
+  const seedPeople = (prompt: string): void =>
+    void seedSettings({
+      preferences: {
+        ...settingsFixture().preferences,
+        voiceProfiles: [{ ...eleanor, prompt }],
+      },
+    });
+
+  it('is listed on Voice calls as Default or Custom, and opens its editor', async () => {
+    seedPeople('');
+    const r = mount(<VoicePage />);
+    await flush();
+    expect(textOf(get(r, 'voice-person-p1-state'))).toBe('Household · Default');
+    await actAsync(() => get(r, 'voice-person-p1-edit').props.onPress());
+    expect(routerMock.push).toHaveBeenCalledWith({
+      pathname: '/settings/voice-person',
+      params: { id: 'p1' },
+    });
+  });
+
+  it('starts from the default for their name, saves an edit, and Reset blanks it', async () => {
+    seedPeople('');
+    const r = mount(<VoicePersonEditor id="p1" />);
+    expect(get(r, 'voice-person-text').props.value).toBe('You are speaking with Eleanor.');
+    expect(get(r, 'voice-person-reset').props.disabled).toBe(true);
+    await actAsync(() => get(r, 'voice-person-text').props.onChangeText('Keep it simple.'));
+    await actAsync(async () => {
+      get(r, 'voice-person-save').props.onPress();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalledWith({
+      voiceProfiles: [{ ...eleanor, prompt: 'Keep it simple.' }],
+    });
+
+    seedPeople('Mine.');
+    const r2 = mount(<VoicePersonEditor id="p1" />);
+    await actAsync(async () => {
+      get(r2, 'voice-person-reset').props.onPress();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({
+      voiceProfiles: [{ ...eleanor, prompt: '' }],
     });
   });
 });

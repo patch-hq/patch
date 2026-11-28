@@ -121,8 +121,8 @@ export type ElevenLabsFetch = (url: string, init: RequestInit) => Promise<Respon
 
 export interface ElevenLabsAgentDeps {
   logger: Logger;
-  /** A voice device's session: what it is told about speaking aloud (spec/16 § Speaking aloud). */
-  spokenAloud?: string;
+  /** What the call is told beyond the voice instructions, before the tone: speaking aloud, the speaker's prompt (spec/07 § Voice instructions). */
+  extra?: string[];
   sendAudio: (ev: AudioEvent) => void;
   sendBinary: (pcm: Int16Array) => void;
   /** Where this session's spoken exchanges are written into the chat. */
@@ -378,7 +378,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       instructions: manager
         ? managerHostedInstruction(manager.voicePrompt?.())
         : this.deps.instructions,
-      extra: this.deps.spokenAloud ? [this.deps.spokenAloud] : [],
+      extra: this.deps.extra ?? [],
       ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),
       startContext: this.startContext,
     });

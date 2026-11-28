@@ -9,6 +9,9 @@ import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import {
   addVoiceSample,
+  DEFAULT_VOICE_GUEST_PROMPT,
+  voicePersonDefault,
+  voicePersonPrompt,
   VOICE_MATCH_LEVELS,
   VOICE_PROFILES_MAX,
   type RecentVoice,
@@ -21,6 +24,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { recordVoiceSample, VOICE_SAMPLE_SECONDS } from '../../lib/voiceSample.js';
 import { patchShared, problemText } from './sharedWrite.js';
 import { Group, Note, Pills, Row } from './ui.js';
+import { PromptRow } from './PromptRow.js';
 
 const ACCESS: readonly VoiceProfileAccess[] = ['owner', 'household', 'guest'];
 const ACCESS_LABELS: Record<VoiceProfileAccess, string> = {
@@ -84,7 +88,7 @@ export function VoiceProfilesGroup(): JSX.Element {
     const id = `vp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     // The first person is usually the account's owner.
     const access: VoiceProfileAccess = profiles.length === 0 ? 'owner' : 'household';
-    void saveProfiles([...profiles, { id, name: trimmed, access, context: '', samples: 0 }]).then(
+    void saveProfiles([...profiles, { id, name: trimmed, access, prompt: '', samples: 0 }]).then(
       (ok) => {
         if (ok) setName('');
       },
@@ -121,6 +125,7 @@ export function VoiceProfilesGroup(): JSX.Element {
           />
         </Row>
       ) : null}
+      <GuestPromptRow />
       {profiles.map((p) => (
         <ProfileCard key={p.id} profile={p} update={update} all={profiles} />
       ))}
@@ -162,7 +167,7 @@ function ProfileCard({
   all: VoiceProfile[];
   update: (id: string, change: (p: VoiceProfile) => VoiceProfile) => Promise<boolean>;
 }): JSX.Element {
-  const [context, setContext] = useState(profile.context);
+  const guestPrompt = usePreferencesStore((s) => s.preferences.voiceGuestPrompt);
   const [recording, setRecording] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -224,17 +229,13 @@ function ProfileCard({
           Remove
         </button>
       </Row>
-      <textarea
-        aria-label={`What Patch should know when ${profile.name} is speaking`}
-        placeholder={`What Patch should know when ${profile.name} is speaking`}
-        data-testid={`${tid}-context`}
-        value={context}
-        rows={3}
-        maxLength={4000}
-        onChange={(e) => setContext(e.target.value)}
-        onBlur={() => {
-          if (context !== profile.context) void update(profile.id, (p) => ({ ...p, context }));
-        }}
+      <PromptRow
+        id={`${tid}-prompt`}
+        title={`What the voice is told when ${profile.name} is speaking`}
+        defaultText={voicePersonDefault(profile, guestPrompt)}
+        current={voicePersonPrompt(profile, guestPrompt)}
+        onSave={(prompt) => update(profile.id, (p) => ({ ...p, prompt }))}
+        onDefault={() => update(profile.id, (p) => ({ ...p, prompt: '' }))}
       />
       <div className="set-actions">
         <button
@@ -339,5 +340,22 @@ function RecentVoices({
         </Row>
       ))}
     </div>
+  );
+}
+
+function GuestPromptRow(): JSX.Element {
+  const current = usePreferencesStore((s) => s.preferences.voiceGuestPrompt);
+  return (
+    <PromptRow
+      id="voice-guest"
+      title="Guests"
+      sub="Told to the voice about anyone it does not recognise, and about a guest with no prompt of their own."
+      defaultText={DEFAULT_VOICE_GUEST_PROMPT}
+      current={current}
+      onSave={(text) => patchShared('guest prompt', { voiceGuestPrompt: text })}
+      onDefault={() =>
+        patchShared('guest prompt', { voiceGuestPrompt: DEFAULT_VOICE_GUEST_PROMPT })
+      }
+    />
   );
 }

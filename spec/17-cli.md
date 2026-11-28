@@ -49,7 +49,7 @@ patch settings                            # every shared setting, and each host'
 patch settings set <key> <value>          # change a shared setting, e.g. permission-mode, question-expiry, default-model, voice-device-prompt, manager-voice-prompt, voice-match-threshold
 patch voice [profiles]                    # the people voice devices recognise (16-voice-device.md § Who is speaking)
 patch voice recent                        # the voices the devices heard lately, newest first, with who each was taken for
-patch voice enrol <name> <recentId>... [--access owner|household|guest] [--context T]   # fold heard voices into a person's voiceprint; creates the person if new
+patch voice enrol <name> <recentId>... [--access owner|household|guest] [--prompt T]   # fold heard voices into a person's voiceprint; creates the person if new
 patch voice remove <name>                 # forget a person
 patch settings provider [<provider>]          # each provider's own settings (session retention and the like): value and where it comes from
 patch settings provider-set <provider> <key> <value>  # a number (days, MB), or on/off; written on every host (10-auth.md § Settings)

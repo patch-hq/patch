@@ -806,7 +806,7 @@ describe('a voice device session', () => {
     id: 'p-tom',
     name: 'Tom',
     access: 'owner',
-    context: 'Likes trains.',
+    prompt: 'TOM PROMPT: likes trains.',
     voiceprint: axis(0),
     samples: 3,
   };
@@ -814,7 +814,7 @@ describe('a voice device session', () => {
     id: 'p-el',
     name: 'Eleanor',
     access: 'household',
-    context: 'Has a dentist on Fridays.',
+    prompt: '',
     voiceprint: axis(1),
     samples: 3,
   };
@@ -826,7 +826,14 @@ describe('a voice device session', () => {
   function deviceDeps(profiles: VoiceProfile[], extra: Partial<OpenAIRealtimeDeps> = {}) {
     const recent = new RecentVoices();
     const made = makeDeps({
-      device: { prompt: () => 'SPOKEN ALOUD RULES', profiles: () => profiles, embed, recent },
+      device: {
+        prompt: () => 'SPOKEN ALOUD RULES',
+        profiles: () => profiles,
+        guestPrompt: () => 'GUEST DEFAULT',
+        embed,
+        recent,
+      },
+      extra: ['SPOKEN ALOUD RULES'],
       link: fakeVoiceAgentLink({
         startContext: () => ({ text: 'User: my bank balance is private', catchUp: null }),
       }).link,
@@ -888,7 +895,8 @@ describe('a voice device session', () => {
       last,
     );
     const first = instructions(ws, 0);
-    expect(first).toContain('someone you do not recognise');
+    expect(first).toContain('The speaker is a guest');
+    expect(first).toContain('GUEST DEFAULT');
     expect(first).not.toContain('my bank balance is private');
     expect(toolNames(ws, 0)).not.toContain(PASS_TO_AGENT_TOOL_NAME);
     const update = ws.ofType('session.update')[0] as {
@@ -906,7 +914,11 @@ describe('a voice device session', () => {
     // The speaker's session.update goes out before the reply is asked for.
     const order = ws.sent.map((m) => m['type']).filter((t) => t !== 'input_audio_buffer.append');
     expect(order.slice(-2)).toEqual(['session.update', 'response.create']);
-    expect(instructions(ws, 1)).toContain("Tom, the account's owner");
+    expect(instructions(ws, 1)).toContain("The speaker is the account's owner");
+    // The person's own prompt follows the speaking-aloud prompt, before the start context.
+    const told = instructions(ws, 1);
+    expect(told.indexOf('SPOKEN ALOUD RULES')).toBeLessThan(told.indexOf('TOM PROMPT'));
+    expect(told.indexOf('TOM PROMPT')).toBeLessThan(told.indexOf('my bank balance is private'));
     expect(instructions(ws, 1)).toContain('my bank balance is private');
     expect(toolNames(ws, 1)).toContain(PASS_TO_AGENT_TOOL_NAME);
     expect(session.getSpeaker()?.name).toBe('Tom');
@@ -931,6 +943,9 @@ describe('a voice device session', () => {
     await speak(session, ws, 2000, 'i1', 0);
     await vi.waitFor(() => expect(session.getSpeaker()?.name).toBe('Eleanor'));
     expect(instructions(ws, 1)).not.toContain('my bank balance is private');
+    // No prompt of her own: the default for a person, with her name.
+    expect(instructions(ws, 1)).toContain('You are speaking with Eleanor.');
+    expect(instructions(ws, 1)).not.toContain('TOM PROMPT');
     expect(toolNames(ws, 1)).toContain(PASS_TO_AGENT_TOOL_NAME);
     ws.serverSend({
       type: 'response.function_call_arguments.done',
@@ -940,9 +955,7 @@ describe('a voice device session', () => {
     });
     await vi.waitFor(() => expect(passed).toHaveLength(1));
     const message = passed[0]!.request;
-    expect(message).toMatch(
-      /^\[Spoken by Eleanor, a member of the household\. About Eleanor: Has a dentist/,
-    );
+    expect(message).toMatch(/^\[Spoken by Eleanor, a member of the household\.\]/);
     expect(message).toContain('when is my dentist');
   });
 
@@ -982,7 +995,13 @@ describe('a voice device session', () => {
     );
     const recent = new RecentVoices();
     const { deps, last, timeline } = makeDeps({
-      device: { prompt: () => '', profiles: () => [TOM], embed: slow, recent },
+      device: {
+        prompt: () => '',
+        guestPrompt: () => 'GUEST DEFAULT',
+        profiles: () => [TOM],
+        embed: slow,
+        recent,
+      },
     });
     const session = new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
@@ -1015,6 +1034,7 @@ describe('a voice device session', () => {
     const { deps, last } = makeDeps({
       device: {
         prompt: () => '',
+        guestPrompt: () => 'GUEST DEFAULT',
         profiles: () => [TOM],
         threshold: () => 0.85,
         embed: async () => near,

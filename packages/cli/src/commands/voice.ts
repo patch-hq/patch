@@ -28,7 +28,7 @@ export function enrolProfiles(
   profiles: readonly VoiceProfile[],
   name: string,
   samples: readonly number[][],
-  opts: { access?: VoiceProfileAccess; context?: string; newId?: string } = {},
+  opts: { access?: VoiceProfileAccess; prompt?: string; newId?: string } = {},
 ): { profiles: VoiceProfile[]; profile: VoiceProfile } {
   const next = [...profiles];
   let i = next.findIndex((p) => p.name.toLowerCase() === name.toLowerCase());
@@ -37,7 +37,7 @@ export function enrolProfiles(
       id: opts.newId ?? `vp-${Date.now().toString(36)}`,
       name,
       access: opts.access ?? 'household',
-      context: opts.context ?? '',
+      prompt: opts.prompt ?? '',
       samples: 0,
     });
     i = next.length - 1;
@@ -47,7 +47,7 @@ export function enrolProfiles(
     p = { ...p, voiceprint: addVoiceSample(p.voiceprint, p.samples, s), samples: p.samples + 1 };
   }
   if (opts.access !== undefined) p = { ...p, access: opts.access };
-  if (opts.context !== undefined) p = { ...p, context: opts.context };
+  if (opts.prompt !== undefined) p = { ...p, prompt: opts.prompt };
   next[i] = p;
   return { profiles: next, profile: p };
 }
@@ -78,7 +78,7 @@ export function registerVoiceCommands(program: Command): void {
           name: p.name,
           access: p.access,
           samples: p.samples,
-          context: p.context,
+          prompt: p.prompt,
         }));
         if (opts.json) return emitJson(list);
         if (list.length === 0) emitText('No voice profiles.');
@@ -122,13 +122,13 @@ export function registerVoiceCommands(program: Command): void {
       "Add heard voices to a person's voiceprint (from `patch voice recent`); creates the person if new",
     )
     .option('--access <access>', 'owner, household or guest (a new person defaults to household)')
-    .option('--context <text>', 'What Patch should know when they speak')
+    .option('--prompt <text>', 'What the voice is told when they speak (blank: the default)')
     .option('--json', 'JSON output')
     .action(
       async (
         name: string,
         recentIds: string[],
-        opts: CommonOpts & { access?: string; context?: string },
+        opts: CommonOpts & { access?: string; prompt?: string },
       ) => {
         await run(opts, async () => {
           const access =
@@ -144,7 +144,7 @@ export function registerVoiceCommands(program: Command): void {
           });
           const { profiles, profile: p } = enrolProfiles(settings.voiceProfiles, name, samples, {
             ...(access !== undefined ? { access } : {}),
-            ...(opts.context !== undefined ? { context: opts.context } : {}),
+            ...(opts.prompt !== undefined ? { prompt: opts.prompt } : {}),
           });
           await server(opts).patch('/api/settings', { voiceProfiles: profiles });
           if (opts.json)

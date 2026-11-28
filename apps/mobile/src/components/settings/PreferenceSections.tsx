@@ -48,6 +48,7 @@ import { ModelChoice } from './ModelChoice';
 import { ManagerHomeSection } from './ManagerHomeSection';
 import { SettingsPage } from './SettingsPage';
 import { MeetingControls, TextPromptLink } from './PromptRows';
+import { VoiceProfilesSection } from './VoiceProfilesSection';
 import { Chips, Field, Muted, Row, SettingsButton, ToggleRow, WithSettings } from './ui';
 
 /** Write a preferences patch; a failure is reported, never swallowed. */
@@ -490,6 +491,7 @@ export function VoicePage(): React.ReactElement {
       <DirectCallsSection />
       <VoiceUsage />
       <VoiceDevicesSection />
+      <VoiceProfilesSection />
       <WithSettings testID="voice-device-prompt">
         {(data) => (
           <SettingsSection title="On a voice device" testID="settings-voice-device-prompt">

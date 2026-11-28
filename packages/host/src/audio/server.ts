@@ -79,7 +79,8 @@ import { DeepgramDictationSession } from './deepgram-dictation.js';
 import { ElevenLabsDictationSession } from './elevenlabs-dictation.js';
 import { HostDictationSession } from './host-dictation.js';
 import type { LiveRecognizer } from './parakeet-live.js';
-import type { DeviceVoiceDeps } from './deviceVoice.js';
+import type { VoiceProfile } from '@patch/wire';
+import { appSpeakerInstruction, type DeviceVoiceDeps } from './deviceVoice.js';
 
 const AUDIO_PATH_PREFIX = '/audio/';
 
@@ -259,6 +260,8 @@ export interface AudioServerOptions {
    * means a device's session is run like an app's.
    */
   deviceVoice?: () => DeviceVoiceDeps;
+  /** The account's voice profiles and guest prompt (spec/16 § Who is speaking). */
+  people?: () => { profiles: readonly VoiceProfile[]; guestPrompt: string };
   /**
    * Existence check for the chat declared in `audio.session_start` (E1-d3).
    * A voice session must be bound to a real chat BEFORE any audio is
@@ -1166,6 +1169,14 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             'voice profiles are not applied on this engine; switch the device to OpenAI to use them',
           );
         }
+        // spec/07 § Voice instructions — what follows the voice instructions: on a device, the
+        // speaking-aloud prompt; on an app, the prompt of the account's owner, who is speaking.
+        // (OpenAI adds who is speaking on a device itself, as it recognises them mid-call.)
+        const extra: string[] = device
+          ? [device.prompt()]
+          : voiceSurface !== 'dictation' && opts.people
+            ? [appSpeakerInstruction(opts.people().profiles, opts.people().guestPrompt)]
+            : [];
         // One voice agent session on the chosen provider. Also what a provider's
         // session limit opens in place of the one that ended, from the call's
         // `carry`; null when a refusal has already been sent.
@@ -1194,7 +1205,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               },
               // refuseChoice() has refused a session with no model.
               model: setup.model!,
-              ...(device ? { spokenAloud: device.prompt() } : {}),
+              extra,
               ...(opts.geminiWsCtor ? { wsCtor: opts.geminiWsCtor } : {}),
               ...(opts.geminiWsUrl ? { wsUrl: opts.geminiWsUrl } : {}),
             });
@@ -1205,6 +1216,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               apiKey: readKey(opts.openaiApiKey)!,
               model: setup.model!,
               ...(device ? { device } : {}),
+              extra,
               ...(opts.openaiWsCtor ? { wsCtor: opts.openaiWsCtor } : {}),
               ...(opts.openaiWsUrl ? { wsUrl: opts.openaiWsUrl } : {}),
             });
@@ -1213,7 +1225,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             ...common,
             apiKey: readKey(opts.elevenLabsApiKey)!,
             llm: setup.model!,
-            ...(device ? { spokenAloud: device.prompt() } : {}),
+            extra,
             ...(opts.elevenLabsWsCtor ? { wsCtor: opts.elevenLabsWsCtor } : {}),
             ...(opts.elevenLabsFetch ? { fetchImpl: opts.elevenLabsFetch } : {}),
             ...(opts.elevenLabsApiBase ? { apiBase: opts.elevenLabsApiBase } : {}),

@@ -23,7 +23,7 @@ function profile(id: string, voiceprint: number[] | undefined): VoiceProfile {
     id,
     name: id,
     access: 'owner',
-    context: '',
+    prompt: '',
     samples: voiceprint ? 1 : 0,
     ...(voiceprint ? { voiceprint } : {}),
   };

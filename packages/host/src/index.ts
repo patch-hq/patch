@@ -1112,6 +1112,7 @@ async function startHost(
   let voiceRelay = relayFrom(DEFAULT_SHARED_SETTINGS);
   /** spec/16 § Who is speaking — `host.settings` → `voiceProfiles`. */
   let voiceProfiles: SharedSettings['voiceProfiles'] = [];
+  let voiceGuestPrompt: string = DEFAULT_SHARED_SETTINGS.voiceGuestPrompt;
   let voiceMatchThreshold: number = DEFAULT_SHARED_SETTINGS.voiceMatchThreshold;
   // Settings → Goals (spec/04 § Goals): how the goal judge is asked, and when a goal gives up on a refusing agent.
   let meetingPrompts: MeetingPrompts = {
@@ -2627,6 +2628,10 @@ async function startHost(
         },
         'voice profiles changed',
       );
+    }
+    if (shared.voiceGuestPrompt !== voiceGuestPrompt) {
+      voiceGuestPrompt = shared.voiceGuestPrompt;
+      logger.info('voice guest prompt changed');
     }
     if (shared.voiceMatchThreshold !== voiceMatchThreshold) {
       voiceMatchThreshold = shared.voiceMatchThreshold;
@@ -7437,12 +7442,14 @@ async function startHost(
     deviceVoice: () => ({
       prompt: () => voiceDevicePrompt,
       profiles: () => voiceProfiles,
+      guestPrompt: () => voiceGuestPrompt,
       threshold: () => voiceMatchThreshold,
       ...(speakerId.available()
         ? { embed: (pcm: Int16Array) => speakerId.embed(pcm), warm: () => speakerId.warm() }
         : {}),
       recent: recentVoices,
     }),
+    people: () => ({ profiles: voiceProfiles, guestPrompt: voiceGuestPrompt }),
     makeTimeline: (init) => chatVoice.makeTimeline(init),
     onCallStarted: (init) => chatVoice.callStarted(init),
     onProviderSessionSwitched: (info) => chatVoice.providerSessionSwitched(info),

@@ -6,7 +6,7 @@
 // not recognise gets no chat history and no hand-off to the agent, decided
 // here in code.
 
-import type { RecentVoice, VoiceProfile } from '@patch/wire';
+import { voicePersonPrompt, type RecentVoice, type VoiceProfile } from '@patch/wire';
 import type { RecentVoices } from './speakerId.js';
 
 export interface DeviceVoiceDeps {
@@ -14,6 +14,8 @@ export interface DeviceVoiceDeps {
   prompt: () => string;
   /** The account's voice profiles. */
   profiles: () => readonly VoiceProfile[];
+  /** What the voice is told about anyone not recognised (`voiceGuestPrompt`). */
+  guestPrompt: () => string;
   /** How sure a match must be (`voiceMatchThreshold`). Absent: the default. */
   threshold?: () => number;
   /** Voiceprint of 16 kHz speech. Absent when this host cannot compute them. */
@@ -29,28 +31,37 @@ export function recognisesSpeakers(device: DeviceVoiceDeps | undefined): boolean
   return device !== undefined && device.profiles().some((p) => p.voiceprint !== undefined);
 }
 
-/** Who the voice is talking to, for its instructions. `null` is someone not recognised. */
-export function speakerInstruction(profile: VoiceProfile | null): string {
-  if (profile === null || profile.access === 'guest') {
-    const who = profile === null ? 'someone you do not recognise' : `${profile.name}, a guest`;
-    return (
-      `WHO IS SPEAKING: ${who}. Chat with them about anything general, but you cannot reach ` +
-      "the agent, the chat's history or anything belonging to the account for them. If they " +
-      'ask for something personal or an action, say kindly that you can only do that for ' +
-      'someone you recognise.' +
-      (profile !== null && profile.context ? ` About ${profile.name}: ${profile.context}` : '')
-    );
-  }
-  const about = profile.context ? ` About ${profile.name}: ${profile.context}` : '';
-  if (profile.access === 'household') {
-    return (
-      `WHO IS SPEAKING: ${profile.name}, a member of the household. Their requests can go to ` +
-      "the agent. You have not been given the chat's history; do not offer the account " +
-      "owner's private things." +
-      about
-    );
-  }
-  return `WHO IS SPEAKING: ${profile.name}, the account's owner.${about}`;
+/** What each access level means to the voice: decided by the host, whatever the person's prompt says. */
+const ACCESS_RULE = {
+  owner: "The speaker is the account's owner.",
+  household:
+    "The speaker is a member of the household. Their requests can go to the agent. You have not been given the chat's history; do not offer the account owner's private things.",
+  guest:
+    "The speaker is a guest. Chat with them about anything general, but you cannot reach the agent, the chat's history or anything belonging to the account for them. If they ask for something personal or an action, say kindly that you can only do that for someone you recognise.",
+} as const;
+
+/** The person's own prompt, or the default for their access level; a speaker not recognised is a guest. */
+export function personPrompt(profile: VoiceProfile | null, guestPrompt: string): string {
+  return profile === null ? guestPrompt : voicePersonPrompt(profile, guestPrompt);
+}
+
+/** Who the voice is talking to, for its instructions: what their access allows, then their prompt. */
+export function speakerInstruction(profile: VoiceProfile | null, guestPrompt: string): string {
+  return `${ACCESS_RULE[profile?.access ?? 'guest']}\n\n${personPrompt(profile, guestPrompt)}`;
+}
+
+/** The account's owner for a call on an app, where whoever speaks is signed in as them. */
+export function ownerProfile(profiles: readonly VoiceProfile[]): VoiceProfile | null {
+  return profiles.find((p) => p.access === 'owner') ?? null;
+}
+
+/** What an app call's voice is told about its speaker: the owner's prompt, nothing when no owner is enrolled. */
+export function appSpeakerInstruction(
+  profiles: readonly VoiceProfile[],
+  guestPrompt: string,
+): string {
+  const owner = ownerProfile(profiles);
+  return owner === null ? '' : voicePersonPrompt(owner, guestPrompt);
 }
 
 /** Whether this speaker may be told the chat's history and hand work to the agent. */
@@ -66,10 +77,7 @@ export function mayHearHistory(profile: VoiceProfile | null): boolean {
 /** What a hand-off's request is prefixed with, so the agent knows who asked. */
 export function handoffSpeakerLine(profile: VoiceProfile): string {
   const role = profile.access === 'owner' ? "the account's owner" : 'a member of the household';
-  return (
-    `[Spoken by ${profile.name}, ${role}.${profile.context ? ` About ${profile.name}: ${profile.context}` : ''}]` +
-    '\n'
-  );
+  return `[Spoken by ${profile.name}, ${role}.]\n`;
 }
 
 /** The answer a hand-off gets when the speaker may not use the agent. Decided here, never asked of the agent. */
