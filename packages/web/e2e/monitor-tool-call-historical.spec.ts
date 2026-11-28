@@ -13,7 +13,7 @@ test('a replayed Monitor call reads as a tool call naming what it watched, with 
   await page.goto(BUS);
   const row = page.locator('[data-testid="tool-call"][data-monitor="true"]');
   await expect(row).toBeVisible();
-  await expect(row).toContainText('Monitor · departures on the 36');
+  await expect(row).toContainText('Watching departures on the 36');
   await expect(row).toContainText('tail -f /var/log/bus.log');
   await expect(page.getByTestId('background-task-bar')).toHaveCount(0);
 });

@@ -102,7 +102,7 @@ describe('spec/14 § Legibility — minimum font size is enforced, not aspiratio
   });
 
   it('the notify card message reads close to body text, not at the floor', () => {
-    const m = /\.tool-call-notify \{[^}]*font-size:\s*([0-9.]+)px/.exec(css);
+    const m = /\.tool-call-notify-message \{[^}]*font-size:\s*([0-9.]+)px/.exec(css);
     expect(Number(m?.[1])).toBeGreaterThanOrEqual(16);
   });
 

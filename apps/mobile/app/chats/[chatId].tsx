@@ -37,8 +37,8 @@ import {
   ChevronLeft,
   Search,
   Phone,
+  CircleAlert,
   MessageSquare,
-  Mic,
   FileText,
   X,
   ExternalLink,
@@ -83,11 +83,12 @@ import {
   type VoiceHandoffView,
 } from '../../src/stores/chatStore';
 import { VoiceHandoffRow } from '../../src/components/VoiceHandoffRow';
+import { ToolBox, boxTime, type ToolBoxState } from '../../src/components/ToolBox';
 import { answerSeqsOf } from '../../src/lib/voiceHandoff';
 import { toolLabel } from '../../src/lib/toolsCatalog';
 import { DelegateTranscript } from '../../src/components/DelegateTranscript';
 import { DelegateStrip } from '../../src/components/DelegateStrip';
-import { DELEGATE_STATUS_LABEL, delegateStatusColor } from '../../src/lib/delegateStatus';
+import { DELEGATE_STATUS_LABEL } from '../../src/lib/delegateStatus';
 import { usePresenceStore } from '../../src/stores/presenceStore';
 import { useExperimentalFeatures } from '../../src/stores/settingsStore';
 import { ReachSwitch } from '../../src/components/ReachSwitch';
@@ -118,6 +119,7 @@ import {
   parseChatSend,
   sendToCall,
   todoCardItems,
+  toolSource,
   type AgentReturn,
   type ChatSend,
   type TodoCardItem,
@@ -1757,8 +1759,7 @@ function SkillToolCallItem({
       live = false;
     };
   }, [folder, hostId]);
-  const phrase = toolCallSummary(entry.tool, entry.toolArgs);
-  const summary = result ? `${phrase} →` : phrase;
+  const summary = toolCallSummary(entry.tool, entry.toolArgs, undefined, true);
   const target = resolveSkillEditTarget({ skill, paths, hostId });
   // Until the lookup answers there is neither a link nor a reason to show.
   const pending = paths === undefined && error === null && hostId.trim() !== '';
@@ -1770,16 +1771,12 @@ function SkillToolCallItem({
         : null;
   const link = target && 'path' in target && error === null ? target : null;
   return (
-    <View
-      style={{
-        backgroundColor: colors.paperRaised,
-        paddingHorizontal: space.md,
-        paddingVertical: space.sm,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.lineSoft,
-        marginBottom: space.sm,
-      }}
+    <ToolBox
+      testID="tool-call"
+      state={result?.toolIsError ? 'failed' : 'done'}
+      summary={summary}
+      source="Skills"
+      time={boxTime(entry.startedAt ?? entry.at)}
     >
       {link ? (
         <Pressable
@@ -1789,27 +1786,20 @@ function SkillToolCallItem({
           style={{ flexDirection: 'row', alignItems: 'center' }}
         >
           <ExternalLink size={13} color={colors.leaf} />
-          <Text
-            style={{ ...typography.meta, color: colors.leaf, marginLeft: space.xs, flexShrink: 1 }}
-            numberOfLines={1}
-          >
-            {summary}
+          <Text style={{ ...typography.meta, color: colors.leaf, marginLeft: space.xs }}>
+            Open SKILL.md
           </Text>
         </Pressable>
-      ) : (
-        <Text style={{ ...typography.meta, color: colors.ink2 }} numberOfLines={1}>
-          {summary}
-        </Text>
-      )}
+      ) : null}
       {!pending && reason ? (
         <Text
           testID="tool-call-skill-unavailable"
-          style={{ ...typography.meta, color: colors.ink3, marginTop: space.xs }}
+          style={{ ...typography.meta, color: colors.ink3 }}
         >
           {reason}
         </Text>
       ) : null}
-    </View>
+    </ToolBox>
   );
 }
 
@@ -1883,28 +1873,24 @@ function ToolCallItem({
   if (typeof skillName === 'string' && skillName !== '') {
     return <SkillToolCallItem chatId={chatId} skill={skillName} entry={entry} result={result} />;
   }
-  const colors = useTheme();
-  const [expanded, setExpanded] = React.useState(false);
   const diff = diffFromToolCall(entry.tool, entry.toolArgs);
-  // What the call is DOING (spec/15 § Chat detail) — the tool plus its own
-  // description or the thing it acted on, not the NAMES of its arguments. A
-  // settled call reads with a trailing arrow, same as web, so the row itself
-  // says the call is done without a second "↳ ... done" row underneath it.
-  // A lone call is a run of one: the host narrates it ("Looking at the
-  // picture…" live, then the closed label), so it is never a bare static row.
+  // What the call did (spec/15 § Chat detail): a plain sentence, past tense once
+  // it has returned. A lone call is a run of one: the host narrates it
+  // ("Looking at the picture…" live, then the closed label), so it is never a
+  // bare static row.
   const ownLabel = useChatStore((s) => {
     const id = entry.callId;
     return id === undefined ? undefined : s.toolRunSummaries[chatId]?.[id];
   });
-  const phrase =
-    labelForRun(ownLabel, [entry.callId])?.summary ?? toolCallSummary(entry.tool, entry.toolArgs);
-  const summary = result ? `${phrase} →` : phrase;
   const chatRunning = useChatStore((s) => isRunning(s.chats[chatId]));
   const runningSince = !result && chatRunning ? entry.startedAt : undefined;
+  const phrase =
+    labelForRun(ownLabel, [entry.callId])?.summary ??
+    toolCallSummary(entry.tool, entry.toolArgs, undefined, runningSince === undefined);
   // The whole turn's clock beside the call's own, which restarts with every call.
   const turnSince = useChatStore((s) => turnStartOf(s.timelines[chatId]));
   // patch_notify calls carrying a deepLink render a tappable link row on the
-  // collapsed summary itself — same tap-target the push notification itself
+  // collapsed box itself — same tap-target the push notification itself
   // opens (spec/09 § `### push`, spec/15 § Chat detail) — rather than
   // requiring expansion first.
   const deepLink =
@@ -1914,87 +1900,93 @@ function ToolCallItem({
     typeof (entry.toolArgs as Record<string, unknown>)['deepLink'] === 'string'
       ? ((entry.toolArgs as Record<string, unknown>)['deepLink'] as string)
       : null;
+  const cancelled = result?.toolIsError && entry.callId && cancelRequested.has(entry.callId);
+  return (
+    <ToolBox
+      testID="tool-call"
+      state={result?.toolIsError ? 'failed' : runningSince !== undefined ? 'working' : 'done'}
+      summary={phrase}
+      source={toolSource(entry.tool)}
+      time={boxTime(entry.startedAt ?? entry.at)}
+      onLongPress={() => showMessageActions(copyableText(entry) ?? '')}
+      accessibilityLabel={`Tool call ${entry.tool ?? ''} — tap to expand`}
+      right={
+        runningSince !== undefined ? (
+          <>
+            <ToolElapsed since={runningSince} turnSince={turnSince} />
+            {entry.tool === 'Bash' && entry.callId ? (
+              <CancelCommandButton chatId={chatId} callId={entry.callId} />
+            ) : null}
+          </>
+        ) : cancelled ? (
+          <CancelledChip />
+        ) : undefined
+      }
+      extra={deepLink ? <DeepLinkRow deepLink={deepLink} /> : undefined}
+    >
+      {diff ? <UnifiedDiff pairs={diff} /> : <ToolCodeText value={entry.toolArgs} />}
+      {result ? <ToolResultBody chatId={chatId} value={result.toolResult} /> : null}
+    </ToolBox>
+  );
+}
+
+function CallMark(): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <View testID="msg-voice" accessibilityLabel="said in a call" style={{ opacity: 0.7 }}>
+      <Phone size={14} color={colors.ink3} strokeWidth={1.5} />
+    </View>
+  );
+}
+
+function CancelledChip(): React.ReactElement {
+  const colors = useTheme();
   return (
     <View
+      testID="tool-cancelled"
       style={{
-        backgroundColor: colors.paperRaised,
-        paddingHorizontal: space.md,
-        paddingVertical: space.sm,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.lineSoft,
-        marginBottom: space.sm,
+        borderRadius: 999,
+        paddingHorizontal: space.sm,
+        paddingVertical: 2,
+        backgroundColor: colors.diffDel,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Pressable
-          onPress={() => setExpanded((v) => !v)}
-          onLongPress={() => showMessageActions(copyableText(entry) ?? '')}
-          delayLongPress={350}
-          style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
-          accessibilityLabel={`Tool call ${entry.tool ?? ''} — tap to ${expanded ? 'collapse' : 'expand'}`}
-        >
-          {expanded ? (
-            <ChevronDown size={14} color={colors.ink3} />
-          ) : (
-            <ChevronRight size={14} color={colors.ink3} />
-          )}
-          <Text
-            style={{ ...typography.meta, color: colors.ink2, marginLeft: space.xs, flexShrink: 1 }}
-            numberOfLines={1}
-          >
-            {summary}
-          </Text>
-          {runningSince !== undefined ? (
-            <ToolElapsed since={runningSince} turnSince={turnSince} />
-          ) : null}
-        </Pressable>
-        {runningSince !== undefined && entry.tool === 'Bash' && entry.callId ? (
-          <CancelCommandButton chatId={chatId} callId={entry.callId} />
-        ) : null}
-        {result?.toolIsError && entry.callId && cancelRequested.has(entry.callId) ? (
-          <View
-            testID="tool-cancelled"
-            style={{
-              borderRadius: 999,
-              paddingHorizontal: space.sm,
-              paddingVertical: 2,
-              backgroundColor: colors.diffDel,
-            }}
-          >
-            <Text style={{ ...typography.meta, color: colors.red }}>Cancelled by you</Text>
-          </View>
-        ) : null}
-      </View>
-      {deepLink ? (
-        <Pressable
-          onPress={() => void Linking.openURL(deepLink)}
-          style={{ flexDirection: 'row', alignItems: 'center', marginTop: space.xs }}
-          accessibilityLabel={`Open link ${deepLink}`}
-          testID="tool-call-deeplink"
-        >
-          <ExternalLink size={13} color={colors.leaf} />
-          <Text
-            style={{ ...typography.meta, color: colors.leaf, marginLeft: space.xs }}
-            numberOfLines={1}
-          >
-            {deepLink}
-          </Text>
-        </Pressable>
-      ) : null}
-      {expanded ? (
-        <View style={{ marginTop: space.xs }}>
-          {diff ? (
-            <UnifiedDiff pairs={diff} />
-          ) : (
-            <Text style={{ ...typography.code, color: colors.ink2 }} selectable>
-              {JSON.stringify(entry.toolArgs, null, 2)}
-            </Text>
-          )}
-          {result ? <ToolResultBody chatId={chatId} value={result.toolResult} /> : null}
-        </View>
-      ) : null}
+      <Text style={{ ...typography.meta, color: colors.red }}>Cancelled by you</Text>
     </View>
+  );
+}
+
+function DeepLinkRow({ deepLink }: { deepLink: string }): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Pressable
+      onPress={() => void Linking.openURL(deepLink)}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: space.md,
+        paddingBottom: space.sm,
+      }}
+      accessibilityLabel={`Open link ${deepLink}`}
+      testID="tool-call-deeplink"
+    >
+      <ExternalLink size={13} color={colors.leaf} />
+      <Text
+        style={{ ...typography.meta, color: colors.leaf, marginLeft: space.xs }}
+        numberOfLines={1}
+      >
+        {deepLink}
+      </Text>
+    </Pressable>
+  );
+}
+
+function ToolCodeText({ value }: { value: unknown }): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Text style={{ ...typography.code, color: colors.ink2 }} selectable>
+      {JSON.stringify(value, null, 2)}
+    </Text>
   );
 }
 
@@ -2492,9 +2484,6 @@ function DelegateToolCallItem({
   entry: ChatEventEntry;
   result?: ChatEventEntry;
 }): React.ReactElement {
-  const colors = useTheme();
-  const [expanded, setExpanded] = React.useState(false);
-  const [open, setOpen] = React.useState(false);
   const resultAck = delegateAckPayload(result?.toolResult);
   // A waiting `patch_agent` returns nothing until the child settles, so a
   // RUNNING child has no ack yet: find it in the live updates by its label.
@@ -2505,103 +2494,43 @@ function DelegateToolCallItem({
       ? null
       : liveDelegateForCall(updates ?? {}, (entry.toolArgs ?? {}) as Record<string, unknown>));
   const live = ack ? updates?.[ack.id] : undefined;
-  const summary = toolCallSummary(entry.tool, entry.toolArgs);
+  const time = boxTime(entry.startedAt ?? entry.at);
 
   if (!ack) {
     return (
-      <View
-        style={{
-          backgroundColor: colors.paperRaised,
-          paddingHorizontal: space.md,
-          paddingVertical: space.sm,
-          borderRadius: radii.md,
-          borderWidth: 1,
-          borderColor: colors.lineSoft,
-          marginBottom: space.sm,
-        }}
+      <ToolBox
+        testID="tool-call"
+        state={result ? 'done' : 'working'}
+        summary={toolCallSummary(entry.tool, entry.toolArgs, undefined, result !== undefined)}
+        source="Agents"
+        time={time}
       >
-        <Pressable
-          onPress={() => setExpanded((v) => !v)}
-          style={{ flexDirection: 'row', alignItems: 'center' }}
-          accessibilityLabel={`Tool call ${entry.tool ?? ''} — tap to ${expanded ? 'collapse' : 'expand'}`}
-        >
-          {expanded ? (
-            <ChevronDown size={14} color={colors.ink3} />
-          ) : (
-            <ChevronRight size={14} color={colors.ink3} />
-          )}
-          <Text
-            style={{ ...typography.meta, color: colors.ink2, marginLeft: space.xs, flexShrink: 1 }}
-            numberOfLines={1}
-          >
-            {result ? `${summary} →` : summary}
-          </Text>
-        </Pressable>
-        {expanded ? (
-          <Text style={{ ...typography.code, color: colors.ink2, marginTop: space.xs }} selectable>
-            {JSON.stringify(entry.toolArgs, null, 2)}
-          </Text>
-        ) : null}
-      </View>
+        <ToolCodeText value={entry.toolArgs} />
+      </ToolBox>
     );
   }
 
   const status = live?.status ?? 'running';
-  const label = live?.label ?? ack.label;
   // With the call's result in, the card records the spawn only: a later run of
   // the same child must not re-colour it (the Agents bar carries live state).
   const spawned = resultAck !== null;
-
+  const stateLabel = spawned ? 'Started' : DELEGATE_STATUS_LABEL[status];
   return (
-    <View
+    <ToolBox
       testID="delegate-tool-call"
-      style={{
-        backgroundColor: colors.paperRaised,
-        paddingHorizontal: space.md,
-        paddingVertical: space.sm,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.lineSoft,
-        marginBottom: space.sm,
-      }}
+      state={
+        !spawned && (status === 'running' || status === 'awaiting-permission')
+          ? 'working'
+          : !spawned && status === 'failed'
+            ? 'failed'
+            : 'done'
+      }
+      summary={toolCallSummary(entry.tool, entry.toolArgs, undefined, true)}
+      source={`Agents · ${stateLabel}`}
+      time={time}
     >
-      <Pressable
-        testID="delegate-open-transcript"
-        onPress={() => setOpen((v) => !v)}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}
-        accessibilityLabel={`Subagent ${label} — tap to ${open ? 'collapse' : 'expand'}`}
-      >
-        {open ? (
-          <ChevronDown size={14} color={colors.ink3} />
-        ) : (
-          <ChevronRight size={14} color={colors.ink3} />
-        )}
-        <Text style={{ ...typography.meta, color: colors.ink2, flexShrink: 1 }} numberOfLines={1}>
-          {summary}
-        </Text>
-        <View
-          testID="delegate-status-pill"
-          style={{
-            paddingHorizontal: space.sm,
-            paddingVertical: 1,
-            borderRadius: 999,
-            backgroundColor: spawned ? colors.ink3 : delegateStatusColor(status, colors),
-          }}
-        >
-          <Text
-            style={{
-              ...typography.meta,
-              fontSize: textMin,
-              fontWeight: '600',
-              color: colors.onAccent,
-            }}
-          >
-            {spawned ? 'Started' : DELEGATE_STATUS_LABEL[status]}
-          </Text>
-        </View>
-      </Pressable>
-      {open ? <DelegateTranscript chatId={chatId} delegateId={ack.id} /> : null}
-    </View>
+      <DelegateTranscript chatId={chatId} delegateId={ack.id} />
+    </ToolBox>
   );
 }
 
@@ -2648,14 +2577,17 @@ function TaskNotificationItem({ entry }: { entry: ChatEventEntry }): React.React
 
 // A settled tool result: the quiet line under the call it belongs to.
 function ToolResultItem({ entry }: { entry: ChatEventEntry }): React.ReactElement {
-  const colors = useTheme();
   return (
-    <MessageLongPress
-      text={copyableText(entry)}
-      style={{ marginBottom: space.xs, paddingLeft: space.md }}
+    <ToolBox
+      testID="tool-result"
+      state={entry.toolIsError ? 'failed' : 'done'}
+      summary={toolCallSummary(entry.tool, undefined, undefined, true)}
+      source={toolSource(entry.tool)}
+      time={boxTime(entry.at)}
+      onLongPress={() => showMessageActions(copyableText(entry) ?? '')}
     >
-      <Text style={{ ...typography.meta, color: colors.ink3 }}>↳ {entry.tool} done</Text>
-    </MessageLongPress>
+      <ToolCodeText value={entry.toolResult} />
+    </ToolBox>
   );
 }
 
@@ -2726,7 +2658,6 @@ const ToolGroupItem = React.memo(function ToolGroupItem({
   chatId: string;
 }): React.ReactElement {
   const colors = useTheme();
-  const [expanded, setExpanded] = React.useState(false);
   const calls = entries.filter((e) => e.kind === 'tool_call');
   // The host's AI label for this run once it has closed (spec/14 § Tool
   // runs); until then, or when it failed, the count of the work by kind.
@@ -2741,66 +2672,43 @@ const ToolGroupItem = React.memo(function ToolGroupItem({
   const aiError = matched?.error;
   // No label yet (or it failed): the count, from the tool calls alone.
   const summary = matched?.summary ?? toolRunNarrative(calls);
+  const sources = [...new Set(calls.map((c) => toolSource(c.tool)))].join(', ');
+  const failedCall = entries.some((e) => e.kind === 'tool_result' && e.toolIsError === true);
+  const state: ToolBoxState =
+    matched?.live === true ? 'working' : aiError !== undefined || failedCall ? 'failed' : 'done';
   return (
-    <View
+    <ToolBox
       testID="tool-group"
-      style={{
-        backgroundColor: colors.paperRaised,
-        paddingHorizontal: space.md,
-        paddingVertical: space.sm,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.lineSoft,
-        marginBottom: space.sm,
-      }}
+      state={state}
+      summary={summary}
+      source={sources}
+      time={boxTime(calls[0]?.startedAt ?? calls[0]?.at)}
+      {...(aiError !== undefined
+        ? {
+            right: (
+              <View
+                testID="tool-group-summary-failed"
+                accessibilityLabel={`Summary failed: ${aiError}`}
+              >
+                <CircleAlert size={16} color={colors.red} />
+              </View>
+            ),
+          }
+        : {})}
     >
-      <Pressable
-        testID="tool-group-summary"
-        onPress={() => setExpanded((v) => !v)}
-        style={{ flexDirection: 'row', alignItems: 'center' }}
-        accessibilityLabel={`${summary} — tap to ${expanded ? 'collapse' : 'expand'}`}
-      >
-        {expanded ? (
-          <ChevronDown size={14} color={colors.ink3} />
-        ) : (
-          <ChevronRight size={14} color={colors.ink3} />
-        )}
-        <Text
-          style={{ ...typography.meta, color: colors.ink2, marginLeft: space.xs, flexShrink: 1 }}
-          numberOfLines={1}
-        >
-          {summary}
-        </Text>
-        {aiError !== undefined ? (
-          <Text
-            testID="tool-group-summary-failed"
-            style={{ ...typography.meta, color: colors.red, marginLeft: space.xs }}
-            accessibilityLabel={`Summary failed: ${aiError}`}
-          >
-            ⓘ
-          </Text>
-        ) : null}
-      </Pressable>
-      {expanded ? (
-        <View style={{ marginTop: space.xs }}>
-          {entries.map((e, i) => {
-            // Same call+result folding as the ungrouped path (spec/15): a
-            // result that belongs to the call right above it renders inside
-            // that call's row, not as a second "↳ ... done" row — it is
-            // skipped here when reached.
-            if (e.kind === 'tool_call') {
-              const result = pairedResult(entries, i);
-              return (
-                <ToolCallItem key={`${e.seq}-${i}`} chatId={chatId} entry={e} result={result} />
-              );
-            }
-            const prev = entries[i - 1];
-            if (prev?.kind === 'tool_call' && prev.callId && prev.callId === e.callId) return null;
-            return <ToolResultItem key={`${e.seq}-${i}`} entry={e} />;
-          })}
-        </View>
-      ) : null}
-    </View>
+      {entries.map((e, i) => {
+        // Same call+result folding as the ungrouped path (spec/15): a result
+        // that belongs to the call right above it renders inside that call's
+        // row — it is skipped here when reached.
+        if (e.kind === 'tool_call') {
+          const result = pairedResult(entries, i);
+          return <ToolCallItem key={`${e.seq}-${i}`} chatId={chatId} entry={e} result={result} />;
+        }
+        const prev = entries[i - 1];
+        if (prev?.kind === 'tool_call' && prev.callId && prev.callId === e.callId) return null;
+        return <ToolResultItem key={`${e.seq}-${i}`} entry={e} />;
+      })}
+    </ToolBox>
   );
 });
 
@@ -3188,6 +3096,7 @@ const TimelineItem = React.memo(function TimelineItem({
       <VoiceHandoffRow
         request={(entry.content ?? '').replace(/^\[voice[^\]]*\]\s*/, '')}
         handoff={handoff}
+        at={entry.messageAt ?? entry.at}
       />
     );
   }
@@ -3284,9 +3193,9 @@ const TimelineItem = React.memo(function TimelineItem({
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-          {/* Voice-origin turns show a small mic glyph beside the bubble instead
-              of the daemon's literal `[voice • …]` tag (spec/15 § Chat detail). */}
-          {entry.voice ? <Mic size={14} color={colors.ink3} /> : null}
+          {/* Said in a call: the phone mark beside the message — right-hand side
+              of the user's own bubble, left of the agent's text (spec/15 § Chat detail). */}
+          {entry.voice && !isUser ? <CallMark /> : null}
           {/* Long-press opens Copy text / Select text / Show time (spec/15 §
               Chat detail — Copying message text). */}
           <MessageLongPress
@@ -3384,6 +3293,7 @@ const TimelineItem = React.memo(function TimelineItem({
               <MessageAttachments chatId={chatId} attachments={entry.attachments} onGreen={false} />
             ) : null}
           </MessageLongPress>
+          {entry.voice && isUser ? <CallMark /> : null}
         </View>
         {/* spec/15 § Side threads screen — "IN THE MAIN CHAT": a message with
             side threads carries a marker per thread. Tapping opens the screen

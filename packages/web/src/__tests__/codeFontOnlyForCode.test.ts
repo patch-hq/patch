@@ -19,7 +19,6 @@ function body(selector: string): string {
 
 describe('code font is only for code', () => {
   it.each([
-    '.tool-call-notify',
     '.tool-call-notify-message',
     '.question-header',
     '.unsaved-chip',
@@ -29,12 +28,5 @@ describe('code font is only for code', () => {
     const rule = body(sel);
     expect(rule).not.toMatch(/JetBrains Mono|monospace/);
     expect(rule).toMatch(/Figtree Variable/);
-  });
-
-  it('the notify tool name is mono, styled as a chip', () => {
-    const rule = body('.tool-call-notify-label');
-    expect(rule).toMatch(/JetBrains Mono/);
-    expect(rule).toMatch(/background/);
-    expect(rule).toMatch(/letter-spacing/);
   });
 });

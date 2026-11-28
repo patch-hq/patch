@@ -44,9 +44,10 @@ test.describe('chat transcript — Skill tool call link', () => {
     // Nothing has opened a file tab yet — the click under test is what does.
     await expect(page.getByTestId('browse-editor')).toHaveCount(0);
 
+    await expect(page.getByTestId('tool-call-summary')).toContainText('plant');
+    await page.getByTestId('tool-call-summary').click();
     const link = page.getByTestId('tool-call-skill-link');
     await expect(link).toBeVisible();
-    await expect(link).toContainText('plant');
     await expect(link).toHaveAttribute('title', 'Sow what is in season.');
 
     await link.click();
@@ -73,6 +74,7 @@ test.describe('chat transcript — Skill tool call link', () => {
     });
     await page.goto(CHAT);
 
+    await page.getByTestId('tool-call-summary').click();
     await expect(page.getByTestId('tool-call-skill-link')).toHaveCount(0);
     await expect(page.getByTestId('tool-call-skill-unavailable')).toContainText(
       'outside this folder',

@@ -96,7 +96,7 @@ describe('message bubbles', () => {
     expect(hasText(r.root, 'hello there')).toBe(true);
   });
 
-  it('renders a voice-origin user message with a mic glyph, tag stripped', () => {
+  it('renders a voice-origin user message with a phone mark on its right, tag stripped', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'c1',
@@ -108,8 +108,9 @@ describe('message bubbles', () => {
     expect(hasText(r.root, 'turn the lights on')).toBe(true);
     expect(hasText(r.root, '[voice')).toBe(false);
     expect(
-      findAllHost(r.root, (i) => i.type === 'Icon' && i.props['name'] === 'Mic').length,
+      findAllHost(r.root, (i) => i.type === 'Icon' && i.props['name'] === 'Phone').length,
     ).toBeGreaterThan(0);
+    expect(findHost(r.root, byTestId('msg-voice'))).toBeTruthy();
   });
 
   it('a message with empty content renders no markdown block (hasText branch)', () => {
@@ -668,7 +669,7 @@ describe('tool call / tool result', () => {
     // the NAMES of the call's arguments — and not the absolute path, which on
     // this one-line row truncated away the filename and left every row in a
     // folder reading identically.
-    expect(hasText(r.root, 'Editing poll.ts')).toBe(true);
+    expect(hasText(r.root, 'Edited poll.ts')).toBe(true);
     expect(hasText(r.root, '/home/claude-dev')).toBe(false);
     const row = findHost(r.root, (i) =>
       String(i.props['accessibilityLabel'] ?? '').startsWith('Tool call'),
@@ -740,7 +741,7 @@ describe('tool call / tool result', () => {
       callId: 'p1',
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'Reading 01M4N7ZF-image.png')).toBe(true);
+    expect(hasText(r.root, 'Read 01M4N7ZF-image.png')).toBe(true);
     actSync(() => {
       applyEvent({
         type: 'chat.tool_run_summary',
@@ -752,7 +753,7 @@ describe('tool call / tool result', () => {
       });
     });
     expect(hasText(r.root, 'Looking at the picture…')).toBe(true);
-    expect(hasText(r.root, 'Reading 01M4N7ZF-image.png')).toBe(false);
+    expect(hasText(r.root, 'Read 01M4N7ZF-image.png')).toBe(false);
     actSync(() => {
       applyEvent({
         type: 'chat.tool_run_summary',
@@ -965,7 +966,7 @@ describe('tool call / tool result', () => {
       callId: 'call1',
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'Bash done')).toBe(true);
+    expect(hasText(r.root, 'Ran a command')).toBe(true);
   });
 
   it('an entry kind with no dedicated renderer (system) renders nothing (default branch)', () => {
@@ -1441,7 +1442,7 @@ describe('voice call lines', () => {
     const row = findHost(r.root, byTestId('voice-handoff'));
     expect(hasText(row, 'Asked the agent')).toBe(true);
     expect(hasText(row, 'Add milk to the shopping list')).toBe(true);
-    expect(textOf(findHost(r.root, byTestId('voice-handoff-state')))).toBe('waiting');
+    expect(textOf(findHost(r.root, byTestId('tool-source')))).toBe('Hand-off · waiting');
     expect(hasText(row, 'Sent to')).toBe(false);
     expect(findAllHost(r.root, byTestId('message-user'))).toHaveLength(0);
     expect(findAllHost(r.root, byTestId('voice-handoff-body'))).toHaveLength(0);
@@ -1451,7 +1452,7 @@ describe('voice call lines', () => {
     handoffMessage();
     handoffState(2, { state: 'working', startedAt: Date.now() - 24_000 });
     const r = renderRN(<ChatDetailScreen />);
-    expect(textOf(findHost(r.root, byTestId('voice-handoff-state')))).toBe('working 0:24');
+    expect(textOf(findHost(r.root, byTestId('tool-source')))).toBe('Hand-off · working 0:24');
   });
 
   it("holds the agent's answer inside the opened row, not as a reply of its own", () => {
@@ -1466,9 +1467,9 @@ describe('voice call lines', () => {
     handoffState(2, { state: 'waiting' });
     handoffState(4, { state: 'answered', endedAt: 39_000, answer: 'Done', answerSeqs: [3] });
     const r = renderRN(<ChatDetailScreen />);
-    expect(textOf(findHost(r.root, byTestId('voice-handoff-state')))).toBe('answered in 38s');
+    expect(textOf(findHost(r.root, byTestId('tool-source')))).toBe('Hand-off · answered in 38s');
     expect(findAllHost(r.root, byTestId('message-assistant'))).toHaveLength(0);
-    actSync(() => findHost(r.root, byTestId('voice-handoff-toggle')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('voice-handoff-summary')).props.onPress());
     const body = findHost(r.root, byTestId('voice-handoff-body'));
     expect(hasText(body, 'Voice')).toBe(true);
     expect(hasText(body, 'Add milk to the shopping list')).toBe(true);
@@ -1479,8 +1480,8 @@ describe('voice call lines', () => {
     handoffMessage();
     handoffState(2, { state: 'failed', endedAt: 2_000, error: 'boom' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(textOf(findHost(r.root, byTestId('voice-handoff-state')))).toBe('failed');
-    actSync(() => findHost(r.root, byTestId('voice-handoff-toggle')).props.onPress());
+    expect(textOf(findHost(r.root, byTestId('tool-source')))).toBe('Hand-off · failed');
+    actSync(() => findHost(r.root, byTestId('voice-handoff-summary')).props.onPress());
     expect(hasText(findHost(r.root, byTestId('voice-handoff-error')), 'boom')).toBe(true);
   });
 
@@ -1498,7 +1499,7 @@ describe('voice call lines', () => {
     handoffState(5, { state: 'answered', endedAt: 4_000, answer: 'x', answerSeqs: [] });
     handoffState(2, { state: 'waiting' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(textOf(findHost(r.root, byTestId('voice-handoff-state')))).toBe('answered in 3s');
+    expect(textOf(findHost(r.root, byTestId('tool-source')))).toBe('Hand-off · answered in 3s');
   });
 
   it("a finished call's cost is a muted line, not the agent's reply", () => {

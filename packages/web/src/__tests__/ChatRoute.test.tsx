@@ -914,7 +914,7 @@ describe('ChatRoute regression', () => {
       { seq: 1, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'src/poll.ts' }, at: 0 },
     ]);
     renderChat('c-tool-target');
-    expect(screen.getByTestId('tool-call').textContent).toContain('Reading poll.ts');
+    expect(screen.getByTestId('tool-call').textContent).toContain('Read poll.ts');
   });
 
   it('an ungrouped tool call with nothing nameable still reads as plain language (spec/14)', () => {
@@ -922,7 +922,7 @@ describe('ChatRoute regression', () => {
       { seq: 1, kind: 'tool_call', tool: 'TodoWrite', toolArgs: { todos: [] }, at: 0 },
     ]);
     renderChat('c-tool-bare');
-    expect(screen.getByTestId('tool-call').textContent?.trim()).toBe('▸Updating the todo list');
+    expect(screen.getByTestId('tool-call').textContent).toContain('Updated the todo list');
   });
 
   // The expanded detail formats args as key/value fields (ToolFields), not a
@@ -1187,6 +1187,7 @@ describe('ChatRoute regression', () => {
       chats: { ...s.chats, ['c-edit']: { ...s.chats['c-edit']!, folder: '/private/tmp/proj' } },
     }));
     renderChat('c-edit');
+    fireEvent.click(screen.getByTestId('tool-call-summary'));
     fireEvent.click(screen.getByTestId('tool-call-open-diff'));
     await waitFor(() => expect(useUiStore.getState().fileDiff).not.toBeNull());
     const fileDiff = useUiStore.getState().fileDiff;
@@ -1232,6 +1233,7 @@ describe('ChatRoute regression', () => {
       },
     }));
     renderChat('c-edit-fail');
+    fireEvent.click(screen.getAllByTestId('tool-call-summary')[1]!);
     fireEvent.click(screen.getByTestId('tool-call-open-diff'));
     await waitFor(() => {
       expect(
@@ -1258,7 +1260,7 @@ describe('ChatRoute regression', () => {
     renderChat('c-inline');
     // Collapsed by default: no diff, same as every other tool call.
     expect(screen.queryByTestId('inline-diff')).toBeNull();
-    const toggle = screen.getByTestId('tool-call-diff-toggle');
+    const toggle = screen.getByTestId('tool-call-summary');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
 
     fireEvent.click(toggle);
@@ -2905,7 +2907,7 @@ describe('ChatRoute regression', () => {
       { seq: 1, kind: 'tool_call', tool: 'Read', callId: 'a', toolArgs: { file_path: 'x' }, at: 0 },
     ]);
     renderChat('c-tool-pending');
-    expect(screen.getByTestId('tool-call').textContent).toContain('Reading x');
+    expect(screen.getByTestId('tool-call').textContent).toContain('Read x');
     expect(screen.queryByTestId('tool-call-result')).not.toBeInTheDocument();
   });
 
@@ -4189,7 +4191,7 @@ describe('ChatRoute regression', () => {
         const row = screen.getByTestId('voice-handoff');
         expect(row.textContent).toContain('Asked the agent');
         expect(row.textContent).toContain('add milk to the list');
-        expect(screen.getByTestId('voice-handoff-state').textContent).toBe('waiting');
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · waiting');
         expect(row.textContent).not.toContain('Sent to');
         expect(screen.queryByTestId('voice-handoff-body')).toBeNull();
       });
@@ -4198,7 +4200,7 @@ describe('ChatRoute regression', () => {
         seedChat('c-ho-work', [handoff]);
         renderChat('c-ho-work');
         state('c-ho-work', 2, { state: 'working', startedAt: Date.now() - 24_000 });
-        expect(screen.getByTestId('voice-handoff-state').textContent).toBe('working 0:24');
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · working 0:24');
       });
 
       it("holds the agent's answer: drawn inside the opened row, not again in the transcript", () => {
@@ -4216,7 +4218,7 @@ describe('ChatRoute regression', () => {
           answer: 'Added milk.',
           answerSeqs: [4],
         });
-        expect(screen.getByTestId('voice-handoff-state').textContent).toBe('answered in 38s');
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · answered in 38s');
         expect(screen.queryByText('Added milk.')).toBeNull();
         // Where it was made: between what was said before and after it.
         const said = screen.getByText('what is on it');
@@ -4225,7 +4227,7 @@ describe('ChatRoute regression', () => {
         expect(said.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(row.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-        fireEvent.click(screen.getByTestId('voice-handoff-toggle'));
+        fireEvent.click(screen.getByTestId('voice-handoff-summary'));
         const body = screen.getByTestId('voice-handoff-body');
         expect(body.textContent).toContain('Voice');
         expect(body.textContent).toContain('add milk to the list');
@@ -4240,15 +4242,15 @@ describe('ChatRoute regression', () => {
         renderChat('c-ho-replay');
         state('c-ho-replay', 5, { state: 'answered', endedAt: 4_000, answer: 'x', answerSeqs: [] });
         state('c-ho-replay', 2, { state: 'waiting' });
-        expect(screen.getByTestId('voice-handoff-state').textContent).toBe('answered in 3s');
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · answered in 3s');
       });
 
       it('says when it failed, and why when opened', () => {
         seedChat('c-ho-fail', [handoff]);
         renderChat('c-ho-fail');
         state('c-ho-fail', 2, { state: 'failed', endedAt: 2_000, error: 'the turn ended failed' });
-        expect(screen.getByTestId('voice-handoff-state').textContent).toBe('failed');
-        fireEvent.click(screen.getByTestId('voice-handoff-toggle'));
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · failed');
+        fireEvent.click(screen.getByTestId('voice-handoff-summary'));
         expect(screen.getByTestId('voice-handoff-error').textContent).toContain(
           'the turn ended failed',
         );
@@ -4733,7 +4735,7 @@ describe('ChatRoute regression', () => {
     ]);
     renderChat('c-tool-newonly');
     expect(screen.getByTestId('tool-call').getAttribute('data-edit')).toBe('true');
-    fireEvent.click(screen.getByTestId('tool-call-diff-toggle'));
+    fireEvent.click(screen.getByTestId('tool-call-summary'));
     expect(screen.queryAllByTestId('diff-del-line')).toHaveLength(0);
     expect(screen.getAllByTestId('diff-add-line')).toHaveLength(1);
   });
@@ -4750,7 +4752,7 @@ describe('ChatRoute regression', () => {
     ]);
     renderChat('c-tool-oldonly');
     expect(screen.getByTestId('tool-call').getAttribute('data-edit')).toBe('true');
-    fireEvent.click(screen.getByTestId('tool-call-diff-toggle'));
+    fireEvent.click(screen.getByTestId('tool-call-summary'));
     expect(screen.getAllByTestId('diff-del-line')).toHaveLength(1);
     expect(screen.queryAllByTestId('diff-add-line')).toHaveLength(0);
   });
@@ -4870,7 +4872,7 @@ describe('ChatRoute regression', () => {
     const edits = screen.getAllByTestId('tool-call');
     expect(edits).toHaveLength(1);
     expect(edits[0]?.getAttribute('data-edit')).toBe('true');
-    fireEvent.click(screen.getByTestId('tool-call-diff-toggle'));
+    fireEvent.click(screen.getByTestId('tool-call-summary'));
     expect(screen.getAllByTestId('diff-add-line')).toHaveLength(1);
   });
 
@@ -4891,7 +4893,7 @@ describe('ChatRoute regression', () => {
     expect(screen.getAllByTestId('tool-group')).toHaveLength(1);
     const monitor = screen.getByTestId('tool-call');
     expect(monitor.getAttribute('data-monitor')).toBe('true');
-    expect(monitor.textContent).toContain('Monitor ·');
+    expect(monitor.textContent).toContain('Watching');
   });
 
   // spec/14 § Tool runs — once the host has labelled a closed run, the row
@@ -4997,10 +4999,10 @@ describe('ChatRoute regression', () => {
         },
       ]);
       renderChat('c-ai-lone');
-      expect(screen.getByText(/Reading 01M4N7ZF-image\.png/)).toBeTruthy();
+      expect(screen.getByText(/Read 01M4N7ZF-image\.png/)).toBeTruthy();
       summarise('c-ai-lone', ['p1'], { summary: 'Looking at the picture…', live: true });
       expect(screen.getByText('Looking at the picture…')).toBeTruthy();
-      expect(screen.queryByText(/Reading 01M4N7ZF/)).toBeNull();
+      expect(screen.queryByText(/Read 01M4N7ZF/)).toBeNull();
     });
 
     it('does not put a label written for other calls on a run', () => {

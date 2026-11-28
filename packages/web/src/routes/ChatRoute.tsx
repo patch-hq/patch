@@ -43,6 +43,7 @@ import {
   parseGoalOutcome,
   taskNotificationSummary,
   labelForRun,
+  toolSource,
   type AttachmentRef,
   type BackgroundTaskNotice,
   type ChatBranch,
@@ -180,7 +181,6 @@ import {
   ChevronUp,
   ChevronLeft,
   ChevronRight,
-  Bell,
   Download,
   ExternalLink,
   FileText,
@@ -196,7 +196,6 @@ import {
   LoaderCircle,
   Pencil,
   Phone,
-  CircleAlert,
   Clock,
   CloudOff,
   Check,
@@ -208,6 +207,14 @@ import {
   MessageSquareShare,
 } from 'lucide-react';
 import { CloseIcon } from '../components/icons.js';
+import {
+  ToolDisclosure,
+  boxTime,
+  cancelRequested,
+  requestToolCancel,
+  toolRowOpen,
+  type ToolBoxState,
+} from '../components/ToolDisclosure.js';
 import { McpAppCard } from '../components/McpAppCard.js';
 import { parseMcpToolName } from '../lib/mcpApps.js';
 import { ImageLightbox, imageDownloadName } from '../components/ImageLightbox.js';
@@ -2982,7 +2989,13 @@ const TimelineEntry = memo(function TimelineEntry({
   // the chat's agent, with its answer inside. Not the user's words (those are
   // their own bubble above).
   if (entry.kind === 'message' && entry.role === 'user' && entry.voiceHandoff) {
-    return <VoiceHandoffRow request={stripVoiceTag(entry.content ?? '')} handoff={handoff} />;
+    return (
+      <VoiceHandoffRow
+        request={stripVoiceTag(entry.content ?? '')}
+        handoff={handoff}
+        at={entry.messageAt ?? entry.at}
+      />
+    );
   }
   // Another chat's `patch_send_to` landing here: "From <chat>", opening it.
   if (entry.kind === 'message' && entry.role === 'user') {
@@ -4459,11 +4472,22 @@ function ToolCall({
   // picture…" while it runs, then the closed label), so it is never a bare
   // static row. Until that lands the derived phrase stands in.
   const aiLabel = !isEdit ? labelForRun(ownLabel, [entry.callId])?.summary : null;
+  const settled = result !== undefined || runningSince === undefined;
   const summary = isEdit
-    ? `Editing ${String(args.file_path)}`
+    ? `${settled ? 'Edited' : 'Editing'} ${String(args.file_path)}`
     : entry.tool === 'TaskStop'
-      ? `Stopping task ${String(args['task_id'] ?? args['taskId'] ?? '')}`
-      : (aiLabel ?? toolCallSummary(entry.tool, entry.toolArgs, chatNameOf));
+      ? `${settled ? 'Stopped' : 'Stopping'} task ${String(args['task_id'] ?? args['taskId'] ?? '')}`
+      : (aiLabel ?? toolCallSummary(entry.tool, entry.toolArgs, chatNameOf, settled));
+  const boxState: ToolBoxState = result?.toolIsError
+    ? 'failed'
+    : runningSince !== undefined
+      ? 'working'
+      : 'done';
+  const box = {
+    state: boxState,
+    source: toolSource(entry.tool),
+    time: boxTime(entry.startedAt ?? entry.at),
+  };
 
   // spec/14 ## Main chat panel — the agent's plan is a checklist card with a
   // marker per step, not a "Updating the todo list" row. Args that are not a
@@ -4511,34 +4535,37 @@ function ToolCall({
     const deepLink =
       typeof args['deepLink'] === 'string' && args['deepLink'] ? args['deepLink'] : null;
     return (
-      <div
-        className="tool-call tool-call-notify"
-        data-testid="notify-box"
-        data-importance={importance}
-        {...(deepLink ? { 'data-deeplink': 'true' } : {})}
-      >
-        <div className="tool-summary tool-summary-notify">
-          <Bell size={13} aria-hidden />
-          <span className="tool-call-notify-label">Patch notify · {importance}</span>
-        </div>
-        {message ? (
-          <div className="tool-call-notify-message" data-testid="notify-message">
-            <Markdown content={message} />
-          </div>
-        ) : null}
-        {deepLink ? (
-          <a
-            className="tool-call-deeplink"
-            href={deepLink}
-            target="_blank"
-            rel="noreferrer"
-            data-testid="tool-call-deeplink"
-          >
-            <ExternalLink size={13} aria-hidden />
-            {deepLink}
-          </a>
-        ) : null}
-      </div>
+      <ToolDisclosure
+        testid="notify-box"
+        variant="tool-call-notify"
+        state="done"
+        summary="Sent you a notification"
+        source={`Notifications · ${importance}`}
+        time={boxTime(entry.startedAt ?? entry.at)}
+        attrs={{ 'data-importance': importance, ...(deepLink ? { 'data-deeplink': 'true' } : {}) }}
+        extra={
+          <>
+            {message ? (
+              <div className="tool-call-notify-message" data-testid="notify-message">
+                <Markdown content={message} />
+              </div>
+            ) : null}
+            {deepLink ? (
+              <a
+                className="tool-call-deeplink"
+                href={deepLink}
+                target="_blank"
+                rel="noreferrer"
+                data-testid="tool-call-deeplink"
+              >
+                <ExternalLink size={13} aria-hidden />
+                {deepLink}
+              </a>
+            ) : null}
+          </>
+        }
+        detail={<ToolFields value={entry.toolArgs} />}
+      />
     );
   }
 
@@ -4551,36 +4578,38 @@ function ToolCall({
   const jobRow = jobCallRow(entry.tool, args, result?.toolResult);
   if (jobRow) {
     return (
-      <div className="tool-call tool-call-job" data-testid="tool-call" data-job="true">
-        <div className="tool-summary tool-summary-job">
-          <span className="tool-call-job-verb" data-testid="tool-call-job-verb">
-            {jobRow.verb}
-          </span>
-          {jobRow.name ? <span className="tool-call-job-name">{jobRow.name}</span> : null}
-          {jobRow.trigger ? (
-            <span className="tool-call-job-trigger" data-testid="tool-call-job-trigger">
-              {jobRow.trigger}
-            </span>
-          ) : null}
-        </div>
-        {jobRow.jobId ? (
-          <OpenableLink
-            className="tool-call-job-link"
-            to={`/jobs/${jobRow.jobId}`}
-            opens={{ kind: 'page', page: 'job', jobId: jobRow.jobId }}
-            onClick={(e) => {
-              e.preventDefault();
-              useLayoutStore
-                .getState()
-                .openTab({ kind: 'page', page: 'job', jobId: jobRow.jobId! }, { placement: 'tab' });
-            }}
-            data-testid="tool-call-job-link"
-          >
-            <CalendarClock size={13} aria-hidden />
-            Open job
-          </OpenableLink>
-        ) : null}
-      </div>
+      <ToolDisclosure
+        testid="tool-call"
+        variant="tool-call-job"
+        state={result?.toolIsError ? 'failed' : 'done'}
+        summary={jobRow.name ? `${jobRow.verb}: ${jobRow.name}` : jobRow.verb}
+        source={jobRow.trigger ? `Jobs · ${jobRow.trigger}` : 'Jobs'}
+        time={boxTime(entry.startedAt ?? entry.at)}
+        attrs={{ 'data-job': 'true' }}
+        extra={
+          jobRow.jobId ? (
+            <OpenableLink
+              className="tool-call-job-link"
+              to={`/jobs/${jobRow.jobId}`}
+              opens={{ kind: 'page', page: 'job', jobId: jobRow.jobId }}
+              onClick={(e) => {
+                e.preventDefault();
+                useLayoutStore
+                  .getState()
+                  .openTab(
+                    { kind: 'page', page: 'job', jobId: jobRow.jobId! },
+                    { placement: 'tab' },
+                  );
+              }}
+              data-testid="tool-call-job-link"
+            >
+              <CalendarClock size={13} aria-hidden />
+              Open job
+            </OpenableLink>
+          ) : undefined
+        }
+        detail={<ToolFields value={entry.toolArgs} />}
+      />
     );
   }
 
@@ -4591,7 +4620,15 @@ function ToolCall({
     entry.tool &&
     (toolLabel(entry.tool) === 'patch_agent' || toolLabel(entry.tool) === 'patch_delegate')
   ) {
-    return <DelegateToolCall chatId={chatId} args={args} result={result} summary={summary} />;
+    return (
+      <DelegateToolCall
+        chatId={chatId}
+        args={args}
+        result={result}
+        summary={summary}
+        time={box.time}
+      />
+    );
   }
 
   // A `Skill` call invoked a named skill from `.claude/skills` — the row names
@@ -4601,7 +4638,7 @@ function ToolCall({
   // because it needs its own `useQuery` for that folder's skills, which must
   // not run for every other tool call in the transcript.
   if (entry.tool === 'Skill') {
-    return <SkillToolCall chatId={chatId} args={args} summary={summary} />;
+    return <SkillToolCall chatId={chatId} args={args} summary={summary} time={box.time} />;
   }
 
   // A `Monitor` call arms a background watcher that outlives this turn, so the
@@ -4612,12 +4649,17 @@ function ToolCall({
     const description = typeof args['description'] === 'string' ? args['description'] : '';
     const command = typeof args['command'] === 'string' ? args['command'] : '';
     return (
-      <div className="tool-call tool-call-monitor" data-testid="tool-call" data-monitor="true">
-        <span className="tool-summary tool-summary-monitor">
-          {`Monitor · ${description || command}`}
-        </span>
-        <code className="tool-call-monitor-command">{command}</code>
-      </div>
+      <ToolDisclosure
+        testid="tool-call"
+        variant="tool-call-monitor"
+        state="working"
+        summary={`Watching ${description || command}`}
+        source="Terminal"
+        time={boxTime(entry.startedAt ?? entry.at)}
+        attrs={{ 'data-monitor': 'true' }}
+        extra={<code className="tool-call-monitor-command">{command}</code>}
+        detail={<ToolFields value={entry.toolArgs} />}
+      />
     );
   }
 
@@ -4641,6 +4683,7 @@ function ToolCall({
         oldStr={oldStr}
         newStr={newStr}
         summary={summary}
+        time={box.time}
       />
     );
   }
@@ -4651,7 +4694,8 @@ function ToolCall({
     <ToolDisclosure
       {...(entry.callId ? { openKey: entry.callId } : {})}
       testid="tool-call"
-      summary={result ? `${summary} →` : summary}
+      summary={summary}
+      {...box}
       {...(runningSince !== undefined ? { runningSince } : {})}
       {...(runningSince !== undefined && entry.tool === 'Bash' && entry.callId
         ? { onCancel: () => requestToolCancel(chatId, entry.callId!) }
@@ -4699,40 +4743,44 @@ function SkillToolCall({
   chatId,
   args,
   summary,
+  time,
 }: {
   chatId: string;
   args: Record<string, unknown>;
   summary: string;
+  time: string | undefined;
 }): JSX.Element {
   const skillName = typeof args['skill'] === 'string' ? args['skill'] : '';
   const { target, description, open } = useSkillTarget(chatId, skillName);
-
-  if (target && !('reason' in target)) {
-    return (
-      <div className="tool-call tool-call-skill" data-testid="tool-call" data-skill="true">
-        <button
-          type="button"
-          className="tool-summary tool-summary-skill link-btn"
-          data-testid="tool-call-skill-link"
-          title={description || undefined}
-          onClick={open}
-        >
-          {summary}
-        </button>
-      </div>
-    );
-  }
   return (
-    <div className="tool-call tool-call-skill" data-testid="tool-call" data-skill="true">
-      <span className="tool-summary tool-summary-skill" title={description || undefined}>
-        {summary}
-      </span>
-      {target && 'reason' in target ? (
-        <span className="tool-call-skill-reason" data-testid="tool-call-skill-unavailable">
-          {target.reason}
-        </span>
-      ) : null}
-    </div>
+    <ToolDisclosure
+      testid="tool-call"
+      variant="tool-call-skill"
+      state="done"
+      summary={summary}
+      source="Skills"
+      time={time}
+      attrs={{ 'data-skill': 'true' }}
+      detail={
+        target && !('reason' in target) ? (
+          <button
+            type="button"
+            className="tool-call-skill-link link-btn"
+            data-testid="tool-call-skill-link"
+            title={description || undefined}
+            onClick={open}
+          >
+            Open SKILL.md
+          </button>
+        ) : target && 'reason' in target ? (
+          <span className="tool-call-skill-reason" data-testid="tool-call-skill-unavailable">
+            {target.reason}
+          </span>
+        ) : (
+          <span className="tool-field-scalar">{description || skillName}</span>
+        )
+      }
+    />
   );
 }
 
@@ -5409,11 +5457,13 @@ function DelegateToolCall({
   args,
   result,
   summary,
+  time,
 }: {
   chatId: string;
   args: Record<string, unknown>;
   result?: ChatEventEntry;
   summary: string;
+  time: string | undefined;
 }): JSX.Element {
   const resultAck = delegateAckPayload(result?.toolResult);
   // A waiting `patch_agent` (the default) returns nothing until the child
@@ -5422,13 +5472,15 @@ function DelegateToolCall({
   const updates = useChatStore((s) => s.delegateUpdates[chatId]);
   const ack = resultAck ?? (result ? null : liveDelegateForCall(updates ?? NO_DELEGATES, args));
   const live = ack ? updates?.[ack.id] : undefined;
-  const [open, setOpen] = useState(false);
 
   if (!ack) {
     return (
       <ToolDisclosure
         testid="tool-call"
-        summary={result ? `${summary} →` : summary}
+        state={result ? 'done' : 'working'}
+        summary={summary}
+        source="Agents"
+        time={time}
         detail={
           <>
             <ToolFields value={args} />
@@ -5448,36 +5500,25 @@ function DelegateToolCall({
   // later runs of the same child (a follow-up) must not re-colour it. The
   // child's current state lives in the Agents bar.
   const spawned = resultAck !== null;
+  const stateLabel = spawned ? 'Started' : DELEGATE_STATUS_LABEL[status];
 
   return (
-    <div
-      className="tool-call tool-call-delegate"
-      data-testid="tool-call"
-      data-delegate="true"
-      data-agent-spawn-id={ack.id}
-    >
-      <button
-        type="button"
-        className="tool-summary tool-summary-delegate"
-        data-testid="delegate-open-transcript"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="tool-summary-text">{summary}</span>
-        <span
-          className={`delegate-pill delegate-pill-${spawned ? 'started' : status}`}
-          data-testid="delegate-status-pill"
-        >
-          {spawned ? 'Started' : DELEGATE_STATUS_LABEL[status]}
-        </span>
-        <ChevronDown
-          size={13}
-          aria-hidden
-          className={open ? 'delegate-chevron open' : 'delegate-chevron'}
-        />
-      </button>
-      {open ? <DelegateTranscript parentId={chatId} delegateId={ack.id} status={status} /> : null}
-    </div>
+    <ToolDisclosure
+      testid="tool-call"
+      variant="tool-call-delegate"
+      state={
+        !spawned && (status === 'running' || status === 'awaiting-permission')
+          ? 'working'
+          : status === 'failed' && !spawned
+            ? 'failed'
+            : 'done'
+      }
+      summary={summary}
+      source={`Agents · ${stateLabel}`}
+      time={time}
+      attrs={{ 'data-delegate': 'true', 'data-agent-spawn-id': ack.id }}
+      detail={<DelegateTranscript parentId={chatId} delegateId={ack.id} status={status} />}
+    />
   );
 }
 
@@ -6133,54 +6174,42 @@ function EditToolCall({
   oldStr,
   newStr,
   summary,
+  time,
 }: {
   chatId: string;
   filePath: string;
   oldStr: string;
   newStr: string;
   summary: string;
+  time: string | undefined;
 }): JSX.Element {
-  const [diffOpen, setDiffOpen] = useState(false);
   return (
-    <div
-      className={`tool-call tool-call-edit${diffOpen ? ' open' : ''}`}
-      data-testid="tool-call"
-      data-edit="true"
-      data-open={diffOpen}
-    >
-      <div className="tool-summary-edit-row">
-        <button
-          type="button"
-          className="tool-chevron-btn"
-          data-testid="tool-call-diff-toggle"
-          aria-expanded={diffOpen}
-          onClick={() => setDiffOpen((v) => !v)}
-          title={diffOpen ? 'Collapse diff preview' : 'Expand diff preview'}
-        >
-          <span className="tool-chevron" aria-hidden>
-            {diffOpen ? '▾' : '▸'}
-          </span>
-        </button>
-        <button
-          type="button"
-          className="tool-summary-edit"
-          data-testid="tool-call-open-diff"
-          onClick={() => {
-            void openDiffForFile(chatId, filePath).catch((err) => {
-              useUiStore.getState().pushError(`editor: ${(err as Error).message}`);
-            });
-          }}
-          title="Open diff in editor"
-        >
-          {summary}
-        </button>
-      </div>
-      {diffOpen ? (
-        <div className="tool-detail" data-testid="tool-call-diff-detail">
+    <ToolDisclosure
+      testid="tool-call"
+      variant="tool-call-edit"
+      state="done"
+      summary={summary}
+      source="Files"
+      time={time}
+      attrs={{ 'data-edit': 'true' }}
+      detail={
+        <>
+          <button
+            type="button"
+            className="tool-call-open-diff link-btn"
+            data-testid="tool-call-open-diff"
+            onClick={() => {
+              void openDiffForFile(chatId, filePath).catch((err) => {
+                useUiStore.getState().pushError(`editor: ${(err as Error).message}`);
+              });
+            }}
+          >
+            Open diff in editor
+          </button>
           <InlineDiff filePath={filePath} oldStr={oldStr} newStr={newStr} />
-        </div>
-      ) : null}
-    </div>
+        </>
+      }
+    />
   );
 }
 
@@ -6229,7 +6258,9 @@ function ToolResult({ entry }: { entry: ChatEventEntry }): JSX.Element {
   return (
     <ToolDisclosure
       testid="tool-result"
-      summary={`${entry.tool} →`}
+      state={entry.toolIsError ? 'failed' : 'done'}
+      source={toolSource(entry.tool)}
+      summary={toolCallSummary(entry.tool, undefined, chatNameOf, true)}
       detail={<ToolFields value={entry.toolResult} />}
     />
   );
@@ -6285,9 +6316,7 @@ const ToolGroup = memo(
   function ToolGroup({ entries, chatId }: { entries: ChatEventEntry[]; chatId: string }) {
     const calls = entries.filter((e) => e.kind === 'tool_call');
     // A run that grew out of a call the user already opened starts open.
-    const [open, setOpen] = useState(() =>
-      calls.some((c) => c.callId !== undefined && toolRowOpen.get(c.callId) === true),
-    );
+    const open = calls.some((c) => c.callId !== undefined && toolRowOpen.get(c.callId) === true);
     const ai = useChatStore((s) => {
       const first = calls[0]?.callId;
       return first === undefined ? undefined : s.toolRunSummaries[chatId]?.[first];
@@ -6319,51 +6348,36 @@ const ToolGroup = memo(
     // run is live, the newest call's own line rides beside it so the row moves.
     const liveCall =
       matched?.live === true || runningCall !== undefined ? calls[calls.length - 1] : undefined;
+    const sources = [...new Set(calls.map((c) => toolSource(c.tool)))].join(', ');
+    const failedCall = entries.some((e) => e.kind === 'tool_result' && e.toolIsError === true);
+    const state: ToolBoxState =
+      runningCall !== undefined || matched?.live === true
+        ? 'working'
+        : aiError !== undefined || failedCall
+          ? 'failed'
+          : 'done';
     return (
-      <div
-        className={`tool-group${open ? ' open' : ''}`}
-        data-testid="tool-group"
-        data-open={open}
-        data-count={calls.length}
-        data-summary={aiSummary !== null ? 'ai' : aiError !== undefined ? 'failed' : 'count'}
-      >
-        <button
-          type="button"
-          className="tool-summary"
-          data-testid="tool-group-summary"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <span className="tool-chevron" aria-hidden>
-            {open ? '▾' : '▸'}
-          </span>
-          <span className="tool-summary-text">{summary}</span>
-          {liveCall && !open ? (
-            <span className="tool-summary-latest" data-testid="tool-group-latest">
-              {toolCallSummary(liveCall.tool, liveCall.toolArgs, chatNameOf)}
-            </span>
-          ) : null}
-          {runningCall && !open ? (
-            <ToolRunning since={runningCall.startedAt} turnSince={turnSince} />
-          ) : null}
-          {runningCall && !open && runningCall.tool === 'Bash' && runningCall.callId ? (
-            <CancelCommandButton onCancel={() => requestToolCancel(chatId, runningCall.callId!)} />
-          ) : null}
-          {aiError !== undefined ? (
-            <span
-              className="tool-summary-failed"
-              data-testid="tool-group-summary-failed"
-              data-tooltip-full=""
-              role="img"
-              aria-label={`Summary failed: ${aiError}`}
-              title={`Summary failed: ${aiError}`}
-            >
-              <CircleAlert size={16} strokeWidth={2} aria-hidden />
-            </span>
-          ) : null}
-        </button>
-        {open ? (
-          <div className="tool-group-detail" data-testid="tool-group-detail">
+      <ToolDisclosure
+        testid="tool-group"
+        variant="tool-group"
+        defaultOpen={open}
+        summary={summary}
+        state={state}
+        // While the run is live the newest call's own line rides under the
+        // label so the row moves; once closed it names where the work came from.
+        source={liveCall ? toolCallSummary(liveCall.tool, liveCall.toolArgs, chatNameOf) : sources}
+        time={boxTime(calls[0]?.startedAt ?? calls[0]?.at)}
+        {...(runningCall ? { runningSince: { at: runningCall.startedAt, turn: turnSince } } : {})}
+        {...(runningCall?.tool === 'Bash' && runningCall.callId
+          ? { onCancel: () => requestToolCancel(chatId, runningCall.callId!) }
+          : {})}
+        {...(aiError !== undefined ? { failedReason: aiError } : {})}
+        attrs={{
+          'data-count': calls.length,
+          'data-summary': aiSummary !== null ? 'ai' : aiError !== undefined ? 'failed' : 'count',
+        }}
+        detail={
+          <div className="tool-group-detail">
             {entries.map((e, i) => {
               // Same call+result folding as the ungrouped path: a result that
               // belongs to the call above it renders inside that call's row,
@@ -6385,8 +6399,8 @@ const ToolGroup = memo(
               return <ToolResult key={`${e.seq}-${i}`} entry={e} />;
             })}
           </div>
-        ) : null}
-      </div>
+        }
+      />
     );
   },
   (a, b) =>
@@ -6395,39 +6409,6 @@ const ToolGroup = memo(
     a.entries.every((e, i) => e === b.entries[i]),
 );
 
-// Not a <button>: it sits inside the row's own summary button.
-function CancelCommandButton({ onCancel }: { onCancel: () => void }): JSX.Element | null {
-  // Asked once, no confirmation; the spinner keeps going until the call returns.
-  const [asked, setAsked] = useState(false);
-  if (asked) return <span className="tool-cancelling">Cancelling…</span>;
-  return (
-    <span
-      role="button"
-      tabIndex={0}
-      className="tool-cancel"
-      data-testid="tool-cancel"
-      title="Cancel command"
-      aria-label="Cancel command"
-      onClick={(e) => {
-        e.stopPropagation();
-        setAsked(true);
-        onCancel();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          setAsked(true);
-          onCancel();
-        }
-      }}
-    >
-      <CloseIcon />
-    </span>
-  );
-}
-
-// Spinner and ticking elapsed time on a tool row whose call has not returned.
 /** When the current turn began: the latest user message that is not still queued. */
 export function turnStartOf(timeline: readonly ChatEventEntry[] | undefined): number | undefined {
   if (timeline === undefined) return undefined;
@@ -6438,132 +6419,10 @@ export function turnStartOf(timeline: readonly ChatEventEntry[] | undefined): nu
   return undefined;
 }
 
-function ToolRunning({
-  since,
-  turnSince,
-}: {
-  since: number | undefined;
-  turnSince?: number | undefined;
-}): JSX.Element {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (since === undefined && turnSince === undefined) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [since, turnSince]);
-  return (
-    <span className="tool-running" data-testid="tool-running">
-      <LoaderCircle className="tool-running-spinner" size={13} aria-hidden />
-      {since !== undefined ? (
-        <span data-testid="tool-running-elapsed">{formatElapsed(since, now)}</span>
-      ) : null}
-      {turnSince !== undefined ? (
-        <span data-testid="tool-running-turn">working for {formatElapsed(turnSince, now)}</span>
-      ) : null}
-    </span>
-  );
-}
-
 /** A question to the user (`AskUserQuestion` / `patch_ask_human`) waits on them; it is not a tool at work. */
 function isQuestionTool(tool: string | undefined): boolean {
   return (
     tool === ASK_USER_QUESTION || (tool !== undefined && toolLabel(tool) === 'patch_ask_human')
-  );
-}
-
-// Generic collapse/expand wrapper. Collapsed shows only the one-line summary;
-// the full payload mounts on expand. Plain React state (not <details>) so the
-// collapsed state is assertable and the expanded body is unambiguous.
-// Open state of tool rows, keyed by call id. A lone in-progress call becomes
-// part of a group when the next call arrives, which remounts it; without this
-// the row the user just tapped open snaps shut under their finger.
-const toolRowOpen = new Map<string, boolean>();
-
-// Calls the user asked to cancel. The chip only shows once the call comes back
-// as an error, so a cancel that raced a normal finish says nothing.
-const cancelRequested = new Set<string>();
-
-function requestToolCancel(chatId: string, callId: string): void {
-  cancelRequested.add(callId);
-  getActiveWs()?.send({ type: 'chat.tool_cancel_request', chatId, callId });
-}
-
-function ToolDisclosure({
-  openKey,
-  testid,
-  summary,
-  detail,
-  variant,
-  badge,
-  defaultOpen,
-  runningSince,
-  onCancel,
-  cancelledChip,
-}: {
-  /** Cancel this one running command; the turn carries on. */
-  onCancel?: () => void;
-  /** The user cancelled this command and it has come back. */
-  cancelledChip?: boolean;
-  /** Present while the call is running: draws a spinner, and the elapsed time when `at` (the real start) is known. */
-  runningSince?: { at: number | undefined; turn?: number | undefined };
-  /** Call id this row's open state survives remounts under. */
-  openKey?: string;
-  testid: string;
-  summary: string;
-  detail: JSX.Element;
-  /** Extra class on the container, for a row that reads quieter than a tool call. */
-  variant?: string;
-  /** Mark shown before the summary, saying where the row came from. */
-  badge?: JSX.Element;
-  /** Initial expand state. Defaults to collapsed; a click always still toggles it. */
-  defaultOpen?: boolean;
-}): JSX.Element {
-  const [open, setOpenState] = useState(
-    (openKey !== undefined ? toolRowOpen.get(openKey) : undefined) ?? defaultOpen ?? false,
-  );
-  const setOpen = (fn: (v: boolean) => boolean): void => {
-    setOpenState((v) => {
-      const next = fn(v);
-      if (openKey !== undefined) toolRowOpen.set(openKey, next);
-      return next;
-    });
-  };
-  return (
-    <div
-      className={`tool-call${variant ? ` ${variant}` : ''}${open ? ' open' : ''}`}
-      data-testid={testid}
-      data-open={open}
-    >
-      <button
-        type="button"
-        className="tool-summary"
-        data-testid={`${testid}-summary`}
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="tool-chevron" aria-hidden>
-          {open ? '▾' : '▸'}
-        </span>
-        {badge}
-        <span className="tool-summary-text">{summary}</span>
-        {runningSince !== undefined ? (
-          <ToolRunning since={runningSince.at} turnSince={runningSince.turn} />
-        ) : null}
-        {cancelledChip ? (
-          <span className="tool-cancelled-chip" data-testid="tool-cancelled">
-            Cancelled by you
-          </span>
-        ) : null}
-        {runningSince !== undefined && onCancel ? (
-          <CancelCommandButton onCancel={onCancel} />
-        ) : null}
-      </button>
-      {open ? (
-        <div className="tool-detail" data-testid={`${testid}-detail`}>
-          {detail}
-        </div>
-      ) : null}
-    </div>
   );
 }
 

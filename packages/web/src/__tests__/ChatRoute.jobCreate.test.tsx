@@ -107,14 +107,14 @@ describe('ChatRoute — patch_job_* rows', () => {
     seed();
     emitCreate({ jobId: JOB.id, job: JOB });
     renderChat();
-    expect(screen.getByTestId('tool-call-job-verb').textContent).toBe('Job created');
+    expect(screen.getByTestId('tool-call-summary').textContent).toContain('Job created');
     const row = screen.getAllByTestId('tool-call')[0];
     expect(row?.textContent).toContain('Doorbell watch');
     // The schedule uses the SAME derivation the Jobs list uses, so a job reads
     // identically in both places — including where describeCron falls back to
     // the raw expression, as it does for this one.
-    expect(screen.getByTestId('tool-call-job-trigger').textContent).toBe(
-      describeTrigger(JOB.trigger as Parameters<typeof describeTrigger>[0]),
+    expect(screen.getByTestId('tool-source').textContent).toBe(
+      `Jobs · ${describeTrigger(JOB.trigger as Parameters<typeof describeTrigger>[0])}`,
     );
     expect(screen.getByTestId('tool-call-job-link').getAttribute('href')).toBe(`/jobs/${JOB.id}`);
   });
@@ -123,7 +123,7 @@ describe('ChatRoute — patch_job_* rows', () => {
     seed();
     emitCreate({ content: [{ type: 'text', text: JSON.stringify({ jobId: JOB.id, job: JOB }) }] });
     renderChat();
-    expect(screen.getByTestId('tool-call-job-verb').textContent).toBe('Job created');
+    expect(screen.getByTestId('tool-call-summary').textContent).toContain('Job created');
     expect(screen.getByTestId('tool-call-job-link').getAttribute('href')).toBe(`/jobs/${JOB.id}`);
   });
 
@@ -138,7 +138,7 @@ describe('ChatRoute — patch_job_* rows', () => {
       callId: 'call-1',
     });
     renderChat();
-    expect(screen.getByTestId('tool-call-job-verb').textContent).toBe('Job disabled');
+    expect(screen.getByTestId('tool-call-summary').textContent).toContain('Job disabled');
     // The id came from the args, so the row can still be followed to the job.
     expect(screen.getByTestId('tool-call-job-link').getAttribute('href')).toBe(`/jobs/${JOB.id}`);
   });
@@ -154,6 +154,6 @@ describe('ChatRoute — patch_job_* rows', () => {
       callId: 'call-1',
     });
     renderChat();
-    expect(screen.queryByTestId('tool-call-job-verb')).toBeNull();
+    expect(document.querySelector('[data-job]')).toBeNull();
   });
 });

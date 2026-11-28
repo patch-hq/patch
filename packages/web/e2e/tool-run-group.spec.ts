@@ -14,12 +14,16 @@ test.describe('tool-run grouping', () => {
     await expect(groups).toHaveCount(2);
     // What the batch did, not what it acted on — that's what expanding the
     // row is for.
-    await expect(groups.first()).toHaveText('▸Searched for 2 patterns, read 1 file');
-    await expect(groups.nth(1)).toHaveText('▸Ran 1 command, read 1 file');
+    await expect(groups.first().locator('.tool-summary-text')).toHaveText(
+      'Searched for 2 patterns, read 1 file',
+    );
+    await expect(groups.nth(1).locator('.tool-summary-text')).toHaveText(
+      'Ran 1 command, read 1 file',
+    );
 
     // Collapsed, a group is a single row — not a stack of six.
     const height = await groups.first().evaluate((el) => el.getBoundingClientRect().height);
-    expect(height).toBeLessThan(48);
+    expect(height).toBeLessThan(72);
 
     // The six folded rows are genuinely absent; only the edit's row is present.
     const calls = page.locator('[data-testid="tool-call"]');
@@ -37,7 +41,7 @@ test.describe('tool-run grouping', () => {
     expect(fontFamily).not.toMatch(/JetBrains Mono/);
   });
 
-  test('the file edit inside the run keeps its own row, diff collapsed until the chevron is clicked', async ({
+  test('the file edit inside the run keeps its own row, diff collapsed until the box is opened', async ({
     page,
   }) => {
     await page.goto(HARNESS);
@@ -49,7 +53,7 @@ test.describe('tool-run grouping', () => {
     await expect(page.locator('[data-testid="diff-add-line"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="diff-del-line"]')).toHaveCount(0);
 
-    await edit.locator('[data-testid="tool-call-diff-toggle"]').click();
+    await edit.locator('[data-testid="tool-call-summary"]').click();
 
     await expect(edit).toHaveAttribute('data-open', 'true');
     await expect(page.locator('[data-testid="diff-add-line"]')).toHaveCount(1);

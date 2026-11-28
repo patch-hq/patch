@@ -164,8 +164,8 @@ describe('ChatRoute — patch_delegate tool row', () => {
     seed();
     emitDelegateCall('mcp__patch__patch_delegate', { id: 'sub-1', label: 'draft the email' });
     renderChat();
-    expect(screen.getByTestId('delegate-status-pill').textContent).toBe('Started');
-    expect(screen.getByTestId('delegate-open-transcript')).toBeDefined();
+    expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Started');
+    expect(screen.getByTestId('tool-call-summary')).toBeDefined();
   });
 
   it('falls back to the ordinary disclosure row before the ack has landed', () => {
@@ -179,7 +179,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
       callId: 'call-1',
     });
     renderChat();
-    expect(screen.queryByTestId('delegate-status-pill')).toBeNull();
+    expect(screen.getByTestId('tool-source').textContent).toBe('Agents');
     expect(screen.getByTestId('tool-call')).toBeDefined();
   });
 
@@ -203,7 +203,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
           seq,
         });
       });
-      expect(screen.getByTestId('delegate-status-pill').textContent).toBe('Started');
+      expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Started');
     }
   });
 
@@ -221,7 +221,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
         seq: 3,
       });
     });
-    expect(screen.getByTestId('delegate-status-pill').textContent).toBe('Started');
+    expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Started');
   });
 
   it('a waiting patch_agent call with no result yet opens its running child from the live update', async () => {
@@ -243,8 +243,8 @@ describe('ChatRoute — patch_delegate tool row', () => {
       seq: 2,
     });
     renderChat();
-    expect(screen.getByTestId('delegate-status-pill').textContent).toBe('Running');
-    fireEvent.click(screen.getByTestId('delegate-open-transcript'));
+    expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Running');
+    fireEvent.click(screen.getByTestId('tool-call-summary'));
     expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
     await waitFor(() => {
       expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(2);
@@ -255,7 +255,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
     seed();
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     renderChat();
-    const toggle = screen.getByTestId('delegate-open-transcript');
+    const toggle = screen.getByTestId('tool-call-summary');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(getDelegateHistory).not.toHaveBeenCalled();
     expect(screen.queryByTestId('delegate-transcript-stream')).toBeNull();
@@ -286,7 +286,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
     getDelegateHistory.mockRejectedValueOnce(new Error('daemon_timeout'));
     // main.tsx runs queries with retry: 1; each attempt can sit out a 5s host timeout.
     renderChat(1);
-    fireEvent.click(screen.getByTestId('delegate-open-transcript'));
+    fireEvent.click(screen.getByTestId('tool-call-summary'));
     await waitFor(() => {
       expect(screen.getByText("Couldn't load transcript.")).toBeTruthy();
     });
@@ -297,7 +297,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
     seed();
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     renderChat();
-    fireEvent.click(screen.getByTestId('delegate-open-transcript'));
+    fireEvent.click(screen.getByTestId('tool-call-summary'));
     await waitFor(() => {
       expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(2);
     });
@@ -324,7 +324,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
       content: [{ type: 'text', text: JSON.stringify({ id: 'sub-1', label: 'draft the email' }) }],
     });
     renderChat();
-    expect(screen.getByTestId('delegate-status-pill')).toBeDefined();
+    expect(screen.getByTestId('tool-source')).toBeDefined();
   });
 
   it('leaves patch_delegate_list / patch_delegate_stop on the ordinary collapsed row', () => {
@@ -338,7 +338,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
       callId: 'call-1',
     });
     renderChat();
-    expect(screen.queryByTestId('delegate-status-pill')).toBeNull();
+    expect(document.querySelector('[data-delegate]')).toBeNull();
   });
 
   describe('running delegates strip', () => {
