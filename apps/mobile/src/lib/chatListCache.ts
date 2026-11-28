@@ -14,6 +14,7 @@
 // from that same answer, so a chat deleted or renamed elsewhere cannot survive
 // here past the first fetch.
 
+import { AppState } from 'react-native';
 import { store, CHAT_LIST_KEY } from './credential';
 import { useUiStore } from '../stores/uiStore';
 import type { ChatListRow } from '../stores/types';
@@ -45,3 +46,36 @@ export function loadCachedChatList(): ChatListRow[] {
 export function saveCachedChatList(rows: ChatListRow[]): void {
   store().set(CHAT_LIST_KEY, JSON.stringify(rows));
 }
+
+/** How long streamed changes are gathered before the list is rewritten. */
+export const CHAT_LIST_SAVE_MS = 1_000;
+
+let pendingRows: (() => ChatListRow[]) | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Rewrite the cached list soon, once, however many changes ask for it.
+ *
+ * Every write serialises the whole roster; doing it per streamed event pegged the
+ * JS thread for minutes on a catch-up. `rows` is read when the write happens, so
+ * the last state wins. Written at once if the app leaves the foreground, where
+ * timers stop and the process may be killed before one fires.
+ */
+export function scheduleChatListSave(rows: () => ChatListRow[]): void {
+  pendingRows = rows;
+  if (saveTimer !== null) return;
+  saveTimer = setTimeout(flushChatListSave, CHAT_LIST_SAVE_MS);
+}
+
+/** Write any scheduled save now. */
+export function flushChatListSave(): void {
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = null;
+  const rows = pendingRows;
+  pendingRows = null;
+  if (rows) saveCachedChatList(rows());
+}
+
+AppState.addEventListener('change', (next) => {
+  if (next !== 'active') flushChatListSave();
+});
