@@ -77,7 +77,8 @@ import type {
   RateLimitWindow,
   PatchActivityResponseEvent,
   PatchSearchChatsResponseEvent,
-  VoiceTimersResponseEvent,
+  TimersResponseEvent,
+  TimerRequest,
   ProviderId,
   LimitBehaviour,
 } from '@patch/wire';
@@ -337,7 +338,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startAudioServer, type AudioServerHandle } from './audio/server.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { VoiceToolbox } from './audio/voiceTools.js';
-import { createManagerVoiceTools, type ManagerTimerRequest } from './audio/managerVoice.js';
+import { createManagerVoiceTools } from './audio/managerVoice.js';
 import {
   ChatLookupError,
   createChatLookup,
@@ -2096,14 +2097,14 @@ async function startHost(
     });
   };
   /** Voice timers: the server keeps the state; each ask is matched to its answer by requestId. */
-  const timerWaiters = new Map<string, (event: VoiceTimersResponseEvent) => void>();
+  const timerWaiters = new Map<string, (event: TimersResponseEvent) => void>();
   const TIMER_TIMEOUT_MS = 15_000;
-  const requestTimers = async (req: ManagerTimerRequest): Promise<string> => {
+  const requestTimers = async (req: TimerRequest): Promise<string> => {
     if (!linkOnline) {
       throw new Error('Timers are kept by the server, and the link to it is offline.');
     }
     const requestId = `timers-${randomUUID()}`;
-    const answer = await new Promise<VoiceTimersResponseEvent>((resolve, reject) => {
+    const answer = await new Promise<TimersResponseEvent>((resolve, reject) => {
       const timer = setTimeout(() => {
         timerWaiters.delete(requestId);
         reject(new Error('The server did not answer the timer request within 15 seconds.'));
@@ -2113,7 +2114,7 @@ async function startHost(
         clearTimeout(timer);
         resolve(event);
       });
-      link.send({ type: 'voice.timers.request', requestId, ...req });
+      link.send({ type: 'timers.request', requestId, ...req });
     });
     // A refusal ("no timer matches pasta") is an answer for the voice to say, not a host failure.
     if (!answer.ok) throw new ChatLookupError(answer.message);
@@ -4403,7 +4404,7 @@ async function startHost(
         resolveListChats(event);
         return;
       }
-      if (event.type === 'voice.timers.response') {
+      if (event.type === 'timers.response') {
         const waiter = timerWaiters.get(event.requestId);
         timerWaiters.delete(event.requestId);
         waiter?.(event);
@@ -6859,6 +6860,7 @@ async function startHost(
     // The account-wide chat list (every host's chats, each naming its own).
     listAccountChats: (sourceChatId, scope) => requestAccountChats(sourceChatId, scope),
     searchAccountChats: (sourceChatId, query, limit) => requestSearch(sourceChatId, query, limit),
+    timers: requestTimers,
     // `patch_activity` — the user's own messages (gathered by the server from every host's chat logs) and, on request, chat dwell sessions.
     getActivity: (
       sourceChatId,

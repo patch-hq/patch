@@ -1,0 +1,96 @@
+// Timers over REST and push (spec/16 § Timers and alarms): the apps drive the
+// same store the voice and the agents use, and a timer going off wakes the
+// phones that hold no live connection.
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { buildAll } from '../src/app.js';
+import { Registry } from '../src/registry.js';
+import { InProcessHostLink } from '../src/host-link.js';
+import type { PushBackend, PushPayload } from '../src/notifications/router.js';
+
+describe('timer routes', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-timer-routes-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('needs a credential; sets, pauses and cancels; pushes the ring to phones', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(22));
+    const registry = Registry.load(dir);
+    const account = registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-t',
+      surfaceKind: 'mobile',
+      label: 'phone',
+      issuedAt: 1,
+    });
+    registry.registerPushToken({
+      accountId: account.accountId,
+      surfaceId: 'srf-t',
+      token: 'ExponentPushToken[abc]',
+      registeredAt: 1,
+    });
+    const jwt = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-t',
+      surfaceKind: 'mobile',
+      label: 'phone',
+    });
+    const pushes: PushPayload[] = [];
+    const pushBackend: PushBackend = {
+      send: async (_tokens, payload) => {
+        pushes.push(payload);
+        return { delivered: 1, failed: [], permanentlyRejected: [] };
+      },
+    };
+    const built = await buildAll({
+      logger: false,
+      registry,
+      hostLink: new InProcessHostLink(),
+      pushBackend,
+    });
+    const auth = { authorization: `Bearer ${jwt}` };
+    try {
+      expect(
+        (await built.app.inject({ method: 'POST', url: '/api/timers', payload: {} })).statusCode,
+      ).toBe(401);
+      const set = await built.app.inject({
+        method: 'POST',
+        url: '/api/timers',
+        headers: auth,
+        payload: { action: 'set', seconds: 0.05, label: 'tea' },
+      });
+      expect(set.statusCode).toBe(200);
+      const refused = await built.app.inject({
+        method: 'POST',
+        url: '/api/timers',
+        headers: auth,
+        payload: { action: 'update', timer: 'coffee', paused: true },
+      });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error).toContain('No timer matches');
+      await new Promise((r) => setTimeout(r, 150));
+      expect(pushes).toHaveLength(1);
+      expect(pushes[0]).toMatchObject({
+        title: 'Timer',
+        body: 'tea is done',
+        urgent: true,
+        data: { kind: 'timer' },
+      });
+      const stop = await built.app.inject({
+        method: 'POST',
+        url: '/api/timers',
+        headers: auth,
+        payload: { action: 'cancel', timer: 'tea' },
+      });
+      expect(stop.statusCode).toBe(200);
+    } finally {
+      await built.app.close();
+    }
+  });
+});

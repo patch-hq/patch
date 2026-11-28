@@ -70,7 +70,9 @@ import { ensureLocalAdminToken } from './local-admin.js';
 import type { RelayService } from './relay-service.js';
 import { ChatRegistry } from './chat-registry.js';
 import { registerCrossHostBridge } from './cross-host.js';
+import type { Timer } from '@patch/wire';
 import { TimerService } from './timers.js';
+import { registerTimerRoutes } from './timer-routes.js';
 import { registerChatRoutes } from './chat-routes.js';
 import { BatchStore } from './batch/store.js';
 import { registerBatchRoutes } from './batch/routes.js';
@@ -1131,6 +1133,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'ws-hub' }),
     onChatLinkLost: (chatId) => chatCompletionNotifier.hostLinkLost(chatId),
     ...(accountSettings ? { sharedSettings: () => accountSettings.changedEvent() } : {}),
+    timersSnapshot: () => ({ type: 'timers.changed', timers: timers.list() }),
     registry,
     presence,
     hostLink,
@@ -1219,6 +1222,25 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // state so a timer outlives the voice session that set it. Devices are told
   // over their control socket, apps and displays over the surface socket.
   const timersDataDir = accountDir;
+  const ringPhones = async (t: Timer): Promise<void> => {
+    const account = registry.getAccount();
+    if (!account) return;
+    const tokens = [
+      ...new Set(registry.listPushTokenRecords(account.accountId).map((r) => r.token)),
+    ];
+    if (tokens.length === 0) return;
+    try {
+      await pushBackend.send(tokens, {
+        title: t.kind === 'alarm' ? 'Alarm' : 'Timer',
+        body: t.label !== '' ? `${t.label} is done` : 'Time is up',
+        data: { kind: 'timer', timerId: t.id },
+        urgent: true,
+        urgentSound: true,
+      });
+    } catch (err) {
+      log.error({ err, timerId: t.id }, 'timers: could not push the ring to the phones');
+    }
+  };
   const timers = new TimerService({
     logger: log.child({ component: 'timers' }),
     ...(timersDataDir ? { file: join(timersDataDir, 'timers.json') } : {}),
@@ -1227,7 +1249,10 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       deviceControl?.syncTimers(all);
       void wsHub.sendToAll({ type: 'timers.changed', timers: all });
     },
+    // A phone that is put away holds no live connection: wake it (spec/16).
+    onRing: (t) => void ringPhones(t),
   });
+  registerTimerRoutes(app, { registry, timers });
   app.addHook('onClose', async () => timers.close());
   registerCrossHostBridge({
     logger: log.child({ component: 'cross-host' }),

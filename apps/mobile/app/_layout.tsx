@@ -49,6 +49,7 @@ import {
 } from '../src/components/ViewPositionSync';
 import { HandoverChip } from '../src/components/HandoverChip';
 import { ErrorToasts } from '../src/components/ErrorToasts';
+import { TimersBar } from '../src/components/TimersBar';
 import { PermissionExplainerModal } from '../src/components/PermissionExplainerModal';
 import { fonts, useTheme } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
@@ -365,6 +366,7 @@ export default function RootLayout(): React.ReactElement | null {
           {/* Pinned above every screen while a call runs (spec/15 § Voice states). */}
           <CallStrip />
           <RemoteCallPill />
+          <TimersBar />
           <Stack screenOptions={{ headerShown: false }}>
             {/* New-chat is an INLINE flow — no slide-up-from-the-bottom animation
               and no dimmed/black overlay. It appears instantly, matching the

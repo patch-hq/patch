@@ -990,6 +990,13 @@ export class PatchWs {
       );
       return;
     }
+    // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.
+    if (event.type === 'timers.changed') {
+      void import('../stores/timersStore.js').then((m) =>
+        m.useTimersStore.getState().apply(event.timers),
+      );
+      return;
+    }
     // spec/09 § bell — the agent-notification log changed; refetch.
     if (event.type === 'notifications.changed') {
       void import('../stores/notificationsStore.js').then((m) =>

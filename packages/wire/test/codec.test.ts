@@ -387,16 +387,16 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
       },
     ],
   },
-  'voice.timers.request': {
-    type: 'voice.timers.request',
+  'timers.request': {
+    type: 'timers.request',
     requestId: 'timers-1',
     action: 'set',
     seconds: 600,
     label: 'pasta',
     deviceId: 'dev-kitchen',
   },
-  'voice.timers.response': {
-    type: 'voice.timers.response',
+  'timers.response': {
+    type: 'timers.response',
     requestId: 'timers-1',
     ok: true,
     message: 'Timer set: the pasta timer, 10 minutes.',

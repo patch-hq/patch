@@ -31,9 +31,11 @@ import {
   MeetingAgentNotesEdit,
   ReminderEvery,
   isReservedSpecialThread,
+  TimersRequestEvent,
 } from '@patch/wire';
 import type {
   HostAccountEvent,
+  TimerRequest,
   ClaudeMemoryEntry,
   HostInfoEvent,
   HealthzResponse,
@@ -212,6 +214,11 @@ export interface BuildOptions {
     sourceChatId: string,
     scope?: 'archived' | 'all',
   ) => Promise<Array<{ chatId: string; hostId: string } & Record<string, unknown>>>;
+  /**
+   * `patch_set_timer` and friends: the server-held timer store, the same one the
+   * voice reaches. Resolves with the sentence to return; rejects with a refusal.
+   */
+  timers?: (req: TimerRequest) => Promise<string>;
   /**
    * `patch_search_chats`: search every chat on the account, answered by the
    * server from its chat index and record.
@@ -922,6 +929,8 @@ const AccountsOrderBody = z.object({ accountIds: z.array(z.string().min(1)).min(
 const AccountsStrategyBody = z
   .object({ strategy: z.enum(['priority', 'round-robin', 'soonest-reset', 'least-used']) })
   .strict();
+
+const TimerRequestBody = TimersRequestEvent.omit({ type: true, requestId: true, deviceId: true });
 
 const ListChatsQuery = z
   .object({
@@ -3427,6 +3436,28 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       });
       return reply.code(code === 'chat_not_found' ? 404 : 502).send({
         error: code,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  // patch_set_timer / patch_update_timer / patch_cancel_timer / patch_list_timers.
+  app.post('/internal/timers', async (req, reply) => {
+    if (require503(reply)) return;
+    const body = TimerRequestBody.safeParse(req.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'invalid_input', message: body.error.message });
+    }
+    if (!opts.timers) {
+      return reply
+        .code(503)
+        .send({ error: 'unavailable', message: 'timers: no Patch server to ask' });
+    }
+    try {
+      return { message: await opts.timers(body.data) };
+    } catch (err) {
+      return reply.code(409).send({
+        error: 'timer_refused',
         message: err instanceof Error ? err.message : String(err),
       });
     }

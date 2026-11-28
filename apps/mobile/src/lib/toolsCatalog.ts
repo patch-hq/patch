@@ -188,6 +188,36 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'file_path: string',
   },
   {
+    name: patchToolId('patch_set_timer'),
+    label: 'patch_set_timer',
+    category: 'patch',
+    description:
+      "Starts a timer or sets an alarm that Patch keeps and rings on the user's devices.",
+    params: 'seconds?: number, at?: string, label?: string',
+  },
+  {
+    name: patchToolId('patch_update_timer'),
+    label: 'patch_update_timer',
+    category: 'patch',
+    description: 'Pauses, resumes, retimes or renames a timer.',
+    params:
+      'timer?: string, paused?: boolean, addSeconds?: number, setSeconds?: number, label?: string',
+  },
+  {
+    name: patchToolId('patch_cancel_timer'),
+    label: 'patch_cancel_timer',
+    category: 'patch',
+    description: 'Cancels a timer or alarm, or stops one that is ringing.',
+    params: 'timer?: string',
+  },
+  {
+    name: patchToolId('patch_list_timers'),
+    label: 'patch_list_timers',
+    category: 'patch',
+    description: 'Reads the timers and alarms that are set and how long each has left.',
+    params: '(no params)',
+  },
+  {
     name: patchToolId('patch_wake_me'),
     label: 'patch_wake_me',
     category: 'patch',

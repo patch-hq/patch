@@ -34,7 +34,7 @@ export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
   updatedAt: number;
 };
 import type { Hook, HookCreateBody, HookPatchBody, HookCheckResponse } from '@patch/wire/hooks';
-import { assertVersionReport, type RecentVoice } from '@patch/wire';
+import { assertVersionReport, type RecentVoice, type TimerRequest } from '@patch/wire';
 import { loadCredential } from '../lib/credential.js';
 import { hookImages } from '../lib/hookImages.js';
 import type { OutgoingFile } from '../lib/sendQueue.js';
@@ -421,6 +421,9 @@ export type ChatGPTSignInStatus =
   | { status: 'failed'; error: string; code: string };
 
 export const api = {
+  /** spec/16 § Timers and alarms — pause, resume, add time, rename or cancel one; the answer is a sentence. */
+  timerAction: (req: TimerRequest) =>
+    request<{ ok: true; message: string }>('/api/timers', { method: 'POST', body: req }),
   /** spec/16 § Who is speaking — a recorded sample's voiceprint, from the Manager's home host. */
   voiceprint: (pcm: string) =>
     request<{ voiceprint: number[]; seconds: number }>('/api/voice/voiceprint', {

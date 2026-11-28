@@ -24,7 +24,9 @@
 // `patch.reply.request` (spec/03 § Cross-chat tools), from 1.1.2190.
 // 1.1.2231 is the first host whose `host.settings` carries MCP servers reached over HTTP
 // (`McpServerConfig` is a command or a URL) and the voice's tool switches (spec/07 § Voice tools).
-export const MIN_SUPPORTED_HOST_VERSION = '1.1.2231';
+// 1.1.2270 is the first host that asks for timers with `timers.request` (it was `voice.timers.request`),
+// with the `update` action, and serves the agents' timer tools (spec/16 § Timers and alarms).
+export const MIN_SUPPORTED_HOST_VERSION = '1.1.2270';
 
 export type HostSupport =
   | { supported: true }

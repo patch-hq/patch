@@ -342,13 +342,13 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       return;
     }
 
-    if (event.type === 'voice.timers.request') {
+    if (event.type === 'timers.request') {
       if (fromHostId === null) return;
       const outcome = timers
         ? timers.handle(event)
         : { ok: false, message: 'Timers are not available on this server.' };
       hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
-        type: 'voice.timers.response',
+        type: 'timers.response',
         requestId: event.requestId,
         ...outcome,
       });

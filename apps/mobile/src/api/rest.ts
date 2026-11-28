@@ -1,7 +1,7 @@
 // REST client. Mirrors packages/web/src/api/rest.ts surface so screens
 // share the same call shape. NO FALLBACK — any non-2xx is thrown.
 
-import { assertVersionReport, type ManagerFinishedStatus } from '@patch/wire';
+import { assertVersionReport, type ManagerFinishedStatus, type TimerRequest } from '@patch/wire';
 import type { GoalPlan } from '../stores/types';
 import type {
   SnoozeRecord,
@@ -423,6 +423,9 @@ export const api = {
     viewport: { width: number; height: number };
     png: string;
   }) => request<{ id: string }>('/api/captures', { method: 'POST', body }),
+  /** spec/16 § Timers and alarms — pause, resume, add time, rename or cancel one. */
+  timerAction: (req: TimerRequest) =>
+    request<{ ok: true; message: string }>('/api/timers', { method: 'POST', body: req }),
   getNotifications: () => request<NotificationsResponse>('/api/notifications'),
   markNotificationsRead: (target: { ids: string[] } | { all: true }) =>
     request<NotificationsResponse>('/api/notifications/read', { method: 'POST', body: target }),

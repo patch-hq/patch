@@ -25,6 +25,7 @@ import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useHostRefusalStore } from '../src/stores/hostRefusalStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
+import { useTimersStore } from '../src/stores/timersStore';
 import { useTerminalStore } from '../src/stores/terminalStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { deliveryTracker } from '../src/lib/deliveryTracker';
@@ -844,6 +845,16 @@ describe('message dispatch', () => {
     expect(useSettingsStore.getState().data?.shared?.version).toBe(3);
     sock.emitMessage(changed(2, 9));
     expect(useSettingsStore.getState().data?.preferences.chatNameInterval).toBe(5);
+  });
+
+  // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.
+  it('timers.changed replaces the timers list', () => {
+    const sock = open();
+    const t = { id: 'a1', label: 'tea', kind: 'timer', endsAt: 5, totalMs: 1000, state: 'running' };
+    sock.emitMessage(JSON.stringify({ type: 'timers.changed', timers: [t] }));
+    expect(useTimersStore.getState().timers.map((x) => x.id)).toEqual(['a1']);
+    sock.emitMessage(JSON.stringify({ type: 'timers.changed', timers: [] }));
+    expect(useTimersStore.getState().timers).toEqual([]);
   });
 
   // Settings → Hosts → Remove this host: every surface is sent `host.removed`
