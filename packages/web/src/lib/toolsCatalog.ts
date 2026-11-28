@@ -451,7 +451,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     category: 'patch',
     description:
       'Controls the linked phone (experimental): media keys, podcast links, APK installs.',
-    params: 'command: { kind: media | podcast | install, ... }',
+    params: 'command: object',
   },
   {
     name: patchToolId('patch_ask_human'),
