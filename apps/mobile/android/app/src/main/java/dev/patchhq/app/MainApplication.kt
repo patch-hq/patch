@@ -23,6 +23,9 @@ class MainApplication : Application(), ReactApplication {
         object : DefaultReactNativeHost(this) {
           override fun getPackages(): List<ReactPackage> {
             val packages = PackageList(this).packages
+            // Media key presses for phone control (not autolinked) — see
+            // plugins/withPhoneControl.js.
+            packages.add(PatchMediaKeyPackage())
             // Native crash capture (not autolinked) — see plugins/withCrashCapture.js.
             packages.add(PatchCrashPackage())
             // Image paste into the composer (not autolinked) — see
