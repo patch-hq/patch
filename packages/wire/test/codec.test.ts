@@ -1957,6 +1957,11 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     message: 'urgent: prod is down, picking up?',
   },
   'voice.result': { type: 'voice.result', chatId: 'c1', message: 'Milk is on the list' },
+  'phone.control': {
+    type: 'phone.control',
+    chatId: 'c1',
+    command: { kind: 'media', action: 'pause' },
+  },
   'chat.call_request': {
     type: 'chat.call_request',
     callId: 'call-1',
