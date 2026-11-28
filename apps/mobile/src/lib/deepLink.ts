@@ -5,6 +5,7 @@
 // on the returned action.
 //
 //   patch://voice-note?chat=<id>   → open the global voice-note overlay
+//   patch://call?chat=<id>         → start a voice call (Manager when no chat is given)
 //   patch://new-chat               → navigate to the new-chat sheet
 //   patch://chats/<id>             → navigate to a chat detail
 //   patch://home                   → the tab navigator's root (Chats tab), where the tab bar is painted
@@ -17,6 +18,7 @@ import * as Linking from 'expo-linking';
 
 export type DeepLinkAction =
   | { kind: 'voice-note'; chatId: string }
+  | { kind: 'call'; chatId: string }
   | { kind: 'navigate'; route: string }
   | null;
 
@@ -33,6 +35,11 @@ export function resolveDeepLink(url: string | null | undefined): DeepLinkAction 
     const chat = parsed.queryParams?.['chat'];
     const chatId = typeof chat === 'string' && chat.length > 0 ? chat : 'thread_manager';
     return { kind: 'voice-note', chatId };
+  }
+  if (head === 'call') {
+    const chat = parsed.queryParams?.['chat'];
+    const chatId = typeof chat === 'string' && chat.length > 0 ? chat : 'thread_manager';
+    return { kind: 'call', chatId };
   }
   if (head === 'new-chat') {
     return { kind: 'navigate', route: '/new-chat' };

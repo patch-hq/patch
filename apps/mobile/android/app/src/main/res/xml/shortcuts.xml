@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="call_manager" android:enabled="true" android:shortcutShortLabel="@string/shortcut_call_manager">
+    <intent android:action="android.intent.action.VIEW" android:data="patch://call?chat=thread_manager" android:targetClass="dev.patchhq.app.MainActivity" android:targetPackage="dev.patchhq.app" />
+  </shortcut>
   <shortcut android:shortcutId="manager_voice_note" android:enabled="true" android:shortcutShortLabel="@string/shortcut_manager_voice_note">
     <intent android:action="android.intent.action.VIEW" android:data="patch://voice-note?chat=thread_manager" android:targetClass="dev.patchhq.app.MainActivity" android:targetPackage="dev.patchhq.app" />
   </shortcut>
