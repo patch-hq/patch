@@ -13,7 +13,7 @@ test.describe('tool-call deep link', () => {
     await page.goto(DEEPLINK);
     const row = page.locator('[data-testid="notify-box"][data-deeplink="true"]');
     await expect(row).toBeVisible();
-    await expect(row).toContainText('Patch notify');
+    await expect(row).toContainText('Sent you a notification');
 
     const link = row.getByTestId('tool-call-deeplink');
     await expect(link).toBeVisible();
@@ -25,13 +25,11 @@ test.describe('tool-call deep link', () => {
     await expect(link).toHaveAttribute('target', '_blank');
   });
 
-  test('the notify row is a green box showing the message', async ({ page }) => {
+  // The state is the box's icon now (green tick, orange dot, red alert), not a
+  // fill: the box shows the message itself.
+  test('the notify row is a box showing the message', async ({ page }) => {
     await page.goto(DEEPLINK);
     const box = page.getByTestId('notify-box');
     await expect(box).toContainText('Route to the venue is ready');
-    const bg = await box.evaluate((el) => getComputedStyle(el).backgroundColor);
-    const [r, g, b] = bg.match(/\d+/g)!.map(Number);
-    expect(g).toBeGreaterThan(r!);
-    expect(g).toBeGreaterThan(b!);
   });
 });

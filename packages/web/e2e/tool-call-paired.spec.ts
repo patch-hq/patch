@@ -15,11 +15,11 @@ test.describe('tool call folded with its result', () => {
     await expect(page.getByTestId('tool-call')).toHaveCount(1);
     await expect(page.getByTestId('tool-result')).toHaveCount(0);
 
-    // Collapsed by default, summarised as the call — with `→` saying it returned.
+    // Collapsed by default, summarised as the call in the past tense (it returned).
     const row = page.getByTestId('tool-call');
     await expect(row).toHaveAttribute('data-open', 'false');
-    await expect(row).toContainText('Reading poll.ts');
-    await expect(row).toContainText('→');
+    await expect(row).toContainText('Read poll.ts');
+    await expect(row).not.toContainText('→');
 
     // Expanding shows the args AND what came back, in the same disclosure.
     await page.getByTestId('tool-call-summary').click();
