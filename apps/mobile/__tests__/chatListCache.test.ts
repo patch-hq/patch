@@ -245,3 +245,56 @@ describe('chatListCache — not written on the live event path', () => {
     expect(store().getString(CHAT_LIST_KEY)).toBe(before);
   });
 });
+
+// A catch-up delivers one chat.state per chat. The roster omits an unset snooze
+// where the state frame says `null`; that difference once rewrote the whole
+// cached list per chat — O(chats²), measured pegging the phone's JS thread for
+// minutes. A catch-up writes the list at most once, and not at all when nothing
+// a cold start paints actually changed.
+describe('chatListCache — a catch-up does not rewrite the list per chat', () => {
+  const state = (chatId: string, over: Record<string, unknown> = {}) =>
+    ({
+      type: 'chat.state',
+      chatId,
+      chatStatus: { state: 'idle', since: 0 },
+      permissionMode: 'auto',
+      folder: '/w',
+      lastUpdated: 50,
+      snoozedUntil: null,
+      hidden: false,
+      ...over,
+    }) as never;
+
+  it('an absent snooze and a null one are the same: no write', async () => {
+    vi.useFakeTimers();
+    const { useChatStore } = await import('../src/stores/chatStore');
+    const rows = Array.from({ length: 200 }, (_, i) => {
+      const r = row(`c${i}`);
+      delete (r as Partial<ChatListRow>).snoozedUntil;
+      return r;
+    });
+    useChatStore.getState().hydrate(rows);
+    const { store, CHAT_LIST_KEY } = await import('../src/lib/credential');
+    const set = vi.spyOn(store(), 'set');
+    useChatStore.getState().applyEvents(rows.map((r) => state(r.chatId)));
+    vi.advanceTimersByTime(5_000);
+    expect(set.mock.calls.filter(([k]) => k === CHAT_LIST_KEY)).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it('many real changes across batches are written once, with the last state', async () => {
+    vi.useFakeTimers();
+    const { useChatStore } = await import('../src/stores/chatStore');
+    const rows = Array.from({ length: 50 }, (_, i) => row(`c${i}`));
+    useChatStore.getState().hydrate(rows);
+    const { store, CHAT_LIST_KEY } = await import('../src/lib/credential');
+    const set = vi.spyOn(store(), 'set');
+    for (const r of rows) useChatStore.getState().applyEvents([state(r.chatId, { hidden: true })]);
+    expect(set.mock.calls.filter(([k]) => k === CHAT_LIST_KEY)).toHaveLength(0);
+    vi.advanceTimersByTime(5_000);
+    expect(set.mock.calls.filter(([k]) => k === CHAT_LIST_KEY)).toHaveLength(1);
+    const { loadCachedChatList } = await import('../src/lib/chatListCache');
+    expect(loadCachedChatList().every((r) => r.hidden === true)).toBe(true);
+    vi.useRealTimers();
+  });
+});

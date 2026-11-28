@@ -28,7 +28,7 @@ import { apiUrl } from '../config';
 import { formatReset } from '../lib/usage';
 import { refreshArtifactViewer } from '../components/ArtifactViewer';
 import { pruneTranscripts, saveResolution } from '../lib/transcriptCache';
-import { loadCachedChatList, saveCachedChatList } from '../lib/chatListCache';
+import { loadCachedChatList, saveCachedChatList, scheduleChatListSave } from '../lib/chatListCache';
 import { loadVisited, saveVisited } from '../lib/visitedChats';
 
 /** A closed tool run's AI summary (spec/14 § Tool runs), or why there is none. */
@@ -820,6 +820,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // hands every subscriber fresh `chats`/`timelines` identities and re-renders
     // the whole sidebar for nothing.
     let changed = false;
+    // Whether the cached chat list must be rewritten after this batch.
+    let listCacheDirty = false;
     // Timeline arrays this batch has already copied. The store is immutable to
     // the OUTSIDE (subscribers only ever see the previous array or the new one),
     // so within a batch we may copy once and then append in place instead of
@@ -1046,11 +1048,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
           // Hide / snooze are what a cold start paints from the cache, so keep the
           // cache in step or the next launch shows the old section until the roster lands.
+          // Compared loosely: the roster omits an unset snooze where a state frame
+          // sends `null`, and treating those as a change rewrote the whole cached
+          // list once per chat on every catch-up — O(chats²) on the JS thread.
+          // Saved once after the batch, not per event.
           if (
-            chats[event.chatId]!.hidden !== row.hidden ||
-            chats[event.chatId]!.snoozedUntil !== row.snoozedUntil
+            Boolean(chats[event.chatId]!.hidden) !== Boolean(row.hidden) ||
+            (chats[event.chatId]!.snoozedUntil ?? null) !== (row.snoozedUntil ?? null)
           ) {
-            saveCachedChatList(Object.values(chats).map(toListRow));
+            listCacheDirty = true;
           }
           // The host is speaking for this chat again with a non-`errored`
           // activity, so the server's host-link-lost notice has resolved —
@@ -1740,6 +1746,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     }
 
+    if (listCacheDirty) scheduleChatListSave(() => Object.values(get().chats).map(toListRow));
     if (!changed) return;
     // The chat on screen is read: anything landing while it is open has been seen.
     // Only while the app is foregrounded — a backgrounded phone has not seen it.
