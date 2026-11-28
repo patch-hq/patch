@@ -65,8 +65,8 @@ function toMcpServerConfig(name: string, raw: unknown): McpServerConfig | undefi
         ),
       )
     : {};
-  // Claude's own servers are the chat agent's, never the voice's.
-  return { name, command: entry.command, args, env, enabled: true, voice: false, voiceOff: [] };
+  // A server added is on for the voice, like any new one.
+  return { name, command: entry.command, args, env, enabled: true, voice: true, voiceOff: [] };
 }
 
 /** Every `mcpServers`-shaped entry in an object, normalised and name-filtered. */

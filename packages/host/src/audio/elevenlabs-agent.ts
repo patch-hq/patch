@@ -58,14 +58,8 @@ import {
   type SessionInit,
   type SessionState,
 } from './session.js';
-import {
-  isNoiseTranscript,
-  voiceAgentInstructions,
-  type VoiceAgentLink,
-  type VoiceToolSpec,
-} from './voiceAgent.js';
-import { VoiceAgentCall, type CallCarry } from './voiceAgentCall.js';
-import { elevenSchema } from './toolSchemas.js';
+import { isNoiseTranscript, voiceAgentInstructions, type VoiceAgentLink } from './voiceAgent.js';
+import { VoiceAgentCall, type CallCarry, type DeclaredTool } from './voiceAgentCall.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import { ChatLookupError } from './chatLookup.js';
 import {
@@ -349,13 +343,13 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     return text === '' ? {} : JSON.parse(text);
   }
 
-  private clientTool(t: VoiceToolSpec) {
+  private clientTool(t: DeclaredTool) {
     return {
       tool_config: {
         type: 'client',
         name: t.name,
         description: t.description,
-        parameters: elevenSchema(t.schema),
+        parameters: t.parameters,
         // The agent waits for the host's answer — a dispatch can take minutes.
         expects_response: true,
         response_timeout_secs: -1,
@@ -368,6 +362,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     await this.call.loadTools();
     const tools = this.call
       .tools({
+        provider: 'elevenlabs',
         handoff: manager ? 'never' : (this.deps.handoff ?? 'auto'),
         lookBack: true,
         switchChat: !manager,

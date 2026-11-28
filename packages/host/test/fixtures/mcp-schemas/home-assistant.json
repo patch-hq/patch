@@ -1,0 +1,866 @@
+[
+  {
+    "name": "assist_satellite__HassBroadcast",
+    "description": "Broadcast a message through the home",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": ["message"]
+    }
+  },
+  {
+    "name": "climate__HassClimateSetTemperature",
+    "description": "Sets the target temperature of a climate device or entity",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "temperature": {
+          "type": "number"
+        },
+        "area": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        }
+      },
+      "required": ["temperature"]
+    }
+  },
+  {
+    "name": "fan__HassFanSetSpeed",
+    "description": "Sets a fan's speed by percentage",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["fan"]
+          }
+        },
+        "percentage": {
+          "allOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            }
+          ],
+          "description": "The speed percentage of the fan"
+        }
+      },
+      "required": ["percentage"]
+    }
+  },
+  {
+    "name": "homeassistant__GetLiveContext",
+    "description": "Provides real-time information about the CURRENT state, value, or mode of devices, sensors, entities, or areas. Use this tool for: 1. Answering questions about current conditions (e.g., 'Is the light on?'). 2. As the first step in conditional actions (e.g., 'If the weather is rainy, turn off sprinklers' requires checking the weather first). You may filter for devices by name, domain, and area, including combining those filters. Prefer filtering by domain when searching for multiple devices of the same type.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Filter entities by name or alias (case-insensitive)."
+        },
+        "domain": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Filter entities by domain (e.g. 'light', 'sensor'). Accepts a single domain or a list."
+        },
+        "area": {
+          "type": "string",
+          "description": "Filter entities by area name or alias (case-insensitive)."
+        }
+      }
+    }
+  },
+  {
+    "name": "intent__HassTurnOn",
+    "description": "Turns on/opens/presses a device or entity. For locks, this performs a 'lock' action. Use for requests like 'turn on', 'activate', 'enable', or 'lock'.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "identify",
+              "restart",
+              "update",
+              "awning",
+              "blind",
+              "curtain",
+              "damper",
+              "door",
+              "garage",
+              "gate",
+              "shade",
+              "shutter",
+              "window",
+              "tv",
+              "speaker",
+              "receiver",
+              "projector",
+              "outlet",
+              "switch",
+              "water",
+              "gas"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "intent__HassTurnOff",
+    "description": "Turns off/closes a device or entity. For locks, this performs an 'unlock' action. Use for requests like 'turn off', 'deactivate', 'disable', or 'unlock'.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "identify",
+              "restart",
+              "update",
+              "awning",
+              "blind",
+              "curtain",
+              "damper",
+              "door",
+              "garage",
+              "gate",
+              "shade",
+              "shutter",
+              "window",
+              "tv",
+              "speaker",
+              "receiver",
+              "projector",
+              "outlet",
+              "switch",
+              "water",
+              "gas"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "intent__HassSetPosition",
+    "description": "Sets the position of a device or entity",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "awning",
+              "blind",
+              "curtain",
+              "damper",
+              "door",
+              "garage",
+              "gate",
+              "shade",
+              "shutter",
+              "window",
+              "water",
+              "gas"
+            ]
+          }
+        },
+        "position": {
+          "allOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            }
+          ]
+        }
+      },
+      "required": ["position"]
+    }
+  },
+  {
+    "name": "intent__HassStopMoving",
+    "description": "Stops a moving device or entity",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "awning",
+              "blind",
+              "curtain",
+              "damper",
+              "door",
+              "garage",
+              "gate",
+              "shade",
+              "shutter",
+              "window",
+              "water",
+              "gas"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "intent__HassCancelAllTimers",
+    "description": "Cancels all timers",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "area": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  {
+    "name": "light__HassLightSet",
+    "description": "Sets the brightness percentage or color of a light",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["light"]
+          }
+        },
+        "color": {
+          "type": "string"
+        },
+        "temperature": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "brightness": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "The brightness percentage of the light between 0 and 100, where 0 is off and 100 is fully lit"
+        }
+      }
+    }
+  },
+  {
+    "name": "llm__GetDateTime",
+    "description": "Provides the current date and time.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "media_player__HassMediaUnpause",
+    "description": "Resumes a media player",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["media_player"]
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["tv", "speaker", "receiver", "projector"]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "media_player__HassMediaPause",
+    "description": "Pauses a media player",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["media_player"]
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["tv", "speaker", "receiver", "projector"]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "media_player__HassMediaNext",
+    "description": "Skips a media player to the next item",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["media_player"]
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["tv", "speaker", "receiver", "projector"]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "media_player__HassMediaPrevious",
+    "description": "Replays the previous item for a media player",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["media_player"]
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["tv", "speaker", "receiver", "projector"]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "media_player__HassSetVolume",
+    "description": "Sets the volume percentage of a media player",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["media_player"]
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["tv", "speaker", "receiver", "projector"]
+          }
+        },
+        "volume_level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "The volume percentage of the media player"
+        }
+      },
+      "required": ["volume_level"]
+    }
+  },
+  {
+    "name": "media_player__HassSetVolumeRelative",
+    "description": "Increases or decreases the volume of a media player",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "volume_step": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["down", "up"]
+            },
+            {
+              "type": "integer",
+              "minimum": -100,
+              "maximum": 100
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        }
+      },
+      "required": ["volume_step"]
+    }
+  },
+  {
+    "name": "media_player__HassMediaPlayerMute",
+    "description": "Mutes a media player",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["media_player"]
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["tv", "speaker", "receiver", "projector"]
+          }
+        },
+        "is_volume_muted": {
+          "description": "Whether the media player should be muted or unmuted"
+        }
+      }
+    }
+  },
+  {
+    "name": "media_player__HassMediaPlayerUnmute",
+    "description": "Unmutes a media player",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["media_player"]
+          }
+        },
+        "device_class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["tv", "speaker", "receiver", "projector"]
+          }
+        },
+        "is_volume_muted": {
+          "description": "Whether the media player should be muted or unmuted"
+        }
+      }
+    }
+  },
+  {
+    "name": "todo__get_items",
+    "description": "Query a to-do list to find out what items are on it. Use this to answer questions like 'What's on my task list?' or 'Read my grocery list'. Filters items by status (needs_action, completed, all).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "todo_list": {
+          "type": "string",
+          "enum": [
+            "---",
+            "--- Background - pick up now and then",
+            "31st nov",
+            "AI reading/writing",
+            "AI stuff",
+            "AI tasks",
+            "Admin",
+            "App Updates",
+            "Apps",
+            "Areas",
+            "Art",
+            "Automated",
+            "Backburner",
+            "Background interests",
+            "Bits",
+            "Company",
+            "Cooking",
+            "Core",
+            "Cyc campaign",
+            "Cycling campaign",
+            "DIY & Garden shopping list",
+            "DIY shopping",
+            "Dog",
+            "Eleanor",
+            "Family & friends",
+            "Finance",
+            "Garden",
+            "Garden plan",
+            "Garden shopping",
+            "General",
+            "Groceries",
+            "Groceries shopping list",
+            "Habits",
+            "Healing",
+            "Health",
+            "Home",
+            "Home Automation (not human tasks)",
+            "House",
+            "House renovation",
+            "Inbox",
+            "Ingredients to use up",
+            "Interests",
+            "Learning",
+            "Lifestyle",
+            "Lists",
+            "Long covid",
+            "Low level",
+            "Meal planning",
+            "Meals",
+            "Mental health",
+            "Mind & spirit",
+            "Minor house renovation",
+            "Needs a slot",
+            "Other",
+            "Other main projects",
+            "Patch Features",
+            "Patch admin tasks",
+            "Physical health",
+            "Physical tasks",
+            "Productivity",
+            "Project areas (pick next one)",
+            "Quick tasks",
+            "Recipe ideas",
+            "Recipes",
+            "Recurring/Future",
+            "Regular stuff",
+            "Renovation",
+            "Shopping list",
+            "Shopping lists",
+            "Sleep",
+            "Small jobs",
+            "Smart home",
+            "Social",
+            "Social and fun",
+            "Someday",
+            "Style",
+            "Summer",
+            "Supermarket",
+            "Supermarket list",
+            "Tasks",
+            "Tech making",
+            "Tech making and art",
+            "Things to buy",
+            "Timed slot",
+            "Trips",
+            "Trivia",
+            "UI review",
+            "Work",
+            "ad",
+            "rev"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["needs_action", "completed", "all"],
+          "description": "Filter returned items by status, by default returns incomplete items",
+          "default": "needs_action"
+        }
+      },
+      "required": ["todo_list"]
+    }
+  },
+  {
+    "name": "todo__HassListAddItem",
+    "description": "Add item to a todo list",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["item", "name"]
+    }
+  },
+  {
+    "name": "todo__HassListCompleteItem",
+    "description": "Complete item on a todo list",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["item", "name"]
+    }
+  },
+  {
+    "name": "todo__HassListRemoveItem",
+    "description": "Remove one or more items from a todo list",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["item", "name"]
+    }
+  },
+  {
+    "name": "vacuum__HassVacuumStart",
+    "description": "Starts a vacuum",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["vacuum"]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "vacuum__HassVacuumReturnToBase",
+    "description": "Returns a vacuum to base",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "floor": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["vacuum"]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "vacuum__HassVacuumCleanArea",
+    "description": "Tells a vacuum to clean a specific area",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "area": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["area"]
+    }
+  }
+]

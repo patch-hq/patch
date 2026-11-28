@@ -19,6 +19,12 @@
 // conversation silently, how to add it and have the voice agent speak, and
 // whether the line is quiet. Everything else is the same on every provider.
 
+import {
+  providerSchema,
+  UnsupportedToolSchema,
+  VOICE_PROVIDER_LABEL,
+  type VoiceProvider,
+} from './toolSchemas.js';
 import type { Logger } from 'pino';
 import type { AudioEvent } from '@patch/wire/audio';
 import type { VoiceTurnSource } from './session.js';
@@ -160,22 +166,52 @@ export class VoiceAgentCall {
   /**
    * Every tool the voice is given, the same on every provider: Patch's own
    * (minus the groups turned off for the voice), the Manager's quick tools when
-   * it is a Manager call, then the MCP servers'. {@link loadTools} has run.
+   * it is a Manager call, then the MCP servers', each with its arguments in the
+   * provider's format. An MCP tool the provider cannot take is left out, logged
+   * and shown on the call bar, never failing the call. {@link loadTools} has run.
    */
   tools(opts: {
+    provider: VoiceProvider;
     handoff: VoiceHandoff;
     lookBack: boolean;
     switchChat: boolean;
     quick?: readonly VoiceToolSpec[];
-  }): VoiceToolSpec[] {
-    if (!this.mcp) throw new Error('voice call: tools declared before they were loaded');
-    this.declared = declarationKey(this.mcp.specs);
+  }): DeclaredTool[] {
+    const mcp = this.mcp;
+    if (!mcp) throw new Error('voice call: tools declared before they were loaded');
+    this.declared = declarationKey(mcp.specs);
     const off = new Set(this.opts.toolbox.groupsOff());
     const own = [...(opts.quick ?? []), ...voiceAgentTools(opts)].filter((t) => {
       const group = toolGroupOf(t.name);
       return group === undefined || !off.has(group);
     });
-    return [...own, ...this.mcp.specs];
+    // Patch's own schemas are ours: one that cannot be declared is a bug and fails loudly.
+    const declared: DeclaredTool[] = own.map((t) => declare(opts.provider, t));
+    const leftOut = new Map<string, string[]>();
+    for (const t of mcp.specs) {
+      try {
+        declared.push(declare(opts.provider, t));
+      } catch (err) {
+        if (!(err instanceof UnsupportedToolSchema)) throw err;
+        const from = mcp.resolve(t.name);
+        const server = from?.server ?? 'MCP';
+        const tool = from?.tool ?? t.name;
+        this.opts.logger.warn(
+          { server, tool, provider: opts.provider, why: err.message },
+          'voice: tool left out, its schema cannot be declared',
+        );
+        leftOut.set(server, [...(leftOut.get(server) ?? []), tool]);
+      }
+    }
+    for (const [server, names] of leftOut) {
+      this.opts.sendAudio({
+        type: 'audio.error',
+        code: 'voice_mcp_unavailable',
+        message: `${server}: ${names.length} tool${names.length === 1 ? '' : 's'} left out on ${VOICE_PROVIDER_LABEL[opts.provider]}: ${names.join(', ')}`,
+        sessionId: this.opts.sessionId,
+      });
+    }
+    return declared;
   }
 
   /**
@@ -535,6 +571,21 @@ export class VoiceAgentCall {
 }
 
 /** A stable identity for a set of declared tools: changes when a name, description or schema does. */
+/** One tool as a provider declares it: name, description and arguments already in its format. */
+export interface DeclaredTool {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+function declare(provider: VoiceProvider, t: VoiceToolSpec): DeclaredTool {
+  return {
+    name: t.name,
+    description: t.description,
+    parameters: providerSchema(provider, t.schema),
+  };
+}
+
 function declarationKey(specs: readonly VoiceToolSpec[]): string {
   return JSON.stringify(specs.map((t) => [t.name, t.description, t.schema]));
 }
