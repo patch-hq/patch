@@ -341,6 +341,7 @@ describe('VoiceAgentCall', () => {
     const events: AudioEvent[] = [];
     const next = new VoiceAgentCall({
       link: fakeVoiceAgentLink().link,
+      toolbox: emptyToolbox(),
       sessionId: 's1',
       chatId: 'chat-1',
       source: { kind: 'voice-app', surfaceKind: 'web', sessionId: 's1' },
