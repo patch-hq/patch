@@ -74,22 +74,40 @@ describe('Settings → Voice → Who is speaking', () => {
     expect(lastProfiles(server.writes)[1]).toMatchObject({ name: 'Eleanor', access: 'household' });
   });
 
-  it('changes what someone may do, and what Patch should know about them', async () => {
-    seed([{ id: 'p1', name: 'Eleanor', access: 'household', context: '', samples: 0 }]);
+  it('changes what someone may do, and what the voice is told about them', async () => {
+    seed([{ id: 'p1', name: 'Eleanor', access: 'household', prompt: '', samples: 0 }]);
     const server = serve();
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('voice-profile-p1-access-guest'));
     await waitFor(() => expect(lastProfiles(server.writes)[0]!.access).toBe('guest'));
-    const ctx = screen.getByTestId('voice-profile-p1-context');
-    fireEvent.change(ctx, { target: { value: 'Dentist on Fridays.' } });
-    fireEvent.blur(ctx);
+    // Default shows the guest default now that she is a guest; Custom saves her own prompt.
+    expect(screen.getByTestId('prompt-voice-profile-p1-prompt-shown').textContent).toBe(
+      'You are speaking with a guest.',
+    );
+    fireEvent.click(screen.getByTestId('prompt-voice-profile-p1-prompt-mode-custom'));
+    fireEvent.change(screen.getByTestId('prompt-voice-profile-p1-prompt-text'), {
+      target: { value: 'Keep it simple.' },
+    });
+    fireEvent.click(screen.getByTestId('prompt-voice-profile-p1-prompt-save'));
+    await waitFor(() => expect(lastProfiles(server.writes)[0]!.prompt).toBe('Keep it simple.'));
+  });
+
+  it('edits the guest prompt', async () => {
+    seed([]);
+    const server = serve();
+    renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('prompt-voice-guest-mode-custom'));
+    fireEvent.change(screen.getByTestId('prompt-voice-guest-text'), {
+      target: { value: 'A visitor.' },
+    });
+    fireEvent.click(screen.getByTestId('prompt-voice-guest-save'));
     await waitFor(() =>
-      expect(lastProfiles(server.writes)[0]!.context).toBe('Dentist on Fridays.'),
+      expect(server.writes.some((w) => JSON.stringify(w).includes('A visitor.'))).toBe(true),
     );
   });
 
   it('gives someone a voice from what a device heard', async () => {
-    seed([{ id: 'p1', name: 'Tom', access: 'owner', context: '', samples: 0 }]);
+    seed([{ id: 'p1', name: 'Tom', access: 'owner', prompt: '', samples: 0 }]);
     const server = serve([
       {
         id: 'v1',
@@ -110,9 +128,7 @@ describe('Settings → Voice → Who is speaking', () => {
   });
 
   it('says when the device engine will not recognise voices', async () => {
-    seed([
-      { id: 'p1', name: 'Tom', access: 'owner', context: '', samples: 1, voiceprint: axis(0) },
-    ]);
+    seed([{ id: 'p1', name: 'Tom', access: 'owner', prompt: '', samples: 1, voiceprint: axis(0) }]);
     serve();
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('voice-profiles-engine-note')).toBeTruthy();
@@ -121,7 +137,7 @@ describe('Settings → Voice → Who is speaking', () => {
 
 describe('Settings → Voice → how sure to be', () => {
   it('writes the chosen strictness as the match threshold', async () => {
-    seed([{ id: 'p1', name: 'Tom', access: 'owner', context: '', samples: 0 }]);
+    seed([{ id: 'p1', name: 'Tom', access: 'owner', prompt: '', samples: 0 }]);
     const server = serve();
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('voice-match-level-strict'));

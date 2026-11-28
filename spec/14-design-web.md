@@ -1347,8 +1347,7 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
   with how its conversations are answered: Voice agent, or Direct with the
   Kokoro voice it reads in (`16-voice-device.md` § Answering engines).
 - Who is speaking — the account's voice profiles (`16-voice-device.md` § Who is
-  speaking): add a person, choose Owner, Household or Guest, write what Patch
-  should know when they speak, and give them a voice by recording a sample or
+  speaking): add a person, choose Owner, Household or Guest, give them a prompt (Default or Custom, and one for guests), and give them a voice by recording a sample or
   picking one the devices heard. A note says when the device's engine does not
   recognise voices.
 

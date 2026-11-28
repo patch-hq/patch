@@ -150,6 +150,8 @@ export interface OpenAIRealtimeDeps {
   carry?: CallCarry;
   /** A voice device's session: the spoken-aloud prompt and who is speaking (spec/16). */
   device?: DeviceVoiceDeps;
+  /** What follows the voice instructions: speaking aloud on a device, the owner's prompt on an app. */
+  extra?: string[];
   /** Test seam: substitute the WebSocket constructor. */
   wsCtor?: OpenAIWsCtor;
   /** Test seam: override the connect URL. */
@@ -421,9 +423,8 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
   }
 
   private instructions(): string {
-    const extra: string[] = [];
-    if (this.deps.device) extra.push(this.deps.device.prompt());
-    if (this.gate) extra.push(speakerInstruction(this.speaker));
+    const extra = [...(this.deps.extra ?? [])];
+    if (this.gate) extra.push(speakerInstruction(this.speaker, this.deps.device!.guestPrompt()));
     return voiceAgentInstructions({
       instructions: this.deps.manager
         ? managerHostedInstruction(this.deps.manager.voicePrompt?.())

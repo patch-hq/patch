@@ -15,6 +15,30 @@ export const DEFAULT_VOICE_DEVICE_PROMPT = `You are speaking out loud through a 
 Keep replies short and conversational: a sentence or two unless you are asked for more. Say things the way a person would, with no lists, markdown or links.
 Never say anything private out loud (money, health, messages, passwords, addresses, or anything from the owner's accounts and files) unless you have been told the speaker is allowed to hear it.`;
 
+/** What the voice is told about a recognised person who has no prompt of their own. */
+export function defaultVoicePersonPrompt(name: string): string {
+  return `You are speaking with ${name}.`;
+}
+
+/** What the voice is told about anyone it does not recognise, and about a guest with no prompt of their own. */
+export const DEFAULT_VOICE_GUEST_PROMPT = 'You are speaking with a guest.';
+
+/** The prompt a profile gets when its own is blank: the guest prompt for a guest, else the person default. */
+export function voicePersonDefault(
+  profile: Pick<VoiceProfile, 'name' | 'access'>,
+  guestPrompt: string,
+): string {
+  return profile.access === 'guest' ? guestPrompt : defaultVoicePersonPrompt(profile.name);
+}
+
+/** The prompt in force for a profile: its own as written, or the default for its access level. */
+export function voicePersonPrompt(
+  profile: Pick<VoiceProfile, 'name' | 'access' | 'prompt'>,
+  guestPrompt: string,
+): string {
+  return profile.prompt !== '' ? profile.prompt : voicePersonDefault(profile, guestPrompt);
+}
+
 /** Length of a voiceprint: the speaker model's embedding size. */
 export const VOICEPRINT_DIM = 256;
 
@@ -36,8 +60,8 @@ export const VoiceProfile = z
     id: z.string().min(1).max(64),
     name: z.string().trim().min(1).max(60),
     access: VoiceProfileAccess,
-    /** What the voice and the agent should know when this person is speaking. */
-    context: z.string().max(4000),
+    /** What the voice is told when this person is speaking. Blank: the default for their access level. */
+    prompt: z.string().max(4000),
     /** Unit-length mean of the enrolled samples. Absent until one is recorded. */
     voiceprint: z.array(z.number()).length(VOICEPRINT_DIM).optional(),
     /** How many samples make up the voiceprint. */

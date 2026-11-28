@@ -39,6 +39,7 @@ import {
   VOICE_PROFILES_MAX,
   VOICEPRINT_DIM,
   VoiceProfile,
+  DEFAULT_VOICE_GUEST_PROMPT,
 } from './voice-profiles.js';
 import { DEFAULT_QUESTION_EXPIRED_PROMPT } from './question-expired-prompt.js';
 import {
@@ -2918,6 +2919,8 @@ export const SharedSettings = z
     voiceRelayFailure: z.string().min(1),
     /** People recognised by voice on a voice device (spec/16 § Who is speaking). */
     voiceProfiles: z.array(VoiceProfile).max(VOICE_PROFILES_MAX),
+    /** What the voice is told about someone it does not recognise, and about a guest whose profile has no prompt. */
+    voiceGuestPrompt: z.string().min(1),
     /** How sure a voice match must be (cosine similarity); Settings offers relaxed, normal and strict. */
     voiceMatchThreshold: z.number().min(0.5).max(0.99),
     /**
@@ -3172,6 +3175,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   voiceRelayUnprompted: DEFAULT_VOICE_RELAY_UNPROMPTED,
   voiceRelayFailure: DEFAULT_VOICE_RELAY_FAILURE,
   voiceProfiles: [],
+  voiceGuestPrompt: DEFAULT_VOICE_GUEST_PROMPT,
   voiceMatchThreshold: VOICE_MATCH_THRESHOLD,
   dictationPauseSeconds: 10,
   dictationTurnDetection: true,

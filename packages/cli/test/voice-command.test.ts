@@ -34,14 +34,14 @@ test('enrolling an existing name (any case) adds samples and can change access a
     id: 't',
     name: 'Tom',
     access: 'owner',
-    context: 'Likes trains.',
+    prompt: 'Likes trains.',
     voiceprint: axis(0),
     samples: 1,
   };
-  const { profiles, profile } = enrolProfiles([tom], 'tom', [axis(0)], { context: 'Likes boats.' });
+  const { profiles, profile } = enrolProfiles([tom], 'tom', [axis(0)], { prompt: 'Likes boats.' });
   assert.equal(profiles.length, 1);
   assert.equal(profile.id, 't');
   assert.equal(profile.access, 'owner');
-  assert.equal(profile.context, 'Likes boats.');
+  assert.equal(profile.prompt, 'Likes boats.');
   assert.equal(profile.samples, 2);
 });

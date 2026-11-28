@@ -32,7 +32,7 @@ Tone is raw text, kept per voice. It goes into the voice's instructions as writt
 
 ### Voice instructions
 
-What the voice agent is told is the user's. The account's voice instructions are a default the user edits in Settings → Voice calls, and the voice agent receives them, then the tone, then the start context (§ Keeping voice and text as one conversation), with nothing added on top. The default says what the voice agent is (the voice of this chat, not an assistant with no knowledge of the user) and gives no tone directions. Everything the voice agent needs to know about a tool is in that tool's own description.
+What the voice agent is told is the user's. The account's voice instructions are a default the user edits in Settings → Voice calls, and the voice agent receives them, then, on a voice device, its speaking-aloud prompt, then who is speaking and that person's own prompt (`16-voice-device.md` § Who is speaking; on an app call, the owner profile's prompt), then the tone, then the start context (§ Keeping voice and text as one conversation), with nothing added on top. The default says what the voice agent is (the voice of this chat, not an assistant with no knowledge of the user) and gives no tone directions. Everything the voice agent needs to know about a tool is in that tool's own description.
 
 ### Provider keys and failures
 

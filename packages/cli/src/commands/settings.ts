@@ -303,6 +303,7 @@ const SETTING_KEYS: Record<string, string> = {
   'voice-relay-chat-reply': 'voiceRelayChatReply',
   'voice-relay-unprompted': 'voiceRelayUnprompted',
   'voice-relay-failure': 'voiceRelayFailure',
+  'voice-guest-prompt': 'voiceGuestPrompt',
   'voice-match-threshold': 'voiceMatchThreshold',
   'manager-wake': 'managerWake',
   'manager-wake-interval': 'managerWakeIntervalMinutes',
