@@ -192,6 +192,11 @@ function HostListRow({
       ) : report?.updatePending ? (
         <span data-testid={`host-${host.hostId}-update-pending`}>Update pending</span>
       ) : null}
+      {report?.updateWaitingForCalls ? (
+        <span data-testid={`host-${host.hostId}-update-waiting`}>
+          Update waits for the call to end
+        </span>
+      ) : null}
       {report?.updateRefused ? (
         <span data-testid={`host-${host.hostId}-update-refused`}>{report.updateRefused}</span>
       ) : null}

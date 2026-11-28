@@ -162,6 +162,18 @@ describe('Settings → Hosts', () => {
     expect(errors()).toEqual([]);
   });
 
+  it('says an update waits for a call to end, while one is open', () => {
+    reportHost('host-a', {
+      hostName: 'laptop',
+      updateAvailable: true,
+      updateWaitingForCalls: true,
+    });
+    renderPage('hosts');
+    expect(screen.getByTestId('host-host-a-update-waiting').textContent).toBe(
+      'Update waits for the call to end',
+    );
+  });
+
   it('shows why an update was refused', () => {
     reportHost('host-a', {
       hostName: 'laptop',

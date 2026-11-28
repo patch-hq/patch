@@ -857,42 +857,51 @@ export function describeUpdateRefusal(reason: string): string {
   return `Update failed: ${reason}`;
 }
 
-/** Longest an update waits for calls to end before installing anyway. */
-export const CALL_HOLD_MAX_MS = 30 * 60_000;
+/** How often a hold that is still going is logged as an error, so a stuck update is never quiet. */
+export const CALL_HOLD_ALERT_EVERY_MS = 30 * 60_000;
 
 /**
  * Hold an update while a voice session is open (spec/02 § Self-update holds
- * for calls): installing restarts the host and cuts the call. Polls until no
- * session is open or `maxMs` has passed, whichever is first, and says which.
+ * for calls): installing restarts the host and cuts the call. Resolves when no
+ * session is open. There is no limit: an update that cannot proceed says so
+ * (`onWaiting`, shown in the host's update status) and is logged as an error
+ * every `CALL_HOLD_ALERT_EVERY_MS` while it lasts.
  */
 export async function waitForCallsToEnd(opts: {
   activeCount: () => number;
   logger: Logger;
-  maxMs?: number;
+  /** Called with true when the hold starts and false when it ends. */
+  onWaiting?: (waiting: boolean) => void;
+  alertEveryMs?: number;
   pollMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
-}): Promise<'clear' | 'timed-out'> {
-  const maxMs = opts.maxMs ?? CALL_HOLD_MAX_MS;
+}): Promise<void> {
+  const alertEveryMs = opts.alertEveryMs ?? CALL_HOLD_ALERT_EVERY_MS;
   const pollMs = opts.pollMs ?? 10_000;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = opts.now ?? Date.now;
-  if (opts.activeCount() === 0) return 'clear';
+  if (opts.activeCount() === 0) return;
   const started = now();
+  let alertedAt = started;
   opts.logger.info(
-    { sessions: opts.activeCount(), maxMs },
+    { sessions: opts.activeCount() },
     'self-update: a call is open; holding the update until it ends',
   );
-  while (opts.activeCount() > 0) {
-    if (now() - started >= maxMs) {
-      opts.logger.warn(
-        { sessions: opts.activeCount(), heldMs: now() - started },
-        'self-update: call still open after the longest hold; installing anyway',
-      );
-      return 'timed-out';
+  opts.onWaiting?.(true);
+  try {
+    while (opts.activeCount() > 0) {
+      await sleep(pollMs);
+      if (now() - alertedAt >= alertEveryMs) {
+        alertedAt = now();
+        opts.logger.error(
+          { sessions: opts.activeCount(), heldMs: now() - started },
+          'self-update: still held by an open call; the update has not been applied',
+        );
+      }
     }
-    await sleep(pollMs);
+  } finally {
+    opts.onWaiting?.(false);
   }
   opts.logger.info({ heldMs: now() - started }, 'self-update: calls ended; installing');
-  return 'clear';
 }

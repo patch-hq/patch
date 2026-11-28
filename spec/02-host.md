@@ -75,6 +75,8 @@ host whose server greeting it cannot read still updates. A failed
 update leaves the running version in place and reports the failure to surfaces.
 An install never waits for running work, and no surface offers to force one: a
 restart ends none of it (§ Host restarts), so the host updates whenever it likes.
+The one exception is a voice call, which a restart would cut: the install waits
+for the last call to end (§ Self-update holds for calls).
 The only thing that defers an update is a build whose artifact for this
 host is still being built.
 
@@ -363,7 +365,7 @@ was last sent in memory and asks the agent again when they change.
   server; a switched-off tool of any other kind is refused, since ACP cannot
   switch it off. ACP chats get no generated title (it would be a turn of the
   agent's own, kept in its history).
-- Self-update holds for calls. Installing an update restarts the host, which cuts any voice session it is running, so an update (automatic, staged for a server restart, or asked for) waits while a session is open and installs once the last one closes. The hold is bounded at 30 minutes, after which it installs anyway and logs that it did; the call then comes back by itself (`07-voice-app.md` § A dropped call comes back).
+- Self-update holds for calls. Installing an update restarts the host, which cuts any voice session it holds (a session whose line dropped counts until its resume window runs out), so an update (automatic, staged for a server restart, or asked for) waits while a session is open and installs the moment the last one ends. The hold has no limit and no install-anyway: a call is never cut by an update. While it waits the host reports `updateWaitingForCalls` and every surface says "Update waits for the call to end" on the host's row, and the host logs an error every 30 minutes that it is still held, so a stuck update is never quiet. A restart that is not an update (a crash, a manual restart) cannot be held; the call then comes back as a new session (`07-voice-app.md` § A dropped call comes back).
 - Turns outlive the host. An ACP agent runs under the same detached runner as a
   Codex turn (both are JSON-RPC lines on stdio). ACP has no way for a new
   process to rejoin a running prompt, so the runner is what is reattached: the

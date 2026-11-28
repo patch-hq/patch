@@ -1289,6 +1289,8 @@ async function startHost(
   let updatePending = false;
   // Why the last update attempt was refused, in the words a surface shows; cleared by the next one that is not.
   let updateRefused: string | undefined;
+  // An update is ready and waiting for the last open call to end.
+  let updateWaitingForCalls = false;
 
   // See `createUpdateGate` — joins every caller (the `host.update` wire event
   // and `patch hosts update`'s local control command) onto one in-flight
@@ -1317,12 +1319,22 @@ async function startHost(
     },
   });
   // spec/02 § Self-update holds for calls — an update restarts the host, which
-  // would cut a live call. Wait for calls to end (bounded), then install.
+  // would cut a live call. Wait for the last call to end, however long that
+  // takes (said in the host's update status), then install. Callers share the
+  // one wait.
+  let callWait: Promise<void> | null = null;
   const applyNow = async (stagedVersion?: string): ReturnType<typeof applyUpdate> => {
-    await waitForCallsToEnd({
+    callWait ??= waitForCallsToEnd({
       activeCount: () => audioServer?.activeCount() ?? 0,
       logger,
+      onWaiting: (waiting) => {
+        updateWaitingForCalls = waiting;
+        emit(describeHost());
+      },
+    }).finally(() => {
+      callWait = null;
     });
+    await callWait;
     return applyNowUnheld(stagedVersion);
   };
   const applyNowUnheld = (stagedVersion?: string): ReturnType<typeof applyUpdate> =>
@@ -1646,6 +1658,7 @@ async function startHost(
       updateAvailable,
       updatePending,
       updateRefused,
+      updateWaitingForCalls,
       permissionModeDefault: daemon.permissionModeDefault(),
       permissionOverrides: daemon.permissionOverrideCount(),
       ...(defaultModel !== undefined ? { defaultModel } : {}),
@@ -7416,6 +7429,7 @@ async function startHost(
     }),
     makeTimeline: (init) => chatVoice.makeTimeline(init),
     onCallEnded: (info) => chatVoice.callEnded(info),
+    onCallSwitched: (chatId) => daemon.recordCallNote(chatId, 'Switched to a new call'),
   });
 
   if (config.sdkBackend === 'real') void codexAccounts.start();

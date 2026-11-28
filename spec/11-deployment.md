@@ -422,6 +422,16 @@ between versions. A release therefore costs each host one drop, not two:
 - A host without it staged (offline, failed download) updates on reconnect: the server sees it behind and sends `host.update`.
 - The swap does not wait for running turns: every turn and other piece of
   host work survives a host restart (`02-host.md` § Host restarts).
+- A release never cuts a voice call. The server does not install its own update
+  while any call is relayed through it, and a host does not install one while it
+  holds a call (`02-host.md` § Self-update holds for calls); each installs when
+  its last call ends. Neither waits for a limit and neither installs anyway: a
+  server whose update has been deferred for 30 minutes logs an error, and again
+  every 30 minutes, and a host shows "Update waits for the call to end" in its
+  update status. Servers and hosts then briefly run apart, which the protocol
+  range already allows. A restart that is not a release (a crash, a manual
+  restart) is ridden out by the call coming back as a new session
+  (`07-voice-app.md` § A dropped call comes back).
 - A failed stage is logged as an error and the host falls to the reconnect
   update; it is never hidden.
 - Staged builds live in `<patchHome>/staged/<version>`; those at or below the

@@ -8,7 +8,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RETRY_AFTER_MS, createSelfUpdater, isNewer, planSelfUpdate } from '../src/self-update.js';
+import {
+  DEFER_ALERT_EVERY_MS,
+  RETRY_AFTER_MS,
+  createSelfUpdater,
+  isNewer,
+  planSelfUpdate,
+} from '../src/self-update.js';
 
 describe('isNewer', () => {
   it('compares releases numerically, part by part', () => {
@@ -85,15 +91,17 @@ describe('createSelfUpdater', () => {
   function updater(over: { now?: () => number; busy?: () => boolean } = {}) {
     const launches: { installer: string; home: string; unit: string }[] = [];
     const logs: string[] = [];
+    const errors: string[] = [];
     const check = createSelfUpdater({
       home,
       downloadsDir: downloads,
       running: '1.1.4',
       log: (m) => logs.push(m),
+      logError: (m) => errors.push(m),
       launch: (installer, h, unit) => launches.push({ installer, home: h, unit }),
       ...over,
     });
-    return { check, launches, logs };
+    return { check, launches, logs, errors };
   }
 
   it('runs the newer release’s own installer against this home, and says where to watch', () => {
@@ -118,6 +126,24 @@ describe('createSelfUpdater', () => {
     inCall = false;
     check();
     expect(launches).toHaveLength(1);
+  });
+
+  it('says so loudly, repeatedly, while a call keeps the update waiting, and never installs under it', () => {
+    mirror('1.1.5');
+    let t = 0;
+    const { check, launches, errors } = updater({ busy: () => true, now: () => t });
+    check();
+    t += DEFER_ALERT_EVERY_MS - 1;
+    check();
+    expect(errors).toHaveLength(0);
+    t += 1;
+    check();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('FAILING TO PROCEED');
+    t += 10 * DEFER_ALERT_EVERY_MS;
+    check();
+    expect(errors).toHaveLength(2);
+    expect(launches).toHaveLength(0);
   });
 
   it('leaves a current server alone', () => {
@@ -153,17 +179,18 @@ describe('createSelfUpdater', () => {
 
   it('a launch that fails is logged loudly, not thrown', () => {
     mirror('1.1.5');
-    const logs: string[] = [];
+    const errors: string[] = [];
     const check = createSelfUpdater({
       home,
       downloadsDir: downloads,
       running: '1.1.4',
-      log: (m) => logs.push(m),
+      log: () => undefined,
+      logError: (m) => errors.push(m),
       launch: () => {
         throw new Error('systemd-run: not found');
       },
     });
     expect(() => check()).not.toThrow();
-    expect(logs[0]).toMatch(/self-update FAILED.*systemd-run: not found/);
+    expect(errors[0]).toMatch(/self-update FAILED.*systemd-run: not found/);
   });
 });

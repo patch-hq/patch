@@ -23,6 +23,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readMirrorState } from './release-mirror.js';
 
+/** How often a deferral that is still going is logged as an error, so a stuck update is never quiet. */
+export const DEFER_ALERT_EVERY_MS = 30 * 60 * 1000;
+
 /** Between attempts at the same release, so a failing install is not a loop. */
 export const RETRY_AFTER_MS = 30 * 60 * 1000;
 
@@ -74,6 +77,8 @@ export interface SelfUpdaterOptions {
   /** True while something a restart would cut off is happening (a voice call). The install waits for the next check. */
   busy?: () => boolean;
   log: (msg: string) => void;
+  /** For what needs attention: a deferral that has gone on too long, an install that failed. */
+  logError: (msg: string) => void;
   now?: () => number;
   /** Starts the installer; returns the transient unit's name. Replaced in tests. */
   launch?: (installer: string, home: string, unit: string) => void;
@@ -114,7 +119,8 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => void {
   const launch = opts.launch ?? launchWithSystemd;
   const attempted = new Map<string, number>();
   const told = new Set<string>();
-  const deferred = new Set<string>();
+  // Per release waiting on a call: when it first waited, and when it was last said.
+  const deferred = new Map<string, { since: number; alertedAt: number }>();
   const tarball = join(opts.downloadsDir, 'server-release', 'patch-server.tar.gz');
 
   return () => {
@@ -127,12 +133,19 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => void {
     });
     if (plan.kind === 'current') return;
     if (plan.kind === 'install' && opts.busy?.()) {
-      if (!deferred.has(plan.to)) {
-        deferred.add(plan.to);
+      const wait = deferred.get(plan.to);
+      if (!wait) {
+        deferred.set(plan.to, { since: now(), alertedAt: now() });
         opts.log(`self-update: release ${plan.to} waits for the voice call in progress to end`);
+      } else if (now() - wait.alertedAt >= DEFER_ALERT_EVERY_MS) {
+        wait.alertedAt = now();
+        opts.logError(
+          `self-update FAILING TO PROCEED: release ${plan.to} has waited ${Math.round((now() - wait.since) / 60_000)} min for a voice call to end; it installs when the last call ends`,
+        );
       }
       return;
     }
+    deferred.delete(plan.to);
     if (plan.kind === 'manual') {
       if (told.has(plan.to)) return;
       told.add(plan.to);
@@ -163,7 +176,7 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => void {
           `progress in: journalctl --user -u ${unit}`,
       );
     } catch (err: unknown) {
-      opts.log(
+      opts.logError(
         `self-update FAILED to start installing ${plan.to}: ` +
           `${err instanceof Error ? err.message : String(err)} (tries again in ${RETRY_AFTER_MS / 60_000} min)`,
       );
