@@ -307,7 +307,9 @@ async function newcomerSidebar(page: Page): Promise<void> {
 async function firstChat(page: Page): Promise<void> {
   // Setup ends on a new chat, ready to type into — not on the Manager.
   await expect(page).toHaveURL(/\/chats\/new/);
-  await expect(page.getByTestId('composer-input')).toBeVisible();
+  // The new chat mounts after the local server and host finish starting, which
+  // is slow on a CI runner.
+  await expect(page.getByTestId('composer-input')).toBeVisible({ timeout: 30_000 });
   // With no AI at all, the new-chat panel says so once, with one link; the
   // composer adds no second notice.
   const notice = page.getByTestId('new-chat-setup-reason');
