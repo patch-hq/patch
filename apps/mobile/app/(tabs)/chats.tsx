@@ -637,7 +637,9 @@ function buildSections(
   // snoozed is drawn once, there.
   // Thousands of chats can be hidden: only sort them when the section is open.
   const hiddenRows = active.filter(isHidden);
-  const hidden = open.hidden ? hiddenRows.sort((a, b) => b.lastUpdated - a.lastUpdated) : hiddenRows;
+  const hidden = open.hidden
+    ? hiddenRows.sort((a, b) => b.lastUpdated - a.lastUpdated)
+    : hiddenRows;
   const visible = active.filter((c) => !isHidden(c));
   // Snoozed is DERIVED from the clock, never a stored flag (spec/04 § Snooze),
   // so a wake time that passed while the phone was asleep returns the chat to
@@ -971,8 +973,8 @@ export default function ChatsScreen(): React.ReactElement {
   const counts = useSectionCounts();
   // Hidden and archived rows are not in the cold-start roster; fetch each
   // whenever it could be drawn — its section is open, or a search covers it.
-  useHiddenChats(open.hidden || searching);
-  const { loadMore: loadMoreArchived } = useArchivedChats(open.archived || searching, searching);
+  const { loadMore: loadMoreHidden } = useHiddenChats(open.hidden || searching);
+  const { loadMore: loadMoreArchived } = useArchivedChats(open.archived || searching);
 
   // Batch mode (spec/15 § Batch view): the `Batch` tab swaps the whole column
   // for BatchView, which owns its own scroll region — the Chats tab's own
@@ -1107,7 +1109,10 @@ export default function ChatsScreen(): React.ReactElement {
             listRef.current?.scrollToEnd({ animated: false });
             setTimeout(() => listRef.current?.scrollToIndex({ index, animated: true }), 100);
           }}
-          onEndReached={open.archived ? loadMoreArchived : undefined}
+          onEndReached={() => {
+            if (open.hidden) loadMoreHidden();
+            if (open.archived) loadMoreArchived();
+          }}
           onEndReachedThreshold={1}
           keyboardShouldPersistTaps="handled"
           keyExtractor={(item, idx) =>

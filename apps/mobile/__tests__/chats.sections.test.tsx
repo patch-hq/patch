@@ -93,7 +93,7 @@ beforeEach(() => {
     automations: 0,
   });
   listArchivedSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
-  listHiddenSpy.mockReset().mockResolvedValue({ chats: [] });
+  listHiddenSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
   useChatStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
@@ -250,23 +250,21 @@ describe('items memo — group by status (desktop parity)', () => {
   it('replaces project headers with status headers in desktop order, pinned kept apart', async () => {
     const { useUiStore } = await import('../src/stores/uiStore');
     useUiStore.setState({ grouping: 'status' });
-    useChatStore
-      .getState()
-      .hydrate([
-        row({
-          chatId: 'w',
-          name: 'Busy one',
-          folder: 'alpha',
-          chatStatus: { state: 'running', since: 0 },
-        }),
-        row({
-          chatId: 'f',
-          name: 'Broke one',
-          folder: 'beta',
-          chatStatus: { state: 'failed', since: 0 },
-        }),
-        row({ chatId: 'p', name: 'Pinned one', folder: 'alpha', pinned: true, pinnedAt: 1 }),
-      ]);
+    useChatStore.getState().hydrate([
+      row({
+        chatId: 'w',
+        name: 'Busy one',
+        folder: 'alpha',
+        chatStatus: { state: 'running', since: 0 },
+      }),
+      row({
+        chatId: 'f',
+        name: 'Broke one',
+        folder: 'beta',
+        chatStatus: { state: 'failed', since: 0 },
+      }),
+      row({ chatId: 'p', name: 'Pinned one', folder: 'alpha', pinned: true, pinnedAt: 1 }),
+    ]);
     const r = renderRN(<ChatsScreen />);
     const texts = findAllHost(r.root, byType('Text')).map((t) =>
       typeof t.children[0] === 'string' ? t.children[0] : '',

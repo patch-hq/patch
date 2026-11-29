@@ -1,14 +1,18 @@
 // The Archived and Hidden sections' rows (spec/15 ## Chats tab §§5, 7). The
-// cold-start roster excludes archived and hidden chats — archived are
-// unbounded, and hidden ones live only in their own section — so each section
-// fetches its own list (`GET /api/chats?archived=only`, `?hidden=only`) the
-// moment it is needed: when the section opens, or when a search starts (search
-// covers every section). The rows are merged into the chat store so they behave
-// like any other row (swipe tray, long-press sheet, unarchive, Show), and are
-// kept live from there by `chat.state`.
+// cold-start roster excludes archived and hidden chats — both are unbounded (a
+// real account holds thousands of hidden ones) — so each section fetches its own
+// list (`GET /api/chats?archived=only`, `?hidden=only`) when it is needed: when
+// the section opens, or when a search starts. ONE mechanism pages both, like the
+// web sidebar (spec/14 § Sidebar item 6): a page when the section opens, the next
+// only when the list is scrolled near its end. The rows are merged into the chat
+// store so they behave like any other row (swipe tray, long-press sheet,
+// unarchive, Show), and are kept live from there by `chat.state`. Nothing here
+// ever pulls a whole section: the work the Chats tab does is bounded by the pages
+// the user has scrolled through, whatever the account holds.
 //
 // A roster `hydrate` replaces the whole store and drops the merged rows, so the
-// fetch re-runs on every `rosterGeneration` bump while the list is wanted.
+// first page is fetched again on every `rosterGeneration` bump while the list is
+// wanted.
 //
 // NO FALLBACK: a failed fetch raises a toast; the section shows what the store
 // already holds and says nothing it does not know.
@@ -19,81 +23,52 @@ import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { toChatListRow } from './chatListRow';
 
-function useLazySection(
-  wanted: boolean,
-  fetch: () => Promise<{ chats: ChatListEntry[] }>,
-  what: string,
-): void {
-  const generation = useChatStore((s) => s.rosterGeneration);
-  React.useEffect(() => {
-    if (!wanted) return;
-    let live = true;
-    fetch()
-      .then((r) => {
-        if (live) useChatStore.getState().mergeRows(r.chats.map(toChatListRow));
-      })
-      .catch((e: Error) => {
-        useUiStore.getState().pushError(`failed to load ${what} chats: ${e.message}`);
-      });
-    return () => {
-      live = false;
-    };
-  }, [wanted, generation]);
-}
+export const SECTION_PAGE_SIZE = 30;
 
-export const ARCHIVED_PAGE_SIZE = 30;
-
-// Archived is unbounded, so it is paged like the web sidebar (spec/14 § Sidebar
-// item 6): one page when the section opens, the next when the list is scrolled
-// near its end (`loadMore`). `all` — a search is running — pulls every
-// remaining page, because a local match further down would otherwise not show.
-// A roster bump resets to the first page, as the rows were dropped.
-type PagePosition = { cursor: string } | { offset: number };
+type Page = { chats: ChatListEntry[]; nextCursor?: string | null };
+type FetchPage = (opts: { limit: number; cursor?: string }) => Promise<Page>;
 
 /**
  * Where the next page starts, from a page's answer, or `null` when nothing is
- * left. A server released before the cursor sends only `nextOffset`; one that
- * sends neither is an error, never "start again from the top".
+ * left. A page that says nothing about a next one is an error, never "start
+ * again from the top".
  */
-export function nextArchivedPage(r: {
-  nextCursor?: string | null;
-  nextOffset?: number | null;
-}): PagePosition | null {
-  if (typeof r.nextCursor === 'string') return { cursor: r.nextCursor };
+export function nextPageCursor(r: { nextCursor?: string | null }): string | null {
+  if (typeof r.nextCursor === 'string') return r.nextCursor;
   if (r.nextCursor === null) return null;
-  if (typeof r.nextOffset === 'number') return { offset: r.nextOffset };
-  if (r.nextOffset === null) return null;
   throw new Error('the server said nothing about a next page');
 }
 
-export function useArchivedChats(wanted: boolean, all = false): { loadMore: () => void } {
+function usePagedSection(
+  wanted: boolean,
+  fetchPage: FetchPage,
+  what: string,
+): { loadMore: () => void } {
   const generation = useChatStore((s) => s.rosterGeneration);
-  // undefined = first page not requested; null = nothing left; otherwise where the next page starts.
-  const nextRef = React.useRef<PagePosition | null | undefined>(undefined);
+  // undefined = first page not requested; null = nothing left; otherwise the cursor of the next page.
+  const nextRef = React.useRef<string | null | undefined>(undefined);
   const loadingRef = React.useRef(false);
   const liveRef = React.useRef(false);
-  const allRef = React.useRef(all);
-  allRef.current = all;
 
-  const load = React.useCallback((at: PagePosition | undefined) => {
-    if (loadingRef.current) return;
-    loadingRef.current = true;
-    api
-      .listArchivedChats({ limit: ARCHIVED_PAGE_SIZE, ...at })
-      .then((r) => {
-        loadingRef.current = false;
-        if (!liveRef.current) return;
-        useChatStore.getState().mergeRows(r.chats.map(toChatListRow));
-        const next = nextArchivedPage(r);
-        nextRef.current = next;
-        if (allRef.current && next !== null) load(next);
-      })
-      .catch((e: Error) => {
-        loadingRef.current = false;
-        if (!liveRef.current) return;
-        useUiStore.getState().pushError(`failed to load archived chats: ${e.message}`);
-      });
-  }, []);
+  const load = React.useCallback(
+    (cursor: string | undefined) => {
+      if (loadingRef.current) return;
+      loadingRef.current = true;
+      fetchPage({ limit: SECTION_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) })
+        .then((r) => {
+          loadingRef.current = false;
+          if (!liveRef.current) return;
+          useChatStore.getState().mergeRows(r.chats.map(toChatListRow));
+          nextRef.current = nextPageCursor(r);
+        })
+        .catch((e: Error) => {
+          loadingRef.current = false;
+          if (!liveRef.current) return;
+          useUiStore.getState().pushError(`failed to load ${what} chats: ${e.message}`);
+        });
+    },
+    [fetchPage, what],
+  );
 
   React.useEffect(() => {
     if (!wanted) return;
@@ -106,13 +81,6 @@ export function useArchivedChats(wanted: boolean, all = false): { loadMore: () =
     };
   }, [wanted, generation, load]);
 
-  React.useEffect(() => {
-    if (!wanted || !all) return;
-    const next = nextRef.current;
-    if (next === null || next === undefined) return;
-    load(next);
-  }, [wanted, all, load]);
-
   const loadMore = React.useCallback(() => {
     const next = nextRef.current;
     if (next === null || next === undefined) return;
@@ -122,6 +90,10 @@ export function useArchivedChats(wanted: boolean, all = false): { loadMore: () =
   return { loadMore };
 }
 
-export function useHiddenChats(wanted: boolean): void {
-  useLazySection(wanted, () => api.listHiddenChats(), 'hidden');
+export function useArchivedChats(wanted: boolean): { loadMore: () => void } {
+  return usePagedSection(wanted, api.listArchivedChats, 'archived');
+}
+
+export function useHiddenChats(wanted: boolean): { loadMore: () => void } {
+  return usePagedSection(wanted, api.listHiddenChats, 'hidden');
 }

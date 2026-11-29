@@ -56,7 +56,7 @@ vi.mock('../src/api/rest', () => ({
       automations: 0,
     }),
     listArchivedChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
-    listHiddenChats: vi.fn().mockResolvedValue({ chats: [] }),
+    listHiddenChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
   },
 }));
 
