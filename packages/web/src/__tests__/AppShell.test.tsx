@@ -118,6 +118,7 @@ const startVoiceNote = vi.fn(async (..._args: unknown[]) => {});
 const sendVoiceNote = vi.fn();
 const cancelVoiceNote = vi.fn();
 const startVoiceCall = vi.fn(async (..._args: unknown[]) => {});
+const startCall = vi.fn(async (..._args: unknown[]) => {});
 
 const toggleCallMute = vi.fn();
 const endVoiceCall = vi.fn();
@@ -129,6 +130,7 @@ vi.mock('../lib/voiceController.js', () => ({
   sendVoiceNote: (...args: unknown[]) => sendVoiceNote(...args),
   cancelVoiceNote: (...args: unknown[]) => cancelVoiceNote(...args),
   startVoiceCall: (...args: unknown[]) => startVoiceCall(...args),
+  startCall: (...args: unknown[]) => startCall(...args),
   toggleCallMute: (...args: unknown[]) => toggleCallMute(...args),
   endVoiceCall: (...args: unknown[]) => endVoiceCall(...args),
   promoteNoteToToggle: (...args: unknown[]) => promoteNoteToToggle(...args),
@@ -449,7 +451,7 @@ describe('AppShell', () => {
   it('auto-opens a voice call stashed in sessionStorage by the menu-bar phone control', async () => {
     sessionStorage.setItem(AUTO_CALL_KEY, 'c-auto');
     await renderShell('/');
-    await waitFor(() => expect(startVoiceCall).toHaveBeenCalledWith('c-auto'));
+    await waitFor(() => expect(startCall).toHaveBeenCalledWith('c-auto'));
     expect(sessionStorage.getItem(AUTO_CALL_KEY)).toBeNull();
   });
 
@@ -474,7 +476,7 @@ describe('AppShell', () => {
     });
     sessionStorage.setItem(AUTO_CALL_KEY, 'c-auto2');
     await renderShell('/');
-    expect(startVoiceCall).not.toHaveBeenCalled();
+    expect(startCall).not.toHaveBeenCalled();
   });
 
   it('a sessionStorage read failure is swallowed (best-effort) and does not crash', async () => {
@@ -510,7 +512,7 @@ describe('AppShell', () => {
     noteCb!({ thread: 'manager' });
     expect(startVoiceNote).toHaveBeenCalledWith(SPECIAL_THREAD_IDS.manager, 'toggle');
     callCb!({ thread: 'known' });
-    expect(startVoiceCall).toHaveBeenCalledWith('known');
+    expect(startCall).toHaveBeenCalledWith('known');
     // An unknown, non-manager thread resolves to undefined → no-op.
     noteCb!({ thread: 'nonexistent' });
     expect(startVoiceNote).toHaveBeenCalledTimes(1);

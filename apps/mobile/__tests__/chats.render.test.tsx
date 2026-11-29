@@ -44,8 +44,14 @@ vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: startVoiceNoteSpy,
   releaseVoiceNoteIfHeld: releaseVoiceNoteIfHeldSpy,
 }));
-const { startVoiceCallSpy } = vi.hoisted(() => ({ startVoiceCallSpy: vi.fn() }));
-vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: startVoiceCallSpy }));
+const { startVoiceCallSpy, startCallSpy } = vi.hoisted(() => ({
+  startVoiceCallSpy: vi.fn(),
+  startCallSpy: vi.fn(),
+}));
+vi.mock('../src/lib/voiceCall', () => ({
+  startVoiceCall: startVoiceCallSpy,
+  startCall: startCallSpy,
+}));
 vi.mock('../src/api/rest', () => ({
   api: {
     chatSectionCounts: vi.fn().mockResolvedValue({
@@ -74,6 +80,7 @@ beforeEach(() => {
   startVoiceNoteSpy.mockClear();
   releaseVoiceNoteIfHeldSpy.mockClear();
   startVoiceCallSpy.mockClear();
+  startCallSpy.mockClear();
 });
 
 describe('ChatsScreen — header', () => {
@@ -267,7 +274,7 @@ describe('ChatsScreen — ManagerRow', () => {
     seedManager();
     const r = renderRN(<ChatsScreen />);
     actSync(() => findHost(r.root, byLabel('Call Manager')).props.onPress());
-    expect(startVoiceCallSpy).toHaveBeenCalledWith('thread_manager');
+    expect(startCallSpy).toHaveBeenCalledWith('thread_manager');
     actSync(() => findHost(r.root, byLabel('Hands-free with Manager')).props.onPress());
     expect(startVoiceCallSpy).toHaveBeenLastCalledWith('thread_manager', 'hands-free');
     expect(routerMock.push).not.toHaveBeenCalled();
@@ -300,7 +307,7 @@ describe('ChatsScreen — ManagerRow', () => {
     actSync(() => card.props.onLongPress());
     expect(startVoiceNoteSpy).toHaveBeenCalledWith('thread_manager', 'hold');
     actSync(() => findHost(r.root, byLabel('Call Manager')).props.onPress());
-    expect(startVoiceCallSpy).toHaveBeenCalledWith('thread_manager');
+    expect(startCallSpy).toHaveBeenCalledWith('thread_manager');
     actSync(() => findHost(r.root, byLabel('Hands-free with Manager')).props.onPress());
     expect(startVoiceCallSpy).toHaveBeenLastCalledWith('thread_manager', 'hands-free');
   });

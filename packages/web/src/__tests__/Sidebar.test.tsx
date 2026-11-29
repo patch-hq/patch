@@ -597,7 +597,8 @@ describe('Sidebar', () => {
     fireEvent.mouseUp(screen.getByTestId('row-mic-thread_manager'));
     useVoiceStore.getState().endNote();
 
-    // Call.
+    // Call (reads the account's call mode, so the settings must have loaded).
+    usePreferencesStore.setState({ loaded: true });
     __setAudioOpenerForTests(stubOpener);
     fireEvent.click(screen.getByTestId('row-call'));
     await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('thread_manager'));
@@ -609,6 +610,7 @@ describe('Sidebar', () => {
     expect(useVoiceStore.getState().call?.mode).toBe('hands-free');
     useVoiceStore.getState().endCall();
     __setAudioOpenerForTests(null);
+    usePreferencesStore.setState({ loaded: false });
   });
 
   // The Manager thread needs a self-explanatory, distinct design so a new user
