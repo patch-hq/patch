@@ -116,6 +116,14 @@ describe('healthz', () => {
       // Composer attachment previews are shown from blob: object URLs before
       // upload — img-src MUST allow blob: or the thumbnails render broken.
       expect(headers['content-security-policy']).toMatch(/img-src[^;]*blob:/);
+      // Workers fall back to script-src when worker-src is unset. The call clock
+      // is a bundled same-origin worker; a blob: worker would be refused, which
+      // left the desktop call bar on "Connecting…" (spec/07 § A call keeps going
+      // in the background). Nothing here may widen script-src to blob:/data:.
+      const csp = headers['content-security-policy'] as string;
+      const workerSrc =
+        /(?:^|;)\s*worker-src ([^;]*)/.exec(csp)?.[1] ?? /script-src ([^;]*)/.exec(csp)?.[1];
+      expect(workerSrc).toBe("'self'");
       expect(headers['x-frame-options']?.toUpperCase()).toBe('SAMEORIGIN');
       expect(headers['x-content-type-options']?.toLowerCase()).toBe('nosniff');
     } finally {
