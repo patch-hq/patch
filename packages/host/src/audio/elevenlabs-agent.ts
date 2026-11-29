@@ -10,15 +10,13 @@
 // here by the host with `client_tool_result` through the shared
 // VoiceAgentCall, exactly as on the other providers.
 //
-// An ElevenLabs agent is a stored object (prompt, LLM, tools, voice), not
-// something a WebSocket configures on the fly, and its tools cannot be
-// overridden per conversation. So each session PROVISIONS a throwaway agent
-// from the account's voice agent setup — its LLM, voice and sound, the user's
-// voice instructions with the chat's start context after them, the client
-// tools — opens a conversation
-// on a signed URL, and DELETES the agent and tools when the session ends. No
-// agent ids are kept on disk; nothing drifts from the code. A failed delete is
-// logged as an error, never swallowed.
+// An ElevenLabs agent is a stored object (prompt, LLM, tools, voice), and its tools cannot
+// be overridden per conversation. So Patch keeps ONE permanent agent per kind of call
+// (elevenlabs-registry.ts), created on the first call and updated in place when the voice
+// agent setup changes — its LLM, voice and sound, the user's voice instructions, the client
+// tools. Each call opens a conversation on it and overrides only the prompt, which carries
+// the chat's start context. Nothing is deleted afterwards, so ElevenLabs keeps every
+// conversation and its charge breakdown.
 //
 // Audio: the agent is created with 16 kHz PCM in (what surfaces send, so no
 // resampling) and 24 kHz PCM out (what the surfaces' TTS sinks play). The
@@ -44,12 +42,7 @@
 // 'elevenlabs_unavailable'}`; a closed or never-opened conversation is fatal
 // and ends the surface session (`onFatal`).
 
-import {
-  ProviderLimitError,
-  limitAudioError,
-  providerLimitFrom,
-  throwIfProviderLimit,
-} from './providerLimits.js';
+import { ProviderLimitError, limitAudioError, providerLimitFrom } from './providerLimits.js';
 import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
@@ -68,6 +61,7 @@ import {
 import { isNoiseTranscript, voiceAgentInstructions, type VoiceAgentLink } from './voiceAgent.js';
 import { VoiceAgentCall, type CallCarry, type DeclaredTool } from './voiceAgentCall.js';
 import type { VoiceToolbox } from './voiceTools.js';
+import type { ElevenLabsAgentRegistry } from './elevenlabs-registry.js';
 import { ChatLookupError } from './chatLookup.js';
 import {
   managerHostedInstruction,
@@ -76,7 +70,8 @@ import {
   type ManagerVoiceTools,
 } from './managerVoice.js';
 
-export const ELEVENLABS_API_BASE = 'https://api.elevenlabs.io';
+export { ELEVENLABS_API_BASE, type ElevenLabsFetch } from './elevenlabs-registry.js';
+import type { ElevenLabsFetch } from './elevenlabs-registry.js';
 const INPUT_FORMAT = 'pcm_16000';
 const OUTPUT_FORMAT = 'pcm_24000';
 
@@ -117,7 +112,6 @@ export const SETUP_TIMEOUT_MS = 12_000;
 const AUDIO_TAG = /\[[a-z][a-z ]*\]\s*/gi;
 
 export type ElevenLabsWsCtor = new (url: string) => WsSocket;
-export type ElevenLabsFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface ElevenLabsAgentDeps {
   logger: Logger;
@@ -135,6 +129,8 @@ export interface ElevenLabsAgentDeps {
   tone?: string;
   /** How it sounds, as `conversation_config` fields (`soundConfig` of the ElevenLabs engine description). */
   soundConfig?: Record<string, unknown>;
+  /** The permanent agents this host's calls run on. */
+  agents: ElevenLabsAgentRegistry;
   /** ELEVEN_LABS_API_KEY. The caller refuses to construct this class without one. */
   apiKey: string;
   /** The agent's LLM, from the voice agent setup. */
@@ -203,9 +199,6 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   private setupTimer?: ReturnType<typeof setTimeout>;
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
   private lastSpokeAt?: number;
-  private agentId?: string;
-  private toolIds: string[] = [];
-  private cleanedUp = false;
   private openedAt?: number;
   private conversationId?: string;
   private closedAt?: number;
@@ -325,7 +318,6 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     if (this.fatal || this.closed) return;
     this.fatal = true;
     this.reportError(message);
-    void this.cleanup();
     this.deps.onFatal?.(message);
   }
 
@@ -338,30 +330,10 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       'elevenlabs-agent: out of credits',
     );
     this.deps.sendAudio(limitAudioError(limit, this.init.sessionId));
-    void this.cleanup();
     this.deps.onFatal?.(providerLimitMessage(limit));
   }
 
-  // --- REST: the throwaway agent -------------------------------------------
-
-  private async api(method: string, path: string, body?: unknown): Promise<unknown> {
-    const doFetch: ElevenLabsFetch = this.deps.fetchImpl ?? ((u, i) => fetch(u, i));
-    const res = await doFetch(`${this.deps.apiBase ?? ELEVENLABS_API_BASE}${path}`, {
-      method,
-      headers: {
-        'xi-api-key': this.deps.apiKey,
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(20_000),
-    });
-    const text = await res.text();
-    if (!res.ok) {
-      throwIfProviderLimit('elevenlabs', { status: res.status, text });
-      throw new Error(`ElevenLabs ${method} ${path} → HTTP ${res.status}: ${text.slice(0, 300)}`);
-    }
-    return text === '' ? {} : JSON.parse(text);
-  }
+  // --- the permanent agent ---------------------------------------------------
 
   private clientTool(t: DeclaredTool) {
     return {
@@ -377,7 +349,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     };
   }
 
-  private async provision(): Promise<string> {
+  private async provision(): Promise<{ url: string; prompt: string }> {
     const manager = this.deps.manager;
     await this.call.loadTools();
     const tools = this.call
@@ -389,79 +361,60 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
         ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
       })
       .map((t) => this.clientTool(t));
-    const prompt = voiceAgentInstructions({
-      instructions: manager
-        ? managerHostedInstruction(manager.voicePrompt?.())
-        : this.deps.instructions,
-      extra: this.deps.extra ?? [],
-      ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),
-      startContext: this.startContext,
-    });
-    // The full text, so what the voice was told can be read back from the log.
+    const promptFor = (extra: string[], startContext: string): string =>
+      voiceAgentInstructions({
+        instructions: manager
+          ? managerHostedInstruction(manager.voicePrompt?.())
+          : this.deps.instructions,
+        extra,
+        ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),
+        startContext,
+      });
+    // This call's prompt, in full, so what the voice was told can be read back from the log.
+    const prompt = promptFor(this.deps.extra ?? [], this.startContext);
     this.deps.logger.info({ sessionId: this.init.sessionId, prompt }, 'elevenlabs-agent: prompt');
-    for (const t of tools) {
-      const made = (await this.api('POST', '/v1/convai/tools', t)) as { id?: string };
-      if (!made.id) throw new Error('ElevenLabs created a tool but returned no id');
-      this.toolIds.push(made.id);
-    }
-    const created = (await this.api('POST', '/v1/convai/agents/create', {
-      name: `patch-voice-${this.init.sessionId}`,
-      conversation_config: mergeConfig(
-        {
-          agent: {
-            // Empty: the agent waits for the user to speak first. An agent's call opens
-            // with its reason as the call's first push (VoiceAgentCall), as on every provider.
-            first_message: '',
-            language: 'en',
-            prompt: {
-              prompt,
-              llm: this.deps.llm,
-              tool_ids: this.toolIds,
+    const api = {
+      apiKey: this.deps.apiKey,
+      ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
+      ...(this.deps.apiBase ? { apiBase: this.deps.apiBase } : {}),
+    };
+    // The stored prompt is the setup's own (instructions and tone); the chat and the call's
+    // extras are per call and go in as an override.
+    const storedPrompt = promptFor([], '');
+    const agentId = await this.deps.agents.ensure(api, {
+      key: manager ? 'manager' : 'voice',
+      name: manager ? 'patch-voice-manager' : 'patch-voice',
+      settings: {
+        llm: this.deps.llm,
+        voice: this.deps.voice ?? null,
+        sound: this.deps.soundConfig ?? null,
+        prompt: storedPrompt,
+      },
+      tools,
+      conversationConfig: (toolIds) =>
+        mergeConfig(
+          {
+            agent: {
+              // Empty: the agent waits for the user to speak first. An agent's call opens
+              // with its reason as the call's first push (VoiceAgentCall), as on every provider.
+              first_message: '',
+              language: 'en',
+              prompt: { prompt: storedPrompt, llm: this.deps.llm, tool_ids: toolIds },
+            },
+            conversation: {
+              max_duration_seconds: ELEVENLABS_MAX_CALL_SECONDS,
+              client_events: [...CLIENT_EVENTS],
+            },
+            asr: { user_input_audio_format: INPUT_FORMAT },
+            tts: {
+              agent_output_audio_format: OUTPUT_FORMAT,
+              ...(this.deps.voice ? { voice_id: this.deps.voice } : {}),
             },
           },
-          conversation: {
-            max_duration_seconds: ELEVENLABS_MAX_CALL_SECONDS,
-            client_events: [...CLIENT_EVENTS],
-          },
-          asr: { user_input_audio_format: INPUT_FORMAT },
-          tts: {
-            agent_output_audio_format: OUTPUT_FORMAT,
-            ...(this.deps.voice ? { voice_id: this.deps.voice } : {}),
-          },
-        },
-        this.deps.soundConfig ?? {},
-      ),
-    })) as { agent_id?: string };
-    if (!created.agent_id) throw new Error('ElevenLabs created an agent but returned no agent_id');
-    this.agentId = created.agent_id;
-    const signed = (await this.api(
-      'GET',
-      `/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(created.agent_id)}`,
-    )) as { signed_url?: string };
-    if (!signed.signed_url) throw new Error('ElevenLabs returned no signed_url');
-    return signed.signed_url;
-  }
-
-  /** Delete the throwaway agent and its tools. Idempotent; a failure is logged loudly, never hidden. */
-  private async cleanup(): Promise<void> {
-    if (this.cleanedUp) return;
-    this.cleanedUp = true;
-    const targets = [
-      ...(this.agentId ? [`/v1/convai/agents/${this.agentId}`] : []),
-      // A deleted agent's stored versions still reference its tools, so a plain
-      // DELETE is refused (409 "still in use by: Unknown / Main"); only force works.
-      ...this.toolIds.map((id) => `/v1/convai/tools/${id}?force=true`),
-    ];
-    for (const path of targets) {
-      try {
-        await this.api('DELETE', path);
-      } catch (err) {
-        this.deps.logger.error(
-          { sessionId: this.init.sessionId, path, err: (err as Error).message },
-          'elevenlabs-agent: could not delete the throwaway agent — remove it in the ElevenLabs dashboard',
-        );
-      }
-    }
+          this.deps.soundConfig ?? {},
+        ),
+    });
+    return { url: await this.deps.agents.signedUrl(api, agentId), prompt };
   }
 
   // --- session lifecycle -----------------------------------------------------
@@ -486,8 +439,8 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     // spec/07 § Keeping voice and text as one conversation — the chat as it stands goes at the
     // end of the agent's prompt. A chat that cannot be read fails the session.
     this.startContext = await this.call.startContext();
-    this.setupStage = 'creating the agent';
-    const url = await this.provision();
+    this.setupStage = 'finding the agent';
+    const { url, prompt } = await this.provision();
     if (this.closed) return;
     this.setupStage = 'opening the conversation socket';
     const Ctor = this.deps.wsCtor ?? (WsImpl as unknown as ElevenLabsWsCtor);
@@ -510,7 +463,10 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       this.setupWaiter = { resolve, reject };
     });
     this.setupStage = 'waiting for the agent to initiate';
-    this.sendJson({ type: 'conversation_initiation_client_data' });
+    this.sendJson({
+      type: 'conversation_initiation_client_data',
+      conversation_config_override: { agent: { prompt: { prompt } } },
+    });
     await configured;
     if (this.closed) return;
     this.setupDone = true;
@@ -940,6 +896,5 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     } catch {
       /* already closed */
     }
-    await this.cleanup();
   }
 }

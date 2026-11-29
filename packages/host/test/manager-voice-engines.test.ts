@@ -3,6 +3,10 @@
 // the host, and a chat's reply reaches the voice. Every provider socket is an
 // in-memory fake; nothing here spends.
 
+import { ElevenLabsAgentRegistry } from '../src/audio/elevenlabs-registry.js';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
@@ -491,6 +495,10 @@ describe('ElevenLabs Agents on a Manager call', () => {
       toolbox: emptyToolbox(),
       instructions: DEFAULT_VOICE_INSTRUCTIONS,
       apiKey: 'k',
+      agents: new ElevenLabsAgentRegistry(
+        join(mkdtempSync(join(tmpdir(), 'el-agents-')), 'agents.json'),
+        logger,
+      ),
       llm: 'claude-haiku-4-5',
       timeline: timeline(),
       wsCtor: function (this: unknown, url: string) {

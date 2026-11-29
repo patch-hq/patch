@@ -16,6 +16,10 @@ import {
   FAKE_START_CONTEXT,
   emptyToolbox,
 } from './helpers/fakeVoiceAgentLink.js';
+import { ElevenLabsAgentRegistry } from '../src/audio/elevenlabs-registry.js';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { SessionInit } from '../src/audio/session.js';
 import type { AudioEvent, AudioSessionMode } from '@patch/wire/audio';
 import { liveToolbox } from './helpers/liveToolbox.js';
@@ -102,6 +106,10 @@ function makeDeps(overrides: Partial<ElevenLabsAgentDeps> = {}, failPath?: strin
     toolbox: emptyToolbox(),
     instructions: DEFAULT_VOICE_INSTRUCTIONS,
     apiKey: 'e-key',
+    agents: new ElevenLabsAgentRegistry(
+      join(mkdtempSync(join(tmpdir(), 'el-agents-')), 'agents.json'),
+      logger,
+    ),
     llm: 'claude-haiku-4-5',
     wsCtor,
     fetchImpl: fetchImpl as unknown as ElevenLabsAgentDeps['fetchImpl'],
@@ -213,10 +221,14 @@ describe('ElevenLabsAgentSession — provisioning', () => {
       'tool-8',
       'tool-9',
     ]);
-    // The user's instructions, then the chat as it stands: nothing else.
-    expect(agent['conversation_config'].agent.prompt.prompt).toBe(
-      `Be this chat.\n\n${FAKE_START_CONTEXT}`,
-    );
+    // The agent keeps the user's instructions; the chat as it stands goes in per call.
+    expect(agent['conversation_config'].agent.prompt.prompt).toBe('Be this chat.');
+    expect(
+      ws.ofType('conversation_initiation_client_data')[0]!['conversation_config_override'],
+    ).toEqual({ agent: { prompt: { prompt: `Be this chat.\n\n${FAKE_START_CONTEXT}` } } });
+    expect(
+      agent['platform_settings'].overrides.conversation_config_override.agent.prompt.prompt,
+    ).toBe(true);
     expect(agent['conversation_config'].agent.first_message).toBe('');
     // ElevenLabs Agents has no context setting (voiceContext.ts): nothing is sent to bound it.
     expect(JSON.stringify(agent)).not.toMatch(/truncat|compress|context_window|retention/i);
@@ -256,24 +268,80 @@ describe('ElevenLabsAgentSession — provisioning', () => {
     ]);
   });
 
-  test('close deletes the throwaway agent and its tools', async () => {
+  test('close deletes nothing: the agent and the conversation stay in ElevenLabs', async () => {
     const { deps, rest, last } = makeDeps();
     const session = new ElevenLabsAgentSession(makeInit(), deps);
     const ws = await open(session, last);
     await session.close();
     expect(ws.closed).toBe(true);
-    expect(rest.filter((r) => r.method === 'DELETE').map((r) => r.path)).toEqual([
-      '/v1/convai/agents/agent-1',
-      '/v1/convai/tools/tool-1?force=true',
-      '/v1/convai/tools/tool-2?force=true',
-      '/v1/convai/tools/tool-3?force=true',
-      '/v1/convai/tools/tool-4?force=true',
-      '/v1/convai/tools/tool-5?force=true',
-      '/v1/convai/tools/tool-6?force=true',
-      '/v1/convai/tools/tool-7?force=true',
-      '/v1/convai/tools/tool-8?force=true',
-      '/v1/convai/tools/tool-9?force=true',
+    expect(rest.filter((r) => r.method === 'DELETE')).toEqual([]);
+  });
+
+  test('a second call reuses the agent: no agent or tool is created', async () => {
+    const { deps, rest, last } = makeDeps();
+    await (async () => {
+      const first = new ElevenLabsAgentSession(makeInit(), deps);
+      await open(first, last);
+      await first.close();
+    })();
+    const made = rest.length;
+    last.ws = undefined;
+    const second = new ElevenLabsAgentSession(makeInit({ sessionId: 'sess-2' }), deps);
+    await open(second, last);
+    expect(rest.slice(made).map((r) => r.path.split('?')[0])).toEqual([
+      '/v1/convai/conversation/get-signed-url',
     ]);
+    await second.close();
+  });
+
+  test('a changed setting updates the same agent and swaps its tools', async () => {
+    const { deps, rest, last } = makeDeps();
+    const first = new ElevenLabsAgentSession(makeInit(), deps);
+    await open(first, last);
+    await first.close();
+    const made = rest.length;
+    last.ws = undefined;
+    const second = new ElevenLabsAgentSession(makeInit({ sessionId: 'sess-2' }), {
+      ...deps,
+      llm: 'claude-sonnet-4-5',
+    });
+    await open(second, last);
+    const after = rest.slice(made);
+    const patch = after.find((r) => r.method === 'PATCH')!;
+    expect(patch.path).toBe('/v1/convai/agents/agent-1');
+    expect(patch.body!['conversation_config'].agent.prompt.llm).toBe('claude-sonnet-4-5');
+    expect(after.some((r) => r.path === '/v1/convai/agents/create')).toBe(false);
+    expect(after.filter((r) => r.method === 'DELETE').map((r) => r.path)).toEqual(
+      Array.from({ length: 9 }, (_, i) => `/v1/convai/tools/tool-${i + 1}?force=true`),
+    );
+    await second.close();
+  });
+
+  test('an agent deleted in ElevenLabs fails the call loudly and is not recreated', async () => {
+    const { deps, events, onFatal, rest } = makeDeps();
+    const fetchImpl = deps.fetchImpl!;
+    deps.fetchImpl = async (url, init) =>
+      url.includes('get-signed-url') && rest.some((r) => r.path === '/v1/convai/agents/create')
+        ? new Response('not found', { status: 404 })
+        : fetchImpl(url, init);
+    // First call creates the agent (its signed URL succeeds); then it disappears.
+    const probe = makeDeps();
+    deps.agents = probe.deps.agents;
+    await probe.deps.agents.ensure(
+      { apiKey: 'k', fetchImpl: probe.deps.fetchImpl! },
+      { key: 'voice', name: 'x', settings: 1, tools: [], conversationConfig: () => ({}) },
+    );
+    new ElevenLabsAgentSession(makeInit(), {
+      ...deps,
+      fetchImpl: async (url, init) =>
+        url.includes('get-signed-url')
+          ? new Response('gone', { status: 404 })
+          : fetchImpl(url, init),
+    }).onSessionStart();
+    await vi.waitFor(() => expect(onFatal).toHaveBeenCalled());
+    const err = events.find((e) => e.type === 'audio.error') as { message: string };
+    expect(err.message).toMatch(/permanent ElevenLabs agent .* is missing/);
+    expect(rest.filter((r) => r.path === '/v1/convai/agents/create')).toHaveLength(0);
   });
 
   test('hitting the max call duration carries the call on in a new session, with no error', async () => {

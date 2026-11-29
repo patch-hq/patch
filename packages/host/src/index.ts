@@ -353,10 +353,12 @@ import { createChatVoice, voiceLocalId, voiceTag } from './audio/chatVoice.js';
 import type { StartMessage } from './audio/voiceAgent.js';
 import { makeVoiceCatchUp } from './audio/voiceCatchUp.js';
 import {
+  fetchConversationBreakdown,
   fetchConversationCharge,
   fetchPlanCredits,
   type PlanCredits,
 } from './audio/elevenlabs-usage.js';
+import { ElevenLabsAgentRegistry } from './audio/elevenlabs-registry.js';
 import { createVoiceLedger } from './audio/voiceLedger.js';
 import {
   createWhisper,
@@ -4928,6 +4930,15 @@ async function startHost(
       const apiKey = providerKeys.get('elevenlabs');
       if (!apiKey) throw new Error('no ElevenLabs key on this host');
       const charge = await fetchConversationCharge({ apiKey }, conversationId);
+      try {
+        const breakdown = await fetchConversationBreakdown({ apiKey }, conversationId);
+        logger.info({ conversationId, breakdown }, 'voice: ElevenLabs charge breakdown');
+      } catch (err) {
+        logger.error(
+          { conversationId, err: (err as Error).message },
+          'voice: could not read the ElevenLabs charge breakdown',
+        );
+      }
       let plan: PlanCredits | undefined;
       let leftError: string | undefined;
       try {
@@ -7503,6 +7514,10 @@ async function startHost(
     ...(liveRecognizer ? { liveRecognizer } : {}),
     openaiApiKey: () => providerKeys.get('openai'),
     elevenLabsApiKey: () => providerKeys.get('elevenlabs'),
+    elevenLabsAgents: new ElevenLabsAgentRegistry(
+      join(config.patchHome, 'elevenlabs-agents.json'),
+      logger,
+    ),
     // spec/07 § The voice agent and the chat's agent — the voice agent's tools the host
     // answers and the chat's start context, the same for every provider.
     voiceAgentLink: chatVoice.link,

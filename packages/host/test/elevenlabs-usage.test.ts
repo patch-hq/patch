@@ -63,3 +63,21 @@ describe('fetchPlanCredits', () => {
     );
   });
 });
+
+describe('fetchConversationBreakdown', () => {
+  it("returns ElevenLabs' own charging record for the conversation", async () => {
+    const { fetchConversationBreakdown } = await import('../src/audio/elevenlabs-usage.js');
+    const r = await fetchConversationBreakdown(
+      { apiKey: 'k', fetchImpl: reply({ metadata: { charging: { call_charge: 100 } } }) },
+      'conv_1',
+    );
+    expect(r).toEqual({ call_charge: 100 });
+  });
+
+  it('throws when the record has no breakdown', async () => {
+    const { fetchConversationBreakdown } = await import('../src/audio/elevenlabs-usage.js');
+    await expect(
+      fetchConversationBreakdown({ apiKey: 'k', fetchImpl: reply({ metadata: {} }) }, 'c'),
+    ).rejects.toThrow(/no charge breakdown/);
+  });
+});
