@@ -6,6 +6,7 @@ import { McpServerList } from '@patch/wire';
 import {
   browserToolsEnabledOf,
   enabledMcpServers,
+  mcpAppServers,
   seedMcpServers,
   withBrowserToolsEnabled,
 } from '../src/mcpServers.js';
@@ -56,6 +57,24 @@ describe('the legacy Browser tools toggle over the list', () => {
       { ...other, name: 'c' },
     ];
     expect(enabledMcpServers(list).map((s) => s.name)).toEqual(['a', 'c']);
+  });
+});
+
+describe('mcpAppServers', () => {
+  const base = { name: 'x', command: 'x', args: [], env: {}, enabled: false, voice: false };
+
+  it('includes a voice-only server, so its tool boxes can reach it', () => {
+    const harness = [
+      { ...base, name: 'agent', enabled: true },
+      { ...base, name: 'home-assistant', voice: true },
+      { ...base, name: 'neither' },
+    ];
+    const claude = [{ ...base, name: 'folder', enabled: true }];
+    expect(mcpAppServers(claude, harness).map((s) => s.name)).toEqual([
+      'folder',
+      'agent',
+      'home-assistant',
+    ]);
   });
 });
 

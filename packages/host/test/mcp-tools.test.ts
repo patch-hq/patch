@@ -113,6 +113,18 @@ describe('patch-tools MCP server — full client round-trip', () => {
     );
   });
 
+  it('refuses an argument a tool does not take, naming the ones it does', async () => {
+    const res = (await client.callTool({
+      name: 'patch_update_timer',
+      arguments: { label: 'pasta', action: 'pause' },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(res.isError).toBe(true);
+    const text = res.content[0]!.text;
+    expect(text).toContain('"action"');
+    expect(text).toContain('paused');
+    expect(text).toContain('addSeconds');
+  });
+
   it('listTools returns the full tool catalogue', async () => {
     const list = (await client.listTools()) as { tools: { name: string }[] };
     const names = list.tools.map((t) => t.name).sort();

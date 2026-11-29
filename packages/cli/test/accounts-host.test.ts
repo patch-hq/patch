@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command } from 'commander';
 import { registerSettingsCommands } from '../src/commands/settings.js';
+import { registerChatsCommands } from '../src/commands/chats.js';
 
 const VIEW = {
   strategy: { claude: 'priority', codex: 'priority' },
@@ -63,6 +64,7 @@ async function runCli(args: string[]): Promise<string> {
   const program = new Command();
   program.exitOverride();
   registerSettingsCommands(program);
+  registerChatsCommands(program);
   let out = '';
   const orig = process.stdout.write.bind(process.stdout);
   process.stdout.write = ((s: string | Uint8Array) => {
@@ -111,5 +113,20 @@ test('a server call from a host is relayed over the host socket, no credential',
       path: '/api/accounts/claude-code/order',
       body: { accountIds: ['a1'] },
     });
+  });
+});
+
+test('chats hide goes through the server, so a chat on another host is found', async () => {
+  await withHostSocket(async ({ seen }) => {
+    const id = '01M8J3KVVA06A6PFRCBXETGAZS';
+    await runCli(['chats', 'hide', id, '--json']);
+    await runCli(['chats', 'hide', id, '--show', '--json']);
+    assert.deepEqual(
+      seen.map((s) => [s.url, JSON.parse(s.body)]),
+      [
+        ['/server-api', { method: 'POST', path: `/api/chats/${id}/hide`, body: { hidden: true } }],
+        ['/server-api', { method: 'POST', path: `/api/chats/${id}/hide`, body: { hidden: false } }],
+      ],
+    );
   });
 });

@@ -82,7 +82,6 @@ import { ChatLookupError } from './chatLookup.js';
 import {
   MANAGER_QUICK_TOOLS,
   MANAGER_QUICK_TOOL_NAMES,
-  stringArgs,
   managerHostedInstruction,
   type ManagerVoiceTools,
 } from './managerVoice.js';
@@ -1244,7 +1243,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
       answer(`That failed: ${err.message}`);
     };
     if (MANAGER_QUICK_TOOL_NAMES.has(call.name)) {
-      manager.quick(call.name, stringArgs(call.args), this.quickContext()).then(answer, fail);
+      manager.quick(call.name, call.args, this.quickContext()).then(answer, fail);
       return;
     }
     const message = `the voice called a tool a Manager call does not have: ${call.name}`;

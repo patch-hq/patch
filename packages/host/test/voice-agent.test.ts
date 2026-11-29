@@ -220,6 +220,17 @@ describe('VoiceAgentCall', () => {
     expect(spoken[0]).toContain('The deploy failed; roll back?');
   });
 
+  test('a tool is refused an argument it does not take, naming the ones it does', async () => {
+    const { call, engine } = makeCall();
+    await call.loadTools();
+    call.tools({ provider: 'openai', handoff: 'always', lookBack: false, switchChat: false });
+    call.attach(engine);
+    const answer = await call.runTool(PASS_TO_AGENT_TOOL_NAME, { request: 'x', urgent: 'yes' });
+    expect(answer).toContain('"urgent"');
+    expect(answer).toContain('request');
+    expect(answer).not.toBe('received');
+  });
+
   test('pushes wait for a quiet line and go out one at a time, in order', () => {
     const { call, engine, spoken, setIdle } = makeCall();
     call.push('first');

@@ -73,7 +73,6 @@ import {
   managerHostedInstruction,
   MANAGER_QUICK_TOOLS,
   MANAGER_QUICK_TOOL_NAMES,
-  stringArgs,
   type ManagerVoiceTools,
 } from './managerVoice.js';
 
@@ -864,7 +863,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     let result: string;
     let isError = false;
     try {
-      result = await manager.quick(name, stringArgs(params), this.quickContext());
+      result = await manager.quick(name, params, this.quickContext());
     } catch (err) {
       result = (err as Error).message;
       if (!(err instanceof ChatLookupError)) {

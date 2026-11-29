@@ -1458,37 +1458,6 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     },
   );
 
-  // POST /chats/:id/hide — hide/show a chat over the local UDS (spec/04 § Hidden).
-  // The server's REST hide route is not relayable through a host, so a CLI on a
-  // host needs this one. Body `{hidden: boolean}`.
-  // A refused change (special thread, not active) is a 409
-  // carrying the host's reason — NO FALLBACK.
-  app.post<{
-    Params: { id: string };
-    Body: { hidden?: unknown } | undefined;
-  }>('/chats/:id/hide', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-    const hidden = req.body?.hidden;
-    if (typeof hidden !== 'boolean') {
-      return reply.code(400).send({ error: 'hidden (boolean) is required' });
-    }
-    const state = opts.daemon.chatState.resolve(req.params.id);
-    if (!state) return reply.code(404).send({ error: 'not found' });
-    try {
-      await opts.daemon.setHidden(state.chatId, hidden);
-    } catch (err) {
-      if (err instanceof ChatNotFoundError) {
-        return reply.code(404).send({ error: 'not found' });
-      }
-      return reply
-        .code(409)
-        .send({ error: 'hide_refused', message: err instanceof Error ? err.message : String(err) });
-    }
-    return { ok: true };
-  });
-
   // POST /chats/:id/model — run an existing chat on another model from its
   // NEXT turn (spec/04 § Model). Body `{model: string}`, required. A refused
   // change (unknown model, no catalogue) is a 400 with the host's error code

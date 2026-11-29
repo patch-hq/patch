@@ -365,8 +365,6 @@ const ENGINE_NAMES: Record<string, string> = {
   'gemini-3.8-live-extended-thinking': 'Gemini Thinking',
   'gpt-realtime-2.1': 'OpenAI',
   'gpt-realtime-2.1-mini': 'OpenAI mini',
-  'claude-haiku-4-5': 'ElevenLabs Haiku',
-  'claude-sonnet-4-5': 'ElevenLabs Sonnet',
 };
 
 function engineName(c: CallCosting): string {
@@ -377,7 +375,14 @@ function engineName(c: CallCosting): string {
     });
   }
   if (c.backend === 'local') return c.model === 'scribe_v2' ? 'ElevenLabs Scribe' : 'Local';
+  if (c.backend === 'elevenlabs') return `ElevenLabs ${elevenLabsLlmName(c.model)}`;
   return ENGINE_NAMES[modelKey(c.model)] ?? modelKey(c.model);
+}
+
+/** The language model an ElevenLabs agent runs, by family: `claude-sonnet-5-5` is "Sonnet". */
+function elevenLabsLlmName(model: string): string {
+  const family = /^claude-([a-z]+)-\d/.exec(modelKey(model))?.[1];
+  return family === undefined ? modelKey(model) : family[0]!.toUpperCase() + family.slice(1);
 }
 
 export function formatUsd(usd: number): string {
