@@ -57,7 +57,6 @@ import {
   Paperclip,
   PenLine,
   Phone,
-  PhoneForwarded,
   FileText,
   Pencil,
   AudioLines,
@@ -78,7 +77,6 @@ import { ImageAnnotator } from './ImageAnnotator.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { SkillPreviewPanel } from './SkillPreviewPanel.js';
 import type { AttachmentRef, PermissionMode } from '@patch/wire';
-import type { AudioSessionMode } from '@patch/wire/audio';
 import {
   backendIdForModel,
   permissionModesFor,
@@ -115,11 +113,11 @@ import {
   sendVoiceNote,
   cancelVoiceNote,
   releaseVoiceNoteHold,
+  startCall,
   startVoiceCall,
   endVoiceCall,
   TAP_THRESHOLD_MS,
 } from '../lib/voiceController.js';
-import { startDirectCall } from '../lib/direct/directCall.js';
 import {
   startRecording,
   type VoiceRecording,
@@ -1840,26 +1838,23 @@ export const Composer = forwardRef(function Composer(
   // On a not-yet-spawned chat (`resolveChatId` provided), the chat is created
   // first, same create-then-act shape as an attachment upload above; a chat
   // that already exists just calls straight through.
-  // A call from the composer's Call control or its menu: a voice agent call in
-  // either mode, or a direct call (spec/07 § Direct calls).
-  async function handleCall(kind: AudioSessionMode | 'direct' = 'call'): Promise<void> {
+  // A call from the composer's Call control or its menu: the account's call
+  // mode decides how it is answered (`startCall`); hands-free is its own
+  // voice agent session.
+  async function handleCall(kind: 'call' | 'hands-free' = 'call'): Promise<void> {
     // spec/07 § 2. Voice call — the control shows the call is on, and ends it.
     if (onCall) {
       endVoiceCall();
       return;
     }
     // `onStartCall` hands over to a caller that opens a plain call itself; a
-    // hands-free or direct start from the menu always goes straight to the call.
+    // hands-free start from the menu always goes straight to the call.
     if (onStartCall && kind === 'call') {
       onStartCall();
       return;
     }
     const start = (id: string): Promise<void> =>
-      kind === 'direct'
-        ? startDirectCall(id)
-        : kind === 'call'
-          ? startVoiceCall(id)
-          : startVoiceCall(id, kind);
+      kind === 'call' ? startCall(id) : startVoiceCall(id, kind);
     if (resolveChatId) {
       const target = await resolveChatId();
       if (target !== null) void start(target);
@@ -1995,12 +1990,6 @@ export const Composer = forwardRef(function Composer(
       label: 'Call',
       icon: <Phone size={14} aria-hidden />,
       run: () => void handleCall('call'),
-    },
-    {
-      id: 'direct',
-      label: 'Call direct',
-      icon: <PhoneForwarded size={14} aria-hidden />,
-      run: () => void handleCall('direct'),
     },
     {
       id: 'hands-free',

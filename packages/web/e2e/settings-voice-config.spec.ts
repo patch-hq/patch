@@ -126,6 +126,16 @@ test.describe('Settings — Voice calls', () => {
     await expectChosen(page, 'pause-when-quiet', '5 min');
   });
 
+  test('Call mode: one setting for every call button, Voice agent by default', async ({ page }) => {
+    await expect(page.getByTestId('call-mode').locator('button')).toHaveText([
+      'Voice agent',
+      'Direct to the chat’s agent',
+    ]);
+    await expectChosen(page, 'call-mode', 'Voice agent');
+    await page.getByTestId('call-mode-direct').click();
+    await expectChosen(page, 'call-mode', 'Direct to the chat’s agent');
+  });
+
   test('row labels stay readable at phone width', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await reportHost(page, CATALOG);
@@ -182,7 +192,9 @@ test.describe('Settings — Voice calls', () => {
     await expect(page.getByTestId('voice-usage')).not.toContainText('$');
   });
 
-  test('a hosted provider whose key the host lacks says so, with a Set up action', async ({ page }) => {
+  test('a hosted provider whose key the host lacks says so, with a Set up action', async ({
+    page,
+  }) => {
     await page.evaluate(() => {
       const store = (
         window as unknown as {

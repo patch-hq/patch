@@ -50,7 +50,7 @@ import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { defaultHostId, hostDefaultModel, usePresenceStore } from '../src/stores/presenceStore';
 import { newChatRoute } from '../src/lib/newChat';
-import { startVoiceCall } from '../src/lib/voiceCall';
+import { startCall as startCallOnChat, startVoiceCall } from '../src/lib/voiceCall';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { buildRecentFolders } from '../src/lib/folderPicker';
 import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
@@ -290,7 +290,8 @@ export default function NewChat(): React.ReactElement {
     try {
       const chatId = await createChat().catch(() => null);
       if (chatId === null) return;
-      startVoiceCall(chatId, callMode);
+      if (callMode === 'call') void startCallOnChat(chatId);
+      else startVoiceCall(chatId, callMode);
       router.replace(newChatRoute(chatId) as `/chats/${string}`);
     } finally {
       callStarting.current = false;

@@ -71,7 +71,7 @@ import { connectionDotColor, hostsDown, hostsDownSummary } from '../../src/lib/c
 import { usePresenceStore } from '../../src/stores/presenceStore';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 import { startVoiceNote, releaseVoiceNoteIfHeld } from '../../src/lib/voiceNote';
-import { startVoiceCall } from '../../src/lib/voiceCall';
+import { startCall, startVoiceCall } from '../../src/lib/voiceCall';
 import type { ChatRow, DisplayBadge } from '../../src/stores/types';
 import { useChatBadge } from '../../src/lib/chatBadge';
 import { isHidden, isRunning, isSnoozed } from '../../src/stores/types';
@@ -206,7 +206,7 @@ function ManagerRow({ row }: { row: ChatRow }): React.ReactElement {
       </View>
       <View style={{ flexDirection: 'row', marginTop: space.md, gap: space.sm }}>
         <Pressable
-          onPress={() => startVoiceCall(row.chatId)}
+          onPress={() => void startCall(row.chatId)}
           accessibilityRole="button"
           accessibilityLabel="Call Manager"
           style={actionButton}

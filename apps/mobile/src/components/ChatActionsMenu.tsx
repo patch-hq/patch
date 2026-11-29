@@ -35,7 +35,7 @@ import {
 import { chatKebabItems } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
-import { startVoiceCall } from '../lib/voiceCall';
+import { startCall } from '../lib/voiceCall';
 import { useReadAloud } from '../lib/readAloud';
 import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
@@ -101,7 +101,7 @@ export function ChatActionsMenu({
         useReadAloud.getState().setReadAll(!readAll);
         return;
       case 'Call':
-        startVoiceCall(chatId);
+        void startCall(chatId);
         return;
       case 'Tools':
         router.push(chatToolsRoute(chatId));

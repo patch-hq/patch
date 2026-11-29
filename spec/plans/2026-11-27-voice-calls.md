@@ -27,7 +27,7 @@ sounds) and `design/voice-state-model/` (who knows what, today and proposed).
 7. **Direct calls** (no voice agent: speech to text → chat agent → read aloud, all on the device you call from):
    - Settings lists every linked device in one place. Each device: speech to text → its model → text to speech → its model → voice → its sound controls (ElevenLabs: tone, stability, similarity, style, speed; OpenAI: tone, speed; Kokoro: speed).
    - Only engines the device reports having (on-device ones it has installed, cloud ones the account has a key for). A device with none shows "No speech engine" and cannot make a direct call.
-   - The call button always starts a voice-agent call. "Call direct" is in the call button's menu (right-click on desktop, long-press on the phone).
+   - Every call button starts a call in the account call mode (`callMode`: proxy or direct, Settings → Voice calls); there is no per-call choice.
    - End of turn uses Smart Turn on the device.
 8. **Agents can call you**: every chat's agent has a call tool and decides when to use it; it rings every device. Settings: "Agents can call you" and "Answer automatically in hands-free" (playback pauses, the agent speaks, waits for the answer, hangs up, playback resumes; needs native audio focus on Android).
 9. **Pause**: a pause button next to hang up. A soft hang-up that leaves the call in the UI to resume. Headphones out pauses; back in resumes.

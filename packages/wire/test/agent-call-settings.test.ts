@@ -47,6 +47,16 @@ describe('agent call settings', () => {
   });
 });
 
+describe('call mode', () => {
+  it('defaults to the voice agent and accepts only proxy or direct', () => {
+    expect(DEFAULT_SHARED_SETTINGS.callMode).toBe('proxy');
+    for (const m of ['proxy', 'direct']) {
+      expect(SharedSettingsPatch.parse({ callMode: m })).toEqual({ callMode: m });
+    }
+    expect(SharedSettingsPatch.safeParse({ callMode: 'hands-free' }).success).toBe(false);
+  });
+});
+
 describe('agent call wire fields', () => {
   it('a ring can ask to be answered on its own; absent, it rings', () => {
     const base = { type: 'chat.call_request', callId: 'k', chatId: 'c' } as const;

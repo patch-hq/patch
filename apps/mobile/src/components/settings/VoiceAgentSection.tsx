@@ -25,6 +25,7 @@ import {
   type VoiceEngine,
 } from '@patch/wire/audio';
 import { PAUSE_WHEN_QUIET_CHOICES, providerAttentionLines } from '@patch/wire';
+import { CallMode } from '@patch/wire/audio';
 import type { AccountPreferences } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { usePresenceStore } from '../../stores/presenceStore';
@@ -549,20 +550,32 @@ export function CallsSection(): React.ReactElement {
     <SettingsSection title="Calls" testID="settings-calls">
       <WithSettings testID="calls">
         {(data) => (
-          <Row title="Pause when quiet for" testID="pause-when-quiet-row" stack>
-            <Chips
-              options={QUIET_OPTIONS}
-              selected={String(data.preferences.pauseWhenQuietMinutes) as QuietOption}
-              labelOf={(o) => (o === '0' ? 'Off' : `${o} min`)}
-              testIDPrefix="pause-when-quiet"
-              labelPrefix="Pause when quiet for"
-              onSelect={(o) =>
-                void patchShared('Pause when quiet', {
-                  pauseWhenQuietMinutes: Number(o) as (typeof PAUSE_WHEN_QUIET_CHOICES)[number],
-                })
-              }
-            />
-          </Row>
+          <>
+            <Row title="Calls are answered by" testID="call-mode-row" stack>
+              <Chips
+                options={CallMode.options}
+                selected={data.preferences.callMode}
+                labelOf={(m) => (m === 'proxy' ? 'Voice agent' : 'Direct')}
+                testIDPrefix="call-mode"
+                labelPrefix="Calls are answered by"
+                onSelect={(callMode) => void patchShared('Call mode', { callMode })}
+              />
+            </Row>
+            <Row title="Pause when quiet for" testID="pause-when-quiet-row" stack>
+              <Chips
+                options={QUIET_OPTIONS}
+                selected={String(data.preferences.pauseWhenQuietMinutes) as QuietOption}
+                labelOf={(o) => (o === '0' ? 'Off' : `${o} min`)}
+                testIDPrefix="pause-when-quiet"
+                labelPrefix="Pause when quiet for"
+                onSelect={(o) =>
+                  void patchShared('Pause when quiet', {
+                    pauseWhenQuietMinutes: Number(o) as (typeof PAUSE_WHEN_QUIET_CHOICES)[number],
+                  })
+                }
+              />
+            </Row>
+          </>
         )}
       </WithSettings>
     </SettingsSection>

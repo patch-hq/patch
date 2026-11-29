@@ -215,6 +215,16 @@ export type MeetingEngine = z.infer<typeof MeetingEngine>;
 export const DeviceAnswer = z.enum(['agent', 'direct']);
 export type DeviceAnswer = z.infer<typeof DeviceAnswer>;
 
+/**
+ * How a call started from an app's call button is answered (spec/07 § Two
+ * kinds of call): `proxy` — the voice agent talks with the user and hands work
+ * to the chat's agent; `direct` — the user's speech is the chat agent's turn and
+ * its replies are read aloud. One account setting, read by every call button.
+ */
+export const CallMode = z.enum(['proxy', 'direct']);
+export type CallMode = z.infer<typeof CallMode>;
+export const DEFAULT_CALL_MODE: CallMode = 'proxy';
+
 export interface VoiceConfig {
   speechToText: SpeechToTextEngine;
   dictation: DictationConfig;

@@ -13,6 +13,8 @@ import {
   CatalogProvider,
   DEFAULT_VOICE_AGENT,
   DeviceAnswer,
+  CallMode,
+  DEFAULT_CALL_MODE,
   DictationEngineSchema,
   DictationSetting,
   MeetingEngine,
@@ -2905,6 +2907,8 @@ export const SharedSettings = z
     jobAutonomyPrompt: z.string().min(1),
     // ---- applied on every host ----
     voiceConfig: VoiceConfigSetting,
+    /** How every call button starts a call: proxy (the voice agent) or direct (spec/07 § Two kinds of call). */
+    callMode: CallMode,
     /** What a voice device's engine is told about speaking aloud in a room (spec/16 § Speaking aloud). */
     voiceDevicePrompt: z.string().min(1),
     /** Who the voice is on a call to the Manager chat (spec/07 § A call to the Manager). */
@@ -3171,6 +3175,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
     meeting: 'local',
     deviceAnswer: 'direct',
   },
+  callMode: DEFAULT_CALL_MODE,
   voiceAgent: DEFAULT_VOICE_AGENT,
   voiceTones: {},
   voiceDevicePrompt: DEFAULT_VOICE_DEVICE_PROMPT,
