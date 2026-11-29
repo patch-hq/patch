@@ -794,10 +794,10 @@ describe('voiceController', () => {
     expect(useUiStore.getState().errors[0]?.message).toBe('voice call: mic denied');
   });
 
-  it('D3: a kokoro_unavailable audio error reports the TTS infra dependency and ends the call', async () => {
+  it('D3: a tts_unavailable audio error reports the TTS infra dependency and ends the call', async () => {
     useUiStore.getState().clearToasts();
     await startVoiceCall('c1');
-    lastCallbacks?.onError('kokoro_unavailable: ECONNREFUSED 127.0.0.1:5019');
+    lastCallbacks?.onError('tts_unavailable: ECONNREFUSED 127.0.0.1:5019');
     expect(useVoiceStore.getState().call).toBeNull();
     expect(endSpy).toHaveBeenCalledWith('ended');
     const msg = useUiStore.getState().errors[0]?.message ?? '';
@@ -931,8 +931,8 @@ describe('voiceController', () => {
 
   // ========================= D3 error mapping =============================
 
-  it('describeCallError names the Kokoro TTS infra dependency for kokoro_unavailable', () => {
-    const out = describeCallError('kokoro_unavailable: connect ECONNREFUSED 127.0.0.1:5019');
+  it('describeCallError names the Kokoro TTS infra dependency for tts_unavailable', () => {
+    const out = describeCallError('tts_unavailable: connect ECONNREFUSED 127.0.0.1:5019');
     expect(out).toContain('text-to-speech is unavailable');
     expect(out).toContain('KOKORO_MODEL_PATH');
     expect(out).toContain('127.0.0.1:5019');

@@ -245,7 +245,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
       timeout: 2000,
     });
     expect(events[0]).toMatchObject({
-      code: 'kokoro_unavailable',
+      code: 'tts_unavailable',
       message:
         'Spoken alerts need a speech voice on the Mac. Set it up in Settings → Hosts → Components.',
     });

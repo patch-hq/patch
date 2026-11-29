@@ -90,17 +90,17 @@ function speakerFor(chatId: string): string {
  * Turn an audio-plane error string (`<code>: <message>`) into a user-facing
  * toast. The host plays the agent's replies back as TTS via Kokoro; when that
  * backend isn't running on the agent host it fails the turn with
- * `kokoro_unavailable` — the call then has no talk-back, which is exactly the
+ * `tts_unavailable` — the call then has no talk-back, which is exactly the
  * "call doesn't speak" symptom. Report the INFRA dependency precisely (NO
  * FALLBACK / no faked speech) instead of a cryptic code, so it's actionable.
  */
 export function describeCallError(m: string): string {
-  if (m.includes('kokoro_unavailable')) {
+  if (m.includes('tts_unavailable')) {
     return (
-      'voice call: text-to-speech is unavailable — the Kokoro TTS service is not running on ' +
-      'the agent host, so replies can’t be spoken. Start the kokoro-sidecar (KOKORO_BACKEND=real ' +
-      'needs KOKORO_MODEL_PATH set to the kokoro-onnx model on disk; the host then serves it on ' +
-      `127.0.0.1:5019). Original error — ${m}`
+      'voice call: text-to-speech is unavailable — the TTS provider failed, so replies can’t be spoken. ' +
+      'For the local engine, start the kokoro-sidecar (KOKORO_BACKEND=real needs KOKORO_MODEL_PATH set to ' +
+      'the kokoro-onnx model on disk; the host serves it on 127.0.0.1:5019). ' +
+      `Original error — ${m}`
     );
   }
   return `voice call: ${m}`;

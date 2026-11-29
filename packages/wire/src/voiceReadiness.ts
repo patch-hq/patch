@@ -83,7 +83,7 @@ export interface VoiceGap {
   /** A calm complete sentence naming what is missing and where. No call to action. */
   message: string;
   /** The refusal code a host gives a session that needs this. */
-  code: 'voice_key_missing' | 'whisper_unavailable' | 'kokoro_unavailable' | 'device_not_ready';
+  code: 'voice_key_missing' | 'whisper_unavailable' | 'tts_unavailable' | 'device_not_ready';
   /** The Settings label for the fix, e.g. `Settings → Providers`. */
   where: string;
   fix: SetupTarget | null;
@@ -211,7 +211,7 @@ function needMet(
 function codeFor(need: VoiceNeed): VoiceGap['code'] {
   if (need.kind === 'mic' || need.kind === 'notifications') return 'device_not_ready';
   if (need.role === 'transcribe') return 'whisper_unavailable';
-  if (need.role === 'speech' && need.kind === 'engine') return 'kokoro_unavailable';
+  if (need.role === 'speech' && need.kind === 'engine') return 'tts_unavailable';
   return 'voice_key_missing';
 }
 

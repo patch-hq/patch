@@ -473,7 +473,7 @@ describe('a dropped call says so', () => {
     sock.emitMessage(
       JSON.stringify({
         type: 'audio.error',
-        code: 'kokoro_unavailable',
+        code: 'tts_unavailable',
         message: 'kokoro missing',
       }),
     );

@@ -1152,7 +1152,7 @@ export class VoiceSession implements VoiceSessionLike {
       });
     } catch (err) {
       this.deps.sendAudio(
-        audioErrorFor(err, 'kokoro_unavailable', (err as Error).message, this.init.sessionId),
+        audioErrorFor(err, 'tts_unavailable', (err as Error).message, this.init.sessionId),
       );
       // Single-shot: settle to listening here. Streamed: let endStream finalise
       // (it still fires one tts_end / 'listening' for the whole turn).
@@ -1260,7 +1260,7 @@ export class VoiceSession implements VoiceSessionLike {
         this.deps.logger.error({ sessionId: this.init.sessionId, chars: text.length }, message);
         this.deps.sendAudio({
           type: 'audio.error',
-          code: 'kokoro_unavailable',
+          code: 'tts_unavailable',
           message,
           sessionId: this.init.sessionId,
         });
@@ -1275,7 +1275,7 @@ export class VoiceSession implements VoiceSessionLike {
         'kokoro synthesis failed',
       );
       this.deps.sendAudio(
-        audioErrorFor(err, 'kokoro_unavailable', (err as Error).message, this.init.sessionId),
+        audioErrorFor(err, 'tts_unavailable', (err as Error).message, this.init.sessionId),
       );
     } finally {
       this.ttsStream = undefined;

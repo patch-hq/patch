@@ -766,7 +766,7 @@ export const AudioErrorCode = z.enum([
   'token_replayed',
   'concurrency_cap',
   'whisper_unavailable',
-  'kokoro_unavailable',
+  'tts_unavailable',
   /**
    * The microphone has delivered nothing but digital silence for the first 5
    * seconds of audio (spec/07). On macOS that is what an app without
@@ -777,7 +777,7 @@ export const AudioErrorCode = z.enum([
    * Native-tier (Gemini Live) session could not open or died mid-session —
    * a rejected connection or a backend error (a missing key is
    * `voice_key_missing`). Kept
-   * distinct from `whisper_unavailable`/`kokoro_unavailable` because the
+   * distinct from `whisper_unavailable`/`tts_unavailable` because the
    * native tier has no separate STT/TTS stage to blame (spec/07 § Native).
    */
   'gemini_unavailable',
