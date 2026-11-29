@@ -32,6 +32,8 @@ import {
   type VoiceFeature,
   type VoiceHostFacts,
   DEFAULT_VOICE_CONFIG,
+  DEFAULT_CALL_MODE,
+  type CallMode,
   type AudioCallLogEvent,
   CALL_RESUME_WINDOW_MS,
   DEFAULT_VOICE_AGENT,
@@ -201,6 +203,8 @@ export interface AudioServerOptions {
    * `whisper` is used as is.
    */
   resolveSpeechToText?: (engine: SpeechToTextEngine) => WhisperBackend;
+  /** How a voice device answers, like every call button (`callMode`). */
+  getCallMode?: () => CallMode;
   /**
    * What this host reports about itself (spec/07 § Readiness): the same facts
    * it publishes to surfaces, so the host refuses a session for exactly the
@@ -1107,10 +1111,16 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // The Local voice agent has its own choices (`setups.local`), read by its cascade.
         const setup = hostedAgent(agent)?.setup;
         const tone = toneFor(tones, agent.provider, setupVoice(agent));
+        const voiceSetup = {
+          config: voiceConfig,
+          agent,
+          callMode: opts.getCallMode?.() ?? DEFAULT_CALL_MODE,
+          ttsBackend: opts.getTtsBackend?.() ?? 'kokoro',
+        } as const;
         const backend: VoiceBackend =
           voiceSurface === 'dictation' || voiceSurface === 'announcement'
             ? 'local'
-            : voiceBackendFor(voiceConfig, agent, voiceSurface);
+            : voiceBackendFor(voiceSetup.callMode, agent, voiceSurface);
         // spec/07 § Readiness — the same requirements a surface checked when the
         // user engaged with the feature. A host that cannot run it refuses by
         // naming the first thing missing; a spoken alert needs only speech.
@@ -1120,11 +1130,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             : voiceSurface === 'dictation'
               ? { feature: 'dictation', engine: dictationEngine! }
               : { feature: 'call', surface: voiceSurface };
-        const gap = gapsFor(
-          feature,
-          { config: voiceConfig, agent, ttsBackend: opts.getTtsBackend?.() ?? 'kokoro' },
-          opts.voiceFacts?.() ?? factsFromOpts(),
-        ).find((g) => g.code !== 'device_not_ready');
+        const gap = gapsFor(feature, voiceSetup, opts.voiceFacts?.() ?? factsFromOpts()).find(
+          (g) => g.code !== 'device_not_ready',
+        );
         if (gap !== undefined && gap.code !== 'device_not_ready') {
           rejectConn(ws, gap.code, refusalMessage(gap));
           return;
@@ -1132,11 +1140,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // A provider the host already knows is out of credits is not dialled: the
         // refusal says so at once, as the provider would, minutes later and
         // with less to say.
-        const limited = needsFor(feature, {
-          config: voiceConfig,
-          agent,
-          ttsBackend: opts.getTtsBackend?.() ?? 'kokoro',
-        }).flatMap((need) => {
+        const limited = needsFor(feature, voiceSetup).flatMap((need) => {
           if (need.kind !== 'key') return [];
           const held =
             need.provider === 'gemini' ||
@@ -1289,12 +1293,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             'voice profiles are not applied on this engine; switch the device to OpenAI to use them',
           );
         }
-        // spec/07 § Voice instructions — what follows the voice instructions: on a device, the
-        // speaking-aloud prompt; on an app, the prompt of the account's owner, who is speaking.
-        // (OpenAI adds who is speaking on a device itself, as it recognises them mid-call.)
-        const extra: string[] = device
-          ? [device.prompt()]
-          : voiceSurface !== 'dictation' && opts.people
+        // spec/07 § Voice instructions — what follows the voice instructions: on an app, the
+        // prompt of the account's owner, who is speaking. (OpenAI adds who is speaking on a
+        // device itself, as it recognises them mid-call.)
+        const extra: string[] =
+          !device && voiceSurface !== 'dictation' && opts.people
             ? [appSpeakerInstruction(opts.people().profiles, opts.people().guestPrompt)]
             : [];
         // One voice agent session on the chosen provider. Also what a provider's

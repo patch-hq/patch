@@ -46,7 +46,7 @@ describe('sign-in by approval', () => {
       const reqRes = await app.inject({
         method: 'POST',
         url: '/api/auth/signin/request',
-        payload: { clientType: 'surface-web', label: 'Chrome on Mac' },
+        payload: { clientType: 'surface-web', deviceId: 'device-18', label: 'Chrome on Mac' },
       });
       expect(reqRes.statusCode).toBe(200);
       const { id, secret } = reqRes.json() as { id: string; secret: string };
@@ -115,7 +115,7 @@ describe('sign-in by approval', () => {
         await app.inject({
           method: 'POST',
           url: '/api/auth/signin/request',
-          payload: { clientType: 'surface-web' },
+          payload: { clientType: 'surface-web', deviceId: 'device-19' },
         })
       ).json() as { id: string };
       for (const [method, url] of [
@@ -138,7 +138,7 @@ describe('sign-in by approval', () => {
         await app.inject({
           method: 'POST',
           url: '/api/auth/signin/request',
-          payload: { clientType: 'surface-web' },
+          payload: { clientType: 'surface-web', deviceId: 'device-20' },
         })
       ).json() as { id: string; secret: string };
       const early = await app.inject({
@@ -172,7 +172,7 @@ describe('sign-in by approval', () => {
         await app.inject({
           method: 'POST',
           url: '/api/auth/signin/request',
-          payload: { clientType: 'surface-web' },
+          payload: { clientType: 'surface-web', deviceId: 'device-21' },
         })
       ).json() as { id: string; secret: string };
       const bad = await app.inject({
@@ -211,10 +211,10 @@ describe('sign-in by approval', () => {
 describe('SignInRequestStore', () => {
   it('expires requests and caps how many wait', () => {
     const store = new SignInRequestStore();
-    const r = store.create('x', 1000);
+    const r = store.create('x', 'dev', 1000);
     expect(store.stateFor(r.id, r.secret, 1000 + SIGNIN_REQUEST_TTL_MS)).toBe('expired');
     expect(store.approve(r.id, 1000 + SIGNIN_REQUEST_TTL_MS)).toBeUndefined();
-    for (let i = 0; i < 5; i++) store.create('y', 1000 + SIGNIN_REQUEST_TTL_MS + 5000);
-    expect(() => store.create('z', 1000 + SIGNIN_REQUEST_TTL_MS + 5000)).toThrow(/too many/);
+    for (let i = 0; i < 5; i++) store.create('y', 'dev', 1000 + SIGNIN_REQUEST_TTL_MS + 5000);
+    expect(() => store.create('z', 'dev', 1000 + SIGNIN_REQUEST_TTL_MS + 5000)).toThrow(/too many/);
   });
 });

@@ -10,6 +10,8 @@ export interface SignInRest {
 export interface SignInDeps {
   rest: SignInRest;
   label: string;
+  /** This terminal's fixed identity, so signing in again updates its entry instead of adding one. */
+  deviceId: string;
   /** Called once the request exists, so the caller can tell the person to approve. */
   onRequested: (r: { id: string; expiresAt: number }) => void;
   /** Called when a signed-in surface has approved; returns the six-digit code the person types. */
@@ -25,7 +27,7 @@ export async function signInByApproval(
   const { rest } = deps;
   const req = await rest.post<{ id: string; secret: string; expiresAt: number }>(
     '/api/auth/signin/request',
-    { clientType: 'surface-cli', label: deps.label },
+    { clientType: 'surface-cli', deviceId: deps.deviceId, label: deps.label },
   );
   deps.onRequested({ id: req.id, expiresAt: req.expiresAt });
   const base = `/api/auth/signin/${encodeURIComponent(req.id)}`;

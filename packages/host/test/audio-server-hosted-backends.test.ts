@@ -910,7 +910,7 @@ describe('audio server — hosted backends on every app surface', () => {
   });
 
   test('a device on openai runs it, and gets the reply upsampled to 48 kHz', async () => {
-    const s = await start({ deviceAnswer: 'agent' }, undefined, on('openai'));
+    const s = await start({}, undefined, on('openai'));
     const ws = new WebSocket(`ws://127.0.0.1:${s.port}/audio/dev-1`);
     const events: AudioEvent[] = [];
     const binaries: Buffer[] = [];

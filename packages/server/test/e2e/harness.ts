@@ -416,6 +416,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       const client = new WireTestClient({
         url: `${wsUrl}/ws`,
         clientType: 'surface-web',
+        deviceId: 'device-26',
         auth: jwt,
       });
       await client.connect();

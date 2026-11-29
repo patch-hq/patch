@@ -546,6 +546,25 @@ export class SharedSettingsService {
     ) {
       agent.setups['local'] = structuredClone(DEFAULT_VOICE_AGENT.setups.local);
     }
+    // Voice devices follow the account's call mode (`callMode`) rather than a
+    // setting of their own, and have no "speaking aloud" prompt. Hosts and
+    // calls share one speech-to-text engine (`voiceConfig.speechToText`), so
+    // the host-only `speechBackend` is folded into it: an engine it named
+    // explicitly wins, `auto` and `off` named none and drop away.
+    delete raw['voiceDevicePrompt'];
+    const hostEngine = raw['speechBackend'];
+    delete raw['speechBackend'];
+    const voiceConfig = raw['voiceConfig'];
+    if (typeof voiceConfig === 'object' && voiceConfig !== null) {
+      const next: Record<string, unknown> = {
+        ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+        ...voiceConfig,
+      };
+      delete next['deviceAnswer'];
+      const named = hostEngine === 'local' ? 'whisper' : hostEngine;
+      if (named !== undefined && named !== 'auto' && named !== 'off') next['speechToText'] = named;
+      raw['voiceConfig'] = next;
+    }
     const parsed = SharedSettings.partial().strict().safeParse(raw);
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);

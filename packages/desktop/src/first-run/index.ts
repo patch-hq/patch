@@ -31,6 +31,8 @@ export interface FirstRunEnv {
   relayUrl: string;
   /** What servers call this app in their device lists. */
   label: string;
+  /** This computer's fixed identity (`machine-id.ts`). */
+  deviceId: string;
   ui: SetupUi;
   /** The shell's own host installer (`local-host.ts`). */
   installHost(
@@ -95,6 +97,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
     file: connectionFile(env.userData),
     ui: env.ui,
     label: env.label,
+    deviceId: env.deviceId,
     installHost: async (origin, credential, name) => {
       const started = await post(origin, '/api/auth/daemon/pair/start', {}, credential);
       if (started.status !== 200 || !started.json.nonce) {
@@ -148,6 +151,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
               : null,
           progress,
           label: env.label,
+          deviceId: env.deviceId,
         },
         name,
       ),

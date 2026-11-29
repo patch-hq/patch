@@ -1295,6 +1295,7 @@ export class WsHub {
       watchedChats: new Set(),
     };
     this.addConn(conn);
+    this.deps.registry.touchSurface(claims.surface_id);
     // Record the client's self-reported build alongside presence, so
     // `GET /api/version` can report what each DEVICE is running (spec/11 §
     // Version reporting) — not just what the box has published. This is the only
@@ -1723,6 +1724,7 @@ export class WsHub {
     switch (event.type) {
       case 'surface.heartbeat': {
         this.deps.presence.heartbeat(conn.accountId, conn.surfaceId);
+        this.deps.registry.touchSurface(conn.surfaceId);
         // Pong so the surface has an application-level liveness signal and can
         // detect a half-open ("zombie") socket on flaky mobile / train data —
         // where TCP dies silently and the browser never fires `close`. Best

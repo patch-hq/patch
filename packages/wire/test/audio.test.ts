@@ -274,10 +274,15 @@ describe('chat.input.source — voice-app discriminator (group 13)', () => {
 });
 
 describe('speech to text setting', () => {
-  test('defaults to Groq Whisper, and an older saved voice config reads as Groq', () => {
+  test('defaults to Groq Whisper, and is always named: no auto, no off', () => {
     expect(DEFAULT_VOICE_CONFIG.speechToText).toBe('groq');
-    const { speechToText: _omitted, ...old } = DEFAULT_VOICE_CONFIG;
-    expect(VoiceConfigSetting.parse(old).speechToText).toBe('groq');
+    const { speechToText: _omitted, ...without } = DEFAULT_VOICE_CONFIG;
+    expect(() => VoiceConfigSetting.parse(without)).toThrow();
+    for (const named of ['auto', 'off']) {
+      expect(() =>
+        VoiceConfigSetting.parse({ ...DEFAULT_VOICE_CONFIG, speechToText: named }),
+      ).toThrow();
+    }
   });
   test('offers exactly the four engines and rejects any other', () => {
     expect(SpeechToTextEngine.options).toEqual(['groq', 'whisper', 'parakeet', 'elevenlabs']);

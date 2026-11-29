@@ -2348,7 +2348,7 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
-  it('refuses a speech engine whose key is missing, naming the setting, and applies the rest', async () => {
+  it('does not start a speech engine whose key is missing, says so, and applies the rest', async () => {
     const boot = await bootMain(
       { GROQ_API_KEY: undefined },
       { hostJson: { speechBackend: undefined } },
@@ -2361,7 +2361,7 @@ describe('src/index.ts main() — full host boot', () => {
         version: 44,
         settings: {
           ...DEFAULT_SHARED_SETTINGS,
-          speechBackend: 'groq',
+          voiceConfig: { ...DEFAULT_SHARED_SETTINGS.voiceConfig, speechToText: 'groq' },
           smallJobModels: ['m9'],
         },
         secrets: { claude: [], codex: [], providerKeys: {} },
@@ -2370,8 +2370,8 @@ describe('src/index.ts main() — full host boot', () => {
         JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
       // The other settings in the same snapshot still take effect...
       await waitFor(() => JSON.stringify(hostJson()['smallJobModels']) === '["m9"]');
-      // ...and the refused engine is not saved.
-      expect(hostJson()['speechBackend']).toBeUndefined();
+      // ...and no engine runs: the host says so rather than using another.
+      await waitFor(() => hostJson()['speechBackend'] === 'off');
     } finally {
       await boot.cleanup();
     }
@@ -4502,7 +4502,6 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
           voiceConfig: {
             ...DEFAULT_SHARED_SETTINGS.voiceConfig,
             dictation: { phone: 'deepgram', computer: 'whisper', tidy: false },
-            deviceAnswer: 'agent',
           },
           voiceAgent: { ...DEFAULT_SHARED_SETTINGS.voiceAgent, provider: 'openai' },
         },

@@ -15,6 +15,7 @@ import {
 const setup: VoiceSetup = {
   config: DEFAULT_VOICE_CONFIG,
   agent: DEFAULT_VOICE_AGENT,
+  callMode: 'proxy',
   ttsBackend: 'kokoro',
 };
 const ready: VoiceHostFacts = {
@@ -74,7 +75,12 @@ describe('voice readiness', () => {
       code: 'voice_key_missing',
       message: 'Calls need a Gemini key on the Mac.',
     });
-    const direct = { ...setup, config: { ...setup.config, speechToText: 'groq' as const } };
+    // A device on a direct call reads speech with the account's engine.
+    const direct = {
+      ...setup,
+      callMode: 'direct' as const,
+      config: { ...setup.config, speechToText: 'groq' as const },
+    };
     const noGroq = {
       ...ready,
       voiceKeys: { ...ready.voiceKeys, groq: false },
@@ -98,7 +104,7 @@ describe('voice readiness', () => {
 
   test('the host boot list is the same evaluation', () => {
     const noKeys = { ...ready, voiceKeys: { gemini: false, openai: false, groq: true } };
-    expect(hostGaps(setup, noKeys).map((g) => g.feature.feature)).toEqual(['call', 'call']);
+    expect(hostGaps(setup, noKeys).map((g) => g.feature.feature)).toEqual(['call', 'call', 'call']);
   });
 
   test('Settings names each host that lacks a key; unreported hosts say nothing', () => {

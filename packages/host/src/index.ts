@@ -408,6 +408,8 @@ import { clipHasSpeech } from './meetingSpeechGate.js';
 import {
   DEFAULT_VOICE_AGENT,
   DEFAULT_VOICE_CONFIG,
+  DEFAULT_CALL_MODE,
+  type CallMode,
   hostGaps,
   keyMissingGap,
   refusalMessage,
@@ -415,6 +417,7 @@ import {
   type VoiceSetup,
   dictationEngineFor,
   type DictationEngine,
+  type SpeechToTextEngine,
   type VoiceAgentSetting,
   type VoiceConfig,
   type VoiceKeys,
@@ -527,6 +530,14 @@ async function assertHealthzPortFree(host: string, port: number): Promise<void> 
   });
   await new Promise<void>((resolve) => probe.close(() => resolve()));
 }
+
+/** The host's own engine name for each account speech-to-text choice. */
+const HOST_SPEECH_BACKEND: Record<SpeechToTextEngine, HostSpeechBackend> = {
+  groq: 'groq',
+  whisper: 'local',
+  parakeet: 'parakeet',
+  elevenlabs: 'elevenlabs',
+};
 
 /** The provider keys a host cannot start without, given the speech engine its settings name. */
 function speechRequiredKeys(
@@ -1028,6 +1039,7 @@ async function startHost(
    * persisted — it arrives with the settings on connect.
    */
   let voiceConfig: VoiceConfig = DEFAULT_VOICE_CONFIG;
+  let callMode: CallMode = DEFAULT_CALL_MODE;
   // Which provider keys this host holds. A surface configured onto a provider
   // whose key is missing does NOT stop the host — voice is one setting, and
   // every chat on this host would go down with it. Instead its sessions are
@@ -1079,6 +1091,7 @@ async function startHost(
   const voiceSetup = (): VoiceSetup => ({
     config: voiceConfig,
     agent: voiceAgent,
+    callMode,
     ttsBackend,
   });
   const logVoiceGaps = (): void => {
@@ -1116,8 +1129,6 @@ async function startHost(
    * account's own setting from the server doesn't truncate aggressively.
    */
   let managerContextWindow: number = persistedHostState.managerContextWindow ?? 200;
-  /** spec/16 § Speaking aloud — `host.settings` → `voiceDevicePrompt`. */
-  let voiceDevicePrompt: string = DEFAULT_SHARED_SETTINGS.voiceDevicePrompt;
   /** spec/06 § Manager prompt and folder — the last the server sent; absent until the first snapshot. */
   let managerPrompt: string | undefined = persistedHostState.managerPrompt;
   let managerFolder: string | undefined = persistedHostState.managerFolder;
@@ -2047,6 +2058,7 @@ async function startHost(
   let onComponentsSettled = (): void => {};
   // Re-picks the speech engine when a speech key is added or removed.
   let onSpeechKeysChanged = (): void => {};
+  let applySpeechEngine = (): void => {};
   /** Set once the speech stack is up: swap the engine for the one the setting now names. */
   let onSpeechBackendChanged = (): void => {};
   const components = new ComponentManager({
@@ -2639,6 +2651,11 @@ async function startHost(
       logger.info({ voiceConfig }, 'voice config changed');
       logVoiceGaps();
     }
+    if (shared.callMode !== callMode) {
+      callMode = shared.callMode;
+      logger.info({ callMode }, 'call mode changed');
+      logVoiceGaps();
+    }
     if (shared.ttsBackend !== undefined && shared.ttsBackend !== ttsBackend) {
       ttsBackend = shared.ttsBackend;
       hostStateStore.update({ ttsBackend });
@@ -2667,10 +2684,6 @@ async function startHost(
     if (JSON.stringify(shared.deviceDictation) !== JSON.stringify(deviceDictation)) {
       deviceDictation = shared.deviceDictation;
       logger.info({ deviceDictation }, 'per-device dictation engines changed');
-    }
-    if (shared.voiceDevicePrompt !== voiceDevicePrompt) {
-      voiceDevicePrompt = shared.voiceDevicePrompt;
-      logger.info('voice device prompt changed');
     }
     if (shared.managerVoicePrompt !== managerVoicePrompt) {
       managerVoicePrompt = shared.managerVoicePrompt;
@@ -2861,26 +2874,7 @@ async function startHost(
       hostStateStore.update({ smallJobModels: [...smallJobModels] });
       logger.info({ smallJobModels }, 'small-job models changed');
     }
-    // A host whose own state says `mock` is a test fixture: no setting moves it.
-    if (hostStateStore.get().speechBackend !== 'mock') {
-      const speech: HostSpeechBackend | undefined =
-        shared.speechBackend === 'auto' ? undefined : shared.speechBackend;
-      if (speech !== hostStateStore.get().speechBackend) {
-        // Refuse a named engine whose credential is missing, saying which (NO FALLBACK).
-        validateWhisperCredentials({
-          ...config.audio,
-          whisperBackend: speech ?? 'off',
-          groqApiKey: providerKeys.get('groq'),
-          elevenlabsApiKey: providerKeys.get('elevenlabs'),
-        });
-        hostStateStore.update({ speechBackend: speech });
-        config.audio.whisperBackend = speech ?? 'off';
-        config.audio.speechAuto = speech === undefined;
-        providerKeys.setRequiredToStart(speechRequiredKeys(config.audio.whisperBackend));
-        logger.info({ speechBackend: shared.speechBackend }, 'speech engine setting changed');
-        onSpeechBackendChanged();
-      }
-    }
+    applySpeechEngine();
     accountStrategy = shared.accountStrategy;
     backgroundAccount = shared.backgroundAccount;
     acpStrategy = shared.accountStrategy.acp ?? 'priority';
@@ -6140,8 +6134,6 @@ async function startHost(
     // spec/06 § Bounded context — persisted global preference.
     managerContextWindow,
     openChatsRoster: () => chatLookup.openChatsRoster(MANAGER_CHAT_ID),
-    // spec/16 § Speaking aloud — a turn heard on a voice device is answered in a room.
-    voiceDevicePrompt: () => voiceDevicePrompt,
     onRateLimit: reportUsage,
     onTurnEnd: (_chatId, accountId) => {
       if (accountId !== undefined) void accountUsage?.refreshAfterTurn(accountId);
@@ -6252,7 +6244,7 @@ async function startHost(
       // A meeting needs no setup: on a machine with no speech model and no
       // engine chosen, the first clip fetches the model. Until it lands each
       // clip says so (it is not transcribed — never a made-up transcript).
-      if (whisper instanceof UnconfiguredWhisperBackend && config.audio.speechAuto) {
+      if (whisper instanceof UnconfiguredWhisperBackend && voiceConfig.speechToText === 'whisper') {
         throw preparingSpeechModel();
       }
       return dictationTranscribers.local.transcribeClip(wav, 'wav');
@@ -7056,29 +7048,12 @@ async function startHost(
   //    (The server-link dial happens earlier — right after the host graph is
   //    wired — so surfaces connect promptly rather than waiting on this stack.)
   const whisperLog = logger.child({ component: 'whisper' });
-  // spec/02 § Optional components: installing the speech model is what turns
-  // local speech-to-text ON, the same contract as Kokoro below. A machine that
-  // has the Whisper component (weights verified, runtime built) transcribes
-  // with it unless the speech setting names an engine; a named engine still
-  // wins (`mock` for tests, `off` to hold a machine quiet, or a hosted engine).
-  const whisperFromComponent = (): boolean =>
-    config.audio.speechAuto &&
+  // spec/02 § Optional components: a machine that has the Whisper component
+  // (weights verified, runtime built) runs the `whisper` engine with it.
+  const whisperFromComponent = (engine: HostSpeechBackend = config.audio.whisperBackend): boolean =>
+    engine === 'local' &&
     components.describe().find((c) => c.id === 'whisper')?.state === 'installed';
-  // spec/02 § Speech set-up: a Groq key the user added in Settings → Providers is
-  // the cloud route, chosen by adding it. With no env var and no installed
-  // component it makes this host transcribe with Groq; an installed local model
-  // wins because it costs nothing.
-  const whisperFromKey = (): boolean =>
-    config.audio.speechAuto && !whisperFromComponent() && providerKeys.has('groq');
   const buildWhisper = (): WhisperBackend => {
-    if (whisperFromKey()) {
-      logger.info({ component: 'whisper' }, 'STT enabled: a Groq key is set');
-      return createWhisper({
-        backend: 'groq',
-        logger: whisperLog,
-        groqApiKey: () => providerKeys.get('groq'),
-      });
-    }
     if (config.audio.whisperBackend === 'elevenlabs') {
       return new ElevenLabsScribeBackend({
         logger: whisperLog,
@@ -7231,22 +7206,38 @@ async function startHost(
     });
     if (!isArtifact || voiceComponentInstalled(voiceDir)) await liveRecognizer.warm();
   }
-  // Installing or removing the Whisper component takes effect at once, not at
-  // the next restart: the engine follows the component.
+  // The account's one speech-to-text setting is what this host transcribes
+  // with. An engine this host cannot run (no key, no model yet) is not started
+  // and says so; every feature that needs it is refused by name (spec/07 §
+  // Readiness) rather than quietly run on another engine. Run again when a
+  // key is added or a component settles, so the engine starts once it can.
   const repickWhisper = (): void => {
-    const current = whisper;
-    if (current === undefined) return;
-    if (!config.audio.speechAuto) return;
-    const want = whisperFromComponent() ? 'local' : whisperFromKey() ? 'groq' : 'off';
-    const have =
-      current instanceof UnconfiguredWhisperBackend
-        ? 'off'
-        : current instanceof LocalWhisperBackend
-          ? 'local'
-          : 'groq';
-    if (want === have) return;
-    installWhisper(buildWhisper());
-    void current.close().catch(() => undefined);
+    // A host whose own state says `mock` is a test fixture: no setting moves it.
+    if (hostStateStore.get().speechBackend === 'mock') return;
+    const named: HostSpeechBackend = HOST_SPEECH_BACKEND[voiceConfig.speechToText];
+    let speech: HostSpeechBackend = named;
+    try {
+      if (!whisperFromComponent(named)) {
+        validateWhisperCredentials({
+          ...config.audio,
+          whisperBackend: named,
+          groqApiKey: providerKeys.get('groq'),
+          elevenlabsApiKey: providerKeys.get('elevenlabs'),
+        });
+      }
+    } catch (err) {
+      logger.error(
+        { err: String(err), speechToText: voiceConfig.speechToText },
+        'speech engine cannot run on this host',
+      );
+      speech = 'off';
+    }
+    if (speech === hostStateStore.get().speechBackend) return;
+    hostStateStore.update({ speechBackend: speech });
+    config.audio.whisperBackend = speech;
+    providerKeys.setRequiredToStart(speechRequiredKeys(speech));
+    logger.info({ speechToText: voiceConfig.speechToText, speech }, 'speech engine changed');
+    onSpeechBackendChanged();
   };
   onSpeechBackendChanged = (): void => {
     const current = whisper;
@@ -7259,6 +7250,7 @@ async function startHost(
       });
     }
   };
+  applySpeechEngine = repickWhisper;
   onComponentsSettled = repickWhisper;
   onSpeechKeysChanged = repickWhisper;
   // spec/02 § Optional components: voice is a component the user installs on a
@@ -7547,6 +7539,7 @@ async function startHost(
     // spec/07 § Voice — live read, same pattern as getKokoroVoice above.
     getVoiceConfig: () => voiceConfig,
     resolveSpeechToText: sttEngineResolver,
+    getCallMode: () => callMode,
     voiceFacts: voiceHostFacts,
     getTtsBackend: () => ttsBackend,
     ttsFor: (id) => ttsBackends[id],
@@ -7571,9 +7564,8 @@ async function startHost(
     getVoiceInstructions: () => voiceInstructions,
     managerVoice,
     voiceToolbox,
-    // spec/16 — a device is heard out loud, and by whoever is in the room.
+    // spec/16 § Who is speaking — a device is heard by whoever is in the room.
     deviceVoice: () => ({
-      prompt: () => voiceDevicePrompt,
       profiles: () => voiceProfiles,
       guestPrompt: () => voiceGuestPrompt,
       threshold: () => voiceMatchThreshold,

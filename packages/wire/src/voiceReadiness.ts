@@ -15,6 +15,7 @@ import type { VoiceKeys } from './audio.js';
 import {
   VOICE_BACKEND_KEY_LABEL,
   voiceBackendFor,
+  type CallMode,
   type ConversationSurface,
   type DictationEngine,
   type HostedVoiceBackend,
@@ -52,6 +53,8 @@ export type VoiceNeed =
 export interface VoiceSetup {
   config: VoiceConfig;
   agent: VoiceAgentSetting;
+  /** How a voice device answers, like every call button (`callMode`). */
+  callMode: CallMode;
   /** The engine that speaks on the host (`host.settings` → `ttsBackend`). */
   ttsBackend: TtsBackendId;
 }
@@ -128,7 +131,7 @@ export function needsFor(f: VoiceFeature, setup: VoiceSetup): VoiceNeed[] {
     case 'spoken-alert':
       return speechNeeds(setup);
     case 'call': {
-      const backend: VoiceBackend = voiceBackendFor(setup.config, setup.agent, f.surface);
+      const backend: VoiceBackend = voiceBackendFor(setup.callMode, setup.agent, f.surface);
       const local = setup.agent.setups.local;
       const needs: VoiceNeed[] =
         backend === 'local'
@@ -360,7 +363,7 @@ export interface ReportedVoiceHost {
  */
 export function firstGap(
   feature: VoiceFeature,
-  account: Pick<VoiceSetup, 'config' | 'agent'>,
+  account: Pick<VoiceSetup, 'config' | 'agent' | 'callMode'>,
   hosts: ReadonlyArray<ReportedVoiceHost>,
   device: VoiceDeviceFacts = {},
 ): VoiceGap | null {

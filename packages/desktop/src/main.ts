@@ -120,6 +120,7 @@ import {
 } from './meeting-permissions';
 import { watchSpeakers } from './meeting-speakers';
 import { MeetingRecorder } from './meeting-recording';
+import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
 import { createFileLogger, ignoreStreamEpipe } from './stdio-guard';
 import {
@@ -2551,6 +2552,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       execPath: process.execPath,
       relayUrl: process.env['PATCH_RELAY_URL'] ?? DEFAULT_RELAY_URL,
       label: friendlyComputerName(),
+      deviceId: machineId(),
       ui,
       installHost: (origin, code, name) =>
         installLocalHost({ serverUrl: origin, code, name, home: app.getPath('home') }),

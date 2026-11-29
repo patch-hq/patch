@@ -193,13 +193,6 @@ export const MeetingEngine = z.enum(['local', 'elevenlabs', 'deepgram', 'assembl
 export type MeetingEngine = z.infer<typeof MeetingEngine>;
 
 /**
- * How a voice device's conversation is answered (spec/16): by the account's
- * voice agent, or directly, with speech on the chat's host.
- */
-export const DeviceAnswer = z.enum(['agent', 'direct']);
-export type DeviceAnswer = z.infer<typeof DeviceAnswer>;
-
-/**
  * How a call started from an app's call button is answered (spec/07 § Two
  * kinds of call): `proxy` — the voice agent talks with the user and hands work
  * to the chat's agent; `direct` — the user's speech is the chat agent's turn and
@@ -213,14 +206,12 @@ export interface VoiceConfig {
   speechToText: SpeechToTextEngine;
   dictation: DictationConfig;
   meeting: MeetingEngine;
-  deviceAnswer: DeviceAnswer;
 }
 
 export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
   speechToText: DEFAULT_SPEECH_TO_TEXT,
   dictation: { phone: 'device', computer: 'whisper', tidy: false },
   meeting: 'local',
-  deviceAnswer: 'direct',
 };
 
 // --- the voice agent (spec/07 § The voice agent) ---------------------------
@@ -345,17 +336,18 @@ export function deriveVoiceSurface(args: {
 export type ConversationSurface = Exclude<VoiceSurface, 'dictation' | 'announcement'>;
 
 /**
- * The backend a conversation surface runs on. A call and hands-free are always
- * voice agent calls (spec/07 § Two kinds of call), on the account's one voice
- * agent setup; a voice device answers on the voice agent too unless its own
- * setting has it answer directly, with speech on the chat's host (`local`).
+ * The backend a conversation surface runs on. A call from an app and
+ * hands-free are voice agent calls (spec/07 § Two kinds of call); a voice
+ * device follows the account's one call mode like every call button: `proxy`
+ * is the voice agent, `direct` is the chat's agent with speech on the chat's
+ * host (`local`).
  */
 export function voiceBackendFor(
-  config: VoiceConfig,
+  callMode: CallMode,
   agent: VoiceAgentSetting,
   surface: ConversationSurface,
 ): VoiceBackend {
-  if (surface === 'device' && config.deviceAnswer === 'direct') return 'local';
+  if (surface === 'device' && callMode === 'direct') return 'local';
   // The Local voice agent is the host's own speech to text, text model and text to speech
   // run as one cascade; `local` is the turn-based tier that hands every utterance to the chat's agent.
   return agent.provider === 'local' ? 'cascade' : agent.provider;

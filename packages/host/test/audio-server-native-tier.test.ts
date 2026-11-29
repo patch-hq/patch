@@ -185,7 +185,6 @@ describe('audio server — voice config matrix selection', () => {
 
   test('a device answering with the voice agent dials Gemini Live like any other surface', async () => {
     server = await startServer({
-      voiceConfig: { deviceAnswer: 'agent' },
       geminiApiKey: 'test-key',
     });
     const ws = await openSocket(server.port, 's-device-1');

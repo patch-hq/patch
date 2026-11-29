@@ -63,6 +63,43 @@ describe('readVoiceCatalog', () => {
     expect(fetchImpl.calls[0]).toContain('"x-goog-api-key":"g-key"');
   });
 
+  test('Gemini and OpenAI offer only models that can run a call', async () => {
+    const live = (name: string, extra: Record<string, unknown> = {}) => ({
+      name: `models/${name}`,
+      displayName: name,
+      supportedGenerationMethods: ['bidiGenerateContent'],
+      ...extra,
+    });
+    const gemini = await readVoiceCatalog('gemini', 'g', {
+      fetchImpl: fakeFetch({
+        '/v1beta/models?pageSize=1000': {
+          models: [
+            live('gemini-live'),
+            live('gemini-live-translate'),
+            live('gemini-live-transcribe'),
+            live('gemini-robotics-live'),
+            live('genie-live'),
+            live('gemini-old-live', { description: 'Deprecated: use gemini-live.' }),
+          ],
+        },
+      }),
+    });
+    expect(gemini.models?.map((m) => m.id)).toEqual(['models/gemini-live']);
+    const openai = await readVoiceCatalog('openai', 'o', {
+      fetchImpl: fakeFetch({
+        '/v1/models': {
+          data: [
+            { id: 'gpt-realtime-2.1' },
+            { id: 'gpt-realtime-whisper' },
+            { id: 'gpt-realtime-translate' },
+            { id: 'gpt-4o-transcribe-realtime' },
+          ],
+        },
+      }),
+    });
+    expect(openai.models?.map((m) => m.id)).toEqual(['gpt-realtime-2.1']);
+  });
+
   test('OpenAI: realtime models (not transcription ones) and speech models, with the documented voices', async () => {
     const fetchImpl = fakeFetch({
       '/v1/models': {

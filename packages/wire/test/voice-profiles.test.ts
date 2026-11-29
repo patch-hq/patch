@@ -69,9 +69,8 @@ describe('voice profiles', () => {
     expect(Math.hypot(...two)).toBeCloseTo(1, 4);
   });
 
-  it('defaults to no profiles and the built-in spoken-aloud prompt', () => {
+  it('defaults to no profiles', () => {
     expect(DEFAULT_SHARED_SETTINGS.voiceProfiles).toEqual([]);
-    expect(DEFAULT_SHARED_SETTINGS.voiceDevicePrompt).toMatch(/out loud/);
   });
 
   it('accepts a profile in a settings patch and rejects a wrong-length voiceprint', () => {

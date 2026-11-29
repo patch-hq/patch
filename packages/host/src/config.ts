@@ -99,8 +99,6 @@ export interface HostConfig {
     /** `host.host.audioRelayHost` — see `loadConfig`'s comment above. */
     relayHost: string | undefined;
     whisperBackend: HostSpeechBackend;
-    /** True when no engine is named: the engine follows the installed model or the Groq key. */
-    speechAuto: boolean;
     /**
      * GROQ_API_KEY from the environment (required for whisperBackend='groq'
      * unless one is set from Settings → Hosts → Keys, which wins).
@@ -200,15 +198,15 @@ function strRequired(name: string, env: NodeJS.ProcessEnv): string {
   return v;
 }
 
-/** The speech engine a host's own state names; absent from host.json means `auto`. */
+/** The speech engine a host's own state names; absent from host.json means none is running yet. */
 export type HostSpeechBackend = 'off' | 'groq' | 'elevenlabs' | 'local' | 'parakeet' | 'mock';
 
 export interface LoadConfigOptions {
   env?: NodeJS.ProcessEnv;
   /**
    * The speech engine saved in this host's state (`host.json` → `speechBackend`,
-   * set from the `speechBackend` setting). Undefined is `auto`: an installed
-   * local model, else a Groq key, else none (spec/02 § Speech set-up).
+   * set from the account's `voiceConfig.speechToText`). Undefined until the
+   * host has read the settings: no engine is running.
    */
   speechBackend?: HostSpeechBackend | undefined;
 }
@@ -330,7 +328,6 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
       host: audioHost,
       relayHost: audioRelayHost,
       whisperBackend: whisperBackendRaw,
-      speechAuto: opts.speechBackend === undefined,
       groqApiKey: env['GROQ_API_KEY'],
       deepgramApiKey: env['DEEPGRAM_API_KEY'],
       assemblyaiApiKey: env['ASSEMBLYAI_API_KEY'],

@@ -28,6 +28,7 @@ import { clearRoute, getRoute, setRoute } from '../src/config';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { fixed, fonts, radii, space, useTheme } from '../src/lib/theme';
 import { pointUpdatesAtServer } from '../src/lib/updateSource';
+import { deviceIdentity } from '../src/lib/deviceIdentity';
 
 export default function Pair(): React.ReactElement {
   const [perm, requestPerm] = useCameraPermissions();
@@ -50,6 +51,7 @@ export default function Pair(): React.ReactElement {
       // leaves the device.
       const code = parsePairingUri(raw);
       const { publicKey: devicePublicKey } = getOrCreateDeviceKeypair();
+      const { deviceId, label } = deviceIdentity();
       // Aim at the server the code names for the pairing call itself, and put
       // the old aim back if it does not work out.
       const before = getRoute();
@@ -63,6 +65,8 @@ export default function Pair(): React.ReactElement {
           nonce: code.nonce,
           devicePublicKey,
           clientType: 'surface-mobile',
+          deviceId,
+          label,
         });
         saveCredential(res.credential);
         // Updates come from this server from the next launch (updateSource.ts).

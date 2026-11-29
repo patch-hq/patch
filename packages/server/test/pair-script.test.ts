@@ -48,6 +48,7 @@ describe('pairNewSurface', () => {
         nonce: payload.nonce,
         devicePublicKey: kp.publicKey,
         clientType: 'surface-mobile',
+        deviceId: 'device-22',
       }),
     });
     expect(res.status).toBe(200);
