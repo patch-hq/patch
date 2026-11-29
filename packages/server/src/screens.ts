@@ -11,6 +11,10 @@ import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { Logger } from 'pino';
 import {
+  CARD_DETAIL_MAX_CHARS,
+  CARD_MAX,
+  CARD_TEXT_MAX_CHARS,
+  GlanceCard,
   SCREEN_MAX_PAGES,
   SCREEN_PAGE_MAX_CHARS,
   ScreenPage,
@@ -20,6 +24,7 @@ import {
 const StoreFile = z
   .object({
     screens: z.record(z.string(), z.object({ pages: z.array(ScreenPage) }).strict()),
+    cards: z.array(GlanceCard).default([]),
   })
   .strict();
 
@@ -38,6 +43,10 @@ export interface ScreensDeps {
   isOnline: (screenId: string) => boolean;
   /** Called after a screen's pages change. */
   onChanged: (screenId: string) => void;
+  /** Called after the glance cards change (one shown, dismissed or expired). */
+  onCardsChanged: () => void;
+  /** Test seam: the clock. */
+  now?: () => number;
 }
 
 export interface ScreenOutcome {
@@ -49,6 +58,7 @@ export interface ScreenOutcome {
 export interface ScreenState {
   pages: ScreenPage[];
   focus: string | null;
+  cards: GlanceCard[];
 }
 
 const refuse = (message: string): ScreenOutcome => ({ ok: false, message });
@@ -60,8 +70,13 @@ export class ScreenService {
   private readonly pages = new Map<string, ScreenPage[]>();
   /** The page each screen was last told to bring to the front. */
   private readonly focus = new Map<string, string>();
+  /** Glance cards, oldest first. They belong to the account; each may be aimed at some screens. */
+  private cards: GlanceCard[] = [];
+  private expiry: NodeJS.Timeout | undefined;
+  private readonly now: () => number;
 
   constructor(private readonly deps: ScreensDeps) {
+    this.now = deps.now ?? Date.now;
     if (deps.file && existsSync(deps.file)) {
       // NO FALLBACK: a corrupt store throws here and the server will not start.
       const stored = StoreFile.parse(JSON.parse(readFileSync(deps.file, 'utf8')));
@@ -70,13 +85,41 @@ export class ScreenService {
         const last = s.pages[s.pages.length - 1];
         if (last) this.focus.set(id, last.id);
       }
+      this.cards = stored.cards;
+      this.dropExpired();
     }
+    this.arm();
+  }
+
+  close(): void {
+    clearTimeout(this.expiry);
+  }
+
+  /** The glance cards held now (expired ones are already gone). */
+  allCards(): GlanceCard[] {
+    return this.cards.map((c) => ({ ...c }));
+  }
+
+  /** The cards one screen shows: those for every screen and those aimed at it. */
+  cardsFor(screenId: string): GlanceCard[] {
+    return this.cards
+      .filter((c) => c.screens === undefined || c.screens.includes(screenId))
+      .map((c) => ({ ...c }));
+  }
+
+  /** The user tapped a card, on a screen or in an app: gone everywhere. */
+  dismissCard(cardId: string): boolean {
+    if (!this.cards.some((c) => c.id === cardId)) return false;
+    this.cards = this.cards.filter((c) => c.id !== cardId);
+    this.cardsChanged();
+    return true;
   }
 
   state(screenId: string): ScreenState {
     return {
       pages: (this.pages.get(screenId) ?? []).map((p) => ({ ...p })),
       focus: this.focus.get(screenId) ?? null,
+      cards: this.cardsFor(screenId),
     };
   }
 
@@ -99,6 +142,12 @@ export class ScreenService {
         return this.update(req);
       case 'remove':
         return this.remove(req);
+      case 'show_card':
+        return this.showCard(req);
+      case 'list_cards':
+        return this.listCards();
+      case 'dismiss_card':
+        return this.removeCard(req);
     }
   }
 
@@ -188,6 +237,100 @@ export class ScreenService {
     );
   }
 
+  private showCard(req: ScreensRequestEvent): ScreenOutcome {
+    const text = (req.text ?? '').trim();
+    if (text === '') return refuse('Give the card some text.');
+    if (text.length > CARD_TEXT_MAX_CHARS) {
+      return refuse(`The text is too long: ${CARD_TEXT_MAX_CHARS} characters at most.`);
+    }
+    const detail = (req.detail ?? '').trim();
+    if (detail.length > CARD_DETAIL_MAX_CHARS) {
+      return refuse(`The detail is too long: ${CARD_DETAIL_MAX_CHARS} characters at most.`);
+    }
+    if (req.until !== undefined && req.until <= this.now()) {
+      return refuse('That time has already passed.');
+    }
+    const ids: string[] = [];
+    for (const name of req.screens ?? []) {
+      const screen = this.pickScreen(name);
+      if (typeof screen === 'string') return refuse(screen);
+      ids.push(screen.id);
+    }
+    if (this.cards.length >= CARD_MAX) {
+      return refuse(`${CARD_MAX} cards are already showing. Dismiss one first.`);
+    }
+    const card: GlanceCard = {
+      id: randomBytes(3).toString('hex'),
+      text,
+      ...(detail !== '' ? { detail } : {}),
+      ...(req.until !== undefined ? { until: req.until } : {}),
+      ...(ids.length > 0 ? { screens: [...new Set(ids)] } : {}),
+    };
+    this.cards = [...this.cards, card];
+    this.cardsChanged();
+    return done(`Showing the card "${text}" (card ${card.id}) ${this.where(card)}.`);
+  }
+
+  private listCards(): ScreenOutcome {
+    if (this.cards.length === 0) return done('No cards are showing.');
+    return done(
+      this.cards
+        .map((c) => {
+          const until = c.until !== undefined ? `, until ${new Date(c.until).toISOString()}` : '';
+          return `"${c.text}" (${c.id}), ${this.where(c)}${until}`;
+        })
+        .join('\n'),
+    );
+  }
+
+  private removeCard(req: ScreensRequestEvent): ScreenOutcome {
+    const want = (req.card ?? '').trim();
+    const hits = this.cards.filter((c) => want === '' || c.id === want || same(c.text, want));
+    if (hits.length === 0) {
+      return refuse(want === '' ? 'No cards are showing.' : `No card matches "${want}".`);
+    }
+    if (hits.length > 1) {
+      return refuse(`Which card? ${hits.map((c) => `"${c.text}" (${c.id})`).join(', ')}.`);
+    }
+    const card = hits[0]!;
+    this.dismissCard(card.id);
+    return done(`Dismissed "${card.text}" everywhere.`);
+  }
+
+  /** "on every screen" or "on Kitchen, Hall". */
+  private where(card: GlanceCard): string {
+    if (card.screens === undefined) return 'on every screen';
+    const labels = this.deps.screens().filter((s) => card.screens!.includes(s.id));
+    return `on ${labels.map((s) => s.label).join(', ')}`;
+  }
+
+  private dropExpired(): boolean {
+    const now = this.now();
+    const live = this.cards.filter((c) => c.until === undefined || c.until > now);
+    if (live.length === this.cards.length) return false;
+    this.cards = live;
+    return true;
+  }
+
+  /** Wake at the next expiry (re-armed in slices: setTimeout is capped near 24.8 days). */
+  private arm(): void {
+    clearTimeout(this.expiry);
+    const next = Math.min(...this.cards.map((c) => c.until ?? Infinity));
+    if (next === Infinity) return;
+    const wait = Math.min(Math.max(0, next - this.now()), 2 ** 31 - 1);
+    this.expiry = setTimeout(() => {
+      if (this.dropExpired()) this.cardsChanged();
+      else this.arm();
+    }, wait);
+    this.expiry.unref();
+  }
+
+  private cardsChanged(): void {
+    this.arm();
+    this.save();
+    this.deps.onCardsChanged();
+  }
+
   private offlineNote(screen: ScreenInfo): string {
     return this.deps.isOnline(screen.id)
       ? ''
@@ -271,7 +414,7 @@ export class ScreenService {
     for (const [id, pages] of this.pages) if (known.has(id)) screens[id] = { pages };
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ screens }), 'utf8');
+    writeFileSync(tmp, JSON.stringify({ screens, cards: this.cards }), 'utf8');
     renameSync(tmp, file);
   }
 }

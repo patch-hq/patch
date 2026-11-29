@@ -3616,12 +3616,36 @@ export const ScreenPage = z
   .strict();
 export type ScreenPage = z.infer<typeof ScreenPage>;
 
+/** The most characters in a glance card's text and detail. */
+export const CARD_TEXT_MAX_CHARS = 120;
+export const CARD_DETAIL_MAX_CHARS = 300;
+/** How many glance cards Patch holds at once. */
+export const CARD_MAX = 20;
+
+/**
+ * A glance card (spec/16 § Glance cards): a small note an agent or a scheduled
+ * job puts on idle screens ("Bins out tonight"). It belongs to the account,
+ * not to a screen: dismissing it anywhere dismisses it everywhere.
+ */
+export const GlanceCard = z
+  .object({
+    id: z.string().min(1),
+    text: z.string().min(1).max(CARD_TEXT_MAX_CHARS),
+    detail: z.string().max(CARD_DETAIL_MAX_CHARS).optional(),
+    /** Epoch ms after which the server drops it. Absent: it stays until dismissed. */
+    until: z.number().optional(),
+    /** The screens it is for (ids). Absent: every screen. */
+    screens: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+export type GlanceCard = z.infer<typeof GlanceCard>;
+
 /** Host → server: a screen tool's action, from the voice or from a chat's agent. The server owns the state. */
 export const ScreensRequestEvent = z
   .object({
     type: z.literal('screens.request'),
     requestId: z.string().min(1),
-    action: z.enum(['list', 'show', 'update', 'remove']),
+    action: z.enum(['list', 'show', 'update', 'remove', 'show_card', 'list_cards', 'dismiss_card']),
     /** Which screen, by name or id. Empty picks the only one. */
     screen: z.string().optional(),
     /** `update` / `remove`: which page, by id or title. Empty picks the only one on that screen. */
@@ -3632,6 +3656,16 @@ export const ScreensRequestEvent = z
     html: z.string().optional(),
     /** `show` / `update`: draw it with no frame, filling the screen. */
     fullscreen: z.boolean().optional(),
+    /** `show_card`: the card's text. */
+    text: z.string().optional(),
+    /** `show_card`: a short line under the text. */
+    detail: z.string().optional(),
+    /** `show_card`: epoch ms after which the card goes by itself. */
+    until: z.number().optional(),
+    /** `show_card`: the screens it is for, by name or id. Absent: every screen. */
+    screens: z.array(z.string()).optional(),
+    /** `dismiss_card`: which card, by id or text. Empty picks the only one. */
+    card: z.string().optional(),
   })
   .strict();
 export type ScreensRequestEvent = z.infer<typeof ScreensRequestEvent>;
@@ -3648,6 +3682,15 @@ export const ScreensResponseEvent = z
   })
   .strict();
 export type ScreensResponseEvent = z.infer<typeof ScreensResponseEvent>;
+
+/** Server → surfaces: the glance cards now held (in the greeting and after each change). */
+export const CardsChangedEvent = z
+  .object({
+    type: z.literal('cards.changed'),
+    cards: z.array(GlanceCard),
+  })
+  .strict();
+export type CardsChangedEvent = z.infer<typeof CardsChangedEvent>;
 
 /** Host → server: a credential this host refreshed while running a turn. */
 export const SettingsSecretUpdateEvent = z
@@ -11462,6 +11505,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   TimersResponseEvent,
   ScreensRequestEvent,
   ScreensResponseEvent,
+  CardsChangedEvent,
   SettingsSecretUpdateEvent,
   SettingsAdoptRequestEvent,
   SettingsAdoptResponseEvent,
@@ -11824,6 +11868,7 @@ export const EVENT_SCHEMAS = {
   'timers.response': TimersResponseEvent,
   'screens.request': ScreensRequestEvent,
   'screens.response': ScreensResponseEvent,
+  'cards.changed': CardsChangedEvent,
   'settings.secret_update': SettingsSecretUpdateEvent,
   'settings.adopt.request': SettingsAdoptRequestEvent,
   'settings.adopt.response': SettingsAdoptResponseEvent,

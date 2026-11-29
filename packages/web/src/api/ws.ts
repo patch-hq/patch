@@ -997,6 +997,13 @@ export class PatchWs {
       );
       return;
     }
+    // spec/16 § Glance cards — every card, in the greeting and after each change.
+    if (event.type === 'cards.changed') {
+      void import('../stores/cardsStore.js').then((m) =>
+        m.useCardsStore.getState().apply(event.cards),
+      );
+      return;
+    }
     // spec/09 § bell — the agent-notification log changed; refetch.
     if (event.type === 'notifications.changed') {
       void import('../stores/notificationsStore.js').then((m) =>

@@ -126,10 +126,13 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_capture_screen',
         'patch_cancel_timer',
         'patch_cancel_wake',
+        'patch_dismiss_card',
+        'patch_list_cards',
         'patch_list_screens',
         'patch_list_timers',
         'patch_remove_from_screen',
         'patch_set_timer',
+        'patch_show_card',
         'patch_show_on_screen',
         'patch_update_screen',
         'patch_update_timer',
@@ -993,6 +996,29 @@ describe('screen tools — full MCP round-trip through the shared screens reques
       { action: 'remove', page: 'Carbonara' },
       { action: 'list' },
     ]);
+  });
+
+  it('card tools send the show_card, list_cards and dismiss_card requests', async () => {
+    asked.length = 0;
+    await call('patch_show_card', {
+      text: 'Bins out tonight',
+      until: '2026-12-04T22:00:00+00:00',
+      screens: ['Kitchen'],
+    });
+    await call('patch_list_cards', {});
+    await call('patch_dismiss_card', { card: 'Bins out tonight' });
+    expect(asked).toEqual([
+      {
+        action: 'show_card',
+        text: 'Bins out tonight',
+        until: Date.parse('2026-12-04T22:00:00+00:00'),
+        screens: ['Kitchen'],
+      },
+      { action: 'list_cards' },
+      { action: 'dismiss_card', card: 'Bins out tonight' },
+    ]);
+    const bad = await call('patch_show_card', { text: 'x', until: 'bin day' });
+    expect(bad.isError).toBe(true);
   });
 
   it('a refusal is the tool error, with the reason', async () => {

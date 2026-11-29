@@ -12,7 +12,7 @@
 // handler imports this.
 
 import { z } from 'zod';
-import { ScreenPage } from './events.js';
+import { GlanceCard, ScreenPage } from './events.js';
 
 /**
  * The address that turns a browser or WebView into a screen: Patch's display
@@ -81,7 +81,14 @@ export const DeviceScreenDismissedFrame = z
   .strict();
 export type DeviceScreenDismissedFrame = z.infer<typeof DeviceScreenDismissedFrame>;
 
+/** A screen's user tapped a glance card: the server drops it everywhere. */
+export const DeviceCardDismissedFrame = z
+  .object({ type: z.literal('card_dismissed'), cardId: z.string().min(1) })
+  .strict();
+export type DeviceCardDismissedFrame = z.infer<typeof DeviceCardDismissedFrame>;
+
 export const DeviceControlInbound = z.discriminatedUnion('type', [
+  DeviceCardDismissedFrame,
   DeviceScreenDismissedFrame,
   DeviceTimerStoppedFrame,
   DeviceHelloFrame,
@@ -197,6 +204,8 @@ export const DeviceScreenFrame = z
     type: z.literal('screen'),
     pages: z.array(ScreenPage),
     focus: z.string().min(1).nullable(),
+    /** The glance cards for this screen (those for every screen, and those for it). */
+    cards: z.array(GlanceCard),
   })
   .strict();
 export type DeviceScreenFrame = z.infer<typeof DeviceScreenFrame>;

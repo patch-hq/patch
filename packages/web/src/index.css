@@ -8298,6 +8298,24 @@ button.view-file-download {
   padding: 2px 4px;
 }
 
+.cards-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 6px 16px;
+  font-size: var(--text-min);
+  border-bottom: 1px solid var(--line);
+}
+.card-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-detail {
+  color: var(--ink-3);
+  opacity: 0.7;
+}
+
 .offline-banner {
   background: var(--waiting-tint);
   color: var(--waiting);

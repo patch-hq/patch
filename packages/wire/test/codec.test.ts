@@ -416,6 +416,10 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     ok: true,
     message: 'Showing "Carbonara" on Kitchen (page a1b2c3).',
   },
+  'cards.changed': {
+    type: 'cards.changed',
+    cards: [{ id: 'c1', text: 'Bins out tonight', detail: 'Green bin too', screens: ['k1'] }],
+  },
   'settings.secret_update': {
     type: 'settings.secret_update',
     hostId: 'host-a',

@@ -11,6 +11,7 @@ import { createSpeechEngineReporter, type SpeechEngineReporter } from '@patch/wi
 import { currentSpeechEngines } from '../lib/directCall';
 import { useNotificationsStore } from '../stores/notificationsStore';
 import { useTimersStore } from '../stores/timersStore';
+import { useCardsStore } from '../stores/cardsStore';
 import { dismissStoppedTimerNotifications } from '../lib/timerNotifications';
 import { useViewPositionStore } from '../stores/viewPositionStore';
 import { AppState, type AppStateStatus, type NativeEventSubscription } from 'react-native';
@@ -926,6 +927,11 @@ export class PatchWs {
       void dismissStoppedTimerNotifications(event.timers).catch((e: Error) =>
         useUiStore.getState().pushError(`clearing timer notification failed: ${e.message}`),
       );
+      return;
+    }
+    // spec/16 § Glance cards — every card, in the greeting and after each change.
+    if (event.type === 'cards.changed') {
+      useCardsStore.getState().apply(event.cards);
       return;
     }
     // spec/09 § bell — the agent-notification log changed; refetch.

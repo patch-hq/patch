@@ -312,6 +312,39 @@ describe('voice device control on the server', () => {
     kitchen.ws.close();
   });
 
+  const lastCards = (l: Log): Array<{ id: string; text: string }> =>
+    (l.frames.filter((f) => f.type === 'screen').at(-1)?.cards ?? []) as Array<{
+      id: string;
+      text: string;
+    }>;
+
+  it('a card reaches the screens it is for, and a tap on one screen takes it off every screen', async () => {
+    await start({ managerChat: true });
+    const kitchen = await addScreen('Kitchen');
+    const hall = await addScreen('Hall');
+    await kitchen.log.waitFor(() => kitchen.log.frames.some((f) => f.type === 'screen'));
+    expect(lastCards(kitchen.log)).toEqual([]);
+
+    expect(screensAsk({ action: 'show_card', text: 'Bins out tonight' }).ok).toBe(true);
+    expect(screensAsk({ action: 'show_card', text: 'Hall only', screens: ['Hall'] }).ok).toBe(true);
+    await hall.log.waitFor(() => lastCards(hall.log).length === 2);
+    await kitchen.log.waitFor(() => lastCards(kitchen.log).length === 1);
+    expect(lastCards(kitchen.log)[0]!.text).toBe('Bins out tonight');
+
+    kitchen.ws.send(
+      JSON.stringify({ type: 'card_dismissed', cardId: lastCards(kitchen.log)[0]!.id }),
+    );
+    await hall.log.waitFor(() => lastCards(hall.log).length === 1);
+    await kitchen.log.waitFor(() => lastCards(kitchen.log).length === 0);
+    expect(lastCards(hall.log)[0]!.text).toBe('Hall only');
+
+    // A card that is not there is an error to the screen, not a silent no-op.
+    kitchen.ws.send(JSON.stringify({ type: 'card_dismissed', cardId: 'nope' }));
+    await kitchen.log.waitFor(() => kitchen.log.frames.some((f) => f.type === 'error'));
+    kitchen.ws.close();
+    hall.ws.close();
+  });
+
   it('a ringing timer set by a voice device rings on a screen too, and a screen has no wake word', async () => {
     await start({ managerChat: true });
     const speaker = connect(await deviceJwt('dev-kitchen'));

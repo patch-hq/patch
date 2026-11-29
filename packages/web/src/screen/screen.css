@@ -160,6 +160,43 @@ button {
   margin-top: 3vh;
 }
 
+/* Glance cards: a small note under the clock, or a thin strip under a page. */
+.cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 22px;
+  margin-top: 6vh;
+}
+.card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 22px 30px;
+  border-radius: 24px;
+  background: var(--card);
+  border: 2px solid var(--line);
+  font-size: 32px;
+  color: var(--ink2);
+  text-align: left;
+}
+.card .detail {
+  color: var(--ink3);
+  font-size: 0.75em;
+}
+.cards.strip {
+  flex: none;
+  margin: 0;
+  gap: 1.4vmin;
+  padding: 0 2.8vmin 2.4vmin;
+}
+.strip .card {
+  padding: 1.2vmin 2.4vmin;
+  border-radius: 3vmin;
+  font-size: 2.8vmin;
+  gap: 1.4vmin;
+}
+
 /* One timer fills the screen. Everything is sized from the height so it fits a landscape tablet. */
 .now {
   position: fixed;

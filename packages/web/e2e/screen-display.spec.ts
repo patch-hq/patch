@@ -12,7 +12,7 @@ const TOKEN = `h.${b64({ surface_id: 'scr1', surface_kind: 'screen' })}.s`;
 interface Socket {
   ws: WebSocketRoute;
   sent: Array<Record<string, unknown>>;
-  screen(pages: object[], focus: string | null): void;
+  screen(pages: object[], focus: string | null, cards?: object[]): void;
   timers(timers: object[]): void;
 }
 
@@ -26,8 +26,8 @@ async function open(page: Page): Promise<Socket> {
   });
   await page.goto(PAGE);
   await expect.poll(() => socket.sent.find((f) => f.type === 'hello')).toBeTruthy();
-  socket.screen = (pages, focus) =>
-    socket.ws.send(JSON.stringify({ type: 'screen', pages, focus }));
+  socket.screen = (pages, focus, cards = []) =>
+    socket.ws.send(JSON.stringify({ type: 'screen', pages, focus, cards }));
   socket.timers = (timers) =>
     socket.ws.send(JSON.stringify({ type: 'timers', serverNow: Date.now(), timers }));
   return socket;
@@ -231,4 +231,40 @@ test('a token in the address is kept and removed from it', async ({ page }) => {
     .poll(() => page.evaluate(() => localStorage.getItem('patch.screen.token.v1')))
     .toBe(TOKEN);
   expect(new URL(page.url()).hash).toBe('');
+});
+
+test('glance cards sit under the idle clock, show in a strip under a page, and a tap dismisses one', async ({
+  page,
+}) => {
+  const s = await open(page);
+  const cards = [
+    { id: 'c1', text: 'Bins out tonight', detail: 'Green bin too' },
+    { id: 'c2', text: 'Post the form' },
+  ];
+  s.screen([], null, cards);
+  await expect(page.locator('.idle .card')).toHaveCount(2);
+  await expect(page.locator('.idle .card').first()).toContainText('Bins out tonight');
+  await expect(page.locator('.idle .card .detail')).toHaveText('Green bin too');
+  await expect(page.locator('.strip')).toBeHidden();
+
+  await page.locator('.idle .card', { hasText: 'Post the form' }).click();
+  await expect
+    .poll(() => s.sent.find((f) => f.type === 'card_dismissed'))
+    .toEqual({ type: 'card_dismissed', cardId: 'c2' });
+  // The card stays until the server says it is gone: the page never decides that itself.
+  await expect(page.locator('.idle .card')).toHaveCount(2);
+  s.screen([], null, cards.slice(0, 1));
+  await expect(page.locator('.idle .card')).toHaveCount(1);
+
+  // With a page showing, the same cards are a strip; a full-screen page has none.
+  s.screen([pageOf('a', 'Carbonara', '<h1>Hi</h1>')], 'a', cards.slice(0, 1));
+  await expect(page.locator('.strip .card')).toHaveCount(1);
+  await expect(page.locator('.idle')).toBeHidden();
+  s.screen([pageOf('a', 'Carbonara', '<h1>Hi</h1>', true)], 'a', cards.slice(0, 1));
+  await expect(page.locator('.strip')).toBeHidden();
+
+  // Gone from the server: gone from the page, and the clock stays clean.
+  s.screen([], null, []);
+  await expect(page.locator('.idle .card')).toHaveCount(0);
+  await expect(page.locator('.idle .cards')).toBeHidden();
 });

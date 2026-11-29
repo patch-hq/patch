@@ -88,6 +88,7 @@ describe('device-control wire codec', () => {
       type: 'screen',
       pages: [{ id: 'a1b2c3', title: 'Carbonara', html: '<h1/>', fullscreen: false }],
       focus: 'a1b2c3',
+      cards: [{ id: 'c1', text: 'Bins out tonight' }],
     };
     expect(JSON.parse(encodeDeviceControl(frame))).toEqual(frame);
     expect(

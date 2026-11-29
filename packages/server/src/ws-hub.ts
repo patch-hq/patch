@@ -186,6 +186,8 @@ export interface WsHubDeps {
   sharedSettings?: () => WireEvent;
   /** Every live timer, sent in every greeting so a surface that reconnects is current. */
   timersSnapshot?: () => WireEvent;
+  /** The glance cards held now, sent in the greeting (spec/16 § Glance cards). */
+  cardsSnapshot?: () => WireEvent;
   registry: Registry;
   presence: PresenceTracker;
   hostLink: HostLink;
@@ -1407,6 +1409,8 @@ export class WsHub {
     if (shared) socket.send(encode(shared));
     const timersNow = this.deps.timersSnapshot?.();
     if (timersNow) socket.send(encode(timersNow));
+    const cardsNow = this.deps.cardsSnapshot?.();
+    if (cardsNow) socket.send(encode(cardsNow));
 
     return conn;
   }

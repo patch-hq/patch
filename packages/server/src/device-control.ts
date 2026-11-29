@@ -127,6 +127,8 @@ export interface DeviceControlHandle {
   syncTimers(timers: Timer[]): void;
   /** Tell a screen what it now shows. */
   syncScreen(screenId: string): void;
+  /** Tell every connected screen what it now shows (the glance cards changed). */
+  syncScreens(): void;
   /** Close a device's connection (after its token is revoked). */
   disconnect(deviceId: string): void;
 }
@@ -182,6 +184,10 @@ export function registerDeviceControlRoute(
   const syncScreen = (screenId: string): void => {
     const e = live.get(screenId);
     if (e && deps.screens) send(e.socket, { type: 'screen', ...deps.screens.state(screenId) });
+  };
+
+  const syncScreens = (): void => {
+    for (const [id, e] of live) if (e.presence.kind === 'screen') syncScreen(id);
   };
 
   /**
@@ -383,6 +389,11 @@ export function registerDeviceControlRoute(
                   send(socket, { type: 'error', message: `no page ${frame.pageId}` });
                 }
                 return;
+              case 'card_dismissed':
+                if (kind !== 'screen' || !deps.screens?.dismissCard(frame.cardId)) {
+                  send(socket, { type: 'error', message: `no card ${frame.cardId}` });
+                }
+                return;
               case 'ring_accepted':
               case 'ring_dismissed':
                 // Rings are not routed through the server yet; nothing to accept.
@@ -483,6 +494,7 @@ export function registerDeviceControlRoute(
     announce,
     syncTimers,
     syncScreen,
+    syncScreens,
     disconnect: (deviceId: string): void => {
       const entry = live.get(deviceId);
       if (entry) entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');

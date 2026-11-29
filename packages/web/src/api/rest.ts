@@ -424,6 +424,9 @@ export const api = {
   /** spec/16 § Timers and alarms — pause, resume, add time, rename or cancel one; the answer is a sentence. */
   timerAction: (req: TimerRequest) =>
     request<{ ok: true; message: string }>('/api/timers', { method: 'POST', body: req }),
+  /** spec/16 § Glance cards — dismiss one; it goes from every screen and app. */
+  dismissCard: (id: string) =>
+    request<{ ok: true }>(`/api/cards/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** spec/16 § Who is speaking — a recorded sample's voiceprint, from the Manager's home host. */
   voiceprint: (pcm: string) =>
     request<{ voiceprint: number[]; seconds: number }>('/api/voice/voiceprint', {

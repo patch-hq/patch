@@ -121,21 +121,29 @@ describe('the Timers Agent switch covers the agent timer tools', () => {
 });
 
 describe('the Screens group', () => {
-  it('has a Voice and an Agent switch over the four screen tools', () => {
+  it('has a Voice and an Agent switch over the screen and card tools', () => {
     const g = TOOL_GROUPS.find((x) => x.id === 'screens')!;
     expect(g.tools).toEqual([
       'list_screens',
       'show_on_screen',
       'update_screen',
       'remove_from_screen',
+      'show_card',
+      'list_cards',
+      'dismiss_card',
     ]);
+    expect(toolGroupOf('show_card')).toBe('screens');
+    expect(agentToolGroupOf('mcp__patch__patch_show_card')).toBe('screens');
     expect(toolGroupOf('show_on_screen')).toBe('screens');
     expect(agentToolGroupOf('mcp__patch__patch_show_on_screen')).toBe('screens');
   });
-  it('turning the Agent switch off disables list, show, update and remove', () => {
+  it('turning the Agent switch off disables the screen and card tools', () => {
     expect(agentDisabledToolIds(['screens']).sort()).toEqual([
+      'mcp__patch__patch_dismiss_card',
+      'mcp__patch__patch_list_cards',
       'mcp__patch__patch_list_screens',
       'mcp__patch__patch_remove_from_screen',
+      'mcp__patch__patch_show_card',
       'mcp__patch__patch_show_on_screen',
       'mcp__patch__patch_update_screen',
     ]);
