@@ -15,6 +15,17 @@ import { isRelayablePath } from '../src/api-rpc-bridge.js';
 type Res = Extract<WireEvent, { type: 'patch.api.response' }>;
 let n = 0;
 
+describe('isRelayablePath: chat rename and pin', () => {
+  it('relays the chat ops the CLI names', () => {
+    expect(isRelayablePath('/api/chats/c1/rename')).toBe(true);
+    expect(isRelayablePath('/api/chats/c1/pin')).toBe(true);
+  });
+  it('still refuses other chat paths', () => {
+    expect(isRelayablePath('/api/chats/c1/delete')).toBe(false);
+    expect(isRelayablePath('/api/chats/c1/rename/extra')).toBe(false);
+  });
+});
+
 describe('isRelayablePath: finished chats', () => {
   it('relays the finished-chats status and send-now routes for the CLI', () => {
     expect(isRelayablePath('/api/manager/finished')).toBe(true);
