@@ -35,6 +35,7 @@ afterEach(async () => {
 test('a code naming a server pairs with it directly and remembers its address', async () => {
   const joined = await joinServer(encodePairingUri({ nonce: 'N0nce', server: origin }), {
     label: 'Tom’s Mac',
+    deviceId: 'machine-hash',
   });
   assert.deepEqual(joined, {
     connection: { mode: 'remote', server: origin },
@@ -44,12 +45,14 @@ test('a code naming a server pairs with it directly and remembers its address', 
   assert.equal(seen.body?.['nonce'], 'N0nce');
   assert.equal(seen.body?.['clientType'], 'surface-desktop');
   assert.equal(seen.body?.['label'], 'Tom’s Mac');
+  assert.equal(seen.body?.['deviceId'], 'machine-hash');
   assert.match(String(seen.body?.['devicePublicKey']), /^[A-Za-z0-9_-]{43}$/);
 });
 
 test('pasting the code with the whitespace a terminal puts round it is fine', async () => {
   const joined = await joinServer(`\n  ${encodePairingUri({ nonce: 'n', server: origin })}  \n`, {
     label: 'x',
+    deviceId: 'd',
   });
   assert.equal(joined.connection.mode, 'remote');
 });
@@ -57,14 +60,17 @@ test('pasting the code with the whitespace a terminal puts round it is fine', as
 test('says why when the server refuses the code', async () => {
   answer = { status: 400, body: { error: 'pairing nonce expired' } };
   await assert.rejects(
-    joinServer(encodePairingUri({ nonce: 'old', server: origin }), { label: 'x' }),
+    joinServer(encodePairingUri({ nonce: 'old', server: origin }), { label: 'x', deviceId: 'd' }),
     /pairing nonce expired/,
   );
 });
 
 test('says so when the server cannot be reached', async () => {
   await assert.rejects(
-    joinServer(encodePairingUri({ nonce: 'n', server: 'http://127.0.0.1:1' }), { label: 'x' }),
+    joinServer(encodePairingUri({ nonce: 'n', server: 'http://127.0.0.1:1' }), {
+      label: 'x',
+      deviceId: 'd',
+    }),
     /Could not reach http:\/\/127\.0\.0\.1:1/,
   );
 });
@@ -72,14 +78,17 @@ test('says so when the server cannot be reached', async () => {
 test('says so when what came back is not a credential', async () => {
   answer = { status: 200, body: { nope: true } };
   await assert.rejects(
-    joinServer(encodePairingUri({ nonce: 'n', server: origin }), { label: 'x' }),
+    joinServer(encodePairingUri({ nonce: 'n', server: origin }), { label: 'x', deviceId: 'd' }),
     /no credential/,
   );
 });
 
 test('refuses what is not a pairing code, naming the thing it wanted', async () => {
-  await assert.rejects(joinServer('https://patch.example.com', { label: 'x' }), /patch-pair/);
-  await assert.rejects(joinServer('', { label: 'x' }), /patch-pair/);
+  await assert.rejects(
+    joinServer('https://patch.example.com', { label: 'x', deviceId: 'd' }),
+    /patch-pair/,
+  );
+  await assert.rejects(joinServer('', { label: 'x', deviceId: 'd' }), /patch-pair/);
 });
 
 test('a code naming a relay pairs through it, end to end, and keeps the bridge port to listen on', async () => {
@@ -102,7 +111,11 @@ test('a code naming a relay pairs through it, end to end, and keeps the bridge p
         serverKey: toBase64Url(identity.publicKey),
       },
     });
-    const joined = await joinServer(code, { label: 'x', bridgePort: async () => 45678 });
+    const joined = await joinServer(code, {
+      label: 'x',
+      deviceId: 'd',
+      bridgePort: async () => 45678,
+    });
     assert.equal(joined.credential, 'cred.jwt.value');
     assert.equal(joined.connection.mode, 'relay');
     assert.equal((joined.connection as { port: number }).port, 45678);
@@ -125,7 +138,10 @@ test('says so when the server behind a relay is not there', async () => {
         serverKey: toBase64Url(id.publicKey),
       },
     });
-    await assert.rejects(joinServer(code, { label: 'x', bridgePort: async () => 1 }), /offline/);
+    await assert.rejects(
+      joinServer(code, { label: 'x', deviceId: 'd', bridgePort: async () => 1 }),
+      /offline/,
+    );
   } finally {
     await relay.close();
   }

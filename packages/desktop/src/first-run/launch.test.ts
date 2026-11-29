@@ -48,6 +48,7 @@ function ui(choices: Array<Choice>) {
 const base = () => ({
   file: join(scratch, 'connection.json'),
   label: 'Test Mac',
+  deviceId: 'machine-hash',
   startLocal: async () => assert.fail('no local server expected'),
   installHost: async () => assert.fail('no host install expected'),
 });

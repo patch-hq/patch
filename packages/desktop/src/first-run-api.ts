@@ -15,6 +15,7 @@ export interface FirstRunApi {
     execPath: string;
     relayUrl: string;
     label: string;
+    deviceId: string;
     ui: {
       choose(): Promise<SetupChoice>;
       progress(message: string): void;
