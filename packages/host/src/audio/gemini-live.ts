@@ -55,6 +55,8 @@
 // generating: the user speaking over one it has finished, which is still
 // playing on the surface, is a barge-in the host makes itself.
 
+import { limitAudioError, providerLimitFrom } from './providerLimits.js';
+import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
 import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/audio';
@@ -556,7 +558,9 @@ export class GeminiLiveSession implements VoiceSessionLike {
         { sessionId: this.init.sessionId, err: err.message },
         'gemini-live: failed to open native session',
       );
-      this.die(`native voice session failed to open: ${err.message}`);
+      const limit = providerLimitFrom('gemini', { text: err.message });
+      if (limit) this.dieLimit(limit);
+      else this.die(`native voice session failed to open: ${err.message}`);
     });
   }
 
@@ -571,6 +575,18 @@ export class GeminiLiveSession implements VoiceSessionLike {
       sessionId: this.init.sessionId,
     });
     this.deps.onFatal?.(message);
+  }
+
+  /** The account is out of credits: say so, in the provider's name, and end the call. */
+  private dieLimit(limit: HostVoiceLimit): void {
+    if (this.fatal || this.closed) return;
+    this.fatal = true;
+    this.deps.logger.error(
+      { sessionId: this.init.sessionId, limit },
+      'gemini-live: out of credits',
+    );
+    this.deps.sendAudio(limitAudioError(limit, this.init.sessionId));
+    this.deps.onFatal?.(providerLimitMessage(limit));
   }
 
   /** The provider's session limit ended this session: the call carries on in a new one. */
@@ -1278,7 +1294,12 @@ export class GeminiLiveSession implements VoiceSessionLike {
     }
     // NO SILENT FAILURES: Gemini hanging up on an open call used to be only a
     // log line, leaving the surface on "Listening" over a dead engine.
-    this.die(`Gemini Live closed the session (code ${code ?? 'unknown'}${why ? `: ${why}` : ''})`);
+    const limit = providerLimitFrom('gemini', { wsCode: code, text: why });
+    if (limit) this.dieLimit(limit);
+    else
+      this.die(
+        `Gemini Live closed the session (code ${code ?? 'unknown'}${why ? `: ${why}` : ''})`,
+      );
     const waiters = this.setupCompleteWaiters;
     this.setupCompleteWaiters = [];
     for (const w of waiters) w();

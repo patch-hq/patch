@@ -24,6 +24,7 @@ import {
   endpointIdFor,
   providerDescriptor,
   providerForBackendId,
+  providerAttentionLines,
   providerKeyInfo,
   type ModelEndpoint,
   type ModelEndpointApi,
@@ -908,12 +909,17 @@ export function ProviderKeys(): React.ReactElement {
           : env.length > 0
             ? `From the environment on ${env.map((h) => hostName(h)).join(', ')}`
             : 'Not set';
+        const attention = providerAttentionLines(
+          k.id,
+          k.set ? k.check : undefined,
+          Object.values(hosts).flatMap((h) => (h.host ? [h.host] : [])),
+        );
         return (
           <Row
             key={k.id}
             testID={row}
             title={label}
-            subtitle={status}
+            subtitle={[status, ...attention].join('\n')}
             subtitleTestID={`${row}-status`}
             right={
               editing === k.id ? null : (

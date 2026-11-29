@@ -17,6 +17,8 @@ export interface PlanCredits {
   left: number;
   /** The plan may spend past its credits as paid usage. */
   usageBilled: boolean;
+  /** ms epoch the credits renew, when ElevenLabs says. */
+  resetsAt?: number;
 }
 
 interface Deps {
@@ -68,6 +70,7 @@ export async function fetchPlanCredits(deps: Deps): Promise<PlanCredits> {
     character_count?: number;
     character_limit?: number;
     allowed_to_extend_character_limit?: boolean;
+    next_character_count_reset_unix?: number;
   };
   if (typeof s.character_count !== 'number' || typeof s.character_limit !== 'number') {
     throw new Error('ElevenLabs subscription reply has no credit counts');
@@ -77,5 +80,9 @@ export async function fetchPlanCredits(deps: Deps): Promise<PlanCredits> {
     limit: s.character_limit,
     left: Math.max(0, s.character_limit - s.character_count),
     usageBilled: s.allowed_to_extend_character_limit === true,
+    ...(typeof s.next_character_count_reset_unix === 'number' &&
+    s.next_character_count_reset_unix > 0
+      ? { resetsAt: s.next_character_count_reset_unix * 1000 }
+      : {}),
   };
 }

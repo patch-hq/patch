@@ -238,6 +238,27 @@ describe('Voice agent', () => {
     });
   });
 
+  it('says beside the provider that its credits are out, and when they return', async () => {
+    setup();
+    reportHost('d1', {
+      hostName: 'hetzner',
+      voiceKeys: { gemini: true, openai: false, groq: false },
+      voiceCatalog: CATALOG,
+      voiceLimits: [{ provider: 'gemini', resetsAt: Date.UTC(2026, 10, 30, 10, 4) }],
+    });
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('voice-attention-0')).toHaveTextContent(
+      'Out of credits · resets 10:04 UTC 30 Nov',
+    );
+  });
+
+  it('says nothing beside a provider that has credits', async () => {
+    setup();
+    renderSettings('/settings/voice');
+    await screen.findByTestId('voice-agent-provider');
+    expect(screen.queryByTestId('voice-attention-0')).toBeNull();
+  });
+
   it('says why there is no list: a failed read, or no key anywhere', async () => {
     setup();
     reportHost('d1', {

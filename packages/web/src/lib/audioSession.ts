@@ -14,6 +14,7 @@
 
 import {
   AUDIO_NOTICE_CODES,
+  AUDIO_WHOLE_SENTENCE_CODES,
   decodeAudio,
   heartbeatEcho,
   type AudioCallLogEvent,
@@ -451,10 +452,10 @@ function dispatchFrame(frame: AudioEvent, cb: AudioSessionCallbacks, stopTts: ()
         cb.onNotice?.(frame.message);
         return;
       }
-      // `voice_key_missing` is already the whole sentence (key, host, the
-      // Settings → Voice fix); every other code keeps its code prefix.
+      // Some messages are already the whole sentence (what is wrong, where to
+      // fix it); every other code keeps its code prefix.
       cb.onError(
-        frame.code === 'voice_key_missing' || frame.code === 'mic_silent'
+        AUDIO_WHOLE_SENTENCE_CODES.has(frame.code)
           ? frame.message
           : `${frame.code}: ${frame.message}`,
       );

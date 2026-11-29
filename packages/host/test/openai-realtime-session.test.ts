@@ -405,7 +405,7 @@ describe('OpenAIRealtimeSession', () => {
     const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
     ws.serverSend({
       type: 'response.done',
-      response: { status: 'failed', status_details: { error: { message: 'insufficient_quota' } } },
+      response: { status: 'failed', status_details: { error: { message: 'server_error' } } },
     });
     ws.serverSend({ type: 'error', error: { code: 'rate_limit_exceeded', message: 'slow down' } });
     ws.serverSend({
@@ -422,7 +422,7 @@ describe('OpenAIRealtimeSession', () => {
       'openai_unavailable',
       'openai_unavailable',
     ]);
-    expect(errors[0]!.message).toContain('insufficient_quota');
+    expect(errors[0]!.message).toContain('server_error');
     expect(errors[1]!.message).toContain('rate_limit_exceeded');
     expect(errors[2]!.message).toContain('bad audio');
     // Mid-session errors are loud but not fatal — the provider socket is still up.
@@ -1120,5 +1120,65 @@ describe('one response at a time', () => {
     ws.serverSend({ type: 'response.created' });
     ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
     expect(ws.ofType('response.create')).toHaveLength(2);
+  });
+});
+
+describe('OpenAIRealtimeSession — out of credits', () => {
+  const limitEvent = {
+    type: 'audio.error',
+    code: 'voice_provider_limit',
+    message: 'OpenAI is out of credits. Switch provider in Settings → Voice calls.',
+    provider: 'openai',
+    sessionId: 'sess-1',
+  };
+
+  test('insufficient_quota ends the call saying the account is out of credits', async () => {
+    const { deps, events, onFatal, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend({
+      type: 'error',
+      error: { code: 'insufficient_quota', message: 'You exceeded your current quota' },
+    });
+    expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
+    expect(onFatal).toHaveBeenCalledWith(limitEvent.message);
+  });
+
+  test('insufficient_quota while connecting says the same', async () => {
+    const { deps, events, onFatal, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    session.onSessionStart();
+    await vi.waitFor(() => expect(last.ws).toBeDefined());
+    last.ws!.emit('open');
+    await vi.waitFor(() => expect(last.ws!.ofType('session.update')).toHaveLength(1));
+    last.ws!.serverSend({ type: 'error', error: { code: 'insufficient_quota', message: 'quota' } });
+    await vi.waitFor(() => expect(onFatal).toHaveBeenCalledTimes(1));
+    expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
+  });
+
+  test('a failed reply for insufficient_quota says the same', async () => {
+    const { deps, events, onFatal, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend({
+      type: 'response.done',
+      response: {
+        status: 'failed',
+        status_details: { error: { code: 'insufficient_quota', message: 'billing' } },
+      },
+    });
+    expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
+    expect(onFatal).toHaveBeenCalledTimes(1);
+  });
+
+  test('a busy-minute rate limit is not out of credits', async () => {
+    const { deps, events, onFatal, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend({ type: 'error', error: { code: 'rate_limit_exceeded', message: 'slow down' } });
+    expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
+      code: 'openai_unavailable',
+    });
+    expect(onFatal).not.toHaveBeenCalled();
   });
 });

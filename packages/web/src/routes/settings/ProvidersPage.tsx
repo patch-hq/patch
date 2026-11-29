@@ -10,6 +10,8 @@ import {
   ownSettingsGroups,
   type OwnSettingsGroup,
   providerKeyCheckText,
+  voiceLimitFor,
+  voiceLimitStatus,
   providerKeyInfo,
   type ProviderKeyId,
   type ProviderDescriptor,
@@ -285,6 +287,12 @@ function ProviderKeys(): JSX.Element {
   const [editing, setEditing] = useState<ProviderKeyId | null>(null);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const presence = usePresenceStore((s) => s.hosts);
+  const limitFor = (id: ProviderKeyId): ReturnType<typeof voiceLimitFor> =>
+    voiceLimitFor(
+      Object.values(presence).flatMap((h) => (h.host ? [h.host] : [])),
+      id,
+    );
   if (shared === null) {
     return (
       <div className="set-card">
@@ -345,6 +353,11 @@ function ProviderKeys(): JSX.Element {
                 <span className="set-sub" data-testid={`${row}-status`}>
                   {status}
                 </span>
+                {limitFor(k.id) !== undefined ? (
+                  <span className="set-sub set-sub-error" data-testid={`${row}-limit`}>
+                    {voiceLimitStatus(limitFor(k.id)!)}
+                  </span>
+                ) : null}
                 {k.set && k.check ? (
                   <span
                     className={`set-sub${k.check.status === 'ok' ? '' : ' set-sub-error'}`}

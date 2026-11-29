@@ -9,6 +9,7 @@
 // in-flight Kokoro stream, drop buffered TTS PCM, transition straight to
 // 'listening' (or 'transcribing' if VAD-end then arrives quickly).
 
+import { audioErrorFor } from './providerLimits.js';
 import type { Logger } from 'pino';
 import type { ChatInputSource, WireEvent } from '@patch/wire';
 import type { AudioSurfaceKind, AudioSessionMode } from '@patch/wire/audio';
@@ -853,12 +854,9 @@ export class VoiceSession implements VoiceSessionLike {
         { sessionId: this.init.sessionId, err: (err as Error).message },
         'voice-session: STT failed',
       );
-      this.deps.sendAudio({
-        type: 'audio.error',
-        code: 'whisper_unavailable',
-        message: (err as Error).message,
-        sessionId: this.init.sessionId,
-      });
+      this.deps.sendAudio(
+        audioErrorFor(err, 'whisper_unavailable', (err as Error).message, this.init.sessionId),
+      );
       this.setState('listening');
       return;
     }
@@ -1153,12 +1151,9 @@ export class VoiceSession implements VoiceSessionLike {
         purpose: this.streamingTurn || this.init.role === 'voice-call' ? 'live' : 'announce',
       });
     } catch (err) {
-      this.deps.sendAudio({
-        type: 'audio.error',
-        code: 'kokoro_unavailable',
-        message: (err as Error).message,
-        sessionId: this.init.sessionId,
-      });
+      this.deps.sendAudio(
+        audioErrorFor(err, 'kokoro_unavailable', (err as Error).message, this.init.sessionId),
+      );
       // Single-shot: settle to listening here. Streamed: let endStream finalise
       // (it still fires one tts_end / 'listening' for the whole turn).
       if (!this.streamingTurn) this.setState('listening');

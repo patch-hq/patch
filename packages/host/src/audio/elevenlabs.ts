@@ -10,6 +10,7 @@
 // stream that dies part-way all throw, with the provider's own words. Nothing
 // here ever reaches for Kokoro or another provider instead.
 
+import { throwIfProviderLimit } from './providerLimits.js';
 import type { Logger } from 'pino';
 import { readKey, type KeySource } from './keySource.js';
 import type { KokoroBackend, KokoroChunk, KokoroSynthesis, SynthOptions } from './kokoro.js';
@@ -213,7 +214,11 @@ export class ElevenLabsBackend implements KokoroBackend {
     } catch (err) {
       throw new ElevenLabsError(`ElevenLabs request failed: ${(err as Error).message}`);
     }
-    if (!res.ok) throw new ElevenLabsError(`ElevenLabs refused speech: ${await failureText(res)}`);
+    if (!res.ok) {
+      const refusal = await failureText(res);
+      throwIfProviderLimit('elevenlabs', { status: res.status, text: refusal });
+      throw new ElevenLabsError(`ElevenLabs refused speech: ${refusal}`);
+    }
     if (res.body === null) throw new ElevenLabsError('ElevenLabs returned no audio stream');
 
     this.opts.onUsage?.({

@@ -88,6 +88,7 @@ import {
   bedrockSpentThisMonth,
   limitBehaviourFromAutoResume,
   providerForSessionId,
+  providerLimitMessage,
 } from '@patch/wire';
 import {
   DEFAULT_SHARED_SETTINGS,
@@ -335,6 +336,7 @@ import {
   writeClaudeSettingsJson,
 } from './claudeSettings.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { ProviderLimits } from './audio/providerLimits.js';
 import { startAudioServer, type AudioServerHandle } from './audio/server.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { VoiceToolbox } from './audio/voiceTools.js';
@@ -1723,6 +1725,7 @@ async function startHost(
           : {}),
       },
       providerKeys: providerKeys.describe(),
+      voiceLimits: providerLimits.list(),
       chatNameInterval,
       titleGenerationEnabled,
       statusGenerationEnabled,
@@ -1900,6 +1903,46 @@ async function startHost(
   const publishHost = (): void => {
     link.send(describeHost());
   };
+  // spec/07 § A provider that is out of credits — what this host has found, told to every
+  // surface in the host report, and once to the user when a provider first goes out.
+  const providerLimits: ProviderLimits = new ProviderLimits({
+    onChange: () => publishHost(),
+    onLimited: (limit, chatId) => {
+      // A limit found by a call is told on that call's chat; one read from the plan, on the Manager.
+      emit({
+        type: 'notify',
+        chatId: chatId ?? 'thread_manager',
+        message: providerLimitMessage(limit),
+        priority: 'urgent',
+        needsYou: true,
+      });
+      // ElevenLabs states when credits renew; the others do not.
+      const apiKey = limit.provider === 'elevenlabs' ? providerKeys.get('elevenlabs') : undefined;
+      if (apiKey && limit.resetsAt === undefined) {
+        void fetchPlanCredits({ apiKey })
+          .then((plan) => notePlanCredits(plan))
+          .catch((err: Error) =>
+            logger.warn(
+              { err: err.message },
+              'voice: could not read when ElevenLabs credits renew',
+            ),
+          );
+      }
+    },
+  });
+  /** ElevenLabs' plan as just read: kept for Settings, and what it says about credits is recorded. */
+  const notePlanCredits = (plan: PlanCredits): void => {
+    elevenLabsPlan = plan;
+    if (plan.left <= 0 && !plan.usageBilled) {
+      providerLimits.record({
+        provider: 'elevenlabs',
+        ...(plan.resetsAt !== undefined ? { resetsAt: plan.resetsAt } : {}),
+      });
+      if (plan.resetsAt !== undefined) providerLimits.setReset('elevenlabs', plan.resetsAt);
+    } else {
+      providerLimits.clear('elevenlabs');
+    }
+  };
   // An ACP agent's sign-in state or the configured list changed: Settings →
   // Hosts shows the fresh rows.
   onAcpChange = (): void => {
@@ -1934,9 +1977,7 @@ async function startHost(
     const apiKey = providerKeys.get('elevenlabs');
     if (apiKey) {
       void fetchPlanCredits({ apiKey })
-        .then((plan) => {
-          elevenLabsPlan = plan;
-        })
+        .then((plan) => notePlanCredits(plan))
         .catch((err: Error) =>
           logger.error(
             { component: 'elevenlabs', err: err.message },
@@ -4888,7 +4929,7 @@ async function startHost(
       let leftError: string | undefined;
       try {
         plan = await fetchPlanCredits({ apiKey });
-        elevenLabsPlan = plan;
+        notePlanCredits(plan);
       } catch (err) {
         leftError = (err as Error).message;
         logger.error({ err: leftError }, 'voice: could not read ElevenLabs credits left');
@@ -7482,6 +7523,8 @@ async function startHost(
     onCallStarted: (init) => chatVoice.callStarted(init),
     onProviderSessionSwitched: (info) => chatVoice.providerSessionSwitched(info),
     onCallEnded: (info) => chatVoice.callEnded(info),
+    providerLimits,
+    onCallRefused: (info) => chatVoice.callRefused(info),
     onCallSwitched: (chatId) => daemon.recordCallNote(chatId, 'Switched to a new call'),
   });
 

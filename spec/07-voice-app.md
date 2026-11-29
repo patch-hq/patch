@@ -162,7 +162,17 @@ A call leaves quiet system lines in its chat, in the same style as the cost line
 - `Call ended · 4:12 · Gemini Flash · $0.012`, when it ends. This is the cost line (§ Call cost) with the word `ended`; there is no second line. When answers are still owed (a hand-off or a message to another chat that has not answered) it ends with `1 job still running`, or `N hand-offs still running`.
 - `The call reached its limit, so Patch started a new one`, when a provider's session limit ended its session and the call went on in a new one (§ A provider's session limit). The device plays the switch-over sound (§ Call sounds).
 
+- `ElevenLabs is out of credits. Switch provider in Settings → Voice calls.`, when a call ends or is refused for a provider that is out of credits (§ A provider that is out of credits), before the `Call ended` line when there is one.
+
 A direct call runs on its device, so the device tells the chat's host when it opens (`patch.voice.direct_call_start`, from `POST /api/voice/direct/start`) and when it ends (`patch.voice.direct_call_end`), and the host writes both lines. A voice agent call that never connected writes `Call ended · it never connected`, not a cost.
+
+### A provider that is out of credits
+
+A voice provider whose account has no credits left refuses the call, its speech or its transcription: ElevenLabs closes the agent session with code 3000 (`The AI agent you are trying to reach is not available`) or answers `quota_exceeded`, OpenAI answers `insufficient_quota`, Gemini answers `RESOURCE_EXHAUSTED`. A refusal that is only a busy minute (a rate limit) is not this. One mapping in the host (`audio/providerLimits.ts`) recognises these for every provider and every use of it, and the result is `audio.error` with the code `voice_provider_limit`, whose `message` is the whole sentence: `<Provider> is out of credits (resets <time> UTC, if known). Switch provider in Settings → Voice calls.` Every surface shows it as is on the call bar, and the chat gets it as a call line (§ Call lines). It ends the call.
+
+The host remembers the provider as out of credits (reported to every surface as `host.host.voiceLimits`), until the reset the provider states (ElevenLabs states it on its plan; the others do not), or fifteen minutes when none is known, after which the provider is tried again. While it is remembered a call that needs the provider is refused before it dials, with the same sentence. The first time a provider becomes out of credits the user gets one notification; it is not repeated while the provider stays out. ElevenLabs' plan, when its key may read it, is also read after a call and when the key is set, and a plan with no credits left counts as the same finding.
+
+Settings → Voice calls shows the active provider's credits state, and Connected services shows each provider's, beside the provider, with its key check when that did not pass (`01-server.md` § Provider keys: a key check's `limited` means the key is scoped away from something Patch uses, not that credits are out). Nothing switches provider on its own: a call that cannot be made says so, and the user chooses another provider.
 
 ### A provider's session limit
 

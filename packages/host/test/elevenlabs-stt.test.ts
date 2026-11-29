@@ -101,13 +101,29 @@ describe('ElevenLabs dictation', () => {
     const { s, events } = session(fake);
     s.onSessionStart();
     const sock = await fake.socket();
-    sock.send(JSON.stringify({ message_type: 'quota_exceeded', error: 'out of credits' }));
+    sock.send(JSON.stringify({ message_type: 'auth_error', error: 'bad key' }));
     await until(() => events.some((e) => e.type === 'audio.error'), 'error');
     expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
       code: 'elevenlabs_unavailable',
     });
     await s.finishDictation();
     expect(events.some((e) => e.type === 'audio.transcript_final')).toBe(false);
+    await s.close();
+  });
+
+  test('a quota_exceeded error fails the dictation saying the account is out of credits', async () => {
+    const fake = await fakeScribe();
+    open.push(fake);
+    const { s, events } = session(fake);
+    s.onSessionStart();
+    const sock = await fake.socket();
+    sock.send(JSON.stringify({ message_type: 'quota_exceeded', error: 'out of credits' }));
+    await until(() => events.some((e) => e.type === 'audio.error'), 'error');
+    expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
+      code: 'voice_provider_limit',
+      provider: 'elevenlabs',
+      message: 'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.',
+    });
     await s.close();
   });
 
@@ -202,6 +218,18 @@ describe('ElevenLabs clip backend', () => {
       fetchImpl: async () => new Response('quota', { status: 429 }),
     });
     await expect(b.transcribeClip(wav, 'wav')).rejects.toThrow(/HTTP 429/);
+  });
+
+  test('a quota_exceeded refusal is the out-of-credits error', async () => {
+    const b = new ElevenLabsScribeBackend({
+      logger,
+      apiKey: 'k',
+      fetchImpl: async () =>
+        new Response('{"detail":{"status":"quota_exceeded"}}', { status: 401 }),
+    });
+    await expect(b.transcribeClip(wav, 'wav')).rejects.toThrow(
+      'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.',
+    );
   });
 
   test('no key throws', async () => {

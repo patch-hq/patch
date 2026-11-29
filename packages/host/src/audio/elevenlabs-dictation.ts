@@ -13,6 +13,7 @@
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
 import type { AudioEvent, AudioSessionMode } from '@patch/wire/audio';
+import { ProviderLimitError, audioErrorFor, providerLimitFrom } from './providerLimits.js';
 import { ScribeRealtimeStream, SCRIBE_MODEL } from './elevenlabs-stt.js';
 import type { KeySource } from './keySource.js';
 import type { SessionState } from './session.js';
@@ -145,12 +146,15 @@ export class ElevenLabsDictationSession implements VoiceSessionLike {
   private fail(message: string): void {
     if (this.closed || this.failed) return;
     this.failed = true;
-    this.deps.sendAudio({
-      type: 'audio.error',
-      code: 'elevenlabs_unavailable',
-      message: `Live dictation failed: ${message}`,
-      sessionId: this.sessionId,
-    });
+    const limit = providerLimitFrom('elevenlabs', { text: message });
+    this.deps.sendAudio(
+      audioErrorFor(
+        limit ? new ProviderLimitError(limit) : undefined,
+        'elevenlabs_unavailable',
+        `Live dictation failed: ${message}`,
+        this.sessionId,
+      ),
+    );
   }
 
   async close(): Promise<void> {

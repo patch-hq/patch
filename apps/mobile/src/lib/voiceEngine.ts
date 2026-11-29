@@ -41,6 +41,7 @@ export function describeVoiceError(code: AudioErrorCode, message: string): strin
     case 'openai_unavailable':
       return `OpenAI Realtime failed — ${message}`;
     case 'voice_key_missing':
+    case 'voice_provider_limit':
     case 'mic_silent':
       // Already the whole sentence, with the fix.
       return message;
