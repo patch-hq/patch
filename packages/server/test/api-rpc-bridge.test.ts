@@ -23,9 +23,11 @@ describe('isRelayablePath: finished chats', () => {
   });
 });
 
-describe('isRelayablePath: chat archive', () => {
-  it("allows only a chat's archive route", () => {
+describe('isRelayablePath: chat archive and hide', () => {
+  it("allows only a chat's archive and hide routes", () => {
     expect(isRelayablePath('/api/chats/01ABC/archive')).toBe(true);
+    expect(isRelayablePath('/api/chats/01ABC/hide')).toBe(true);
+    expect(isRelayablePath('/api/chats/01ABC/hide/x')).toBe(false);
     expect(isRelayablePath('/api/chats/01ABC/stop')).toBe(false);
     expect(isRelayablePath('/api/chats/01ABC/archive/x')).toBe(false);
     expect(isRelayablePath('/api/chats')).toBe(false);
