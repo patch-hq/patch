@@ -105,7 +105,10 @@ const config: ExpoConfig = {
   // 0.2.8: PatchMediaKey (plugins/withPhoneControl.js) — the experimental phone
   // control calls that module and throws when it is missing, so this JS must not
   // reach a 0.2.7 APK.
-  runtimeVersion: '0.2.8',
+  //
+  // 0.2.9: expo-keep-awake — the screen mode (app/screen.tsx) keeps the display on and
+  // throws when the module is missing, so this JS must not reach a 0.2.8 APK.
+  runtimeVersion: '0.2.9',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
