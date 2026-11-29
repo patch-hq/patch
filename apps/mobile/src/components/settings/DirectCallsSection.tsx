@@ -70,11 +70,9 @@ function ListPicker({
  */
 function ListStatus({
   provider,
-  step,
   testID,
 }: {
   provider: CatalogProvider;
-  step: 'stt' | 'tts';
   testID: string;
 }): React.ReactElement | null {
   const colors = useTheme();
@@ -97,7 +95,7 @@ function listSubtitle(
 ): { subtitle?: React.ReactElement } {
   const provider = listProviderOf(step, engine);
   return provider
-    ? { subtitle: <ListStatus provider={provider} step={step} testID={testID} /> }
+    ? { subtitle: <ListStatus provider={provider} testID={testID} /> }
     : {};
 }
 

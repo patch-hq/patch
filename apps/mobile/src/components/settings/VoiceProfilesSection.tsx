@@ -243,7 +243,6 @@ function CutOffRow({ threshold }: { threshold: number }): React.ReactElement {
 
 /** The last voices heard: when, who Patch took each for, and how close the match was. */
 function RecentVoicesRows({ profiles }: { profiles: VoiceProfile[] }): React.ReactElement {
-  const colors = useTheme();
   const [state, setState] = React.useState<
     { kind: 'loading' } | { kind: 'ok'; recent: RecentVoice[] } | { kind: 'error'; message: string }
   >({ kind: 'loading' });

@@ -38,7 +38,6 @@ import {
   TtsBackendId,
   TTS_BACKEND_LABEL,
 } from '@patch/wire';
-import { CallMode } from '@patch/wire/audio';
 import type { AccountPreferences } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { usePresenceStore } from '../../stores/presenceStore';
@@ -682,7 +681,7 @@ export function CallSection(): React.ReactElement {
           <>
             <Row title="Call with" testID="call-mode-row" stack>
               <Chips
-                options={CallMode.options}
+                options={['direct', 'proxy'] as const}
                 selected={data.preferences.callMode}
                 labelOf={(m) => (m === 'proxy' ? 'Voice agent' : 'Chat’s agent')}
                 testIDPrefix="call-mode"

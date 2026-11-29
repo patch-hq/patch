@@ -4,7 +4,9 @@
 
 const KEY = 'patch.deviceId';
 
-export function browserDeviceId(storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): string {
+export function browserDeviceId(
+  storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage,
+): string {
   const kept = storage.getItem(KEY);
   if (kept !== null && kept !== '') return kept;
   const made = crypto.randomUUID();

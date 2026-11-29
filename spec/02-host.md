@@ -696,16 +696,20 @@ speech setting names an engine (below) or an account whose meeting engine is a h
 set up. There is no fallback: with no route chosen, transcription refuses rather
 than returning a stub, and no key is spent unless the user added it.
 
-The engine is the shared setting `speechBackend` (`01-server.md` § Settings),
-changed in Settings or with `patch settings set speech-backend <value>`: `auto`
-(the default) follows what the host has, as above; `off`, `groq`, `elevenlabs`,
-`local` or `parakeet` name one engine on every host. Each host saves the value in
-its own state and switches engine in place, with no restart. A named engine
-whose credential or model is missing is refused where the setting is applied:
-that host reports which value is missing and where to set it, keeps its current
-engine, and still applies the rest of the same settings update. A `mock` engine exists for
-test fixtures only and can be named only in a host's own state file, never by
-the setting.
+The engine is the account's one speech-to-text setting, `voiceConfig.speechToText`
+(`07-voice-app.md` § Speech to text; `01-server.md` § Settings), changed in
+Settings or with `patch settings set speech-to-text <value>`: `groq`,
+`whisper` (this host's Whisper, the `local` engine in its own state),
+`parakeet` or `elevenlabs`. It is always one named engine, there is no `auto`
+and no host-only setting: the host runs what the account names, for calls,
+clips, notes and meetings alike. Each host saves the engine in its own state
+and switches in place, with no restart. An engine this host cannot run (its key
+or model is missing) is not started: the host logs which value is missing and
+where to set it, runs no engine, and still applies the rest of the same settings
+update; every feature that needs speech to text is refused by name, and the
+engine starts by itself once the key is added or the component installed. A
+`mock` engine exists for test fixtures only and can be named only in a host's own
+state file, never by the setting.
 
 ## Browser
 

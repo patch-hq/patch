@@ -4,7 +4,6 @@
 import { describe, expect, test } from 'vitest';
 import {
   DEFAULT_VOICE_AGENT,
-  DEFAULT_VOICE_CONFIG,
   VOICE_AGENT_ENGINES,
   VoiceAgentSetting,
   audioTagsFromTone,

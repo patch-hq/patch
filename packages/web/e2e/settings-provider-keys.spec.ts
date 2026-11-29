@@ -12,7 +12,6 @@ const FAKE_KEY = 'fake-deepgram-key-for-e2e-0000-LAST';
 const DEEPGRAM_ON_DICTATION = {
   voiceConfig: {
     dictation: { phone: 'deepgram', computer: 'deepgram', tidy: false },
-    deviceAnswer: 'direct',
   },
 };
 
@@ -43,7 +42,9 @@ test.describe('Settings — Providers', () => {
       },
     });
     await page.goto(settingsUrl('dictation'));
-    await expect(page.getByTestId('dictation-web-1-keys')).toContainText('Needs a Deepgram key on dev-host');
+    await expect(page.getByTestId('dictation-web-1-keys')).toContainText(
+      'Needs a Deepgram key on dev-host',
+    );
     await page.getByTestId('settings-nav-providers').click();
 
     await page.getByTestId('provider-key-deepgram-edit').click();

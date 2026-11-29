@@ -1275,7 +1275,6 @@ export const OPENAI_VOICES: readonly string[] = [
   'verse',
 ];
 
-
 // --- devices in use, and voice devices' state (Settings, every surface) ------
 
 /** A device not heard from for this long is most likely gone (spec/14 § Devices). */
