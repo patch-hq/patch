@@ -38,14 +38,14 @@ import { useUiStore } from '../src/stores/uiStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { deliveryTracker } from '../src/lib/deliveryTracker';
 import { _resetSendQueue } from '../src/lib/sendQueue';
-import { startVoiceCall } from '../src/lib/voiceCall';
+import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { ChatRow } from '../src/stores/types';
 
-vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
+vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn(), startCall: vi.fn() }));
 
 const { api, ApiErrorClass } = vi.hoisted(() => {
   class ApiErrorClass extends Error {
@@ -119,6 +119,7 @@ let submitSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   seedSettings();
   vi.mocked(startVoiceCall).mockClear();
+  vi.mocked(startCall).mockClear();
   __clearAllMmkv();
   __resetRouterMock();
   __setLocalSearchParams({});
@@ -1148,7 +1149,7 @@ describe('NewChat — header call buttons', () => {
     typeText(r, 'half a thought');
     await press(r, 'new-chat-call');
     expect(api.createChat).toHaveBeenCalledWith({ hostId: HOST, folder: '/p/one' });
-    expect(startVoiceCall).toHaveBeenCalledWith('chat_new', 'call');
+    expect(startCall).toHaveBeenCalledWith('chat_new');
     expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
     expect(Object.values(useNewChatDraftStore.getState().drafts).map((d) => d.text)).toContain(
       'half a thought',
@@ -1166,6 +1167,7 @@ describe('NewChat — header call buttons', () => {
     const r = await renderReady();
     await press(r, 'new-chat-call');
     expect(api.createChat).not.toHaveBeenCalled();
+    expect(startCall).not.toHaveBeenCalled();
     expect(startVoiceCall).not.toHaveBeenCalled();
     expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
   });
@@ -1175,6 +1177,7 @@ describe('NewChat — header call buttons', () => {
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     const r = await renderReady();
     await press(r, 'new-chat-call');
+    expect(startCall).not.toHaveBeenCalled();
     expect(startVoiceCall).not.toHaveBeenCalled();
     expect(routerMock.replace).not.toHaveBeenCalled();
     expect(useUiStore.getState().errors.length).toBeGreaterThan(0);

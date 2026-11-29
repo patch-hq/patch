@@ -582,6 +582,8 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     usePresenceStore.getState().setConnection('connected');
+    // A call button reads the account's call mode, so the settings must have loaded.
+    usePreferencesStore.setState({ loaded: true });
     const opened: string[] = [];
     __setAudioOpenerForTests((async (o: { chatId: string }) => {
       opened.push(o.chatId);
@@ -609,6 +611,7 @@ describe('/chats/new', () => {
 
     __setAudioOpenerForTests(null);
     useVoiceStore.getState().endCall();
+    usePreferencesStore.setState({ loaded: false });
   });
 
   it('a meeting STARTS the chat: creates it, navigates into it, starts the meeting on the new chatId', async () => {
