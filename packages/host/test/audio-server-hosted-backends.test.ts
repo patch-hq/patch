@@ -12,6 +12,10 @@ import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach, vi } from 'vitest';
 import pino from 'pino';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ElevenLabsAgentRegistry } from '../src/audio/elevenlabs-registry.js';
 import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
@@ -221,6 +225,10 @@ describe('audio server — hosted backends on every app surface', () => {
       ...(keys.gemini ? { geminiApiKey: 'g-key' } : {}),
       ...(keys.openai ? { openaiApiKey: 'o-key' } : {}),
       ...(keys.elevenlabs ? { elevenLabsApiKey: 'e-key' } : {}),
+      elevenLabsAgents: new ElevenLabsAgentRegistry(
+        join(mkdtempSync(join(tmpdir(), 'el-agents-')), 'agents.json'),
+        logger,
+      ),
       elevenLabsFetch: (async (url: string, init: RequestInit) => {
         const path = new URL(url).pathname;
         elevenRest.push(`${init.method} ${path}`);
