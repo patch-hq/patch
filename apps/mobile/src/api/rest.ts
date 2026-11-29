@@ -426,6 +426,12 @@ export const api = {
   /** spec/16 § Timers and alarms — pause, resume, add time, rename or cancel one. */
   timerAction: (req: TimerRequest) =>
     request<{ ok: true; message: string }>('/api/timers', { method: 'POST', body: req }),
+  /** spec/16 § Setting a device up — a long-lived device token for a screen, shown once. */
+  addScreen: (label: string) =>
+    request<{ surfaceId: string; label: string; token: string }>('/api/devices', {
+      method: 'POST',
+      body: { kind: 'screen', label },
+    }),
   getNotifications: () => request<NotificationsResponse>('/api/notifications'),
   markNotificationsRead: (target: { ids: string[] } | { all: true }) =>
     request<NotificationsResponse>('/api/notifications/read', { method: 'POST', body: target }),

@@ -93,4 +93,42 @@ describe('timer routes', () => {
       await built.app.close();
     }
   });
+
+  it('a screen drives timers with its device token, which has no expiry; another surface without one is refused', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(23));
+    const registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'scr-1',
+      surfaceKind: 'screen',
+      label: 'Kitchen',
+      issuedAt: 1,
+    });
+    const screen = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'scr-1',
+      surfaceKind: 'screen',
+      label: 'Kitchen',
+    });
+    const built = await buildAll({ logger: false, registry, hostLink: new InProcessHostLink() });
+    const post = (token: string, payload: object) =>
+      built.app.inject({
+        method: 'POST',
+        url: '/api/timers',
+        headers: { authorization: `Bearer ${token}` },
+        payload,
+      });
+    try {
+      expect((await post(screen, { action: 'set', seconds: 60, label: 'pasta' })).statusCode).toBe(
+        200,
+      );
+      expect(
+        (await post(screen, { action: 'update', timer: 'pasta', addSeconds: 60 })).statusCode,
+      ).toBe(200);
+      registry.revoke('scr-1');
+      expect((await post(screen, { action: 'list' })).statusCode).toBe(401);
+    } finally {
+      await built.app.close();
+    }
+  });
 });

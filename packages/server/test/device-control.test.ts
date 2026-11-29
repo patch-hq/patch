@@ -204,10 +204,10 @@ describe('voice device control on the server', () => {
   it('Add device mints a voice-device token that connects, and needs a signed-in surface', async () => {
     await start({ managerChat: true });
     const http = url.replace('ws://', 'http://');
-    const anon = await fetch(`${http}/api/voice-devices`, {
+    const anon = await fetch(`${http}/api/devices`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ label: 'kitchen' }),
+      body: JSON.stringify({ label: 'kitchen', kind: 'voice-device' }),
     });
     expect(anon.status).toBe(401);
     const admin = await mintSurfaceCredential({
@@ -216,16 +216,16 @@ describe('voice device control on the server', () => {
       surfaceKind: 'web',
       label: 'browser',
     });
-    const bad = await fetch(`${http}/api/voice-devices`, {
+    const bad = await fetch(`${http}/api/devices`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${admin}` },
-      body: JSON.stringify({ label: '' }),
+      body: JSON.stringify({ label: '', kind: 'voice-device' }),
     });
     expect(bad.status).toBe(400);
-    const res = await fetch(`${http}/api/voice-devices`, {
+    const res = await fetch(`${http}/api/devices`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${admin}` },
-      body: JSON.stringify({ label: 'kitchen' }),
+      body: JSON.stringify({ label: 'kitchen', kind: 'voice-device' }),
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { surfaceId: string; token: string; label: string };
@@ -236,6 +236,143 @@ describe('voice device control on the server', () => {
     ws.send(JSON.stringify({ type: 'wake_detected' }));
     await log.waitFor(() => log.frames.some((f) => f.type === 'session_start'));
     ws.close();
+  });
+
+  // --- screens (spec/16 § Screens) -------------------------------------------
+
+  /** Add a screen the way Settings does, and connect it the way a browser does (token as a subprotocol). */
+  async function addScreen(label: string): Promise<{
+    surfaceId: string;
+    token: string;
+    ws: WebSocket;
+    log: Log;
+  }> {
+    const admin = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-admin',
+      surfaceKind: 'web',
+      label: 'browser',
+    });
+    const res = await fetch(`${url.replace('ws://', 'http://')}/api/devices`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${admin}` },
+      body: JSON.stringify({ label, kind: 'screen' }),
+    });
+    expect(res.status).toBe(200);
+    const { surfaceId, token } = (await res.json()) as { surfaceId: string; token: string };
+    const ws = new WebSocket(`${url}/device/control`, ['patch.device', token]);
+    const log = new Log(ws);
+    await new Promise<void>((r) => ws.once('open', () => r()));
+    hello(ws, surfaceId);
+    return { surfaceId, token, ws, log };
+  }
+
+  const screensAsk = (req: Record<string, unknown>): { ok: boolean; message: string } => {
+    const requestId = `scr-${Math.random()}`;
+    hostLink.emit({ type: 'screens.request', requestId, ...req } as unknown as WireEvent);
+    return hostLink.sent.find(
+      (x) =>
+        x.event.type === 'screens.response' &&
+        (x.event as unknown as { requestId: string }).requestId === requestId,
+    )!.event as unknown as { ok: boolean; message: string };
+  };
+
+  it('a screen is told what it shows and every timer; a page shown by the host reaches it and its dismissal removes it', async () => {
+    await start({ managerChat: true });
+    const kitchen = await addScreen('Kitchen');
+    await kitchen.log.waitFor(() => kitchen.log.frames.some((f) => f.type === 'screen'));
+    expect(kitchen.log.frames.find((f) => f.type === 'screen')).toMatchObject({
+      pages: [],
+      focus: null,
+    });
+
+    const shown = screensAsk({ action: 'show', title: 'Carbonara', html: '<h1>Carbonara</h1>' });
+    expect(shown.ok).toBe(true);
+    await kitchen.log.waitFor(
+      () =>
+        (kitchen.log.frames.filter((f) => f.type === 'screen').at(-1)?.pages as unknown[])
+          .length === 1,
+    );
+    const frame = kitchen.log.frames.filter((f) => f.type === 'screen').at(-1) as {
+      pages: Array<{ id: string; title: string; fullscreen: boolean }>;
+      focus: string;
+    };
+    expect(frame.pages[0]).toMatchObject({ title: 'Carbonara', fullscreen: false });
+    expect(frame.focus).toBe(frame.pages[0]!.id);
+
+    // The listing says it is online and what it shows.
+    expect(screensAsk({ action: 'list' }).message).toMatch(/Kitchen.*online.*Carbonara/);
+
+    kitchen.ws.send(JSON.stringify({ type: 'screen_dismissed', pageId: frame.pages[0]!.id }));
+    await kitchen.log.waitFor(
+      () =>
+        (kitchen.log.frames.filter((f) => f.type === 'screen').at(-1)?.pages as unknown[])
+          .length === 0,
+    );
+    kitchen.ws.close();
+  });
+
+  it('a ringing timer set by a voice device rings on a screen too, and a screen has no wake word', async () => {
+    await start({ managerChat: true });
+    const speaker = connect(await deviceJwt('dev-kitchen'));
+    await new Promise<void>((r) => speaker.ws.once('open', () => r()));
+    hello(speaker.ws, 'dev-kitchen');
+    const screen = await addScreen('Hall');
+    await screen.log.waitFor(() => screen.log.frames.some((f) => f.type === 'timers'));
+    hostLink.emit({
+      type: 'timers.request',
+      requestId: 'req-ring',
+      action: 'set',
+      seconds: 1,
+      label: 'eggs',
+      deviceId: 'dev-kitchen',
+    } as unknown as WireEvent);
+    await screen.log.waitFor(() =>
+      screen.log.frames.some(
+        (f) =>
+          f.type === 'timers' &&
+          (f.timers as Array<{ state: string }>).some((t) => t.state === 'ringing'),
+      ),
+    );
+    screen.ws.send(JSON.stringify({ type: 'wake_detected' }));
+    await screen.log.waitFor(() => screen.log.frames.some((f) => f.type === 'error'));
+    expect(screen.log.frames.some((f) => f.type === 'session_start')).toBe(false);
+    screen.ws.close();
+    speaker.ws.close();
+  });
+
+  it('a speakers announcement is never sent to a screen', async () => {
+    await start({ managerChat: true });
+    hostLink.emit({ type: 'chat.spawned', chatId: 'chat-x', hostId: HOST_ID, folder: '/srv/x' });
+    const screen = await addScreen('Hall');
+    await screen.log.waitFor(() => screen.log.frames.some((f) => f.type === 'screen'));
+    hostLink.emit({ type: 'notify', chatId: 'chat-x', channel: 'speakers', message: 'Hello' });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(screen.log.frames.some((f) => f.type === 'session_start')).toBe(false);
+    screen.ws.close();
+  });
+
+  it('a device that connects again replaces the old connection, which is told so and not to come back', async () => {
+    await start({ managerChat: true });
+    const first = await addScreen('Hall');
+    await first.log.waitFor(() => first.log.frames.some((f) => f.type === 'screen'));
+    const second = new WebSocket(`${url}/device/control`, ['patch.device', first.token]);
+    await new Promise<void>((r) => second.once('open', () => r()));
+    hello(second, first.surfaceId);
+    await first.log.waitFor(() => first.log.closeCode !== null);
+    expect(first.log.closeCode).toBe(4409);
+    second.close();
+  });
+
+  it('a revoked screen is refused and a web credential is not a device', async () => {
+    await start({ managerChat: true });
+    const screen = await addScreen('Hall');
+    screen.ws.close();
+    registry.revoke(screen.surfaceId);
+    const again = new WebSocket(`${url}/device/control`, ['patch.device', screen.token]);
+    const log = new Log(again);
+    await log.waitFor(() => log.closeCode !== null);
+    expect(log.closeCode).toBe(4401);
   });
 
   it('a speakers notify is spoken on the connected device, whose host is asked to say it', async () => {

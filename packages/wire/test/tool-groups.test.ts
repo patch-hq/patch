@@ -119,3 +119,25 @@ describe('the Timers Agent switch covers the agent timer tools', () => {
       expect(off).toContain(`mcp__patch__patch_${t}_timer${t === 'list' ? 's' : ''}`);
   });
 });
+
+describe('the Screens group', () => {
+  it('has a Voice and an Agent switch over the four screen tools', () => {
+    const g = TOOL_GROUPS.find((x) => x.id === 'screens')!;
+    expect(g.tools).toEqual([
+      'list_screens',
+      'show_on_screen',
+      'update_screen',
+      'remove_from_screen',
+    ]);
+    expect(toolGroupOf('show_on_screen')).toBe('screens');
+    expect(agentToolGroupOf('mcp__patch__patch_show_on_screen')).toBe('screens');
+  });
+  it('turning the Agent switch off disables list, show, update and remove', () => {
+    expect(agentDisabledToolIds(['screens']).sort()).toEqual([
+      'mcp__patch__patch_list_screens',
+      'mcp__patch__patch_remove_from_screen',
+      'mcp__patch__patch_show_on_screen',
+      'mcp__patch__patch_update_screen',
+    ]);
+  });
+});

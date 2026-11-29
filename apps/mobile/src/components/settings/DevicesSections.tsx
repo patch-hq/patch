@@ -21,7 +21,9 @@ import { SettingsSection } from '../SettingsSection';
 import { agoLabel } from './hostSend';
 import { NoticeRow } from './HostSwitcher';
 import { SettingsPage } from './SettingsPage';
-import { Dot, ErrorLine, Muted, Row, SettingsButton, WithSettings } from './ui';
+import { Dot, ErrorLine, Field, Muted, Row, SettingsButton, WithSettings } from './ui';
+import { useRouter } from 'expo-router';
+import { setScreenToken } from '../../lib/screenMode';
 
 export function DevicesPage(): React.ReactElement {
   const [linking, setLinking] = React.useState(false);
@@ -41,6 +43,7 @@ export function DevicesPage(): React.ReactElement {
     >
       {linking ? <LinkDeviceQr onClose={() => setLinking(false)} /> : null}
       <LinkedDevicesSection />
+      <ScreensSection />
     </SettingsPage>
   );
 }
@@ -267,6 +270,86 @@ export function VoiceDevicesSection(): React.ReactElement {
           );
         }}
       </WithSettings>
+    </SettingsSection>
+  );
+}
+
+/**
+ * Screens (spec/16 § Screens): displays that show what Patch puts on them. This
+ * device can become one: it is added as a screen, keeps that screen's token, and
+ * from then on opens onto the display. The account's screens are listed, each
+ * revocable.
+ */
+export function ScreensSection(): React.ReactElement {
+  const router = useRouter();
+  const [name, setName] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const becomeScreen = (): void => {
+    setBusy(true);
+    setError(null);
+    api
+      .addScreen(name.trim())
+      .then((res) => {
+        setScreenToken(res.token);
+        router.replace('/screen');
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <SettingsSection title="Screens" testID="settings-screens">
+      <WithSettings testID="screens">
+        {(data) => {
+          const screens = data.devices.filter((d) => d.surfaceKind === 'screen');
+          return screens.length === 0 ? (
+            <Row testID="screens-empty" title="None yet" />
+          ) : (
+            <>
+              {screens.map((d) => (
+                <Row
+                  key={d.surfaceId}
+                  testID={`screen-${d.surfaceId}`}
+                  leading={<Dot on={d.status === 'online'} />}
+                  title={friendlyDeviceName(d.surfaceKind, d.label)}
+                  subtitle={deviceSubtitle(d)}
+                  right={
+                    <SettingsButton
+                      testID={`screen-revoke-${d.surfaceId}`}
+                      label="Revoke"
+                      variant="danger"
+                      onPress={() => {
+                        void api
+                          .revoke(d.surfaceId)
+                          .then(() => useSettingsStore.getState().load())
+                          .catch((e: Error) => Alert.alert('Revoke failed', e.message));
+                      }}
+                    />
+                  }
+                />
+              ))}
+            </>
+          );
+        }}
+      </WithSettings>
+      <View style={{ gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md }}>
+        <Field
+          testID="screen-name"
+          placeholder="Name this screen"
+          value={name}
+          maxLength={60}
+          onChangeText={setName}
+        />
+        {error ? <ErrorLine testID="screen-error" message={error} /> : null}
+        <SettingsButton
+          testID="screen-become"
+          label="Use this device as a screen"
+          disabled={busy || name.trim().length === 0}
+          onPress={becomeScreen}
+        />
+      </View>
     </SettingsSection>
   );
 }

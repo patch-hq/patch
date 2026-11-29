@@ -19,7 +19,12 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { generateUserKeypair, type RevocationStoreInterface, type UserKeypair } from '@patch/auth';
+import {
+  generateUserKeypair,
+  SURFACE_KINDS,
+  type RevocationStoreInterface,
+  type UserKeypair,
+} from '@patch/auth';
 import type { SurfaceKind } from '@patch/auth';
 import { ManagerHomeError } from './manager-home-error.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
@@ -27,7 +32,7 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 const SurfaceRecord = z
   .object({
     surfaceId: z.string().min(1),
-    surfaceKind: z.enum(['terminal', 'web', 'desktop', 'mobile', 'voice-device']),
+    surfaceKind: z.enum(SURFACE_KINDS),
     label: z.string(),
     issuedAt: z.number().int(),
     revoked: z.boolean().optional(),

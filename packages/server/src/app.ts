@@ -72,6 +72,7 @@ import { ChatRegistry } from './chat-registry.js';
 import { registerCrossHostBridge } from './cross-host.js';
 import type { Timer } from '@patch/wire';
 import { TimerService } from './timers.js';
+import { ScreenService } from './screens.js';
 import { registerTimerRoutes } from './timer-routes.js';
 import { registerChatRoutes } from './chat-routes.js';
 import { BatchStore } from './batch/store.js';
@@ -313,6 +314,28 @@ export const PINO_REDACT_PATHS = [
   'pushToken',
   '*.pushToken',
 ];
+
+/**
+ * The display page's own Content-Security-Policy (spec/16 § Screens). Pages an
+ * agent puts on a screen run in a sandboxed frame (its own opaque origin, so it
+ * cannot reach the display's token) that inherits this policy, so unlike the
+ * app it lets a page run its own scripts and show images and fetch data from
+ * anywhere on https.
+ */
+export const SCREEN_PAGE_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  'img-src * data: blob:',
+  'media-src * data: blob:',
+  'font-src * data:',
+  "connect-src 'self' ws: wss: https:",
+  "frame-src 'self'",
+  "base-uri 'self'",
+  "form-action 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'self'",
+].join('; ');
 
 export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Default logger config — when caller passes a boolean true or omits, attach
@@ -1253,10 +1276,23 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     onRing: (t) => void ringPhones(t),
   });
   registerTimerRoutes(app, { registry, timers });
+  // Screens (spec/16 § Screens): the server holds what each screen shows.
+  const screens = new ScreenService({
+    logger: log.child({ component: 'screens' }),
+    ...(timersDataDir ? { file: join(timersDataDir, 'screens.json') } : {}),
+    screens: () =>
+      registry
+        .listSurfaces()
+        .filter((s) => s.surfaceKind === 'screen' && !registry.isRevoked(s.surfaceId))
+        .map((s) => ({ id: s.surfaceId, label: s.label })),
+    isOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
+    onChanged: (id) => deviceControl?.syncScreen(id),
+  });
   app.addHook('onClose', async () => timers.close());
   registerCrossHostBridge({
     logger: log.child({ component: 'cross-host' }),
     timers,
+    screens,
     hostLink,
     chatRegistry,
     registry,
@@ -2550,6 +2586,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     deviceControl = registerDeviceControlRoute(app, {
       logger: log.child({ component: 'device-control' }),
       timers,
+      screens,
       queueSpeech: (sessionId, text) => {
         pendingDeviceSpeech.set(sessionId, text);
         // A device that never joins must not leave its text behind.
@@ -2631,6 +2668,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   registerAuthRoutes(app, {
     logger: log.child({ component: 'auth-routes' }),
     registry,
+    isDeviceOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
     checkManagerFolder: (path) =>
       managerFolderProblem(
         {
@@ -3053,6 +3091,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         setHeaders: (res, servedPath) => {
           if (servedPath.endsWith('.html')) {
             res.setHeader('cache-control', 'no-store');
+            if (servedPath.endsWith('screen.html')) {
+              res.setHeader('content-security-policy', SCREEN_PAGE_CSP);
+            }
           } else if (servedPath.includes('/assets/')) {
             res.setHeader('cache-control', 'public, max-age=31536000, immutable');
           }

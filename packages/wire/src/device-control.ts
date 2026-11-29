@@ -12,6 +12,16 @@
 // handler imports this.
 
 import { z } from 'zod';
+import { ScreenPage } from './events.js';
+
+/**
+ * The address that turns a browser or WebView into a screen: Patch's display
+ * page, with the screen's token in the fragment (which is never sent to a
+ * server). `origin` is the server's address.
+ */
+export function screenAddress(origin: string, token: string): string {
+  return `${origin.replace(/\/$/, '')}/app/screen.html#token=${encodeURIComponent(token)}`;
+}
 
 // --- device → host -------------------------------------------------------
 
@@ -65,7 +75,14 @@ export const DeviceTimerStoppedFrame = z
   .strict();
 export type DeviceTimerStoppedFrame = z.infer<typeof DeviceTimerStoppedFrame>;
 
+/** A screen's user closed a page (the tab's ×): the server removes it. */
+export const DeviceScreenDismissedFrame = z
+  .object({ type: z.literal('screen_dismissed'), pageId: z.string().min(1) })
+  .strict();
+export type DeviceScreenDismissedFrame = z.infer<typeof DeviceScreenDismissedFrame>;
+
 export const DeviceControlInbound = z.discriminatedUnion('type', [
+  DeviceScreenDismissedFrame,
   DeviceTimerStoppedFrame,
   DeviceHelloFrame,
   DeviceWakeDetectedFrame,
@@ -169,7 +186,23 @@ export const DeviceTimersFrame = z
   .strict();
 export type DeviceTimersFrame = z.infer<typeof DeviceTimersFrame>;
 
+/**
+ * What a screen shows, sent to a `screen` device on connect and after each
+ * change: its pages in the order they were shown, and the one that was shown
+ * last (`focus`), which the screen brings to the front when it changes. A
+ * screen with no pages shows the idle clock.
+ */
+export const DeviceScreenFrame = z
+  .object({
+    type: z.literal('screen'),
+    pages: z.array(ScreenPage),
+    focus: z.string().min(1).nullable(),
+  })
+  .strict();
+export type DeviceScreenFrame = z.infer<typeof DeviceScreenFrame>;
+
 export const DeviceControlOutbound = z.discriminatedUnion('type', [
+  DeviceScreenFrame,
   DeviceTimersFrame,
   DeviceSessionStartFrame,
   DeviceRingFrame,

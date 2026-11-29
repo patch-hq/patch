@@ -84,6 +84,7 @@ function makeHost(overrides: Partial<ManagerVoiceHostDeps> = {}) {
     calendar: vi.fn(async () => '[{"title":"Dentist"}]'),
     askAgent: vi.fn(async () => undefined),
     timers: vi.fn(async () => 'ok'),
+    screens: vi.fn(async () => 'ok'),
     recordNote: (line) => notes.push(line),
     ...overrides,
   };
@@ -148,6 +149,55 @@ describe('timer tools', () => {
     const { deps, tools } = makeHost();
     await expect(tools.quick('set_timer', { label: 'x' })).rejects.toBeInstanceOf(ChatLookupError);
     expect(deps.timers).not.toHaveBeenCalled();
+  });
+});
+
+describe('screen tools', () => {
+  test('show, update, remove and list pass the request the agent tools send', async () => {
+    const { deps, tools } = makeHost();
+    await tools.quick('show_on_screen', {
+      screen: 'Kitchen',
+      title: 'Carbonara',
+      html: '<h1>Hi</h1>',
+      fullscreen: 'true',
+    });
+    await tools.quick('update_screen', {
+      page: 'Carbonara',
+      html: '<h1>v2</h1>',
+      fullscreen: 'false',
+    });
+    await tools.quick('update_screen', { page: 'Carbonara', title: 'Pasta' });
+    await tools.quick('remove_from_screen', { page: 'Pasta' });
+    await tools.quick('list_screens', {});
+    const asked = (deps.screens as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
+    expect(asked).toEqual([
+      {
+        action: 'show',
+        screen: 'Kitchen',
+        title: 'Carbonara',
+        html: '<h1>Hi</h1>',
+        fullscreen: true,
+      },
+      { action: 'update', screen: '', page: 'Carbonara', html: '<h1>v2</h1>', fullscreen: false },
+      { action: 'update', screen: '', page: 'Carbonara', title: 'Pasta' },
+      { action: 'remove', screen: '', page: 'Pasta' },
+      { action: 'list' },
+    ]);
+  });
+
+  test('a full-screen flag that is not true or false is refused before the server is asked', async () => {
+    const { deps, tools } = makeHost();
+    await expect(
+      tools.quick('show_on_screen', { title: 'A', html: 'x', fullscreen: 'yes' }),
+    ).rejects.toBeInstanceOf(ChatLookupError);
+    expect(deps.screens).not.toHaveBeenCalled();
+  });
+
+  test('the Manager instruction names the screen tools', () => {
+    const text = managerHostedInstruction();
+    for (const name of ['show_on_screen', 'update_screen', 'remove_from_screen', 'list_screens']) {
+      expect(text).toContain(name);
+    }
   });
 });
 

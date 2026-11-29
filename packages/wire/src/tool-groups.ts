@@ -55,6 +55,18 @@ export const TOOL_GROUPS: readonly ToolGroupInfo[] = [
     ],
   },
   {
+    id: 'screens',
+    label: 'Screens',
+    description: 'See the screens, put a page on one, change it and take it off',
+    tools: ['list_screens', 'show_on_screen', 'update_screen', 'remove_from_screen'],
+    agentTools: [
+      'patch_list_screens',
+      'patch_show_on_screen',
+      'patch_update_screen',
+      'patch_remove_from_screen',
+    ],
+  },
+  {
     id: 'tasks',
     label: 'Tasks and calendar',
     description: 'Add and tick off tasks, read and add calendar events',

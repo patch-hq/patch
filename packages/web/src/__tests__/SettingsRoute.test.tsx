@@ -678,7 +678,7 @@ describe('Settings → Devices', () => {
       ),
     );
     renderSettings('/settings/devices');
-    await waitFor(() => expect(screen.getByText('Loading…')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('Loading…').length).toBeGreaterThan(0));
     resolveSettings?.(json(SETTINGS_PAYLOAD));
     await waitFor(() => expect(screen.getByTestId('device-mob-7')).toBeInTheDocument());
   });
@@ -1064,6 +1064,78 @@ describe('Settings → Dictation and Voice', () => {
     });
   });
 
+  describe('Screens', () => {
+    const withScreen = {
+      devices: [
+        ...SETTINGS_PAYLOAD.devices,
+        {
+          surfaceId: 'sc-1',
+          surfaceKind: 'screen',
+          label: 'Kitchen screen',
+          issuedAt: 4,
+          status: 'online',
+          lastHeartbeat: null,
+          isCurrent: false,
+        },
+      ],
+    };
+
+    it('says none are set up, and adds one only when asked, showing the screen its address once', async () => {
+      const fetchMock = makeFetch();
+      vi.stubGlobal('fetch', fetchMock);
+      renderSettings('/settings/devices');
+      await waitFor(() => expect(screen.getByTestId('screens-empty')).toBeInTheDocument());
+      const created = (): Array<[unknown, RequestInit]> =>
+        fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/devices')) as never;
+      fireEvent.click(screen.getByTestId('screen-add-open'));
+      expect(screen.getByTestId('screen-add-submit')).toBeDisabled();
+      fireEvent.change(screen.getByTestId('screen-label'), { target: { value: 'Kitchen screen' } });
+      expect(created()).toHaveLength(0);
+      fireEvent.click(screen.getByTestId('screen-add-submit'));
+      await waitFor(() =>
+        expect(screen.getByTestId('screen-address')).toHaveTextContent(
+          '/app/screen.html#token=DEVICE-TOKEN-xyz',
+        ),
+      );
+      expect(JSON.parse(String(created()[0]![1].body))).toEqual({
+        kind: 'screen',
+        label: 'Kitchen screen',
+      });
+      expect(screen.getByTestId('screen-open')).toHaveAttribute(
+        'href',
+        expect.stringContaining('/app/screen.html#token=DEVICE-TOKEN-xyz'),
+      );
+      fireEvent.click(screen.getByTestId('screen-add-close'));
+      await waitFor(() => expect(screen.queryByTestId('screen-add-panel')).toBeNull());
+    });
+
+    it('lists screens apart from linked devices, each revocable', async () => {
+      const fetchMock = makeFetch(withScreen);
+      vi.stubGlobal('fetch', fetchMock);
+      renderSettings('/settings/devices');
+      await waitFor(() =>
+        expect(screen.getByTestId('device-sc-1')).toHaveTextContent('Kitchen screen'),
+      );
+      expect(screen.getByTestId('device-sc-1')).toHaveTextContent('Screen');
+      expect(screen.getByTestId('settings-screens')).toContainElement(
+        screen.getByTestId('device-sc-1'),
+      );
+      expect(screen.getByTestId('settings-linked')).not.toContainElement(
+        screen.getByTestId('device-sc-1'),
+      );
+      fireEvent.click(screen.getByTestId('device-revoke-sc-1'));
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            (c) =>
+              String(c[0]).includes('/api/auth/revoke') &&
+              String((c[1] as RequestInit).body).includes('sc-1'),
+          ),
+        ).toBe(true),
+      );
+    });
+  });
+
   describe('Voice devices', () => {
     const withVoiceDevice = {
       devices: [
@@ -1088,7 +1160,7 @@ describe('Settings → Dictation and Voice', () => {
       // Linked phones and browsers are not voice devices.
       expect(screen.queryByTestId('device-mob-7')).toBeNull();
       const created = (): boolean =>
-        fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/voice-devices'));
+        fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/devices'));
       fireEvent.click(screen.getByTestId('voice-device-add-open'));
       expect(screen.getByTestId('voice-device-add-submit')).toBeDisabled();
       fireEvent.change(screen.getByTestId('voice-device-label'), { target: { value: 'Kitchen' } });

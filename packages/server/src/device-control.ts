@@ -12,7 +12,12 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import WebSocket from 'ws';
-import { mintSurfaceCredential, verifySurfaceCredential } from '@patch/auth';
+import {
+  isDeviceSurfaceKind,
+  mintSurfaceCredential,
+  verifySurfaceCredential,
+  type DeviceSurfaceKind,
+} from '@patch/auth';
 import { ulid } from 'ulid';
 import { z } from 'zod';
 import { requireAuth } from './folder-routes.js';
@@ -26,16 +31,27 @@ import type { Registry } from './registry.js';
 import type { ChatRegistry } from './chat-registry.js';
 import { mintVoiceToken } from './voice/token.js';
 import type { Timer } from '@patch/wire';
+import type { ScreenService } from './screens.js';
 
 export const DEVICE_CONTROL_PATH = '/device/control';
+
+/** The WebSocket subprotocol a browser device offers first, with its token second. */
+export const DEVICE_SUBPROTOCOL = 'patch.device';
 
 /** How long a device stays open for a follow-up after a reply, unless Patch says otherwise. */
 export const DEFAULT_FOLLOWUP_MS = 5000;
 
-const AddDeviceBody = z.object({ label: z.string().trim().min(1).max(60) }).strict();
+const AddDeviceBody = z
+  .object({
+    label: z.string().trim().min(1).max(60),
+    kind: z.enum(['voice-device', 'screen']),
+  })
+  .strict();
 
 /** WebSocket close code for a refused credential (application range). */
 const CLOSE_UNAUTHORISED = 4401;
+/** Closes a connection whose device has connected again elsewhere: the newest connection wins. */
+export const CLOSE_REPLACED = 4409;
 
 /** Ping a device this often; a device silent for the timeout is dropped so it reconnects. */
 const DEVICE_PING_INTERVAL_MS = 10_000;
@@ -64,6 +80,8 @@ export interface DeviceControlDeps {
   keepalive?: { pingIntervalMs: number; silenceTimeoutMs: number };
   /** Timers and alarms (spec/16 § Timers and alarms): read on connect, told when one is stopped. */
   timers?: { list: () => Timer[]; stop: (timerId: string) => boolean };
+  /** What each screen shows (spec/16 § Screens): sent to a screen on connect and after each change. */
+  screens?: ScreenService;
   /** Test seam: credential verifier. */
   verifyCredential?: typeof verifySurfaceCredential;
 }
@@ -71,6 +89,7 @@ export interface DeviceControlDeps {
 export interface DevicePresence {
   deviceId: string;
   label: string;
+  kind: DeviceSurfaceKind;
   muted: boolean;
   fwVersion: string;
   connectedAt: number;
@@ -106,6 +125,8 @@ export interface DeviceControlHandle {
   announce(a: Announcement): number;
   /** Tell every connected device the timers as they now stand. */
   syncTimers(timers: Timer[]): void;
+  /** Tell a screen what it now shows. */
+  syncScreen(screenId: string): void;
   /** Close a device's connection (after its token is revoked). */
   disconnect(deviceId: string): void;
 }
@@ -127,7 +148,8 @@ export function registerDeviceControlRoute(
    * What one device is told about the timers. Everything running (the ring
    * counts down the one the device set; others are there to show). A ringing
    * timer sounds on the device that set it, or on every device when the setter
-   * is not connected, so an alarm is never lost to an unplugged speaker.
+   * is not connected, so an alarm is never lost to an unplugged speaker. A
+   * screen only shows: it gets every timer, and a ringing one rings on every screen.
    */
   const timersFor = (deviceId: string, timers: Timer[]): DeviceControlOutbound => ({
     type: 'timers',
@@ -135,6 +157,7 @@ export function registerDeviceControlRoute(
     timers: timers
       .filter(
         (t) =>
+          live.get(deviceId)?.presence.kind === 'screen' ||
           t.state !== 'ringing' ||
           t.deviceId === deviceId ||
           t.deviceId === undefined ||
@@ -156,21 +179,50 @@ export function registerDeviceControlRoute(
     for (const [deviceId, e] of live) send(e.socket, timersFor(deviceId, timers));
   };
 
+  const syncScreen = (screenId: string): void => {
+    const e = live.get(screenId);
+    if (e && deps.screens) send(e.socket, { type: 'screen', ...deps.screens.state(screenId) });
+  };
+
+  /**
+   * A device presents its token as a bearer header (firmware) or, from a
+   * browser that cannot set one, as the second WebSocket subprotocol after
+   * `patch.device`.
+   */
+  const tokenOf = (headers: Record<string, string | string[] | undefined>): string => {
+    const auth = headers['authorization'];
+    if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+      return auth.slice('Bearer '.length).trim();
+    }
+    const proto = headers['sec-websocket-protocol'];
+    if (typeof proto === 'string') {
+      const [name, token] = proto.split(',').map((s) => s.trim());
+      if (name === DEVICE_SUBPROTOCOL && token) return token;
+    }
+    throw new Error('missing bearer');
+  };
+
   const authenticate = async (
-    header: string | undefined,
-  ): Promise<{ deviceId: string; label: string; accountId: string }> => {
-    if (!header || !header.startsWith('Bearer ')) throw new Error('missing bearer');
+    token: string,
+  ): Promise<{ deviceId: string; label: string; accountId: string; kind: DeviceSurfaceKind }> => {
     const account = deps.registry.getAccount();
     if (!account) throw new Error('no account');
-    const claims = await verify(header.slice('Bearer '.length).trim(), {
+    const claims = await verify(token, {
       userPublicKey: account.userPublicKey,
-      expectedSurfaceKind: 'voice-device',
       // A device credential carries no exp by design; revocation ends it.
       expectAnyExp: true,
       now: Math.floor(now() / 1000),
     });
+    if (!isDeviceSurfaceKind(claims.surface_kind)) {
+      throw new Error(`${claims.surface_kind} is not a device`);
+    }
     if (deps.registry.isRevoked(claims.surface_id)) throw new Error('device revoked');
-    return { deviceId: claims.surface_id, label: claims.label, accountId: account.accountId };
+    return {
+      deviceId: claims.surface_id,
+      label: claims.label,
+      accountId: account.accountId,
+      kind: claims.surface_kind,
+    };
   };
 
   const openSession = (
@@ -245,94 +297,113 @@ export function registerDeviceControlRoute(
       if (ready) ready(data);
       else held.push(data);
     });
-    const header = req.headers['authorization'];
-    void authenticate(typeof header === 'string' ? header : undefined).then(
-      ({ deviceId, label, accountId }) => {
-        let helloed = false;
-        const handle = (data: Buffer): void => {
-          let frame;
-          try {
-            frame = decodeDeviceControl(data);
-          } catch {
-            send(socket, { type: 'error', message: 'malformed control frame' });
-            return;
-          }
-          switch (frame.type) {
-            case 'hello': {
-              if (frame.deviceId !== deviceId) {
-                deps.logger.warn(
-                  { deviceId, hello: frame.deviceId },
-                  'device-control: hello for another device',
+    void Promise.resolve()
+      .then(() => authenticate(tokenOf(req.headers)))
+      .then(
+        ({ deviceId, label, accountId, kind }) => {
+          let helloed = false;
+          const handle = (data: Buffer): void => {
+            let frame;
+            try {
+              frame = decodeDeviceControl(data);
+            } catch {
+              send(socket, { type: 'error', message: 'malformed control frame' });
+              return;
+            }
+            switch (frame.type) {
+              case 'hello': {
+                if (frame.deviceId !== deviceId) {
+                  deps.logger.warn(
+                    { deviceId, hello: frame.deviceId },
+                    'device-control: hello for another device',
+                  );
+                  socket.close(CLOSE_UNAUTHORISED, 'hello deviceId mismatch');
+                  return;
+                }
+                helloed = true;
+                const previous = live.get(deviceId);
+                if (previous && previous.socket !== socket)
+                  previous.socket.close(CLOSE_REPLACED, 'replaced');
+                live.set(deviceId, {
+                  socket,
+                  accountId,
+                  presence: {
+                    deviceId,
+                    label,
+                    kind,
+                    muted: frame.muted,
+                    fwVersion: frame.fwVersion,
+                    connectedAt: now(),
+                    lastUsedAt: previous?.presence.lastUsedAt ?? 0,
+                  },
+                });
+                deps.logger.info(
+                  { deviceId, fwVersion: frame.fwVersion },
+                  'device-control: device online',
                 );
-                socket.close(CLOSE_UNAUTHORISED, 'hello deviceId mismatch');
+                if (deps.timers) send(socket, timersFor(deviceId, deps.timers.list()));
+                if (kind === 'screen') syncScreen(deviceId);
                 return;
               }
-              helloed = true;
-              const previous = live.get(deviceId);
-              if (previous && previous.socket !== socket) previous.socket.close(1000, 'replaced');
-              live.set(deviceId, {
-                socket,
-                accountId,
-                presence: {
-                  deviceId,
-                  label,
-                  muted: frame.muted,
-                  fwVersion: frame.fwVersion,
-                  connectedAt: now(),
-                  lastUsedAt: previous?.presence.lastUsedAt ?? 0,
-                },
-              });
-              deps.logger.info(
-                { deviceId, fwVersion: frame.fwVersion },
-                'device-control: device online',
-              );
-              if (deps.timers) send(socket, timersFor(deviceId, deps.timers.list()));
-              return;
-            }
-            case 'mute_changed': {
-              const entry = live.get(deviceId);
-              if (entry) entry.presence.muted = frame.muted;
-              return;
-            }
-            case 'wake_detected': {
-              if (!helloed) {
-                send(socket, { type: 'error', message: 'wake_detected before hello' });
+              case 'mute_changed': {
+                const entry = live.get(deviceId);
+                if (entry) entry.presence.muted = frame.muted;
                 return;
               }
-              const entry = live.get(deviceId);
-              if (entry) entry.presence.lastUsedAt = now();
-              openSession(socket, deviceId, accountId, { chatId: target(), conversational: true });
-              return;
-            }
-            case 'session_end':
-              deps.logger.info({ deviceId, reason: frame.reason }, 'device-control: session ended');
-              return;
-            case 'timer_stopped':
-              if (!deps.timers?.stop(frame.timerId)) {
-                send(socket, { type: 'error', message: `no timer ${frame.timerId}` });
+              case 'wake_detected': {
+                if (kind === 'screen') {
+                  send(socket, { type: 'error', message: 'a screen has no wake word' });
+                  return;
+                }
+                if (!helloed) {
+                  send(socket, { type: 'error', message: 'wake_detected before hello' });
+                  return;
+                }
+                const entry = live.get(deviceId);
+                if (entry) entry.presence.lastUsedAt = now();
+                openSession(socket, deviceId, accountId, {
+                  chatId: target(),
+                  conversational: true,
+                });
+                return;
               }
-              return;
-            case 'ring_accepted':
-            case 'ring_dismissed':
-              // Rings are not routed through the server yet; nothing to accept.
-              return;
-          }
-        };
-        ready = handle;
-        for (const data of held.splice(0)) handle(data);
-        socket.on('close', () => {
-          const entry = live.get(deviceId);
-          if (entry && entry.socket === socket) {
-            live.delete(deviceId);
-            deps.logger.info({ deviceId }, 'device-control: device offline');
-          }
-        });
-      },
-      (err: Error) => {
-        deps.logger.warn({ err: err.message }, 'device-control: refused');
-        socket.close(CLOSE_UNAUTHORISED, 'unauthorised');
-      },
-    );
+              case 'session_end':
+                deps.logger.info(
+                  { deviceId, reason: frame.reason },
+                  'device-control: session ended',
+                );
+                return;
+              case 'timer_stopped':
+                if (!deps.timers?.stop(frame.timerId)) {
+                  send(socket, { type: 'error', message: `no timer ${frame.timerId}` });
+                }
+                return;
+              case 'screen_dismissed':
+                if (kind !== 'screen' || !deps.screens?.dismiss(deviceId, frame.pageId)) {
+                  send(socket, { type: 'error', message: `no page ${frame.pageId}` });
+                }
+                return;
+              case 'ring_accepted':
+              case 'ring_dismissed':
+                // Rings are not routed through the server yet; nothing to accept.
+                return;
+            }
+          };
+          ready = handle;
+          for (const data of held.splice(0)) handle(data);
+          socket.on('close', () => {
+            const entry = live.get(deviceId);
+            if (entry && entry.socket === socket) {
+              live.delete(deviceId);
+              deps.logger.info({ deviceId }, 'device-control: device offline');
+            }
+          });
+        },
+        (err: Error) => {
+          deps.logger.warn({ err: err.message }, 'device-control: refused');
+          socket.close(CLOSE_UNAUTHORISED, 'unauthorised');
+        },
+      );
     socket.on('error', () => undefined);
   });
 
@@ -348,7 +419,7 @@ export function registerDeviceControlRoute(
   // Settings → Voice devices → Add device: a long-lived token the device is set
   // up with. It is shown once; revoking it (POST /api/auth/revoke) cuts the
   // device off, including a connection that is already open.
-  app.post('/api/voice-devices', async (req, reply) => {
+  app.post('/api/devices', async (req, reply) => {
     try {
       await requireAuth(req, deps.registry);
     } catch {
@@ -356,9 +427,10 @@ export function registerDeviceControlRoute(
     }
     const parsed = AddDeviceBody.safeParse(req.body);
     if (!parsed.success) {
-      return reply
-        .code(400)
-        .send({ error: 'invalid_input', message: 'label is required (1-60 characters)' });
+      return reply.code(400).send({
+        error: 'invalid_input',
+        message: 'label is required (1-60 characters), and kind is voice-device or screen',
+      });
     }
     const key = deps.registry.getAccountPrivateKey();
     if (!key) return reply.code(503).send({ error: 'no_account' });
@@ -366,21 +438,23 @@ export function registerDeviceControlRoute(
     const token = await mintSurfaceCredential({
       userPrivateKey: key,
       surfaceId,
-      surfaceKind: 'voice-device',
+      surfaceKind: parsed.data.kind,
       label: parsed.data.label,
     });
     deps.registry.upsertSurface({
       surfaceId,
-      surfaceKind: 'voice-device',
+      surfaceKind: parsed.data.kind,
       label: parsed.data.label,
       issuedAt: Math.floor(now() / 1000),
     });
-    deps.logger.info({ surfaceId }, 'device-control: voice device added');
+    deps.logger.info({ surfaceId, kind: parsed.data.kind }, 'device-control: device added');
     return reply.code(200).send({ surfaceId, label: parsed.data.label, token });
   });
 
   const announce = (a: Announcement): number => {
-    const reachable = [...live.values()].filter((e) => !e.presence.muted);
+    const reachable = [...live.values()].filter(
+      (e) => e.presence.kind === 'voice-device' && !e.presence.muted,
+    );
     let chosen: typeof reachable;
     if (a.deviceId !== undefined) {
       const want = a.deviceId.toLowerCase();
@@ -408,6 +482,7 @@ export function registerDeviceControlRoute(
     list: () => [...live.values()].map((e) => ({ ...e.presence })),
     announce,
     syncTimers,
+    syncScreen,
     disconnect: (deviceId: string): void => {
       const entry = live.get(deviceId);
       if (entry) entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');

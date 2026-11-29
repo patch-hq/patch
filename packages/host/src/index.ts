@@ -77,8 +77,8 @@ import type {
   RateLimitWindow,
   PatchActivityResponseEvent,
   PatchSearchChatsResponseEvent,
-  TimersResponseEvent,
   TimerRequest,
+  ScreenRequest,
   ProviderId,
   LimitBehaviour,
 } from '@patch/wire';
@@ -2096,30 +2096,40 @@ async function startHost(
       });
     });
   };
-  /** Voice timers: the server keeps the state; each ask is matched to its answer by requestId. */
-  const timerWaiters = new Map<string, (event: TimersResponseEvent) => void>();
-  const TIMER_TIMEOUT_MS = 15_000;
-  const requestTimers = async (req: TimerRequest): Promise<string> => {
+  /**
+   * Timers and screens: the server keeps the state; each ask is matched to its
+   * answer by requestId. A refusal ("no timer matches pasta") is an answer for
+   * the voice to say, not a host failure.
+   */
+  const serverWaiters = new Map<string, (event: { ok: boolean; message: string }) => void>();
+  const SERVER_ASK_TIMEOUT_MS = 15_000;
+  const askServer = async (
+    what: 'timers' | 'screens',
+    sendRequest: (requestId: string) => void,
+  ): Promise<string> => {
     if (!linkOnline) {
-      throw new Error('Timers are kept by the server, and the link to it is offline.');
+      throw new Error(`The ${what} are kept by the server, and the link to it is offline.`);
     }
-    const requestId = `timers-${randomUUID()}`;
-    const answer = await new Promise<TimersResponseEvent>((resolve, reject) => {
+    const requestId = `${what}-${randomUUID()}`;
+    const answer = await new Promise<{ ok: boolean; message: string }>((resolve, reject) => {
       const timer = setTimeout(() => {
-        timerWaiters.delete(requestId);
-        reject(new Error('The server did not answer the timer request within 15 seconds.'));
-      }, TIMER_TIMEOUT_MS);
+        serverWaiters.delete(requestId);
+        reject(new Error(`The server did not answer the ${what} request within 15 seconds.`));
+      }, SERVER_ASK_TIMEOUT_MS);
       timer.unref();
-      timerWaiters.set(requestId, (event) => {
+      serverWaiters.set(requestId, (event) => {
         clearTimeout(timer);
         resolve(event);
       });
-      link.send({ type: 'timers.request', requestId, ...req });
+      sendRequest(requestId);
     });
-    // A refusal ("no timer matches pasta") is an answer for the voice to say, not a host failure.
     if (!answer.ok) throw new ChatLookupError(answer.message);
     return answer.message;
   };
+  const requestTimers = (req: TimerRequest): Promise<string> =>
+    askServer('timers', (requestId) => link.send({ type: 'timers.request', requestId, ...req }));
+  const requestScreens = (req: ScreenRequest): Promise<string> =>
+    askServer('screens', (requestId) => link.send({ type: 'screens.request', requestId, ...req }));
   /** `patch_search_chats`: one account-wide ask of the server, same waiter shape as the listing. */
   const searchWaiters = new Map<string, Array<(event: PatchSearchChatsResponseEvent) => void>>();
   const SEARCH_TIMEOUT_MS = 30_000;
@@ -4406,9 +4416,9 @@ async function startHost(
         resolveListChats(event);
         return;
       }
-      if (event.type === 'timers.response') {
-        const waiter = timerWaiters.get(event.requestId);
-        timerWaiters.delete(event.requestId);
+      if (event.type === 'timers.response' || event.type === 'screens.response') {
+        const waiter = serverWaiters.get(event.requestId);
+        serverWaiters.delete(event.requestId);
         waiter?.(event);
         return;
       }
@@ -4899,6 +4909,7 @@ async function startHost(
     voicePrompt: () => managerVoicePrompt,
     lookup: chatLookup,
     timers: requestTimers,
+    screens: requestScreens,
     addTask: async ({ content, due, project }) =>
       (
         await runTool(
@@ -6863,6 +6874,7 @@ async function startHost(
     listAccountChats: (sourceChatId, scope) => requestAccountChats(sourceChatId, scope),
     searchAccountChats: (sourceChatId, query, limit) => requestSearch(sourceChatId, query, limit),
     timers: requestTimers,
+    screens: requestScreens,
     // `patch_activity` — the user's own messages (gathered by the server from every host's chat logs) and, on request, chat dwell sessions.
     getActivity: (
       sourceChatId,
