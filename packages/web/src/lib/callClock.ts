@@ -16,19 +16,6 @@
 
 import type { CallLineClock } from '@patch/wire/call-line';
 
-const WORKER_SOURCE = `
-const timers = new Map();
-onmessage = (e) => {
-  const m = e.data;
-  if (m.op === 'set') {
-    timers.set(m.id, setTimeout(() => { timers.delete(m.id); postMessage(m.id); }, m.ms));
-  } else {
-    clearTimeout(timers.get(m.id));
-    timers.delete(m.id);
-  }
-};
-`;
-
 let worker: Worker | null = null;
 const pending = new Map<number, () => void>();
 let nextId = 1;
@@ -38,9 +25,8 @@ function clockWorker(): Worker {
   if (typeof Worker === 'undefined') {
     throw new Error('this browser has no Worker, so a call cannot keep time in the background');
   }
-  const url = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }));
-  const w = new Worker(url);
-  URL.revokeObjectURL(url);
+  // A bundled file on the app's own origin: the server's CSP refuses blob workers.
+  const w = new Worker(new URL('./callClockWorker.ts', import.meta.url), { type: 'module' });
   w.onmessage = (e: MessageEvent<number>): void => {
     const fn = pending.get(e.data);
     if (fn === undefined) return;
