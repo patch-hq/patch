@@ -10,6 +10,8 @@ import {
   type ChatEntry,
 } from '../src/audio/chatLookup.js';
 
+// 2001-09-09 01:46:40 UTC; times are told in the host's zone, pinned here.
+process.env['TZ'] = 'UTC';
 const NOW = 1_000_000_000_000;
 
 const CHATS: ChatEntry[] = [
@@ -89,8 +91,18 @@ const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
     { text: 'measure beds', status: 'in_progress' },
   ],
   lastMessages: [
-    { role: 'user', content: '[voice • phone] what should go in the north bed?', seq: 4 },
-    { role: 'assistant', content: 'Ferns and hostas do well in shade.', seq: 5 },
+    {
+      role: 'user',
+      content: '[voice • phone] what should go in the north bed?',
+      seq: 4,
+      ts: NOW - 9 * 60_000,
+    },
+    {
+      role: 'assistant',
+      content: 'Ferns and hostas do well in shade.',
+      seq: 5,
+      ts: NOW - 26 * 3_600_000,
+    },
   ],
 }));
 
@@ -107,8 +119,12 @@ describe('find_chats', () => {
     expect(out).not.toContain(MANAGER_CHAT_ID);
     const lines = out.split('\n');
     expect(lines[0]).toContain('Bus timetable import');
-    expect(out).toContain('"Garden planning" (id c-garden) — working, last active 5 min ago');
-    expect(out).toContain('"Bus watcher" (id c-bus) — idle, last active 2 h ago');
+    expect(out).toContain(
+      '"Garden planning" (id c-garden) — working, last active 01:41, 5 min ago',
+    );
+    expect(out).toContain(
+      '"Bus watcher" (id c-bus) — idle, last active Saturday 8 September 23:46, 2 h ago',
+    );
   });
 
   test('a query keeps the chats whose name or folder matches', async () => {
@@ -127,10 +143,10 @@ describe('find_chats', () => {
   test('hidden and snoozed chats are found too, and say so', async () => {
     const { tools } = makeLookup();
     expect(await tools.findChats('invoices', CALLER)).toBe(
-      '"Quarterly invoices" (id c-hidden) — hidden, last active 1 h ago',
+      '"Quarterly invoices" (id c-hidden) — hidden, last active 00:46, 1 h ago',
     );
     expect(await tools.findChats('passport', CALLER)).toBe(
-      '"Passport renewal" (id c-snoozed) — snoozed, last active 1 h ago',
+      '"Passport renewal" (id c-snoozed) — snoozed, last active 00:46, 1 h ago',
     );
   });
 
@@ -155,8 +171,18 @@ describe('chat_status', () => {
     expect(out).toContain('Where it stands: Drafting the planting plan');
     expect(out).toContain('Goal: A plan for spring');
     expect(out).toContain('Still to do: order seeds; measure beds');
-    expect(out).toContain('User: what should go in the north bed?');
-    expect(out).toContain('Agent: Ferns and hostas do well in shade.');
+    expect(out).toContain('[01:37, 9 min ago] User: what should go in the north bed?');
+    // Not today: the day comes with the time.
+    expect(out).toContain('[Friday 7 September 23:46, 26 h ago]');
+  });
+
+  test('the chat line and every message line carry a time', async () => {
+    const { tools } = makeLookup();
+    const out = await tools.chatStatus('garden', CALLER);
+    expect(out.split('\n')[0]).toContain('last active 01:41, 5 min ago');
+    for (const line of out.split('\n').filter((l) => /^\[?.*(User|Agent):/.test(l))) {
+      expect(line).toMatch(/^\[[^\]]*\d\d:\d\d, [^\]]*\] (User|Agent): /);
+    }
   });
 
   test('a chat on another host reads the same: its last messages come from the server', async () => {

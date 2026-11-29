@@ -30,7 +30,7 @@ const chat = (chatId: string, hostId: string, extra: Record<string, unknown> = {
 });
 
 const msg = (chatId: string, seq: number, role: 'user' | 'assistant', content: string) =>
-  ({ type: 'chat.message', chatId, seq, role, content }) as WireEvent;
+  ({ type: 'chat.message', chatId, seq, role, content, createdAt: 5_000 + seq }) as WireEvent;
 
 function setup() {
   const chats = [
@@ -61,6 +61,8 @@ describe('searchChats', () => {
       excerpts: [{ seq: 1, role: 'user' }],
     });
     expect(r.results[2]!.excerpts[0]!.text).toContain('DEPLOY');
+    // An excerpt carries when it was said, for the host to tell in words.
+    expect(r.results[2]!.excerpts[0]!.ts).toBe(5_001);
   });
 
   it('says how many chats were searched by metadata only', async () => {

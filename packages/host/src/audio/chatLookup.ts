@@ -5,6 +5,7 @@
 // archived chats are included and labelled.
 
 import { stripVoiceTag } from '../chatRunner.js';
+import { spokenTime } from '../spokenTime.js';
 
 /** The chat a call must be on to be a Manager call. */
 export const MANAGER_CHAT_ID = 'thread_manager';
@@ -61,15 +62,6 @@ function statusWords(state: string | undefined): string {
 
 export function displayName(c: ChatEntry): string {
   return c.name?.trim() || c.folder.split('/').filter(Boolean).pop() || c.chatId;
-}
-
-function ago(ms: number): string {
-  const min = Math.round(ms / 60_000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min} min ago`;
-  const h = Math.round(min / 60);
-  if (h < 48) return `${h} h ago`;
-  return `${Math.round(h / 24)} days ago`;
 }
 
 export function words(s: string): string[] {
@@ -142,7 +134,7 @@ interface ChatDetail {
   status: string | null;
   goal: string | null;
   openTodos: string[];
-  messages: Array<{ role: 'user' | 'assistant'; text: string }>;
+  messages: Array<{ role: 'user' | 'assistant'; text: string; at: number | null }>;
 }
 
 function chatDetail(chatState: unknown): ChatDetail {
@@ -163,7 +155,13 @@ function chatDetail(chatState: unknown): ChatDetail {
     ),
     messages: messages.flatMap((m) =>
       (m['role'] === 'user' || m['role'] === 'assistant') && typeof m['content'] === 'string'
-        ? [{ role: m['role'], text: m['content'] }]
+        ? [
+            {
+              role: m['role'],
+              text: m['content'],
+              at: typeof m['ts'] === 'number' ? m['ts'] : null,
+            },
+          ]
         : [],
     ),
   };
@@ -191,7 +189,7 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
   const line = (c: ChatEntry): string => {
     const kept = shelf(c);
     const parts = kept ? [kept] : [statusWords(c.chatStatus)];
-    if (c.lastUpdated !== undefined) parts.push(`last active ${ago(now() - c.lastUpdated)}`);
+    if (c.lastUpdated !== undefined) parts.push(`last active ${spokenTime(c.lastUpdated, now())}`);
     return `"${displayName(c)}" (id ${c.chatId}) — ${parts.join(', ')}`;
   };
 
@@ -228,7 +226,8 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       const recent = d.messages.slice(-4).map((m) => {
         const flat = stripVoiceTag(m.text).replace(/\s+/g, ' ').trim();
         const short = flat.length > 300 ? `${flat.slice(0, 299).trimEnd()}…` : flat;
-        return `${m.role === 'user' ? 'User' : 'Agent'}: ${short}`;
+        const when = m.at === null ? '' : `[${spokenTime(m.at, now())}] `;
+        return `${when}${m.role === 'user' ? 'User' : 'Agent'}: ${short}`;
       });
       if (recent.length > 0) out.push(`Last messages:\n${recent.join('\n')}`);
       return out.join('\n');

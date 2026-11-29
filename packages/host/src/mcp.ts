@@ -16,6 +16,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { PhoneCommand } from '@patch/wire';
+import { withSpokenTimes } from './spokenTime.js';
 
 export interface PatchToolsServerOptions {
   /** UDS path for host control HTTP. */
@@ -173,7 +174,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     'patch_peek',
     {
       description:
-        "Read another chat's status and the latest entries of its record, from the Patch server — for a chat on ANY host, including one whose host is offline. Returns { chat_state, events, truncated }: chat_state has chatId, hostId, hostOnline, name, folder, chatStatus (the server's status: state such as idle, running, waiting_for_user, host_offline, failed, with any reason), status (lifecycle), pinned, model, lastUpdated, lastMessages (its latest 20 user and assistant messages: role, content, seq, ts), lastMessage (the latest assistant message), lastError and eventCount (how many entries the chat has ever had); events is the latest slice of the record (default 50, up to 200 via limit); truncated:true means older entries exist — call patch_history to paginate. Use to check what a sibling chat is doing without sending a message. Read-only, no summary pass.",
+        "Read another chat's status and the latest entries of its record, from the Patch server — for a chat on ANY host, including one whose host is offline. Returns { chat_state, events, truncated }: chat_state has chatId, hostId, hostOnline, name, folder, chatStatus (the server's status: state such as idle, running, waiting_for_user, host_offline, failed, with any reason), status (lifecycle), pinned, model, lastUpdated, lastMessages (its latest 20 user and assistant messages: role, content, seq, ts), lastMessage (the latest assistant message), lastError and eventCount (how many entries the chat has ever had); events is the latest slice of the record (default 50, up to 200 via limit); truncated:true means older entries exist — call patch_history to paginate. Use to check what a sibling chat is doing without sending a message. Read-only, no summary pass. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
       inputSchema: {
         chatId: z.string().min(1).describe(CHAT_ID_PARAM),
         limit: z.number().int().positive().max(200).optional(),
@@ -190,7 +191,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/peek/${encodeURIComponent(chatId)}${qs ? `?${qs}` : ''}`,
       });
-      return toolResult(peeked);
+      return toolResult(withSpokenTimes(peeked, Date.now()));
     },
   );
 
@@ -1344,7 +1345,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     'patch_history',
     {
       description:
-        "Paginated read of another chat's record, from the Patch server — for a chat on ANY host, including one whose host is offline. Returns { events, nextFromSeq? }: entries with seq >= fromSeq (default 0), oldest first; pass nextFromSeq as fromSeq for the next page. limit defaults to 50; values above the 200 hard cap are clamped to 200 (not rejected). Use after patch_peek when you need older entries.",
+        "Paginated read of another chat's record, from the Patch server — for a chat on ANY host, including one whose host is offline. Returns { events, nextFromSeq? }: entries with seq >= fromSeq (default 0), oldest first; pass nextFromSeq as fromSeq for the next page. limit defaults to 50; values above the 200 hard cap are clamped to 200 (not rejected). Use after patch_peek when you need older entries. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
       inputSchema: {
         chatId: z.string().min(1).describe(CHAT_ID_PARAM),
         fromSeq: z
@@ -1369,7 +1370,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/history/${encodeURIComponent(chatId)}${qs ? `?${qs}` : ''}`,
       });
-      return toolResult(res);
+      return toolResult(withSpokenTimes(res, Date.now()));
     },
   );
 
@@ -1378,7 +1379,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     'patch_list_chats',
     {
       description:
-        "List all chats the user has, ACROSS every host on the account, identically whichever host a chat lives on. Each entry has chatId, hostId, name, folder, status (lifecycle), chatStatus (what the chat is doing: idle, running, waiting_for_user, failed, …), pinned, lastUpdated and a one-line preview/statusSummary. Read a chat with patch_peek/patch_history; find one by content with patch_search_chats. An archived chat has status 'archived'; hidden and snoozed chats say so in hidden and snoozed. Default lists current chats only (not archived, hidden or snoozed): pass scope='all' to list every chat that is not deleted (do this before telling the user a chat does not exist), or scope='archived' for archived only. A message to an archived chat brings it back. Sorted: pinned first, then most-recent.",
+        "List all chats the user has, ACROSS every host on the account, identically whichever host a chat lives on. Each entry has chatId, hostId, name, folder, status (lifecycle), chatStatus (what the chat is doing: idle, running, waiting_for_user, failed, …), pinned, lastUpdated and a one-line preview/statusSummary. Read a chat with patch_peek/patch_history; find one by content with patch_search_chats. An archived chat has status 'archived'; hidden and snoozed chats say so in hidden and snoozed. Default lists current chats only (not archived, hidden or snoozed): pass scope='all' to list every chat that is not deleted (do this before telling the user a chat does not exist), or scope='archived' for archived only. A message to an archived chat brings it back. Sorted: pinned first, then most-recent. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
       inputSchema: { scope: z.enum(['archived', 'all']).optional() },
     },
     async ({ scope }) => {
@@ -1390,7 +1391,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/chats${qs ? `?${qs}` : ''}`,
       });
-      return toolResult(res);
+      return toolResult(withSpokenTimes(res, Date.now()));
     },
   );
 
@@ -1399,7 +1400,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     'patch_search_chats',
     {
       description:
-        'Search every chat on the account through the Patch server. Case-insensitive substring match on chat name, folder, status summary and message text. Returns { results, truncated, chatsWithoutLog }: results are best first (name matches outrank body matches, then most recent), each with chatId, name, folder, status, matchedIn and up to three message excerpts (seq, role, text). Every chat that is not deleted is searched, hidden, snoozed and archived included; each result says status, hidden and snoozed. chatsWithoutLog counts chats the server holds no message log for — those were matched on metadata only, so a miss is not proof a chat never said it. Follow up with patch_history for the full chat. Read-only.',
+        'Search every chat on the account through the Patch server. Case-insensitive substring match on chat name, folder, status summary and message text. Returns { results, truncated, chatsWithoutLog }: results are best first (name matches outrank body matches, then most recent), each with chatId, name, folder, status, matchedIn and up to three message excerpts (seq, role, text). Every chat that is not deleted is searched, hidden, snoozed and archived included; each result says status, hidden and snoozed. chatsWithoutLog counts chats the server holds no message log for — those were matched on metadata only, so a miss is not proof a chat never said it. Follow up with patch_history for the full chat. Read-only. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host time zone: quote those, never work a time out from the epoch number.',
       inputSchema: {
         query: z
           .string()
@@ -1417,7 +1418,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/search-chats?${params.toString()}`,
       });
-      return toolResult(res);
+      return toolResult(withSpokenTimes(res, Date.now()));
     },
   );
 
@@ -1455,7 +1456,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/activity?${params.toString()}`,
       });
-      return toolResult(res);
+      return toolResult(withSpokenTimes(res, Date.now()));
     },
   );
 

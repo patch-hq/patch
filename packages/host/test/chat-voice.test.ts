@@ -278,10 +278,12 @@ describe('chat voice glue', () => {
     expect(pushed).toEqual([]);
     releaseTurns();
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
-    expect(pushed[0]).toEqual({
-      text: `${DEFAULT_VOICE_RELAY_HANDOFF_ANSWER}\n\nRequest: Add milk\n\nagent says hi`,
-      settled: true,
-    });
+    expect(pushed[0]!.settled).toBe(true);
+    // The answer says when the request was sent and when it was answered.
+    expect(pushed[0]!.text.startsWith(DEFAULT_VOICE_RELAY_HANDOFF_ANSWER)).toBe(true);
+    expect(pushed[0]!.text).toMatch(
+      /\n\nRequest: Add milk\n\nSent: \d\d:\d\d, [^\n]+\n\nAnswered: \d\d:\d\d, [^\n]+\n\nagent says hi$/,
+    );
     // The row records it: waiting, working, then answered with the agent's message.
     const row = messages(events).find((m) => m.content.endsWith('Add milk'))!;
     const states = handoffs(events);
@@ -331,7 +333,7 @@ describe('chat voice glue', () => {
     const done = glue.link.checkStatus('sess-1', chatId);
     expect(done).toContain('"Find the receipt": answered');
     expect(done).toContain("The chat's agent now: idle.");
-    expect(done).toMatch(/Its last message, \d+s ago: agent says hi/);
+    expect(done).toMatch(/Its last message \(\d\d:\d\d, [^)]+\): agent says hi/);
   });
 
   it('a hand-off that cannot run is failed loudly: pushed to the call and recorded on its row', async () => {
@@ -366,7 +368,9 @@ describe('chat voice glue', () => {
     session.setFocus(chatB);
     releaseTurns();
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
-    expect(pushed[0]!.text).toMatch(/Request: Add milk\n\nChat: /);
+    expect(pushed[0]!.text).toMatch(
+      /Request: Add milk\n\nSent: [^\n]+\n\nAnswered: [^\n]+\n\nChat: /,
+    );
   });
 
   it('find chats and chat status: an ordinary call reads a chat on another host, archived chats labelled', async () => {

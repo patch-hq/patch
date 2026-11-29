@@ -26,6 +26,7 @@
 import type { VoiceRelayInstructions } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
 import type { VoiceTurnSource } from './session.js';
+import { spokenNow, spokenTime } from '../spokenTime.js';
 
 export const PASS_TO_AGENT_TOOL_NAME = 'pass_to_agent';
 export const CHECK_STATUS_TOOL_NAME = 'check_status';
@@ -323,20 +324,9 @@ export interface StartFacts {
   earlier: StartMessage[];
 }
 
-/** A moment as the voice is told it: day and time, in the host's time zone. */
-export function spokenTime(at: number): string {
-  return new Date(at).toLocaleString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 /** The instant part of the start context. */
 export function startContextText(facts: StartFacts, now: number): string {
-  const lines = ['THE CHAT AS IT STANDS', `It is now ${spokenTime(now)}.`];
+  const lines = ['THE CHAT AS IT STANDS', `It is now ${spokenNow(now)}.`];
   lines.push(`Chat: ${facts.name ?? 'not named yet'}`);
   if (facts.goal) lines.push(`Goal: ${facts.goal}`);
   if (facts.openQuestions.length > 0) {
@@ -356,7 +346,7 @@ export function startContextText(facts: StartFacts, now: number): string {
         m.text.length > START_MESSAGE_MAX_CHARS
           ? `${m.text.slice(0, START_MESSAGE_MAX_CHARS).trimEnd()} … (cut; look_back for more)`
           : m.text;
-      lines.push(`[${spokenTime(m.at)}] ${m.role === 'user' ? 'User' : 'Agent'}: ${text}`);
+      lines.push(`[${spokenTime(m.at, now)}] ${m.role === 'user' ? 'User' : 'Agent'}: ${text}`);
     }
   }
   lines.push(`For anything older, use ${LOOK_BACK_TOOL_NAME}.`);

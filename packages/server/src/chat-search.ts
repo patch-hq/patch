@@ -23,7 +23,7 @@ export interface ChatSearchResult {
   snoozed: boolean;
   lastUpdated: number;
   matchedIn: SearchField[];
-  excerpts: Array<{ seq: number; role: string; text: string }>;
+  excerpts: Array<{ seq: number; role: string; text: string; ts: number | null }>;
 }
 
 export interface ChatSearchAnswer {
@@ -76,6 +76,7 @@ export async function searchChats(
             seq: ev.seq,
             role: ev.role,
             text: excerptOf(ev.content, at, needle.length),
+            ts: typeof ev.createdAt === 'number' ? ev.createdAt : null,
           });
         }
       }
