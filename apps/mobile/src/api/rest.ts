@@ -502,6 +502,11 @@ export const api = {
   // response omits them entirely, which would leave the Snoozed section empty
   // until a live `chat.state` happened to arrive.
   listChats: () => request<{ chats: ChatListEntry[] }>('/api/chats?snoozed=include'),
+  // GET /api/chats/:id — one chat by id, whatever its state. The roster above is
+  // the active and snoozed inbox only, so an archived, hidden or deleted chat
+  // opened from a push or a link is found this way; a 404 means the server has
+  // no record of it.
+  getChat: (chatId: string) => request<ChatListEntry>(`/api/chats/${encodeURIComponent(chatId)}`),
   // GET /api/chats?archived=only and ?hidden=only — the Archived and Hidden
   // sections' own lists, fetched when a section opens or a search starts (spec/15
   // ## Chats tab §§5, 7). The cold-start roster above excludes both, and both are

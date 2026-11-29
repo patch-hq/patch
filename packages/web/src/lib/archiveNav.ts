@@ -71,7 +71,12 @@ export function useLeaveWhenArchivedElsewhere(navigate: (to: string) => void): v
         if (prev.activeChatId && id !== prev.activeChatId)
           leftByThisSurface.delete(prev.activeChatId);
         if (!id || id !== prev.activeChatId) return;
-        if (state.chats[id]?.status !== 'archived' || prev.chats[id]?.status === 'archived') return;
+        // Only a row that was on screen un-archived and flipped counts. A row
+        // that first arrives already archived (an archived chat opened from its
+        // URL, merged in by the id lookup) was never put away from here.
+        const before = prev.chats[id];
+        if (before === undefined || before.status === 'archived') return;
+        if (state.chats[id]?.status !== 'archived') return;
         if (leftByThisSurface.delete(id)) return;
         // Read off the list as it stood before the flip, as a local archive does.
         moveOn(navigate, Object.values(prev.chats), id, [id]);

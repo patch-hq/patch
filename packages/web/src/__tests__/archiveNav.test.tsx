@@ -234,6 +234,13 @@ describe('archiving the open chat moves you on', () => {
       expect(loc.pathname).toBe('/chats/r2');
     });
 
+    it('an archived chat opened from its URL stays open when its row arrives', () => {
+      seedThree();
+      renderAt('gone', <Shell />);
+      act(() => useChatStore.getState().mergeChats([row({ chatId: 'gone', status: 'archived' })]));
+      expect(loc.pathname).toBe('/chats/gone');
+    });
+
     it('an archive made here navigates once, not twice', () => {
       seedThree();
       renderAt(

@@ -12,6 +12,7 @@
 // The user taps the notification and looks at a blank chat.
 
 import React from 'react';
+import { act } from 'react-test-renderer';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderRN, actSync, hasText } from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
@@ -23,6 +24,17 @@ import { getWs, resetWs, STORE_BATCH_MS } from '../src/api/ws';
 
 vi.mock('../src/api/rest', () => ({
   api: {
+    // The pushed chat is not in the roster; the screen finds it by id.
+    getChat: vi.fn(async () => ({
+      chatId: 'c_from_push',
+      name: 'Pushed',
+      folder: '~/p',
+      chatStatus: { state: 'idle', since: 0 },
+      status: 'active',
+      pinned: false,
+      pinnedAt: null,
+      lastUpdated: 1,
+    })),
     getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
     deleteChat: vi.fn(async () => ({ ok: true as const })),
@@ -54,6 +66,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// Timers are faked here, so settle the by-id lookup on microtasks alone.
+async function flush(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
+}
+
 function asksOn(sock: FakeWebSocket): Array<Record<string, unknown>> {
   return sock.sent
     .map((s) => JSON.parse(s as string) as Record<string, unknown>)
@@ -68,7 +87,7 @@ function followsOn(sock: FakeWebSocket): string[] {
 }
 
 describe('cold start from a tapped notification', () => {
-  it('subscribes the deep-linked chat once the socket opens, and its messages then render', () => {
+  it('subscribes the deep-linked chat once the socket opens, and its messages then render', async () => {
     // 1. The app launches and starts dialling. Nothing is open yet.
     const ws = getWs();
     ws.connect();
@@ -78,6 +97,7 @@ describe('cold start from a tapped notification', () => {
     //    listed — no cached row, GET /api/chats has not answered.
     expect(useChatStore.getState().chats[PUSHED_CHAT]).toBeUndefined();
     const r = renderRN(<ChatDetailScreen />);
+    await flush();
     // The screen's mount-time request goes nowhere: the socket is CONNECTING.
     expect(asksOn(sock)).toEqual([]);
 
@@ -114,7 +134,7 @@ describe('cold start from a tapped notification', () => {
     expect(hasText(r.root, 'the job finished')).toBe(true);
   });
 
-  it('does not ask twice when the screen opens on an already-connected socket', () => {
+  it('does not ask twice when the screen opens on an already-connected socket', async () => {
     // The everyday case — tapping a notification while the app is warm. The
     // screen's own request is the only one, and the chat must not be read
     // a second time from a different cursor: mobile's store folds a
@@ -127,6 +147,7 @@ describe('cold start from a tapped notification', () => {
       sock.emitOpen();
     });
     renderRN(<ChatDetailScreen />);
+    await flush();
     expect(asksOn(sock)).toEqual([expect.objectContaining({ chatId: PUSHED_CHAT })]);
     expect(asksOn(sock)[0]).not.toHaveProperty('after');
   });

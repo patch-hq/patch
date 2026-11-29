@@ -186,6 +186,8 @@ import { ASK_USER_QUESTION, isQuestionRowCoveredByCard } from '../../src/lib/ask
 import { goHome } from '../../src/lib/goBack';
 import { swipeNeighbours } from '../../src/lib/chatSwipeOrder';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
+import { useChatLookup } from '../../src/lib/chatLookup';
+import { ChatNotFound } from '../../src/components/ChatNotFound';
 import { QuestionCard } from '../../src/components/QuestionCard';
 
 // The transcript renders as an INVERTED FlatList (spec/15 § Chat detail): data
@@ -279,9 +281,18 @@ export default function ChatDetailScreen(): React.ReactElement {
   if (getRoute() === null) return <Redirect href="/pair" />;
   return (
     <ChatErrorBoundary key={chatId} chatId={chatId} onBack={() => router.replace('/(tabs)/chats')}>
-      <ChatDetailBody />
+      <ChatDetailGate chatId={chatId} />
     </ChatErrorBoundary>
   );
+}
+
+// The chat body mounts only once the chat's row is held, so an archived chat
+// opened from a push or a link opens as itself, and an unknown id is a plain
+// not-found with no composer or call button to send anything anywhere else.
+function ChatDetailGate({ chatId }: { chatId: string }): React.ReactElement {
+  const lookup = useChatLookup(chatId);
+  if (lookup.phase !== 'found') return <ChatNotFound chatId={chatId} lookup={lookup} />;
+  return <ChatDetailBody />;
 }
 
 function ChatDetailBody(): React.ReactElement {

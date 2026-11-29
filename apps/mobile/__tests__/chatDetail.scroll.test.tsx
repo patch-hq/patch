@@ -1315,6 +1315,7 @@ describe('floating "scroll to bottom" button — mirrors follow mode', () => {
   });
 
   it('shows a go-to-beginning button after a long scroll and scrolls to the oldest end', async () => {
+    seedChatWithMessages('scroll-beginning-1');
     __setLocalSearchParams({ chatId: 'scroll-beginning-1' });
     const r = render(<ChatDetailScreen />);
     await flush();
