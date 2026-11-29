@@ -68,6 +68,7 @@ describe('isJunkFolder', () => {
     expect(isJunkFolder('/var/tmp/x')).toBe(true);
     expect(isJunkFolder('/private/tmp/y')).toBe(true);
     expect(isJunkFolder('/var/folders/ab/cd/T/z')).toBe(true);
+    expect(isJunkFolder('/private/var/folders/ab/cd/T/voice-bench-x')).toBe(true);
   });
 
   it('treats the system scratch roots themselves as junk, not only their children', () => {

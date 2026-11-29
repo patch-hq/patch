@@ -12,7 +12,7 @@ import {
 
 test('parses a token-billed call line', () => {
   assert.deepEqual(
-    parseCallLine('[call] Call 0:52 · Gemini Flash · $0.012 · 1,234 tokens in / 56 out'),
+    parseCallLine('[call] Call ended · 0:52 · Gemini Flash · $0.012 · 1,234 tokens in / 56 out'),
     {
       engine: 'Gemini Flash',
       usd: 0.012,
@@ -25,11 +25,20 @@ test('parses a token-billed call line', () => {
 
 test('parses an ElevenLabs call line and leaves off what it omits', () => {
   const l = parseCallLine(
-    '[call] Call 1:02 · ElevenLabs · 1,200 credits · $0.20 · 9,000 left this month',
+    '[call] Call ended · 1:02 · ElevenLabs · 1,200 credits · $0.20 · 9,000 left this month',
   );
   assert.equal(l.credits, 1200);
   assert.equal(l.usd, 0.2);
   assert.equal(l.tokensIn, null);
+});
+
+test('ignores the owed-jobs part and refuses the start line', () => {
+  const l = parseCallLine(
+    '[call] Call ended · 0:43 · claude-sonnet-5-5 · 432 credits · 1 job still running',
+  );
+  assert.equal(l.engine, 'claude-sonnet-5-5');
+  assert.equal(l.credits, 432);
+  assert.throws(() => parseCallLine('[call] Call started'), /not a call summary/);
 });
 
 test('refuses a line that is not a call summary', () => {
