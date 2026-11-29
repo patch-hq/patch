@@ -1,19 +1,24 @@
 // Notification-related REST routes (group 11).
 //
 //  POST /api/auth/push/register    — JWT-authed; surface registers an Expo push token.
+//  POST /api/speak-test            — JWT-authed; send one `chat.speak` to exactly one surface.
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { verifySurfaceCredential } from '@patch/auth';
-import type { ChatInputEvent } from '@patch/wire';
+import type { ChatInputEvent, ChatSpeakEvent } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
+import type { PresenceTracker } from '../presence.js';
+import type { WsHub } from '../ws-hub.js';
 
 export interface NotificationRoutesDeps {
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
+  presence: PresenceTracker;
+  wsHub: WsHub;
   nowMs?: () => number;
   idGenerator?: () => string;
 }
@@ -39,6 +44,21 @@ const PushRegisterBody = z
     platform: z.string().min(1).max(64).optional(),
   })
   .strict();
+
+// A way to hear a spoken alert on demand, to a surface you choose, without
+// going through presence: `patch notify speak-test`. The chat names the host
+// that synthesises the voice; the Manager thread always exists.
+const SpeakTestBody = z
+  .object({
+    text: z.string().min(1).max(2000),
+    surfaceId: z.string().min(1).optional(),
+    kind: z.enum(['desktop', 'mobile']).optional(),
+    chatId: z.string().min(1).default('thread_manager'),
+  })
+  .strict()
+  .refine((b) => (b.surfaceId === undefined) !== (b.kind === undefined), {
+    message: 'give exactly one of surfaceId or kind',
+  });
 
 async function requireAuth(
   req: FastifyRequest,
@@ -98,6 +118,62 @@ export function registerNotificationRoutes(
     });
     deps.logger.info({ surfaceId: auth.surfaceId }, 'push token registered');
     return reply.code(200).send({ ok: true });
+  });
+
+  // ---- POST /api/speak-test ----
+  app.post('/api/speak-test', async (req, reply) => {
+    let auth;
+    try {
+      auth = await requireAuth(req, deps.registry);
+    } catch (e) {
+      return reply.code(401).send({ error: (e as Error).message });
+    }
+    const parsed = SpeakTestBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+    }
+    const body = parsed.data;
+    // By id, exactly that surface. By kind, the most recently heard live one.
+    const live = deps.presence
+      .snapshot()
+      .filter((r) => r.accountId === auth.accountId && r.status !== 'offline');
+    const target =
+      body.surfaceId !== undefined
+        ? live.find((r) => r.surfaceId === body.surfaceId)
+        : live
+            .filter((r) => r.surfaceKind === body.kind)
+            .sort((a, b) => b.lastHeartbeat - a.lastHeartbeat)[0];
+    if (!target) {
+      deps.logger.info(
+        { surfaceId: body.surfaceId, kind: body.kind },
+        'speak-test: no such live surface',
+      );
+      return reply.code(404).send({ error: 'no such live surface' });
+    }
+    const callId = `speak-test-${deps.idGenerator ? deps.idGenerator() : now()}`;
+    const speak: ChatSpeakEvent = {
+      type: 'chat.speak',
+      callId,
+      chatId: body.chatId,
+      message: body.text,
+    };
+    if (!deps.wsHub.sendToSurface(target.surfaceId, speak)) {
+      deps.logger.warn(
+        { surfaceId: target.surfaceId, callId },
+        'speak-test: surface has no open socket',
+      );
+      return reply.code(409).send({ error: 'surface has no open connection' });
+    }
+    deps.logger.info(
+      { callId, surfaceId: target.surfaceId, surfaceKind: target.surfaceKind, chatId: body.chatId },
+      'speak-test: chat.speak sent to one surface',
+    );
+    return reply.code(200).send({
+      ok: true,
+      callId,
+      surfaceId: target.surfaceId,
+      surfaceKind: target.surfaceKind,
+    });
   });
 
   // ---- DELETE /api/auth/push/register ----

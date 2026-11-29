@@ -16,6 +16,7 @@ import type {
   PatchCallEvent,
 } from '@patch/wire';
 import type { NotificationRouter } from './router.js';
+import type { SpeakTarget } from '../presence.js';
 import type { SurfaceKind, WsHub } from '../ws-hub.js';
 
 /**
@@ -53,6 +54,12 @@ export interface CallOrchestratorDeps {
    * `notify`, which is the default and what every existing test expects.
    */
   reach?: () => 'notify' | 'auto-notify';
+  /**
+   * The one surface a spoken alert goes to: where the user is (spec/09 § Reaching
+   * the user). `null` (or unset) when none qualifies, and the message is then
+   * sent as a notification.
+   */
+  speakTarget?: () => SpeakTarget | null;
   /** A snoozed chat never rings or speaks (spec/09 § Snoozed chats): its call resolves as unanswered. */
   isChatSnoozed?: (chatId: string) => boolean;
   /**
@@ -131,16 +138,33 @@ export class CallOrchestrator {
     // session that holds no microphone, and nothing is accepted or answered.
     // The call resolves immediately: there is nobody to wait 30 seconds for.
     if (this.deps.reach?.() === 'auto-notify' && event.message !== undefined) {
-      const speak: ChatSpeakEvent = {
-        type: 'chat.speak',
-        callId,
-        chatId: event.chatId,
-        message: event.message,
-      };
-      this.deps.wsHub.sendToKinds(RINGER_KINDS, speak);
+      const target = this.deps.speakTarget?.() ?? null;
+      if (target) {
+        const speak: ChatSpeakEvent = {
+          type: 'chat.speak',
+          callId,
+          chatId: event.chatId,
+          message: event.message,
+        };
+        const sent = this.deps.wsHub.sendToSurface(target.surfaceId, speak);
+        this.deps.logger.info(
+          { callId, chatId: event.chatId, surfaceId: target.surfaceId, sent, why: target.evidence },
+          sent
+            ? 'call: spoken on one surface (auto-notify)'
+            : 'call: chosen surface has no live connection (auto-notify)',
+        );
+        if (!sent) {
+          await this.pushInstead(callId, event.chatId, event.message);
+        }
+      } else {
+        this.deps.logger.info(
+          { callId, chatId: event.chatId },
+          'call: no surface to speak on (auto-notify); notifying',
+        );
+        await this.pushInstead(callId, event.chatId, event.message);
+      }
       state.status = 'spoken';
       this.scheduleGc(callId);
-      this.deps.logger.info({ callId, chatId: event.chatId }, 'call: spoken (auto-notify)');
       return callId;
     }
 
@@ -232,6 +256,15 @@ export class CallOrchestrator {
 
     this.armTimeout(state);
     return callId;
+  }
+
+  /** Nobody to speak to: the message still reaches the user, as a notification that opens the chat. */
+  private async pushInstead(callId: string, chatId: string, message: string): Promise<void> {
+    try {
+      await this.deps.router.route({ type: 'notify', chatId, channel: 'push', message });
+    } catch (err) {
+      this.deps.logger.warn({ err: (err as Error).message, callId }, 'call: notify failed');
+    }
   }
 
   /** 30s, about as long as a phone rings: then the call is missed (spec/09 § `patch_call`). */

@@ -1117,6 +1117,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       const settings = accountSettings?.current() ?? DEFAULT_SETTINGS;
       return { canCall: settings.agentsCanCall, autoAnswer: settings.agentCallAutoAnswer };
     },
+    speakTarget: () => {
+      const account = registry?.getAccount();
+      if (!account) return null;
+      return presence.speakTarget(account.accountId, opts.nowMs ? opts.nowMs() : Date.now());
+    },
     userAtComputer: () => {
       const account = registry?.getAccount();
       if (!account) return false;
@@ -2555,6 +2560,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'notification-routes' }),
     registry,
     hostLink,
+    presence,
+    wsHub,
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     idGenerator,
   });

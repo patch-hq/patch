@@ -955,8 +955,35 @@ const callLogBase = {
   sessionId: z.string().min(1),
 };
 
+/** The steps of a spoken alert on the surface that plays it (spec/07 § Speaking with no session open). */
+export const AnnouncementStep = z.enum([
+  /** The surface was told to speak. */
+  'speak_received',
+  /** The audio connection to the host opened and the host was asked to speak. */
+  'open',
+  /** The first synthesised audio arrived. */
+  'first_audio',
+  /** The surface began playing it. */
+  'playback_start',
+  /** The host said the message is finished. */
+  'playback_end',
+  /** The session was closed, and `detail` says why. */
+  'closed',
+]);
+export type AnnouncementStep = z.infer<typeof AnnouncementStep>;
+
 /** One record in a call's log (spec/07 § Call logs). */
 export const CallLogEntry = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('announcement'),
+      ...callLogBase,
+      step: AnnouncementStep,
+      /** The call the alert was for, so the server's decision and this line match up. */
+      callId: z.string().min(1).optional(),
+      detail: z.string().max(500).optional(),
+    })
+    .strict(),
   z
     .object({
       kind: z.literal('audio_stopped'),
@@ -1023,6 +1050,55 @@ export const AudioCallLogEvent = z
   })
   .strict();
 export type AudioCallLogEvent = z.infer<typeof AudioCallLogEvent>;
+
+/**
+ * What a surface keeps about one spoken alert so a failed one explains itself
+ * (spec/07 § Call logs). Steps are marked as they happen, possibly before there
+ * is a session to name; `flush` stamps them with the session and hands them to
+ * the host as an `audio.call_log`, which writes them to its own log. `flush`
+ * can run only while the session's socket is open, so the surface flushes
+ * just before it closes the session itself.
+ */
+export class AnnouncementLog {
+  private readonly steps: { at: number; step: AnnouncementStep; detail?: string }[] = [];
+
+  constructor(
+    private readonly callId: string,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** Record a step once: a repeat (a second audio frame) says nothing new. */
+  mark(step: AnnouncementStep, detail?: string): void {
+    if (step !== 'closed' && this.steps.some((s) => s.step === step)) return;
+    this.steps.push({ at: this.now(), step, ...(detail !== undefined ? { detail } : {}) });
+  }
+
+  has(step: AnnouncementStep): boolean {
+    return this.steps.some((s) => s.step === step);
+  }
+
+  /** Every step so far, for the surface's own console. */
+  summary(): string {
+    return this.steps.map((s) => `${s.step}${s.detail ? `(${s.detail})` : ''}@${s.at}`).join(' ');
+  }
+
+  /** The log as a frame for `sessionId`, or `null` when there is nothing to say. */
+  frame(sessionId: string): AudioCallLogEvent | null {
+    if (this.steps.length === 0) return null;
+    return {
+      type: 'audio.call_log',
+      sessionId,
+      entries: this.steps.map((s) => ({
+        kind: 'announcement' as const,
+        at: s.at,
+        sessionId,
+        step: s.step,
+        callId: this.callId,
+        ...(s.detail !== undefined ? { detail: s.detail.slice(0, 500) } : {}),
+      })),
+    };
+  }
+}
 
 // --- union -----------------------------------------------------------------
 

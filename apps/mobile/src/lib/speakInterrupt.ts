@@ -8,12 +8,16 @@
 // taken for the length of the message, so the podcast pauses and then resumes
 // on its own.
 //
+// What happened is kept as an `AnnouncementLog` and sent to the host over the
+// session's own socket just before it closes, and printed to the console, so
+// an alert that never sounds explains itself (spec/07 § Call logs).
+//
 // There is no reply path. This is monitoring, not conversation.
 
 import { ensureVoiceReady } from './voiceReadiness';
 import { useChatStore } from '../stores/chatStore';
 import { Audio } from 'expo-av';
-import { decodeAudio, type AudioEvent } from '@patch/wire/audio';
+import { AnnouncementLog, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { answerHeartbeat } from './audioHeartbeat';
 import { api } from '../api/rest';
 import { audioWsUrl } from '../config';
@@ -31,8 +35,28 @@ let _ws: WebSocket | null = null;
 let _timer: ReturnType<typeof setTimeout> | null = null;
 /** Which interrupt owns the audio. A replaced one's late events must not end its successor. */
 let _gen = 0;
+/** The interrupt that owns the socket, so whoever closes it can say why. */
+let _current: { log: AnnouncementLog; sessionId: string } | null = null;
 
-async function teardown(): Promise<void> {
+/** Say why the current interrupt is closing, and send its log while the socket is still open. */
+function recordClose(reason: string): void {
+  const cur = _current;
+  _current = null;
+  if (!cur) return;
+  cur.log.mark('closed', reason);
+  const frame = cur.log.frame(cur.sessionId);
+  if (frame && _ws && _ws.readyState === WebSocket.OPEN) {
+    try {
+      _ws.send(JSON.stringify(frame));
+    } catch {
+      // The socket went under us: the console line below is what is left.
+    }
+  }
+  console.info('[speak]', cur.sessionId, cur.log.summary());
+}
+
+async function teardown(reason: string): Promise<void> {
+  recordClose(reason);
   if (_timer) clearTimeout(_timer);
   _timer = null;
   const ws = _ws;
@@ -67,25 +91,33 @@ async function teardown(): Promise<void> {
  * is a no-op: the host speaks a `patch_call` straight into an open session,
  * so playing it here as well would say it twice.
  */
-export function speakInterrupt(chatId: string, message: string): void {
-  if (useVoiceStore.getState().activeSession) return;
+export function speakInterrupt(callId: string, chatId: string, message: string): void {
+  const log = new AnnouncementLog(callId);
+  log.mark('speak_received');
+  if (useVoiceStore.getState().activeSession) {
+    log.mark('closed', 'a call is open and speaks it');
+    console.info('[speak]', callId, log.summary());
+    return;
+  }
   // Cannot speak here right now: say so calmly, with the fix, and open no session.
   if (
     !ensureVoiceReady({ feature: 'spoken-alert' }, useChatStore.getState().chats[chatId]?.hostId)
   ) {
+    log.mark('closed', 'voice not ready on this surface');
+    console.warn('[speak]', callId, log.summary());
     return;
   }
   const gen = ++_gen;
   /** Replaced by a newer interrupt, or a call has come up and owns the audio. */
   const stale = (): boolean => gen !== _gen || useVoiceStore.getState().activeSession !== null;
   /** End THIS interrupt — a no-op once another has replaced it. */
-  const finish = (): void => {
-    if (gen === _gen) void teardown();
+  const finish = (reason: string): void => {
+    if (gen === _gen) void teardown(reason);
   };
   void (async () => {
     // A second interrupt while the first is still speaking replaces it rather
     // than talking over it.
-    await teardown();
+    await teardown('superseded');
     try {
       if (stale()) return;
       const me = await api.me();
@@ -108,13 +140,16 @@ export function speakInterrupt(chatId: string, message: string): void {
       if (stale()) return;
       const ws = new WebSocket(audioWsUrl(tok.audioUrl));
       _ws = ws;
+      _current = { log, sessionId: tok.sessionId };
       ws.binaryType = 'arraybuffer';
       ws.onmessage = (evt: WebSocketMessageEvent): void => {
         const data = evt.data as unknown;
         if (typeof data !== 'string') {
           if (data instanceof ArrayBuffer) {
             const usable = data.byteLength - (data.byteLength % 2);
+            log.mark('first_audio');
             writeTtsPcm(usable === data.byteLength ? data : data.slice(0, usable));
+            log.mark('playback_start');
           }
           return;
         }
@@ -126,10 +161,11 @@ export function speakInterrupt(chatId: string, message: string): void {
         }
         answerHeartbeat(ws, frame);
         if (frame.type === 'audio.tts_end') {
-          finish();
+          log.mark('playback_end');
+          finish('spoken');
         } else if (frame.type === 'audio.error') {
           useUiStore.getState().pushInvitation(frame.message);
-          finish();
+          finish(`error: ${frame.message}`);
         }
       };
       ws.onopen = (): void => {
@@ -146,11 +182,15 @@ export function speakInterrupt(chatId: string, message: string): void {
           }),
         );
         ws.send(JSON.stringify({ type: 'audio.speak', sessionId: tok.sessionId, text: message }));
+        log.mark('open');
       };
-      ws.onclose = finish;
-      _timer = setTimeout(finish, SPEAK_TIMEOUT_MS);
+      // The socket is already gone: nothing can be sent, but it is on the console.
+      ws.onclose = (): void => finish('closed by the host');
+      _timer = setTimeout(() => finish('timeout'), SPEAK_TIMEOUT_MS);
     } catch (e) {
-      if (gen === _gen) await teardown();
+      log.mark('closed', `could not open: ${(e as Error).message}`);
+      console.warn('[speak]', callId, log.summary());
+      if (gen === _gen) await teardown('could not open');
       useUiStore.getState().pushInvitation((e as Error).message);
     }
   })();

@@ -90,7 +90,7 @@ describe('voice readiness is checked when the user engages', () => {
     host({ voiceLocal: { whisper: true, parakeet: true, kokoro: false } });
     const opener = vi.fn();
     __setSpeakOpenerForTests(opener as never);
-    await speakInterrupt('c1', 'The build finished.');
+    await speakInterrupt('call1', 'c1', 'The build finished.');
     expect(opener).not.toHaveBeenCalled();
     const errors = useUiStore.getState().errors;
     expect(errors).toHaveLength(1);

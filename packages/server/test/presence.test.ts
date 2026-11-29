@@ -298,4 +298,60 @@ describe('PresenceTracker', () => {
       });
     });
   });
+
+  describe('speakTarget (the one surface an automatic spoken alert goes to)', () => {
+    const NOW = 1_000_000;
+
+    // The shape of a real account: a desktop app and a browser tab on the Mac,
+    // a second desktop on a locked laptop, and a phone that is backgrounded.
+    function realAccount(): PresenceTracker {
+      const p = new PresenceTracker();
+      p.online('acc', 'mac-app', 'desktop', NOW - 600_000);
+      p.input('acc', 'mac-app', 3_000, NOW, { scope: 'system' });
+      p.online('acc', 'mac-tab', 'web', NOW - 600_000);
+      p.input('acc', 'mac-tab', 90_000, NOW, { scope: 'page' });
+      p.online('acc', 'laptop-app', 'desktop', NOW - 600_000);
+      p.input('acc', 'laptop-app', 1_000, NOW, { scope: 'system', away: 'locked' });
+      p.online('acc', 'phone', 'mobile', NOW - 300_000);
+      p.heartbeat('acc', 'phone', NOW - 200_000);
+      return p;
+    }
+
+    it('picks exactly one: the active computer with the most recent input', () => {
+      const t = realAccount().speakTarget('acc', NOW);
+      expect(t).toMatchObject({ surfaceId: 'mac-app', surfaceKind: 'desktop' });
+      expect(t?.evidence).toContain('3000ms');
+    });
+
+    it('never picks a locked or idle computer, nor the phone while a computer is active', () => {
+      const t = realAccount().speakTarget('acc', NOW);
+      expect(t?.surfaceId).not.toBe('laptop-app');
+      expect(t?.surfaceId).not.toBe('phone');
+    });
+
+    it('with nobody at a computer it is the phone, even though a pocketed phone has stopped heartbeating', () => {
+      const p = new PresenceTracker();
+      p.online('acc', 'mac-app', 'desktop', NOW - 600_000);
+      p.input('acc', 'mac-app', 10_000, NOW, { scope: 'system', away: 'asleep' });
+      p.online('acc', 'phone', 'mobile', NOW - 300_000);
+      expect(p.speakTarget('acc', NOW)).toMatchObject({
+        surfaceId: 'phone',
+        surfaceKind: 'mobile',
+      });
+    });
+
+    it('is null when no computer is active and no phone is connected', () => {
+      const p = new PresenceTracker();
+      p.online('acc', 'mac-app', 'desktop', 0);
+      p.input('acc', 'mac-app', 0, NOW, { away: 'locked' });
+      p.online('acc', 'phone', 'mobile', 0);
+      p.offline('acc', 'phone');
+      expect(p.speakTarget('acc', NOW)).toBeNull();
+    });
+
+    it('ignores another account', () => {
+      const p = realAccount();
+      expect(p.speakTarget('someone-else', NOW)).toBeNull();
+    });
+  });
 });

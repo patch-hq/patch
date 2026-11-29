@@ -6,9 +6,14 @@
 // microphone — that is what lets a podcast keep playing underneath — asks the
 // host to synthesise the message, plays it, and closes when the audio ends.
 //
+// What happened is kept as an `AnnouncementLog` and sent to the host over the
+// session's own socket just before the session closes, and printed to the
+// console, so an alert that never sounds explains itself (spec/07 § Call logs).
+//
 // There is no reply path. This is monitoring, not conversation: to answer, the
 // user opens a session.
 
+import { AnnouncementLog } from '@patch/wire/audio';
 import { openAudioSession, type AudioSession, type AudioSessionDeps } from './audioSession.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -29,7 +34,8 @@ export function __setSpeakOpenerForTests(o: Opener | null): void {
  */
 export const SPEAK_TIMEOUT_MS = 60_000;
 
-let active: AudioSession | null = null;
+/** The one alert in flight: how to close it, and why. */
+let active: { finish: (reason: string) => void } | null = null;
 
 /**
  * Speak `message` on `chatId`. A session already open takes precedence and this
@@ -37,29 +43,51 @@ let active: AudioSession | null = null;
  * so playing it here as well would say it twice.
  */
 export async function speakInterrupt(
+  callId: string,
   chatId: string,
   message: string,
   deps?: AudioSessionDeps,
 ): Promise<void> {
-  if (useVoiceStore.getState().call !== null) return;
+  const log = new AnnouncementLog(callId);
+  log.mark('speak_received');
+  if (useVoiceStore.getState().call !== null) {
+    log.mark('closed', 'a call is open and speaks it');
+    console.info('[speak]', callId, log.summary());
+    return;
+  }
   // Cannot speak here right now: say so calmly, with the fix, and do not open a session.
   if (
     !ensureVoiceReady({ feature: 'spoken-alert' }, useChatStore.getState().chats[chatId]?.hostId)
   ) {
+    log.mark('closed', 'voice not ready on this surface');
+    console.warn('[speak]', callId, log.summary());
     return;
   }
   // One at a time: a second interrupt while the first is still speaking replaces
   // it rather than talking over it.
-  active?.end('superseded');
+  active?.finish('superseded');
   active = null;
   let timer: number | undefined;
-  const close = (): void => {
-    if (timer !== undefined) window.clearTimeout(timer);
-    active?.end('spoken');
-    active = null;
+  let session: AudioSession | null = null;
+  let done = false;
+  const me = {
+    finish: (reason: string): void => {
+      if (done) return;
+      done = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      log.mark('closed', reason);
+      if (active === me) active = null;
+      if (session) {
+        const frame = log.frame(session.sessionId);
+        if (frame) session.send(frame);
+        session.end(reason === 'spoken' ? 'spoken' : reason);
+      }
+      console.info('[speak]', callId, log.summary());
+    },
   };
+  active = me;
   try {
-    const session = await openImpl({
+    session = await openImpl({
       chatId,
       role: 'announcement',
       withMic: false,
@@ -67,25 +95,39 @@ export async function speakInterrupt(
       callbacks: {
         onTranscriptPartial: () => {},
         onTranscriptFinal: () => {},
-        onTtsStart: () => {},
-        onTtsEnd: () => close(),
+        onReplyAudio: () => log.mark('first_audio'),
+        onTtsStart: () => log.mark('playback_start'),
+        onTtsEnd: () => {
+          log.mark('playback_end');
+          me.finish('spoken');
+        },
         onBargeIn: () => {},
         onLevel: () => {},
         onError: (m) => {
           useUiStore.getState().pushNotice(m);
-          close();
+          me.finish(`error: ${m}`);
         },
-        onClose: () => {
-          if (timer !== undefined) window.clearTimeout(timer);
-          active = null;
+        onClose: (reason) => {
+          // The socket is already gone: nothing can be sent, but it is on the console.
+          if (!done) {
+            done = true;
+            if (timer !== undefined) window.clearTimeout(timer);
+            log.mark('closed', `closed by the host${reason ? `: ${reason}` : ''}`);
+            if (active === me) active = null;
+            console.warn('[speak]', callId, log.summary());
+          }
         },
       },
     });
-    active = session;
+    if (done) return;
+    log.mark('open');
     session.speak(message);
-    timer = window.setTimeout(close, SPEAK_TIMEOUT_MS);
+    timer = window.setTimeout(() => me.finish('timeout'), SPEAK_TIMEOUT_MS);
   } catch (err) {
-    active = null;
+    done = true;
+    if (active === me) active = null;
+    log.mark('closed', `could not open: ${(err as Error).message}`);
+    console.warn('[speak]', callId, log.summary());
     useUiStore.getState().pushNotice((err as Error).message);
   }
 }
