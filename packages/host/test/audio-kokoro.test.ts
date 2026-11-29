@@ -8,7 +8,14 @@ import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { AddressInfo } from 'node:net';
-import { createKokoro, validateKokoroModel, type KokoroChunk } from '../src/audio/kokoro.js';
+import {
+  createFollowingKokoro,
+  createKokoro,
+  validateKokoroModel,
+  type KokoroBackend,
+  type KokoroBackendKind,
+  type KokoroChunk,
+} from '../src/audio/kokoro.js';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('../src/audio/sidecarGuard.js', () => ({
@@ -91,6 +98,41 @@ describe('createKokoro (mock backend)', () => {
     await synth.cancel();
     const second = await secondPromise;
     expect(second.done).toBe(true);
+  });
+});
+
+describe('createFollowingKokoro (the engine follows its component)', () => {
+  test('refresh() swaps to the newly wanted backend at once and closes the old one', async () => {
+    let wanted: KokoroBackendKind = 'off';
+    const closed: KokoroBackendKind[] = [];
+    const k = createFollowingKokoro({
+      wanted: () => wanted,
+      build: (kind) => {
+        const real = createKokoro({ backend: kind, logger });
+        return {
+          synthesize: (...a) => real.synthesize(...a),
+          isReady: () => real.isReady(),
+          close: async () => {
+            closed.push(kind);
+          },
+        } satisfies KokoroBackend;
+      },
+    });
+    expect(k.kind).toBe('off');
+    await expect(k.synthesize('hello')).rejects.toThrow(/not configured/);
+    expect(k.refresh()).toBeUndefined();
+
+    wanted = 'mock'; // the component was installed
+    expect(k.refresh()).toBe('mock');
+    expect(closed).toEqual(['off']);
+    const synth = await k.synthesize('hello');
+    const chunks: KokoroChunk[] = [];
+    for await (const c of synth.iterator) chunks.push(c);
+    expect(chunks.length).toBeGreaterThan(0);
+
+    wanted = 'off'; // the component was removed
+    expect(k.refresh()).toBe('off');
+    await expect(k.synthesize('hello')).rejects.toThrow(/not configured/);
   });
 });
 
