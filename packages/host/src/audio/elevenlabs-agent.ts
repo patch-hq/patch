@@ -364,7 +364,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     const promptFor = (extra: string[], startContext: string): string =>
       voiceAgentInstructions({
         instructions: manager
-          ? managerHostedInstruction(manager.voicePrompt?.())
+          ? managerHostedInstruction(manager.voicePrompt?.(), manager.managerPrompt?.())
           : this.deps.instructions,
         extra,
         ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),

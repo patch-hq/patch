@@ -264,10 +264,19 @@ describe('prompts', () => {
     const custom = 'You are my assistant. Answer questions yourself when you can.';
     const text = managerHostedInstruction(custom);
     expect(text.startsWith(custom)).toBe(true);
-    expect(text).not.toContain('You are the Manager');
+    expect(text).not.toContain('out loud');
     expect(text).toContain(SEND_TO_CHAT_TOOL_NAME);
     // Blank falls back to the built-in text rather than leaving the voice with no identity.
-    expect(managerHostedInstruction('  ')).toContain('You are the Manager');
+    expect(managerHostedInstruction('  ')).toContain('out loud');
+  });
+
+  test('the Manager’s own prompt comes first, then the voice prompt, then the tool rules', () => {
+    const text = managerHostedInstruction('Speak briefly.', 'You are the Manager of all chats.');
+    expect(text.startsWith('You are the Manager of all chats.\n\nSpeak briefly.')).toBe(true);
+    expect(text).toContain(SEND_TO_CHAT_TOOL_NAME);
+    expect(managerHostedInstruction('Speak briefly.', '  ').startsWith('Speak briefly.')).toBe(
+      true,
+    );
   });
 
   test('the acknowledgement before a hand-off varies and is skipped when the answer is quick', () => {

@@ -440,7 +440,10 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     if (this.gate) extra.push(speakerInstruction(this.speaker, this.deps.device!.guestPrompt()));
     return voiceAgentInstructions({
       instructions: this.deps.manager
-        ? managerHostedInstruction(this.deps.manager.voicePrompt?.())
+        ? managerHostedInstruction(
+            this.deps.manager.voicePrompt?.(),
+            this.deps.manager.managerPrompt?.(),
+          )
         : this.deps.instructions,
       extra,
       ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),
