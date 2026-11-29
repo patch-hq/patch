@@ -564,7 +564,7 @@ describe('chat voice glue', () => {
     const context = await glue.link.startContext(chatId);
     expect(context.text).toContain('User: three');
     // Every open chat rides along with the chat's own state.
-    expect(context.text).toContain('OPEN CHATS (');
+    expect(context.text).toContain('ACTIVE CHATS (');
     expect(context.text).not.toContain('User: one');
     expect(await context.catchUp).toBe('caught up on 2 messages');
     expect(catchUp.mock.calls[0]![1].map((m) => m.text)).toEqual(['one', 'agent says hi']);

@@ -107,7 +107,7 @@ describe('the Manager prompt', () => {
 describe('the open chats roster', () => {
   it('opens a fresh Manager session, once, and no other chat', async () => {
     n = 0;
-    const openChatsRoster = vi.fn(async () => 'OPEN CHATS (2)\n"Black Friday deal evaluation"');
+    const openChatsRoster = vi.fn(async () => 'ACTIVE CHATS (2)\n"Black Friday deal evaluation"');
     const t = setup({ openChatsRoster });
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     await turn(t, manager);
