@@ -14,7 +14,15 @@ import {
   VoicePage,
 } from '../src/components/settings/PreferenceSections';
 import { SETTINGS_PAGES } from '../src/components/settings/pages';
-import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
+import {
+  renderRN,
+  findHost,
+  queryHost,
+  byTestId,
+  textOf,
+  actAsync,
+  flush,
+} from './testUtils/render';
 import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { useSettingsStore } from '../src/stores/settingsStore';
@@ -49,6 +57,8 @@ function mount(el: React.ReactElement): R {
   return r;
 }
 const get = (r: R, id: string): ReturnType<typeof findHost> => findHost(r.root, byTestId(id));
+const queryTestId = (r: R, id: string): ReturnType<typeof queryHost> =>
+  queryHost(r.root, byTestId(id));
 
 beforeEach(() => {
   send.mockReset();
@@ -93,7 +103,6 @@ describe('Settings prompts', () => {
           'voice-relay-chat-reply',
           'voice-relay-unprompted',
           'voice-relay-failure',
-          'voice-device',
           'voice-guest',
         ],
       ],
@@ -102,6 +111,10 @@ describe('Settings prompts', () => {
     for (const [el, layers] of pages) {
       const r = mount(el);
       await flush();
+      // Voice calls folds its instructions away until the row is opened.
+      if (queryTestId(r, 'voice-instructions-section') !== null) {
+        await actAsync(() => get(r, 'voice-instructions-section').props.onPress());
+      }
       for (const layer of layers) expect(textOf(get(r, `prompt-${layer}-state`))).toBe('Default');
     }
     const r = mount(<AgentPage />);
@@ -208,11 +221,12 @@ describe("a recognised person's prompt", () => {
       },
     });
 
-  it('is listed on Voice calls as Default or Custom, and opens its editor', async () => {
+  it('is opened from Who is speaking on Voice calls, and opens its editor', async () => {
     seedPeople('');
     const r = mount(<VoicePage />);
     await flush();
-    expect(textOf(get(r, 'voice-person-p1-state'))).toBe('Household · Default');
+    await actAsync(() => get(r, 'voice-more-speakers').props.onPress());
+    expect(textOf(get(r, 'voice-person-p1-state'))).toBe('No voice yet');
     await actAsync(() => get(r, 'voice-person-p1-edit').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
       pathname: '/settings/voice-person',

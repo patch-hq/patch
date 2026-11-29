@@ -1,19 +1,20 @@
 // Settings → Devices (design/settings-redesign): Link a device, and the Linked
-// devices (each other one revocable). And the Voice devices group Settings →
-// Voice shows.
+// devices (each other one revocable). And the Voice devices rows Settings →
+// Voice calls shows.
 //
 // Linked reads the same `/api/settings` list web does, each other device
 // revocable (`POST /api/auth/revoke`). Link a device mints a pairing QR another
 // phone scans (`POST /api/auth/pair/start`).
 
 import React from 'react';
-import { DeviceAnswerRows } from './VoiceDeviceAnswer';
-import { Alert, Pressable, Text, View, useColorScheme } from 'react-native';
+import { Alert, Linking, Pressable, Text, View, useColorScheme } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { create as createQr } from 'qrcode';
 import { api, type LinkedDevice } from '../../api/rest';
 import { getRoute } from '../../config';
 import { encodePairingUri } from '@patch/wire';
+import { voiceDeviceState } from '@patch/wire/audio';
 import { LINKED_DEVICES_TITLE, friendlyDeviceName } from '../../lib/labels';
 import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -21,7 +22,7 @@ import { SettingsSection } from '../SettingsSection';
 import { agoLabel } from './hostSend';
 import { NoticeRow } from './HostSwitcher';
 import { SettingsPage } from './SettingsPage';
-import { Dot, ErrorLine, Field, Muted, Row, SettingsButton, WithSettings } from './ui';
+import { Dot, ErrorLine, Field, Muted, Row, SettingsButton, StateChip, WithSettings } from './ui';
 import { useRouter } from 'expo-router';
 import { setScreenToken } from '../../lib/screenMode';
 
@@ -217,35 +218,136 @@ function LinkDeviceQr({ onClose }: { onClose: () => void }): React.ReactElement 
   );
 }
 
+/** Where the Voice PE firmware's web setup page lives. */
+const VOICE_PE_SETUP_URL = 'https://patch-hq.github.io/patch-voice-pe/';
+
 /**
- * Voice devices (spec/16) — the account's voice satellites, read from the same
- * linked-devices list as the Linked devices page (surfaceKind `voice-device`),
- * each revocable. A device is added from Settings on the computer.
+ * The address to give a new voice device: the server's public one when it has
+ * one, else the address this phone reaches it by. A phone that reaches the
+ * server only through the relay has none to give a device, and says so.
  */
-export function VoiceDevicesSection(): React.ReactElement {
+export function addressForDevice(serverUrl: string | null): string {
+  if (serverUrl !== null) return serverUrl;
+  const route = getRoute();
+  if (route?.kind === 'direct') return route.url;
+  throw new Error(
+    'This phone reaches the server through the relay, which a device cannot use. Add the device from a computer on the same network.',
+  );
+}
+
+/** What connecting a new device needs: the setup page, the server address and the token. */
+function ConnectRows({
+  name,
+  server,
+  token,
+  onDone,
+}: {
+  name: string;
+  server: string;
+  token: string;
+  onDone: () => void;
+}): React.ReactElement {
+  const [copied, setCopied] = React.useState<'server' | 'token' | null>(null);
+  const copy = (what: 'server' | 'token', text: string): void => {
+    void Clipboard.setStringAsync(text).then(() => setCopied(what));
+  };
   return (
-    <SettingsSection title="Voice devices" testID="settings-voice-devices">
-      <WithSettings testID="voice-devices">
-        {(data) => {
-          const voice = data.devices.filter((d) => d.surfaceKind === 'voice-device');
-          const list =
-            voice.length === 0 ? (
-              <Row
-                testID="voice-devices-empty"
-                title="None yet"
-                subtitle="Add one from Settings → Voice calls on the computer."
-                subtitleTestID="voice-devices-how"
-              />
-            ) : (
-              <>
-                {voice.map((d) => (
-                  <Row
-                    key={d.surfaceId}
-                    testID={`voice-device-${d.surfaceId}`}
-                    leading={<Dot on={d.status === 'online'} />}
-                    title={friendlyDeviceName(d.surfaceKind, d.label)}
-                    subtitle={deviceSubtitle(d)}
-                    right={
+    <View testID="voice-device-connect">
+      <Row
+        title="Open the setup page"
+        right={
+          <SettingsButton
+            testID="voice-device-open-setup"
+            label="Open"
+            onPress={() => void Linking.openURL(VOICE_PE_SETUP_URL)}
+          />
+        }
+      />
+      <Row
+        title="Server address"
+        subtitle={server}
+        subtitleTestID="voice-device-server"
+        right={
+          <SettingsButton
+            testID="voice-device-server-copy"
+            label={copied === 'server' ? 'Copied' : 'Copy address'}
+            onPress={() => copy('server', server)}
+          />
+        }
+      />
+      <Row
+        title="Token"
+        subtitle={token}
+        subtitleTestID="voice-device-token"
+        right={
+          <SettingsButton
+            testID="voice-device-token-copy"
+            label={copied === 'token' ? 'Copied' : 'Copy token'}
+            onPress={() => copy('token', token)}
+          />
+        }
+      />
+      <Row
+        title={`Connect ${name}`}
+        right={<SettingsButton testID="voice-device-add-close" label="Done" onPress={onDone} />}
+      />
+    </View>
+  );
+}
+
+/**
+ * The rows of Voice devices (spec/16): the account's voice devices with their
+ * state, each revocable, and adding one. A new device is listed at once as
+ * Waiting for device and says what to give it. A device answers however calls
+ * are set to be answered, so there is nothing per device to choose.
+ */
+export function VoiceDevicesRows(): React.ReactElement {
+  const [naming, setNaming] = React.useState(false);
+  const [name, setName] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [connecting, setConnecting] = React.useState<{
+    name: string;
+    server: string;
+    token: string;
+  } | null>(null);
+
+  const add = (): void => {
+    const label = name.trim();
+    if (label === '') return;
+    setBusy(true);
+    setError(null);
+    api
+      .addVoiceDevice(label)
+      .then((res) => {
+        setConnecting({ name: label, server: addressForDevice(res.serverUrl), token: res.token });
+        setNaming(false);
+        setName('');
+        // The new device is in the list at once, waiting for it to connect.
+        return useSettingsStore.getState().load();
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <WithSettings testID="voice-devices">
+      {(data) => (
+        <>
+          {data.devices
+            .filter((d) => d.surfaceKind === 'voice-device')
+            .map((d) => {
+              const st = voiceDeviceState(d);
+              return (
+                <Row
+                  key={d.surfaceId}
+                  testID={`voice-device-${d.surfaceId}`}
+                  title={d.label}
+                  right={
+                    <>
+                      <StateChip state={st.state} testID={`voice-device-${d.surfaceId}-state`}>
+                        {st.text}
+                      </StateChip>
                       <SettingsButton
                         testID={`voice-device-revoke-${d.surfaceId}`}
                         label="Revoke"
@@ -257,20 +359,54 @@ export function VoiceDevicesSection(): React.ReactElement {
                             .catch((e: Error) => Alert.alert('Revoke failed', e.message));
                         }}
                       />
-                    }
-                  />
-                ))}
-              </>
-            );
-          return (
+                    </>
+                  }
+                />
+              );
+            })}
+          {connecting !== null ? (
+            <ConnectRows {...connecting} onDone={() => setConnecting(null)} />
+          ) : naming ? (
             <>
-              <DeviceAnswerRows preferences={data.preferences} />
-              {list}
+              <Row title="Name" stack>
+                <Field
+                  testID="voice-device-label"
+                  accessibilityLabel="Name"
+                  placeholder="Kitchen"
+                  value={name}
+                  maxLength={60}
+                  onChangeText={setName}
+                />
+              </Row>
+              {error ? <ErrorLine testID="voice-device-add-error" message={error} /> : null}
+              <Row
+                title=""
+                right={
+                  <SettingsButton
+                    testID="voice-device-add-submit"
+                    label="Add device"
+                    disabled={busy || name.trim() === ''}
+                    onPress={add}
+                  />
+                }
+              />
             </>
-          );
-        }}
-      </WithSettings>
-    </SettingsSection>
+          ) : (
+            <Row
+              title=""
+              right={
+                <SettingsButton
+                  testID="voice-device-add-open"
+                  label="Add device"
+                  variant="quiet"
+                  onPress={() => setNaming(true)}
+                />
+              }
+            />
+          )}
+        </>
+      )}
+    </WithSettings>
   );
 }
 

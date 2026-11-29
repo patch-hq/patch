@@ -16,7 +16,7 @@ import { useChatStore } from '../stores/chatStore';
 import { usePresenceStore } from '../stores/presenceStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useUiStore } from '../stores/uiStore';
-import { voiceAgentOrNull, voiceConfigOrNull } from './preferences';
+import { callModeOrNull, voiceAgentOrNull, voiceConfigOrNull } from './preferences';
 
 /**
  * What stops `feature` running now. `hostId` names the host it would run on (a
@@ -26,11 +26,12 @@ import { voiceAgentOrNull, voiceConfigOrNull } from './preferences';
 export function voiceGap(feature: VoiceFeature, hostId?: string): VoiceGap | null {
   const config = voiceConfigOrNull();
   const agent = voiceAgentOrNull();
-  if (config === null || agent === null) return null;
+  const callMode = callModeOrNull();
+  if (config === null || agent === null || callMode === null) return null;
   const hosts = Object.values(usePresenceStore.getState().hosts)
     .filter((h) => (hostId === undefined ? h.online : h.hostId === hostId))
     .flatMap((h) => (h.host?.voiceKeys ? [h.host] : []));
-  return firstGap(feature, { config, agent }, hosts);
+  return firstGap(feature, { config, agent, callMode }, hosts);
 }
 
 /** The invitation: what is missing, and a button that opens the fix. */

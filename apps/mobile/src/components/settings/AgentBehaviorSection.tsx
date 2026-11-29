@@ -21,7 +21,6 @@ import {
   DEFAULT_MEETING_NOTES_PROMPT,
   DEFAULT_MEETING_NOW_PROMPT,
   DEFAULT_MANAGER_PROMPT,
-  DEFAULT_VOICE_DEVICE_PROMPT,
   DEFAULT_VOICE_GUEST_PROMPT,
   DEFAULT_VOICE_INSTRUCTIONS,
   DEFAULT_VOICE_RELAY_CHAT_REPLY,
@@ -93,7 +92,6 @@ export type Layer =
   | 'manager'
   | 'manager-voice'
   | 'job-autonomy'
-  | 'voice-device'
   | 'voice-guest'
   | 'voice-instructions'
   | 'voice-relay-handoff-answer'
@@ -114,7 +112,6 @@ export const LAYER_TITLE: Record<Layer, string> = {
   manager: 'Prompt',
   'manager-voice': 'Voice',
   'job-autonomy': 'How jobs work on their own',
-  'voice-device': 'Speaking aloud',
   'voice-guest': 'Guests',
   'voice-instructions': 'Voice instructions',
   'voice-relay-handoff-answer': 'Hand-off answer',
@@ -137,7 +134,6 @@ const EDITOR_TITLE: Record<Layer, string> = {
   manager: 'Manager prompt',
   'manager-voice': 'Manager voice prompt',
   'job-autonomy': 'Autonomy prompt',
-  'voice-device': 'Speaking aloud prompt',
   'voice-guest': 'Guest prompt',
   'voice-instructions': 'Voice instructions',
   'voice-relay-handoff-answer': 'Hand-off answer',
@@ -158,7 +154,6 @@ export const TEXT_PROMPTS = {
   manager: { key: 'managerPrompt', fallback: DEFAULT_MANAGER_PROMPT },
   'manager-voice': { key: 'managerVoicePrompt', fallback: DEFAULT_MANAGER_VOICE_PROMPT },
   'job-autonomy': { key: 'jobAutonomyPrompt', fallback: DEFAULT_JOB_AUTONOMY_PROMPT },
-  'voice-device': { key: 'voiceDevicePrompt', fallback: DEFAULT_VOICE_DEVICE_PROMPT },
   'voice-guest': { key: 'voiceGuestPrompt', fallback: DEFAULT_VOICE_GUEST_PROMPT },
   'voice-instructions': { key: 'voiceInstructions', fallback: DEFAULT_VOICE_INSTRUCTIONS },
   'voice-relay-handoff-answer': {

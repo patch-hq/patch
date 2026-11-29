@@ -27,6 +27,7 @@ function seed(voiceConfig: VoiceConfig): void {
         addressWord: 'patch',
         voiceConfig,
         voiceAgent: DEFAULT_VOICE_AGENT,
+        callMode: 'proxy',
         experimentalFeatures: true,
       },
     } as unknown as SettingsResponse,
