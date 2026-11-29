@@ -433,11 +433,21 @@ export const DEFAULT_VOICE_AGENT: VoiceAgentSetting = {
   },
 };
 
-/** True when the voice agent runs on the host's own speech, text and voice models (its setup is the Local one). */
-export function isLocalVoiceAgent(
+/** The provider ids whose model and voice come from the provider's own lists. */
+export type HostedVoiceAgentProvider = Exclude<VoiceAgentProvider, 'local'>;
+
+/** The Local setup when the account's voice agent is Local, else null. */
+export function localAgent(agent: VoiceAgentSetting): LocalSetup | null {
+  return agent.provider === 'local' ? agent.setups.local : null;
+}
+
+/** The provider and its setup when the account's voice agent is a hosted one, else null. */
+export function hostedAgent(
   agent: VoiceAgentSetting,
-): agent is Extract<VoiceAgentSetting, { provider: 'local' }> {
-  return agent.provider === 'local';
+): { provider: HostedVoiceAgentProvider; setup: EngineSetup } | null {
+  return agent.provider === 'local'
+    ? null
+    : { provider: agent.provider, setup: agent.setups[agent.provider] };
 }
 
 /** The voice a provider's setup speaks in: its own, or for Local the text to speech engine's. */

@@ -17,6 +17,8 @@ import {
   LOCAL_MODELS,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
+  hostedAgent,
+  type HostedVoiceAgentProvider,
   type LocalSetup,
   type CatalogItem,
   type CatalogProvider,
@@ -26,7 +28,6 @@ import {
   type VoiceCatalogEntry,
   type VoiceCatalogView,
   type VoiceEngine,
-  isLocalVoiceAgent,
 } from '@patch/wire/audio';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
@@ -382,6 +383,7 @@ export function VoiceAgentGroup(): JSX.Element {
   const loaded = usePreferencesStore((s) => s.loaded);
   const hosts = usePresenceStore((s) => s.hosts);
   const provider = agent.provider;
+  const hosted = hostedAgent(agent);
   const shared = usePreferencesStore((s) => s.shared);
   const providerRow = (sub: JSX.Element | undefined): JSX.Element => (
     <Row title="Provider" sub={sub} testid="voice-provider">
@@ -400,14 +402,14 @@ export function VoiceAgentGroup(): JSX.Element {
   );
   return (
     <Group label="Voice agent" testid="settings-voice-agent">
-      {isLocalVoiceAgent(agent) ? (
+      {hosted === null ? (
         <>
           {providerRow(undefined)}
           <LocalAgentRows />
         </>
       ) : (
         <HostedAgentRows
-          provider={provider}
+          provider={hosted.provider}
           providerRow={providerRow}
           hosts={hosts}
           shared={shared}
@@ -419,8 +421,6 @@ export function VoiceAgentGroup(): JSX.Element {
   );
 }
 
-type HostedProvider = Exclude<VoiceAgentProvider, 'local'>;
-
 /** Provider's own model, voice and sound: what Gemini, OpenAI and ElevenLabs each offer. */
 function HostedAgentRows({
   provider,
@@ -428,7 +428,7 @@ function HostedAgentRows({
   hosts,
   shared,
 }: {
-  provider: HostedProvider;
+  provider: HostedVoiceAgentProvider;
   providerRow: (sub: JSX.Element | undefined) => JSX.Element;
   hosts: ReturnType<typeof usePresenceStore.getState>['hosts'];
   shared: ReturnType<typeof usePreferencesStore.getState>['shared'];
