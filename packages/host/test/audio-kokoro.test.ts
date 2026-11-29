@@ -389,7 +389,34 @@ describe('RealKokoroBackend (external sidecarUrl — operator-owned process)', (
     }
   });
 
-  test('a sidecar drop mid-stream (no `end` frame) surfaces via the iterator instead of hanging', async () => {
+  test('a sidecar error frame fails the synthesis with the sidecar’s own reason', async () => {
+    const server = await startWsServer((sock) => {
+      sock.on('message', (raw, isBinary) => {
+        if (isBinary) return;
+        const msg = parseJson(raw);
+        if (typeof msg.text === 'string') {
+          sock.send(
+            JSON.stringify({ requestId: msg.requestId, error: "voice 'bf_emma' not found" }),
+          );
+          sock.send(JSON.stringify({ requestId: msg.requestId, end: true }));
+        }
+      });
+    });
+    const k = createKokoro({
+      backend: 'real',
+      logger,
+      sidecarUrl: `ws://127.0.0.1:${server.port}`,
+    });
+    try {
+      const synth = await k.synthesize('hello', 'bf_emma');
+      await expect(synth.iterator.next()).rejects.toThrow(/Kokoro: voice 'bf_emma' not found/);
+    } finally {
+      await k.close();
+      await server.close();
+    }
+  });
+
+  test('a sidecar drop mid-stream (no `end` frame) fails the iterator instead of hanging or ending empty', async () => {
     const server = await startWsServer((sock) => {
       sock.on('message', (raw, isBinary) => {
         if (isBinary) return;
@@ -410,7 +437,11 @@ describe('RealKokoroBackend (external sidecarUrl — operator-owned process)', (
     try {
       const synth = await k.synthesize('hello');
       const chunks: KokoroChunk[] = [];
-      for await (const c of synth.iterator) chunks.push(c);
+      await expect(
+        (async () => {
+          for await (const c of synth.iterator) chunks.push(c);
+        })(),
+      ).rejects.toThrow(/connection dropped/);
       expect(chunks).toHaveLength(1);
     } finally {
       await k.close();
@@ -561,6 +592,29 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
       await k.synthesize('hello again');
       expect(spawn).toHaveBeenCalledTimes(2);
       expect(k.isReady()).toBe(true);
+    } finally {
+      await k.close();
+    }
+  });
+
+  test('a sidecar that exits before answering fails the synthesis with why it died', async () => {
+    const fakeProc = new FakeChildProcess();
+    vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
+    // Nothing listens on this port: the request would wait for a connection that never comes.
+    const k = createKokoro({
+      backend: 'real',
+      logger,
+      modelPath: '/models/kokoro',
+      sidecarPort: 1,
+    });
+    try {
+      const synth = await k.synthesize('hello');
+      const pending = synth.iterator.next();
+      fakeProc.stderr.emit('data', Buffer.from('ModuleNotFoundError: No module named kokoro\n'));
+      fakeProc.emit('exit', 1, null);
+      await expect(pending).rejects.toThrow(
+        /Kokoro sidecar exited \(code 1\).*No module named kokoro/s,
+      );
     } finally {
       await k.close();
     }

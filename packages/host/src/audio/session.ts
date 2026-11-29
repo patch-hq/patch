@@ -1267,6 +1267,16 @@ export class VoiceSession implements VoiceSessionLike {
       } else if (framesSent > 0) {
         this.spokeAudioThisTurn = true;
       }
+    } catch (err) {
+      // The sidecar failed after accepting the text (a voice it has no pack
+      // for, a crash mid-synthesis). Say why, not that nothing came out.
+      this.deps.logger.error(
+        { sessionId: this.init.sessionId, err: (err as Error).message },
+        'kokoro synthesis failed',
+      );
+      this.deps.sendAudio(
+        audioErrorFor(err, 'kokoro_unavailable', (err as Error).message, this.init.sessionId),
+      );
     } finally {
       this.kokoroStream = undefined;
       // A streamed sentence is NOT the end of the turn — the turn's endStream

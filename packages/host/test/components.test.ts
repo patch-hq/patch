@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
+import { HOST_KOKORO_VOICES } from '@patch/wire/direct-call';
 import {
   ComponentManager,
   ComponentNotOfferedError,
@@ -33,7 +34,7 @@ if (KOKORO === undefined) throw new Error('kokoro spec missing');
 const CONFIG_URL = KOKORO.files[0]?.url as string;
 const WEIGHTS_URL = KOKORO.files[1]?.url as string;
 /** The voice pack — the one file whose NAME carries a subdirectory. */
-const VOICE_URL = KOKORO.files[2]?.url as string;
+const VOICE_URLS = KOKORO.files.filter((f) => f.name.startsWith('voices/')).map((f) => f.url);
 
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 const gitBlobSha1 = (b: Buffer): string =>
@@ -118,14 +119,19 @@ function goodFiles(): Record<string, UpstreamFile> {
       cdnEtag: '0c0ac263f5ae91312df578d1b6adfb4c6dfda401cc3696ba97042f835619c52f',
       linkedSize: true,
     },
-    // A file whose name is `voices/af_heart.pt`: the write stream will not
+    // Files whose names are `voices/<id>.pt`: the write stream will not
     // create that subdirectory, so the download must.
-    [VOICE_URL]: {
-      body: VOICE_BODY,
-      linkedEtag: sha256(VOICE_BODY),
-      cdnEtag: 'a'.repeat(64),
-      linkedSize: true,
-    },
+    ...Object.fromEntries(
+      VOICE_URLS.map((url) => [
+        url,
+        {
+          body: VOICE_BODY,
+          linkedEtag: sha256(VOICE_BODY),
+          cdnEtag: 'a'.repeat(64),
+          linkedSize: true,
+        },
+      ]),
+    ),
   };
 }
 
@@ -254,7 +260,9 @@ describe('ComponentManager install', () => {
     const totals = new Set(
       events.flatMap((e) => (e.type === 'host.component_progress' ? [e.totalBytes] : [])),
     );
-    expect(totals).toEqual(new Set([CONFIG_BODY.length + WEIGHTS_BODY.length + VOICE_BODY.length]));
+    expect(totals).toEqual(
+      new Set([CONFIG_BODY.length + WEIGHTS_BODY.length + VOICE_BODY.length * VOICE_URLS.length]),
+    );
   });
 
   it('fails when the bytes do not match the origin digest', async () => {
@@ -298,6 +306,21 @@ describe('ComponentManager install', () => {
     mgr.install('kokoro');
     await settled();
     expect(stateOf(mgr, 'kokoro').state).toBe('installed');
+  });
+
+  it('reports an install made before a file joined the catalogue as failed, naming the file', async () => {
+    const { fetchImpl } = makeUpstream(goodFiles());
+    const { mgr, settled } = manager(fetchImpl);
+    mgr.install('kokoro');
+    await settled();
+    expect(stateOf(mgr, 'kokoro').state).toBe('installed');
+    const recordPath = join(root, 'kokoro', 'install-state.json');
+    const record = JSON.parse(readFileSync(recordPath, 'utf8'));
+    delete record.files['voices/bf_emma.pt'];
+    writeFileSync(recordPath, JSON.stringify(record));
+    const entry = stateOf(mgr, 'kokoro');
+    expect(entry.state).toBe('failed');
+    expect(entry.error).toMatch(/missing voices\/bf_emma\.pt — install it again/);
   });
 
   it('resumes a partial file and still verifies the whole payload', async () => {
@@ -572,6 +595,11 @@ describe('the Kokoro component describes everything the sidecar opens', () => {
     // without it (NO SILENT FALLBACK, sidecar.py).
     const names = kokoro.files.map((f) => f.name);
     expect(names).toContain('voices/af_heart.pt');
+  });
+
+  it('installs every voice the surfaces offer, so a voice a person can pick is one the host can speak', () => {
+    const names = kokoro.files.map((f) => f.name);
+    for (const voice of HOST_KOKORO_VOICES) expect(names).toContain(`voices/${voice}.pt`);
   });
 
   it('fetches each voice from the model repo', () => {

@@ -83,26 +83,41 @@ class _Engine:
     def __init__(self, paths: _ModelPaths, default_voice: str) -> None:
         self._paths = paths
         self._default_voice = default_voice
-        self._pipeline = None
+        self._model = None
+        # One G2P pipeline per accent ('a' American, 'b' British), sharing the model.
+        self._pipelines: dict[str, object] = {}
         # Cache of already-loaded voice packs keyed by voice name.
         self._voice_packs: dict[str, object] = {}
 
-    def _ensure_pipeline(self) -> None:
-        if self._pipeline is not None:
+    def _ensure_model(self) -> None:
+        if self._model is not None:
             return
         import torch  # pulled in by kokoro; imported early for a clear error
-        from kokoro import KModel, KPipeline
+        from kokoro import KModel
 
         # Leave a core for the event loop, so streaming and the host's
         # requests keep moving while a long utterance synthesizes.
         torch.set_num_threads(max(1, (os.cpu_count() or 2) - 1))
 
         logger.info("loading Kokoro model from %s", self._paths.root)
-        model = KModel(config=self._paths.config, model=self._paths.weights)
-        model = model.eval()
-        # lang_code 'a' = American English; the host only synthesises English.
-        self._pipeline = KPipeline(lang_code="a", model=model)
-        logger.info("Kokoro pipeline ready")
+        self._model = KModel(config=self._paths.config, model=self._paths.weights).eval()
+
+    def _pipeline_for(self, voice: str):
+        """The pipeline for a voice's accent: Kokoro ids are `<a|b><f|m>_<name>`."""
+        lang = voice[0]
+        if lang not in ("a", "b"):
+            raise RuntimeError(
+                f"Kokoro voice '{voice}' is not an English voice (expected an a?_ or b?_ id)."
+            )
+        pipeline = self._pipelines.get(lang)
+        if pipeline is None:
+            from kokoro import KPipeline
+
+            self._ensure_model()
+            pipeline = KPipeline(lang_code=lang, model=self._model)
+            self._pipelines[lang] = pipeline
+            logger.info("Kokoro pipeline ready (lang %s)", lang)
+        return pipeline
 
     def _load_voice_pack(self, voice: str) -> object:
         if voice in self._voice_packs:
@@ -120,18 +135,17 @@ class _Engine:
         return pack
 
     def _ensure_loaded(self, voice: str | None = None) -> None:
-        self._ensure_pipeline()
         target = voice or self._default_voice
+        self._pipeline_for(target)
         self._load_voice_pack(target)
 
     def synthesize(self, text: str, voice: str | None = None) -> np.ndarray:
         """Synthesize the full utterance, returning a float32 mono waveform."""
-        self._ensure_pipeline()
-        assert self._pipeline is not None
         target = voice or self._default_voice
+        pipeline = self._pipeline_for(target)
         voice_pack = self._load_voice_pack(target)
         chunks: list[np.ndarray] = []
-        for result in self._pipeline(text, voice=voice_pack):
+        for result in pipeline(text, voice=voice_pack):
             audio = result.audio
             if audio is None:
                 continue
