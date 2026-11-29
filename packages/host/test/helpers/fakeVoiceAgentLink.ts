@@ -73,7 +73,12 @@ export function fakeVoiceAgentLink(
       opts.sendToChat ??
         (async (req): Promise<SendToChatOutcome> => {
           calls.push(`send:${req.chatId}:${req.chat}:${req.message}`);
-          return { ok: true, name: 'Garden planning', reply: new Promise<string>(() => {}) };
+          return {
+            ok: true,
+            name: 'Garden planning',
+            queued: false,
+            reply: new Promise<string>(() => {}),
+          };
         }),
     ),
     recordToolCall: vi.fn(() => () => undefined),

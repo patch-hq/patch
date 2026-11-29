@@ -62,8 +62,62 @@ describe('UDS internal endpoints — patch_send_to', () => {
         payload: { chatId, message: 'go', callerChatId: 'manager' },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ ok: true, queued: true });
+      expect(res.json()).toEqual({ ok: true, queued: false });
       expect(upstream.find((e) => e.type === 'patch.send_to')).toBeDefined();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('a busy chat is never refused: sends queue behind its turn and are delivered in order', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'patch-tools-busy-'));
+    const folder = mkdtempSync(join(tmpdir(), 'patch-tools-busy-folder-'));
+    const events: WireEvent[] = [];
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(home),
+      sdkBackend: createMockSdkBackend({ turnDelayMs: 300 }),
+      oauthAccessToken: 'x',
+      emit: (e) => events.push(e),
+      logger: silent,
+    });
+    const chatId = await daemon.spawnChat({ folder });
+    const app = await buildControl({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
+    });
+    const send = async (message: string) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/internal/send-to',
+        headers: AUTH,
+        payload: { chatId, message, callerChatId: 'manager' },
+      });
+      expect(res.statusCode).toBe(200);
+      return res.json();
+    };
+    try {
+      expect(await send('first')).toEqual({ ok: true, queued: false });
+      await vi.waitFor(() => expect(daemon.chatActivity(chatId)).not.toBe('idle'));
+      expect(await send('second')).toEqual({ ok: true, queued: true });
+      expect(await send('third')).toEqual({ ok: true, queued: true });
+      await vi.waitFor(
+        () =>
+          expect(events.filter((e) => e.type === 'chat.message' && e.role === 'user')).toHaveLength(
+            3,
+          ),
+        { timeout: 5000 },
+      );
+      const users = events
+        .filter(
+          (e): e is Extract<WireEvent, { type: 'chat.message' }> =>
+            e.type === 'chat.message' && e.role === 'user',
+        )
+        .map((e) => e.content);
+      expect(users[0]).toContain('first');
+      expect(users[1]).toContain('second');
+      expect(users[2]).toContain('third');
     } finally {
       await app.close();
     }
@@ -164,7 +218,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
         payload: { chatId, message: 'go', callerChatId: 'manager', confirmArchived: true },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ ok: true, queued: true, targetWasArchived: true });
+      expect(res.json()).toMatchObject({ ok: true, queued: false, targetWasArchived: true });
       expect(daemon.chatState.get(chatId)?.status).toBe('active');
     } finally {
       await app.close();

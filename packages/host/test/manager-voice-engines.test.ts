@@ -90,6 +90,7 @@ function fakeSend(opts: { reply?: string; miss?: string; fails?: Error } = {}) {
       return {
         ok: true,
         name: 'Garden planning',
+        queued: false,
         reply: new Promise<string>((r) => (release = r)),
       };
     },
@@ -198,7 +199,7 @@ describe('Gemini Live on a Manager call', () => {
     ]);
   });
 
-  test('send_to_chat answers received at once; the chat’s reply arrives later as a message', async () => {
+  test('send_to_chat answers sent at once; the chat’s reply arrives later as a message', async () => {
     const { manager } = fakeManager();
     const { link, release } = fakeSend();
     const { ws, passed } = await openGemini(manager, MANAGER_CHAT_ID, link);
@@ -223,7 +224,7 @@ describe('Gemini Live on a Manager call', () => {
     // The Manager's own agent is not in the loop.
     expect(passed).toHaveLength(0);
     expect(ws.toolResponses()[0]).toMatchObject({ id: 's1', name: SEND_TO_CHAT_TOOL_NAME });
-    expect(ws.toolResponses()[0]!['response'].result).toBe('received');
+    expect(ws.toolResponses()[0]!['response'].result).toBe('sent');
     release('Ferns are in the plan.');
     await vi.waitFor(() => expect(ws.clientTurns().length).toBe(1));
     expect(ws.clientTurns()[0]).toContain('Chat: Garden planning');
@@ -241,7 +242,7 @@ describe('Gemini Live on a Manager call', () => {
       },
     });
     await vi.waitFor(() => expect(ws.toolResponses()).toHaveLength(1));
-    expect(ws.toolResponses()[0]!['response'].result).toBe('received');
+    expect(ws.toolResponses()[0]!['response'].result).toBe('sent');
     expect(link.sendToChat).toHaveBeenCalledWith({
       sessionId: expect.any(String),
       chatId: 'chat-1',
@@ -392,7 +393,7 @@ async function openOpenAI(manager: ManagerVoiceTools, given?: VoiceAgentLink) {
 }
 
 describe('OpenAI Realtime on a Manager call', () => {
-  test('declares the manager tools, and send_to_chat answers received at once', async () => {
+  test('declares the manager tools, and send_to_chat answers sent at once', async () => {
     const { manager } = fakeManager();
     const { link, passed } = fakeSend();
     const { ws } = await openOpenAI(manager, link);
@@ -415,7 +416,7 @@ describe('OpenAI Realtime on a Manager call', () => {
     await vi.waitFor(() => expect(ws.ofType('conversation.item.create')).toHaveLength(1));
     const item = ws.ofType('conversation.item.create')[0]!['item'];
     expect(item).toMatchObject({ type: 'function_call_output', call_id: 'o1' });
-    expect(JSON.parse(item.output).result).toBe('received');
+    expect(JSON.parse(item.output).result).toBe('sent');
     expect(link.sendToChat).toHaveBeenCalledWith({
       sessionId: expect.any(String),
       chatId: MANAGER_CHAT_ID,
@@ -462,7 +463,7 @@ class FakeElevenWs extends EventEmitter {
 }
 
 describe('ElevenLabs Agents on a Manager call', () => {
-  test('provisions the manager tools, and send_to_chat answers received at once', async () => {
+  test('provisions the manager tools, and send_to_chat answers sent at once', async () => {
     const { manager } = fakeManager();
     const sendLink = fakeSend().link;
     const rest: Array<{ path: string; body: any }> = [];
@@ -537,7 +538,7 @@ describe('ElevenLabs Agents on a Manager call', () => {
     const result = ws.ofType('client_tool_result')[0]!;
     expect(result['tool_call_id']).toBe('e1');
     expect(result['is_error']).toBe(false);
-    expect(result['result']).toBe('received');
+    expect(result['result']).toBe('sent');
     expect(sendLink.sendToChat).toHaveBeenCalledWith({
       sessionId: expect.any(String),
       chatId: MANAGER_CHAT_ID,

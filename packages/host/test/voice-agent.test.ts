@@ -250,12 +250,13 @@ describe('VoiceAgentCall', () => {
     expect(call.openHandoffs()).toBe(0);
   });
 
-  test('send_to_chat answers received at once; the chat’s reply is pushed once, labelled with its name', async () => {
+  test('send_to_chat answers sent at once; the chat’s reply is pushed once, labelled with its name', async () => {
     let reply!: (text: string) => void;
     const { link } = fakeVoiceAgentLink({
       sendToChat: async () => ({
         ok: true,
         name: 'Laptop build',
+        queued: false,
         reply: new Promise<string>((r) => (reply = r)),
       }),
     });
@@ -263,7 +264,7 @@ describe('VoiceAgentCall', () => {
     call.attach(engine);
     expect(
       await call.runTool(SEND_TO_CHAT_TOOL_NAME, { chat: 'laptop', message: 'run tests' }),
-    ).toBe('received');
+    ).toBe('sent');
     expect(events).toContainEqual({ type: 'audio.passed_to_agent', sessionId: 's1' });
     expect(call.openHandoffs()).toBe(1);
     expect(spoken).toEqual([]);
@@ -277,12 +278,32 @@ describe('VoiceAgentCall', () => {
     expect(spoken).toHaveLength(1);
   });
 
+  test('send_to_chat to a busy chat answers queued behind the current turn, never a refusal', async () => {
+    const { link } = fakeVoiceAgentLink({
+      sendToChat: async () => ({
+        ok: true,
+        name: 'Delivery Monitor Setup',
+        queued: true,
+        reply: new Promise<string>(() => {}),
+      }),
+    });
+    const { call, engine } = makeCall(link);
+    call.attach(engine);
+    for (const message of ['one', 'two']) {
+      expect(await call.runTool(SEND_TO_CHAT_TOOL_NAME, { chat: 'delivery', message })).toBe(
+        'queued behind the current turn',
+      );
+    }
+    expect(call.openHandoffs()).toBe(2);
+  });
+
   test('a chat’s reply that lands after the call ended reaches the user, in plain words', async () => {
     let reply!: (text: string) => void;
     const { link, afterHangup } = fakeVoiceAgentLink({
       sendToChat: async () => ({
         ok: true,
         name: 'Laptop build',
+        queued: false,
         reply: new Promise<string>((r) => (reply = r)),
       }),
     });
@@ -305,6 +326,7 @@ describe('VoiceAgentCall', () => {
       sendToChat: async () => ({
         ok: true,
         name: 'Laptop build',
+        queued: false,
         reply: new Promise<string>((_, reject) => (fail = reject)),
       }),
     });
@@ -363,7 +385,12 @@ describe('VoiceAgentCall', () => {
 
   test('a reply with no answer in it is a receipt: nothing is pushed and the send closes', async () => {
     const { link } = fakeVoiceAgentLink({
-      sendToChat: async () => ({ ok: true, name: 'Laptop build', reply: Promise.resolve('  ') }),
+      sendToChat: async () => ({
+        ok: true,
+        name: 'Laptop build',
+        queued: false,
+        reply: Promise.resolve('  '),
+      }),
     });
     const { call, engine, spoken } = makeCall(link);
     call.attach(engine);
@@ -377,6 +404,7 @@ describe('VoiceAgentCall', () => {
       sendToChat: async () => ({
         ok: true,
         name: 'Laptop build',
+        queued: false,
         reply: Promise.reject(new Error('rate limited')),
       }),
     });

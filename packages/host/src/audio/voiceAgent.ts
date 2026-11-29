@@ -16,7 +16,7 @@
 //   - find_chats / chat_status: find any chat of the account (any host, archived
 //     included, labelled) and read where one stands; no model (chatLookup.ts).
 //   - send_to_chat: sends a message to another chat (any host, archived included)
-//     and answers "received" at once; that chat's reply is pushed into the call
+//     and answers "sent" or "queued behind the current turn" at once; that chat's reply is pushed into the call
 //     when its turn ends, labelled with the chat's name (chatVoice.ts).
 //   - switch_chat: moves the call to another chat on this host.
 //
@@ -38,6 +38,10 @@ export const SEND_TO_CHAT_TOOL_NAME = 'send_to_chat';
 
 /** What pass_to_agent answers, at once. */
 export const HANDOFF_RECEIVED = 'received';
+
+/** What send_to_chat answers, at once: the chat took it now, or it waits for the chat's current turn. */
+export const SENT_TO_CHAT = 'sent';
+export const QUEUED_FOR_CHAT = 'queued behind the current turn';
 
 export const PASS_TO_AGENT_DESCRIPTION =
   "Pass a request to the chat's agent, which has the user's files, data and tools and can do " +
@@ -78,7 +82,8 @@ export const CHAT_STATUS_DESCRIPTION =
 
 export const SEND_TO_CHAT_DESCRIPTION =
   'Send a message to another chat, by its name or id, to tell or ask it something. Its agent ' +
-  'receives it as if the user had typed it and works on it. It answers "received" at once: say ' +
+  'receives it as if the user had typed it and works on it. It always goes: it answers "sent" at once, or ' +
+  '"queued behind the current turn" when that chat is busy and will take it next, in order. Say ' +
   'in a few words of your own that it has gone, then carry on. When that chat has replied, the ' +
   `reply arrives as a message naming the chat: tell the user the gist in a sentence or two, ` +
   'not the whole text. If the reply is only a receipt (the chat saying it has passed the request ' +
@@ -234,7 +239,7 @@ export type SwitchOutcome =
   | { ok: false; message: string };
 
 export type SendToChatOutcome =
-  | { ok: true; name: string; reply: Promise<string> }
+  | { ok: true; name: string; queued: boolean; reply: Promise<string> }
   | { ok: false; message: string };
 
 /** What a provider session asks of the host to run the voice agent's tools. */

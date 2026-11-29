@@ -35,6 +35,7 @@ function fakeHost(overrides: Record<string, unknown>): Daemon {
     chatState: new ChatStateMap(),
     // Every provider these fakes stand in for declares every capability.
     refuseUnlessCapable: () => false,
+    chatActivity: () => null,
     ...overrides,
   } as unknown as Daemon;
 }

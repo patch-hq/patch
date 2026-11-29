@@ -2233,6 +2233,12 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       // Read before the send: delivering un-archives the target, and the sender
       // is told it was archived (spec/04 § Lifecycle).
       const targetWasArchived = opts.daemon!.chatState.get(chatId)?.status === 'archived';
+      // A busy chat never refuses a message: it waits in the chat's turn queue,
+      // behind the running turn, exactly as one typed into it would. `queued`
+      // says which happened: true behind a running turn, false when it ran now.
+      const targetActivity = opts.daemon!.chatActivity(chatId);
+      const queued =
+        targetActivity !== null && targetActivity !== 'idle' && targetActivity !== 'errored';
       // Accepted, not finished: the sender is inside its own turn and must not
       // wait out the target's.
       await deliverToChat!({
@@ -2253,11 +2259,11 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return targetWasArchived
         ? {
             ok: true,
-            queued: true,
+            queued,
             targetWasArchived: true,
             note: 'The target chat was archived. The message un-archived it and it is running again.',
           }
-        : { ok: true, queued: true };
+        : { ok: true, queued };
     } catch (err) {
       releaseClaim();
       const code =
