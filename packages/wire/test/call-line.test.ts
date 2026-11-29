@@ -565,3 +565,23 @@ describe('a voice agent that stalls before the call connects', () => {
     expect(line.phase).toBe('failed');
   });
 });
+
+describe('a dropped line that is replaced by a fresh dial', () => {
+  test('its unsent log goes up with the next line, not lost with the old one', () => {
+    live();
+    line.lost(1, 'connection_closed', 'Software caused connection abort');
+    surface.open = false;
+    const carried = line.end();
+    expect(carried.map((e) => e.kind)).toEqual(['audio_stopped', 'quality']);
+    expect(surface.logs()).toHaveLength(0);
+
+    surface.open = true;
+    const next = new CallLine(surface, clock, carried);
+    next.start();
+    next.acked(next.attempt, 's2');
+    const sent = surface.logs();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.entries.map((e) => e.kind)).toEqual(['audio_stopped', 'quality']);
+    expect(sent[0]!.entries[0]).toMatchObject({ sessionId: 's1', reason: 'connection_closed' });
+  });
+});

@@ -312,7 +312,7 @@ The voice agent's end-call tool and the chat agent's `patch_end_call` end the se
 
 ### Call logs
 
-The device a call is on — phone, web or desktop — records, for each call: why audio stopped whenever it did (the connection closed, the host gone, audio focus taken on the phone, an audio device added or removed), the connection's quality (round trip, lost and late heartbeats) and how long each step of each turn took. It sends the log to the host when it reconnects and when the call ends, and the host keeps it with the session's closing log.
+The device a call is on — phone, web or desktop — records, for each call: why audio stopped whenever it did (the connection closed, the host gone, audio focus taken on the phone, an audio device added or removed), the connection's quality (round trip, lost and late heartbeats) and how long each step of each turn took. It sends the log to the host when it reconnects and when the call ends, and the host keeps it with the session's closing log. A line that dropped and is replaced by a fresh dial (the user starting a call again before the old one came back) hands its unsent log to the new line, which sends it with its first acknowledgement; and the host ends the call that device left held at once, rather than after the resume window, since a dial with no `resumes` means the old call is abandoned.
 
 ## Fixed timings
 

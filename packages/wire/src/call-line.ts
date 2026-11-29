@@ -135,10 +135,18 @@ export class CallLine {
   private log: CallLogEntry[] = [];
   private droppedEntries = 0;
 
+  /**
+   * `carried` is what an earlier line of this device left unsent (see `end`): a
+   * call dropped and then dialled afresh, whose log would otherwise be lost
+   * with the line that never got back. It goes up with this line's first ack.
+   */
   constructor(
     private readonly surface: CallLineSurface,
     private readonly clock: CallLineClock = realClock,
-  ) {}
+    carried: CallLogEntry[] = [],
+  ) {
+    this.log = carried;
+  }
 
   private static attempt(n: number, now: number): Attempt {
     return {
@@ -349,9 +357,13 @@ export class CallLine {
     this.closeTurn(now);
   }
 
-  /** The user ended the call: the log goes to the host, and the line stops. */
-  end(): void {
-    if (this.ended) return;
+  /**
+   * The user ended the call: the log goes to the host, and the line stops.
+   * Returns what could not be sent (a line that was down when it ended), for
+   * the device's next line to carry.
+   */
+  end(): CallLogEntry[] {
+    if (this.ended) return this.unsent();
     if (this.state === 'live' && !this.cur.over) {
       this.closeTurn();
       this.recordQuality();
@@ -360,6 +372,13 @@ export class CallLine {
     this.ended = true;
     this.cur.over = true;
     this.stopTimers();
+    return this.unsent();
+  }
+
+  private unsent(): CallLogEntry[] {
+    const entries = this.log;
+    this.log = [];
+    return entries;
   }
 
   private dial(resumes: string | null): void {

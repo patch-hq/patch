@@ -248,6 +248,24 @@ describe('a dropped call is held and resumed', () => {
     expect(device.closed).toBe(false);
   });
 
+  test('a device that dials a fresh call ends the one it left held, at once', async () => {
+    await start();
+    const first = await dial('s1');
+    await stall(first, 4_000);
+    expect(server!.sessionById('s1')).toBeDefined();
+
+    // No `resumes`: the device did not redial, it started over.
+    await dial('s2');
+    expect(server!.sessionById('s1')).toBeUndefined();
+    expect(server!.sessionById('s2')).toBeDefined();
+    expect(ended).toEqual(['s1']);
+    expect(announced.map((c) => [c.sessionId, c.active])).toEqual([
+      ['s1', true],
+      ['s1', false],
+      ['s2', true],
+    ]);
+  });
+
   test('the user ending the call ends it at once: it is not held', async () => {
     await start();
     const d = await dial('s1');
