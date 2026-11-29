@@ -6,7 +6,7 @@
 import type { JSX } from 'react';
 import { Hand } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
-import { isAskOutstanding, pressAskDone } from '../lib/askDone.js';
+import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { ActionText } from './AskHumanCard.js';
 
 export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null {
@@ -27,14 +27,24 @@ export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null 
             <ActionText text={row.statusSummary} />
           </p>
         </div>
-        <button
-          type="button"
-          className="ask-human-done"
-          data-testid="needs-you-done"
-          onClick={() => pressAskDone(chatId)}
-        >
-          Done
-        </button>
+        <div className="ask-human-actions">
+          <button
+            type="button"
+            className="ask-human-done"
+            data-testid="needs-you-done"
+            onClick={() => pressAskDone(chatId)}
+          >
+            I&rsquo;ve done it
+          </button>
+          <button
+            type="button"
+            className="ask-human-done"
+            data-testid="needs-you-reject"
+            onClick={() => pressAskReject(chatId)}
+          >
+            Reject
+          </button>
+        </div>
       </div>
     </div>
   );

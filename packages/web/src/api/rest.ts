@@ -869,6 +869,8 @@ export const api = {
   // spec/04 § Current status — the user did what the chat's patch_ask_human asked.
   askDone: (chatId: string) =>
     request<unknown>(`/api/chats/${chatId}/ask-done`, { method: 'POST' }),
+  askReject: (chatId: string) =>
+    request<unknown>(`/api/chats/${chatId}/ask-reject`, { method: 'POST' }),
   // spec/04 § Hidden — `hidden: false` is Show: the chat moves into the active
   // list without anything being sent to it.
   hideChat: (chatId: string, hidden: boolean) =>

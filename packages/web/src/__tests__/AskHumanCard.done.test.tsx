@@ -7,7 +7,12 @@ import { AskHumanCard } from '../components/AskHumanCard.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { api } from '../api/rest.js';
 
-vi.mock('../api/rest.js', () => ({ api: { askDone: vi.fn(async () => ({ ok: true })) } }));
+vi.mock('../api/rest.js', () => ({
+  api: {
+    askDone: vi.fn(async () => ({ ok: true })),
+    askReject: vi.fn(async () => ({ ok: true })),
+  },
+}));
 
 function seed(statusKind: 'question' | null, statusSummary: string | null, declared: boolean) {
   useChatStore.setState({
@@ -33,6 +38,13 @@ describe('AskHumanCard Done', () => {
     render(<AskHumanCard task="plug it in" chatId="c1" />);
     fireEvent.click(screen.getByTestId('ask-human-done'));
     expect(api.askDone).toHaveBeenCalledWith('c1');
+  });
+
+  it('Reject asks the server to reject the ask', () => {
+    seed('question', 'plug it in', true);
+    render(<AskHumanCard task="plug it in" chatId="c1" />);
+    fireEvent.click(screen.getByTestId('ask-human-reject'));
+    expect(api.askReject).toHaveBeenCalledWith('c1');
   });
 
   it('has no Done once the ask is cleared, or for an older ask', () => {

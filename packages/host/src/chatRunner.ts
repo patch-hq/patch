@@ -6066,11 +6066,13 @@ export class Daemon {
    * snooze is still running.
    *
    * `user`: the person pressed Done, so the agent is told with a short user turn
-   * "The user says they have done this: <task>…" (which also resumes a goal waiting on them). `agent`: the
+   * "The user says they have done this: <task>…" (which also resumes a goal waiting on them), or with
+   * `rejected` "Rejected: <task>" — they will not do it, and the agent carries on
+   * without it. `agent`: the
    * agent saw it had happened itself and is already running, so nothing is sent.
    * Throws when nothing is outstanding (NO FALLBACK: a stale Done says so).
    */
-  async resolveAsk(chatId: string, by: 'user' | 'agent'): Promise<void> {
+  async resolveAsk(chatId: string, by: 'user' | 'agent', rejected = false): Promise<void> {
     const state = this.chatState.get(chatId);
     if (!state) throw new ChatNotFoundError(chatId);
     if (!this.isAskingQuestion(state) || state.declaredStatus === null) {
@@ -6087,7 +6089,9 @@ export class Daemon {
     if (by === 'user') {
       await this.sendInput({
         chatId,
-        message: `The user says they have done this: ${task}. Check it has taken effect, then continue.`,
+        message: rejected
+          ? `Rejected: ${task}`
+          : `The user says they have done this: ${task}. Check it has taken effect, then continue.`,
         localId: randomUUID(),
       });
     } else {

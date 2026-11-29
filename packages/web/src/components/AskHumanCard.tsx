@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Check, Copy, Hand } from 'lucide-react';
 import { splitActionText } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
-import { isAskOutstanding, pressAskDone } from '../lib/askDone.js';
+import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 
 export function ActionText({ text }: { text: string }): JSX.Element {
   return (
@@ -88,14 +88,24 @@ export function AskHumanCard({
         ) : null}
       </div>
       {outstanding && chatId ? (
-        <button
-          type="button"
-          className="ask-human-done"
-          data-testid="ask-human-done"
-          onClick={() => pressAskDone(chatId)}
-        >
-          Done
-        </button>
+        <div className="ask-human-actions">
+          <button
+            type="button"
+            className="ask-human-done"
+            data-testid="ask-human-done"
+            onClick={() => pressAskDone(chatId)}
+          >
+            I&rsquo;ve done it
+          </button>
+          <button
+            type="button"
+            className="ask-human-done"
+            data-testid="ask-human-reject"
+            onClick={() => pressAskReject(chatId)}
+          >
+            Reject
+          </button>
+        </div>
       ) : null}
     </div>
   );
