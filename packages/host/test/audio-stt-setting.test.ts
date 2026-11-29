@@ -96,8 +96,8 @@ describe('createSpeechToTextResolver', () => {
   });
 });
 
-// A host-speech conversation: a voice device answering directly (spec/07 §
-// Host speech engines). Calls from the app are always voice agent calls.
+// A host-speech conversation: a voice device answering directly because calls
+// are with the chat's agent (spec/07 § Host speech engines). Calls from the app are always voice agent calls.
 describe('audio server — speech to text setting on a host-speech conversation', () => {
   let server: (AudioServerHandle & { port: number }) | undefined;
   afterEach(async () => {
@@ -130,6 +130,8 @@ describe('audio server — speech to text setting on a host-speech conversation'
       chatExists: () => true,
       getVoiceConfig: () => ({ ...DEFAULT_VOICE_CONFIG, speechToText }),
       resolveSpeechToText: resolve,
+      // The device is answered directly: calls are with the chat's agent.
+      getCallMode: () => 'direct',
       voiceFacts: () => ({
         hostName: 'the Mac',
         voiceKeys: { gemini: false, openai: false, groq: false, ...voiceKeys },

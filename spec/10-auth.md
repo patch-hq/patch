@@ -151,6 +151,8 @@ Any already-linked surface can link a new one.
 
 A pairing nonce is single-use and expires after five minutes. The credential is bound to the nonce and the device public key, so it cannot be replayed or retargeted to another device.
 
+**A device has a fixed identity.** Pairing, signing in and creating the account all carry the device's own `deviceId`, and the server keeps it on the surface: the app-scoped Android id (stable across app updates and pairing again), the desktop app's operating-system machine id (hashed with an app-specific prefix), a terminal's identity key, and a browser's stored id. Pairing or signing in again on a device that is already listed updates its entry (its name and credential) instead of adding another, and a device listed before it had an identity takes over its entry (same kind and name). The name is the device's own ("Fairphone 4", the Mac's computer name, "Chrome on Mac"). Once, when the server first starts with this model, the rows made before it are merged: the newest of each name and kind is kept and the others are revoked. The server also keeps when a device last connected (to the hour); a device not used for 30 days is offered for removal in Settings → Dictation (`Remove N not used for 30 days`).
+
 ## Sign-in by approval
 
 A new browser signs in by asking a device that is already signed in, as on an Apple device.

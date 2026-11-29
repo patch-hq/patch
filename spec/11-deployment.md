@@ -321,7 +321,7 @@ TODOIST_WEBHOOK_SECRET=...
 # reach the device are a one-time upload to the EAS project (see § Mobile updates).
 
 # Voice
-# The speech engine is the in-app `speechBackend` setting, not an env var.
+# The speech engine is the in-app speech-to-text setting, not an env var.
 GROQ_API_KEY=...             # or set it in Settings → Providers
 # GEMINI_API_KEY / OPENAI_REALTIME_API_KEY — hosted voice. Optional here:
 # provider keys can be set from Settings → Providers instead (shared by every

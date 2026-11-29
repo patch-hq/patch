@@ -47,7 +47,7 @@ No JavaScript files. No Rust on the Node side.
 - Silero VAD via onnxruntime-node, reading `silero_vad.onnx` out of the host's own install directory (§ Two shipping shapes).
 - Echo: no canceller on the host; each surface cancels its own speaker's echo (the OS on phone, web and desktop; the XMOS chip on the voice device).
 - Kokoro and local Whisper are provisioned after install, per host (`02-host.md` § Optional components). The host creates the Python environment (uv) and downloads those weights on demand.
-- Whisper backend is pluggable per the `speechBackend` setting (`02-host.md` § Speech set-up):
+- Whisper backend is pluggable per the speech-to-text setting (`02-host.md` § Speech set-up):
   - `groq`: direct REST call to Groq's Whisper endpoint. Nothing to install.
   - `local`: spawn faster-whisper as a long-running Python sidecar (`uv run` → FastAPI, PCM in via WS, transcript out). Model: `medium.en`.
   - `parakeet`: NVIDIA Parakeet TDT v3 (int8) in-process on the CPU via `sherpa-onnx-node`; model dir in `PARAKEET_MODEL_DIR`. No quota, no network, punctuates itself. Dictation's `host` engine adds a streaming FastConformer transducer (`PARAKEET_STREAMING_MODEL_DIR`) in worker threads for the live words.

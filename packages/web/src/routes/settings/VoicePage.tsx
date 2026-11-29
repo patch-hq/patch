@@ -5,7 +5,6 @@
 
 import type { JSX, ReactNode } from 'react';
 import { useState } from 'react';
-import { CallMode } from '@patch/wire/audio';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -87,7 +86,7 @@ function CallGroup(): JSX.Element {
       <Row title="Call with" testid="call-mode-row" className="stack set-row-choices">
         <Pills
           label="Call with"
-          options={CallMode.options}
+          options={['direct', 'proxy'] as const}
           labels={{ direct: 'Chat’s agent', proxy: 'Voice agent' }}
           value={callMode}
           disabled={!loaded}

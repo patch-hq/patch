@@ -61,14 +61,14 @@ const CATALOG = {
   },
 };
 
-// Real-browser e2e for Settings → Voice calls (spec/14 § Voice): the voice
-// agent revealed one choice at a time — provider, model, voice, then only that
-// provider's sound controls — then Agents calling you and Calls.
+// Real-browser e2e for Settings → Voice calls (spec/14 § Voice): the call, with
+// the voice agent revealed one choice at a time — provider, model, voice, then
+// only that provider's sound controls — and the rest folded into rows that open.
 test.describe('Settings — Voice calls', () => {
   test.beforeEach(async ({ page }) => {
     await stubSettingsApi(page);
     await page.goto(settingsUrl('voice'));
-    await expect(page.getByTestId('settings-voice-agent')).toBeVisible();
+    await expect(page.getByTestId('settings-calls')).toBeVisible();
   });
 
   test('three providers, no Local; each choice appears once the one before is made', async ({
@@ -81,10 +81,15 @@ test.describe('Settings — Voice calls', () => {
     ]);
     await expectChosen(page, 'voice-agent-provider', 'Gemini');
     await reportHost(page, CATALOG);
-    await expect(page.getByTestId('voice-agent-model-status')).toContainText('1 model');
+    await expect(page.getByTestId('voice-agent-model').locator('option')).toHaveText([
+      'Gemini 2.5 Flash Native Audio',
+    ]);
     await expect(page.getByTestId('voice-agent-sound')).toHaveCount(0);
     await page.getByTestId('voice-agent-voice').selectOption('Kore');
     await expect(page.getByTestId('voice-agent-sound')).toBeVisible();
+    // How it sounds is folded until opened.
+    await expect(page.getByTestId('voice-agent-tone')).toHaveCount(0);
+    await page.getByTestId('voice-agent-sound-toggle').click();
     await expect(page.getByTestId('voice-agent-tone')).toBeVisible();
     await expect(page.getByTestId('voice-agent-matchTone')).toBeAttached();
     await expect(page.getByTestId('voice-agent-stability')).toHaveCount(0);
@@ -97,6 +102,7 @@ test.describe('Settings — Voice calls', () => {
     await page.getByTestId('voice-agent-provider-elevenlabs').click();
     await expectChosen(page, 'voice-agent-provider', 'ElevenLabs');
     await page.getByTestId('voice-agent-voice').selectOption('v-rachel');
+    await page.getByTestId('voice-agent-sound-toggle').click();
     await expect(page.getByTestId('voice-agent-stability-value')).toHaveText('0.7');
     await expect(page.getByTestId('voice-agent-speed-value')).toHaveText('0.95×');
     await expect(page.getByTestId('voice-agent-stability-row')).toContainText('Expressive');
@@ -110,9 +116,11 @@ test.describe('Settings — Voice calls', () => {
   });
 
   test('Agents calling you and Calls', async ({ page }) => {
-    await expect(page.getByTestId('agents-can-call-row')).toContainText('Rings every device');
+    await expect(page.getByTestId('settings-agents-calling-summary')).toHaveText('On');
+    await page.getByTestId('settings-agents-calling-toggle').click();
+    await expect(page.getByTestId('agents-can-call-row')).toContainText('Agents can call you');
     await expect(page.getByTestId('agent-call-auto-answer-row')).toContainText(
-      'Pauses playback while the agent talks',
+      'Answer automatically in hands-free',
     );
     await expect(page.getByTestId('pause-when-quiet').locator('button')).toHaveText([
       'Off',
@@ -126,14 +134,16 @@ test.describe('Settings — Voice calls', () => {
     await expectChosen(page, 'pause-when-quiet', '5 min');
   });
 
-  test('Call mode: one setting for every call button, Voice agent by default', async ({ page }) => {
+  test('Call with: one setting for every call button and every voice device, Voice agent by default', async ({
+    page,
+  }) => {
     await expect(page.getByTestId('call-mode').locator('button')).toHaveText([
+      'Chat’s agent',
       'Voice agent',
-      'Direct to the chat’s agent',
     ]);
     await expectChosen(page, 'call-mode', 'Voice agent');
     await page.getByTestId('call-mode-direct').click();
-    await expectChosen(page, 'call-mode', 'Direct to the chat’s agent');
+    await expectChosen(page, 'call-mode', 'Chat’s agent');
   });
 
   test('row labels stay readable at phone width', async ({ page }) => {
@@ -141,6 +151,7 @@ test.describe('Settings — Voice calls', () => {
     await reportHost(page, CATALOG);
     await page.getByTestId('voice-agent-provider-elevenlabs').click();
     await page.getByTestId('voice-agent-voice').selectOption('v-rachel');
+    await page.getByTestId('voice-agent-sound-toggle').click();
     for (const row of [
       'voice-provider',
       'voice-agent-eagerness-row',
@@ -183,13 +194,15 @@ test.describe('Settings — Voice calls', () => {
         },
       });
     });
+    await expect(page.getByTestId('voice-usage-summary')).toHaveText('3 calls this month');
+    await page.getByTestId('voice-usage-toggle').click();
     await expect(page.getByTestId('voice-usage-month')).toContainText(
       '3 calls · 12,000 tokens · 7,400 ElevenLabs credits',
     );
     await expect(page.getByTestId('voice-usage-plan')).toContainText(
       '41,304 of 185,575 credits used',
     );
-    await expect(page.getByTestId('voice-usage')).not.toContainText('$');
+    await expect(page.getByTestId('settings-voice-more')).not.toContainText('$');
   });
 
   test('a hosted provider whose key the host lacks says so, with a Set up action', async ({
@@ -263,22 +276,25 @@ test.describe('Settings — Direct calls', () => {
       preferences: {},
     });
     await page.goto(settingsUrl('voice'));
+    await page.getByTestId('call-mode-direct').click();
+    await expect.poll(() => server.patches.length).toBe(1);
+    expect(server.patches[0]).toEqual({ callMode: 'direct' });
     await expect(page.getByTestId('direct-stt').locator('button')).toHaveText([
       'On device',
       'Groq Whisper',
     ]);
     await expect(page.getByTestId('direct-tts')).toHaveCount(0);
     await page.getByTestId('direct-stt-device').click();
-    await expect.poll(() => server.patches.length).toBe(1);
-    expect(server.patches[0]).toEqual({ directCall: { stt: { engine: 'device' } } });
-    await page.getByTestId('direct-tts-elevenlabs').click();
     await expect.poll(() => server.patches.length).toBe(2);
-    expect(server.patches[1]).toEqual({
+    expect(server.patches[1]).toEqual({ directCall: { stt: { engine: 'device' } } });
+    await page.getByTestId('direct-tts-elevenlabs').click();
+    await expect.poll(() => server.patches.length).toBe(3);
+    expect(server.patches[2]).toEqual({
       directCall: { stt: { engine: 'device' }, tts: { engine: 'elevenlabs' } },
     });
     await page.getByTestId('direct-tts-model').selectOption('eleven_flash_v2_5');
     await page.getByTestId('direct-voice').selectOption('v-rachel');
-    await expect(page.getByTestId('direct-summary')).toHaveText('Parakeet → ElevenLabs');
+    await page.getByTestId('direct-sound-toggle').click();
     await expect(page.getByTestId('direct-stability')).toBeVisible();
     // No device-by-device list.
     await expect(page.getByTestId('direct-linux-1-row')).toHaveCount(0);
@@ -293,13 +309,15 @@ test.describe('Settings — Dictation, one engine per device', () => {
     await expect(row).toContainText('This device');
     await expect(page.getByTestId('dictation-device-web-1-engine').locator('button')).toHaveText([
       'Deepgram',
-      'ElevenLabs',
-      'Host server',
-      'Whisper',
+      'ElevenLabs Scribe',
+      'Parakeet on host',
+      'Whisper on host',
     ]);
-    await expectChosen(page, 'dictation-device-web-1-engine', 'Whisper');
+    await expectChosen(page, 'dictation-device-web-1-engine', 'Whisper on host');
     await page.getByTestId('dictation-device-web-1-engine-deepgram').click();
     await expectChosen(page, 'dictation-device-web-1-engine', 'Deepgram');
+    // Deepgram is a live engine, so tidy-up is offered, with Off first.
+    await expect(page.getByTestId('dictation-tidy').locator('button').first()).toHaveText('Off');
   });
 
   test('Meetings has its own page', async ({ page }) => {
