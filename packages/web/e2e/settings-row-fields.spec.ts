@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
+import { reportHost, settingsUrl, stubSettingsApi } from './settingsHarness.js';
 
 // Real-browser e2e for the Settings rows that pair a LABEL with an editable
 // FIELD (spec/14 § `/settings` details → Fields). These rows used to render as
@@ -26,6 +26,18 @@ const FIELDS = [
 async function openPage(page: Page, name: string): Promise<void> {
   await page.goto(settingsUrl(name));
   await expect(page.locator('.set-page')).toBeVisible();
+  // The voice list comes from the host's report (host.host.ttsVoices), not the
+  // settings payload, so the host has to report one for the select to fill.
+  await reportHost(page, {
+    ttsVoices: {
+      kokoro: {
+        voices: [
+          { id: 'af_heart', name: 'Heart (American F)' },
+          { id: 'bm_george', name: 'George (British M)' },
+        ],
+      },
+    },
+  });
 }
 
 test.describe('Settings rows — label and value are distinct, bordered fields', () => {
