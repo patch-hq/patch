@@ -118,12 +118,17 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     prefs.voiceTones,
   );
   if (!resolved.ok) {
-    // A choice to make in Settings opens it, saying what to change, rather
-    // than only refusing (spec/07 § Direct calls).
+    // Nothing starts, and the reason is said where the user is. Navigating
+    // away would clear the toast with the route change, leaving a Settings page
+    // and no explanation, so a choice to make in Settings is an action on it.
     if (resolved.settings) {
-      useUiStore.getState().requestSettingsPage('voice');
-      useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
-      useUiStore.getState().pushNotice(resolved.reason);
+      useUiStore.getState().pushNotice(`Cannot call direct: ${resolved.reason}`, {
+        label: 'Voice settings',
+        run: () => {
+          useUiStore.getState().requestSettingsPage('voice');
+          useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
+        },
+      });
       return;
     }
     useUiStore.getState().pushError(`Cannot call direct: ${resolved.reason}`);

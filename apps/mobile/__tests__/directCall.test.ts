@@ -176,10 +176,18 @@ describe('direct call refusals and pause', () => {
       data: { preferences: { ...DEFAULT_SHARED_SETTINGS } },
     } as never);
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
+    const pushInvitation = vi.spyOn(useUiStore.getState(), 'pushInvitation');
     const openSetup = vi.fn();
     await startDirectCall('c1', { mod: fakeModule().mod, mic: fakeMic().mic, openSetup });
     expect(useVoiceStore.getState().activeSession).toBeNull();
     expect(pushError).not.toHaveBeenCalled();
+    // The reason is said, with the way to the setting as an action; nothing opens by itself.
+    expect(pushInvitation).toHaveBeenCalledWith(
+      expect.stringMatching(/^Cannot call direct: /),
+      expect.objectContaining({ label: 'Voice settings' }),
+    );
+    expect(openSetup).not.toHaveBeenCalled();
+    pushInvitation.mock.calls[0]![1]!.run();
     expect(openSetup).toHaveBeenCalledOnce();
   });
 

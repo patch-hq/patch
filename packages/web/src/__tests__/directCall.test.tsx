@@ -108,7 +108,7 @@ describe('direct call', () => {
     expect(pushError).toHaveBeenCalledWith('Cannot call direct: No speech engine');
   });
 
-  it('nothing picked yet opens Settings → Voice calls, saying what to do, rather than failing', async () => {
+  it('nothing picked yet says what to do with a Voice settings action, and starts nothing', async () => {
     usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES } });
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
     const pushNotice = vi.spyOn(useUiStore.getState(), 'pushNotice');
@@ -116,7 +116,14 @@ describe('direct call', () => {
     await startDirectCall('c1');
     expect(useVoiceStore.getState().call).toBeNull();
     expect(pushError).not.toHaveBeenCalled();
-    expect(pushNotice).toHaveBeenCalledWith(NOT_SET_UP);
+    expect(pushNotice).toHaveBeenCalledWith(
+      `Cannot call direct: ${NOT_SET_UP}`,
+      expect.objectContaining({ label: 'Voice settings' }),
+    );
+    // Nothing navigates by itself: that would clear the message with the route change.
+    expect(openTab).not.toHaveBeenCalled();
+    expect(useUiStore.getState().settingsPageRequest).not.toBe('voice');
+    pushNotice.mock.calls[0]![1]!.run();
     expect(useUiStore.getState().settingsPageRequest).toBe('voice');
     expect(openTab).toHaveBeenCalledWith({ kind: 'page', page: 'settings' });
   });
