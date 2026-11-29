@@ -328,6 +328,17 @@ async function startFakeServer(): Promise<FakeServer> {
           encode({ type: 'patch.jobs.response', requestId: event.requestId, ok: true, result: [] }),
         );
       }
+      // The Manager's first turn asks the server for the open chats it starts with.
+      if (event.type === 'patch.list_chats.request') {
+        ws.send(
+          encode({
+            type: 'patch.list_chats.response',
+            sourceChatId: event.sourceChatId,
+            chatCount: 0,
+            chats: [],
+          }),
+        );
+      }
       for (let i = waiters.length - 1; i >= 0; i--) {
         const w = waiters[i];
         if (w && w.pred(event)) {
