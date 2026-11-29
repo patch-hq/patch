@@ -22,6 +22,16 @@ vi.mock('../lib/voiceReadiness.js', async (orig) => ({
 }));
 vi.mock('../lib/callSound.js', () => ({ playCallSound: vi.fn(), syncCallSoundLoop: vi.fn() }));
 
+// The microphone and the turn-detector model are device and network edges.
+vi.mock('../lib/voiceRecorder.js', async (orig) => ({
+  ...(await orig<typeof import('../lib/voiceRecorder.js')>()),
+  startRecording: async () => ({ cancel: () => {}, onPcm: () => {}, onLevel: () => {} }),
+}));
+vi.mock('../lib/direct/smartTurn.js', async (orig) => ({
+  ...(await orig<typeof import('../lib/direct/smartTurn.js')>()),
+  loadSmartTurn: async () => ({ label: 'Smart Turn', probability: async () => 0 }),
+}));
+
 const item = (id: string) => ({ id, label: id });
 const host = {
   hostId: 'h1',
@@ -64,6 +74,15 @@ function renderComposer(): void {
 
 beforeEach(() => {
   opened = [];
+  // jsdom has no Web Audio; the direct call's PCM player needs a context to construct.
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      state = 'running';
+      close = async () => {};
+      resume = async () => {};
+    },
+  );
   useVoiceStore.setState({ call: null, session: null, note: null });
   usePresenceStore.setState({ hosts: { h1: host }, surfaceId: 's1' });
   usePresenceStore.getState().setConnection('connected');
@@ -86,6 +105,7 @@ afterEach(() => {
   __setAudioOpenerForTests(null);
   usePreferencesStore.setState({ loaded: false });
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   cleanup();
 });
 
