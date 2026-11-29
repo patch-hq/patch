@@ -23,6 +23,7 @@ import {
   type VoiceCatalogEntry,
   type VoiceCatalogView,
   type VoiceEngine,
+  isLocalVoiceAgent,
 } from '@patch/wire/audio';
 import {
   PAUSE_WHEN_QUIET_CHOICES,
@@ -593,7 +594,7 @@ function VoiceAgentRows({ preferences }: { preferences: AccountPreferences }): R
   const agent = preferences.voiceAgent;
   return (
     <>
-      {agent.provider === 'local' ? (
+      {isLocalVoiceAgent(agent) ? (
         <LocalAgentRows preferences={preferences} />
       ) : (
         <HostedAgentRows provider={agent.provider} preferences={preferences} />
