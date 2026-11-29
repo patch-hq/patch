@@ -269,10 +269,12 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
   /** The microphone, kept so each utterance can be cut out for its voiceprint. */
   private tape?: MicTape;
   private speechStartMs = 0;
-  /** Between response.created and response.done. */
+  /** From the moment a response.create is sent until its response.done: Realtime allows one. */
   private responseInFlight = false;
-  /** A reply asked for while another was still going. */
-  private replyQueued = false;
+  /** Replies asked for while another was going, sent in order as each finishes. */
+  private responseQueue: Record<string, unknown>[] = [];
+  /** The response.create sent and not yet answered by response.created, to requeue if refused. */
+  private unconfirmed?: Record<string, unknown>;
   /** Recent-voice entry per conversation item, filled with the words once they land. */
   private recentByItem = new Map<string, string>();
   /** Words that landed before their utterance's voiceprint did. */
@@ -545,7 +547,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
       isIdle: () =>
         this.setupDone &&
         !this.responseInFlight &&
-        !this.replyQueued &&
+        this.responseQueue.length === 0 &&
         !this.awaitingUserWords &&
         this.state !== 'speaking' &&
         this.state !== 'transcribing',
@@ -611,6 +613,18 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
         // The 60 minute session limit: Realtime says so and closes the socket.
         if (ev.error?.code === 'session_expired' && !this.setupWaiter) {
           this.limitReached();
+          return;
+        }
+        if (ev.error?.code === 'conversation_already_has_active_response') {
+          // Recoverable: a response is going (the server's own turn detection started one).
+          // What we asked for goes again when it finishes; the call carries on.
+          this.deps.logger.warn(
+            { sessionId: this.init.sessionId },
+            'openai-realtime: response.create refused, one is active; requeued',
+          );
+          this.responseInFlight = true;
+          if (this.unconfirmed) this.responseQueue.unshift(this.unconfirmed);
+          this.unconfirmed = undefined;
           return;
         }
         const message = `OpenAI Realtime error${ev.error?.code ? ` (${ev.error.code})` : ''}: ${ev.error?.message ?? 'unknown'}`;
@@ -681,6 +695,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
         return;
       case 'response.created':
         this.responseInFlight = true;
+        this.unconfirmed = undefined;
         if (this.state !== 'speaking') this.setState('thinking');
         return;
       case 'response.output_audio_transcript.delta':
@@ -717,11 +732,9 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
         return;
       case 'response.done':
         this.responseInFlight = false;
+        this.unconfirmed = undefined;
         this.onResponseDone(ev.response ?? {});
-        if (this.replyQueued && !this.closed) {
-          this.replyQueued = false;
-          this.sendJson({ type: 'response.create' });
-        }
+        this.sendNextResponse();
         this.call.flush();
         return;
       default:
@@ -781,11 +794,31 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
    * still going (a hand-off's answer being spoken), this one follows it.
    */
   private askForReply(): void {
+    this.requestResponse({ type: 'response.create' });
+  }
+
+  /**
+   * The only place a response.create is sent. Realtime runs one response at a time, so a
+   * request made during one (a tool result, a push, a hand-off answer) waits its turn.
+   * Plain "reply to the conversation" requests coalesce: one reply covers every item added.
+   */
+  private requestResponse(msg: Record<string, unknown>): void {
+    if (this.closed) return;
     if (this.responseInFlight) {
-      this.replyQueued = true;
+      const plain = msg['response'] === undefined;
+      if (!(plain && this.responseQueue.some((q) => q['response'] === undefined))) {
+        this.responseQueue.push(msg);
+      }
       return;
     }
-    this.sendJson({ type: 'response.create' });
+    this.responseInFlight = true;
+    this.unconfirmed = msg;
+    this.sendJson(msg);
+  }
+
+  private sendNextResponse(): void {
+    const next = this.responseQueue.shift();
+    if (next) this.requestResponse(next);
   }
 
   private setSpeaker(next: VoiceProfile | null): void {
@@ -940,7 +973,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     this.releaseHeldReply();
     if (modeRequiresAddress(this.mode)) {
       // hands-free: the server VAD was told not to answer on its own.
-      this.sendJson({ type: 'response.create' });
+      this.askForReply();
     }
     if (this.state === 'transcribing') this.setState('thinking');
   }
@@ -1092,13 +1125,13 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
       type: 'conversation.item.create',
       item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },
     });
-    this.sendJson({ type: 'response.create' });
+    this.askForReply();
   }
 
   /** An out-of-band reply that reads `text` out and is not kept as conversation. */
   async speak(text: string): Promise<void> {
     if (this.closed || !this.setupDone) return;
-    this.sendJson({
+    this.requestResponse({
       type: 'response.create',
       response: {
         conversation: 'none',
