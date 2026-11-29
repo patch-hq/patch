@@ -30,6 +30,7 @@ function deps(over: Partial<LocalDeps> = {}) {
     recover: () => null,
     progress: (m) => void calls.push(`say:${m}`),
     label: 'Tom’s Mac',
+    deviceId: 'machine-hash',
     ...over,
   };
   return { d, calls, saved };
