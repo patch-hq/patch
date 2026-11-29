@@ -908,7 +908,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'patch.list_chats.response': {
     type: 'patch.list_chats.response',
-    chats: [{ chatId: 'c1', hostId: 'host-a', hidden: false, snoozed: false }],
+    chats: [{ chatId: 'c1', hostId: 'host-a', hidden: false, snoozed: false, job: false }],
     sourceChatId: 'c1',
     chatCount: 3,
   },
