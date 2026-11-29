@@ -116,7 +116,7 @@ describe('Direct calls (phone)', () => {
   it('On device on this phone runs Android’s own speech, with no model or voice to pick', () => {
     seed(ON_DEVICE);
     const r = renderRN(<DirectCallsSection />);
-    expect(textOf(findHost(r.root, byTestId('direct-summary')))).toBe('Android → Android');
+    expect(findHost(r.root, byTestId('direct-tts-device'))).toBeTruthy();
     expect(queryHost(r.root, byTestId('direct-stt-model'))).toBeNull();
     expect(queryHost(r.root, byTestId('direct-voice'))).toBeNull();
   });
@@ -133,13 +133,17 @@ describe('Direct calls (phone)', () => {
     });
   });
 
-  it('ElevenLabs shows its sound controls once its voice is chosen', () => {
+  it('ElevenLabs shows its sound controls once its voice is chosen, folded until opened', async () => {
     seed({
       stt: { engine: 'device' },
       tts: { engine: 'elevenlabs', model: 'eleven_flash_v2_5', voice: 'v-george' },
     });
     const r = renderRN(<DirectCallsSection />);
-    expect(textOf(findHost(r.root, byTestId('direct-summary')))).toBe('Android → ElevenLabs');
+    expect(queryHost(r.root, byTestId('direct-tone'))).toBeNull();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-sound')).props.onPress();
+      await flush();
+    });
     for (const c of ['tone', 'stability', 'similarity', 'style', 'speed']) {
       expect(queryHost(r.root, byTestId(`direct-${c}`))).not.toBeNull();
     }

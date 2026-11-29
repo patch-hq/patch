@@ -1,7 +1,8 @@
 // Settings → Voice calls on the phone, at parity with web (spec/15 § Settings
-// tab, spec/14 § Voice): the voice agent revealed one choice at a time, its
-// sound drawn from the engine description (voiceEngines.ts) by one generic
-// renderer, Agents calling you, Calls, and how voice devices answer.
+// tab, spec/14 § Voice): how a call is answered, the voice agent revealed one
+// choice at a time with its sound drawn from the engine description
+// (voiceEngines.ts) by one generic renderer, Agents calling you, and the
+// instructions.
 
 import React from 'react';
 import { SetupLine } from './SetupLine';
@@ -14,6 +15,13 @@ import {
   soundValues,
   voiceCatalogView,
   backendSetupLine,
+  toneFor,
+  LOCAL_MODELS,
+  SpeechToTextEngine,
+  SPEECH_TO_TEXT_LABEL,
+  hostedAgent,
+  type HostedVoiceAgentProvider,
+  type LocalSetup,
   voiceToneKey,
   type CatalogItem,
   type CatalogProvider,
@@ -30,14 +38,6 @@ import {
   TtsBackendId,
   TTS_BACKEND_LABEL,
 } from '@patch/wire';
-import {
-  LOCAL_MODELS,
-  SpeechToTextEngine,
-  SPEECH_TO_TEXT_LABEL,
-  type LocalSetup,
-  hostedAgent,
-  type HostedVoiceAgentProvider,
-} from '@patch/wire/audio';
 import { CallMode } from '@patch/wire/audio';
 import type { AccountPreferences } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
@@ -48,7 +48,16 @@ import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
 import { TextPromptLink } from './PromptRows';
 import { patchShared } from './sharedWrite';
-import { Chips, Field, Muted, Row, SettingsButton, ToggleRow, WithSettings } from './ui';
+import {
+  Chips,
+  Disclosure,
+  Field,
+  Muted,
+  Row,
+  SettingsButton,
+  ToggleRow,
+  WithSettings,
+} from './ui';
 
 /** The lists Settings shows for a provider, from whichever host read them. */
 export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
@@ -380,6 +389,54 @@ export function SoundControls({
   );
 }
 
+/**
+ * The voice agent's own rows (spec/07 § The voice agent): which provider, its
+ * model, voice and how it sounds. A list says why it is empty (loading, failed,
+ * no key); a good one says nothing.
+ */
+export function VoiceAgentRows({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
+  const hosted = hostedAgent(preferences.voiceAgent);
+  return hosted === null ? (
+    <LocalAgentRows preferences={preferences} />
+  ) : (
+    <HostedAgentRows provider={hosted.provider} preferences={preferences} />
+  );
+}
+
+/** The provider choice, Local first: the same row whichever provider is chosen. */
+function ProviderRow({
+  preferences,
+  subtitle,
+}: {
+  preferences: AccountPreferences;
+  subtitle?: React.ReactNode;
+}): React.ReactElement {
+  const agent = preferences.voiceAgent;
+  return (
+    <Row title="Voice agent" testID="voice-provider" subtitle={subtitle} stack>
+      <Chips
+        options={
+          [
+            'local',
+            'gemini',
+            'openai',
+            'elevenlabs',
+          ] as const satisfies readonly VoiceAgentProvider[]
+        }
+        selected={agent.provider}
+        labelOf={(p) => VOICE_AGENT_PROVIDER_LABEL[p]}
+        testIDPrefix="voice-agent-provider"
+        labelPrefix="Voice agent"
+        onSelect={(p) => void patchShared('Voice agent', { voiceAgent: { ...agent, provider: p } })}
+      />
+    </Row>
+  );
+}
+
 function HostedAgentRows({
   provider,
   preferences,
@@ -409,11 +466,14 @@ function HostedAgentRows({
     shared?.secrets.providerKeys.find((k) => k.id === provider)?.check,
     Object.values(hosts).flatMap((h) => (h.host ? [h.host] : [])),
   );
+  const customSound =
+    Object.keys(setup.sound).length > 0 ||
+    toneFor(preferences.voiceTones, provider, setup.voice) !== undefined;
+  const modelTitle = provider === 'elevenlabs' ? 'Model behind the voice' : 'Model';
   return (
     <>
-      <Row
-        title="Provider"
-        testID="voice-provider"
+      <ProviderRow
+        preferences={preferences}
         subtitle={
           keyStatus || attention.length > 0 ? (
             <>
@@ -426,32 +486,22 @@ function HostedAgentRows({
             </>
           ) : undefined
         }
-        stack
-      >
-        <Chips
-          options={VoiceAgentProvider.options}
-          selected={provider}
-          labelOf={(p) => VOICE_AGENT_PROVIDER_LABEL[p]}
-          testIDPrefix="voice-agent-provider"
-          labelPrefix="Voice agent provider"
-          onSelect={(p) =>
-            void patchShared('Voice agent', { voiceAgent: { ...agent, provider: p } })
-          }
-        />
-      </Row>
+      />
       <Row
-        title="Model"
+        title={modelTitle}
         testID="voice-agent-model-row"
         subtitle={
-          <Text
-            testID="voice-agent-model-status"
-            style={{
-              ...typography.meta,
-              color: view.state === 'failed' ? colors.red : colors.ink3,
-            }}
-          >
-            {catalogText(view, provider, entry?.models?.length ?? 0, 'model')}
-          </Text>
+          view.state === 'ready' ? undefined : (
+            <Text
+              testID="voice-agent-model-status"
+              style={{
+                ...typography.meta,
+                color: view.state === 'failed' ? colors.red : colors.ink3,
+              }}
+            >
+              {catalogText(view, provider, 0, 'model')}
+            </Text>
+          )
         }
         stack
       >
@@ -463,7 +513,7 @@ function HostedAgentRows({
           testID="voice-agent-model"
           onSelect={(model) => writeSetup({ ...setup, model })}
         />
-        {view.state === 'no-key' ? null : (
+        {view.state === 'ready' || view.state === 'no-key' ? null : (
           <SettingsButton
             testID="voice-agent-model-refresh"
             label="Refresh"
@@ -484,18 +534,11 @@ function HostedAgentRows({
         </Row>
       )}
       {setup.model === undefined || setup.voice === undefined ? null : (
-        <>
-          <View
-            testID="voice-agent-sound"
-            style={{
-              paddingHorizontal: space.md + 2,
-              paddingTop: space.md,
-              borderTopWidth: 1,
-              borderColor: colors.lineSoft,
-            }}
-          >
-            <Muted>How it sounds</Muted>
-          </View>
+        <Disclosure
+          title="How it sounds"
+          summary={customSound ? 'Custom' : 'Default'}
+          testID="voice-agent-sound"
+        >
           <SoundControls
             engine={VOICE_AGENT_ENGINES[provider]}
             stored={setup.sound}
@@ -506,7 +549,7 @@ function HostedAgentRows({
             testID="voice-agent"
             onChange={(sound) => writeSetup({ ...setup, sound })}
           />
-        </>
+        </Disclosure>
       )}
     </>
   );
@@ -531,48 +574,37 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
   const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
   return (
     <>
-      <Row title="Provider" testID="voice-provider" stack>
-        <Chips
-          options={VoiceAgentProvider.options}
-          selected="local"
-          labelOf={(p) => VOICE_AGENT_PROVIDER_LABEL[p]}
-          testIDPrefix="voice-agent-provider"
-          labelPrefix="Voice agent provider"
-          onSelect={(p) =>
-            void patchShared('Voice agent', { voiceAgent: { ...agent, provider: p } })
-          }
-        />
-      </Row>
-      <Row title="Speech to text" testID="voice-local-stt-row" stack>
+      <ProviderRow preferences={preferences} />
+      <Row title="Hear me with" testID="voice-local-stt-row" stack>
         <Chips
           options={SpeechToTextEngine.options}
           selected={local.stt.engine}
           labelOf={(e) => SPEECH_TO_TEXT_LABEL[e]}
           testIDPrefix="voice-local-stt"
-          labelPrefix="Speech to text"
+          labelPrefix="Hear me with"
           onSelect={(engine) => write({ ...local, stt: { engine } })}
         />
       </Row>
-      <Row title="Model" testID="voice-local-model-row" stack>
+      <Row title="Answers with" testID="voice-local-model-row" stack>
         <Chips
           options={LOCAL_MODELS.map(modelKey)}
           selected={modelKey(local.model)}
           labelOf={(k) => LOCAL_MODELS.find((m) => modelKey(m) === k)?.label ?? k}
           testIDPrefix="voice-local-model"
-          labelPrefix="Model"
+          labelPrefix="Answers with"
           onSelect={(k) => {
             const m = LOCAL_MODELS.find((x) => modelKey(x) === k)!;
             write({ ...local, model: { provider: m.provider, id: m.id } });
           }}
         />
       </Row>
-      <Row title="Text to speech" testID="voice-local-tts-row" stack>
+      <Row title="Speak with" testID="voice-local-tts-row" stack>
         <Chips
           options={TtsBackendId.options}
           selected={local.tts.backend}
           labelOf={(b) => TTS_BACKEND_LABEL[b]}
           testIDPrefix="voice-local-tts"
-          labelPrefix="Text to speech"
+          labelPrefix="Speak with"
           onSelect={(backend) => write({ ...local, tts: { backend } })}
         />
       </Row>
@@ -590,86 +622,77 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
   );
 }
 
-function VoiceAgentRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
-  const hosted = hostedAgent(preferences.voiceAgent);
+/** The voice agent's instructions, how it relays a push, and what guests are told. */
+export function InstructionsRows({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
   return (
     <>
-      {hosted === null ? (
-        <LocalAgentRows preferences={preferences} />
-      ) : (
-        <HostedAgentRows provider={hosted.provider} preferences={preferences} />
-      )}
       <TextPromptLink layer="voice-instructions" preferences={preferences} />
       <TextPromptLink layer="voice-relay-handoff-answer" preferences={preferences} />
       <TextPromptLink layer="voice-relay-chat-reply" preferences={preferences} />
       <TextPromptLink layer="voice-relay-unprompted" preferences={preferences} />
       <TextPromptLink layer="voice-relay-failure" preferences={preferences} />
+      <TextPromptLink layer="voice-guest" preferences={preferences} />
     </>
   );
 }
 
-export function VoiceAgentSection(): React.ReactElement {
-  return (
-    <SettingsSection title="Voice agent" testID="settings-voice-agent">
-      <WithSettings testID="voice-agent">
-        {(data) => <VoiceAgentRows preferences={data.preferences} />}
-      </WithSettings>
-    </SettingsSection>
-  );
-}
-
 /** Agents calling you (spec/07 § Agent-initiated voice). */
-export function AgentsCallingSection(): React.ReactElement {
+export function AgentsCallingRows({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
   return (
-    <SettingsSection title="Agents calling you" testID="settings-agents-calling">
-      <WithSettings testID="agents-calling">
-        {(data) => (
-          <>
-            <ToggleRow
-              label="Agents can call you"
-              subtitle="Rings every device"
-              testID="agents-can-call"
-              value={data.preferences.agentsCanCall}
-              onChange={(on) => void patchShared('Agents can call you', { agentsCanCall: on })}
-            />
-            {data.preferences.agentsCanCall ? (
-              <ToggleRow
-                label="Answer automatically in hands-free"
-                subtitle="Pauses playback while the agent talks"
-                testID="agent-call-auto-answer"
-                value={data.preferences.agentCallAutoAnswer}
-                onChange={(on) =>
-                  void patchShared('Answer automatically', { agentCallAutoAnswer: on })
-                }
-              />
-            ) : null}
-          </>
-        )}
-      </WithSettings>
-    </SettingsSection>
+    <Disclosure
+      title="Agents calling you"
+      summary={preferences.agentsCanCall ? 'On' : 'Off'}
+      testID="settings-agents-calling"
+    >
+      <ToggleRow
+        label="Agents can call you"
+        testID="agents-can-call"
+        value={preferences.agentsCanCall}
+        onChange={(on) => void patchShared('Agents can call you', { agentsCanCall: on })}
+      />
+      {preferences.agentsCanCall ? (
+        <ToggleRow
+          label="Answer automatically in hands-free"
+          testID="agent-call-auto-answer"
+          value={preferences.agentCallAutoAnswer}
+          onChange={(on) => void patchShared('Answer automatically', { agentCallAutoAnswer: on })}
+        />
+      ) : null}
+    </Disclosure>
   );
 }
 
 type QuietOption = `${(typeof PAUSE_WHEN_QUIET_CHOICES)[number]}`;
 const QUIET_OPTIONS = PAUSE_WHEN_QUIET_CHOICES.map(String) as QuietOption[];
 
-/** Calls (spec/07 § Pause): pause a call nobody has spoken in for a while. */
-export function CallsSection(): React.ReactElement {
+/** How a call is answered, the voice agent when it is that, and pausing a quiet call (spec/07 § Pause). */
+export function CallSection(): React.ReactElement {
   return (
-    <SettingsSection title="Calls" testID="settings-calls">
+    <SettingsSection title="Call" testID="settings-calls">
       <WithSettings testID="calls">
         {(data) => (
           <>
-            <Row title="Calls are answered by" testID="call-mode-row" stack>
+            <Row title="Call with" testID="call-mode-row" stack>
               <Chips
                 options={CallMode.options}
                 selected={data.preferences.callMode}
-                labelOf={(m) => (m === 'proxy' ? 'Voice agent' : 'Direct')}
+                labelOf={(m) => (m === 'proxy' ? 'Voice agent' : 'Chat’s agent')}
                 testIDPrefix="call-mode"
-                labelPrefix="Calls are answered by"
+                labelPrefix="Call with"
                 onSelect={(callMode) => void patchShared('Call mode', { callMode })}
               />
             </Row>
+            {data.preferences.callMode === 'proxy' ? (
+              <VoiceAgentRows preferences={data.preferences} />
+            ) : null}
             <Row title="Pause when quiet for" testID="pause-when-quiet-row" stack>
               <Chips
                 options={QUIET_OPTIONS}

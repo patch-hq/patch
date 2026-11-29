@@ -10,9 +10,10 @@
 // Dictation — where each device's dictated words come from, and when a
 // dictation sends. Meetings — how a meeting is transcribed.
 //
-// Voice calls — the voice agent, Agents calling you and Calls
-// (VoiceAgentSection.tsx), then what voice has used, and voice devices with
-// how they answer.
+// Voice calls — how a call is answered and the voice agent that answers it
+// (VoiceAgentSection.tsx), then the rest folded into rows that open: voice
+// devices, who is speaking, agents calling you, the instructions, spoken alerts
+// and what voice has used.
 
 import React from 'react';
 import { SetupLine } from './SetupLine';
@@ -26,31 +27,49 @@ import {
   SpeechToTextEngine,
   dictationEnginesFor,
   backendSetupLine,
+  splitByUse,
+  tidyApplies,
   type AudioSurfaceKind,
   type DictationEngine,
   type MeetingEngine,
 } from '@patch/wire/audio';
 import {
+  DEFAULT_VOICE_GUEST_PROMPT,
+  DEFAULT_VOICE_INSTRUCTIONS,
+  DEFAULT_VOICE_RELAY_CHAT_REPLY,
+  DEFAULT_VOICE_RELAY_FAILURE,
+  DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  DEFAULT_VOICE_RELAY_UNPROMPTED,
   DICTATION_PAUSE_CHOICES,
   MANAGER_WAKE_INTERVAL_CHOICES,
   ManagerWake,
   SPECIAL_THREAD_IDS,
-  SpeechBackendSetting,
   finishedStatusLine,
 } from '@patch/wire';
 type DictationPauseChoice = (typeof DICTATION_PAUSE_CHOICES)[number];
 import { SettingsSection } from '../SettingsSection';
-import { VoiceDevicesSection } from './DevicesSections';
-import { SpokenSpeechSection } from './VoiceDeviceAnswer';
-import { AgentsCallingSection, CallsSection, VoiceAgentSection } from './VoiceAgentSection';
+import { VoiceDevicesRows } from './DevicesSections';
+import { SpokenSpeechRows } from './SpokenSpeech';
+import { AgentsCallingRows, CallSection, InstructionsRows } from './VoiceAgentSection';
 import { DirectCallsSection } from './DirectCallsSection';
 import { patchShared } from './sharedWrite';
 import { ModelChoice } from './ModelChoice';
 import { ManagerHomeSection } from './ManagerHomeSection';
 import { SettingsPage } from './SettingsPage';
 import { MeetingControls, TextPromptLink } from './PromptRows';
-import { VoiceProfilesSection } from './VoiceProfilesSection';
-import { Chips, Field, Muted, Row, SettingsButton, ToggleRow, WithSettings } from './ui';
+import { SpeakersRows } from './VoiceProfilesSection';
+import {
+  Chevron,
+  Chips,
+  Disclosure,
+  Field,
+  Muted,
+  Row,
+  RowValue,
+  SettingsButton,
+  ToggleRow,
+  WithSettings,
+} from './ui';
 
 /** Write a preferences patch; a failure is reported, never swallowed. */
 export function writePreferences(patch: Partial<AccountPreferences>): void {
@@ -369,18 +388,15 @@ function ContextWindowRow({ value }: { value: number }): React.ReactElement {
 // ── Voice ────────────────────────────────────────────────────────────────────
 
 const DICTATION_LABELS: Record<DictationEngine, string> = {
-  local: 'Parakeet (free, on device)',
-  device: 'Built-in',
+  local: 'Parakeet on this computer',
+  device: 'Android speech',
   deepgram: 'Deepgram',
-  elevenlabs: 'ElevenLabs',
-  host: 'Host server',
-  whisper: 'Whisper',
+  elevenlabs: 'ElevenLabs Scribe',
+  host: 'Parakeet on host',
+  whisper: 'Whisper on host',
 };
-const DICTATION_KIND_LABELS: Record<string, string> = {
-  mobile: 'Phone',
-  desktop: 'Desktop app',
-  web: 'Browser',
-};
+/** Devices that dictate: phones, desktop apps and browsers. */
+const DICTATING_KINDS = new Set(['mobile', 'desktop', 'web']);
 const MEETING_ENGINES: readonly MeetingEngine[] = ['local', 'elevenlabs', 'deepgram', 'assemblyai'];
 const MEETING_LABELS: Record<MeetingEngine, string> = {
   local: 'Parakeet (free, on device)',
@@ -388,36 +404,11 @@ const MEETING_LABELS: Record<MeetingEngine, string> = {
   deepgram: 'Deepgram',
   assemblyai: 'AssemblyAI',
 };
-const HOST_SPEECH_LABELS: Record<SpeechBackendSetting, string> = {
-  auto: 'Automatic',
-  off: 'Off',
-  groq: 'Groq',
-  elevenlabs: 'ElevenLabs',
-  local: 'Local',
-  parakeet: 'Parakeet',
-};
-
 export function DictationPage(): React.ReactElement {
   return (
     <SettingsPage title="Dictation" testID="settings-page-dictation">
-      <SettingsSection title="Engine" testID="settings-voice-dictation-engines">
-        <DictationEngines />
-      </SettingsSection>
-      <SettingsSection title="Host transcription" testID="settings-host-speech">
-        <WithSettings testID="host-speech">
-          {(data) => (
-            <Row title="Hosts transcribe with" testID="host-speech-row" stack>
-              <Chips
-                options={SpeechBackendSetting.options}
-                selected={data.preferences.speechBackend}
-                testIDPrefix="host-speech"
-                labelPrefix="Hosts transcribe with"
-                labelOf={(b) => HOST_SPEECH_LABELS[b]}
-                onSelect={(b) => void patchShared('Speech engine', { speechBackend: b })}
-              />
-            </Row>
-          )}
-        </WithSettings>
+      <SettingsSection title="Dictate with" testID="settings-voice-dictation-engines">
+        <DictateWith />
       </SettingsSection>
       <SettingsSection title="When to send" testID="settings-voice-dictation">
         <WithSettings testID="voice-dictation">
@@ -483,44 +474,150 @@ export function MeetingsPage(): React.ReactElement {
   );
 }
 
+/** The sections that open into a card of their own. */
+type Section = 'devices' | 'speakers';
+
 export function VoicePage(): React.ReactElement {
+  const [open, setOpen] = React.useState<Set<Section>>(new Set());
+  const toggle = (s: Section): void =>
+    setOpen((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(s)) next.add(s);
+      return next;
+    });
   return (
-    <SettingsPage title="Voice" testID="settings-page-voice">
-      <VoiceAgentSection />
-      <AgentsCallingSection />
-      <CallsSection />
-      <SpokenSpeechSection />
-      <DirectCallsSection />
-      <VoiceUsage />
-      <VoiceDevicesSection />
-      <VoiceProfilesSection />
-      <WithSettings testID="voice-device-prompt">
-        {(data) => (
-          <SettingsSection title="On a voice device" testID="settings-voice-device-prompt">
-            <TextPromptLink layer="voice-device" preferences={data.preferences} />
-          </SettingsSection>
-        )}
+    <SettingsPage title="Voice calls" testID="settings-page-voice">
+      <CallSection />
+      <WithSettings testID="voice-direct">
+        {(data) => (data.preferences.callMode === 'direct' ? <DirectCallsSection /> : null)}
+      </WithSettings>
+      {open.has('devices') ? (
+        <SettingsSection
+          title="Voice devices"
+          testID="settings-voice-devices"
+          onClose={() => toggle('devices')}
+        >
+          <VoiceDevicesRows />
+        </SettingsSection>
+      ) : null}
+      {open.has('speakers') ? (
+        <SettingsSection
+          title="Who is speaking"
+          testID="settings-voice-profiles"
+          onClose={() => toggle('speakers')}
+        >
+          <SpeakersRows />
+        </SettingsSection>
+      ) : null}
+      <WithSettings testID="voice-more">
+        {(data) => <MoreSection preferences={data.preferences} open={open} onOpen={toggle} />}
       </WithSettings>
     </SettingsPage>
   );
 }
 
-const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
-
-/** What voice has used across every host: tokens, ElevenLabs credits, and the plan. */
-function VoiceUsage(): React.ReactElement | null {
+/**
+ * Everything else, folded away: the voice devices and who is speaking open into
+ * a card of their own; the rest open in place.
+ */
+function MoreSection({
+  preferences,
+  open,
+  onOpen,
+}: {
+  preferences: AccountPreferences;
+  open: Set<Section>;
+  onOpen: (s: Section) => void;
+}): React.ReactElement {
   const hosts = usePresenceStore((s) => s.hosts);
+  const devices = useSettingsStore((s) => s.data?.devices ?? null);
+  const people = preferences.voiceProfiles.length;
   const usages = Object.values(hosts).flatMap((h) =>
     h.host?.voiceUsage ? [h.host.voiceUsage] : [],
   );
-  if (usages.length === 0) return null;
-  const sum = (f: (u: (typeof usages)[number]) => number | undefined): number =>
+  const monthCalls = usages.reduce((n, u) => n + u.monthCalls, 0);
+  const instructionsCustom = instructionsAreCustom(preferences);
+  return (
+    <SettingsSection title="More" testID="settings-voice-more">
+      {open.has('devices') ? null : (
+        <Row
+          title="Voice devices"
+          testID="voice-more-devices"
+          onPress={() => onOpen('devices')}
+          right={
+            <>
+              <RowValue>
+                {devices === null
+                  ? ''
+                  : String(devices.filter((d) => d.surfaceKind === 'voice-device').length)}
+              </RowValue>
+              <Chevron />
+            </>
+          }
+        />
+      )}
+      {open.has('speakers') ? null : (
+        <Row
+          title="Who is speaking"
+          testID="voice-more-speakers"
+          onPress={() => onOpen('speakers')}
+          right={
+            <>
+              <RowValue>{`${people} ${people === 1 ? 'person' : 'people'}`}</RowValue>
+              <Chevron />
+            </>
+          }
+        />
+      )}
+      <AgentsCallingRows preferences={preferences} />
+      <Disclosure
+        title="Instructions"
+        summary={instructionsCustom ? 'Custom' : 'Default'}
+        testID="voice-instructions-section"
+      >
+        <InstructionsRows preferences={preferences} />
+      </Disclosure>
+      <SpokenSpeechRows />
+      {usages.length > 0 ? (
+        <Disclosure
+          title="Usage"
+          summary={`${monthCalls} ${monthCalls === 1 ? 'call' : 'calls'} this month`}
+          testID="voice-usage"
+        >
+          <VoiceUsageRows usages={usages} />
+        </Disclosure>
+      ) : null}
+    </SettingsSection>
+  );
+}
+
+/** Instructions are Default until the user has written any of them. */
+function instructionsAreCustom(p: AccountPreferences): boolean {
+  return (
+    p.voiceInstructions !== DEFAULT_VOICE_INSTRUCTIONS ||
+    p.voiceRelayHandoffAnswer !== DEFAULT_VOICE_RELAY_HANDOFF_ANSWER ||
+    p.voiceRelayChatReply !== DEFAULT_VOICE_RELAY_CHAT_REPLY ||
+    p.voiceRelayUnprompted !== DEFAULT_VOICE_RELAY_UNPROMPTED ||
+    p.voiceRelayFailure !== DEFAULT_VOICE_RELAY_FAILURE ||
+    p.voiceGuestPrompt !== DEFAULT_VOICE_GUEST_PROMPT
+  );
+}
+
+const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
+
+type VoiceUsage = NonNullable<
+  ReturnType<typeof usePresenceStore.getState>['hosts'][string]['host']
+>['voiceUsage'];
+
+/** What voice has used across every host: tokens, ElevenLabs credits, and the plan. */
+function VoiceUsageRows({ usages }: { usages: NonNullable<VoiceUsage>[] }): React.ReactElement {
+  const sum = (f: (u: NonNullable<VoiceUsage>) => number | undefined): number =>
     usages.reduce((n, u) => n + (f(u) ?? 0), 0);
   const plan = usages.find((u) => u.elevenLabsPlan !== undefined)?.elevenLabsPlan;
   const line = (c: number, t: number, cr: number): string =>
     `${c} ${c === 1 ? 'call' : 'calls'} · ${fmtInt(t)} tokens · ${fmtInt(cr)} ElevenLabs credits`;
   return (
-    <SettingsSection title="Usage" testID="voice-usage">
+    <>
       <Row
         title="This month"
         testID="voice-usage-month"
@@ -546,7 +643,7 @@ function VoiceUsage(): React.ReactElement | null {
           subtitle={`${fmtInt(plan.used)} of ${fmtInt(plan.limit)} credits used`}
         />
       ) : null}
-    </SettingsSection>
+    </>
   );
 }
 
@@ -593,11 +690,11 @@ function MeetingEngineRow(): React.ReactElement {
 }
 
 /**
- * Where dictation's words come from (spec/07 § Dictation engines): every
- * signed-in device picks its own engine, all listed at once; and whether
- * Whisper tidies up a live engine's words as dictation goes on.
+ * Where dictation's words come from (spec/07 § Dictation engines): this
+ * device's engine, tidy-up where the engine has one, the other devices, and the
+ * ones no longer in use.
  */
-function DictationEngines(): React.ReactElement {
+function DictateWith(): React.ReactElement {
   const [busy, setBusy] = React.useState(false);
   const hosts = usePresenceStore((s) => s.hosts);
   const hostReports = Object.values(hosts).flatMap((h) =>
@@ -609,83 +706,109 @@ function DictationEngines(): React.ReactElement {
         const voiceConfig = data.preferences.voiceConfig;
         const dictation = voiceConfig.dictation;
         const own = data.preferences.deviceDictation ?? {};
-        const devices = data.devices.filter((d) => d.surfaceKind in DICTATION_KIND_LABELS);
+        const dictating = data.devices.filter((d) => DICTATING_KINDS.has(d.surfaceKind));
+        const here = dictating.find((d) => d.isCurrent);
+        const { active, unused } = splitByUse(
+          dictating.filter((d) => !d.isCurrent),
+          Date.now(),
+        );
+        const engineOf = (d: (typeof dictating)[number]): DictationEngine =>
+          own[d.surfaceId] ?? (d.surfaceKind === 'mobile' ? dictation.phone : dictation.computer);
         const keys = (engine: DictationEngine, testID: string): React.ReactNode => {
           const status = backendSetupLine(engine, hostReports);
           return status ? <SetupLine text={status} testID={testID} /> : undefined;
         };
-        return (
-          <>
-            <Row title="Speech to text" testID="stt-row" stack>
+        const engineRow = (d: (typeof dictating)[number], title: string): React.ReactElement => {
+          const engine = engineOf(d);
+          return (
+            <Row
+              key={d.surfaceId}
+              title={title}
+              testID={`dictation-device-${d.surfaceId}`}
+              subtitle={keys(engine, `dictation-${d.surfaceId}-keys`)}
+              stack
+            >
               <Chips
-                options={SpeechToTextEngine.options}
-                selected={voiceConfig.speechToText}
-                labelOf={(e) => SPEECH_TO_TEXT_LABEL[e]}
+                options={dictationEnginesFor(d.surfaceKind as AudioSurfaceKind)}
+                selected={engine}
+                labelOf={(e) => DICTATION_LABELS[e]}
                 disabled={busy}
-                testIDPrefix="stt-engine"
-                labelPrefix="Speech to text"
-                onSelect={(speechToText) => {
+                testIDPrefix={`dictation-device-${d.surfaceId}`}
+                labelPrefix={`${d.label} dictation`}
+                onSelect={(next) => {
                   setBusy(true);
-                  void useSettingsStore
-                    .getState()
-                    .updatePreferences({ voiceConfig: { ...voiceConfig, speechToText } })
-                    .catch((e: Error) => Alert.alert('Settings failed', e.message))
-                    .finally(() => setBusy(false));
+                  void patchShared('Dictation', {
+                    deviceDictation: { ...own, [d.surfaceId]: next },
+                  }).finally(() => setBusy(false));
                 }}
               />
             </Row>
-            {devices.map((d) => {
-              const kind = d.surfaceKind as AudioSurfaceKind;
-              const engine =
-                own[d.surfaceId] ?? (kind === 'mobile' ? dictation.phone : dictation.computer);
-              return (
-                <Row
-                  key={d.surfaceId}
-                  title={d.label}
-                  testID={`dictation-device-${d.surfaceId}`}
-                  subtitle={
-                    <View style={{ gap: space.xs }}>
-                      <Muted>
-                        {d.isCurrent ? 'This device' : DICTATION_KIND_LABELS[d.surfaceKind]}
-                      </Muted>
-                      {keys(engine, `dictation-${d.surfaceId}-keys`)}
-                    </View>
-                  }
-                  stack
-                >
-                  <Chips
-                    options={dictationEnginesFor(kind)}
-                    selected={engine}
-                    labelOf={(e) => DICTATION_LABELS[e]}
+          );
+        };
+        const tidyOptions = ['off', ...SpeechToTextEngine.options] as const;
+        return (
+          <>
+            {here !== undefined ? engineRow(here, 'This device') : null}
+            {here !== undefined && tidyApplies(engineOf(here)) ? (
+              <Row title="Tidy up each phrase with" testID="dictation-tidy-row" stack>
+                <Chips
+                  options={tidyOptions}
+                  selected={dictation.tidy ? voiceConfig.speechToText : 'off'}
+                  labelOf={(e) => (e === 'off' ? 'Off' : SPEECH_TO_TEXT_LABEL[e])}
+                  disabled={busy}
+                  testIDPrefix="dictation-tidy"
+                  labelPrefix="Tidy up each phrase with"
+                  onSelect={(next) => {
+                    setBusy(true);
+                    // One speech-to-text setting: choosing an engine here sets it for calls and notes too.
+                    const config =
+                      next === 'off'
+                        ? { ...voiceConfig, dictation: { ...dictation, tidy: false } }
+                        : {
+                            ...voiceConfig,
+                            speechToText: next,
+                            dictation: { ...dictation, tidy: true },
+                          };
+                    void useSettingsStore
+                      .getState()
+                      .updatePreferences({ voiceConfig: config })
+                      .catch((e: Error) => Alert.alert('Settings failed', e.message))
+                      .finally(() => setBusy(false));
+                  }}
+                />
+              </Row>
+            ) : null}
+            {active.length > 0 ? (
+              <Disclosure
+                title="Other devices"
+                summary={`${active.length} active`}
+                testID="dictation-others"
+              >
+                {active.map((d) => engineRow(d, d.label))}
+              </Disclosure>
+            ) : null}
+            {unused.length > 0 ? (
+              <Row
+                title=""
+                right={
+                  <SettingsButton
+                    testID="dictation-remove-unused"
+                    label={`Remove ${unused.length} not used for 30 days`}
+                    variant="quiet"
                     disabled={busy}
-                    testIDPrefix={`dictation-device-${d.surfaceId}`}
-                    labelPrefix={`${d.label} dictation`}
-                    onSelect={(next) => {
+                    onPress={() => {
                       setBusy(true);
-                      void patchShared('Dictation', {
-                        deviceDictation: { ...own, [d.surfaceId]: next },
-                      }).finally(() => setBusy(false));
+                      void Promise.all(unused.map((d) => api.revoke(d.surfaceId)))
+                        .catch((e: Error) => Alert.alert('Revoke failed', e.message))
+                        .finally(() => {
+                          setBusy(false);
+                          void useSettingsStore.getState().load();
+                        });
                     }}
                   />
-                </Row>
-              );
-            })}
-            <ToggleRow
-              label={`Tidy up each phrase with ${SPEECH_TO_TEXT_LABEL[voiceConfig.speechToText]}`}
-              testID="dictation-tidy"
-              value={dictation.tidy}
-              disabled={busy}
-              onChange={(tidy) => {
-                setBusy(true);
-                void useSettingsStore
-                  .getState()
-                  .updatePreferences({
-                    voiceConfig: { ...voiceConfig, dictation: { ...dictation, tidy } },
-                  })
-                  .catch((e: Error) => Alert.alert('Settings failed', e.message))
-                  .finally(() => setBusy(false));
-              }}
-            />
+                }
+              />
+            ) : null}
           </>
         );
       }}

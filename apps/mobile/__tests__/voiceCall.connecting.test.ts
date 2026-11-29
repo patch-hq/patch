@@ -62,6 +62,7 @@ vi.mock('../src/lib/preferences', () => ({
   addressWordOrNull: () => prefs.addressWord,
   voiceAgentOrNull: () => null,
   voiceConfigOrNull: () => null,
+  callModeOrNull: () => null,
   pauseWhenQuietMinutes: () => prefs.pauseWhenQuietMinutes,
 }));
 

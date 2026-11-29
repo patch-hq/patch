@@ -1,16 +1,15 @@
-// Settings → Voice: how a voice device's conversation is answered (spec/16),
-// and the speech engine and voice for everything Patch says outside a
-// voice-agent call (spec/07 § Speaking with no session open).
+// Settings → Voice calls → Spoken alerts: the speech engine and voice for
+// everything Patch says outside a voice-agent call (spec/07 § Speaking with no
+// session open), which is also what a voice device answers with when calls are
+// with the chat's agent.
 
 import React from 'react';
-import { DeviceAnswer } from '@patch/wire/audio';
 import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId, type TtsVoiceList } from '@patch/wire';
 import type { AccountPreferences } from '../../api/rest';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { OptionPicker } from '../OptionPicker';
-import { SettingsSection } from '../SettingsSection';
 import { patchShared } from './sharedWrite';
-import { Chips, Row, WithSettings } from './ui';
+import { Chips, Disclosure, Row, WithSettings } from './ui';
 
 /** The voices an engine offers, as the first online host that read them reports (`host.host.ttsVoices`). */
 function useTtsVoices(engine: TtsBackendId): TtsVoiceList | undefined {
@@ -75,59 +74,33 @@ function TtsVoiceRow({
 
 /**
  * The speech engine and voice for spoken alerts, read-aloud, house speakers and
- * the replies a direct call reads out.
+ * what a voice device answers with when calls are with the chat's agent.
  */
-export function SpokenSpeechSection(): React.ReactElement {
+export function SpokenSpeechRows(): React.ReactElement {
   return (
-    <SettingsSection title="Spoken alerts and replies" testID="settings-spoken-speech">
-      <WithSettings testID="spoken-speech">
-        {({ preferences }) => {
-          const engine = preferences.ttsBackend ?? 'kokoro';
-          return (
-            <>
-              <Row
-                title="Speak with"
-                subtitle="Alerts, read-aloud and replies read out on a host."
-                testID="voice-local-tts"
-                stack
-              >
-                <Chips
-                  options={TtsBackendId.options}
-                  selected={engine}
-                  labelOf={(t) => TTS_BACKEND_LABEL[t]}
-                  testIDPrefix="tts-backend"
-                  labelPrefix="Speech engine"
-                  onSelect={(t) => void patchShared('Speech engine', { ttsBackend: t })}
-                />
-              </Row>
-              <TtsVoiceRow engine={engine} preferences={preferences} />
-            </>
-          );
-        }}
-      </WithSettings>
-    </SettingsSection>
-  );
-}
-
-/** How a voice device's conversation is answered (spec/16): by the account's voice agent, or directly. */
-export function DeviceAnswerRows({
-  preferences,
-}: {
-  preferences: AccountPreferences;
-}): React.ReactElement {
-  const voiceConfig = preferences.voiceConfig;
-  return (
-    <Row title="Answers with" testID="voice-device-answer-row" stack>
-      <Chips
-        options={DeviceAnswer.options}
-        selected={voiceConfig.deviceAnswer}
-        labelOf={(a) => (a === 'agent' ? 'Voice agent' : 'Direct')}
-        testIDPrefix="voice-device-answer"
-        labelPrefix="Voice devices answer with"
-        onSelect={(deviceAnswer) =>
-          void patchShared('Voice devices', { voiceConfig: { ...voiceConfig, deviceAnswer } })
-        }
-      />
-    </Row>
+    <WithSettings testID="spoken-speech">
+      {({ preferences }) => {
+        const engine = preferences.ttsBackend ?? 'kokoro';
+        return (
+          <Disclosure
+            title="Spoken alerts"
+            summary={TTS_BACKEND_LABEL[engine]}
+            testID="settings-spoken-speech"
+          >
+            <Row title="Speak with" testID="voice-local-tts" stack>
+              <Chips
+                options={TtsBackendId.options}
+                selected={engine}
+                labelOf={(t) => TTS_BACKEND_LABEL[t]}
+                testIDPrefix="tts-backend"
+                labelPrefix="Speak with"
+                onSelect={(t) => void patchShared('Speech engine', { ttsBackend: t })}
+              />
+            </Row>
+            <TtsVoiceRow engine={engine} preferences={preferences} />
+          </Disclosure>
+        );
+      }}
+    </WithSettings>
   );
 }

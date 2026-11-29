@@ -240,6 +240,76 @@ export function Chevron(): React.ReactElement {
   return <Text style={{ ...typography.body, color: colors.inkFaint }}>›</Text>;
 }
 
+/**
+ * A row that opens: its title and a short summary of what is inside, with the
+ * rows themselves underneath once opened. For the things most people never
+ * change, so the page stays short (design/voice-settings-redesign).
+ */
+export function Disclosure({
+  title,
+  summary,
+  testID,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  summary?: string;
+  testID: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}): React.ReactElement {
+  const [open, setOpen] = React.useState(defaultOpen);
+  const colors = useTheme();
+  return (
+    <>
+      <Row
+        title={title}
+        testID={testID}
+        accessibilityLabel={title}
+        onPress={() => setOpen(!open)}
+        right={
+          <>
+            {summary !== undefined && summary !== '' ? (
+              <RowValue testID={`${testID}-summary`}>{summary}</RowValue>
+            ) : null}
+            <Text style={{ ...typography.body, color: colors.inkFaint }}>{open ? '⌄' : '›'}</Text>
+          </>
+        }
+      />
+      {open ? <View testID={`${testID}-kids`}>{children}</View> : null}
+    </>
+  );
+}
+
+/** A state in a word: Online, Offline, Waiting for device. */
+export function StateChip({
+  state,
+  children,
+  testID,
+}: {
+  state: 'on' | 'wait' | 'off';
+  children: React.ReactNode;
+  testID?: string;
+}): React.ReactElement {
+  const colors = useTheme();
+  const colour = state === 'on' ? colors.leaf : state === 'wait' ? colors.ink : colors.ink3;
+  return (
+    <View
+      style={{
+        paddingHorizontal: space.sm,
+        paddingVertical: 1,
+        borderRadius: radii.pill,
+        borderWidth: 1,
+        borderColor: state === 'on' ? colors.leaf : colors.divider,
+      }}
+    >
+      <Text testID={testID} style={{ ...typography.meta, color: colour }}>
+        {children}
+      </Text>
+    </View>
+  );
+}
+
 /** The value a row states on its right (`Always on`, a time, a version). */
 export function RowValue({
   children,

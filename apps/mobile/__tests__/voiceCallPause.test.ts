@@ -14,6 +14,7 @@ vi.mock('../src/lib/preferences', () => ({
   addressWordOrNull: () => 'patch',
   voiceAgentOrNull: () => null,
   voiceConfigOrNull: () => null,
+  callModeOrNull: () => null,
   pauseWhenQuietMinutes: () => prefs.quiet,
 }));
 const cues = vi.hoisted(() => ({ played: [] as string[] }));

@@ -16,7 +16,6 @@ const LAYERS: readonly Layer[] = [
   'manager',
   'manager-voice',
   'job-autonomy',
-  'voice-device',
   'voice-guest',
   'voice-instructions',
   'voice-relay-handoff-answer',

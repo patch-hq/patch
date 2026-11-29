@@ -2,8 +2,8 @@
 // a 'Link a device' header action minting a real single-use QR
 // (`POST /api/auth/pair/start`); the Linked group read from web's own list
 // (`/api/settings`), each other device revocable (`POST /api/auth/revoke`), with
-// the push-registration count. Plus the Voice devices group Settings → Voice
-// shows.
+// the push-registration count. Plus the Voice devices rows Settings → Voice calls
+// shows, and adding one.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -11,7 +11,7 @@ import type { ReactTestRenderer } from 'react-test-renderer';
 import {
   DevicesPage,
   LinkedDevicesSection,
-  VoiceDevicesSection,
+  VoiceDevicesRows,
   buildPairingPayload,
   deviceSubtitle,
   qrPath,
@@ -39,6 +39,7 @@ vi.mock('../src/api/rest', () => ({
     settings: vi.fn(),
     revoke: vi.fn(),
     surfacePairStart: vi.fn(),
+    addVoiceDevice: vi.fn(),
   },
 }));
 
@@ -355,27 +356,93 @@ describe('Voice devices', () => {
       status: 'online',
       isCurrent: false,
       lastHeartbeat: Date.now(),
+      lastSeenAt: Date.now(),
       ...over,
     }) as LinkedDevice;
 
-  it('lists the account’s voice devices from the linked devices, each revocable', () => {
+  it('lists the account’s voice devices with their state, each revocable', () => {
     const f = settingsFixture();
-    seedSettings({ devices: [...f.devices, voiceDevice()] });
-    const r = renderRN(<VoiceDevicesSection />);
-    expect(hasText(r.root, 'Voice devices')).toBe(true);
+    seedSettings({
+      devices: [
+        ...f.devices,
+        voiceDevice(),
+        voiceDevice({ surfaceId: 'vd2', label: 'Hall', status: 'offline' }),
+        voiceDevice({ surfaceId: 'vd3', label: 'Kitchen', status: 'offline', lastSeenAt: null }),
+      ],
+    });
+    const r = renderRN(<VoiceDevicesRows />);
     expect(findHost(r.root, byTestId('voice-device-vd1'))).toBeTruthy();
     expect(findHost(r.root, byTestId('voice-device-revoke-vd1'))).toBeTruthy();
-    expect(queryHost(r.root, byTestId('voice-devices-empty'))).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('voice-device-vd1-state')))).toBe('Online');
+    expect(textOf(findHost(r.root, byTestId('voice-device-vd2-state')))).toBe('Offline');
+    expect(textOf(findHost(r.root, byTestId('voice-device-vd3-state')))).toBe('Waiting for device');
   });
 
-  it('with none, says where one is added — no stale command, no code or QR', () => {
+  it('adds a device: listed at once as Waiting for device, with the address and token to give it', async () => {
     const f = settingsFixture();
     seedSettings({ devices: f.devices.filter((d) => d.surfaceKind !== 'voice-device') });
-    const r = renderRN(<VoiceDevicesSection />);
-    expect(hasText(findHost(r.root, byTestId('voice-devices-empty')), 'None yet')).toBe(true);
-    expect(textOf(findHost(r.root, byTestId('voice-devices-how')))).toMatch(
-      /Voice calls on the computer/,
+    vi.mocked(api.addVoiceDevice).mockResolvedValue({
+      surfaceId: 'vd9',
+      label: 'Kitchen',
+      token: 'DEVICE-TOKEN-xyz',
+      serverUrl: 'https://patch.example',
+    });
+    vi.mocked(api.settings).mockResolvedValue({
+      ...f,
+      devices: [
+        ...f.devices,
+        voiceDevice({ surfaceId: 'vd9', label: 'Kitchen', status: 'offline', lastSeenAt: null }),
+      ],
+    });
+    const r = renderRN(<VoiceDevicesRows />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-device-add-open')).props.onPress();
+      await flush();
+    });
+    expect(findHost(r.root, byTestId('voice-device-add-submit')).props.disabled).toBe(true);
+    await actAsync(async () =>
+      findHost(r.root, byTestId('voice-device-label')).props.onChangeText('Kitchen'),
     );
-    expect(queryHost(r.root, byTestId('link-device-qr'))).toBeNull();
+    expect(api.addVoiceDevice).not.toHaveBeenCalled();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-device-add-submit')).props.onPress();
+      await flush();
+    });
+    expect(api.addVoiceDevice).toHaveBeenCalledWith('Kitchen');
+    expect(textOf(findHost(r.root, byTestId('voice-device-token')))).toBe('DEVICE-TOKEN-xyz');
+    expect(textOf(findHost(r.root, byTestId('voice-device-server')))).toBe('https://patch.example');
+    expect(textOf(findHost(r.root, byTestId('voice-device-vd9-state')))).toBe('Waiting for device');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-device-add-close')).props.onPress();
+      await flush();
+    });
+    expect(queryHost(r.root, byTestId('voice-device-token'))).toBeNull();
+    expect(findHost(r.root, byTestId('voice-device-add-open'))).toBeTruthy();
+  });
+
+  it('a phone that reaches the server only through the relay has no address to give, and says so', async () => {
+    const f = settingsFixture();
+    seedSettings({ devices: f.devices });
+    setRoute({ kind: 'relay', relay: { url: 'wss://relay.example', channel: 'c' } } as never);
+    vi.mocked(api.addVoiceDevice).mockResolvedValue({
+      surfaceId: 'vd9',
+      label: 'Kitchen',
+      token: 'T',
+      serverUrl: null,
+    });
+    const r = renderRN(<VoiceDevicesRows />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-device-add-open')).props.onPress();
+      await flush();
+    });
+    await actAsync(async () =>
+      findHost(r.root, byTestId('voice-device-label')).props.onChangeText('Kitchen'),
+    );
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-device-add-submit')).props.onPress();
+      await flush();
+    });
+    expect(textOf(findHost(r.root, byTestId('voice-device-add-error')))).toMatch(/relay/);
+    expect(queryHost(r.root, byTestId('voice-device-token'))).toBeNull();
   });
 });

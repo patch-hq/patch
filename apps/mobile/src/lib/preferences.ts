@@ -9,13 +9,14 @@
 // actually answered, a session carries no address word rather than a guess the
 // host would enforce, and the call bar names no engine rather than a guess.
 
-import type { VoiceAgentSetting, VoiceConfig } from '@patch/wire/audio';
+import type { CallMode, VoiceAgentSetting, VoiceConfig } from '@patch/wire/audio';
 import { api, type AccountPreferences } from '../api/rest';
 import { useSettingsStore } from '../stores/settingsStore';
 
 let addressWord: string | null = null;
 let voiceConfig: VoiceConfig | null = null;
 let voiceAgent: VoiceAgentSetting | null = null;
+let callMode: CallMode | null = null;
 let verbosity: AccountPreferences['providerContextVerbosity'] = 'summary';
 
 export async function loadPreferences(): Promise<void> {
@@ -24,6 +25,7 @@ export async function loadPreferences(): Promise<void> {
   addressWord = settings.preferences.addressWord;
   voiceConfig = settings.preferences.voiceConfig;
   voiceAgent = settings.preferences.voiceAgent;
+  callMode = settings.preferences.callMode;
   verbosity = settings.preferences.providerContextVerbosity;
 }
 
@@ -48,6 +50,11 @@ export function voiceConfigOrNull(): VoiceConfig | null {
   return useSettingsStore.getState().data?.preferences.voiceConfig ?? voiceConfig;
 }
 
+/** How calls are answered, or null until the preferences have loaded. Same precedence. */
+export function callModeOrNull(): CallMode | null {
+  return useSettingsStore.getState().data?.preferences.callMode ?? callMode;
+}
+
 /** The account's voice agent setup, or null until the preferences have loaded. Same precedence. */
 export function voiceAgentOrNull(): VoiceAgentSetting | null {
   return useSettingsStore.getState().data?.preferences.voiceAgent ?? voiceAgent;
@@ -67,5 +74,6 @@ export function __resetPreferences(): void {
   addressWord = null;
   voiceConfig = null;
   voiceAgent = null;
+  callMode = null;
   verbosity = 'summary';
 }

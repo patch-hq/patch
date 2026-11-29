@@ -1,7 +1,12 @@
 // REST client. Mirrors packages/web/src/api/rest.ts surface so screens
 // share the same call shape. NO FALLBACK — any non-2xx is thrown.
 
-import { assertVersionReport, type ManagerFinishedStatus, type TimerRequest } from '@patch/wire';
+import {
+  assertVersionReport,
+  type ManagerFinishedStatus,
+  type RecentVoice,
+  type TimerRequest,
+} from '@patch/wire';
 import type { GoalPlan } from '../stores/types';
 import type {
   SnoozeRecord,
@@ -299,6 +304,8 @@ export interface LinkedDevice {
   issuedAt: number;
   status: 'online' | 'stale' | 'offline';
   lastHeartbeat: number | null;
+  /** When it last connected, to the hour; null until it has. */
+  lastSeenAt: number | null;
   isCurrent: boolean;
   /** What it last reported it can run for a direct call; absent: never reported (spec/05 § Speech engines). */
   speechEngines?: SpeechEngineReport;
@@ -430,6 +437,14 @@ export const api = {
   dismissCard: (id: string) =>
     request<{ ok: true }>(`/api/cards/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** spec/16 § Setting a device up — a long-lived device token for a screen, shown once. */
+  /** Settings → Voice devices → Add device: a long-lived device token, shown once. */
+  addVoiceDevice: (label: string) =>
+    request<{ surfaceId: string; label: string; token: string; serverUrl: string | null }>(
+      '/api/devices',
+      { method: 'POST', body: { kind: 'voice-device', label } },
+    ),
+  /** The voices the devices heard lately, newest first (Settings → Who is speaking). */
+  recentVoices: () => request<{ recent: RecentVoice[] }>('/api/voice/recent-voices'),
   addScreen: (label: string) =>
     request<{ surfaceId: string; label: string; token: string }>('/api/devices', {
       method: 'POST',
