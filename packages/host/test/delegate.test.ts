@@ -180,7 +180,7 @@ describe('patch_delegate', () => {
       `TOOLS\n\n${SUBAGENT_REPLY_INSTRUCTION}`,
     );
     expect(SUBAGENT_REPLY_INSTRUCTION).toBe(
-      "Your final reply is delivered to the chat that started you automatically; don't also send it with patch_send_to.",
+      'Your final reply is delivered to the chat that started you automatically.',
     );
   });
 
