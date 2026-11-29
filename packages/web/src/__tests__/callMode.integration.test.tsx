@@ -69,6 +69,15 @@ beforeEach(() => {
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHostOnline('h1', true);
   useChatStore.setState({ chats: {}, timelines: {} });
+  // jsdom has no Web Audio; the direct call's player needs a context to construct.
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      state = 'running';
+      close = vi.fn();
+    },
+  );
+  window.AudioContext = globalThis.AudioContext;
   vi.spyOn(api, 'voiceDirect').mockResolvedValue({ ok: true } as never);
   __setAudioOpenerForTests(async (o) => {
     opened.push(o.chatId);
@@ -86,6 +95,7 @@ afterEach(() => {
   __setAudioOpenerForTests(null);
   usePreferencesStore.setState({ loaded: false });
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   cleanup();
 });
 
