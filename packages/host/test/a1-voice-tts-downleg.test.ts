@@ -244,6 +244,8 @@ async function startServer(o: {
   const bridge = createVoiceReplyBridge();
   const handle = await startAudioServer({
     host: '127.0.0.1',
+    // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+    getCallMode: () => 'direct' as const,
     port: 0,
     logger,
     internalToken: SECRET,

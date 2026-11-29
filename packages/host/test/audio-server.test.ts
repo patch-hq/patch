@@ -73,6 +73,8 @@ async function startServer(opts?: {
   const handle = await startAudioServer({
     ...fakeVoiceAgent(),
     host: '127.0.0.1',
+    // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+    getCallMode: () => 'direct' as const,
     port: 0,
     logger,
     internalToken: SECRET,
@@ -280,6 +282,8 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -484,6 +488,8 @@ describe('audio WSS server', () => {
     };
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -531,6 +537,8 @@ describe('audio WSS server', () => {
     // dedicated handle directly.
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -666,6 +674,8 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -893,6 +903,8 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -955,6 +967,8 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1203,6 +1217,8 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1278,6 +1294,8 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1435,6 +1453,8 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1494,6 +1514,8 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1563,6 +1585,8 @@ describe('audio WSS server', () => {
     const submittedChatIds: string[] = [];
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1613,6 +1637,8 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1659,6 +1685,8 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1698,6 +1726,8 @@ describe('audio WSS server', () => {
     let now = 1_000_000;
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1772,6 +1802,8 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
@@ -1921,6 +1953,8 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
