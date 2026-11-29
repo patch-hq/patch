@@ -264,11 +264,12 @@ describe('the Local voice agent setting', () => {
     expect(setupVoice({ ...agent, provider: 'openai' })).toBe('marin');
   });
 
-  test('a call runs on the cascade, a device answering directly stays on the turn-based tier', () => {
+  test('a call runs on the cascade, a device follows the call mode: the cascade, or the turn-based tier when calls are direct', () => {
     const agent = { ...DEFAULT_VOICE_AGENT, provider: 'local' as const };
-    expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'call')).toBe('cascade');
-    expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'hands-free')).toBe('cascade');
-    expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'device')).toBe('local');
+    expect(voiceBackendFor('proxy', agent, 'call')).toBe('cascade');
+    expect(voiceBackendFor('proxy', agent, 'hands-free')).toBe('cascade');
+    expect(voiceBackendFor('proxy', agent, 'device')).toBe('cascade');
+    expect(voiceBackendFor('direct', agent, 'device')).toBe('local');
   });
 });
 

@@ -49,7 +49,6 @@ const BASE_PREFERENCES = {
   rotationTime: '02:00',
   voiceConfig: {
     dictation: { phone: 'device' as const, computer: 'whisper' as const, tidy: false },
-    deviceAnswer: 'direct',
   },
 };
 

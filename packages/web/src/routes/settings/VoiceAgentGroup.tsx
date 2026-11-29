@@ -50,7 +50,12 @@ import {
 } from '@patch/wire';
 
 // Local first, then the hosted providers.
-const PROVIDERS = ['local', 'gemini', 'openai', 'elevenlabs'] as const satisfies readonly VoiceAgentProvider[];
+const PROVIDERS = [
+  'local',
+  'gemini',
+  'openai',
+  'elevenlabs',
+] as const satisfies readonly VoiceAgentProvider[];
 
 /** The lists Settings shows for a provider, from whichever host read them. */
 export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
