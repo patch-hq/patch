@@ -317,6 +317,16 @@ describe('Agents calling you and Calls', () => {
   });
 });
 
+describe('Call mode', () => {
+  it('Voice agent by default; Direct writes callMode', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('call-mode-proxy')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('call-mode-direct'));
+    await waitFor(() => expect(server.writes).toContainEqual({ callMode: 'direct' }));
+  });
+});
+
 describe('Voice devices answer with', () => {
   it('shows the speech rows whichever way devices answer; Voice agent hands the device to the voice agent', async () => {
     const server = setup();

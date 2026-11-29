@@ -384,6 +384,19 @@ describe('Voice calls: agents calling you and calls', () => {
     expect(queryHost(off.root, byTestId('agent-call-auto-answer'))).toBeNull();
   });
 
+  it('Calls are answered by: Voice agent by default, writes callMode', async () => {
+    seedSettings();
+    const r = renderRN(<VoicePage />);
+    expect(findHost(r.root, byTestId('call-mode-proxy')).props.accessibilityState.selected).toBe(
+      true,
+    );
+    await actAsync(async () => {
+      findHost(r.root, byTestId('call-mode-direct')).props.onPress();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ callMode: 'direct' });
+  });
+
   it('Pause when quiet for: Off by default, writes minutes', async () => {
     seedSettings();
     const r = renderRN(<VoicePage />);

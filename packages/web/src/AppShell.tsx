@@ -99,6 +99,7 @@ import {
   sendVoiceNote,
   cancelVoiceNote,
   releaseVoiceNoteHold,
+  startCall,
   startVoiceCall,
 } from './lib/voiceController.js';
 import { getDesktopBridge } from './lib/desktopBridge.js';
@@ -366,7 +367,7 @@ export function AppShell(): JSX.Element {
       /* storage unavailable */
     }
     if (pending && !useVoiceStore.getState().call) {
-      void startVoiceCall(pending);
+      void startCall(pending);
     }
   }, []);
 
@@ -394,7 +395,7 @@ export function AppShell(): JSX.Element {
       offs.push(
         bridge.onStartVoiceCall(({ thread }) => {
           const id = resolveThread(thread);
-          if (id) void startVoiceCall(id);
+          if (id) void startCall(id);
         }),
       );
     }

@@ -49,10 +49,10 @@ const wsMock = { send: vi.fn(), safeSend: vi.fn(), requestHistory: vi.fn() };
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 const startVoiceCallMock = vi.fn();
-const startDirectVoiceCallMock = vi.fn(async () => {});
+const startCallMock = vi.fn(async () => {});
 vi.mock('../src/lib/voiceCall', () => ({
   startVoiceCall: startVoiceCallMock,
-  startDirectVoiceCall: startDirectVoiceCallMock,
+  startCall: startCallMock,
 }));
 
 // A screen left mounted would answer later tests' store changes (it listens for
@@ -372,7 +372,7 @@ describe('chat-detail header', () => {
     const r = renderRN(<ChatDetailScreen />);
     const call = findHost(r.root, byLabel('Start voice call'));
     call.props.onPress();
-    expect(startVoiceCallMock).toHaveBeenCalledWith('c1');
+    expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
   it('long-pressing the call button opens a menu: Call, Hands-free, Voice settings', () => {
@@ -388,15 +388,13 @@ describe('chat-detail header', () => {
     expect(startVoiceCallMock).toHaveBeenCalledWith('c1', 'hands-free');
   });
 
-  it("the menu's Call direct starts a direct call on this chat", () => {
+  it('the call menu has no per-call direct choice', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byLabel('Start voice call')).props.onLongPress());
-    expect(hasText(r.root, 'Call direct')).toBe(true);
-    actSync(() => findHost(r.root, byTestId('call-menu-direct')).props.onPress());
-    expect(startDirectVoiceCallMock).toHaveBeenCalledWith('c1');
-    expect(startVoiceCallMock).not.toHaveBeenCalled();
+    expect(hasText(r.root, 'Call direct')).toBe(false);
+    expect(() => findHost(r.root, byTestId('call-menu-direct'))).toThrow();
   });
 
   it("the menu's Voice settings opens the voice settings page", () => {
@@ -587,7 +585,7 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     tapItem(r.root, 'Call');
-    expect(startVoiceCallMock).toHaveBeenCalledWith('c1');
+    expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
   it('Archive chat archives through the same API the list uses and navigates back', async () => {

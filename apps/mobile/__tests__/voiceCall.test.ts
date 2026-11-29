@@ -60,6 +60,12 @@ vi.mock('../src/lib/callTransport', async () =>
   (await import('./testUtils/fakeCallTransport')).fakeCallTransportModule(),
 );
 
+const startDirectCallMock = vi.fn(async () => {});
+vi.mock('../src/lib/directCall', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/lib/directCall')>()),
+  startDirectCall: startDirectCallMock,
+}));
+
 async function flush(n = 14): Promise<void> {
   for (let i = 0; i < n; i++) await Promise.resolve();
 }
@@ -90,6 +96,43 @@ beforeEach(() => {
 
 afterEach(() => {
   FakeCallTransport.reset();
+});
+
+// spec/07 § Two kinds of call: every call button goes through startCall, which
+// reads the account's one call mode.
+describe('startCall follows the account call mode', () => {
+  const withMode = async (callMode: 'proxy' | 'direct' | null): Promise<void> => {
+    const { useSettingsStore } = await import('../src/stores/settingsStore');
+    useSettingsStore.setState({
+      data: callMode === null ? null : ({ preferences: { callMode } } as never),
+    } as never);
+  };
+
+  it('proxy opens a voice agent call and never a direct one', async () => {
+    await withMode('proxy');
+    const { startCall } = await import('../src/lib/voiceCall');
+    await startCall('c1');
+    await flush();
+    expect(voiceTokenMock).toHaveBeenCalledWith('c1', 'voice-call');
+    expect(startDirectCallMock).not.toHaveBeenCalled();
+  });
+
+  it('direct opens a direct call and no voice agent session', async () => {
+    await withMode('direct');
+    const { startCall } = await import('../src/lib/voiceCall');
+    await startCall('c1');
+    expect(startDirectCallMock).toHaveBeenCalledWith('c1', expect.anything());
+    expect(voiceTokenMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses loudly before the settings have loaded', async () => {
+    await withMode(null);
+    const { startCall } = await import('../src/lib/voiceCall');
+    await startCall('c1');
+    expect(startDirectCallMock).not.toHaveBeenCalled();
+    expect(voiceTokenMock).not.toHaveBeenCalled();
+    expect(useUiStore.getState().errors.length).toBe(1);
+  });
 });
 
 describe('startVoiceCall — happy path', () => {

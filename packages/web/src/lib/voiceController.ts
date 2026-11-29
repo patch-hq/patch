@@ -25,6 +25,7 @@ import { watchCallHeadphones } from './callHeadphones.js';
 import { failed } from './errorCopy.js';
 import {
   endDirectCall,
+  startDirectCall,
   pauseDirectCall,
   resumeDirectCall,
   setDirectCallMuted,
@@ -328,6 +329,23 @@ export function cancelVoiceNote(): void {
 // --------------------------------------------------------------------------
 // Mode 2 & 3 — voice call (persistent) / focus-follow
 // --------------------------------------------------------------------------
+
+/**
+ * What every call button does: start a call on `chatId` the way the account's
+ * `callMode` says (spec/07 § Two kinds of call). The mode is read here, once,
+ * so no call button chooses for itself. Hands-free, a call an agent places and
+ * taking a call over are voice agent sessions by their nature and use
+ * `startVoiceCall` directly.
+ */
+export async function startCall(chatId: string): Promise<void> {
+  const { preferences, loaded } = usePreferencesStore.getState();
+  if (!loaded) {
+    useUiStore.getState().pushError('Cannot start a call: settings have not loaded yet');
+    return;
+  }
+  if (preferences.callMode === 'direct') return startDirectCall(chatId);
+  return startVoiceCall(chatId);
+}
 
 /**
  * Open a persistent bidirectional voice call on `chatId`.

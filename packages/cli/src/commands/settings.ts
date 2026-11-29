@@ -298,6 +298,7 @@ const SETTING_KEYS: Record<string, string> = {
   memory: 'harnessMemoryEnabled',
   'small-job-models': 'smallJobModels',
   'speech-backend': 'speechBackend',
+  'call-mode': 'callMode',
   'voice-device-prompt': 'voiceDevicePrompt',
   'manager-voice-prompt': 'managerVoicePrompt',
   'voice-instructions': 'voiceInstructions',

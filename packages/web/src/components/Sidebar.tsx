@@ -116,6 +116,7 @@ import {
   startVoiceNote,
   sendVoiceNote,
   promoteNoteToToggle,
+  startCall,
   startVoiceCall,
   endVoiceCall,
 } from '../lib/voiceController.js';
@@ -3007,7 +3008,7 @@ const ChatRowView = memo(function ChatRowView({
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  void startVoiceCall(row.chatId);
+                  void startCall(row.chatId);
                 }}
               >
                 <Phone size={14} aria-hidden />

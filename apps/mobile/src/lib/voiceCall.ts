@@ -58,6 +58,7 @@ import { api } from '../api/rest';
 import { audioWsUrl } from '../config';
 import { useVoiceStore, type PauseReason } from '../stores/voiceStore';
 import { useUiStore } from '../stores/uiStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import {
   startVoiceAudioService,
   stopVoiceAudioService,
@@ -783,11 +784,27 @@ export function resumeVoiceCall(): void {
 }
 
 /**
+ * What every call button does: start a call on `chatId` the way the account's
+ * `callMode` says (spec/07 § Two kinds of call). Hands-free, a call an agent
+ * places and taking a call over are voice agent sessions and use
+ * `startVoiceCall` directly.
+ */
+export async function startCall(chatId: string): Promise<void> {
+  const prefs = useSettingsStore.getState().data?.preferences;
+  if (!prefs) {
+    useUiStore.getState().pushError('Cannot start a call: settings have not loaded yet');
+    return;
+  }
+  if (prefs.callMode === 'direct') return startDirectVoiceCall(chatId);
+  startVoiceCall(chatId);
+}
+
+/**
  * Start a direct call (spec/07 § Direct calls) with the same foreground service
  * and notification controls a voice agent call holds, so it keeps listening
  * with the phone in a pocket and the notification's buttons drive it.
  */
-export function startDirectVoiceCall(chatId: string): Promise<void> {
+function startDirectVoiceCall(chatId: string): Promise<void> {
   return startDirectCall(chatId, {
     holdAudio: async (id) => {
       await startVoiceAudioService(id, serviceState());

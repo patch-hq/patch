@@ -5,7 +5,7 @@
 
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { DeviceAnswer } from '@patch/wire/audio';
+import { CallMode, DeviceAnswer } from '@patch/wire/audio';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { AddDevice } from '../../components/AddDevice.js';
@@ -91,9 +91,25 @@ const QUIET_LABELS = Object.fromEntries(
 /** Calls (spec/07 § Pause): pause a call nobody has spoken in for a while. */
 function CallsGroup(): JSX.Element {
   const minutes = usePreferencesStore((s) => s.preferences.pauseWhenQuietMinutes);
+  const callMode = usePreferencesStore((s) => s.preferences.callMode);
   const loaded = usePreferencesStore((s) => s.loaded);
   return (
     <Group label="Calls" testid="settings-calls">
+      <Row
+        title="Calls are answered by"
+        sub="Every call button starts a call this way"
+        testid="call-mode-row"
+      >
+        <Pills
+          label="Calls are answered by"
+          options={CallMode.options}
+          labels={{ proxy: 'Voice agent', direct: 'Direct to the chat’s agent' }}
+          value={callMode}
+          disabled={!loaded}
+          testid="call-mode"
+          onChange={(next) => void patchShared('call mode', { callMode: next })}
+        />
+      </Row>
       <Row title="Pause when quiet for" testid="pause-when-quiet-row">
         <Pills
           label="Pause when quiet for"

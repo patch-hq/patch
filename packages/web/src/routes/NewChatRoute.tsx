@@ -45,7 +45,7 @@ import {
   useExperimentalFeatures,
   usePreferencesStore,
 } from '../stores/preferencesStore.js';
-import { startVoiceCall } from '../lib/voiceController.js';
+import { startCall } from '../lib/voiceController.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { startMeeting } from '../lib/meetingControl.js';
 import { sendMessage, type OutgoingFile } from '../lib/sendQueue.js';
@@ -1038,7 +1038,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
     useComposerDraftStore.getState().setDraft(chatId, typed);
     removeDraft(draftId);
     navigate(`/chats/${chatId}`);
-    void startVoiceCall(chatId);
+    void startCall(chatId);
   }
 
   // Header actions on a NOT-YET-SPAWNED chat (Call / Files / Open editor):

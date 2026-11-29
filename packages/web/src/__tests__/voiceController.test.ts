@@ -23,6 +23,10 @@ vi.mock('../lib/callSound.js', () => ({
   playCallSound: vi.fn(),
   syncCallSoundLoop: vi.fn(),
 }));
+vi.mock('../lib/direct/directCall.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/direct/directCall.js')>()),
+  startDirectCall: vi.fn(async () => {}),
+}));
 
 import {
   __setAudioOpenerForTests,
@@ -35,6 +39,7 @@ import {
   releaseVoiceNoteHold,
   TAP_THRESHOLD_MS,
   startVoiceCall,
+  startCall,
   toggleCallMute,
   endVoiceCall,
   describeCallError,
@@ -42,6 +47,8 @@ import {
 import { CALL_RESUME_DELAYS_MS } from '@patch/wire/call-line';
 import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
 import { useVoiceStore } from '../stores/voiceStore.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { startDirectCall } from '../lib/direct/directCall.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
@@ -936,5 +943,49 @@ describe('voiceController', () => {
     expect(describeCallError('concurrency_cap: too many sessions')).toBe(
       'voice call: concurrency_cap: too many sessions',
     );
+  });
+});
+
+// spec/07 § Two kinds of call: every call button goes through startCall, which
+// reads the account's one call mode; nothing chooses per call.
+describe('startCall follows the account call mode', () => {
+  beforeEach(() => {
+    vi.mocked(startDirectCall).mockClear();
+    useVoiceStore.setState({ note: null, call: null, session: null, permission: null });
+    __setAudioOpenerForTests(stubOpener);
+  });
+  afterEach(() => {
+    __setAudioOpenerForTests(null);
+    endVoiceCall({ silent: true });
+    usePreferencesStore.setState({ loaded: false });
+  });
+
+  it('proxy starts a voice agent call and never a direct one', async () => {
+    usePreferencesStore.setState((s) => ({
+      loaded: true,
+      preferences: { ...s.preferences, callMode: 'proxy' },
+    }));
+    await startCall('c1');
+    expect(useVoiceStore.getState().call?.chatId).toBe('c1');
+    expect(useVoiceStore.getState().call?.direct).toBeNull();
+    expect(startDirectCall).not.toHaveBeenCalled();
+  });
+
+  it('direct starts a direct call and no voice agent call', async () => {
+    usePreferencesStore.setState((s) => ({
+      loaded: true,
+      preferences: { ...s.preferences, callMode: 'direct' },
+    }));
+    await startCall('c1');
+    expect(startDirectCall).toHaveBeenCalledWith('c1');
+    expect(useVoiceStore.getState().call).toBeNull();
+  });
+
+  it('refuses loudly before the settings have loaded', async () => {
+    usePreferencesStore.setState({ loaded: false });
+    await startCall('c1');
+    expect(startDirectCall).not.toHaveBeenCalled();
+    expect(useVoiceStore.getState().call).toBeNull();
+    expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
   });
 });

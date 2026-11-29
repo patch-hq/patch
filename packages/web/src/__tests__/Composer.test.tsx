@@ -22,7 +22,7 @@ import type { startDictationPreview, DictationPreviewCallbacks } from '../lib/di
 
 vi.mock('../lib/voiceController.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/voiceController.js')>();
-  return { ...actual, startVoiceCall: vi.fn(async () => {}) };
+  return { ...actual, startVoiceCall: vi.fn(async () => {}), startCall: vi.fn(async () => {}) };
 });
 vi.mock('../lib/direct/directCall.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/direct/directCall.js')>();
@@ -3166,8 +3166,9 @@ describe('Composer', () => {
   // size" (the user, 30 Sep 2026).
   describe('Call button', () => {
     beforeEach(async () => {
-      const { startVoiceCall } = await import('../lib/voiceController.js');
+      const { startVoiceCall, startCall } = await import('../lib/voiceController.js');
       vi.mocked(startVoiceCall).mockClear();
+      vi.mocked(startCall).mockClear();
     });
 
     it('sits beside attach and the mic, sharing their icon size', () => {
@@ -3181,10 +3182,10 @@ describe('Composer', () => {
     });
 
     it('starts a call on this chat directly when the chat already exists', async () => {
-      const { startVoiceCall } = await import('../lib/voiceController.js');
+      const { startCall } = await import('../lib/voiceController.js');
       render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
       fireEvent.click(screen.getByTestId('call-btn'));
-      await waitFor(() => expect(startVoiceCall).toHaveBeenCalledWith('c1'));
+      await waitFor(() => expect(startCall).toHaveBeenCalledWith('c1'));
     });
 
     it('right-click opens a menu: Call, Hands-free, Voice settings', async () => {
@@ -3201,11 +3202,8 @@ describe('Composer', () => {
       );
       fireEvent.contextMenu(screen.getByTestId('call-btn'));
       const menu = screen.getByTestId('call-menu');
-      expect(menu.textContent).toMatch(/Call.*Call direct.*Hands-free.*Voice settings/);
-      fireEvent.click(screen.getByText('Call direct'));
-      const { startDirectCall } = await import('../lib/direct/directCall.js');
-      await waitFor(() => expect(startDirectCall).toHaveBeenCalledWith('c1'));
-      fireEvent.contextMenu(screen.getByTestId('call-btn'));
+      expect(menu.textContent).toMatch(/Call.*Hands-free.*Voice settings/);
+      expect(menu.textContent).not.toMatch(/direct/i);
       fireEvent.click(screen.getByText('Hands-free'));
       await waitFor(() => expect(startVoiceCall).toHaveBeenCalledWith('c1', 'hands-free'));
       fireEvent.contextMenu(screen.getByTestId('call-btn'));
@@ -3216,7 +3214,7 @@ describe('Composer', () => {
     // A not-yet-spawned chat has no real id to call — `resolveChatId` (the
     // same create-then-act path attachments use) creates it first.
     it('on a new chat, creates the chat first and calls the resolved id', async () => {
-      const { startVoiceCall } = await import('../lib/voiceController.js');
+      const { startCall } = await import('../lib/voiceController.js');
       const resolveChatId = vi.fn(async () => 'c-resolved');
       render(
         <Composer
@@ -3229,11 +3227,11 @@ describe('Composer', () => {
       );
       fireEvent.click(screen.getByTestId('call-btn'));
       await waitFor(() => expect(resolveChatId).toHaveBeenCalled());
-      await waitFor(() => expect(startVoiceCall).toHaveBeenCalledWith('c-resolved'));
+      await waitFor(() => expect(startCall).toHaveBeenCalledWith('c-resolved'));
     });
 
     it('does not call when resolveChatId aborts (returns null)', async () => {
-      const { startVoiceCall } = await import('../lib/voiceController.js');
+      const { startCall } = await import('../lib/voiceController.js');
       const resolveChatId = vi.fn(async () => null);
       render(
         <Composer
@@ -3246,7 +3244,7 @@ describe('Composer', () => {
       );
       fireEvent.click(screen.getByTestId('call-btn'));
       await waitFor(() => expect(resolveChatId).toHaveBeenCalled());
-      expect(startVoiceCall).not.toHaveBeenCalled();
+      expect(startCall).not.toHaveBeenCalled();
     });
 
     it('is disabled while the host is offline, same as the mic', () => {
