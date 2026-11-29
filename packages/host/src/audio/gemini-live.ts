@@ -608,7 +608,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
         : this.deps.instructions,
       extra: this.deps.extra ?? [],
       ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),
-      startContext: this.call.startContext(),
+      startContext: await this.call.startContext(),
     });
     await this.call.loadTools();
     const tools = this.call

@@ -192,6 +192,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
       'check_status',
       LOOK_BACK_TOOL_NAME,
       'find_chats',
+      'list_open_chats',
       'chat_status',
       'send_to_chat',
       'end_call',
@@ -210,6 +211,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
       'tool-6',
       'tool-7',
       'tool-8',
+      'tool-9',
     ]);
     // The user's instructions, then the chat as it stands: nothing else.
     expect(agent['conversation_config'].agent.prompt.prompt).toBe(
@@ -246,6 +248,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
     ).toEqual([
       LOOK_BACK_TOOL_NAME,
       'find_chats',
+      'list_open_chats',
       'chat_status',
       'send_to_chat',
       'end_call',
@@ -269,6 +272,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
       '/v1/convai/tools/tool-6?force=true',
       '/v1/convai/tools/tool-7?force=true',
       '/v1/convai/tools/tool-8?force=true',
+      '/v1/convai/tools/tool-9?force=true',
     ]);
   });
 

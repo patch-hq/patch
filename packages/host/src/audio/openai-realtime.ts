@@ -519,7 +519,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     });
     // spec/07 § Keeping voice and text as one conversation — the chat as it stands, at the
     // end of the instructions. A chat that cannot be read fails the session loudly.
-    this.startContext = this.call.startContext();
+    this.startContext = await this.call.startContext();
     await this.call.loadTools();
     if (this.closed) return;
     const config = this.sessionConfig();

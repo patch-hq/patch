@@ -319,7 +319,9 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
             ? { archivedOnly: true }
             : event.scope === 'all'
               ? { includeArchived: true, includeSnoozed: true, includeHidden: true }
-              : {},
+              : event.scope === 'open'
+                ? { includeSnoozed: true, includeHidden: true }
+                : {},
         )
         .map((c) => ({
           chatId: c.chatId,

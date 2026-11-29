@@ -193,7 +193,11 @@ describe('the cross-host bridge answers peek/history itself', () => {
       activity: {} as ActivityReader,
       chatLogStore: w.chatLogStore,
     });
-    return { sent, feed: (e: WireEvent, from: string | null) => handler?.(e, from) };
+    return {
+      sent,
+      chatRegistry: w.chatRegistry,
+      feed: (e: WireEvent, from: string | null) => handler?.(e, from),
+    };
   }
 
   it('answers the asking host, never relaying to the owner (which is offline here)', () => {
@@ -262,6 +266,43 @@ describe('the cross-host bridge answers peek/history itself', () => {
     expect(reply.chats.find((c) => c.chatId === 'c1')?.chatStatus).toMatchObject({
       state: 'idle',
     });
+  });
+
+  it('lists the open chats: not archived, hidden included (patch_list_open_chats, the start roster)', () => {
+    const b = bridge();
+    for (const [chatId, extra] of [
+      ['c-archived', { status: 'archived' }],
+      ['c-hidden', { hidden: true }],
+    ] as const) {
+      b.chatRegistry.observe({
+        type: 'chat.spawned',
+        chatId,
+        hostId: 'host-b',
+        folder: `/w/${chatId}`,
+      } as WireEvent);
+      b.chatRegistry.observe({
+        type: 'chat.state',
+        chatId,
+        hostId: 'host-b',
+        name: chatId,
+        status: 'active',
+        pinned: false,
+        folder: `/w/${chatId}`,
+        lastUpdated: 5,
+        ...extra,
+      } as unknown as WireEvent);
+    }
+    b.feed(
+      { type: 'patch.list_chats.request', sourceChatId: 'x', scope: 'open' } as WireEvent,
+      'host-a',
+    );
+    const reply = b.sent.find((x) => x.event.type === 'patch.list_chats.response')!.event as {
+      chats: Array<{ chatId: string }>;
+    };
+    const ids = reply.chats.map((c) => c.chatId);
+    expect(ids).toContain('c1');
+    expect(ids).toContain('c-hidden');
+    expect(ids).not.toContain('c-archived');
   });
 
   it('does not answer an older host’s audit record (no requestId)', () => {

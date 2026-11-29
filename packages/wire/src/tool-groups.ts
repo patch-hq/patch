@@ -28,9 +28,10 @@ export const TOOL_GROUPS: readonly ToolGroupInfo[] = [
     id: 'chats',
     label: 'Chats',
     description: "Find a chat, see how it's doing, send it a message",
-    tools: ['find_chats', 'chat_status', 'send_to_chat'],
+    tools: ['find_chats', 'list_open_chats', 'chat_status', 'send_to_chat'],
     agentTools: [
       'patch_list_chats',
+      'patch_list_open_chats',
       'patch_search_chats',
       'patch_peek',
       'patch_history',

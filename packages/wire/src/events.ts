@@ -6997,8 +6997,10 @@ export const PatchListChatsRequestEvent = z
      * Which chats to list. Omitted: current chats (not archived, hidden or
      * snoozed). `archived`: only archived ones. `all`: every chat that is not
      * deleted: active, hidden, snoozed and archived (finding a chat by name).
+     * `open`: every chat that is not archived or deleted, hidden and snoozed
+     * included (the roster a call or the Manager starts with).
      */
-    scope: z.enum(['archived', 'all']).optional(),
+    scope: z.enum(['archived', 'all', 'open']).optional(),
   })
   .strict();
 export type PatchListChatsRequestEvent = z.infer<typeof PatchListChatsRequestEvent>;

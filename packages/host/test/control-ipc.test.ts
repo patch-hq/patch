@@ -2312,6 +2312,52 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
     }
   });
 
+  it('scope=open pages every open chat newest first, so no old chat is out of reach', async () => {
+    const { daemon, jobs } = setup();
+    const open = Array.from({ length: 300 }, (_, i) => ({
+      chatId: `c${i}`,
+      hostId: 'h',
+      name: i === 299 ? 'Black Friday deal evaluation' : `Chat ${i}`,
+      lastUpdated: 1_000_000 - i,
+    }));
+    const asked: Array<[string, string | undefined]> = [];
+    const app = await buildControl({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs,
+      listAccountChats: async (source, scope) => {
+        asked.push([source, scope]);
+        return [...open].reverse();
+      },
+    });
+    try {
+      const seen: string[] = [];
+      let offset = 0;
+      for (;;) {
+        const res = await app.inject({
+          method: 'GET',
+          url: `/internal/chats?scope=open&callerChatId=c1&limit=100&offset=${offset}`,
+          headers: AUTH,
+        });
+        const page = res.json() as {
+          total: number;
+          chats: Array<{ chatId: string }>;
+          nextOffset?: number;
+        };
+        expect(page.total).toBe(300);
+        seen.push(...page.chats.map((c) => c.chatId));
+        if (page.nextOffset === undefined) break;
+        offset = page.nextOffset;
+      }
+      expect(seen).toHaveLength(300);
+      expect(seen[0]).toBe('c0');
+      expect(seen).toContain('c299');
+      expect(asked.every(([, scope]) => scope === 'open')).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('502s, naming why, when the server cannot be asked', async () => {
     const { daemon, jobs } = setup();
     const app = await buildControl({

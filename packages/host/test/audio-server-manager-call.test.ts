@@ -186,18 +186,20 @@ describe('audio server — a hosted call to the Manager', () => {
         outcome: 'completed',
       });
     };
+    const account = [
+      { chatId: MANAGER_CHAT_ID, name: 'Manager', folder: '/t/manager', status: 'active' },
+      {
+        chatId: 'c-garden',
+        name: 'Garden planning',
+        folder: '/p/garden',
+        status: 'active',
+        activity: 'idle',
+        lastUpdated: Date.now(),
+      },
+    ];
     const lookup = createChatLookup({
-      listChats: async () => [
-        { chatId: MANAGER_CHAT_ID, name: 'Manager', folder: '/t/manager', status: 'active' },
-        {
-          chatId: 'c-garden',
-          name: 'Garden planning',
-          folder: '/p/garden',
-          status: 'active',
-          activity: 'idle',
-          lastUpdated: Date.now(),
-        },
-      ],
+      listOpenChats: async () => account as never,
+      listChats: async () => account as never,
       peekChat: async (chatId) => ({ chatId, lastMessages: [] }),
     });
     const managerVoice = createManagerVoiceTools({
@@ -338,6 +340,7 @@ describe('audio server — a hosted call to the Manager', () => {
       'check_status',
       'look_back',
       'find_chats',
+      'list_open_chats',
       'chat_status',
       'send_to_chat',
       'end_call',

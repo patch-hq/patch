@@ -2066,7 +2066,7 @@ async function startHost(
    */
   const requestAccountChats = async (
     sourceChatId: string,
-    scope?: 'archived' | 'all',
+    scope?: 'archived' | 'all' | 'open',
   ): Promise<AccountChat[]> => {
     if (!linkOnline) {
       throw new Error('patch_list_chats: the server link is offline; cannot list other hosts');
@@ -4785,10 +4785,13 @@ async function startHost(
   // The whole account, as patch_list_chats lists it: a list missing other hosts' chats
   // would read as "there is no such chat". The status is the server's, for every
   // chat alike (spec/12 § Chat status); this host's own view never overrides it.
-  const listAccountChats = async (callerChatId: string): Promise<ChatEntry[]> => {
+  const accountChatEntries = async (
+    callerChatId: string,
+    scope: 'all' | 'open',
+  ): Promise<ChatEntry[]> => {
     // Every chat that is not deleted: a call finds and names hidden, snoozed and
     // archived chats like any other, labelled.
-    const account = await requestAccountChats(callerChatId, 'all');
+    const account = await requestAccountChats(callerChatId, scope);
     return account.map((e) => {
       const chatStatus = e['chatStatus'];
       const state =
@@ -4808,10 +4811,17 @@ async function startHost(
       };
     });
   };
+  const listAccountChats = (callerChatId: string): Promise<ChatEntry[]> =>
+    accountChatEntries(callerChatId, 'all');
+  // The one list of open chats: the server registry's `open` scope, which the
+  // start context, find_chats and list_open_chats all read.
+  const listOpenChats = (callerChatId: string): Promise<ChatEntry[]> =>
+    accountChatEntries(callerChatId, 'open');
   // One lookup for every call, the Manager's and an ordinary chat's: the same
   // server-routed list and peek every chat agent's patch tools use.
   const chatLookup = createChatLookup({
     listChats: listAccountChats,
+    listOpenChats,
     peekChat: async (chatId, callerChatId) =>
       (await peekFromServer({ sourceChatId: callerChatId, targetChatId: chatId, limit: 1 }))
         .chat_state,
@@ -6062,6 +6072,7 @@ async function startHost(
     checkAgentResponseHooks: true,
     // spec/06 § Bounded context — persisted global preference.
     managerContextWindow,
+    openChatsRoster: () => chatLookup.openChatsRoster(MANAGER_CHAT_ID),
     // spec/16 § Speaking aloud — a turn heard on a voice device is answered in a room.
     voiceDevicePrompt: () => voiceDevicePrompt,
     onRateLimit: reportUsage,

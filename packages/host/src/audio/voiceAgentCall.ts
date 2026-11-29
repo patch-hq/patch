@@ -34,6 +34,7 @@ import {
   CHAT_STATUS_TOOL_NAME,
   CHECK_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
+  LIST_OPEN_CHATS_TOOL_NAME,
   HANDOFF_RECEIVED,
   QUEUED_FOR_CHAT,
   SENT_TO_CHAT,
@@ -280,8 +281,8 @@ export class VoiceAgentCall {
    * to the conversation when it is written. Throws when the chat cannot be
    * read: the session fails loudly rather than opening on nothing.
    */
-  startContext(): string {
-    const context = this.opts.link.startContext(this.chat);
+  async startContext(): Promise<string> {
+    const context = await this.opts.link.startContext(this.chat);
     this.log('start context', { chars: context.text.length, catchUp: context.catchUp !== null });
     this.followCatchUp(context, this.chat);
     // An agent's call: the reason it rang ends the start context, and is what the voice opens with.
@@ -371,6 +372,7 @@ export class VoiceAgentCall {
       name === CHECK_STATUS_TOOL_NAME ||
       name === LOOK_BACK_TOOL_NAME ||
       name === FIND_CHATS_TOOL_NAME ||
+      name === LIST_OPEN_CHATS_TOOL_NAME ||
       name === CHAT_STATUS_TOOL_NAME ||
       name === SEND_TO_CHAT_TOOL_NAME ||
       name === SWITCH_CHAT_TOOL_NAME ||
@@ -408,6 +410,14 @@ export class VoiceAgentCall {
           return link.lookBack(this.chat, arg('query'));
         case FIND_CHATS_TOOL_NAME:
           return await link.findChats(this.chat, arg('query'));
+        case LIST_OPEN_CHATS_TOOL_NAME: {
+          const raw = arg('offset').trim();
+          const offset = raw === '' ? 0 : Number(raw);
+          if (!Number.isInteger(offset) || offset < 0) {
+            return `offset must be a whole number from 0, not "${raw}".`;
+          }
+          return await link.listOpenChats(this.chat, offset);
+        }
         case CHAT_STATUS_TOOL_NAME:
           return await link.chatStatus(this.chat, arg('chat'));
         case SEND_TO_CHAT_TOOL_NAME: {

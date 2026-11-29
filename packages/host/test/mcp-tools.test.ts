@@ -147,6 +147,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_agent',
         'patch_list_accounts',
         'patch_list_chats',
+        'patch_list_open_chats',
         'patch_loop',
         'patch_meeting_notes',
         'patch_notify',

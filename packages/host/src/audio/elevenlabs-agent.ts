@@ -464,7 +464,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   private async connect(): Promise<void> {
     // spec/07 § Keeping voice and text as one conversation — the chat as it stands goes at the
     // end of the agent's prompt. A chat that cannot be read fails the session.
-    this.startContext = this.call.startContext();
+    this.startContext = await this.call.startContext();
     this.setupStage = 'creating the agent';
     const url = await this.provision();
     if (this.closed) return;

@@ -1461,6 +1461,42 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
   );
 
+  // ---- patch_list_open_chats ----------------------------------------------
+  server.registerTool(
+    'patch_list_open_chats',
+    {
+      description:
+        'List EVERY open chat on the account, across every host: not archived and not deleted; hidden and snoozed chats are included and say so in hidden and snoozed. Newest activity first, paged: returns { total, offset, chats, nextOffset? } and nextOffset is absent on the last page; pass it as offset to continue. Each chat has chatId, hostId, name, folder, status, chatStatus, hidden, snoozed, lastUpdated and a one-line preview/statusSummary. Use this, not a guess, before telling the user an open chat does not exist; patch_list_chats with an empty-handed default shows current chats only. Every time in the answer also comes as a <name>Spoken field with the clock time and how long ago: quote those, never work a time out from the epoch number.',
+      inputSchema: {
+        offset: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe('Where the page starts, default 0.'),
+        limit: z
+          .number()
+          .int()
+          .positive()
+          .max(200)
+          .optional()
+          .describe('Chats per page, default 40.'),
+      },
+    },
+    async ({ offset, limit }) => {
+      const params = new URLSearchParams();
+      params.set('callerChatId', callerChatId);
+      params.set('scope', 'open');
+      if (offset !== undefined) params.set('offset', String(offset));
+      if (limit !== undefined) params.set('limit', String(limit));
+      const res = await uds<unknown>({
+        method: 'GET',
+        path: `/internal/chats?${params.toString()}`,
+      });
+      return toolResult(withSpokenTimes(res, Date.now()));
+    },
+  );
+
   // ---- patch_search_chats --------------------------------------------------
   server.registerTool(
     'patch_search_chats',

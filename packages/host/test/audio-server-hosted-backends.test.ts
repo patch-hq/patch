@@ -643,6 +643,7 @@ describe('audio server — hosted backends on every app surface', () => {
         'POST /v1/convai/tools',
         'POST /v1/convai/tools',
         'POST /v1/convai/tools',
+        'POST /v1/convai/tools',
         'POST /v1/convai/agents/create',
         'GET /v1/convai/conversation/get-signed-url',
       ]);
