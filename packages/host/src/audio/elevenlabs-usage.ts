@@ -41,8 +41,7 @@ async function get(deps: Deps, path: string): Promise<unknown> {
 }
 
 /**
- * The charge for one conversation. It is read from the conversation list (the
- * detail endpoint 404s once the throwaway agent is deleted), and ElevenLabs
+ * The charge for one conversation, as the list reports it, and ElevenLabs
  * takes a few seconds to book a finished call, so it is polled.
  */
 export async function fetchConversationCharge(
@@ -62,6 +61,26 @@ export async function fetchConversationCharge(
     if (i < attempts - 1) await new Promise((r) => setTimeout(r, delayMs));
   }
   throw new Error(`ElevenLabs has no charge yet for conversation ${conversationId}`);
+}
+
+/**
+ * ElevenLabs' own charge breakdown for one conversation (`metadata.charging` of the
+ * conversation record: call charge, LLM charge, discounts such as the silence discount),
+ * as it sent it. The agent is permanent, so the record is kept and can be read.
+ */
+export async function fetchConversationBreakdown(
+  deps: Deps,
+  conversationId: string,
+): Promise<Record<string, unknown>> {
+  const body = (await get(
+    deps,
+    `/v1/convai/conversations/${encodeURIComponent(conversationId)}`,
+  )) as { metadata?: { charging?: Record<string, unknown> } };
+  const charging = body.metadata?.charging;
+  if (charging === undefined || typeof charging !== 'object') {
+    throw new Error(`ElevenLabs conversation ${conversationId} has no charge breakdown`);
+  }
+  return charging;
 }
 
 /** The plan's credits this month. Needs the key's `user_read` permission. */

@@ -73,6 +73,7 @@ import {
   type ElevenLabsWsCtor,
   type ElevenLabsFetch,
 } from './elevenlabs-agent.js';
+import type { ElevenLabsAgentRegistry } from './elevenlabs-registry.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
 import { mergeEngineCostings, type EngineCosting } from './voiceCost.js';
 import type { CallCarry } from './voiceAgentCall.js';
@@ -239,6 +240,8 @@ export interface AudioServerOptions {
   elevenLabsApiKey?: KeySource;
   /** Test seams: the WebSocket constructor, REST fetch and API base an ElevenLabs session uses. */
   elevenLabsWsCtor?: ElevenLabsWsCtor;
+  /** The permanent ElevenLabs agents calls run on (elevenlabs-registry.ts). Required with an ElevenLabs key. */
+  elevenLabsAgents?: ElevenLabsAgentRegistry;
   elevenLabsFetch?: ElevenLabsFetch;
   elevenLabsApiBase?: string;
   /**
@@ -1289,6 +1292,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           return new ElevenLabsAgentSession(init, {
             ...common,
             apiKey: readKey(opts.elevenLabsApiKey)!,
+            agents: opts.elevenLabsAgents!,
             llm: setup.model!,
             extra,
             ...(opts.elevenLabsWsCtor ? { wsCtor: opts.elevenLabsWsCtor } : {}),
