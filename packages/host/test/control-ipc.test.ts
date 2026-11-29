@@ -2358,6 +2358,40 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
     }
   });
 
+  it('scope=open filters by hidden and jobs', async () => {
+    const { daemon, jobs } = setup();
+    const chats = [
+      { chatId: 'a', hostId: 'h', hidden: false, job: false, lastUpdated: 3 },
+      { chatId: 'b', hostId: 'h', hidden: true, job: true, lastUpdated: 2 },
+      { chatId: 'c', hostId: 'h', hidden: true, job: false, lastUpdated: 1 },
+    ];
+    const app = await buildControl({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs,
+      listAccountChats: async () => chats,
+    });
+    try {
+      const ids = async (q: string): Promise<string[]> =>
+        (
+          (
+            await app.inject({
+              method: 'GET',
+              url: `/internal/chats?scope=open&${q}`,
+              headers: AUTH,
+            })
+          ).json() as { chats: Array<{ chatId: string }> }
+        ).chats.map((c) => c.chatId);
+      expect(await ids('')).toEqual(['a', 'b', 'c']);
+      expect(await ids('hidden=false')).toEqual(['a']);
+      expect(await ids('hidden=true')).toEqual(['b', 'c']);
+      expect(await ids('hidden=true&jobs=false')).toEqual(['c']);
+      expect(await ids('jobs=true')).toEqual(['b']);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('502s, naming why, when the server cannot be asked', async () => {
     const { daemon, jobs } = setup();
     const app = await buildControl({

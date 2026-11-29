@@ -100,7 +100,12 @@ import { GIT_SHA, VERSION } from './version.js';
 import { RemoteRelayError } from './remote-relay.js';
 import { createChatDelivery } from './chatDelivery.js';
 import { probeFolderAccess } from './folderAccess.js';
-import { OPEN_CHATS_MAX_PAGE, OPEN_CHATS_PAGE, pageOpenChats } from './audio/chatLookup.js';
+import {
+  OPEN_CHATS_MAX_PAGE,
+  OPEN_CHATS_PAGE,
+  filterOpen,
+  pageOpenChats,
+} from './audio/chatLookup.js';
 
 /** A stop refused because the chat's provider does not declare interrupt (spec/02 § Provider adapters). */
 const INTERRUPT_UNSUPPORTED = {
@@ -950,6 +955,8 @@ const ListChatsQuery = z
     /** For scope 'open': where the page starts and how many chats it holds. */
     offset: z.coerce.number().int().nonnegative().optional(),
     limit: z.coerce.number().int().positive().max(OPEN_CHATS_MAX_PAGE).optional(),
+    hidden: z.enum(['true', 'false']).optional(),
+    jobs: z.enum(['true', 'false']).optional(),
     /** The calling chat, when there is one (the CLI in a terminal has none). */
     callerChatId: z.string().min(1).optional(),
   })
@@ -3537,7 +3544,13 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         ok: true,
       });
       if (q.data.scope === 'open') {
-        return pageOpenChats(chats, q.data.offset ?? 0, q.data.limit ?? OPEN_CHATS_PAGE);
+        const wanted = (v: 'true' | 'false' | undefined): boolean | undefined =>
+          v === undefined ? undefined : v === 'true';
+        const narrowed = filterOpen(chats, {
+          hidden: wanted(q.data.hidden),
+          jobs: wanted(q.data.jobs),
+        });
+        return pageOpenChats(narrowed, q.data.offset ?? 0, q.data.limit ?? OPEN_CHATS_PAGE);
       }
       return { chats };
     } catch (err) {

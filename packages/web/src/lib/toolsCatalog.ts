@@ -461,7 +461,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     label: 'patch_list_open_chats',
     category: 'patch',
     description: 'Lists every open chat on the account, newest activity first, a page at a time.',
-    params: 'offset?: number, limit?: number',
+    params: 'offset?: number, limit?: number, hidden?: boolean, jobs?: boolean',
   },
   {
     name: patchToolId('patch_search_chats'),

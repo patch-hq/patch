@@ -24,6 +24,7 @@ const CHATS: ChatEntry[] = [
     status: 'active',
     hidden: false,
     snoozed: false,
+    job: false,
     chatStatus: 'running',
     lastUpdated: NOW - 5 * 60_000,
   },
@@ -34,6 +35,7 @@ const CHATS: ChatEntry[] = [
     status: 'active',
     hidden: false,
     snoozed: false,
+    job: false,
     chatStatus: 'idle',
     lastUpdated: NOW - 2 * 3_600_000,
   },
@@ -44,6 +46,7 @@ const CHATS: ChatEntry[] = [
     status: 'active',
     hidden: false,
     snoozed: false,
+    job: false,
     chatStatus: 'idle',
     lastUpdated: NOW - 60_000,
   },
@@ -55,6 +58,7 @@ const CHATS: ChatEntry[] = [
     status: 'active',
     hidden: true,
     snoozed: false,
+    job: false,
     chatStatus: 'idle',
     lastUpdated: NOW - 3_600_000,
   },
@@ -75,6 +79,7 @@ const CHATS: ChatEntry[] = [
     status: 'active',
     hidden: false,
     snoozed: false,
+    job: false,
     chatStatus: 'idle',
     lastUpdated: NOW - 60_000,
   },
@@ -116,19 +121,6 @@ const makeLookup = (
   peekChat,
   tools: createChatLookup({ now: () => NOW, listChats, listOpenChats, peekChat }),
 });
-
-// Many open chats, the oldest well past any short page, as on a real account.
-const manyOpen = (n: number): ChatEntry[] =>
-  Array.from({ length: n }, (_, i) => ({
-    chatId: `c-${i}`,
-    name: i === 299 ? 'Black Friday deal evaluation' : `Chat ${i}`,
-    folder: `/p/${i}`,
-    status: 'active',
-    hidden: i % 50 === 0,
-    snoozed: false,
-    chatStatus: 'idle',
-    lastUpdated: NOW - i * 3_600_000,
-  }));
 
 describe('find_chats', () => {
   test('an empty query lists the most recent chats, never the Manager', async () => {
@@ -183,50 +175,53 @@ describe('find_chats', () => {
 });
 
 describe('open chats', () => {
-  test('an empty find_chats is the open-chats list, paged, with the next page named', async () => {
-    const { tools } = makeLookup(undefined, async () => manyOpen(300));
-    const out = await tools.findChats('', CALLER);
-    expect(out).toContain('"Chat 0"');
-    expect(out).not.toContain('Black Friday');
-    expect(out).toContain('Open chats 1-40 of 300, newest first');
-    expect(out).toContain('list_open_chats with offset 40');
-    expect(out).toBe(await tools.listOpenChats(CALLER));
+  // The real shape: a few chats a person works in, thousands hidden (most started by jobs).
+  const account = (visible: number, hidden: number): ChatEntry[] => [
+    ...Array.from({ length: visible }, (_, i) => ({
+      chatId: `v-${i}`,
+      name: `Chat ${i}`,
+      folder: `/p/${i}`,
+      status: 'active',
+      hidden: false,
+      snoozed: i === 1,
+      job: false,
+      chatStatus: 'idle',
+      lastUpdated: NOW - i * 3_600_000,
+    })),
+    ...Array.from({ length: hidden }, (_, i) => ({
+      chatId: `h-${i}`,
+      name: `Search Black Friday tech deals ${i}`,
+      folder: `/jobs/${i}`,
+      status: 'active',
+      hidden: true,
+      snoozed: false,
+      job: i % 4 !== 0,
+      chatStatus: 'idle',
+      lastUpdated: NOW - (i + 1) * 60_000,
+    })),
+  ];
+
+  test('the roster stays under about 4k characters with 7,000 hidden chats', async () => {
+    const roster = openChatsRoster(account(20, 7_000), NOW);
+    expect(roster.length).toBeLessThan(4_100);
+    expect(roster).toContain('OPEN CHATS (20;');
+    expect(roster).toContain('"Chat 19"');
+    expect(roster).not.toContain('Black Friday');
+    expect(roster).toContain(
+      'Also 7000 hidden open chats (5250 of them job chats), and archived chats: use list_open_chats / find_chats.',
+    );
+    expect(roster).toContain('snoozed');
   });
 
-  test('list_open_chats pages through all 300, oldest included, hidden marked', async () => {
-    const { tools } = makeLookup(undefined, async () => manyOpen(300));
-    const seen: string[] = [];
-    let offset = 0;
-    for (;;) {
-      const page = await tools.listOpenChats(CALLER, offset, 100);
-      seen.push(...page.split('\n').filter((l) => l.startsWith('"')));
-      const next = /with offset (\d+)/.exec(page);
-      if (!next) break;
-      offset = Number(next[1]);
-    }
-    expect(seen).toHaveLength(300);
-    expect(seen.find((l) => l.includes('Black Friday deal evaluation'))).toContain('idle');
-    expect(seen[0]).toContain('hidden');
+  test('a roster over its size cap says how many visible chats it left out', () => {
+    const roster = openChatsRoster(account(300, 5), NOW);
+    expect(roster.length).toBeLessThan(4_100);
+    expect(roster).toMatch(/\n\d+ more open chats: use list_open_chats\nAlso 5 hidden/);
   });
 
-  test('the start roster names every open chat, oldest included', async () => {
-    const { tools } = makeLookup(undefined, async () => manyOpen(300));
-    const roster = await tools.openChatsRoster(CALLER);
-    expect(roster).toContain('OPEN CHATS (300');
-    expect(roster).toContain('"Black Friday deal evaluation" (id c-299)');
-    expect(roster).toContain('hidden');
-    expect(roster).not.toContain('more open chats');
-  });
-
-  test('a roster over its size cap says how many it left out and what lists them', () => {
-    const roster = openChatsRoster(manyOpen(300), NOW, 2_000);
-    expect(roster).toMatch(/\n\d+ more open chats: use list_open_chats$/);
-    expect(roster.length).toBeLessThan(2_200);
-  });
-
-  test('the roster leaves the Manager out and is an error when the server cannot be read', async () => {
+  test('the start roster is built from the server list and leaves the Manager out', async () => {
     const { tools } = makeLookup(undefined, async () => [
-      ...manyOpen(2),
+      ...account(2, 3),
       {
         chatId: MANAGER_CHAT_ID,
         name: 'Manager',
@@ -234,9 +229,49 @@ describe('open chats', () => {
         status: 'active',
         hidden: false,
         snoozed: false,
+        job: false,
       },
     ]);
-    expect(await tools.openChatsRoster(CALLER)).not.toContain(MANAGER_CHAT_ID);
+    const roster = await tools.openChatsRoster(CALLER);
+    expect(roster).not.toContain(MANAGER_CHAT_ID);
+    expect(roster).toContain('Also 3 hidden open chats (2 of them job chats)');
+  });
+
+  test('an empty find_chats is the visible open chats first, then how to page the rest', async () => {
+    const { tools } = makeLookup(undefined, async () => account(50, 7_000));
+    const out = await tools.findChats('', CALLER);
+    expect(out).toContain('"Chat 0"');
+    expect(out).not.toContain('Black Friday');
+    expect(out).toContain('Open chats 1-40 of 50, newest first');
+    expect(out).toContain('list_open_chats with hidden false, offset 40');
+    expect(out).toContain(
+      'Also 7000 hidden open chats (5250 of them job chats): call list_open_chats with hidden true',
+    );
+  });
+
+  test('list_open_chats keeps everything, paged, with filters for hidden and jobs', async () => {
+    const { tools } = makeLookup(undefined, async () => account(20, 300));
+    const walk = async (filter: { hidden?: boolean; jobs?: boolean }): Promise<string[]> => {
+      const seen: string[] = [];
+      let offset = 0;
+      for (;;) {
+        const page = await tools.listOpenChats(CALLER, offset, 100, filter);
+        seen.push(...page.split('\n').filter((l) => l.startsWith('"')));
+        const next = /offset (\d+)\.$/.exec(page);
+        if (!next) break;
+        offset = Number(next[1]);
+      }
+      return seen;
+    };
+    expect(await walk({})).toHaveLength(320);
+    expect(await walk({ hidden: true })).toHaveLength(300);
+    expect(await walk({ hidden: false })).toHaveLength(20);
+    expect(await walk({ hidden: true, jobs: true })).toHaveLength(225);
+    expect(await walk({ hidden: true, jobs: false })).toHaveLength(75);
+    expect(await tools.listOpenChats(CALLER, 0, 40, { jobs: true })).toContain('hidden');
+  });
+
+  test('a server that cannot be read fails the roster loudly', async () => {
     const down = makeLookup(undefined, async () => {
       throw new Error('the server link is offline');
     });
