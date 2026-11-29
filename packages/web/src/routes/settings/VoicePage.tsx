@@ -320,67 +320,6 @@ function TtsVoiceRow({ engine }: { engine: TtsBackendId }): JSX.Element {
 /**
  * The speech engine and voice for everything Patch says outside a voice-agent
  * call (spec/07 § Speaking with no session open): spoken alerts, read-aloud,
- * house speakers, and the replies a direct call reads out.
- */
-function SpokenSpeechGroup(): JSX.Element {
-  const ttsBackend = usePreferencesStore((s) => s.preferences.ttsBackend) ?? 'kokoro';
-  const elevenLabsModel = usePreferencesStore((s) => s.preferences.elevenLabsModel);
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const catalog = useVoiceCatalog('elevenlabs');
-  const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
-  return (
-    <Group label="Spoken alerts and replies" testid="settings-spoken-speech">
-      <Row
-        title="Speak with"
-        sub="Alerts, read-aloud and replies read out on a host."
-        testid="voice-local-tts"
-      >
-        <Pills
-          label="Speech engine"
-          value={ttsBackend}
-          options={TtsBackendId.options}
-          labels={TTS_BACKEND_LABEL}
-          testid="tts-backend"
-          onChange={(v) => void patchShared('speech engine', { ttsBackend: v })}
-        />
-      </Row>
-      <TtsVoiceRow engine={ttsBackend} />
-      {ttsBackend === 'elevenlabs' ? (
-        <Row
-          title="Model"
-          sub={
-            <CatalogLine
-              view={catalog}
-              provider="elevenlabs"
-              count={models.length}
-              noun="model"
-              testid="elevenlabs-model-list"
-            />
-          }
-        >
-          <select
-            aria-label="Model"
-            data-testid="elevenlabs-model"
-            value={elevenLabsModel ?? ''}
-            disabled={!loaded || models.length === 0}
-            onChange={(e) => void patchShared('model', { elevenLabsModel: e.target.value })}
-          >
-            {elevenLabsModel === undefined ? <option value="">Automatic</option> : null}
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Row>
-      ) : null}
-    </Group>
-  );
-}
-
-/**
- * The speech engine and voice for everything Patch says outside a voice-agent
- * call (spec/07 § Speaking with no session open): spoken alerts, read-aloud,
  * house speakers, and what a voice device answers with when calls are with the
  * chat's agent.
  */
