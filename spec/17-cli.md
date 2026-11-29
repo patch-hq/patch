@@ -126,6 +126,7 @@ patch threads send-finished               # deliver now: nothing waiting / alrea
 patch surfaces list                       # connected devices/sessions
 patch surfaces ping <id>                  # heartbeat probe
 patch surfaces revoke <id>                # revoke a linked surface (confirmed)
+patch notify speak-test <text> (--surface <id> | --kind desktop|mobile) [--chat <id>]   # speak one alert aloud on exactly that surface, as Auto-notify would (09-notifications.md § Reaching the user)
 
 patch auth bootstrap                      # get this CLI's credential from the server, for an account with no linked surface yet
 patch auth pair                           # server-minted pairing nonce as a QR + short code, for another surface to redeem
