@@ -18,7 +18,6 @@ import {
   VoicePage,
   writePreferences,
 } from '../src/components/settings/PreferenceSections';
-import { KOKORO_VOICES } from '../src/components/settings/VoiceDeviceAnswer';
 import { snap } from '../src/components/settings/VoiceAgentSection';
 import { DEFAULT_VOICE_AGENT, VOICE_AGENT_ENGINES, type VoiceCatalog } from '@patch/wire/audio';
 import {
@@ -825,32 +824,59 @@ describe('Manager page', () => {
   });
 });
 
-describe('Voice devices answering directly (speech on the host)', () => {
+describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () => {
+  const reportVoices = (): void => {
+    reportHost('d1', {
+      ttsVoices: {
+        kokoro: {
+          voices: [
+            { id: 'af_heart', name: 'Heart (American F)' },
+            { id: 'bm_george', name: 'George (British M)' },
+          ],
+        },
+        openai: { voices: [{ id: 'coral', name: 'coral' }] },
+      },
+    });
+  };
+
   it('a Kokoro voice writes the shared setting, and there is no chat title setting', async () => {
+    reportVoices();
     seedSettings({
       preferences: { ...settingsFixture().preferences, kokoroVoice: 'af_heart' },
     });
     const r = renderRN(<VoicePage />);
-    expect(textOf(findHost(r.root, byTestId('kokoro-voice')))).toBe(KOKORO_VOICES[0]!.label);
-    await pick(r, 'kokoro-voice', 'bm_george');
+    expect(textOf(findHost(r.root, byTestId('tts-voice')))).toBe('Heart (American F)');
+    await pick(r, 'tts-voice', 'bm_george');
     expect(api.setPreferences).toHaveBeenLastCalledWith({ kokoroVoice: 'bm_george' });
     expect(queryHost(r.root, byTestId('chat-name-interval'))).toBeNull();
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('chooses OpenAI to speak and writes its own voice setting', async () => {
+    reportVoices();
+    seedSettings({
+      preferences: { ...settingsFixture().preferences, ttsBackend: 'openai' },
+    });
+    const r = renderRN(<VoicePage />);
+    await pick(r, 'tts-voice', 'coral');
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ openaiVoice: 'coral' });
+  });
+
   it('says each host uses its own default until a voice is chosen', () => {
+    reportVoices();
     seedSettings();
     const r = renderRN(<VoicePage />);
-    expect(textOf(findHost(r.root, byTestId('voice-settings')))).toContain(
+    expect(textOf(findHost(r.root, byTestId('tts-voice-row')))).toContain(
       'Each host’s Kokoro default',
     );
   });
 
-  it('draws the controls with no host at all — they are the server’s', () => {
+  it('with no host online, shows the voice control and says why it has no voices', () => {
     resetHosts();
     seedSettings();
     const r = renderRN(<VoicePage />);
-    expect(findHost(r.root, byTestId('kokoro-voice'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('tts-voice'))).toBeTruthy();
+    expect(textOf(findHost(r.root, byTestId('tts-voice-row')))).toContain('No host is online');
   });
 });
 

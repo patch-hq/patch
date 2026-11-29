@@ -210,7 +210,7 @@ describe('audio server — hosted backends on every app surface', () => {
       logger,
       internalToken: SECRET,
       whisper: transcribers.local,
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new SilentVad(),
       submitUserTurn: async ({ chatId, message }) => {
         submitted.push({ chatId, message });

@@ -14,7 +14,7 @@ import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createWhisper } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
-import type { KokoroBackend, KokoroSynthesis } from '../src/audio/kokoro.js';
+import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import {
   encodeAudio,
   decodeAudio,
@@ -77,7 +77,7 @@ async function startServer(opts?: {
     logger,
     internalToken: SECRET,
     whisper: createWhisper({ backend: 'mock', logger }),
-    kokoro: createKokoro({ backend: 'mock', logger }),
+    tts: createKokoro({ backend: 'mock', logger }),
     makeVad: () => new MockVad(),
     submitUserTurn: async () => opts?.reply ?? 'mock reply',
     // Default: every chat exists. Tests for E1-d3 override this.
@@ -284,7 +284,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new CapturingVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -471,10 +471,10 @@ describe('audio WSS server', () => {
 
   test('speakCanned failure (Kokoro stream throws mid-utterance) is caught and logged, not thrown', async () => {
     await server.close();
-    const throwingKokoro: KokoroBackend = {
+    const throwingKokoro: TtsSpeaker = {
       isReady: () => true,
       async close() {},
-      async synthesize(): Promise<KokoroSynthesis> {
+      async synthesize(): Promise<TtsSynthesis> {
         async function* gen(): AsyncGenerator<{ pcm: Int16Array; first: boolean }> {
           yield { pcm: new Int16Array(240), first: true };
           throw new Error('kokoro stream broke mid-utterance');
@@ -488,7 +488,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: throwingKokoro,
+      tts: throwingKokoro,
       makeVad: () => new MockVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -535,7 +535,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -670,7 +670,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new ScriptedVad(),
       submitUserTurn: async ({ chatId }) => {
         submittedChatIds.push(chatId);
@@ -897,7 +897,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new SilentVad(),
       submitUserTurn: async ({ chatId }) => {
         submitted.push({ chatId });
@@ -959,7 +959,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new SilentVad(),
       submitUserTurn: async ({ chatId }) => {
         submitted.push(chatId);
@@ -1207,7 +1207,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new RecordingVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -1282,7 +1282,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new ThrowingVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -1439,7 +1439,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -1498,7 +1498,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -1567,7 +1567,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
       submitUserTurn: async ({ chatId }) => {
         submittedChatIds.push(chatId);
@@ -1617,7 +1617,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -1663,7 +1663,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -1702,7 +1702,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -1776,7 +1776,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       // No `makeVad` — exercises the internal `?? (() => new MockVad())` default.
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,
@@ -1925,7 +1925,7 @@ describe('audio WSS server', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
       submitUserTurn: async () => 'ok',
       chatExists: (): boolean => true,

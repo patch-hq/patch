@@ -124,7 +124,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
       logger,
       internalToken: SECRET,
       whisper: stub(),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new SilentVad(),
       submitUserTurn: async () => 'reply',
       chatExists: () => true,

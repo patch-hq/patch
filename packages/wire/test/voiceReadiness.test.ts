@@ -58,6 +58,16 @@ describe('voice readiness', () => {
     });
   });
 
+  test.each(['openai', 'gemini'] as const)('speech on %s needs its key', (provider) => {
+    const s = { ...setup, ttsBackend: provider };
+    const noKey = { ...ready, voiceKeys: { ...ready.voiceKeys, [provider]: false } };
+    expect(gapsFor({ feature: 'spoken-alert' }, s, noKey)[0]).toMatchObject({
+      code: 'voice_key_missing',
+      fix: { page: 'providers', row: `key:${provider}` },
+    });
+    expect(gapsFor({ feature: 'spoken-alert' }, s, ready)).toEqual([]);
+  });
+
   test('a call with a missing provider key reports it, with the engines that would work', () => {
     const noGemini = { ...ready, voiceKeys: { ...ready.voiceKeys, gemini: false } };
     expect(gapsFor({ feature: 'call', surface: 'call' }, setup, noGemini)[0]).toMatchObject({

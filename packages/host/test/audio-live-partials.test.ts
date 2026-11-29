@@ -12,7 +12,7 @@ import {
   PartialBudgetExhaustedError,
   type WhisperBackend,
 } from '../src/audio/whisper.js';
-import type { KokoroBackend, KokoroSynthesis } from '../src/audio/kokoro.js';
+import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import { VoiceSession, type SessionDeps } from '../src/audio/session.js';
 import type { AudioEvent } from '@patch/wire/audio';
 
@@ -67,10 +67,10 @@ class ScriptedVad implements Vad {
   async close(): Promise<void> {}
 }
 
-const kokoro: KokoroBackend = {
+const kokoro: TtsSpeaker = {
   isReady: () => true,
   async close() {},
-  async synthesize(): Promise<KokoroSynthesis> {
+  async synthesize(): Promise<TtsSynthesis> {
     async function* gen(): AsyncGenerator<{ pcm: Int16Array; first: boolean }> {
       yield { pcm: new Int16Array(240), first: true };
     }
@@ -103,7 +103,7 @@ function makeSession(args: {
   const deps: SessionDeps = {
     vad: args.vad,
     whisper: args.whisper,
-    kokoro,
+    tts: kokoro,
     logger,
     sendAudio: (ev) => args.audio.push(ev),
     sendBinary: () => {},

@@ -16,12 +16,8 @@ import { createHmac } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createWhisper, validateWhisperCredentials } from '../src/audio/whisper.js';
-import {
-  createKokoro,
-  validateKokoroModel,
-  type KokoroBackend,
-  type KokoroSynthesis,
-} from '../src/audio/kokoro.js';
+import { createKokoro, validateKokoroModel } from '../src/audio/kokoro.js';
+import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
 
@@ -79,9 +75,9 @@ class ScriptedVad implements Vad {
  * session stays in `speaking` long enough for an over-the-wire barge-in frame
  * to land mid-stream. cancel() stops the stream (drops in-flight audio).
  */
-function slowKokoro(chunks: number, delayMs: number): KokoroBackend {
+function slowKokoro(chunks: number, delayMs: number): TtsSpeaker {
   return {
-    async synthesize(): Promise<KokoroSynthesis> {
+    async synthesize(): Promise<TtsSynthesis> {
       let cancelled = false;
       async function* gen(): AsyncIterableIterator<{ pcm: Int16Array; first: boolean }> {
         for (let i = 0; i < chunks; i++) {
@@ -112,7 +108,7 @@ async function startServer(opts: {
   reply?: string;
   cap?: number;
   recorded?: RecordedTurn[];
-  kokoro?: KokoroBackend;
+  tts?: TtsSpeaker;
 }): Promise<Handle> {
   const handle = await startAudioServer({
     host: '127.0.0.1',
@@ -120,7 +116,7 @@ async function startServer(opts: {
     logger,
     internalToken: SECRET,
     whisper: createWhisper({ backend: 'mock', logger }),
-    kokoro: opts.kokoro ?? createKokoro({ backend: 'mock', logger }),
+    tts: opts.tts ?? createKokoro({ backend: 'mock', logger }),
     makeVad: opts.makeVad ?? ((): Vad => new MockVad()),
     submitUserTurn: async ({ chatId, message, source }) => {
       // Mirror the host's real prefixing (index.ts submitUserTurn): the voice
@@ -327,7 +323,7 @@ describe('TE1 voice host pipeline e2e', () => {
       reply: 'a long reply that would take a while to speak aloud to the user',
       // Stream 40 chunks @ 25 ms = ~1 s of speaking, ample time for the
       // over-the-wire barge-in frame to land mid-stream.
-      kokoro: slowKokoro(40, 25),
+      tts: slowKokoro(40, 25),
       makeVad: () =>
         new ScriptedVad(['utterance_start', 'utterance_end', 'utterance_start', 'utterance_end']),
     });

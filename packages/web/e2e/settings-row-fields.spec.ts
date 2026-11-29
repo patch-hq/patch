@@ -20,7 +20,7 @@ const FIELDS = [
   { testid: 'manager-quiet-start', page: 'manager', minWidth: 90 },
   { testid: 'manager-quiet-end', page: 'manager', minWidth: 90 },
   { testid: 'manager-address-word', page: 'manager', minWidth: 90 },
-  { testid: 'kokoro-voice', page: 'voice', minWidth: 90 },
+  { testid: 'tts-voice', page: 'voice', minWidth: 90 },
 ] as const;
 
 async function openPage(page: Page, name: string): Promise<void> {
@@ -112,7 +112,7 @@ test.describe('Settings rows — label and value are distinct, bordered fields',
     }) => {
       await page.setViewportSize({ width, height: 800 });
       await openPage(page, 'voice');
-      const fit = await page.getByTestId('kokoro-voice').evaluate((el) => {
+      const fit = await page.getByTestId('tts-voice').evaluate((el) => {
         const select = el as HTMLSelectElement;
         const cs = getComputedStyle(select);
         const ctx = document.createElement('canvas').getContext('2d');

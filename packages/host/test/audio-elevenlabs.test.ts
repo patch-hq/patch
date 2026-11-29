@@ -10,9 +10,9 @@ import {
   ELEVENLABS_ANNOUNCE_MODEL,
   ELEVENLABS_LIVE_MODEL,
   createElevenLabs,
-  createRoutedTts,
 } from '../src/audio/elevenlabs.js';
-import type { KokoroBackend } from '../src/audio/kokoro.js';
+import { createTtsRouter, type TtsBackend } from '../src/audio/tts.js';
+import type { TtsBackendId } from '@patch/wire';
 import { speechCostUsd, type SpeechUsage } from '../src/audio/voiceCost.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 
@@ -189,27 +189,37 @@ describe('ElevenLabsBackend.listVoices', () => {
   });
 });
 
-describe('createRoutedTts', () => {
-  const fake = (name: string): KokoroBackend => ({
-    synthesize: vi.fn().mockRejectedValue(new Error(`${name} down`)),
-    isReady: () => name === 'kokoro',
+describe('createTtsRouter', () => {
+  const fake = (id: TtsBackendId): TtsBackend => ({
+    id,
+    synthesize: vi.fn().mockRejectedValue(new Error(`${id} down`)),
+    listVoices: vi.fn().mockResolvedValue([]),
+    isReady: () => id === 'kokoro',
     close: vi.fn().mockResolvedValue(undefined),
   });
 
   test('uses only the chosen engine and never falls back when it fails', async () => {
-    const kokoro = fake('kokoro');
-    const eleven = fake('eleven');
-    let choice: 'kokoro' | 'elevenlabs' = 'elevenlabs';
-    const tts = createRoutedTts({ kokoro, elevenlabs: eleven, choice: () => choice });
-    await expect(tts.synthesize('x', 'v')).rejects.toThrow('eleven down');
-    expect(kokoro.synthesize).not.toHaveBeenCalled();
+    const backends = {
+      kokoro: fake('kokoro'),
+      elevenlabs: fake('elevenlabs'),
+      openai: fake('openai'),
+      gemini: fake('gemini'),
+    };
+    let choice: TtsBackendId = 'elevenlabs';
+    const tts = createTtsRouter(backends, () => choice);
+    await expect(tts.synthesize('x', 'v')).rejects.toThrow('elevenlabs down');
     expect(tts.isReady()).toBe(false);
+    for (const id of ['openai', 'gemini'] as const) {
+      choice = id;
+      await expect(tts.synthesize('x', 'v')).rejects.toThrow(`${id} down`);
+    }
     choice = 'kokoro';
     await expect(tts.synthesize('x', 'v')).rejects.toThrow('kokoro down');
     expect(tts.isReady()).toBe(true);
+    // Each engine was asked only when chosen; none was tried instead of another.
+    for (const b of Object.values(backends)) expect(b.synthesize).toHaveBeenCalledTimes(1);
     await tts.close();
-    expect(kokoro.close).toHaveBeenCalled();
-    expect(eleven.close).toHaveBeenCalled();
+    for (const b of Object.values(backends)) expect(b.close).toHaveBeenCalled();
   });
 });
 

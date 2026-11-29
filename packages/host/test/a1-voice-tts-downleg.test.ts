@@ -29,7 +29,8 @@ import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createVoiceReplyBridge } from '../src/audio/replyBridge.js';
 import { createWhisper, type WhisperBackend } from '../src/audio/whisper.js';
-import { createKokoro, type KokoroBackend } from '../src/audio/kokoro.js';
+import { createKokoro } from '../src/audio/kokoro.js';
+import type { TtsSpeaker } from '../src/audio/tts.js';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
 
 const SECRET = 'a117-internal-token-aaaaaaaaaaaaaaaa';
@@ -233,7 +234,7 @@ type Handle = AudioServerHandle & { port: number };
 const openHandles: Handle[] = [];
 
 async function startServer(o: {
-  kokoro: KokoroBackend;
+  tts: TtsSpeaker;
   reply: string;
   deltas?: boolean;
   vad?: () => Vad;
@@ -247,7 +248,7 @@ async function startServer(o: {
     logger,
     internalToken: SECRET,
     whisper: o.whisper ?? createWhisper({ backend: 'mock', logger }),
-    kokoro: o.kokoro,
+    tts: o.tts,
     makeVad: o.vad ?? ((): Vad => new MockVad()),
     chatExists: (): boolean => true,
     submitUserTurn: async ({ chatId, onReplyText }) => {
@@ -350,7 +351,7 @@ describe('A1-17 — TTS down leg over the real audio WSS', () => {
       ? createKokoro({ backend: 'real', logger, sidecarUrl: KOKORO_URL })
       : createKokoro({ backend: 'mock', logger });
     const handle = await startServer({
-      kokoro,
+      tts: kokoro,
       reply: 'Banana. Testing one two three.',
       vad: (): Vad => new ScriptedVad(['utterance_start', null, 'utterance_end']),
     });
@@ -400,7 +401,7 @@ describe('A1-17 — TTS down leg over the real audio WSS', () => {
 
   test('a turn whose reply never arrives errors loudly instead of a silent tts_end', async () => {
     const handle = await startServer({
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       reply: '', // turn settles with no assistant text at all
       deltas: false,
       vad: (): Vad => new ScriptedVad(['utterance_start', null, 'utterance_end']),
@@ -439,7 +440,7 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
     // the final) declares it. Everything else stays quiet until the end rather
     // than inventing text.
     const handle = await startServer({
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       reply: 'ok',
       // Never fires utterance_end — the user is still talking.
       vad: (): Vad => new ScriptedVad(['utterance_start']),
@@ -480,7 +481,7 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
       async close() {},
     } as unknown as WhisperBackend;
     const handle = await startServer({
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       reply: 'ok',
       vad: (): Vad => new ScriptedVad(['utterance_start']),
       whisper: streaming,
@@ -514,7 +515,7 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
 describe('A1 — audio.session_end accepts the spec-documented payload', () => {
   test('{reason} with no sessionId is accepted and ends the session', async () => {
     const handle = await startServer({
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       reply: 'unused',
       vad: (): Vad => new ScriptedVad([]),
     });
@@ -539,7 +540,7 @@ describe('A1 — audio.session_end accepts the spec-documented payload', () => {
 
   test('a session_end naming a DIFFERENT session is refused', async () => {
     const handle = await startServer({
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       reply: 'unused',
       vad: (): Vad => new ScriptedVad([]),
     });

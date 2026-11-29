@@ -24,6 +24,7 @@ import {
   type VoiceConfig,
 } from './audio.js';
 import type { VoiceAgentSetting } from './voiceEngines.js';
+import { TTS_BACKEND_PROVIDER, type TtsBackendId } from './tts.js';
 
 /** What a person is trying to use. */
 export type VoiceFeature =
@@ -52,7 +53,7 @@ export interface VoiceSetup {
   config: VoiceConfig;
   agent: VoiceAgentSetting;
   /** The engine that speaks on the host (`host.settings` → `ttsBackend`). */
-  ttsBackend: 'kokoro' | 'elevenlabs';
+  ttsBackend: TtsBackendId;
 }
 
 /** What one host reports. `localEngines` are the on-device engines it has installed. */
@@ -105,9 +106,9 @@ function featureLabel(f: VoiceFeature): string {
 }
 
 function speechNeeds(setup: VoiceSetup): VoiceNeed[] {
-  return setup.ttsBackend === 'elevenlabs'
-    ? [{ kind: 'key', provider: 'elevenlabs', role: 'speech' }]
-    : [{ kind: 'engine', engine: 'kokoro', role: 'speech' }];
+  return setup.ttsBackend === 'kokoro'
+    ? [{ kind: 'engine', engine: 'kokoro', role: 'speech' }]
+    : [{ kind: 'key', provider: TTS_BACKEND_PROVIDER[setup.ttsBackend], role: 'speech' }];
 }
 
 function transcribeNeeds(engine: SpeechToTextEngine): VoiceNeed[] {
@@ -337,7 +338,7 @@ export interface ReportedVoiceHost {
   hostName: string;
   voiceKeys: VoiceKeys;
   voiceLocal: VoiceHostFacts['localEngines'];
-  ttsBackend?: 'kokoro' | 'elevenlabs' | undefined;
+  ttsBackend?: TtsBackendId | undefined;
 }
 
 /**

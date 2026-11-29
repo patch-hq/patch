@@ -1,10 +1,9 @@
 // ElevenLabs text-to-speech, a speech-out backend alongside Kokoro.
 //
-// It fills the same seam Kokoro does (`KokoroBackend`): `synthesize(text, voice)`
-// returns PCM16 mono @ 24 kHz as an async iterator, so the voice session, the
-// house speakers and everything else that speaks need not know which engine is
-// behind it. Audio is requested as `pcm_24000` from the streaming endpoint and
-// handed on as it arrives.
+// It is one of the engines behind the shared `TtsBackend` interface (tts.ts):
+// `synthesize(text, voice)` returns PCM16 mono @ 24 kHz as an async iterator.
+// Audio is requested as `pcm_24000` from the streaming endpoint and handed on
+// as it arrives.
 //
 // NO FALLBACK: no key, no voice, a refused request (bad key, quota spent) or a
 // stream that dies part-way all throw, with the provider's own words. Nothing
@@ -13,7 +12,13 @@
 import { throwIfProviderLimit } from './providerLimits.js';
 import type { Logger } from 'pino';
 import { readKey, type KeySource } from './keySource.js';
-import type { KokoroBackend, KokoroChunk, KokoroSynthesis, SynthOptions } from './kokoro.js';
+import {
+  bodyBytes,
+  synthesisFromBytes,
+  type SynthOptions,
+  type TtsBackend,
+  type TtsSynthesis,
+} from './tts.js';
 import { speechCostUsd, type SpeechUsage } from './voiceCost.js';
 
 export const ELEVENLABS_BASE_URL = 'https://api.elevenlabs.io';
@@ -80,7 +85,8 @@ const missingKey = (): ElevenLabsError =>
     'ElevenLabs is selected for speech but this host has no ELEVEN_LABS_API_KEY. Set it in Settings → Hosts → Keys.',
   );
 
-export class ElevenLabsBackend implements KokoroBackend {
+export class ElevenLabsBackend implements TtsBackend {
+  readonly id = 'elevenlabs' as const;
   private readonly fetchImpl: typeof fetch;
   private readonly baseUrl: string;
   private readonly now: () => number;
@@ -188,7 +194,7 @@ export class ElevenLabsBackend implements KokoroBackend {
     return { id: body.voice_id, name: args.name, category: 'generated' };
   }
 
-  async synthesize(text: string, voice?: string, opts?: SynthOptions): Promise<KokoroSynthesis> {
+  async synthesize(text: string, voice?: string, opts?: SynthOptions): Promise<TtsSynthesis> {
     const key = readKey(this.opts.apiKey);
     if (key === undefined) throw missingKey();
     if (voice === undefined || voice === '') {
@@ -231,81 +237,15 @@ export class ElevenLabsBackend implements KokoroBackend {
     });
     this.opts.logger.info({ model, characters: text.length }, 'elevenlabs: synthesis started');
 
-    const reader = res.body.getReader();
-    let cancelled = false;
-    async function* chunks(): AsyncIterableIterator<KokoroChunk> {
-      let first = true;
-      // A network chunk can end mid-sample; the odd byte waits for the next.
-      let carry: number | undefined;
-      let sawAudio = false;
-      for (;;) {
-        let read: Awaited<ReturnType<typeof reader.read>>;
-        try {
-          read = await reader.read();
-        } catch (err) {
-          if (cancelled) return;
-          throw new ElevenLabsError(`ElevenLabs stream failed: ${(err as Error).message}`);
-        }
-        if (read.done) break;
-        let bytes = read.value;
-        if (carry !== undefined && bytes.length > 0) {
-          const joined = new Uint8Array(bytes.length + 1);
-          joined[0] = carry;
-          joined.set(bytes, 1);
-          bytes = joined;
-          carry = undefined;
-        }
-        if (bytes.length % 2 === 1) {
-          carry = bytes[bytes.length - 1];
-          bytes = bytes.subarray(0, bytes.length - 1);
-        }
-        if (bytes.length === 0) continue;
-        const pcm = new Int16Array(bytes.length / 2);
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-        for (let i = 0; i < pcm.length; i++) pcm[i] = view.getInt16(i * 2, true);
-        sawAudio = true;
-        yield { pcm, first };
-        first = false;
-      }
-      if (!sawAudio && !cancelled) {
-        throw new ElevenLabsError('ElevenLabs returned an empty audio stream');
-      }
-    }
-    return {
-      iterator: chunks(),
-      cancel: async () => {
-        cancelled = true;
-        abort.abort();
-        await reader.cancel().catch(() => undefined);
-      },
-    };
+    return synthesisFromBytes(
+      bodyBytes(res.body),
+      abort,
+      'ElevenLabs',
+      (m) => new ElevenLabsError(m),
+    );
   }
 }
 
 export function createElevenLabs(opts: CreateElevenLabsOptions): ElevenLabsBackend {
   return new ElevenLabsBackend(opts);
-}
-
-/**
- * Speech-out as the session sees it: Kokoro or ElevenLabs, chosen in Settings
- * and read on every utterance so a change applies to the next one. The choice
- * is exclusive: the unchosen engine is never consulted, and a failure in the
- * chosen one is not routed to the other.
- */
-export type TtsChoice = 'kokoro' | 'elevenlabs';
-
-export function createRoutedTts(deps: {
-  kokoro: KokoroBackend;
-  elevenlabs: KokoroBackend;
-  choice: () => TtsChoice;
-}): KokoroBackend {
-  const active = (): KokoroBackend =>
-    deps.choice() === 'elevenlabs' ? deps.elevenlabs : deps.kokoro;
-  return {
-    synthesize: (text, voice, opts) => active().synthesize(text, voice, opts),
-    isReady: () => active().isReady(),
-    close: async () => {
-      await Promise.all([deps.kokoro.close(), deps.elevenlabs.close()]);
-    },
-  };
 }

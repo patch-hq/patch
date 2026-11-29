@@ -290,6 +290,8 @@ const SETTING_KEYS: Record<string, string> = {
   'kokoro-voice': 'kokoroVoice',
   'tts-backend': 'ttsBackend',
   'elevenlabs-voice': 'elevenLabsVoice',
+  'openai-voice': 'openaiVoice',
+  'gemini-voice': 'geminiVoice',
   'elevenlabs-model': 'elevenLabsModel',
   'dictation-pause': 'dictationPauseSeconds',
   'turn-detection': 'dictationTurnDetection',

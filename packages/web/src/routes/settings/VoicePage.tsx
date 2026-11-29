@@ -6,7 +6,6 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { DeviceAnswer } from '@patch/wire/audio';
-import { HOST_KOKORO_VOICES, kokoroVoiceLabel } from '@patch/wire/direct-call';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { AddDevice } from '../../components/AddDevice.js';
@@ -17,7 +16,14 @@ import { VoiceProfilesGroup } from './VoiceProfilesGroup.js';
 import { CatalogLine, VoiceAgentGroup, useVoiceCatalog } from './VoiceAgentGroup.js';
 import { DirectCallsGroup } from './DirectCallsGroup.js';
 import { Group, Note, Pills, Row, SettingsPage } from './ui.js';
-import { DEFAULT_VOICE_DEVICE_PROMPT, PAUSE_WHEN_QUIET_CHOICES } from '@patch/wire';
+import {
+  DEFAULT_VOICE_DEVICE_PROMPT,
+  PAUSE_WHEN_QUIET_CHOICES,
+  TTS_BACKEND_LABEL,
+  TTS_VOICE_SETTING,
+  TtsBackendId,
+  type TtsVoiceList,
+} from '@patch/wire';
 import { PromptRow } from './PromptRow.js';
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
@@ -34,6 +40,7 @@ export function VoicePage(): JSX.Element {
       <VoiceAgentGroup />
       <AgentsCallingGroup />
       <CallsGroup />
+      <SpokenSpeechGroup />
       <DirectCallsGroup />
       <UsageGroup />
       <VoiceDevicesGroup />
@@ -106,34 +113,46 @@ function CallsGroup(): JSX.Element {
   );
 }
 
-/** The account's ElevenLabs voices for host speech, listed by whichever online host holds the key. */
-function ElevenLabsVoiceRow(): JSX.Element {
-  const elevenLabsVoice = usePreferencesStore((s) => s.preferences.elevenLabsVoice);
-  const loaded = usePreferencesStore((s) => s.loaded);
+/** The voices an engine offers, as the first online host that read them reports (`host.host.ttsVoices`). */
+function useTtsVoices(engine: TtsBackendId): TtsVoiceList | undefined {
   const hosts = usePresenceStore((s) => s.hosts);
-  const reports = Object.values(hosts).flatMap((h) => (h.host ? [h.host] : []));
-  const voices = reports.find((h) => h.elevenLabsVoices !== undefined)?.elevenLabsVoices;
-  const error = reports.find((h) => h.elevenLabsVoicesError !== undefined)?.elevenLabsVoicesError;
+  return Object.values(hosts)
+    .map((h) => h.host?.ttsVoices?.[engine])
+    .find((list) => list !== undefined);
+}
+
+/** The voice for the chosen speech engine, from that engine's own list. */
+function TtsVoiceRow({ engine }: { engine: TtsBackendId }): JSX.Element {
+  const setting = TTS_VOICE_SETTING[engine];
+  const current = usePreferencesStore((s) => s.preferences[setting]);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  const list = useTtsVoices(engine);
+  const voices = list !== undefined && 'voices' in list ? list.voices : undefined;
+  const label = TTS_BACKEND_LABEL[engine];
   return (
     <Row
       title="Voice"
       sub={
-        error !== undefined
-          ? `Could not list ElevenLabs voices: ${error}`
-          : voices === undefined
-            ? 'Add an ElevenLabs key in Settings → Providers to list voices'
-            : undefined
+        list === undefined
+          ? engine === 'kokoro'
+            ? 'No host is online to list voices'
+            : `Add ${label} key in Settings → Providers to list voices`
+          : 'error' in list
+            ? `Could not list ${label} voices: ${list.error}`
+            : current === undefined && engine === 'kokoro'
+              ? 'Each host’s Kokoro default'
+              : undefined
       }
-      testid="voice-elevenlabs-voice-row"
+      testid="tts-voice-row"
     >
       <select
         aria-label="Voice"
-        data-testid="elevenlabs-voice"
-        value={elevenLabsVoice ?? ''}
+        data-testid="tts-voice"
+        value={current ?? ''}
         disabled={!loaded || voices === undefined}
-        onChange={(e) => void patchShared('voice', { elevenLabsVoice: e.target.value })}
+        onChange={(e) => void patchShared('voice', { [setting]: e.target.value })}
       >
-        {elevenLabsVoice === undefined ? <option value="">—</option> : null}
+        {current === undefined ? <option value="">—</option> : null}
         {(voices ?? []).map((v) => (
           <option key={v.id} value={v.id}>
             {v.name}
@@ -145,35 +164,33 @@ function ElevenLabsVoiceRow(): JSX.Element {
 }
 
 /**
- * A voice device answering directly (spec/16): its words are transcribed on
- * the chat's host, every turn goes to the chat's agent, and the reply is read
- * out on the host by Kokoro or ElevenLabs. The same speech reads out
- * announcements on house speakers.
+ * The speech engine and voice for everything Patch says outside a voice-agent
+ * call (spec/07 § Speaking with no session open): spoken alerts, read-aloud,
+ * house speakers, and the replies a direct call reads out.
  */
-function DeviceDirectRows(): JSX.Element {
-  const kokoroVoice = usePreferencesStore((s) => s.preferences.kokoroVoice);
+function SpokenSpeechGroup(): JSX.Element {
   const ttsBackend = usePreferencesStore((s) => s.preferences.ttsBackend) ?? 'kokoro';
   const elevenLabsModel = usePreferencesStore((s) => s.preferences.elevenLabsModel);
   const loaded = usePreferencesStore((s) => s.loaded);
   const catalog = useVoiceCatalog('elevenlabs');
   const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
   return (
-    <>
+    <Group label="Spoken alerts and replies" testid="settings-spoken-speech">
       <Row
-        title="Read replies with"
-        sub="Every turn goes to the chat’s agent; its reply is read out."
+        title="Speak with"
+        sub="Alerts, read-aloud and replies read out on a host."
         testid="voice-local-tts"
       >
         <Pills
           label="Speech engine"
           value={ttsBackend}
-          options={['kokoro', 'elevenlabs'] as const}
-          labels={{ kokoro: 'Kokoro (free)', elevenlabs: 'ElevenLabs' }}
+          options={TtsBackendId.options}
+          labels={TTS_BACKEND_LABEL}
           testid="tts-backend"
           onChange={(v) => void patchShared('speech engine', { ttsBackend: v })}
         />
       </Row>
-      {ttsBackend === 'elevenlabs' ? <ElevenLabsVoiceRow /> : null}
+      <TtsVoiceRow engine={ttsBackend} />
       {ttsBackend === 'elevenlabs' ? (
         <Row
           title="Model"
@@ -203,29 +220,7 @@ function DeviceDirectRows(): JSX.Element {
           </select>
         </Row>
       ) : null}
-      {ttsBackend === 'elevenlabs' ? null : (
-        <Row
-          title="Voice"
-          sub={kokoroVoice === undefined ? 'Each host’s Kokoro default' : undefined}
-          testid="voice-kokoro-voice-row"
-        >
-          <select
-            aria-label="Voice"
-            data-testid="kokoro-voice"
-            value={kokoroVoice ?? ''}
-            disabled={!loaded}
-            onChange={(e) => void patchShared('voice', { kokoroVoice: e.target.value })}
-          >
-            {kokoroVoice === undefined ? <option value="">—</option> : null}
-            {HOST_KOKORO_VOICES.map((id) => (
-              <option key={id} value={id}>
-                {kokoroVoiceLabel(id)}
-              </option>
-            ))}
-          </select>
-        </Row>
-      )}
-    </>
+    </Group>
   );
 }
 
@@ -344,7 +339,6 @@ function DeviceAnswerRow(): JSX.Element {
           }
         />
       </Row>
-      {voiceConfig.deviceAnswer === 'direct' ? <DeviceDirectRows /> : null}
     </>
   );
 }

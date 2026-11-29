@@ -16,7 +16,7 @@ import type { AudioSurfaceKind, AudioSessionMode } from '@patch/wire/audio';
 import type { AudioEvent } from '@patch/wire/audio';
 import type { Vad } from './vad.js';
 import type { LiveTranscriptStream, WhisperBackend } from './whisper.js';
-import type { KokoroBackend, KokoroSynthesis } from './kokoro.js';
+import type { TtsSpeaker, TtsSynthesis } from './tts.js';
 import { modeRequiresAddress } from '@patch/wire/audio';
 import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
 import { isStockHallucination } from './partial-filter.js';
@@ -64,7 +64,7 @@ export interface SessionInit {
 export interface SessionDeps {
   vad: Vad;
   whisper: WhisperBackend;
-  kokoro: KokoroBackend;
+  tts: TtsSpeaker;
   logger: Logger;
   /**
    * Forward an audio control event back to the surface WS. Binary PCM
@@ -99,7 +99,7 @@ export interface SessionDeps {
    * so a settings change takes effect on the next utterance without a session
    * restart.
    */
-  getKokoroVoice?: () => string | undefined;
+  getTtsVoice?: () => string | undefined;
   /**
    * Optional hook for fanout WireEvents (e.g. emitting the user's
    * transcribed message into chat history via the existing emit pipeline).
@@ -250,7 +250,7 @@ export class VoiceSession implements VoiceSessionLike {
   /** Pre-allocated linear buffer for the live utterance. */
   private readonly utterance: Int16Array = new Int16Array(UTTERANCE_CAP_SAMPLES);
   private utteranceLen = 0;
-  private kokoroStream?: KokoroSynthesis;
+  private ttsStream?: TtsSynthesis;
   private bargedIn = false;
   private speakPromise?: Promise<void>;
   // --- streaming-TTS turn state (spec/07 § Voice reply) ---
@@ -537,9 +537,9 @@ export class VoiceSession implements VoiceSessionLike {
       if (this.state === 'speaking') {
         // Barge-in: kill TTS, drop buffered audio, go to listening.
         this.bargedIn = true;
-        if (this.kokoroStream) {
-          await this.kokoroStream.cancel();
-          this.kokoroStream = undefined;
+        if (this.ttsStream) {
+          await this.ttsStream.cancel();
+          this.ttsStream = undefined;
         }
         this.deps.sendAudio({
           type: 'audio.barge_in',
@@ -882,9 +882,9 @@ export class VoiceSession implements VoiceSessionLike {
     // live VAD on the mock mic. THEN process the new utterance.
     if (this.state === 'speaking') {
       this.bargedIn = true;
-      if (this.kokoroStream) {
-        await this.kokoroStream.cancel();
-        this.kokoroStream = undefined;
+      if (this.ttsStream) {
+        await this.ttsStream.cancel();
+        this.ttsStream = undefined;
       }
       this.deps.sendAudio({
         type: 'audio.barge_in',
@@ -1015,7 +1015,7 @@ export class VoiceSession implements VoiceSessionLike {
     // instead of waiting for the whole turn to finish. `onReplyText` feeds
     // incremental text in; endStream flushes the tail + fires the closing
     // tts_end. Barge-in still works — onMicFrame checks `state === 'speaking'`
-    // (set by the first sentence's speak()) and cancels the live kokoroStream.
+    // (set by the first sentence's speak()) and cancels the live ttsStream.
     this.beginStream();
     let reply: string;
     try {
@@ -1143,11 +1143,11 @@ export class VoiceSession implements VoiceSessionLike {
     // beginStream); a single-shot speak() resets it here.
     if (!this.streamingTurn) this.bargedIn = false;
     const ttsStart = Date.now();
-    let stream: KokoroSynthesis;
+    let stream: TtsSynthesis;
     try {
       // A turn in a conversation wants its first audio fast; a one-off
       // announcement (a house speaker, a spoken briefing) wants quality.
-      stream = await this.deps.kokoro.synthesize(text, this.deps.getKokoroVoice?.(), {
+      stream = await this.deps.tts.synthesize(text, this.deps.getTtsVoice?.(), {
         purpose: this.streamingTurn || this.init.role === 'voice-call' ? 'live' : 'announce',
       });
     } catch (err) {
@@ -1159,7 +1159,7 @@ export class VoiceSession implements VoiceSessionLike {
       if (!this.streamingTurn) this.setState('listening');
       return;
     }
-    this.kokoroStream = stream;
+    this.ttsStream = stream;
     let firstFrameLatency: number | undefined;
     // Count what actually left for the surface. A synthesis that yields no
     // audio at all is a FAILURE, not a quiet success — it must never be
@@ -1278,7 +1278,7 @@ export class VoiceSession implements VoiceSessionLike {
         audioErrorFor(err, 'kokoro_unavailable', (err as Error).message, this.init.sessionId),
       );
     } finally {
-      this.kokoroStream = undefined;
+      this.ttsStream = undefined;
       // A streamed sentence is NOT the end of the turn — the turn's endStream
       // fires the single closing tts_end / 'listening' once all sentences drain.
       // Only a single-shot speak() finalises here.
@@ -1411,9 +1411,9 @@ export class VoiceSession implements VoiceSessionLike {
 
   async close(): Promise<void> {
     this.closeLiveStream();
-    if (this.kokoroStream) {
-      await this.kokoroStream.cancel();
-      this.kokoroStream = undefined;
+    if (this.ttsStream) {
+      await this.ttsStream.cancel();
+      this.ttsStream = undefined;
     }
   }
 }

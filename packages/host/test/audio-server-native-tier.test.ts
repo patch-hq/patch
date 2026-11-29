@@ -140,7 +140,7 @@ describe('audio server — voice config matrix selection', () => {
       logger,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger }),
-      kokoro: createKokoro({ backend: 'mock', logger }),
+      tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
       submitUserTurn: async () => 'mock reply',
       chatExists: () => true,

@@ -318,14 +318,14 @@ describe('Agents calling you and Calls', () => {
 });
 
 describe('Voice devices answer with', () => {
-  it('Direct shows the host speech rows; Voice agent hands the device to the voice agent', async () => {
+  it('shows the speech rows whichever way devices answer; Voice agent hands the device to the voice agent', async () => {
     const server = setup();
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('voice-device-answer-direct')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(screen.getByTestId('kokoro-voice')).toBeInTheDocument();
+    expect(screen.getByTestId('tts-voice')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('voice-device-answer-agent'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect((server.writes[0]!.voiceConfig as { deviceAnswer: string }).deviceAnswer).toBe('agent');

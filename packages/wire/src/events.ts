@@ -80,6 +80,7 @@ import {
 } from './watch-check-in-prompt.js';
 import { HostProviderKey, ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
 import { HostVoiceLimit } from './providerLimit.js';
+import { HostTtsVoices, TtsBackendId } from './tts.js';
 import { AcpAgentConfig, parseAcpModel } from './acpAgents.js';
 import { MODEL_ENDPOINT_ID, ModelEndpoints } from './modelEndpoints.js';
 import {
@@ -2938,9 +2939,13 @@ export const SharedSettings = z
     /** Absent until one is chosen: each host then uses its Kokoro default. */
     kokoroVoice: z.string().min(1).optional(),
     /** Which engine speaks: absent is Kokoro. */
-    ttsBackend: z.enum(['kokoro', 'elevenlabs']).optional(),
+    ttsBackend: TtsBackendId.optional(),
     /** The ElevenLabs voice id to speak with, from the account's own list. */
     elevenLabsVoice: z.string().min(1).optional(),
+    /** The OpenAI speech voice. */
+    openaiVoice: z.string().min(1).optional(),
+    /** The Gemini speech voice. */
+    geminiVoice: z.string().min(1).optional(),
     /** The ElevenLabs speech model id, from the provider's own list. Absent: the low-latency model for conversation, the full one for announcements. */
     elevenLabsModel: z.string().min(1).optional(),
     /**
@@ -3934,19 +3939,17 @@ export const HostInfoEvent = z
      * not installed or the voice has never been set.
      */
     kokoroVoice: z.string().min(1).optional(),
-    /** The speech engine and ElevenLabs voice this host is using (`host.settings`). */
-    ttsBackend: z.enum(['kokoro', 'elevenlabs']).optional(),
+    /** The speech engine and voices this host is using (`host.settings`). */
+    ttsBackend: TtsBackendId.optional(),
     elevenLabsVoice: z.string().min(1).optional(),
+    openaiVoice: z.string().min(1).optional(),
+    geminiVoice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
     /**
-     * The voices on this host's ElevenLabs account, cloned and designed ones
-     * included. Present only while the host holds a key; `elevenLabsVoicesError`
-     * says why the list could not be fetched instead.
+     * What this host read from each speech engine's own API: its voices, or why
+     * the read failed. An engine the host cannot reach (no key) is absent.
      */
-    elevenLabsVoices: z
-      .array(z.object({ id: z.string().min(1), name: z.string(), category: z.string().optional() }))
-      .optional(),
-    elevenLabsVoicesError: z.string().optional(),
+    ttsVoices: HostTtsVoices.optional(),
     /**
      * What this host read from each voice provider's API for Settings → Voice
      * calls (spec/07 § The voice agent, § Direct calls): models, voices, speech

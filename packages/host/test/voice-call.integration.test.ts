@@ -167,7 +167,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
       logger: silent,
       internalToken: SECRET,
       whisper: createWhisper({ backend: 'mock', logger: silent }),
-      kokoro: createKokoro({ backend: 'mock', logger: silent }),
+      tts: createKokoro({ backend: 'mock', logger: silent }),
       makeVad: () => new MockVad(),
       chatExists: (chatId) => chatId.startsWith('chat-'),
       getVoiceConfig: () => config,

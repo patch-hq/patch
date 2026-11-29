@@ -19,40 +19,9 @@ import type { ChildProcess } from 'node:child_process';
 import { existsSync as existsSyncFs } from 'node:fs';
 import { PersistentWsClient } from './persistent-ws.js';
 import { killOnHostExit, reclaimPort } from './sidecarGuard.js';
-
-export interface KokoroChunk {
-  /** PCM16 mono @ 24 kHz. */
-  pcm: Int16Array;
-  /** First chunk of an utterance — timestamp deltas anchor here. */
-  first: boolean;
-}
-
-export interface KokoroSynthesis {
-  iterator: AsyncIterableIterator<KokoroChunk>;
-  /** Cancel: stops the sidecar mid-stream. Idempotent. */
-  cancel(): Promise<void>;
-}
-
-/**
- * What a synthesis is for. `live` is a turn in a conversation, where the first
- * audio matters most; `announce` is something said once to a room or a briefing,
- * where quality matters more. A backend with one model ignores it.
- */
-export interface SynthOptions {
-  purpose?: 'live' | 'announce';
-}
-
-export interface KokoroBackend {
-  /**
-   * Synthesise `text` as PCM audio. `voice` is an optional per-call override
-   * (one of the standard Kokoro v1 voice names, e.g. 'af_heart'). When absent
-   * the sidecar uses its configured default.
-   */
-  synthesize(text: string, voice?: string, opts?: SynthOptions): Promise<KokoroSynthesis>;
-  /** True iff the sidecar is alive + accepting requests. */
-  isReady(): boolean;
-  close(): Promise<void>;
-}
+import type { TtsVoice } from '@patch/wire';
+import { HOST_KOKORO_VOICES, kokoroVoiceLabel } from '@patch/wire/direct-call';
+import type { TtsBackend, TtsChunk, TtsSynthesis } from './tts.js';
 
 export type KokoroBackendKind = 'off' | 'real' | 'mock';
 
@@ -95,7 +64,12 @@ export interface CreateKokoroOptions {
 /** Default loopback port the spawned Kokoro sidecar listens on. */
 export const DEFAULT_KOKORO_PORT = 5019;
 
-export function createKokoro(opts: CreateKokoroOptions): KokoroBackend {
+/** The voices Kokoro's sidecar speaks in (its own fixed set, not read from a provider). */
+async function kokoroVoices(): Promise<TtsVoice[]> {
+  return HOST_KOKORO_VOICES.map((id) => ({ id, name: kokoroVoiceLabel(id) }));
+}
+
+export function createKokoro(opts: CreateKokoroOptions): TtsBackend {
   if (opts.backend === 'off') return new UnconfiguredKokoroBackend();
   if (opts.backend === 'mock') return new MockKokoroBackend();
   return new RealKokoroBackend(opts);
@@ -107,7 +81,7 @@ export function createKokoro(opts: CreateKokoroOptions): KokoroBackend {
  * installed or removed) and swaps to it, closing the old one. The change takes
  * effect at once rather than at the next restart.
  */
-export interface FollowingKokoro extends KokoroBackend {
+export interface FollowingKokoro extends TtsBackend {
   /** Re-read the wanted backend; returns the new kind if it changed, else undefined. */
   refresh(): KokoroBackendKind | undefined;
   readonly kind: KokoroBackendKind;
@@ -115,7 +89,7 @@ export interface FollowingKokoro extends KokoroBackend {
 
 export function createFollowingKokoro(opts: {
   wanted: () => KokoroBackendKind;
-  build: (kind: KokoroBackendKind) => KokoroBackend;
+  build: (kind: KokoroBackendKind) => TtsBackend;
 }): FollowingKokoro {
   let kind = opts.wanted();
   let current = opts.build(kind);
@@ -123,6 +97,8 @@ export function createFollowingKokoro(opts: {
     get kind() {
       return kind;
     },
+    id: 'kokoro',
+    listVoices: () => current.listVoices(),
     synthesize: (text, voice, o) => current.synthesize(text, voice, o),
     isReady: () => current.isReady(),
     close: () => current.close(),
@@ -144,8 +120,12 @@ export function createFollowingKokoro(opts: {
  * no voice — that must not stop the host booting, and must not silently
  * produce silence when something asks it to speak.
  */
-class UnconfiguredKokoroBackend implements KokoroBackend {
-  async synthesize(): Promise<KokoroSynthesis> {
+class UnconfiguredKokoroBackend implements TtsBackend {
+  readonly id = 'kokoro' as const;
+  listVoices(): Promise<TtsVoice[]> {
+    return kokoroVoices();
+  }
+  async synthesize(): Promise<TtsSynthesis> {
     throw new Error(
       'Text-to-speech is not configured on this host. Voice is an optional component: ' +
         'install it from Settings → Hosts, or set KOKORO_BACKEND=real with KOKORO_MODEL_PATH. ' +
@@ -217,14 +197,18 @@ export function validateKokoroModel(
  * generator returns on the next chunk boundary), so barge-in cuts the audio.
  */
 const MOCK_TTS_CHUNK_INTERVAL_MS = 80;
-class MockKokoroBackend implements KokoroBackend {
-  async synthesize(text: string, _voice?: string): Promise<KokoroSynthesis> {
+class MockKokoroBackend implements TtsBackend {
+  readonly id = 'kokoro' as const;
+  listVoices(): Promise<TtsVoice[]> {
+    return kokoroVoices();
+  }
+  async synthesize(text: string, _voice?: string): Promise<TtsSynthesis> {
     let cancelled = false;
     // ~1 chunk per 6 chars, clamped to [3, 48] → a short "yes" still streams a
     // few frames; a multi-sentence reply streams for ~1–4s at 80ms/chunk.
     const len = Math.max(1, text.trim().length);
     const chunks = Math.min(48, Math.max(3, Math.ceil(len / 6)));
-    async function* gen(): AsyncIterableIterator<KokoroChunk> {
+    async function* gen(): AsyncIterableIterator<TtsChunk> {
       for (let i = 0; i < chunks; i++) {
         if (cancelled) return;
         if (i > 0) {
@@ -260,7 +244,11 @@ class MockKokoroBackend implements KokoroBackend {
  *
  * NO FALLBACK: missing model path / failed spawn → throws on synthesize().
  */
-class RealKokoroBackend implements KokoroBackend {
+class RealKokoroBackend implements TtsBackend {
+  readonly id = 'kokoro' as const;
+  listVoices(): Promise<TtsVoice[]> {
+    return kokoroVoices();
+  }
   private readonly opts: CreateKokoroOptions;
   private readonly port: number;
   private proc?: ChildProcess;
@@ -359,7 +347,7 @@ class RealKokoroBackend implements KokoroBackend {
     for (const fail of [...this.deathListeners]) fail(err);
   }
 
-  async synthesize(text: string, voice?: string): Promise<KokoroSynthesis> {
+  async synthesize(text: string, voice?: string): Promise<TtsSynthesis> {
     await this.ensureProcess();
     const client = this.getClient();
     const requestId = `k-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -368,8 +356,8 @@ class RealKokoroBackend implements KokoroBackend {
     // Why the synthesis failed, thrown from the iterator so the caller reports
     // the real reason rather than an empty stream.
     let failure: Error | undefined;
-    const queue: KokoroChunk[] = [];
-    let waiter: ((c: KokoroChunk | null) => void) | undefined;
+    const queue: TtsChunk[] = [];
+    let waiter: ((c: TtsChunk | null) => void) | undefined;
     let first = true;
 
     // Persistent WS protocol: client sends `{requestId,text[,voice]}` text frame;
@@ -396,7 +384,7 @@ class RealKokoroBackend implements KokoroBackend {
           const pcm = new Int16Array(data.byteLength >>> 1);
           const bytes = new Uint8Array(pcm.buffer);
           bytes.set(data);
-          const chunk: KokoroChunk = { pcm, first };
+          const chunk: TtsChunk = { pcm, first };
           first = false;
           if (waiter) {
             waiter(chunk);
@@ -450,7 +438,7 @@ class RealKokoroBackend implements KokoroBackend {
       client.sendOutOfBand(JSON.stringify({ requestId, cancel: true }));
     };
 
-    async function* gen(): AsyncIterableIterator<KokoroChunk> {
+    async function* gen(): AsyncIterableIterator<TtsChunk> {
       // BUGFIX: always drain `queue` before honouring `done`. If several
       // binary frames + the `{end:true}` frame arrive in the same
       // synchronous event-loop turn (faster than the consumer drains them),
@@ -471,7 +459,7 @@ class RealKokoroBackend implements KokoroBackend {
           if (failure) throw failure;
           return;
         }
-        const next = await new Promise<KokoroChunk | null>((resolve) => {
+        const next = await new Promise<TtsChunk | null>((resolve) => {
           waiter = resolve;
         });
         if (next === null) {

@@ -21,7 +21,13 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { LimitBehaviour, McpServerList, PermissionMode, ToolGroup } from '@patch/wire';
+import {
+  LimitBehaviour,
+  McpServerList,
+  PermissionMode,
+  ToolGroup,
+  TtsBackendId,
+} from '@patch/wire';
 import type { Logger } from 'pino';
 
 const HostStateFile = z
@@ -62,9 +68,11 @@ const HostStateFile = z
      * Absent means use the sidecar's own default ('af_heart').
      */
     kokoroVoice: z.string().min(1).optional(),
-    /** Speech engine and ElevenLabs voice (`host.settings`). Absent = Kokoro. */
-    ttsBackend: z.enum(['kokoro', 'elevenlabs']).optional(),
+    /** Speech engine and each non-Kokoro engine's voice (`host.settings`). Absent = Kokoro. */
+    ttsBackend: TtsBackendId.optional(),
     elevenLabsVoice: z.string().min(1).optional(),
+    openaiVoice: z.string().min(1).optional(),
+    geminiVoice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
     /**
      * How many user messages between auto-regen of the chat name
