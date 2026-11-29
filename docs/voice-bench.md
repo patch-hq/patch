@@ -18,7 +18,14 @@ real time, as a surface does, with a quiet room on the mic between words. The
 next turn starts after the previous reply has been played out, not when the host
 reports it finished generating, so nothing is a barge-in.
 
-Calls are made in one hidden throwaway chat that is archived afterwards. The
+The call itself is the shared call line (`@patch/wire/call-line`) and the wire
+codec (`@patch/wire/audio`) that web, desktop and Android use, so a change to
+the wire protocol breaks the script's own tests (`scripts/voice-bench-call.test.mjs`)
+rather than its next run. Like a surface, it ends the call through the server.
+
+Calls are made in one hidden throwaway chat in a temporary folder. Afterwards the
+chat is archived and the folder deleted, and the folder is a system scratch
+path, which Patch keeps out of Recent projects. The
 account's voice agent provider is switched for each run and put back as found,
 including on Ctrl-C. A run stops before a call that could take the total past
 `--budget`.
@@ -31,13 +38,15 @@ about $0.03 on Gemini or OpenAI and about $0.07 on ElevenLabs.
 ```
 node scripts/voice-bench.mjs --server <server url> --host <host name> \
   --credential <file> [--providers gemini,openai,elevenlabs] [--calls 10] \
-  [--budget 5] [--out results.json] [--trace]
+  [--budget 5] [--max-call 0.25] [--out results.json] [--trace]
 ```
 
 - `--host` is the host that runs the chat; its log is read for context sizes.
 - `--credential` is a surface credential for the account, issued on the server
   with `patch-server credential --label voice-bench --out <file>`. Keep it out of
   the repo and revoke it afterwards (`POST /api/auth/revoke`).
+- `--max-call` is the most one call can cost; a run stops before a call that
+  could take the total past `--budget`. Set it near the provider's real price.
 - `--trace` prints every event of every call, for working out a failure.
 
 It prints the table below, and `--out` keeps every call's raw numbers.
@@ -48,24 +57,29 @@ permission); the script then prices credits at the Starter plan's $5 for 30,000.
 
 ## Results
 
-28 November 2026, one Mac host, Patch server 1.1.2256, ten calls of three turns
-per provider, speech by macOS `say`. The tool list the voice carried was the
+Gemini and OpenAI: 28 November 2026, Patch server 1.1.2256. ElevenLabs:
+29 November 2026, release 1.1.2279. One Mac host, ten calls of three turns per
+provider, speech by macOS `say`. The tool list the voice carried was the
 account's own, so the start context includes it.
 
 | Provider   | Model                                                | Calls ok | First audio, median | First audio, p90 | Cost per call | Context at first turn (tokens) | Context growth over a call (tokens) |
 | ---------- | ---------------------------------------------------- | -------- | ------------------- | ---------------- | ------------- | ------------------------------ | ----------------------------------- |
 | Gemini     | models/gemini-2.5-flash-native-audio-preview-12-2025 | 10/10    | 4.2 s               | 5.5 s            | $0.030        | 17,773                         | +637                                |
 | OpenAI     | gpt-realtime-2.1-mini                                | 9/10     | 1.5 s               | 1.8 s            | $0.028        | 9,523                          | +433                                |
-| ElevenLabs | claude-sonnet-5-5 (agent default speech model)       | 2 calls  | 1.4 s               | 6.3 s            | $0.069        | not reported                   | not reported                        |
+| ElevenLabs | claude-sonnet-5-5 (agent default speech model)       | 9/10     | 1.5 s               | 5.8 s            | $0.086        | not reported                   | not reported                        |
 
 Notes:
 
 - The OpenAI call that did not count failed reading the chat's history back
   after the call (the server was being restarted), not in the call.
-- The ElevenLabs row is two calls from an earlier attempt the same day. In the
-  final attempt every ElevenLabs call failed to open: ElevenLabs refused a
-  voice tool's schema (a tool from an attached MCP server, with an `anyOf` in a
-  property) with HTTP 422. Re-run it once that is fixed to replace the row.
+- The ElevenLabs call that did not count failed to start: the agent did not
+  begin within 12 s. The other nine opened. Each call was priced from its
+  credits (4,638 over the nine, $0.77), as the account's key cannot read the plan.
+- First audio on ElevenLabs is quick on the first two turns (about 1.1 to 2.8 s)
+  and slow on the hand-off turn (2.5 to 7 s).
+- On every ElevenLabs call the host left out two Home Assistant tools
+  (`media_player__HassMediaPlayerMute` and `Unmute`) as ElevenLabs cannot take
+  them, and said so as a notice; the calls went on without them.
 - The cost of a call is driven by the start context (instructions and tools)
   that the provider bills again on every turn, not by the calls growing: a
   call's context grew by about 400 to 650 tokens over three turns, from a start

@@ -1,0 +1,89 @@
+// The benchmark's call speaks the wire protocol through the wire package's own
+// codec, so this fails when its frames stop decoding: a fake host decodes every
+// frame the script sends with `decodeAudio` (the host's own check, which is
+// strict), and answers as a real host does.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { dialCall, micFrame, sessionStartFrame, MIC_FRAME_SAMPLES } from './voice-bench-call.mjs';
+import { decodeAudio, encodeAudio } from '../packages/wire/dist/audio.js';
+
+const { WebSocket, WebSocketServer } = createRequire(new URL('../packages/host/', import.meta.url))(
+  'ws',
+);
+
+const claims = { accountId: 'acct', surfaceId: 'surf' };
+const token = `${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
+
+test('the session start frame decodes as the host decodes it', () => {
+  const frame = sessionStartFrame({ minted: { sessionId: 's1', token }, claims, chatId: 'c1' });
+  const ev = decodeAudio(frame);
+  assert.equal(ev.type, 'audio.session_start');
+  assert.equal(ev.sessionId, 's1');
+});
+
+test('a mic frame is raw PCM16, and the wrong size is refused', () => {
+  const pcm = new Int16Array(MIC_FRAME_SAMPLES).fill(7);
+  assert.equal(micFrame(pcm).byteLength, MIC_FRAME_SAMPLES * 2);
+  assert.throws(() => micFrame(new Int16Array(10)), /480 samples/);
+});
+
+test('a call against a host that decodes strictly goes live, streams mic, and ends through the server', async () => {
+  const http = createServer();
+  const wss = new WebSocketServer({ server: http });
+  const seen = { text: [], binary: 0, ended: null, hello: null };
+  wss.on('connection', (ws, req) => {
+    if (req.url === '/ws') {
+      ws.on('message', (d) => {
+        const ev = JSON.parse(d.toString());
+        if (ev.type === 'hello') {
+          seen.hello = ev;
+          ws.send(JSON.stringify({ type: 'auth.ok' }));
+        } else if (ev.type === 'voice.end_call_request') {
+          seen.ended = ev;
+          ws.send(
+            JSON.stringify({
+              type: 'voice.call_ended',
+              requestId: ev.requestId,
+              sessionId: ev.sessionId,
+            }),
+          );
+        }
+      });
+      return;
+    }
+    ws.on('message', (d, isBinary) => {
+      if (isBinary) return void seen.binary++;
+      const ev = decodeAudio(d.toString()); // throws on a frame the host would reject
+      seen.text.push(ev.type);
+      if (ev.type === 'audio.session_start')
+        ws.send(encodeAudio({ type: 'audio.state', sessionId: ev.sessionId, state: 'listening' }));
+    });
+  });
+  await new Promise((r) => http.listen(0, r));
+  const base = `ws://127.0.0.1:${http.address().port}`;
+  try {
+    const call = await dialCall({
+      chatId: 'c1',
+      cred: 'cred',
+      WebSocket,
+      wsUrl: (p) => `${base}${p}`,
+      serverWsUrl: `${base}/ws`,
+      mint: async () => ({ sessionId: 's1', token, audioUrl: '/audio/s1' }),
+      onEvent: () => {},
+      onAudio: () => {},
+    });
+    call.sendMic(new Int16Array(MIC_FRAME_SAMPLES));
+    await new Promise((r) => setTimeout(r, 100));
+    await call.hangUp();
+    assert.equal(seen.text[0], 'audio.session_start');
+    assert.equal(seen.binary, 1);
+    assert.equal(seen.ended.sessionId, 's1');
+    assert.equal(seen.ended.chatId, 'c1');
+  } finally {
+    wss.close();
+    http.close();
+  }
+});

@@ -329,7 +329,7 @@ export function isSpecialThreadFolder(folder: string): boolean {
  *     recent — but it stops covering them the moment `PATCH_HOME` moves, which
  *     is why the path test above is separate;
  *   - is a system scratch dir: `/tmp`, `/var/tmp`, `/private/tmp` (macOS), or
- *     `/var/folders/*` (macOS per-user temp).
+ *     `/var/folders/*` or `/private/var/folders/*` (macOS per-user temp).
  *
  * Explicit user-registered project roots are NOT run through this filter — they
  * are deliberate designations, not recents. Shared by the host registry and
@@ -348,7 +348,10 @@ export function isJunkFolder(folder: string): boolean {
   for (const root of ['/tmp', '/var/tmp', '/private/tmp']) {
     if (folder === root || folder.startsWith(`${root}/`)) return true;
   }
-  if (folder === '/var/folders' || folder.startsWith('/var/folders/')) return true;
+  // macOS reports its per-user temp dir by either name: /var is a link to /private/var.
+  for (const root of ['/var/folders', '/private/var/folders']) {
+    if (folder === root || folder.startsWith(`${root}/`)) return true;
+  }
   return false;
 }
 /**

@@ -8,6 +8,8 @@
 //     [--providers gemini,openai,elevenlabs]  which providers, in order
 //     [--calls 10]                            calls per provider
 //     [--budget 5]                            stop before total spend passes this (USD)
+//     [--max-call 0.25]                       the most one call can cost (USD): a run stops before
+//                                             a call that could take the total past the budget
 //     [--credential ~/.patch/credential.jwt]  a surface credential for the account
 //     [--folder <dir>]                        folder for the throwaway chat (default: a new temp dir)
 //     [--out results.json]                    write the raw results here
@@ -25,6 +27,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { dialCall } from './voice-bench-call.mjs';
 import {
   callUsd,
   contextPerTurn,
@@ -60,7 +63,7 @@ const TRACE = process.argv.includes('--trace'); // print each event of each call
 const t0 = Date.now();
 
 // What a call costs at most, so a run stops before a call that could pass the budget.
-const MAX_CALL_USD = 0.25;
+const MAX_CALL_USD = Number(arg('max-call', '0.25'));
 const FRAME = 480; // 30 ms of 16 kHz PCM16
 const FIRST_AUDIO_MS = 60_000;
 const REPLY_END_MS = 90_000;
@@ -139,90 +142,46 @@ function roomNoise() {
   return f;
 }
 
-/** Send mic frames in real time; `pcm` null is the quiet room. */
-async function sendFrames(ws, pcm) {
-  const frame = pcm ?? roomNoise();
-  ws.send(
-    JSON.stringify({
-      type: 'audio.pcm16',
-      ts: Date.now(),
-      sampleRate: 16000,
-      samples: frame.length,
-    }),
-  );
-  ws.send(Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength));
+/** Send one mic frame and wait out its 30 ms, so audio goes up in real time. */
+async function sendFrame(call, frame) {
+  call.sendMic(frame);
   await sleep(30);
 }
 
-/** One call: connect, run each turn, hang up. Returns what it measured. */
+/** One call: dial it through the shared call line, run each turn, hang up. Returns what it measured. */
 async function placeCall(chatId, clips) {
-  const mint = await api('/api/voice/token', {
-    method: 'POST',
-    body: JSON.stringify({ chatId, role: 'voice-call', surfaceKind: 'desktop' }),
-  });
-  const claims = JSON.parse(Buffer.from(mint.token.split('.')[0], 'base64url').toString('utf8'));
-  const ws = new WebSocket(`${SERVER.replace(/^http/, 'ws')}${mint.audioUrl}`);
-  ws.binaryType = 'arraybuffer';
-  let waiting = null; // { pred, resolve, reject }
   let firstAudioAt = null;
   let replyBytes = 0;
   let ended = false;
-  let failure = null;
-  let listening = false;
-  const wake = () => waiting?.pred() && waiting.resolve();
-  ws.on('message', (data, isBinary) => {
-    if (isBinary) {
+  let sessionId = null;
+  const call = await dialCall({
+    chatId,
+    cred: CRED,
+    WebSocket,
+    wsUrl: (audioUrl) => `${SERVER.replace(/^http/, 'ws')}${audioUrl}`,
+    serverWsUrl: `${SERVER.replace(/^http/, 'ws')}/ws`,
+    mint: () =>
+      api('/api/voice/token', {
+        method: 'POST',
+        body: JSON.stringify({ chatId, role: 'voice-call', surfaceKind: 'desktop' }),
+      }),
+    onAudio: (bytes) => {
       if (firstAudioAt === null) {
         firstAudioAt = Date.now();
         if (TRACE) console.log(`  ${((firstAudioAt - t0) / 1000).toFixed(1)}s first audio`);
       }
-      replyBytes += data.byteLength ?? data.length;
-    } else {
-      const ev = JSON.parse(data.toString());
-      if (TRACE)
+      replyBytes += bytes;
+    },
+    onEvent: (ev) => {
+      if (TRACE && ev.type !== 'audio.heartbeat')
         console.log(
           `  ${((Date.now() - t0) / 1000).toFixed(1)}s ${ev.type}${ev.state ? ` ${ev.state}` : ''}${ev.text ? ` "${ev.text}"` : ''}`,
         );
       if (ev.type === 'audio.tts_end') ended = true;
-      if (ev.type === 'audio.error') failure = new Error(`audio.error ${ev.code}: ${ev.message}`);
-      if (ev.type === 'audio.state' && ev.state === 'listening') listening = true;
-    }
-    if (failure && waiting) waiting.reject(failure);
-    else wake();
+      if (ev.type === 'audio.error') console.warn(`  notice ${ev.code}: ${ev.message}`);
+    },
   });
-  ws.on('close', (code) => waiting?.reject(new Error(`socket closed (${code}) mid-call`)));
-  ws.on('error', (e) => waiting?.reject(e));
-  const until = (what, ms, pred) =>
-    new Promise((resolve, reject) => {
-      if (failure) return reject(failure);
-      if (pred()) return resolve();
-      const t = setTimeout(() => reject(new Error(`${what}: nothing within ${ms / 1000}s`)), ms);
-      waiting = {
-        pred,
-        resolve: () => (clearTimeout(t), (waiting = null), resolve()),
-        reject: (e) => (clearTimeout(t), (waiting = null), reject(e)),
-      };
-    });
-  await new Promise((ok, no) => {
-    const t = setTimeout(() => no(new Error('socket open: nothing within 15s')), 15_000);
-    ws.on('open', () => (clearTimeout(t), ok()));
-  });
-  ws.send(
-    JSON.stringify({
-      type: 'audio.session_start',
-      sessionId: mint.sessionId,
-      accountId: claims.accountId,
-      surfaceId: claims.surfaceId,
-      surfaceKind: 'desktop',
-      chatId,
-      role: 'voice-call',
-      token: mint.token,
-      surfaceHasAec: true,
-      mode: 'call',
-    }),
-  );
-  await until('listening', 30_000, () => listening);
-
+  sessionId = call.line.sessionId;
   const turns = [];
   try {
     for (const clip of clips) {
@@ -231,40 +190,41 @@ async function placeCall(chatId, clips) {
       ended = false;
       for (let i = 0; i < clip.length; i += FRAME) {
         const slice = clip.subarray(i, Math.min(i + FRAME, clip.length));
-        await sendFrames(
-          ws,
+        await sendFrame(
+          call,
           slice.length === FRAME
             ? slice
             : Int16Array.from([...slice, ...new Int16Array(FRAME - slice.length)]),
         );
       }
       const speechEnd = Date.now();
+      call.line.turn('speech_end');
       // The mic stays open and quiet, as it does on a real call, until the reply has been played.
       let turnOver = false;
       const quiet = (async () => {
-        while (!turnOver && ws.readyState === WebSocket.OPEN) await sendFrames(ws, null);
+        while (!turnOver && call.isOpen()) await sendFrame(call, roomNoise());
       })();
-      await until('first audio', FIRST_AUDIO_MS, () => firstAudioAt !== null);
-      const firstAudioMs = firstAudioAt - speechEnd;
-      await until('end of reply', REPLY_END_MS, () => ended);
-      // The host's end of reply comes when the provider has finished generating, which is
-      // faster than real time; a device is still playing it. Speaking before it has
-      // finished would be barging in, so wait out its length (spec/07 § Fixed timings).
-      const replySeconds = replyBytes / 2 / 24000;
-      await sleep(Math.max(0, firstAudioAt + replySeconds * 1000 - Date.now()) + TURN_GAP_MS);
-      turnOver = true;
-      await quiet;
-      turns.push({ firstAudioMs, replySeconds });
+      try {
+        await call.until('first audio', FIRST_AUDIO_MS, () => firstAudioAt !== null);
+        call.line.turn('reply_audio');
+        const firstAudioMs = firstAudioAt - speechEnd;
+        await call.until('end of reply', REPLY_END_MS, () => ended);
+        call.line.turn('reply_end');
+        // The host's end of reply comes when the provider has finished generating, which is
+        // faster than real time; a device is still playing it. Speaking before it has
+        // finished would be barging in, so wait out its length (spec/07 § Fixed timings).
+        const replySeconds = replyBytes / 2 / 24000;
+        await sleep(Math.max(0, firstAudioAt + replySeconds * 1000 - Date.now()) + TURN_GAP_MS);
+        turns.push({ firstAudioMs, replySeconds });
+      } finally {
+        turnOver = true;
+        await quiet;
+      }
     }
   } finally {
-    try {
-      ws.send(JSON.stringify({ type: 'audio.session_end', reason: 'voice-bench complete' }));
-    } catch {
-      /* already closed */
-    }
-    ws.close();
+    await call.hangUp();
   }
-  return { sessionId: mint.sessionId, turns };
+  return { sessionId, turns };
 }
 
 const callLines = (chatId) =>
@@ -272,7 +232,7 @@ const callLines = (chatId) =>
     (e) =>
       e.type === 'chat.message' &&
       e.role === 'system' &&
-      String(e.content).startsWith('[call] Call '),
+      String(e.content).startsWith('[call] Call ended'),
   );
 
 /** Wait for the summary line the host writes when the session ends. */

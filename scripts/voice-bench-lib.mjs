@@ -21,21 +21,22 @@ const num = (s) => Number(s.replaceAll(',', ''));
 
 /**
  * Parse the quiet call line (`packages/host/src/audio/voiceCost.ts`
- * `callSummaryLine`): `[call] Call 0:52 · Gemini Flash · $0.012 · 1,234 tokens
- * in / 56 out`, or for ElevenLabs `… · 1,200 credits · $0.20 · 9,000 left this
- * month`. A part the line leaves off is null, never guessed.
+ * `callSummaryLine`): `[call] Call ended · 0:52 · Gemini Flash · $0.012 ·
+ * 1,234 tokens in / 56 out`, or for ElevenLabs `… · 1,200 credits · $0.20 · 9,000
+ * left this month`, with `· 1 job still running` last when the call owes one. A part the line leaves off is null, never guessed.
  */
 export function parseCallLine(content) {
-  if (!content.startsWith('[call] Call ')) throw new Error(`not a call summary line: ${content}`);
+  if (!content.startsWith('[call] Call ended · '))
+    throw new Error(`not a call summary line: ${content}`);
   const parts = content.slice('[call] '.length).split(' · ');
   const out = {
-    engine: parts[1] ?? null,
+    engine: parts[2] ?? null,
     usd: null,
     credits: null,
     tokensIn: null,
     tokensOut: null,
   };
-  for (const p of parts.slice(2)) {
+  for (const p of parts.slice(3)) {
     let m;
     if ((m = /^\$([\d.]+)$/.exec(p))) out.usd = Number(m[1]);
     else if ((m = /^([\d,]+) credits$/.exec(p))) out.credits = num(m[1]);
