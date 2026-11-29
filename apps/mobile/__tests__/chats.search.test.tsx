@@ -129,7 +129,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   __clearAllMmkv();
   listArchivedSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
-  listHiddenSpy.mockReset().mockResolvedValue({ chats: [] });
+  listHiddenSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
   searchSpy.mockReset().mockResolvedValue(answer([]));
   useChatStore.getState()._reset();
   usePresenceStore.setState({

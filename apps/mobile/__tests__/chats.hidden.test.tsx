@@ -105,7 +105,7 @@ beforeEach(() => {
     deleted: 0,
     automations: 0,
   });
-  listHiddenSpy.mockReset().mockResolvedValue({ chats: [] });
+  listHiddenSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
   hideChatSpy.mockReset().mockResolvedValue({ ok: true });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
@@ -159,7 +159,7 @@ describe('Hidden section — header', () => {
 
 describe('Hidden section — rows', () => {
   it('does not fetch while collapsed; opening fetches ?hidden=only and lists the rows', async () => {
-    listHiddenSpy.mockResolvedValue({ chats: [SERVER_HIDDEN] });
+    listHiddenSpy.mockResolvedValue({ chats: [SERVER_HIDDEN], nextCursor: null });
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
     expect(listHiddenSpy).not.toHaveBeenCalled();
@@ -302,7 +302,7 @@ describe('Hidden section — Show', () => {
 
 describe('Hidden section — search', () => {
   it('a one-character query searches the hidden rows too, under a plain Hidden label', async () => {
-    listHiddenSpy.mockResolvedValue({ chats: [SERVER_HIDDEN] });
+    listHiddenSpy.mockResolvedValue({ chats: [SERVER_HIDDEN], nextCursor: null });
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
     actSync(() =>

@@ -493,22 +493,21 @@ export const api = {
   // response omits them entirely, which would leave the Snoozed section empty
   // until a live `chat.state` happened to arrive.
   listChats: () => request<{ chats: ChatListEntry[] }>('/api/chats?snoozed=include'),
-  // GET /api/chats?archived=only — the Archived section's own list, fetched
-  // when the section opens or a search starts (spec/15 ## Chats tab §7). The
-  // cold-start roster above excludes archived chats, and they are unbounded.
-  // Paged by position (spec/01 § GET /api/chats): `cursor` is the previous
-  // page's `nextCursor`, opaque here. A server released before the cursor
-  // answers with `nextOffset` only, and is paged by `offset`.
-  listArchivedChats: (opts: { limit: number; cursor?: string; offset?: number }) =>
-    request<{ chats: ChatListEntry[]; nextCursor?: string | null; nextOffset?: number | null }>(
+  // GET /api/chats?archived=only and ?hidden=only — the Archived and Hidden
+  // sections' own lists, fetched when a section opens or a search starts (spec/15
+  // ## Chats tab §§5, 7). The cold-start roster above excludes both, and both are
+  // unbounded, so each is paged by position (spec/01 § GET /api/chats): `cursor`
+  // is the previous page's `nextCursor`, opaque here.
+  listArchivedChats: (opts: { limit: number; cursor?: string }) =>
+    request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
       `/api/chats?archived=only&limit=${opts.limit}` +
-        (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`) +
-        (opts.offset === undefined ? '' : `&offset=${opts.offset}`),
+        (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
     ),
-  // GET /api/chats?hidden=only — the Hidden section's own list (spec/04 §
-  // Hidden), fetched when the section opens or a search starts. The cold-start
-  // roster above leaves hidden chats out, exactly as it does archived ones.
-  listHiddenChats: () => request<{ chats: ChatListEntry[] }>('/api/chats?hidden=only'),
+  listHiddenChats: (opts: { limit: number; cursor?: string }) =>
+    request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
+      `/api/chats?hidden=only&limit=${opts.limit}` +
+        (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
+    ),
   // Global chat search (spec/03 § Chat search): names and full transcript text
   // across every chat on every host. The caller trims and enforces
   // CHAT_SEARCH_MIN_QUERY first — the server answers a shorter query with 400.

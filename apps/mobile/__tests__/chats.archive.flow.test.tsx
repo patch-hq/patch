@@ -74,7 +74,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ archived: 0, snoozed: 0, hidden: 0, deleted: 0, automations: 0 });
   listArchivedSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
-  listHiddenSpy.mockReset().mockResolvedValue({ chats: [] });
+  listHiddenSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
   archiveChatSpy.mockReset().mockResolvedValue(undefined);
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });

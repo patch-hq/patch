@@ -60,7 +60,7 @@ vi.mock('../src/api/rest', () => ({
       automations: 0,
     }),
     listArchivedChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
-    listHiddenChats: vi.fn().mockResolvedValue({ chats: [] }),
+    listHiddenChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
     archiveChat: archiveChatSpy,
     pinChat: pinChatSpy,
     deleteChat: deleteChatSpy,
@@ -385,16 +385,14 @@ describe('State filter options (Working / Waiting on you / Failed)', () => {
   });
 
   it('Waiting on you shows only a permission-paused chat', () => {
-    useChatStore
-      .getState()
-      .hydrate([
-        row({
-          chatId: 'waiting-row',
-          folder: 'work',
-          chatStatus: { state: 'waiting_for_user', since: 0 },
-        }),
-        row({ chatId: 'idle-row', folder: 'work' }),
-      ]);
+    useChatStore.getState().hydrate([
+      row({
+        chatId: 'waiting-row',
+        folder: 'work',
+        chatStatus: { state: 'waiting_for_user', since: 0 },
+      }),
+      row({ chatId: 'idle-row', folder: 'work' }),
+    ]);
     const r = renderRN(<ChatsScreen />);
     selectView(r, 'waiting');
     expect(hasText(r.root, 'waiting-row')).toBe(true);

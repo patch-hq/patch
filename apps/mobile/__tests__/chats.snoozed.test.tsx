@@ -33,7 +33,7 @@ vi.mock('../src/api/rest', () => ({
       .fn()
       .mockResolvedValue({ archived: 0, snoozed: 0, hidden: 0, deleted: 0, automations: 0 }),
     listArchivedChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
-    listHiddenChats: vi.fn().mockResolvedValue({ chats: [] }),
+    listHiddenChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
   },
 }));
 
