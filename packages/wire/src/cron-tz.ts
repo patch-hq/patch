@@ -72,6 +72,16 @@ export function isValidTimeZone(tz: string): boolean {
 }
 
 /**
+ * The instant at which `tz`'s wall clock reads the moment `wallAsUtc` encodes
+ * (a wall time written as if it were UTC). The offset is taken at the guess and
+ * again at the result, so a wall time just past a DST change lands correctly.
+ */
+export function zonedWallToEpoch(wallAsUtc: number, tz: string): number {
+  const first = wallAsUtc - tzOffsetMinutes(tz, wallAsUtc) * 60_000;
+  return wallAsUtc - tzOffsetMinutes(tz, first) * 60_000;
+}
+
+/**
  * Throw unless `tz` is a valid IANA zone. NO FALLBACK: a job whose zone this
  * host cannot resolve must be refused at write time, never quietly demoted
  * to UTC — the whole point of the field is that the user's 9am is their 9am.

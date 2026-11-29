@@ -11,16 +11,6 @@ import type { PermissionMode } from '@patch/wire';
 import { isValidTimeZone, type RecurrenceFields } from '@patch/wire';
 
 /**
- * This device's IANA zone, the default for a NEW cron job. `UTC` only when the
- * runtime reports no zone at all — a missing capability, and also exactly what
- * the server does with a trigger carrying no zone.
- */
-export function deviceTimeZone(): string {
-  const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return resolved && resolved.length > 0 ? resolved : 'UTC';
-}
-
-/**
  * The Group picker's options (spec/08 § Groups, spec/15 § Job editor): every
  * distinct group already in use across the user's jobs, alphabetical.
  */
@@ -174,16 +164,16 @@ export interface FormState {
   messageSkill: string;
 }
 
-export const DEFAULT_FORM: FormState = {
+const BASE_FORM: FormState = {
   name: '',
   group: '',
   enabled: true,
   triggerType: 'cron',
   scheduleText: '',
   cronExpression: '0 9 * * *',
-  cronTimezone: deviceTimeZone(),
+  cronTimezone: '',
   recurrenceRule: 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
-  recurrenceTimezone: deviceTimeZone(),
+  recurrenceTimezone: '',
   webhookScheme: 'none',
   webhookSecret: '',
   followsJobId: '',
@@ -218,9 +208,14 @@ export const DEFAULT_FORM: FormState = {
   messageSkill: '',
 };
 
+/** A new job's form: schedules are read in the account's zone unless the user picks another. */
+export function defaultForm(accountTimeZone: string): FormState {
+  return { ...BASE_FORM, cronTimezone: accountTimeZone, recurrenceTimezone: accountTimeZone };
+}
+
 /** Load an existing Job into editable form state. */
-export function jobToForm(job: Job): FormState {
-  const f: FormState = { ...DEFAULT_FORM };
+export function jobToForm(job: Job, accountTimeZone: string): FormState {
+  const f: FormState = defaultForm(accountTimeZone);
   f.name = job.name;
   f.group = job.group ?? '';
   f.enabled = job.enabled;

@@ -131,6 +131,7 @@ describe('GET /internal/activity', () => {
       ]);
       const body = res.json();
       expect(body.chatSessions).toBeUndefined();
+      // Its result as given, with each moment also told in the account's zone.
       expect(body.messages).toEqual([
         {
           chatId: 'c2',
@@ -139,6 +140,7 @@ describe('GET /internal/activity', () => {
           folder: '/tmp/x',
           text: 'hi',
           ts: 1_500,
+          tsSpoken: expect.stringMatching(/\d\d:\d\d [A-Z0-9+]+, /),
         },
       ]);
       expect(body.messagesTruncated).toBe(true);

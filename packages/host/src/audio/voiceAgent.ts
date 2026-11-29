@@ -27,7 +27,8 @@ import { unknownArgs, unknownArgsMessage } from '../toolArgs.js';
 import type { VoiceRelayInstructions } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
 import type { VoiceTurnSource } from './session.js';
-import { spokenNow, spokenTime } from '../spokenTime.js';
+import { spokenNow, spokenTime } from '@patch/wire';
+import { accountTimeZone } from '../accountTime.js';
 
 export const PASS_TO_AGENT_TOOL_NAME = 'pass_to_agent';
 export const CHECK_STATUS_TOOL_NAME = 'check_status';
@@ -368,7 +369,7 @@ export interface StartFacts {
 
 /** The instant part of the start context. */
 export function startContextText(facts: StartFacts, now: number): string {
-  const lines = ['THE CHAT AS IT STANDS', `It is now ${spokenNow(now)}.`];
+  const lines = ['THE CHAT AS IT STANDS', `It is now ${spokenNow(now, accountTimeZone())}.`];
   lines.push(`Chat: ${facts.name ?? 'not named yet'}`);
   if (facts.goal) lines.push(`Goal: ${facts.goal}`);
   if (facts.openQuestions.length > 0) {
@@ -388,7 +389,9 @@ export function startContextText(facts: StartFacts, now: number): string {
         m.text.length > START_MESSAGE_MAX_CHARS
           ? `${m.text.slice(0, START_MESSAGE_MAX_CHARS).trimEnd()} … (cut; look_back for more)`
           : m.text;
-      lines.push(`[${spokenTime(m.at, now)}] ${m.role === 'user' ? 'User' : 'Agent'}: ${text}`);
+      lines.push(
+        `[${spokenTime(m.at, now, accountTimeZone())}] ${m.role === 'user' ? 'User' : 'Agent'}: ${text}`,
+      );
     }
   }
   lines.push(`For anything older, use ${LOOK_BACK_TOOL_NAME}.`);

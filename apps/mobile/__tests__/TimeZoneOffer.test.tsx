@@ -1,0 +1,114 @@
+// The account's time zone against this phone's (spec/15 § Time zone): the
+// first surface sets it, a phone somewhere else offers to switch, and "Not now"
+// holds for that zone until the phone moves to another.
+
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  renderRN,
+  actSync,
+  actAsync,
+  flush,
+  hasText,
+  queryHost,
+  findHost,
+  byTestId,
+} from './testUtils/render';
+import { __clearAllMmkv } from './stubs/mmkv';
+import { api } from '../src/api/rest';
+import { useSettingsStore } from '../src/stores/settingsStore';
+import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
+import { AccountPage } from '../src/components/settings/AccountSections';
+import { settingsFixture } from './testUtils/settingsFixtures';
+
+let deviceZone = 'Europe/London';
+vi.mock('@patch/wire', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@patch/wire')>()),
+  runtimeTimeZone: () => deviceZone,
+}));
+vi.mock('../src/api/rest', () => ({
+  api: { settings: vi.fn(), setPreferences: vi.fn(), me: vi.fn() },
+}));
+vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
+
+function account(timezone: string): void {
+  const fixture = settingsFixture();
+  useSettingsStore.setState({
+    data: { ...fixture, preferences: { ...fixture.preferences, timezone } },
+  });
+}
+const offerNode = (root: Parameters<typeof queryHost>[0]) =>
+  queryHost(root, byTestId('timezone-offer'));
+
+beforeEach(() => {
+  __clearAllMmkv();
+  vi.mocked(api.setPreferences)
+    .mockReset()
+    .mockImplementation(async (patch) => ({
+      preferences: { ...useSettingsStore.getState().data!.preferences, ...patch },
+    }));
+  vi.mocked(api.me).mockReset().mockRejectedValue(new Error('offline'));
+});
+
+describe('TimeZoneOffer', () => {
+  it('first run: no zone set, so this phone sets its own without asking', async () => {
+    deviceZone = 'Europe/London';
+    account('');
+    const view = renderRN(<TimeZoneOffer />);
+    await actAsync(flush);
+    expect(api.setPreferences).toHaveBeenCalledWith({ timezone: 'Europe/London' });
+    expect(offerNode(view.root)).toBeNull();
+  });
+
+  it('a phone in the account zone shows nothing', () => {
+    deviceZone = 'Europe/London';
+    account('Europe/London');
+    const view = renderRN(<TimeZoneOffer />);
+    expect(offerNode(view.root)).toBeNull();
+    expect(api.setPreferences).not.toHaveBeenCalled();
+  });
+
+  it('a phone in another zone offers it, and Update makes it the account zone', async () => {
+    deviceZone = 'Europe/Paris';
+    account('Europe/London');
+    const view = renderRN(<TimeZoneOffer />);
+    expect(hasText(view.root, 'Your phone is on Europe/Paris. Use that for Patch?')).toBe(true);
+    await actAsync(async () => {
+      findHost(view.root, byTestId('timezone-offer-update')).props.onPress();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalledWith({ timezone: 'Europe/Paris' });
+    expect(offerNode(view.root)).toBeNull();
+  });
+
+  it('Not now is remembered for that zone, and asked again when the zone changes', () => {
+    deviceZone = 'Europe/Paris';
+    account('Europe/London');
+    const first = renderRN(<TimeZoneOffer />);
+    actSync(() => findHost(first.root, byTestId('timezone-offer-not-now')).props.onPress());
+    expect(offerNode(first.root)).toBeNull();
+    expect(api.setPreferences).not.toHaveBeenCalled();
+    first.unmount();
+
+    expect(offerNode(renderRN(<TimeZoneOffer />).root)).toBeNull();
+
+    deviceZone = 'Asia/Tokyo';
+    const moved = renderRN(<TimeZoneOffer />);
+    expect(hasText(moved.root, 'Your phone is on Asia/Tokyo. Use that for Patch?')).toBe(true);
+  });
+});
+
+describe('Settings → Account time zone', () => {
+  it('shows the account zone and writes the one typed', async () => {
+    account('Europe/London');
+    const view = renderRN(<AccountPage />);
+    const field = findHost(view.root, byTestId('timezone-field'));
+    expect(field.props.value).toBe('Europe/London');
+    actSync(() => field.props.onChangeText('America/New_York'));
+    await actAsync(async () => {
+      findHost(view.root, byTestId('timezone-field')).props.onBlur();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalledWith({ timezone: 'America/New_York' });
+  });
+});

@@ -43,6 +43,7 @@ import { NotificationsDrawer } from '../src/components/NotificationsDrawer';
 import { SnoozeSheet } from '../src/components/SnoozeSheet';
 import { ConnectionDiagnosticsGate } from '../src/components/ConnectionDiagnostics';
 import { SignedOutRedirect } from '../src/components/SignedOutRedirect';
+import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
 import {
   ViewPositionSync,
   noteExplicitNavigation,
@@ -387,6 +388,7 @@ export default function RootLayout(): React.ReactElement | null {
           </Stack>
           <ViewPositionSync />
           <HandoverChip />
+          <TimeZoneOffer />
           <IncomingCallSheet />
           <SignInApprovalSheet />
           <VoiceNoteOverlay />

@@ -15,9 +15,9 @@
 // random point in an active conversation.
 
 import type { Logger } from 'pino';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, wallClockIn } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
-import type { AccountSettings } from './settings.js';
+import { accountZone, type AccountSettings } from './settings.js';
 
 const SPECIAL_THREAD_LIST: readonly string[] = Object.values(SPECIAL_THREAD_IDS);
 
@@ -28,20 +28,8 @@ export interface ThreadRotatorDeps {
    *  Manager watcher's `deliver` — the host-link forwards it to whichever
    *  host runs the special threads). */
   rotate: (chatId: string) => void;
-  logger: Pick<Logger, 'info'>;
+  logger: Pick<Logger, 'info' | 'warn'>;
   clock?: () => Date;
-}
-
-function pad2(n: number): string {
-  return n < 10 ? `0${n}` : String(n);
-}
-
-function hhmm(at: Date): string {
-  return `${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
-}
-
-function isoDay(at: Date): string {
-  return `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}`;
 }
 
 export class ThreadRotator {
@@ -55,6 +43,7 @@ export class ThreadRotator {
    * loop for the rest of the day.
    */
   private readonly lastAttemptedDay = new Map<string, string>();
+  private warnedNoZone = false;
 
   constructor(deps: ThreadRotatorDeps) {
     this.deps = deps;
@@ -68,9 +57,18 @@ export class ThreadRotator {
   tick(): boolean {
     const settings = this.deps.settings();
     if (!settings.rotationEnabled) return false;
-    const at = this.clock();
-    if (hhmm(at) !== settings.rotationTime) return false;
-    const today = isoDay(at);
+    // The tick runs on a bare interval, so an unset zone is said and waited out
+    // rather than thrown into it; rotation resumes the moment a surface sets one.
+    if (settings.timezone === '') {
+      if (!this.warnedNoZone) {
+        this.warnedNoZone = true;
+        this.deps.logger.warn('thread-rotation: the account time zone is not set; not rotating');
+      }
+      return false;
+    }
+    this.warnedNoZone = false;
+    const { day: today, time } = wallClockIn(this.clock().getTime(), accountZone(settings));
+    if (time !== settings.rotationTime) return false;
     let rotatedAny = false;
     for (const chatId of SPECIAL_THREAD_LIST) {
       if (this.lastAttemptedDay.get(chatId) === today) continue;

@@ -37,6 +37,7 @@ interface CreateBody {
  */
 function withCapture<T>(
   fn: (env: NodeJS.ProcessEnv, posted: CreateBody[]) => T | Promise<T>,
+  accountZone = 'Europe/London',
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const posted: CreateBody[] = [];
@@ -49,6 +50,11 @@ function withCapture<T>(
           posted.push(raw.length > 0 ? (JSON.parse(raw) as CreateBody) : {});
           res.writeHead(200, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ id: 'job1' }));
+          return;
+        }
+        if (req.url === '/api/settings/shared' && req.method === 'GET') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ version: 1, settings: { timezone: accountZone }, hosts: [] }));
           return;
         }
         res.writeHead(404, { 'content-type': 'application/json' });
@@ -138,15 +144,11 @@ test('--timezone: the expression is sent verbatim with the zone alongside it', a
   });
 });
 
-// The regression that started this: under TZ=Europe/London in July, the old
-// CLI rewrote `0 9 * * *` to `0 8 * * *` and stored no zone, so the job
-// drifted an hour the moment BST ended.
-test('$TZ is the default zone, and the expression is NOT rewritten', async () => {
+// The zone a job is read in is the account's (`patch settings set timezone`),
+// never the shell's $TZ: the expression is NOT rewritten.
+test('the account zone is the default, whatever $TZ says, and the expression is NOT rewritten', async () => {
   await withCapture(async (env, posted) => {
-    const r = await runCli(args('--cron', '0 9 * * *'), {
-      ...env,
-      TZ: 'Europe/London',
-    });
+    const r = await runCli(args('--cron', '0 9 * * *'), { ...env, TZ: 'Asia/Tokyo' });
     assert.equal(r.code, 0, `stderr=${r.stderr}`);
     assert.deepEqual(posted[0]?.trigger, {
       type: 'cron',
@@ -195,25 +197,15 @@ test('an unresolvable --timezone: exit 1 naming the zone, server untouched', asy
   });
 });
 
-// $TZ is ambient and can be anything the shell happens to hold; an unusable
-// one must fail loudly rather than be quietly dropped.
-test('an unresolvable $TZ: exit 1 naming the zone, server untouched', async () => {
+// NO FALLBACK: with no account zone set and no --timezone or --utc, the job is
+// not created in a zone nobody chose.
+test('no account zone and no --timezone: exit 1 saying how to set it, server untouched', async () => {
   await withCapture(async (env, posted) => {
-    const r = await runCli(args('--cron', '0 9 * * *'), { ...env, TZ: 'Mars/Olympus' });
+    const r = await runCli(args('--cron', '0 9 * * *'), env);
     assert.equal(r.code, 1, `stdout=${r.stdout}`);
-    assert.match(JSON.parse(r.stdout).error as string, /invalid IANA timezone/);
+    assert.match(JSON.parse(r.stdout).error as string, /patch settings set timezone/);
     assert.equal(posted.length, 0);
-  });
-});
-
-test('no $TZ and no --timezone: no zone is invented, so the job stays UTC', async () => {
-  await withCapture(async (env, posted) => {
-    const bare = { ...env };
-    delete bare['TZ'];
-    const r = await runCli(args('--cron', '0 9 * * *'), bare);
-    assert.equal(r.code, 0, `stderr=${r.stderr}`);
-    assert.deepEqual(posted[0]?.trigger, { type: 'cron', expression: '0 9 * * *' });
-  });
+  }, '');
 });
 
 test('a malformed cron is still rejected client-side under a real $TZ', async () => {

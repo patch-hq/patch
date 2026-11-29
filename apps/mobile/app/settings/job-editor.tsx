@@ -33,7 +33,7 @@ import { buildRecentFolders } from '../../src/lib/folderPicker';
 import { FolderPickerSheet } from '../../src/components/FolderPickerSheet';
 import { OptionPicker } from '../../src/components/OptionPicker';
 import {
-  DEFAULT_FORM,
+  defaultForm,
   type FormState,
   buildGroupOptions,
   formToBody,
@@ -174,11 +174,15 @@ export default function JobEditor(): React.ReactElement {
   const id = params.id;
   const isNew = !id || id === 'new';
 
-  const [form, setForm] = React.useState<FormState>(DEFAULT_FORM);
+  // Schedules are read in the account's zone unless the user picks another.
+  const accountTimeZone = useSettingsStore((st) => st.data?.preferences.timezone ?? '');
+  const [form, setForm] = React.useState<FormState>(() => defaultForm(accountTimeZone));
   // The form as last loaded or saved, serialised: leaving with a form that
   // differs from it asks first. The auto-seeds below (folder, host) move the
   // baseline with the form, since they are not the user's edits.
-  const [baseline, setBaseline] = React.useState<string>(() => JSON.stringify(DEFAULT_FORM));
+  const [baseline, setBaseline] = React.useState<string>(() =>
+    JSON.stringify(defaultForm(accountTimeZone)),
+  );
   const dirty = JSON.stringify(form) !== baseline;
   // The loaded job's END CONDITION (spec/08 § One-off jobs), kept separately
   // from `form` — `oneOff`/`expiredAt` have no editable control on this page
@@ -283,7 +287,7 @@ export default function JobEditor(): React.ReactElement {
         // so parse the RESPONSE shape — the stored `Job` is strict and would
         // reject every job (spec/08 ## Concurrency).
         const job = JobWithCounts.parse(raw);
-        const f = jobToForm(job);
+        const f = jobToForm(job, accountTimeZone);
         // Prefill the natural-language field with a readable rendering of the
         // cron so an edited job shows a phrase rather than blank.
         if (job.trigger.type === 'cron') {

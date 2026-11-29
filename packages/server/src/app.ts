@@ -43,7 +43,7 @@ import { ActivityLog } from './activity-log.js';
 import { createBrowserUseReader, HostOfflineError } from './browser-use.js';
 import { ToolLog } from './tool-log.js';
 import { createUsageReader, isUsagePeriod } from './usage-report.js';
-import { DEFAULT_SETTINGS } from './settings.js';
+import { accountZone, DEFAULT_SETTINGS } from './settings.js';
 import { SharedSettingsService } from './shared-settings.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { ComposerDraftStore } from './composer-drafts.js';
@@ -1274,6 +1274,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   };
   const timers = new TimerService({
     logger: log.child({ component: 'timers' }),
+    timeZone: () => accountZone(accountSettings?.current() ?? DEFAULT_SETTINGS),
     ...(timersDataDir ? { file: join(timersDataDir, 'timers.json') } : {}),
     ...(opts.nowMs ? { now: opts.nowMs } : {}),
     onChanged: (all) => {
@@ -1287,6 +1288,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Screens (spec/16 § Screens): the server holds what each screen shows.
   const screens = new ScreenService({
     logger: log.child({ component: 'screens' }),
+    timeZone: () => accountZone(accountSettings?.current() ?? DEFAULT_SETTINGS),
     ...(timersDataDir ? { file: join(timersDataDir, 'screens.json') } : {}),
     screens: () =>
       registry
@@ -2810,6 +2812,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     // A fire waiting on a host that is down or asleep is announced once it is
     // 10 minutes late, naming the host and how long it has been due.
     onLate: lateFireHandler(notificationLog),
+    timeZone: () => accountZone(accountSettings?.current() ?? DEFAULT_SETTINGS),
     // `ensure` (upsert) actions key on whether their persistent chat already
     // exists in the registry mirror to decide spawn-vs-message.
     chatExists: (chatId) => chatRegistry.get(chatId) !== undefined,

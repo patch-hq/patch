@@ -17,7 +17,13 @@
 // `createManagerVoiceTools`, the host-side implementation the engines call.
 
 import type { Logger } from 'pino';
-import { DEFAULT_MANAGER_VOICE_PROMPT, type ScreenRequest, type TimerRequest } from '@patch/wire';
+import {
+  DEFAULT_MANAGER_VOICE_PROMPT,
+  zonedWallToEpoch,
+  type ScreenRequest,
+  type TimerRequest,
+} from '@patch/wire';
+import { accountTimeZone } from '../accountTime.js';
 import {
   CHAT_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
@@ -123,7 +129,7 @@ export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
   {
     name: ADD_EVENT_TOOL_NAME,
     description:
-      "Put an event in the user's calendar. Answers at once. Times are London local, ISO " +
+      "Put an event in the user's calendar. Answers at once. Times are in the account time zone, ISO " +
       '(2026-12-01T14:00:00); for an all-day event pass a plain date as start and set all_day.',
     schema: stringParamsSchema(
       {
@@ -144,7 +150,7 @@ export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
     schema: stringParamsSchema(
       {
         seconds: 'How long, in whole seconds (ten minutes is 600); empty for an alarm.',
-        at: 'For an alarm: the time, London local, ISO (2026-12-01T07:00:00); empty for a timer.',
+        at: 'For an alarm: the time, in the account time zone, ISO (2026-12-01T07:00:00); empty for a timer.',
         label: 'What it is for ("pasta"); empty if the user did not say.',
       },
       [],
@@ -244,7 +250,8 @@ export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
       {
         text: 'The note, a few words.',
         detail: 'A short line under it; otherwise empty.',
-        until: 'When it goes by itself, London local, ISO (2026-12-04T22:00:00); otherwise empty.',
+        until:
+          'When it goes by itself, in the account time zone, ISO (2026-12-04T22:00:00); otherwise empty.',
         screens: 'The screens it is for, names separated by commas; empty for every screen.',
       },
       ['text'],
@@ -422,8 +429,8 @@ function screenRequest(name: string, args: Record<string, string>): ScreenReques
       action: 'show_card',
       text: (args['text'] ?? '').trim(),
       ...(detail !== '' ? { detail } : {}),
-      // London local, as for an alarm.
-      ...(untilRaw !== '' ? { until: londonToEpoch(untilRaw) } : {}),
+      // The user's time zone, as for an alarm.
+      ...(untilRaw !== '' ? { until: accountLocalToEpoch(untilRaw) } : {}),
       ...(names.length > 0 ? { screens: names } : {}),
     };
   }
@@ -495,8 +502,8 @@ function timerRequest(
   const atRaw = (args['at'] ?? '').trim();
   let at: number | undefined;
   if (atRaw !== '') {
-    // London local time; Date.parse of a zone-less ISO string would use the host's zone.
-    at = londonToEpoch(atRaw);
+    // The account's zone; Date.parse of a zone-less ISO string would use the host's zone.
+    at = accountLocalToEpoch(atRaw);
   }
   if (secs === undefined && at === undefined) {
     throw new ChatLookupError('Say how long the timer is, or what time the alarm is for.');
@@ -510,8 +517,8 @@ function timerRequest(
   };
 }
 
-/** An ISO date-time with no zone, read as Europe/London. */
-export function londonToEpoch(iso: string): number {
+/** An ISO date-time with no zone, read in the account's time zone. */
+export function accountLocalToEpoch(iso: string): number {
   if (/[zZ]|[+-]\d\d:?\d\d$/.test(iso)) {
     const t = Date.parse(iso);
     if (Number.isNaN(t)) throw new ChatLookupError(`"${iso}" is not a time.`);
@@ -519,22 +526,7 @@ export function londonToEpoch(iso: string): number {
   }
   const asUtc = Date.parse(`${iso}Z`);
   if (Number.isNaN(asUtc)) throw new ChatLookupError(`"${iso}" is not a time.`);
-  // London's offset at that wall-clock moment (0 or 1 hour): format the UTC guess in London and diff.
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/London',
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(new Date(asUtc));
-  const get = (t: string): string => parts.find((p) => p.type === t)!.value;
-  const shown = Date.parse(
-    `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}Z`,
-  );
-  return asUtc - (shown - asUtc);
+  return zonedWallToEpoch(asUtc, accountTimeZone());
 }
 
 export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoiceTools {

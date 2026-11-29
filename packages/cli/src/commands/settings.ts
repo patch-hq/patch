@@ -274,6 +274,7 @@ export function parseOwnSettingValue(setting: OwnSetting, raw: string): number {
 
 /** `permission-mode` → `permissionModeDefault`, and the few other CLI names. */
 const SETTING_KEYS: Record<string, string> = {
+  timezone: 'timezone',
   'permission-mode': 'permissionModeDefault',
   'default-model': 'defaultModel',
   'agent-default-model': 'agentDefaultModel',

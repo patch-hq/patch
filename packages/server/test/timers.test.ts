@@ -15,6 +15,7 @@ describe('TimerService', () => {
   const make = (file?: string): TimerService =>
     new TimerService({
       logger,
+      timeZone: () => 'Europe/London',
       ...(file ? { file } : {}),
       onChanged: (t) => changes.push(t),
       onRing: (t) => rang.push(t),
@@ -70,6 +71,8 @@ describe('TimerService', () => {
       at: Date.now() + 3600_000,
     });
     expect(ok.ok).toBe(true);
+    // 10:00 UTC now; the alarm is an hour on, told in the account's zone (London, GMT in November).
+    expect(ok.message).toContain('Alarm set for 11:00 GMT');
     expect(svc.list()[0]!.kind).toBe('alarm');
     svc.close();
   });

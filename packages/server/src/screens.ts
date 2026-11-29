@@ -19,6 +19,7 @@ import {
   SCREEN_PAGE_MAX_CHARS,
   ScreenPage,
   type ScreensRequestEvent,
+  spokenTime,
 } from '@patch/wire';
 
 const StoreFile = z
@@ -37,6 +38,8 @@ export interface ScreensDeps {
   logger: Logger;
   /** Where the pages are kept; absent keeps them in memory only (tests). */
   file?: string;
+  /** The account's time zone, in which a card's expiry is told to an agent. Throws while none is set. */
+  timeZone: () => string;
   /** The screens that are set up and not revoked. */
   screens: () => ScreenInfo[];
   /** Whether a screen is connected right now. */
@@ -276,7 +279,10 @@ export class ScreenService {
     return done(
       this.cards
         .map((c) => {
-          const until = c.until !== undefined ? `, until ${new Date(c.until).toISOString()}` : '';
+          const until =
+            c.until !== undefined
+              ? `, until ${spokenTime(c.until, this.now(), this.deps.timeZone())}`
+              : '';
           return `"${c.text}" (${c.id}), ${this.where(c)}${until}`;
         })
         .join('\n'),

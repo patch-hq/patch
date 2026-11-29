@@ -55,8 +55,8 @@ describe('ThreadRotator', () => {
   beforeEach(() => {
     chats = new ChatRegistry({ logger });
     rotated = [];
-    settings = { ...DEFAULT_SETTINGS, rotationTime: '02:00' };
-    clockDate = new Date('2026-08-24T02:00:00');
+    settings = { ...DEFAULT_SETTINGS, rotationTime: '02:00', timezone: 'UTC' };
+    clockDate = new Date('2026-08-24T02:00:00Z');
     rotator = new ThreadRotator({
       chats,
       settings: () => settings,
@@ -73,7 +73,24 @@ describe('ThreadRotator', () => {
 
   test('does nothing outside the configured minute', () => {
     seed(SPECIAL_THREAD_IDS.manager);
-    clockDate = new Date('2026-08-24T02:01:00');
+    clockDate = new Date('2026-08-24T02:01:00Z');
+    expect(rotator.tick()).toBe(false);
+    expect(rotated).toEqual([]);
+  });
+
+  test("reads rotationTime in the account zone, not the clock's own", () => {
+    seed(SPECIAL_THREAD_IDS.manager);
+    settings = { ...settings, timezone: 'Europe/London' };
+    // 02:00Z in August is 03:00 in London (BST): not the minute.
+    expect(rotator.tick()).toBe(false);
+    // 01:00Z is 02:00 BST.
+    clockDate = new Date('2026-08-24T01:00:00Z');
+    expect(rotator.tick()).toBe(true);
+  });
+
+  test('with no account zone it does not rotate', () => {
+    seed(SPECIAL_THREAD_IDS.manager);
+    settings = { ...settings, timezone: '' };
     expect(rotator.tick()).toBe(false);
     expect(rotated).toEqual([]);
   });
@@ -123,7 +140,7 @@ describe('ThreadRotator', () => {
   test('rotates again the next day at the same minute', () => {
     seed(SPECIAL_THREAD_IDS.manager);
     expect(rotator.tick()).toBe(true);
-    clockDate = new Date('2026-08-25T02:00:00');
+    clockDate = new Date('2026-08-25T02:00:00Z');
     expect(rotator.tick()).toBe(true);
     expect(rotated).toEqual([SPECIAL_THREAD_IDS.manager, SPECIAL_THREAD_IDS.manager]);
   });
@@ -163,10 +180,10 @@ describe('ThreadRotator against the real settings store', () => {
     chats.observe(state(SPECIAL_THREAD_IDS.manager));
     return new ThreadRotator({
       chats,
-      settings: () => service.current(),
+      settings: () => ({ ...service.current(), timezone: 'UTC' }),
       rotate: (chatId) => rotated.push(chatId),
       logger,
-      clock: () => new Date('2026-10-07T02:00:00'),
+      clock: () => new Date('2026-10-07T02:00:00Z'),
     });
   }
 

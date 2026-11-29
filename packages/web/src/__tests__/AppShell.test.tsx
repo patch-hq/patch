@@ -37,6 +37,9 @@ import type { ChatRow } from '../stores/types.js';
 // bootstrap (spec/14 § Startup cost — it moved off the entry chunk, so the rail
 // now owns triggering it). That module imports the real `monaco-editor`, which
 // jsdom cannot evaluate; stub it out alongside the editor wrapper below.
+// The time-zone offer talks to the server; it has its own tests (TimeZoneOffer.test.tsx).
+vi.mock('../components/TimeZoneOffer.js', () => ({ TimeZoneOffer: () => null }));
+
 vi.mock('../lib/monaco-loader.js', () => ({
   ensureMonacoLoaded: async () => undefined,
 }));

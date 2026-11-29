@@ -9,6 +9,7 @@
 // a window is hidden. NO FALLBACK: a failed transcription or analysis is
 // logged and put on `state.error` for the panel to show; it is never swallowed.
 
+import { accountTimeZone } from './accountTime.js';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -532,7 +533,11 @@ export class MeetingManager {
     try {
       const w = await this.deps.writeup({
         chatId,
-        date: new Date(s.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+        date: new Date(s.startedAt).toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'short',
+          timeZone: accountTimeZone(),
+        }),
         durationMinutes: Math.max(1, Math.round(s.elapsedBaseMs / 60_000)),
         lines: s.transcript.map((l) => ({
           clock: formatMeetingClock(l.at),

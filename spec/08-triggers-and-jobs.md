@@ -52,7 +52,7 @@ Stored at `/data/jobs/<id>.json` on the server.
 
 Standard 5-field cron, stored exactly as authored and evaluated in `timezone` — an IANA zone name. The expression is never rewritten: the zone is applied at every tick, so a job written as "weekdays at 9am" fires at 09:00 local on both sides of a daylight-saving change. A zone the server cannot resolve is rejected at write time.
 
-`timezone` is optional and an absent one means UTC. The job editors on web and mobile default a new cron job to the client's own zone and show the stored zone for an existing one; the CLI defaults to `$TZ` and `--utc` stores no zone.
+`timezone` is optional and an absent one means UTC. The job editors on web and mobile default a new cron job to the account's time zone (`01-server.md` § Settings) and show the stored zone for an existing one; the CLI defaults to it too and refuses while none is set, and `--utc` stores no zone.
 
 Cron is agent-generated. The user describes the schedule in natural language ("every weekday morning", "every other Tuesday at 5pm"); the agent turns it into the cron expression at setup time. Server doesn't parse natural language at fire time. The job form's English-to-cron field accepts several exact times sharing one minute ("every day at 9am and 10pm" → `0 9,22 * * *`); times with different minutes cannot be one 5-field cron, so it declines to parse and the raw cron field stays authoritative.
 

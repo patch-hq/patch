@@ -5,7 +5,8 @@
 // archived chats are included and labelled.
 
 import { stripVoiceTag } from '../chatRunner.js';
-import { spokenTime } from '../spokenTime.js';
+import { spokenTime } from '@patch/wire';
+import { accountTimeZone } from '../accountTime.js';
 
 /** The voice tool that lists every open chat, paged. */
 export const LIST_OPEN_CHATS_TOOL_NAME = 'list_open_chats';
@@ -230,7 +231,8 @@ export function chatLine(c: ChatEntry, now: number): string {
   const kept = shelf(c);
   const parts = kept === 'archived' ? [kept] : [statusWords(c.chatStatus)];
   if (kept === 'hidden' || kept === 'snoozed') parts.push(kept);
-  if (c.lastUpdated !== undefined) parts.push(`last active ${spokenTime(c.lastUpdated, now)}`);
+  if (c.lastUpdated !== undefined)
+    parts.push(`last active ${spokenTime(c.lastUpdated, now, accountTimeZone())}`);
   return `"${displayName(c)}" (id ${c.chatId}) — ${parts.join(', ')}`;
 }
 
@@ -381,7 +383,7 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       const recent = d.messages.slice(-4).map((m) => {
         const flat = stripVoiceTag(m.text).replace(/\s+/g, ' ').trim();
         const short = flat.length > 300 ? `${flat.slice(0, 299).trimEnd()}…` : flat;
-        const when = m.at === null ? '' : `[${spokenTime(m.at, now())}] `;
+        const when = m.at === null ? '' : `[${spokenTime(m.at, now(), accountTimeZone())}] `;
         return `${when}${m.role === 'user' ? 'User' : 'Agent'}: ${short}`;
       });
       if (recent.length > 0) out.push(`Last messages:\n${recent.join('\n')}`);

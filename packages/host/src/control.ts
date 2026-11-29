@@ -14,6 +14,7 @@
 // dials into. Each tool has a thin Fastify route with a zod-validated body.
 
 import { expandHome } from './expandHome.js';
+import { accountTimeZone } from './accountTime.js';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
@@ -34,6 +35,8 @@ import {
   isReservedSpecialThread,
   TimersRequestEvent,
   ScreensRequestEvent,
+  withSpokenTimes,
+  spokenTime,
 } from '@patch/wire';
 import type {
   HostAccountEvent,
@@ -528,9 +531,11 @@ function wakeSummary(rec: {
 }) {
   return {
     fireAt: rec.fireAt,
-    fireAtIso: new Date(rec.fireAt).toISOString(),
+    fireAtSpoken: spokenTime(rec.fireAt, Date.now(), accountTimeZone()),
     ...(rec.every !== undefined ? { everyMs: rec.every } : {}),
-    ...(rec.notAfter !== undefined ? { notAfterIso: new Date(rec.notAfter).toISOString() } : {}),
+    ...(rec.notAfter !== undefined
+      ? { notAfterSpoken: spokenTime(rec.notAfter, Date.now(), accountTimeZone()) }
+      : {}),
     message: rec.message,
   };
 }
@@ -1143,6 +1148,8 @@ function isSnoozedNow(state: { snoozedUntil: number | null } | undefined): boole
 }
 
 export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInstance> {
+  // What a cross-chat tool answers an agent: each moment also told in the account's zone.
+  const spoken = <T>(payload: T): T => withSpokenTimes(payload, Date.now(), accountTimeZone());
   const isForeignSpecialThread = (chatId: string): boolean =>
     opts.runsManager !== undefined && !opts.runsManager() && isReservedSpecialThread(chatId);
   // patch_send_to's delivery: the one shared with the Manager call's send_to_chat.
@@ -2115,7 +2122,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
           durationMs: Date.now() - start,
           ok: true,
         });
-        return result;
+        return spoken(result);
       } catch (err) {
         const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
         toolLog({
@@ -2495,24 +2502,24 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         durationMs: Date.now() - start,
         ok: true,
       });
-      const fireAtIso = new Date(res.fireAt).toISOString();
+      const fireAtSpoken = spokenTime(res.fireAt, Date.now(), accountTimeZone());
       if (res.unchanged) {
         return {
           ok: true,
           fireAt: res.fireAt,
-          fireAtIso,
+          fireAtSpoken,
           unchanged: true,
-          note: `An identical loop was already pending; kept its schedule (next fire ${fireAtIso}). Re-arming is unnecessary.`,
+          note: `An identical loop was already pending; kept its schedule (next fire ${fireAtSpoken}). Re-arming is unnecessary.`,
         };
       }
       return {
         ok: true,
         fireAt: res.fireAt,
-        fireAtIso,
+        fireAtSpoken,
         ...(res.replaced
           ? {
               replaced: wakeSummary(res.replaced),
-              note: `Replaced a pending ${res.replaced.every !== undefined ? 'loop' : 'wake'} that was due ${new Date(res.replaced.fireAt).toISOString()}; next fire is now ${fireAtIso}.`,
+              note: `Replaced a pending ${res.replaced.every !== undefined ? 'loop' : 'wake'} that was due ${spokenTime(res.replaced.fireAt, Date.now(), accountTimeZone())}; next fire is now ${fireAtSpoken}.`,
             }
           : {}),
       };
@@ -3422,7 +3429,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         durationMs: Date.now() - start,
         ok: true,
       });
-      return result;
+      return spoken(result);
     } catch (err) {
       const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
       toolLog({
@@ -3519,9 +3526,9 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
           hidden: wanted(q.data.hidden),
           jobs: wanted(q.data.jobs),
         });
-        return pageOpenChats(narrowed, q.data.offset ?? 0, q.data.limit ?? OPEN_CHATS_PAGE);
+        return spoken(pageOpenChats(narrowed, q.data.offset ?? 0, q.data.limit ?? OPEN_CHATS_PAGE));
       }
-      return { chats };
+      return spoken({ chats });
     } catch (err) {
       toolLog({
         tool: 'patch_list_chats',
@@ -3565,7 +3572,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         durationMs: Date.now() - start,
         ok: true,
       });
-      return result;
+      return spoken(result);
     } catch (err) {
       toolLog({
         tool: 'patch_search_chats',
@@ -3609,7 +3616,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         durationMs: Date.now() - start,
         ok: true,
       });
-      return result;
+      return spoken(result);
     } catch (err) {
       toolLog({
         tool: 'patch_activity',

@@ -19657,3 +19657,23 @@ a.drop-target,
   opacity: 0.5;
   cursor: default;
 }
+
+.tz-offer {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 14px 16px;
+  max-width: 320px;
+  z-index: 1050;
+}
+.tz-offer p {
+  margin: 0 0 10px;
+}
+.tz-offer-buttons {
+  display: flex;
+  gap: 8px;
+}

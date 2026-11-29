@@ -55,6 +55,19 @@ One-liner for a scheduled command on this machine, from the folder it should run
   patch jobs create --name "Nightly sync" --cron "0 3 * * *" --script "./sync.sh"
 `;
 
+/** The account's time zone, which a cron job is read in unless it names another. */
+async function accountTimeZone(opts: CommonOpts): Promise<string> {
+  const state = await getTransport({ ...opts, remote: true }).get<{
+    settings: { timezone: string };
+  }>('/api/settings/shared');
+  if (state.settings.timezone === '') {
+    throw new Error(
+      'the account time zone is not set: run `patch settings set timezone <zone>`, or pass --timezone or --utc',
+    );
+  }
+  return state.settings.timezone;
+}
+
 export function registerJobsCommands(program: Command): void {
   const jobs = program.command('jobs').description('Job CRUD');
 
@@ -303,18 +316,17 @@ export function registerJobsCommands(program: Command): void {
               // whichever offset happened to be current on the day the job was
               // created — a 9am job made in GMT then fired at 10am all summer.
               // --utc stores no zone at all (evaluated in UTC, the pre-timezone
-              // behaviour); --timezone overrides $TZ.
+              // behaviour); --timezone overrides the account's zone.
               const cronExpr = opts.cron!;
               assertValidCron(cronExpr);
               trigger = { type: 'cron', expression: cronExpr };
               if (!opts.utc) {
-                const tz = opts.timezone ?? process.env['TZ'];
-                if (tz !== undefined && tz.length > 0) {
-                  assertValidTimeZone(tz);
-                  trigger['timezone'] = tz;
-                } else if (opts.timezone !== undefined) {
-                  throw new Error('--timezone was given but empty');
-                }
+                // The zone is the one the account tells its times in
+                // (`patch settings set timezone`), unless --timezone names another.
+                const tz = opts.timezone ?? (await accountTimeZone(opts));
+                if (tz.length === 0) throw new Error('--timezone was given but empty');
+                assertValidTimeZone(tz);
+                trigger['timezone'] = tz;
               } else if (opts.timezone !== undefined) {
                 throw new Error('--utc and --timezone are mutually exclusive');
               }

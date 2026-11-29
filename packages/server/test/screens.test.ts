@@ -23,6 +23,7 @@ describe('ScreenService', () => {
     new ScreenService({
       logger,
       file,
+      timeZone: () => 'Europe/London',
       screens: () => known,
       isOnline: (id) => online.has(id),
       onChanged: (id) => changed.push(id),
@@ -177,6 +178,14 @@ describe('ScreenService', () => {
       expect(svc.state('k1').cards).toHaveLength(1);
       expect(cardChanges).toBe(1);
       expect(ask(svc, { action: 'list_cards' }).message).toMatch(/Bins out tonight.*every screen/);
+    });
+
+    it('tells an agent when a card goes in the account zone', () => {
+      const svc = make();
+      ask(svc, { action: 'show_card', text: 'Bins', until: clock + 2 * 3600_000 });
+      expect(ask(svc, { action: 'list_cards' }).message).toMatch(
+        /until \d\d:\d\d [A-Z0-9+]+, in 2 h/,
+      );
     });
 
     it('aims a card at the screens it names and refuses one it cannot find', () => {

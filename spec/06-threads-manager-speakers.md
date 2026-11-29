@@ -266,7 +266,7 @@ Disabling stops the thread's own ingress — finished chats are not collected or
 
 A special thread's session would otherwise grow until the provider's own compaction happens to fire, which can leave a long-lived thread carrying hundreds of thousands of cached tokens a turn; rotation puts it on a schedule.
 
-Account settings (`specialThreadModel`, `rotationEnabled`, `rotationTime`, `01-server.md` § Responsibilities) govern this: `rotationTime` (`HH:MM`, local) is when a due rotation runs, once per calendar day per thread, skipping a thread that's disabled or mid-turn (retried the following day, not immediately). At the scheduled time:
+Account settings (`specialThreadModel`, `rotationEnabled`, `rotationTime`, `01-server.md` § Responsibilities) govern this: `rotationTime` (`HH:MM`, in the account time zone) is when a due rotation runs, once per calendar day per thread, skipping a thread that's disabled or mid-turn (retried the following day, not immediately). At the scheduled time:
 
 1. The carry-over is built from Patch's own record, not by asking the outgoing session anything: the last half of `managerContextWindow` messages of the thread, quoted as `User:` and `Manager:` (or `Speakers:`) lines, the same handoff the Manager's bounded context uses (§ Bounded context).
 2. A `system` `chat.message` records the boundary ("Session rotated · the last N messages carried over"), same arrangement a compaction boundary uses (`02-host.md` § Context compression), so it shows with the rest of the chat.

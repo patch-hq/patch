@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { Logger } from 'pino';
-import { Timer, type TimersRequestEvent } from '@patch/wire';
+import { spokenClock, Timer, type TimersRequestEvent } from '@patch/wire';
 
 const StoreFile = z.object({ timers: z.array(Timer) }).strict();
 
@@ -18,6 +18,8 @@ const StoreFile = z.object({ timers: z.array(Timer) }).strict();
 export const RING_LIMIT_MS = 10 * 60_000;
 
 export interface TimersDeps {
+  /** The account's time zone, in which an alarm's clock time is told. Throws while none is set. */
+  timeZone: () => string;
   logger: Logger;
   /** Where the timers are kept; absent keeps them in memory only (tests). */
   file?: string;
@@ -128,7 +130,7 @@ export class TimerService {
       ok: true,
       message:
         kind === 'alarm'
-          ? `Alarm set for ${this.name(timer)}, in ${speakDuration(timer.totalMs)}.`
+          ? `Alarm set for ${spokenClock(endsAt, now, this.deps.timeZone())} (${this.name(timer)}, in ${speakDuration(timer.totalMs)}).`
           : `Timer set: ${this.name(timer)}, ${speakDuration(timer.totalMs)}.`,
     };
   }

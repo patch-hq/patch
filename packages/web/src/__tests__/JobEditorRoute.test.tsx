@@ -204,6 +204,9 @@ describe('JobEditorRoute (single-page form)', () => {
   });
 
   beforeEach(() => {
+    usePreferencesStore.setState((st) => ({
+      preferences: { ...st.preferences, timezone: 'Europe/London' },
+    }));
     useUiStore.getState().clearToasts();
     useLayoutStore.getState()._reset();
     // Clear any confirm left pending by a prior test (resolves its promise).
@@ -5053,6 +5056,9 @@ describe('mostRecentPair — the seed a new job starts from', () => {
 // seeding but exercises a different trigger type end to end.
 describe('JobEditorRoute — recurrence trigger', () => {
   beforeEach(() => {
+    usePreferencesStore.setState((st) => ({
+      preferences: { ...st.preferences, timezone: 'Europe/London' },
+    }));
     usePresenceStore
       .getState()
       .setHosts([{ hostId: 'd1', online: true, lastSeenAt: null, host: null, accounts: [] }]);
@@ -5121,8 +5127,7 @@ describe('JobEditorRoute — recurrence trigger', () => {
     expect(body.trigger.rrule).toBe(
       'FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3;BYMONTH=5,6,7,8;BYHOUR=9;BYMINUTE=0',
     );
-    expect(typeof body.trigger.timezone).toBe('string');
-    expect(body.trigger.timezone.length).toBeGreaterThan(0);
+    expect(body.trigger.timezone).toBe('Europe/London');
   });
 
   it('WEEKLY keeps the weekday picker a multi-select; MONTHLY/YEARLY collapse to one day', () => {

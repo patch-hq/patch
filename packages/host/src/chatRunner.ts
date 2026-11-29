@@ -17,7 +17,8 @@ import {
   type DurableTurnConfig,
 } from './durableTurn.js';
 import { cancelBashCall } from './cancelCommand.js';
-import { spokenTime } from './spokenTime.js';
+import { spokenTime } from '@patch/wire';
+import { accountTimeZone } from './accountTime.js';
 import type { SleepGuard } from './sleepGuard.js';
 import type { SleepWatch } from './sleepWatch.js';
 import { expandHome } from './expandHome.js';
@@ -2171,15 +2172,6 @@ interface ToolRunState {
   /** Set when the run closes, so a late live narration is dropped, not stamped over the final label. */
   closed?: boolean;
 }
-
-/** A reset instant in the host's own zone, zone named. */
-const LOCAL_INSTANT: Intl.DateTimeFormatOptions = {
-  day: 'numeric',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZoneName: 'short',
-};
 
 export class Daemon {
   readonly chatState: ChatStateMap;
@@ -5635,7 +5627,7 @@ export class Daemon {
     const resume =
       block?.resetsAt === undefined
         ? 'It waits for credit to return.'
-        : `It resumes automatically at ${new Date(block.resetsAt).toLocaleString('en-GB', LOCAL_INSTANT)}.`;
+        : `It resumes automatically at ${spokenTime(block.resetsAt, Date.now(), accountTimeZone())}.`;
     this.deliverToParent(
       subagent.parentChatId,
       formatAgentReturn(
@@ -10241,7 +10233,7 @@ export class Daemon {
       .map((sb) =>
         noteBlock(
           `From ${(sb.fromBranchName ?? 'a side branch').replace(/[\]\r\n]+/g, ' ')}`,
-          `From ${sb.fromBranchName ?? 'a side branch'} (${spokenTime(sb.at, now)}): ${sb.summary}`,
+          `From ${sb.fromBranchName ?? 'a side branch'} (${spokenTime(sb.at, now, accountTimeZone())}): ${sb.summary}`,
         ),
       )
       .join('');
@@ -12808,7 +12800,7 @@ export class Daemon {
       lines.push(`- RUNNING delegated agent: ${d.subagent?.label ?? d.chatId}`);
     if (wake !== null) {
       lines.push(
-        `- PENDING ${wake.every !== undefined ? 'recurring wake (loop)' : 'wake'} due ${new Date(wake.fireAt).toISOString()}: ${wake.message.slice(0, 120)}`,
+        `- PENDING ${wake.every !== undefined ? 'recurring wake (loop)' : 'wake'} due ${spokenTime(wake.fireAt, Date.now(), accountTimeZone())}: ${wake.message.slice(0, 120)}`,
       );
     }
     const ended = recs
