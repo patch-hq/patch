@@ -66,12 +66,16 @@ describe('resolveAsk', () => {
     daemon.shutdown();
   });
 
-  it('the user pressing Done clears the ask, sends "Done: <task>" and restores the snooze', async () => {
+  it('the user pressing Done clears the ask, sends an explicit "user says they have done this" message and restores the snooze', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
     const send = vi.spyOn(daemon, 'sendInput');
     await daemon.resolveAsk(chatId, 'user');
     expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ chatId, message: 'Done: plug the drive in' }),
+      expect.objectContaining({
+        chatId,
+        message:
+          'The user says they have done this: plug the drive in. Check it has taken effect, then continue.',
+      }),
     );
     const st = daemon.chatState.get(chatId)!;
     expect(st.declaredStatus).toBe(null);
