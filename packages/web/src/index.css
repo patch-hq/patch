@@ -17862,9 +17862,14 @@ select.permission-mode.is-pending {
 .ask-human-link {
   color: var(--accent);
 }
+.ask-human-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
 .ask-human-done {
   flex: none;
-  margin-left: auto;
   font: inherit;
   color: var(--accent-strong);
   background: var(--bg-elevated);

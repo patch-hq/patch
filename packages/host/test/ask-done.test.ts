@@ -84,6 +84,17 @@ describe('resolveAsk', () => {
     daemon.shutdown();
   });
 
+  it('the user rejecting sends "Rejected: <task>"', async () => {
+    const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
+    const send = vi.spyOn(daemon, 'sendInput');
+    await daemon.resolveAsk(chatId, 'user', true);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ chatId, message: 'Rejected: plug the drive in' }),
+    );
+    release();
+    daemon.shutdown();
+  });
+
   it('refuses when nothing is outstanding', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('x');
     await daemon.resolveAsk(chatId, 'agent');

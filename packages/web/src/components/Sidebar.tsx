@@ -42,6 +42,7 @@ import {
   Target,
   MailOpen,
   Check,
+  X,
 } from 'lucide-react';
 import { CloseIcon, DeleteIcon } from './icons.js';
 import {
@@ -79,7 +80,7 @@ import { api, ApiError } from '../api/rest.js';
 import type { ChatRow, DisplayBadge, SectionCounts } from '../stores/types.js';
 import { formatWakeTime } from './SnoozeMenu.js';
 import { StableNavigateProvider, useStableNavigate } from '../lib/useStableNavigate.js';
-import { isAskOutstanding, pressAskDone } from '../lib/askDone.js';
+import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { snoozedRowsForStore } from '../lib/snoozedRows.js';
 import { folderBackPill, rowBack } from '../lib/snoozeBack.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -2552,6 +2553,12 @@ const ChatRowView = memo(function ChatRowView({
               label: 'Action done',
               icon: <Check size={14} aria-hidden />,
               run: () => pressAskDone(row.chatId),
+            },
+            {
+              id: 'ask-reject',
+              label: 'Reject action',
+              icon: <X size={14} aria-hidden />,
+              run: () => pressAskReject(row.chatId),
             },
           ]
         : []),
