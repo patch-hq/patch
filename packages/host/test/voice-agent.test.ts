@@ -286,7 +286,7 @@ describe('VoiceAgentCall', () => {
     expect(spoken[0]).toContain('run tests');
     expect(spoken[0]).toContain('All 212 tests pass.');
     // The reply says when it came.
-    expect(spoken[0]).toMatch(/Replied: \d\d:\d\d, just now/);
+    expect(spoken[0]).toMatch(/Replied: \d\d:\d\d [A-Z]+, just now/);
     expect(call.openHandoffs()).toBe(0);
     call.flush();
     expect(spoken).toHaveLength(1);
