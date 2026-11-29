@@ -8,6 +8,7 @@ import {
   clearHosts,
   clearSharedAccounts,
   reportAccount,
+  setAccountKeys,
   setSharedAccounts,
 } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -1901,7 +1902,7 @@ describe('Composer', () => {
       usePresenceStore.getState().setHostOnline('d1', true);
     });
 
-    it('greys out the mic with the reason when dictation needs a key this chat\u2019s host lacks', () => {
+    it('greys out the mic with the reason when dictation needs a key the account lacks', () => {
       const prefs = usePreferencesStore.getState().preferences;
       const prevHosts = usePresenceStore.getState().hosts;
       usePreferencesStore.setState({
@@ -1918,20 +1919,19 @@ describe('Composer', () => {
           ...prevHosts,
           d1: {
             ...(prevHosts.d1 ?? { hostId: 'd1', accounts: {} }),
-            host: {
-              hostName: 'hetzner',
-              voiceKeys: { gemini: true, openai: true, deepgram: false },
-            },
+            host: { hostName: 'hetzner' },
           },
         } as never,
       });
+      setSharedAccounts({ claude: [{ connected: true }] });
+      setAccountKeys({ gemini: true, openai: true, deepgram: false });
       const onStartVoiceNote = vi.fn();
       render(
         <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={onStartVoiceNote} />,
       );
       const mic = screen.getByTestId('voice-note-btn') as HTMLButtonElement;
       expect(mic.disabled).toBe(true);
-      expect(mic.getAttribute('title')).toBe('Dictation needs a Deepgram key on hetzner.');
+      expect(mic.getAttribute('title')).toBe('Dictation needs a Deepgram key.');
       fireEvent.mouseDown(mic);
       fireEvent.mouseUp(mic);
       expect(onStartVoiceNote).not.toHaveBeenCalled();

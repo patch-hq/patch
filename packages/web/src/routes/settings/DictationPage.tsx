@@ -21,7 +21,7 @@ import {
 import { DICTATION_PAUSE_CHOICES } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
+import { useAccountKeys } from '../../lib/accountKeys.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { chordFromEvent, chordGlyphs } from '../../lib/dictateChord.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
@@ -78,12 +78,9 @@ function DictateWithGroup(): JSX.Element {
   const loaded = usePreferencesStore((s) => s.loaded);
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
-  const hosts = usePresenceStore((s) => s.hosts);
   const { devices } = useDevices();
   const dictation = voiceConfig.dictation;
-  const hostReports = Object.values(hosts).flatMap((h) =>
-    h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
-  );
+  const accountKeys = useAccountKeys();
   const dictating = (devices ?? []).filter((d) => DICTATING_KINDS.has(d.surfaceKind));
   const here = dictating.find((d) => d.isCurrent);
   const { active, unused } = splitByUse(
@@ -91,7 +88,7 @@ function DictateWithGroup(): JSX.Element {
     Date.now(),
   );
   const keys = (engine: DictationEngine, testid: string): JSX.Element | undefined => {
-    const status = backendSetupLine(engine, hostReports);
+    const status = accountKeys === null ? null : backendSetupLine(engine, accountKeys);
     return status ? <SetupLine text={status} testid={testid} /> : undefined;
   };
   const engineRow = (d: LinkedDevice, title: string): JSX.Element => {

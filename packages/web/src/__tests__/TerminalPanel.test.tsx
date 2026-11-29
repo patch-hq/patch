@@ -492,14 +492,12 @@ describe('TerminalPanel — command completion', () => {
     await waitFor(() => expect(ws.sent).toHaveLength(1));
     const id = sessionId();
     act(() => {
-      useTerminalStore
-        .getState()
-        .ingest({
-          type: 'patch.terminal.exit',
-          sessionId: id,
-          code: null,
-          reason: 'daemon_shutdown',
-        });
+      useTerminalStore.getState().ingest({
+        type: 'patch.terminal.exit',
+        sessionId: id,
+        code: null,
+        reason: 'daemon_shutdown',
+      });
     });
     expect(ws.sent).toHaveLength(1);
     act(() => {
@@ -517,14 +515,12 @@ describe('TerminalPanel — command completion', () => {
     renderPanel(ws);
     await waitFor(() => expect(ws.sent).toHaveLength(1));
     act(() => {
-      useTerminalStore
-        .getState()
-        .ingest({
-          type: 'patch.terminal.exit',
-          sessionId: sessionId(),
-          code: 0,
-          reason: 'shell_exit',
-        });
+      useTerminalStore.getState().ingest({
+        type: 'patch.terminal.exit',
+        sessionId: sessionId(),
+        code: 0,
+        reason: 'shell_exit',
+      });
     });
     expect(screen.getByTestId('terminal-restart')).toBeInTheDocument();
     expect(ws.sent).toHaveLength(1);

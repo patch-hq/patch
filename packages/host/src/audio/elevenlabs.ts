@@ -82,7 +82,7 @@ async function failureText(res: Response): Promise<string> {
 
 const missingKey = (): ElevenLabsError =>
   new ElevenLabsError(
-    'ElevenLabs is selected for speech but this host has no ELEVEN_LABS_API_KEY. Set it in Settings → Hosts → Keys.',
+    'ElevenLabs is selected for speech but the account has no ElevenLabs key. Set it in Settings → Connected services.',
   );
 
 export class ElevenLabsBackend implements TtsBackend {

@@ -82,7 +82,7 @@ describe('voice readiness is checked when the user engages', () => {
     expect(useVoiceStore.getState().call).toBeNull();
     const [toast] = useUiStore.getState().errors;
     expect(toast).toMatchObject({ level: 'info' });
-    expect(toast!.message).toMatch(/^Calls need an? (Gemini|OpenAI) key on the Mac\.$/);
+    expect(toast!.message).toMatch(/^Calls need an? (Gemini|OpenAI) key\.$/);
     expect(toast!.action?.label).toBe('Set up');
   });
 

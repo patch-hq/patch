@@ -26,6 +26,7 @@ import {
 } from '@patch/wire/direct-call-runtime';
 import { getDesktopBridge, type PatchDesktopBridge as DesktopBridge } from '../desktopBridge.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
+import { accountKeys } from '../accountKeys.js';
 import type { PcmPlayer } from './pcmPlayer.js';
 
 export const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3';
@@ -49,20 +50,14 @@ export async function deviceSpeechEngines(
 
 /** Every engine this device can run now: its own, then the account's cloud ones. */
 export async function currentSpeechEngines(): Promise<SpeechEngineReport> {
+  // No account settings yet: no cloud engine is known, and the device's own still are.
+  const keys = accountKeys() ?? {};
   const hosts = Object.values(usePresenceStore.getState().hosts).flatMap((h) =>
     h.host
-      ? [
-          {
-            hostName: h.host.hostName,
-            online: h.online,
-            providerKeys: h.host.providerKeys,
-            voiceKeys: h.host.voiceKeys,
-            voiceCatalog: h.host.voiceCatalog,
-          },
-        ]
+      ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
       : [],
   );
-  return mergeSpeechEngines(await deviceSpeechEngines(), cloudSpeechEnginesFromHosts(hosts));
+  return mergeSpeechEngines(await deviceSpeechEngines(), cloudSpeechEnginesFromHosts(hosts, keys));
 }
 
 interface BuildContext {

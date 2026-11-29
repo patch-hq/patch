@@ -178,6 +178,7 @@ describe('ChatRoute — the limit bubble', () => {
           secrets: {
             claude: accounts,
             codex: opts.codex ? [{ id: 'g1', label: 'GPT', kind: 'chatgpt', connected: true }] : [],
+            providerKeys: [],
           },
         } as never,
       });

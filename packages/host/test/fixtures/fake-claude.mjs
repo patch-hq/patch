@@ -10,7 +10,10 @@ const rl = createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   const m = JSON.parse(line);
   if (m.type === 'control_request' && m.request.subtype === 'initialize') {
-    say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+    say({
+      type: 'control_response',
+      response: { subtype: 'success', request_id: m.request_id, response: {} },
+    });
   } else if (m.type === 'user') {
     writeFileSync('prompted', '1');
     say({ type: 'assistant', text: 'a1' });

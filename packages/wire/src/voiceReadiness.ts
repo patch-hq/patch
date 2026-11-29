@@ -62,7 +62,8 @@ export interface VoiceSetup {
 /** What one host reports. `localEngines` are the on-device engines it has installed. */
 export interface VoiceHostFacts {
   hostName: string;
-  voiceKeys: VoiceKeys;
+  /** The account's keys; null until the settings have loaded, when no key is a gap (the host decides). */
+  voiceKeys: VoiceKeys | null;
   localEngines: { whisper: boolean; parakeet: boolean; kokoro: boolean };
 }
 
@@ -188,11 +189,11 @@ function needMet(
 ): { missing: string; where: string; fix: SetupTarget | null } | null {
   switch (need.kind) {
     case 'key':
-      return host.voiceKeys[need.provider] === true
+      return host.voiceKeys === null || host.voiceKeys[need.provider] === true
         ? null
         : {
-            missing: `${withArticle(keyLabel(need.provider))} on ${host.hostName}`,
-            where: 'Settings → Providers',
+            missing: withArticle(keyLabel(need.provider)),
+            where: 'Settings → Connected services',
             fix: { page: 'providers', row: `key:${need.provider}` },
           };
     case 'engine':
@@ -267,19 +268,15 @@ export function gapsFor(
 }
 
 /** The gap for a provider key a host has just found it does not hold (a clip refused mid-route). */
-export function keyMissingGap(
-  f: VoiceFeature,
-  provider: HostedVoiceBackend | 'groq',
-  hostName: string,
-): VoiceGap {
+export function keyMissingGap(f: VoiceFeature, provider: HostedVoiceBackend | 'groq'): VoiceGap {
   const need: VoiceNeed = {
     kind: 'key',
     provider,
     role: f.feature === 'call' ? 'agent' : 'engine',
   };
   const absent: VoiceHostFacts = {
-    hostName,
-    voiceKeys: { gemini: false, openai: false, groq: false },
+    hostName: 'this host',
+    voiceKeys: {},
     localEngines: { whisper: false, parakeet: false, kokoro: false },
   };
   const unmet = needMet(need, absent, {});
@@ -318,17 +315,10 @@ export function hostGaps(
   );
 }
 
-/** A Settings row for a choice: what is missing on which hosts, or null when every reporting host can. */
-export function engineSetupLine(
-  need: VoiceNeed,
-  hosts: ReadonlyArray<{ hostName: string; voiceKeys?: VoiceKeys | undefined }>,
-): string | null {
-  if (need.kind !== 'key') return null;
-  const missing = hosts.filter(
-    (h) => h.voiceKeys !== undefined && h.voiceKeys[need.provider] !== true,
-  );
-  if (missing.length === 0) return null;
-  return `Needs ${withArticle(keyLabel(need.provider))} on ${missing.map((h) => h.hostName).join(', ')}.`;
+/** A Settings row for a choice: the account key it needs and lacks, or null. */
+export function engineSetupLine(need: VoiceNeed, accountKeys: VoiceKeys): string | null {
+  if (need.kind !== 'key' || accountKeys[need.provider] === true) return null;
+  return `Needs ${withArticle(keyLabel(need.provider))}.`;
 }
 
 /** The needs of a Settings choice of backend, for `engineSetupLine`. */
@@ -351,27 +341,32 @@ export function backendNeed(
 /** What a host's `host.host` says about speech, as a surface holds it. */
 export interface ReportedVoiceHost {
   hostName: string;
-  voiceKeys: VoiceKeys;
   voiceLocal: VoiceHostFacts['localEngines'];
   ttsBackend?: TtsBackendId | undefined;
 }
 
 /**
- * The first thing missing for `feature` on any of the hosts that could run it,
- * or null when each can. What a surface asks when the user engages with a
- * feature; the host asks the same question of itself in `gapsFor`.
+ * The first thing missing for `feature` on any of the hosts that could run it
+ * (the account's keys are the same for every host), or null when each can.
+ * What a surface asks when the user engages with a feature; the host asks the
+ * same question of itself in `gapsFor`.
  */
 export function firstGap(
   feature: VoiceFeature,
-  account: Pick<VoiceSetup, 'config' | 'agent' | 'callMode'>,
+  account: Pick<VoiceSetup, 'config' | 'agent' | 'callMode'> & { voiceKeys: VoiceKeys | null },
   hosts: ReadonlyArray<ReportedVoiceHost>,
   device: VoiceDeviceFacts = {},
 ): VoiceGap | null {
   for (const h of hosts) {
     const [gap] = gapsFor(
       feature,
-      { ...account, ttsBackend: h.ttsBackend ?? 'kokoro' },
-      { hostName: h.hostName, voiceKeys: h.voiceKeys, localEngines: h.voiceLocal },
+      {
+        config: account.config,
+        agent: account.agent,
+        callMode: account.callMode,
+        ttsBackend: h.ttsBackend ?? 'kokoro',
+      },
+      { hostName: h.hostName, voiceKeys: account.voiceKeys, localEngines: h.voiceLocal },
       device,
     );
     if (gap !== undefined) return gap;
@@ -379,11 +374,11 @@ export function firstGap(
   return null;
 }
 
-/** Settings' line under a choice of backend or engine: what it lacks on which hosts, or null. */
+/** Settings' line under a choice of backend or engine: the account key it lacks, or null. */
 export function backendSetupLine(
   backend: VoiceBackend | DictationEngine | MeetingEngine | SpeechToTextEngine,
-  hosts: ReadonlyArray<{ hostName: string; voiceKeys?: VoiceKeys | undefined }>,
+  accountKeys: VoiceKeys,
 ): string | null {
   const need = backendNeed(backend);
-  return need === null ? null : engineSetupLine(need, hosts);
+  return need === null ? null : engineSetupLine(need, accountKeys);
 }

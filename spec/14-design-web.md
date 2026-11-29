@@ -1267,13 +1267,11 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
 - OpenAI — the shared OpenAI/Codex accounts, on the same terms as Claude above.
 - Every account row states its account state (`10-auth.md`): Ready, Near limit, Limited until <time>, Out of credit, Signed out, or Broken with the provider's message. Signed out and Broken carry Sign in, which offers the device-code flow wherever the browser flow cannot finish; Out of credit says it needs the user and links to the provider.
 - Each provider's own settings, session retention and auto-delete among them, as the provider names them, set per provider (`10-auth.md`).
-- Providers — the provider keys (`02-host.md` § Provider keys): Gemini, OpenAI
-  Realtime and Groq, one row each, stating where the value in use comes from —
-  _Set from UI_, _Set from environment_ (naming the hosts) or _Not set_ — with
-  its last four characters. Add / Replace opens a write-only password field
-  with Save and Cancel; Revoke, on a UI-set key only, asks first. A key only a
-  host's environment supplies offers Adopt instead of Revoke. The value is
-  never shown back. Below them, Claude Code settings.json
+- Connected services — the provider keys (`02-host.md` § Provider keys): Gemini,
+  OpenAI Realtime, ElevenLabs, Groq, Deepgram, AssemblyAI and Anthropic, one row
+  each, stating _Set_ with its last four characters or _Not set_. Add / Replace
+  opens a write-only password field with Save and Cancel; Revoke asks first.
+  The value is never shown back. Below them, Claude Code settings.json
   (`02-host.md` § Claude Code settings): the host chosen in the page's host
   switch, shown by name with whether it has a file, and an Edit control that
   opens that host's `settings.json` text in a multi-line monospace box with

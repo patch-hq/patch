@@ -32,6 +32,7 @@ import {
 } from './voiceCost.js';
 import type { VoiceLedger } from './voiceLedger.js';
 import { spokenTime } from '@patch/wire';
+import { CALL_SWITCHED_LINE } from '@patch/wire/audio';
 import { accountTimeZone } from '../accountTime.js';
 import {
   ageWords,
@@ -912,7 +913,7 @@ export function createChatVoice(deps: {
     },
 
     providerSessionSwitched({ chatId }) {
-      note(chatId, 'The call reached its limit, so Patch started a new one');
+      note(chatId, CALL_SWITCHED_LINE);
     },
 
     directCallStarted({ chatId }) {

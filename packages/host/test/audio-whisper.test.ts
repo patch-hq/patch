@@ -66,9 +66,9 @@ describe('createWhisper', () => {
 
   test('groq backend lazy-fails when GROQ_API_KEY is missing (undefined or empty string)', async () => {
     const w = createWhisper({ backend: 'groq', logger });
-    await expect(w.transcribe(new Int16Array(160))).rejects.toThrow(/No Groq key is set/);
+    await expect(w.transcribe(new Int16Array(160))).rejects.toThrow(/account has no Groq key/);
     const wEmpty = createWhisper({ backend: 'groq', logger, groqApiKey: '' });
-    await expect(wEmpty.transcribe(new Int16Array(160))).rejects.toThrow(/No Groq key is set/);
+    await expect(wEmpty.transcribe(new Int16Array(160))).rejects.toThrow(/account has no Groq key/);
   });
 
   test('groq clip waits out a 429 and retries instead of dropping the clip (meeting audio)', async () => {
@@ -264,10 +264,12 @@ describe('WhisperBackend.transcribeClip (voice-note upload)', () => {
 
   test('groq backend lazy-fails when GROQ_API_KEY is missing (undefined or empty string)', async () => {
     const w = createWhisper({ backend: 'groq', logger });
-    await expect(w.transcribeClip(Buffer.from('x'), 'm4a')).rejects.toThrow(/No Groq key is set/);
+    await expect(w.transcribeClip(Buffer.from('x'), 'm4a')).rejects.toThrow(
+      /account has no Groq key/,
+    );
     const wEmpty = createWhisper({ backend: 'groq', logger, groqApiKey: '' });
     await expect(wEmpty.transcribeClip(Buffer.from('x'), 'm4a')).rejects.toThrow(
-      /No Groq key is set/,
+      /account has no Groq key/,
     );
   });
 
@@ -634,19 +636,9 @@ describe('LocalWhisperBackend (spawned sidecar — host-owned process)', () => {
 });
 
 describe('validateWhisperCredentials (group H1: eager startup abort)', () => {
-  test('groq backend without GROQ_API_KEY aborts at startup, pointing at Settings → Providers', () => {
-    expect(() => validateWhisperCredentials({ whisperBackend: 'groq' })).toThrowError(
-      /no Groq key.*Settings → Providers/s,
-    );
-    expect(() =>
-      validateWhisperCredentials({ whisperBackend: 'groq', groqApiKey: '' }),
-    ).toThrowError(/Settings → Providers/);
-  });
-
-  test('groq backend with a GROQ_API_KEY passes', () => {
-    expect(() =>
-      validateWhisperCredentials({ whisperBackend: 'groq', groqApiKey: 'gsk_test' }),
-    ).not.toThrow();
+  test('a hosted backend does not need a key at startup: the account’s key arrives after boot', () => {
+    expect(() => validateWhisperCredentials({ whisperBackend: 'groq' })).not.toThrow();
+    expect(() => validateWhisperCredentials({ whisperBackend: 'elevenlabs' })).not.toThrow();
   });
 
   test('local backend with neither URL nor model path aborts at startup', () => {

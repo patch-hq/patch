@@ -12,7 +12,9 @@ import {
   type HostAccountEvent,
   type HostAccountSummary,
   type HostInfoEvent,
+  ProviderKeyId,
 } from '@patch/wire';
+import { sharedState } from './sharedHelpers.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 
@@ -59,13 +61,30 @@ export function reportAccounts(
   });
 }
 
+/** Set which provider keys the account holds, leaving the rest of the shared settings as they are. */
+export function setAccountKeys(held: Partial<Record<ProviderKeyId, boolean>>): void {
+  const shared = usePreferencesStore.getState().shared ?? sharedState();
+  usePreferencesStore.setState({
+    shared: {
+      ...shared,
+      secrets: {
+        ...shared.secrets,
+        providerKeys: ProviderKeyId.options.map((id) => ({ id, set: held[id] === true })),
+      },
+    },
+  });
+}
+
 /**
  * Report one host's self-description (`host.host`), which is where the host's
  * last-used model comes from (spec/02 § Agent backends, spec/03 § `host.host`).
  */
 export function reportHost(
   hostId: string,
-  patch: Partial<Omit<HostInfoEvent, 'type' | 'hostId'>> = {},
+  patch: Partial<Omit<HostInfoEvent, 'type' | 'hostId'>> & {
+    /** The ACCOUNT's keys (Settings → Connected services), not something a host reports. */
+    voiceKeys?: Partial<Record<ProviderKeyId, boolean>>;
+  } = {},
 ): void {
   const {
     questionExpiry,
@@ -80,6 +99,7 @@ export function reportHost(
     voiceLocal,
     ...rest
   } = patch;
+  if (voiceKeys !== undefined) setAccountKeys(voiceKeys);
   usePresenceStore.getState().setHostReport({
     type: 'host.host',
     hostId,
@@ -95,13 +115,6 @@ export function reportHost(
     backends: [],
     components: [],
     voiceCatalog: voiceCatalog ?? {},
-    voiceKeys: voiceKeys ?? {
-      gemini: true,
-      openai: true,
-      groq: true,
-      elevenlabs: true,
-      deepgram: true,
-    },
     voiceLocal: voiceLocal ?? { whisper: true, parakeet: true, kokoro: true },
     // Anything else the test names (harnessMcpServers, kokoroVoice, backends,
     // updateAvailable, …) is reported exactly as given.

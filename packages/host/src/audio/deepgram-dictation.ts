@@ -94,7 +94,7 @@ export class DeepgramDictationSession implements VoiceSessionLike {
   onSessionStart(): void {
     const key = readKey(this.deps.apiKey);
     if (key === undefined) {
-      this.fail('The Deepgram key is no longer set on this host; add it in Settings → Providers');
+      this.fail('The account has no Deepgram key. Add it in Settings → Connected services.');
       return;
     }
     // Accepted: the mic is live from here, and audio is held until the stream

@@ -865,10 +865,9 @@ export function ProvidersPage(): React.ReactElement {
 
 /**
  * The account's provider keys (spec/02 § Provider keys) — Gemini, OpenAI
- * Realtime, Groq — shared settings held on the server and sent to every host,
- * each stating whether it is set and its last four characters, never the
- * value. A key only some hosts' environments supply names them and can be
- * used for every host. Separate from Secrets (which are injected into chats).
+ * Realtime, Groq, Anthropic — shared settings held on the server and sent to
+ * every host, each stating whether it is set and its last four characters,
+ * never the value. Separate from Secrets (which are injected into chats).
  */
 export function ProviderKeys(): React.ReactElement {
   const conn = usePresenceStore((s) => s.connection);
@@ -885,10 +884,6 @@ export function ProviderKeys(): React.ReactElement {
     );
   }
   const reachable = conn === 'connected';
-  const envHosts = (id: ProviderKeyId): HostPresence[] =>
-    Object.values(hosts).filter(
-      (h) => h.online && h.host?.providerKeys?.some((k) => k.id === id && k.envSet),
-    );
   const run = async (what: string, call: () => Promise<SharedState>): Promise<boolean> => {
     setBusy(true);
     try {
@@ -903,12 +898,7 @@ export function ProviderKeys(): React.ReactElement {
       {shared.secrets.providerKeys.map((k) => {
         const { label } = providerKeyInfo(k.id);
         const row = `provider-key-${k.id}`;
-        const env = envHosts(k.id);
-        const status = k.set
-          ? `Set${k.last4 ? ` · ends ${k.last4}` : ''}`
-          : env.length > 0
-            ? `From the environment on ${env.map((h) => hostName(h)).join(', ')}`
-            : 'Not set';
+        const status = k.set ? `Set${k.last4 ? ` · ends ${k.last4}` : ''}` : 'Not set';
         const attention = providerAttentionLines(
           k.id,
           k.set ? k.check : undefined,
@@ -924,21 +914,10 @@ export function ProviderKeys(): React.ReactElement {
             right={
               editing === k.id ? null : (
                 <>
-                  {!k.set && env[0] ? (
-                    <SettingsButton
-                      testID={`${row}-adopt`}
-                      label="Use for all"
-                      variant="quiet"
-                      disabled={!reachable || busy}
-                      onPress={() =>
-                        void run(`${label} key`, () => api.adoptProviderKey(k.id, env[0]!.hostId))
-                      }
-                    />
-                  ) : null}
                   <SettingsButton
                     testID={`${row}-edit`}
                     label={k.set ? 'Replace' : 'Add'}
-                    variant={k.set || env.length > 0 ? 'quiet' : 'primary'}
+                    variant={k.set ? 'quiet' : 'primary'}
                     accessibilityLabel={`${k.set ? 'Replace' : 'Add'} ${label} key`}
                     disabled={!reachable || busy}
                     onPress={() => {
@@ -954,19 +933,15 @@ export function ProviderKeys(): React.ReactElement {
                       accessibilityLabel={`Revoke ${label} key`}
                       disabled={!reachable || busy}
                       onPress={() =>
-                        Alert.alert(
-                          `Revoke ${label} key?`,
-                          'It is deleted from every host; a host with one in its own environment goes back to that.',
-                          [
-                            { text: 'Cancel', style: 'cancel' },
-                            {
-                              text: 'Revoke',
-                              style: 'destructive',
-                              onPress: () =>
-                                void run(`${label} key`, () => api.revokeProviderKey(k.id)),
-                            },
-                          ],
-                        )
+                        Alert.alert(`Revoke ${label} key?`, 'It is deleted from every host.', [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Revoke',
+                            style: 'destructive',
+                            onPress: () =>
+                              void run(`${label} key`, () => api.revokeProviderKey(k.id)),
+                          },
+                        ])
                       }
                     />
                   ) : null}

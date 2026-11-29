@@ -39,6 +39,7 @@ import {
   resetHosts,
   seedSettings,
   settingsFixture,
+  setAccountKeys,
 } from './testUtils/settingsFixtures';
 
 const send = vi.fn();
@@ -280,6 +281,67 @@ describe('Voice calls: the voice agent', () => {
     });
   });
 
+  it('Local offers the models of each provider the account holds a key for, Anthropic and Groq included', async () => {
+    setAccountKeys({ openai: true, anthropic: true, groq: true });
+    seedSettings();
+    useSettingsStore.setState((st) => ({
+      data: {
+        ...st.data!,
+        preferences: {
+          ...st.data!.preferences,
+          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
+        },
+      },
+    }));
+    const r = renderRN(<VoicePage />);
+    expect(
+      queryHost(r.root, byTestId('voice-local-model-anthropic:claude-haiku-4-5')),
+    ).not.toBeNull();
+    expect(queryHost(r.root, byTestId('voice-local-model-groq:openai/gpt-oss-20b'))).not.toBeNull();
+    // No Gemini key on the account: no Gemini model to pick.
+    expect(
+      queryHost(r.root, byTestId('voice-local-model-gemini:gemini-3.5-flash-lite')),
+    ).toBeNull();
+    expect(queryHost(r.root, byTestId('voice-local-model-key'))).toBeNull();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-local-model-anthropic:claude-haiku-4-5')).props.onPress();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({
+      voiceAgent: {
+        ...DEFAULT_VOICE_AGENT,
+        provider: 'local',
+        setups: {
+          ...DEFAULT_VOICE_AGENT.setups,
+          local: {
+            ...DEFAULT_VOICE_AGENT.setups.local,
+            model: { provider: 'anthropic', id: 'claude-haiku-4-5' },
+          },
+        },
+      },
+    });
+  });
+
+  it('Local names the account key its chosen model needs when it is gone', () => {
+    setAccountKeys({ openai: false, anthropic: true });
+    seedSettings();
+    useSettingsStore.setState((st) => ({
+      data: {
+        ...st.data!,
+        preferences: {
+          ...st.data!.preferences,
+          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
+        },
+      },
+    }));
+    const r = renderRN(<VoicePage />);
+    // The chosen OpenAI model stays listed, marked as needing its key.
+    expect(queryHost(r.root, byTestId('voice-local-model-openai:gpt-5.4-mini'))).not.toBeNull();
+    expect(textOf(findHost(r.root, byTestId('voice-local-model-key')))).toBe(
+      'Needs an OpenAI key.',
+    );
+  });
+
   it('lists the models a host read and reveals Voice, then How it sounds', async () => {
     seedSettings();
     const r = renderRN(<VoicePage />);
@@ -466,16 +528,9 @@ describe('Voice calls: agents calling you and calls', () => {
 });
 
 describe('Voice calls: key status', () => {
-  it('a hosted provider and a device’s dictation name each host with no key for it', () => {
-    reportHost('hetzner', {
-      hostName: 'hetzner',
-      voiceKeys: { gemini: false, openai: false, deepgram: false },
-    });
-    reportHost('home', {
-      hostName: 'laptop',
-      runsManager: true,
-      voiceKeys: { gemini: true, openai: false, deepgram: true },
-    });
+  it('a hosted provider and a device’s dictation name the account key they lack', () => {
+    reportHost('hetzner', { hostName: 'hetzner', voiceKeys: { gemini: true } });
+    reportHost('home', { hostName: 'laptop', runsManager: true });
     const base = settingsFixture().preferences;
     seedSettings({
       devices: DEVICES,
@@ -496,19 +551,14 @@ describe('Voice calls: key status', () => {
     );
     // This phone dictates with Deepgram; the others are folded under Other devices.
     expect(textOf(findHost(r.root, byTestId('dictation-phone-1-keys')))).toBe(
-      'Needs a Deepgram key on hetzner.',
+      'Needs a Deepgram key.',
     );
     expect(queryHost(r.root, byTestId('dictation-mac-1-keys'))).toBeNull();
-    expect(textOf(findHost(r.root, byTestId('voice-keys')))).toBe(
-      'Needs an OpenAI key on laptop, hetzner.',
-    );
+    expect(textOf(findHost(r.root, byTestId('voice-keys')))).toBe('Needs an OpenAI key.');
   });
 
-  it('clears the line live when the host reports the key has been set', async () => {
-    reportHost('hetzner', {
-      hostName: 'hetzner',
-      voiceKeys: { gemini: false, openai: false, deepgram: false },
-    });
+  it('clears the line live when the account key is set', async () => {
+    reportHost('hetzner', { hostName: 'hetzner', voiceKeys: {} });
     const base = settingsFixture().preferences;
     seedSettings({
       devices: DEVICES,
@@ -523,12 +573,7 @@ describe('Voice calls: key status', () => {
     const r = renderRN(<DictationPage />);
     await open(r, 'dictation-others');
     expect(queryHost(r.root, byTestId('dictation-mac-1-keys'))).not.toBeNull();
-    await actAsync(() =>
-      reportHost('hetzner', {
-        hostName: 'hetzner',
-        voiceKeys: { gemini: false, openai: false, deepgram: true },
-      }),
-    );
+    await actAsync(() => setAccountKeys({ deepgram: true }));
     expect(queryHost(r.root, byTestId('dictation-mac-1-keys'))).toBeNull();
   });
 

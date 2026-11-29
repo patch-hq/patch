@@ -79,7 +79,7 @@ import {
   DEFAULT_WATCH_CHECK_IN_MINUTES,
   DEFAULT_WATCH_CHECK_IN_PROMPT,
 } from './watch-check-in-prompt.js';
-import { HostProviderKey, ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
+import { ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
 import { HostVoiceLimit } from './providerLimit.js';
 import { HostTtsVoices, TtsBackendId } from './tts.js';
 import { AcpAgentConfig, parseAcpModel } from './acpAgents.js';
@@ -3322,6 +3322,7 @@ export const SharedSecrets = z
         groq: z.string().min(1).optional(),
         deepgram: z.string().min(1).optional(),
         assemblyai: z.string().min(1).optional(),
+        anthropic: z.string().min(1).optional(),
       })
       .strict(),
     /**
@@ -3721,15 +3722,8 @@ export type SettingsSecretUpdateEvent = z.infer<typeof SettingsSecretUpdateEvent
  * - `import` — everything this host held before settings were shared, once.
  * - `claude-login` / `codex-login` — the backend's own login on this host.
  * - `codex-signin` — run a ChatGPT device sign-in here and send its result.
- * - `provider-key` — the key of `id` in the host's environment.
  */
-export const SettingsAdoptKind = z.enum([
-  'import',
-  'claude-login',
-  'codex-login',
-  'codex-signin',
-  'provider-key',
-]);
+export const SettingsAdoptKind = z.enum(['import', 'claude-login', 'codex-login', 'codex-signin']);
 export type SettingsAdoptKind = z.infer<typeof SettingsAdoptKind>;
 
 export const SettingsAdoptRequestEvent = z
@@ -3738,7 +3732,7 @@ export const SettingsAdoptRequestEvent = z
     requestId: z.string().min(1),
     hostId: z.string().min(1),
     kind: SettingsAdoptKind,
-    /** The provider key id for `provider-key`; a label for a sign-in. */
+    /** A label for a sign-in. */
     id: z.string().min(1).optional(),
   })
   .strict();
@@ -3768,9 +3762,6 @@ export const SettingsAdoptResponseEvent = z
             kind: z.enum(['codex-login', 'codex-signin']),
             account: SharedCodexAccount,
           })
-          .strict(),
-        z
-          .object({ kind: z.literal('provider-key'), id: ProviderKeyId, value: z.string().min(1) })
           .strict(),
       ])
       .optional(),
@@ -3949,25 +3940,9 @@ export const HostInfoEvent = z
      */
     voiceCatalog: VoiceCatalog,
     /**
-     * Which hosted-voice provider keys this host holds (spec/07 § Voice — a
-     * config matrix): GEMINI_API_KEY and OPENAI_REALTIME_API_KEY. Settings →
-     * Voice marks a cell whose backend's key is missing here as not configured
-     * on this host. A missing key never stops the host; it refuses that
-     * surface's sessions with `voice_key_missing`. Not strict: a provider added
-     * later must not make an older client reject the whole host event.
-     */
-    voiceKeys: z.object({
-      gemini: z.boolean(),
-      openai: z.boolean(),
-      groq: z.boolean(),
-      elevenlabs: z.boolean().optional(),
-      deepgram: z.boolean().optional(),
-      assemblyai: z.boolean().optional(),
-    }),
-    /**
      * The on-device speech engines this host has installed (spec/07 §
-     * Readiness): Whisper and Parakeet read speech, Kokoro speaks. With
-     * `voiceKeys` this is everything a surface needs to tell whether a voice
+     * Readiness): Whisper and Parakeet read speech, Kokoro speaks. With the
+     * account's keys this is everything a surface needs to tell whether a voice
      * feature can run on this host before the user starts it.
      */
     voiceLocal: z.object({
@@ -4000,14 +3975,6 @@ export const HostInfoEvent = z
       })
       .strict()
       .optional(),
-    /**
-     * Every provider key this host can use and where its value comes from
-     * (spec/02 § Provider keys): set from the UI, from the environment, or
-     * not at all, with the last four characters of the value in use — never
-     * the value. Settings → Hosts → Keys renders it. Absent = a host
-     * older than the key store, which gets no Keys block at all.
-     */
-    providerKeys: z.array(HostProviderKey).optional(),
     /**
      * The voice providers this host has found out of credits and not yet
      * back (spec/07 § A provider that is out of credits). Settings shows each

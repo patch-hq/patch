@@ -162,7 +162,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
         type: 'audio.error',
         code: 'whisper_unavailable',
         message:
-          'Voice devices need an ElevenLabs key on the Mac. Set it up in Settings → Providers.',
+          'Voice devices need an ElevenLabs key. Set it up in Settings → Connected services.',
       },
     ]);
     expect(asked).toEqual([]);

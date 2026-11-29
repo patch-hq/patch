@@ -15,6 +15,7 @@ import {
   voiceBackendFor,
   voiceCatalogView,
   LOCAL_MODELS,
+  availableLocalModels,
   localModelOf,
   setupVoice,
   hostedAgent,
@@ -162,24 +163,30 @@ describe('voiceBackendFor', () => {
 describe('voiceCatalogView', () => {
   const ok = { at: 2, models: [{ id: 'm', label: 'M' }] };
   test('the freshest good read, online hosts first', () => {
-    const view = voiceCatalogView('gemini', [
-      { hostName: 'old', online: false, voiceCatalog: { gemini: { ...ok, at: 9 } } },
-      { hostName: 'mac', online: true, voiceCatalog: { gemini: { at: 1, error: 'boom' } } },
-      { hostName: 'box', online: true, voiceCatalog: { gemini: ok } },
-    ]);
+    const view = voiceCatalogView(
+      'gemini',
+      [
+        { hostName: 'old', online: false, voiceCatalog: { gemini: { ...ok, at: 9 } } },
+        { hostName: 'mac', online: true, voiceCatalog: { gemini: { at: 1, error: 'boom' } } },
+        { hostName: 'box', online: true, voiceCatalog: { gemini: ok } },
+      ],
+      { gemini: true },
+    );
     expect(view).toEqual({ state: 'ready', entry: ok, hostName: 'box' });
   });
 
   test('a failure says why; a key with no read is loading; no key anywhere says so', () => {
     expect(
-      voiceCatalogView('gemini', [
-        { hostName: 'mac', online: true, voiceCatalog: { gemini: { at: 1, error: 'HTTP 403' } } },
-      ]),
+      voiceCatalogView(
+        'gemini',
+        [{ hostName: 'mac', online: true, voiceCatalog: { gemini: { at: 1, error: 'HTTP 403' } } }],
+        { gemini: true },
+      ),
     ).toEqual({ state: 'failed', message: 'mac: HTTP 403' });
     expect(
-      voiceCatalogView('openai', [{ hostName: 'mac', online: true, voiceKeys: { openai: true } }]),
+      voiceCatalogView('openai', [{ hostName: 'mac', online: true }], { openai: true }),
     ).toEqual({ state: 'loading' });
-    expect(voiceCatalogView('openai', [{ hostName: 'mac', online: true }])).toEqual({
+    expect(voiceCatalogView('openai', [{ hostName: 'mac', online: true }], {})).toEqual({
       state: 'no-key',
     });
   });
@@ -285,6 +292,37 @@ describe('telling a Local voice agent from a hosted one', () => {
     });
     expect(localAgent({ ...DEFAULT_VOICE_AGENT, provider: 'local' })).toBe(
       DEFAULT_VOICE_AGENT.setups.local,
+    );
+  });
+});
+
+describe('Local models by account key', () => {
+  const chosen = { provider: 'openai' as const, id: 'gpt-5.4-mini' };
+
+  test('offers the models of each provider the account holds a key for', () => {
+    const ids = (keys: Parameters<typeof availableLocalModels>[0]) =>
+      availableLocalModels(keys, chosen).map((m) => m.id);
+    expect(ids({ anthropic: true })).toEqual([
+      'gpt-5.4-mini',
+      'claude-haiku-4-5',
+      'claude-sonnet-4-5',
+    ]);
+    expect(ids({ groq: true, openai: true })).toContain('openai/gpt-oss-20b');
+    expect(ids({ groq: true, openai: true })).not.toContain('claude-haiku-4-5');
+  });
+
+  test('the chosen model stays listed when its key is gone', () => {
+    expect(availableLocalModels({}, chosen).map((m) => m.id)).toEqual(['gpt-5.4-mini']);
+  });
+
+  test('every model has a price, so a call is never costed as unknown', () => {
+    for (const m of LOCAL_MODELS) {
+      expect(m.usdPerMTok.input).toBeGreaterThan(0);
+      expect(m.usdPerMTok.output).toBeGreaterThan(0);
+      expect(m.usdPerMTok.cachedInput).toBeLessThanOrEqual(m.usdPerMTok.input);
+    }
+    expect(new Set(LOCAL_MODELS.map((m) => m.provider))).toEqual(
+      new Set(['openai', 'gemini', 'anthropic', 'groq']),
     );
   });
 });

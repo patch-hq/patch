@@ -56,7 +56,7 @@ describe('directTranscribe', () => {
   it('a missing key is refused naming the engine and the key', async () => {
     await expect(
       directTranscribe({ engine: 'groq', audioBase64: 'AA==' }, { key: keys({}), logger }),
-    ).rejects.toThrow(/^no Groq key is set on this host/);
+    ).rejects.toThrow(/^The account has no Groq key\. Add it in Settings → Connected services\./);
   });
 });
 

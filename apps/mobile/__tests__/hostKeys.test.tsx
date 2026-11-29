@@ -42,7 +42,6 @@ vi.mock('../src/api/rest', () => {
     api: {
       setProviderKey: vi.fn(),
       revokeProviderKey: vi.fn(),
-      adoptProviderKey: vi.fn(),
       listSecrets: vi.fn(),
       setSecret: vi.fn(),
     },
@@ -112,24 +111,11 @@ describe('mobile Settings → Providers → provider keys (shared, spec/01 § Se
     expect(queryHost(r.root, byTestId('providers-keys-loading'))).not.toBeNull();
   });
 
-  it('names the hosts whose environment has a key the account has not set, and adopts it', async () => {
-    reportHost('h1', {
-      hostName: 'laptop',
-      providerKeys: [{ id: 'groq', source: 'env', last4: '1234', envSet: true }],
-    });
-    vi.mocked(api.adoptProviderKey).mockResolvedValue(
-      state([KEYS[0]!, KEYS[1]!, { id: 'groq', set: true, last4: '1234' }]),
-    );
+  it('never names a host or an environment, and offers no adopt', async () => {
+    reportHost('h1', { hostName: 'laptop' });
     const r = await openKeys();
-    expect(textOf(findHost(r.root, byTestId('provider-key-groq-status')))).toBe(
-      'From the environment on laptop',
-    );
-    await actAsync(async () => {
-      findHost(r.root, byTestId('provider-key-groq-adopt')).props.onPress();
-      await flush();
-    });
-    expect(api.adoptProviderKey).toHaveBeenCalledWith('groq', 'h1');
-    expect(textOf(findHost(r.root, byTestId('provider-key-groq-status')))).toBe('Set · ends 1234');
+    expect(textOf(findHost(r.root, byTestId('provider-key-groq-status')))).toBe('Not set');
+    expect(queryHost(r.root, byTestId('provider-key-groq-adopt'))).toBeNull();
   });
 
   it('Add sends the trimmed value from a secure field and settles on the answer', async () => {

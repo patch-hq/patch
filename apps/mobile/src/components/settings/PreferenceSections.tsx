@@ -19,6 +19,7 @@ import React from 'react';
 import { SetupLine } from './SetupLine';
 import { Alert } from 'react-native';
 import { api, type AccountPreferences } from '../../api/rest';
+import { useAccountKeys } from '../../lib/accountKeys';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { usePresenceStore } from '../../stores/presenceStore';
 import {
@@ -649,15 +650,13 @@ function VoiceUsageRows({ usages }: { usages: NonNullable<VoiceUsage>[] }): Reac
 /** Who transcribes a meeting; the paid engines are chosen deliberately. */
 function MeetingEngineRow(): React.ReactElement {
   const [busy, setBusy] = React.useState(false);
-  const hosts = usePresenceStore((s) => s.hosts);
-  const hostReports = Object.values(hosts).flatMap((h) =>
-    h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
-  );
+  const accountKeys = useAccountKeys();
   return (
     <WithSettings testID="voice-meeting-engine">
       {(data) => {
         const voiceConfig = data.preferences.voiceConfig;
-        const status = backendSetupLine(voiceConfig.meeting, hostReports);
+        const status =
+          accountKeys === null ? null : backendSetupLine(voiceConfig.meeting, accountKeys);
         return (
           <Row
             title="Transcription"
@@ -695,10 +694,7 @@ function MeetingEngineRow(): React.ReactElement {
  */
 function DictateWith(): React.ReactElement {
   const [busy, setBusy] = React.useState(false);
-  const hosts = usePresenceStore((s) => s.hosts);
-  const hostReports = Object.values(hosts).flatMap((h) =>
-    h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
-  );
+  const accountKeys = useAccountKeys();
   return (
     <WithSettings testID="voice-dictation-engines">
       {(data) => {
@@ -714,7 +710,7 @@ function DictateWith(): React.ReactElement {
         const engineOf = (d: (typeof dictating)[number]): DictationEngine =>
           own[d.surfaceId] ?? (d.surfaceKind === 'mobile' ? dictation.phone : dictation.computer);
         const keys = (engine: DictationEngine, testID: string): React.ReactNode => {
-          const status = backendSetupLine(engine, hostReports);
+          const status = accountKeys === null ? null : backendSetupLine(engine, accountKeys);
           return status ? <SetupLine text={status} testID={testID} /> : undefined;
         };
         const engineRow = (d: (typeof dictating)[number], title: string): React.ReactElement => {

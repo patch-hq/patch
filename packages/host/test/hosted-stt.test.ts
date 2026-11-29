@@ -74,7 +74,7 @@ describe('picking the dictation transcriber', () => {
     expect(pickDictationTranscriber('deepgram', t)).toEqual({
       ok: false,
       backend: 'deepgram',
-      message: 'Dictation needs a Deepgram key on this host. Set it up in Settings → Providers.',
+      message: 'Dictation needs a Deepgram key. Set it up in Settings → Connected services.',
     });
     const withKey = createDictationTranscribers({ logger, local, deepgramApiKey: 'd' });
     const picked = pickDictationTranscriber('deepgram', withKey);

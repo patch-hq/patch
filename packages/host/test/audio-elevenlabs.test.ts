@@ -111,7 +111,7 @@ describe('ElevenLabsBackend.synthesize', () => {
   test('no key: throws, makes no request', async () => {
     const fetchImpl = vi.fn();
     const b = createElevenLabs({ apiKey: () => undefined, logger, fetchImpl });
-    await expect(b.synthesize('x', 'v')).rejects.toThrow(/no ELEVEN_LABS_API_KEY/);
+    await expect(b.synthesize('x', 'v')).rejects.toThrow(/the account has no ElevenLabs key/);
     expect(b.isReady()).toBe(false);
     expect(fetchImpl).not.toHaveBeenCalled();
   });

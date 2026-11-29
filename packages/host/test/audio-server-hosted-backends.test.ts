@@ -194,7 +194,13 @@ describe('audio server — hosted backends on every app surface', () => {
 
   async function start(
     voiceConfig: Partial<VoiceConfig>,
-    keys: { gemini?: boolean; openai?: boolean; elevenlabs?: boolean } = {
+    keys: {
+      gemini?: boolean;
+      openai?: boolean;
+      elevenlabs?: boolean;
+      anthropic?: boolean;
+      groq?: boolean;
+    } = {
       gemini: true,
       openai: true,
     },
@@ -225,6 +231,8 @@ describe('audio server — hosted backends on every app surface', () => {
       ...(keys.gemini ? { geminiApiKey: 'g-key' } : {}),
       ...(keys.openai ? { openaiApiKey: 'o-key' } : {}),
       ...(keys.elevenlabs ? { elevenLabsApiKey: 'e-key' } : {}),
+      ...(keys.anthropic ? { anthropicApiKey: 'a-key' } : {}),
+      ...(keys.groq ? { groqApiKey: 'q-key' } : {}),
       elevenLabsAgents: new ElevenLabsAgentRegistry(
         join(mkdtempSync(join(tmpdir(), 'el-agents-')), 'agents.json'),
         logger,
@@ -675,7 +683,7 @@ describe('audio server — hosted backends on every app surface', () => {
         {
           type: 'audio.error',
           code: 'voice_key_missing',
-          message: `${label} an OpenAI key on this host. Set it up in Settings → Providers.`,
+          message: `${label} an OpenAI key. Set it up in Settings → Connected services.`,
         },
       ]);
       expect(openai).toHaveLength(0);
@@ -690,7 +698,7 @@ describe('audio server — hosted backends on every app surface', () => {
         {
           type: 'audio.error',
           code: 'voice_key_missing',
-          message: `${label} an ElevenLabs key on this host. Set it up in Settings → Providers.`,
+          message: `${label} an ElevenLabs key. Set it up in Settings → Connected services.`,
         },
       ]);
       expect(eleven).toHaveLength(0);
@@ -987,7 +995,7 @@ describe('audio server — hosted backends on every app surface', () => {
         {
           type: 'audio.error',
           code: 'voice_key_missing',
-          message: 'Calls need an OpenAI key on this host. Set it up in Settings → Providers.',
+          message: 'Calls need an OpenAI key. Set it up in Settings → Connected services.',
         },
       ]);
     });
@@ -1046,6 +1054,136 @@ describe('audio server — hosted backends on every app surface', () => {
         tokens: { textIn: 600, cachedIn: 400, textOut: 20 },
         tts: { backend: 'kokoro' },
       });
+    });
+
+    const heard = async (s: { port: number }) => {
+      const surface = await openSurface(s.port, 'l-call', 'voice-call', 'call');
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+        ),
+      );
+      const loud = Buffer.alloc(960);
+      for (let i = 0; i < 480; i++) loud.writeInt16LE(8000, i * 2);
+      for (let i = 0; i < 10; i++) surface.ws.send(loud, { binary: true });
+      for (let i = 0; i < 20; i++) surface.ws.send(Buffer.alloc(960), { binary: true });
+      await until(() => expect(surface.events.map((e) => e.type)).toContain('audio.tts_end'));
+      return surface;
+    };
+
+    test('a Groq model is called on Groq with the account key, over the OpenAI protocol', async () => {
+      const requests: Array<{ url: string; auth: string; body: { model: string } }> = [];
+      const s = await start(
+        {},
+        { groq: true },
+        {
+          ...localSetup({ model: { provider: 'groq', id: 'openai/gpt-oss-20b' } }),
+          makeVad: () => new MockVad(),
+          resolveSpeechToText: () => fakeTranscriber('what is a nebula'),
+          ttsFor: () => createKokoro({ backend: 'mock', logger }),
+          cascadeFetch: (async (url: string, init: RequestInit) => {
+            requests.push({
+              url,
+              auth: (init.headers as Record<string, string>)['authorization']!,
+              body: JSON.parse(init.body as string),
+            });
+            return sse(
+              { choices: [{ delta: { content: 'A cloud of gas.' } }] },
+              { choices: [], usage: { prompt_tokens: 100, completion_tokens: 5 } },
+            );
+          }) as unknown as typeof fetch,
+        },
+      );
+      await heard(s);
+      expect(requests[0]).toMatchObject({
+        url: 'https://api.groq.com/openai/v1/chat/completions',
+        auth: 'Bearer q-key',
+        body: { model: 'openai/gpt-oss-20b', reasoning_effort: 'low' },
+      });
+    });
+
+    test('a Claude model is called on Anthropic with the account key, over the Messages protocol', async () => {
+      const requests: Array<{
+        url: string;
+        headers: Record<string, string>;
+        body: { model: string; stream: boolean; messages: unknown[] };
+      }> = [];
+      const ended: Array<Parameters<NonNullable<AudioServerOptions['onCallEnded']>>[0]> = [];
+      const event = (name: string, data: unknown): string =>
+        `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+      const s = await start(
+        {},
+        { anthropic: true },
+        {
+          ...localSetup({ model: { provider: 'anthropic', id: 'claude-haiku-4-5' } }),
+          makeVad: () => new MockVad(),
+          resolveSpeechToText: () => fakeTranscriber('what is a nebula'),
+          ttsFor: () => createKokoro({ backend: 'mock', logger }),
+          onCallEnded: (info) => ended.push(info),
+          cascadeFetch: (async (url: string, init: RequestInit) => {
+            requests.push({
+              url,
+              headers: init.headers as Record<string, string>,
+              body: JSON.parse(init.body as string),
+            });
+            return new Response(
+              event('message_start', {
+                type: 'message_start',
+                message: { usage: { input_tokens: 700, cache_read_input_tokens: 300 } },
+              }) +
+                event('content_block_start', {
+                  type: 'content_block_start',
+                  index: 0,
+                  content_block: { type: 'text' },
+                }) +
+                event('content_block_delta', {
+                  type: 'content_block_delta',
+                  index: 0,
+                  delta: { type: 'text_delta', text: 'A cloud of gas. ' },
+                }) +
+                event('content_block_delta', {
+                  type: 'content_block_delta',
+                  index: 0,
+                  delta: { type: 'text_delta', text: 'It makes stars.' },
+                }) +
+                event('message_delta', { type: 'message_delta', usage: { output_tokens: 12 } }) +
+                event('message_stop', { type: 'message_stop' }),
+              { headers: { 'content-type': 'text/event-stream' } },
+            );
+          }) as unknown as typeof fetch,
+        },
+      );
+      const surface = await heard(s);
+      expect(requests[0]!.url).toBe('https://api.anthropic.com/v1/messages');
+      expect(requests[0]!.headers['x-api-key']).toBe('a-key');
+      expect(requests[0]!.body).toMatchObject({ model: 'claude-haiku-4-5', stream: true });
+      surface.ws.send(JSON.stringify({ type: 'audio.session_end' }));
+      surface.ws.close();
+      await until(() => expect(ended).toHaveLength(1));
+      expect(ended[0]!.engine).toMatchObject({
+        backend: 'cascade',
+        model: 'claude-haiku-4-5',
+        tokens: { textIn: 700, cachedIn: 300, textOut: 12 },
+      });
+    });
+
+    test('a Claude model with no Anthropic key on the account is refused, naming the key', async () => {
+      const s = await start(
+        {},
+        { openai: true },
+        localSetup({
+          model: { provider: 'anthropic', id: 'claude-haiku-4-5' },
+        }),
+      );
+      const surface = await openSurface(s.port, 'l-nokey', 'voice-call', 'call');
+      await surface.closed;
+      expect(surface.events).toEqual([
+        {
+          type: 'audio.error',
+          code: 'voice_key_missing',
+          message: 'Calls need an Anthropic key. Set it up in Settings → Connected services.',
+        },
+      ]);
     });
   });
 });

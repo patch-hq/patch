@@ -1,7 +1,7 @@
 // Shared settings (spec/01 § Settings): the server is the source of truth, and
 // every host runs from the snapshot it was last sent.
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   existsSync,
   mkdtempSync,
@@ -558,7 +558,8 @@ describe('SharedSettingsService', () => {
     expect(claude.map((a) => a.organizationId)).toEqual(['org-a', 'org-b']);
     // A label that would read twice is told apart by the host it came from.
     expect(claude.map((a) => a.label)).toEqual(['Default', 'Default (mac)']);
-    expect(service.secretsSummary().providerKeys.find((k) => k.id === 'groq')?.last4).toBe('1234');
+    // Provider keys are the account's alone: a host's import never brings one in.
+    expect(service.secretsSummary().providerKeys.find((k) => k.id === 'groq')?.set).toBe(false);
   });
 
   it('never writes a secret in plaintext, and reads it back with the key', async () => {
@@ -739,34 +740,12 @@ describe('SharedSettingsService', () => {
     expect(() => reloaded.update({ claudeSettings: {} } as never)).toThrow();
   });
 
-  it('brings an already-imported host’s environment keys in once, keeping the account’s own', async () => {
+  it('an already-imported host is sent the snapshot and asked for nothing: it holds no provider key', async () => {
     online = ['d1'];
-    const requests: string[] = [];
+    const sent: string[] = [];
     const svc: SharedSettingsService = new SharedSettingsService({
       dataDir: dir,
-      sendToHost: (hostId, event) => {
-        if (event.type !== 'settings.adopt.request') return;
-        requests.push(event.kind);
-        queueMicrotask(() =>
-          svc.handleHostEvent({
-            type: 'settings.adopt.response',
-            requestId: event.requestId,
-            hostId,
-            ok: true,
-            result: {
-              kind: 'import',
-              import: {
-                settings: {},
-                secrets: {
-                  claude: [],
-                  codex: [],
-                  providerKeys: { elevenlabs: GROQ, groq: 'other-groq-value-0000000000' },
-                },
-              },
-            },
-          }),
-        );
-      },
+      sendToHost: (_hostId, event) => void sent.push(event.type),
       onlineHostIds: () => online,
       broadcast: () => undefined,
       keyCheckFetch: providerAnswers(200),
@@ -778,41 +757,43 @@ describe('SharedSettingsService', () => {
     );
     const reloaded: SharedSettingsService = new SharedSettingsService({
       dataDir: dir,
-      sendToHost: (hostId, event) => {
-        if (event.type !== 'settings.adopt.request') return;
-        requests.push(event.kind);
-        queueMicrotask(() =>
-          reloaded.handleHostEvent({
-            type: 'settings.adopt.response',
-            requestId: event.requestId,
-            hostId,
-            ok: true,
-            result: {
-              kind: 'import',
-              import: {
-                settings: {},
-                secrets: {
-                  claude: [],
-                  codex: [],
-                  providerKeys: { elevenlabs: GROQ, groq: 'other-groq-value-0000000000' },
-                },
-              },
-            },
-          }),
-        );
-      },
+      sendToHost: (_hostId, event) => void sent.push(event.type),
       onlineHostIds: () => online,
       broadcast: () => undefined,
     });
     reloaded.hostOnline('d1');
-    await vi.waitFor(() =>
-      expect(reloaded.secretsSummary().providerKeys.find((k) => k.id === 'elevenlabs')?.set).toBe(
-        true,
-      ),
+    expect(sent).toEqual(['settings.snapshot']);
+  });
+
+  it('every key the account holds, Anthropic and Groq included, goes to a host in its snapshot', () => {
+    online = ['d1'];
+    const first: SharedSettingsService = new SharedSettingsService({
+      dataDir: dir,
+      sendToHost: () => undefined,
+      onlineHostIds: () => online,
+      broadcast: () => undefined,
+      keyCheckFetch: providerAnswers(200),
+    });
+    first.setProviderKey('anthropic', 'sk-ant-fake-anthropic-key-0001');
+    first.setProviderKey('groq', GROQ);
+    writeFileSync(
+      join(dir, 'settings-state.json'),
+      JSON.stringify({ version: 1, importedHosts: ['d1'] }),
     );
-    expect(reloaded.secretsSummary().providerKeys.find((k) => k.id === 'groq')?.last4).toBe('1234');
-    reloaded.hostOnline('d1');
-    expect(requests).toEqual(['import']);
+    const snapshots: Array<{ providerKeys: Record<string, string> }> = [];
+    const svc: SharedSettingsService = new SharedSettingsService({
+      dataDir: dir,
+      sendToHost: (_hostId, event) => {
+        if (event.type === 'settings.snapshot') snapshots.push(event.secrets);
+      },
+      onlineHostIds: () => online,
+      broadcast: () => undefined,
+    });
+    svc.hostOnline('d1');
+    expect(snapshots.at(-1)!.providerKeys).toEqual({
+      anthropic: 'sk-ant-fake-anthropic-key-0001',
+      groq: GROQ,
+    });
   });
 
   it('refuses to adopt from an offline host, and times out a silent one', async () => {
@@ -911,7 +892,7 @@ describe('shared settings routes', () => {
       expect(bad.json().error).toBe('invalid_value');
       const unknown = await built.app.inject({
         method: 'PUT',
-        url: '/api/providers/keys/anthropic',
+        url: '/api/providers/keys/nonesuch',
         headers: auth,
         payload: { value: GROQ },
       });

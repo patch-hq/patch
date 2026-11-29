@@ -1,12 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { NO_SECRETS, reportHost, settingsUrl, stubSettingsApi } from './settingsHarness.js';
+import { NO_SECRETS, settingsUrl, stubSettingsApi } from './settingsHarness.js';
 
-// Real-browser e2e for Settings → Providers (spec/02 § Provider keys, spec/01 §
-// Settings). The keys are shared settings, held on the server: each row says
-// whether a key is set and its last four characters — never the value — and a
-// key only a host's environment supplies names that host and can be adopted.
-// The REST writes are answered by the harness's fake server; the dev harness
-// seeds host `d1` ("dev-host") with Groq in its environment.
+// Real-browser e2e for Settings → Connected services (spec/02 § Provider keys,
+// spec/01 § Settings). The keys are the account's, held on the server: each row
+// says whether a key is set and its last four characters — never the value.
+// The REST writes are answered by the harness's fake server.
 const FAKE_KEY = 'fake-deepgram-key-for-e2e-0000-LAST';
 
 const DEEPGRAM_ON_DICTATION = {
@@ -25,7 +23,7 @@ test.describe('Settings — Providers', () => {
     await expect(page.getByTestId('provider-key-groq-adopt')).toHaveCount(0);
   });
 
-  test('adding a key sends it once, masked, and the answer settles Providers; the host’s report settles Voice', async ({
+  test('adding a key sends it once, masked, and the answer settles both Connected services and Dictation', async ({
     page,
   }) => {
     const server = await stubSettingsApi(page, {
@@ -43,7 +41,7 @@ test.describe('Settings — Providers', () => {
     });
     await page.goto(settingsUrl('dictation'));
     await expect(page.getByTestId('dictation-web-1-keys')).toContainText(
-      'Needs a Deepgram key on dev-host',
+      'Needs a Deepgram key.',
     );
     await page.getByTestId('settings-nav-providers').click();
 
@@ -58,17 +56,7 @@ test.describe('Settings — Providers', () => {
     ]);
     await expect(page.getByTestId('provider-key-deepgram-status')).toHaveText('Set · ends LAST');
 
-    // The host applies the snapshot and republishes; Dictation follows its report.
-    await reportHost(page, {
-      voiceKeys: { gemini: false, openai: false, deepgram: true },
-      providerKeys: [
-        { id: 'gemini', source: 'none', envSet: false },
-        { id: 'openai', source: 'none', envSet: false },
-        { id: 'groq', source: 'env', last4: 'q9Zk', envSet: true },
-        { id: 'deepgram', source: 'ui', last4: 'LAST', envSet: false },
-        { id: 'elevenlabs', source: 'none', envSet: false },
-      ],
-    });
+    // Dictation follows the account's keys: Deepgram is now held.
     await page.getByTestId('settings-nav-dictation').click();
     await expect(page.getByTestId('settings-voice-dictation-engines')).toBeVisible();
     await expect(page.getByTestId('dictation-web-1-keys')).toHaveCount(0);

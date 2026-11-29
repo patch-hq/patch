@@ -40,9 +40,9 @@ test.describe('this Mac as a host', () => {
     expect(
       await page.evaluate(() => (window as unknown as { __installs: string[] }).__installs),
     ).toEqual(['e2e-code-0123456789']);
-    expect(
-      await page.evaluate(() => (window as unknown as { __names: string[] }).__names),
-    ).toEqual(['E2E Mac']);
+    expect(await page.evaluate(() => (window as unknown as { __names: string[] }).__names)).toEqual(
+      ['E2E Mac'],
+    );
   });
 
   test('is not offered in a plain browser', async ({ page }) => {

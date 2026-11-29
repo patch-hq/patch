@@ -12,7 +12,12 @@
 // naming it; nothing is answered by another engine.
 
 import { z } from 'zod';
-import { voiceCatalogView, type CatalogHost, type CatalogProvider } from './audio.js';
+import {
+  voiceCatalogView,
+  type CatalogHost,
+  type CatalogProvider,
+  type VoiceKeys,
+} from './audio.js';
 import {
   SoundValues,
   soundProblem,
@@ -111,26 +116,20 @@ export function listProviderOf(
   return table[engine] ?? null;
 }
 
-/** What a host reports that says which cloud engines the account can use, and their lists. */
-export interface HostSpeechKeys extends CatalogHost {
-  providerKeys?: readonly { id: string; source: 'ui' | 'env' | 'none' }[] | undefined;
-}
-
 /**
- * The cloud engines the account can use, from every host's report. Keys are
- * the account's, set once in Settings → Keys and held by every host, so any
- * host holding one counts. Models and voices come from the provider's own
+ * The cloud engines the account can use: those it holds a key for (set once in
+ * Settings → Connected services and held by every host). Models and voices come from the provider's own
  * lists as a host read them (`voiceCatalog`, the same read the voice agent's
  * Settings use): ElevenLabs' and OpenAI's speech models, ElevenLabs' voices,
  * OpenAI's documented speech voices, Groq's and Scribe's transcription models.
  * A list that has not been read, or whose read failed, is empty and says why.
  */
-export function cloudSpeechEnginesFromHosts(hosts: readonly HostSpeechKeys[]): SpeechEngineReport {
-  const keys = new Set<string>();
-  for (const h of hosts)
-    for (const k of h.providerKeys ?? []) if (k.source !== 'none') keys.add(k.id);
+export function cloudSpeechEnginesFromHosts(
+  hosts: readonly CatalogHost[],
+  accountKeys: VoiceKeys,
+): SpeechEngineReport {
   const read = (provider: CatalogProvider) => {
-    const view = voiceCatalogView(provider, hosts);
+    const view = voiceCatalogView(provider, hosts, accountKeys);
     if (view.state === 'ready') return { entry: view.entry };
     return {
       entry: undefined,
@@ -145,7 +144,7 @@ export function cloudSpeechEnginesFromHosts(hosts: readonly HostSpeechKeys[]): S
   const stt: ReportedSttEngine[] = [];
   const tts: ReportedTtsEngine[] = [];
   for (const engine of CLOUD_STT_ENGINES) {
-    if (!keys.has(engine)) continue;
+    if (accountKeys[engine] !== true) continue;
     const r = read(STT_PROVIDER[engine]);
     stt.push({
       engine,
@@ -155,7 +154,7 @@ export function cloudSpeechEnginesFromHosts(hosts: readonly HostSpeechKeys[]): S
     });
   }
   for (const engine of CLOUD_TTS_ENGINES) {
-    if (!keys.has(engine)) continue;
+    if (accountKeys[engine] !== true) continue;
     const r = read(TTS_PROVIDER[engine]);
     tts.push({
       engine,

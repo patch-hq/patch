@@ -1041,43 +1041,34 @@ the same operations (§ Control IPC).
 
 ## Provider keys
 
-The paid services the host itself calls each need an API key: Gemini
-(`GEMINI_API_KEY`) and OpenAI Realtime (`OPENAI_REALTIME_API_KEY`) for the voice
-agent (`07-voice-app.md` § Provider keys and failures), Groq (`GROQ_API_KEY`) for Whisper when the speech engine is Groq
-(`07-voice-app.md` § Speech to text), and Deepgram
-(`DEEPGRAM_API_KEY`) for live dictation (`07-voice-app.md` § Dictation engines). These are the host's own
-keys, not the agent's (the agent's credentials are its provider's, `10-auth.md`),
-and not Secrets (which are injected into chats, `15-design-mobile.md` §
-Settings tab).
+Every paid service Patch calls for the account — Gemini and OpenAI Realtime for
+the voice agent (`07-voice-app.md` § Provider keys and failures), Groq for
+Whisper and fast hosted models, ElevenLabs, Deepgram and AssemblyAI for speech,
+and Anthropic for Claude models — is called with the ACCOUNT's key. These are
+not the agent's credentials (those are its provider's, `10-auth.md`), and not
+Secrets (which are injected into chats, `15-design-mobile.md` § Settings tab).
 
-Provider keys are shared settings (`01-server.md` § Settings): set once on
-Settings → Providers, held on the server and used by every host. A host never
-sets or deletes a key of its own.
+Provider keys are shared settings (`01-server.md` § Settings): set once in
+Settings → Connected services, held on the server, and sent to every host in
+each settings snapshot. A host has no key of its own: no key file, no
+environment variable, no setting. So any host can run any engine the account
+has a key for, and the one thing a person does is add the key.
 
-- A key comes from the shared settings, or from the host's own environment,
-  read once at boot. The host caches the shared keys from each snapshot in
-  `<patchHome>/keys.json` (mode 0600), replaced whole by the next snapshot, so a
-  host restarted while the server is away starts with the keys it last had. A
-  shared key wins over the environment; revoking it on the server lets a host's
-  environment apply again. A key in one host's environment can be adopted from
-  Settings as the shared value.
+- The host holds the latest snapshot's keys in memory, replaced whole by the
+  next snapshot. A host that restarts while the server is away holds none until
+  it hears from the server again; a session that needs one is refused naming
+  the key, never run on another.
 - Everything that uses a key reads it when it opens a session or sends a
-  request, so a new snapshot takes effect for the next session with no
-  restart. After applying one, each host re-publishes `host.host`, whose
-  `voiceKeys` and `providerKeys` state each key's source on that host (`ui` /
-  `env` / `none`) and whether its environment also has one. They drive
-  Settings → Voice's "not configured" line, and re-log any configured voice
-  surface now without its key.
+  request, so a new snapshot takes effect for the next session with no restart.
+  A host reports nothing about keys: surfaces read which keys the account holds
+  from the shared settings, so a gap is the same on every host and says the
+  same sentence the host refuses with.
 - Set takes a value of at least 16 characters with no whitespace (a pasted
   value is trimmed); anything else is refused as `invalid_value`.
-- The Groq key cannot be revoked while any host's speech setting names Groq
-  with none in its environment (`required`, naming the host): that host
-  refuses to start without it, and would not come back up to be given
-  another. Replace it instead.
-- Patch never asks a person to set an environment variable, and an agent relaying a refusal never does either. Every message that reaches a surface names the key ("no Deepgram key is set") and Settings → Providers as where to add it, never the variable's name; Settings shows no variable names. The environment remains a source a host can read (above), but only for an operator who chose it. Deepgram, for dictation on the `deepgram` engine, is set there like every other key. `test/no-env-var-prompts.test.ts` fails on any credential variable name in a message.
-- A missing key never stops a host, except for that Groq one. Voice refuses
-  the surface's sessions (`voice_key_missing`), and a transcription on a
-  missing Groq key fails naming where to set it.
+- Patch never asks a person to set an environment variable, and an agent relaying a refusal never does either. Every message that reaches a surface names the key ("no Deepgram key is set") and Settings → Connected services as where to add it. `test/no-env-var-prompts.test.ts` fails on any credential variable name in a message.
+- A missing key never stops a host. Voice refuses the surface's sessions
+  (`voice_key_missing`), and a transcription on a missing Groq key fails naming
+  where to set it.
 
 ## Responsibilities
 

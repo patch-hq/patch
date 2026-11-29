@@ -10,7 +10,7 @@ import type { VoiceCatalog } from '@patch/wire/audio';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
-import { reportHost } from './presenceHelpers.js';
+import { reportHost, setAccountKeys } from './presenceHelpers.js';
 import {
   makeFetch,
   preferencesServer,
@@ -120,6 +120,44 @@ describe('Voice agent', () => {
     expect(agentWrite(server.writes[2]!).setups.local).toMatchObject({
       model: { provider: 'gemini', id: 'gemini-3.5-flash-lite' },
     });
+  });
+
+  it('Local offers the models of each provider the account holds a key for, Anthropic and Groq included', async () => {
+    const server = setup();
+    setAccountKeys({ openai: true, anthropic: true, groq: true });
+    usePreferencesStore.setState((s) => ({
+      preferences: {
+        ...s.preferences,
+        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
+      },
+    }));
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('voice-local-model-anthropic:claude-haiku-4-5')).toBeVisible();
+    expect(screen.getByTestId('voice-local-model-anthropic:claude-sonnet-4-5')).toBeVisible();
+    expect(screen.getByTestId('voice-local-model-groq:openai/gpt-oss-20b')).toBeVisible();
+    // No Gemini key on the account: no Gemini model to pick.
+    expect(screen.queryByTestId('voice-local-model-gemini:gemini-3.5-flash-lite')).toBeNull();
+    expect(screen.queryByTestId('voice-local-model-key')).toBeNull();
+    fireEvent.click(screen.getByTestId('voice-local-model-anthropic:claude-haiku-4-5'));
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    expect(agentWrite(server.writes[0]!).setups.local).toMatchObject({
+      model: { provider: 'anthropic', id: 'claude-haiku-4-5' },
+    });
+  });
+
+  it('Local names the account key its chosen model needs when it is gone', async () => {
+    setup();
+    setAccountKeys({ openai: false, anthropic: true });
+    usePreferencesStore.setState((s) => ({
+      preferences: {
+        ...s.preferences,
+        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
+      },
+    }));
+    renderSettings('/settings/voice');
+    // The chosen OpenAI model stays listed, marked as needing its key.
+    expect(await screen.findByTestId('voice-local-model-openai:gpt-5.4-mini')).toBeVisible();
+    expect(screen.getByTestId('voice-local-model-key')).toHaveTextContent('Needs an OpenAI key.');
   });
 
   it('lists the models a host read, and reveals Voice then How it sounds', async () => {
@@ -326,7 +364,7 @@ describe('Voice agent', () => {
     }));
     await waitFor(() =>
       expect(screen.getByTestId('voice-agent-model-status')).toHaveTextContent(
-        'Add an API key for OpenAI in Settings → Providers',
+        'Add an API key for OpenAI in Settings → Connected services',
       ),
     );
     expect(screen.queryByTestId('voice-agent-model-refresh')).toBeNull();

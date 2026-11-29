@@ -324,8 +324,8 @@ export type EngineSetup = z.infer<typeof EngineSetup>;
 
 // --- the Local voice agent (a cascade run by the host) ----------------------
 
-/** The providers whose text models a Local voice agent can run on; each is called with that provider's key on the host. */
-export const LocalModelProvider = z.enum(['openai', 'gemini']);
+/** The providers whose text models a Local voice agent can run on; each is called with the account's key for that provider. */
+export const LocalModelProvider = z.enum(['openai', 'gemini', 'anthropic', 'groq']);
 export type LocalModelProvider = z.infer<typeof LocalModelProvider>;
 
 /**
@@ -337,6 +337,11 @@ export interface LocalModel {
   provider: LocalModelProvider;
   id: string;
   label: string;
+  /**
+   * Reasoning models think for seconds unless told not to; the effort that keeps
+   * a spoken turn quick, for the providers that take one. Absent: the model has none.
+   */
+  reasoningEffort?: 'none' | 'low';
   usdPerMTok: { input: number; cachedInput: number; output: number };
 }
 export const LOCAL_MODELS: readonly LocalModel[] = [
@@ -344,12 +349,14 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     provider: 'openai',
     id: 'gpt-5.4-nano',
     label: 'GPT-5.4 nano',
+    reasoningEffort: 'none',
     usdPerMTok: { input: 0.2, cachedInput: 0.02, output: 1.25 },
   },
   {
     provider: 'openai',
     id: 'gpt-5.4-mini',
     label: 'GPT-5.4 mini',
+    reasoningEffort: 'none',
     usdPerMTok: { input: 0.75, cachedInput: 0.075, output: 4.5 },
   },
   {
@@ -362,9 +369,59 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     provider: 'gemini',
     id: 'gemini-3.5-flash-lite',
     label: 'Gemini 3.5 Flash-Lite',
+    reasoningEffort: 'none',
     usdPerMTok: { input: 0.3, cachedInput: 0.03, output: 2.5 },
   },
+  {
+    provider: 'anthropic',
+    id: 'claude-haiku-4-5',
+    label: 'Claude Haiku 4.5',
+    usdPerMTok: { input: 1, cachedInput: 0.1, output: 5 },
+  },
+  {
+    provider: 'anthropic',
+    id: 'claude-sonnet-4-5',
+    label: 'Claude Sonnet 4.5',
+    usdPerMTok: { input: 3, cachedInput: 0.3, output: 15 },
+  },
+  // Groq's hosted open models answer in a fraction of a second. Its cache discount
+  // is only on the gpt-oss models; Llama's cached input is billed as input.
+  {
+    provider: 'groq',
+    id: 'openai/gpt-oss-20b',
+    label: 'GPT-OSS 20B (Groq)',
+    reasoningEffort: 'low',
+    usdPerMTok: { input: 0.075, cachedInput: 0.0375, output: 0.3 },
+  },
+  {
+    provider: 'groq',
+    id: 'openai/gpt-oss-120b',
+    label: 'GPT-OSS 120B (Groq)',
+    reasoningEffort: 'low',
+    usdPerMTok: { input: 0.15, cachedInput: 0.075, output: 0.6 },
+  },
+  {
+    provider: 'groq',
+    id: 'llama-3.3-70b-versatile',
+    label: 'Llama 3.3 70B (Groq)',
+    usdPerMTok: { input: 0.59, cachedInput: 0.59, output: 0.79 },
+  },
 ];
+
+/**
+ * The models a Local voice agent offers: those of a provider the account holds a
+ * key for. The model already chosen stays listed whatever the keys say, so a
+ * revoked key shows its model as the one that needs it, never as a silent switch.
+ */
+export function availableLocalModels(
+  accountKeys: Partial<Record<LocalModelProvider, boolean>>,
+  chosen: { provider: LocalModelProvider; id: string },
+): LocalModel[] {
+  return LOCAL_MODELS.filter(
+    (m) =>
+      accountKeys[m.provider] === true || (m.provider === chosen.provider && m.id === chosen.id),
+  );
+}
 
 /** The Local voice agent's own choices: what hears, what thinks and what speaks. */
 export const LocalSetup = z

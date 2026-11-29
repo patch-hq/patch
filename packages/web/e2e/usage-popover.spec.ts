@@ -32,7 +32,6 @@ async function seed(page: Page, context: Record<string, unknown> | null): Promis
     const row = w.__store.getState().chats['chat_md']!;
     w.__presenceStore.getState().setHostReport({
       type: 'host.host',
-      voiceKeys: { gemini: false, openai: false, groq: false },
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
       hostId: row.hostId,

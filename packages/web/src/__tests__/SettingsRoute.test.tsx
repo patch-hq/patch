@@ -19,7 +19,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useSettingsHostStore } from '../routes/settings/hostScope.js';
 import { SETTINGS_PAGES } from '../routes/settings/pages.js';
 import { DEFAULT_DICTATE_CHORD } from '../lib/dictateChord.js';
-import { clearHosts, reportHost } from './presenceHelpers.js';
+import { clearHosts, reportHost, setAccountKeys } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
 import {
   ME_PAYLOAD,
@@ -753,10 +753,10 @@ describe('Settings → Dictation and Voice', () => {
     });
   });
 
-  // spec/07 § Voice — a config matrix: a hosted cell whose key a host lacks is
-  // shown as not configured on that host, from `host.host.voiceKeys`.
-  describe('a backend with no key on a host', () => {
-    it('names the missing key per host on a device and on the voice provider', async () => {
+  // spec/07 § Voice — a config matrix: a hosted cell whose key the account
+  // lacks is shown as not configured, from the account's provider keys.
+  describe('a backend the account has no key for', () => {
+    it('names the missing key on a device and on the voice provider', async () => {
       usePreferencesStore.setState({
         preferences: {
           ...usePreferencesStore.getState().preferences,
@@ -773,34 +773,22 @@ describe('Settings → Dictation and Voice', () => {
         loaded: true,
       });
       vi.stubGlobal('fetch', makeFetch());
-      reportHost('d1', {
-        hostName: 'hetzner',
-        voiceKeys: { gemini: false, openai: false, groq: false, deepgram: false },
-      });
-      reportHost('d2', {
-        hostName: 'mac',
-        runsManager: false,
-        voiceKeys: { gemini: true, openai: false, groq: false, deepgram: true },
-      });
-      reportHost('d3', { hostName: 'old-daemon', runsManager: false });
+      reportHost('d1', { hostName: 'hetzner', voiceKeys: { gemini: true } });
+      reportHost('d2', { hostName: 'mac', runsManager: false });
       renderSettings('/settings/dictation');
       fireEvent.click(await screen.findByTestId('dictation-others-toggle'));
       await waitFor(() => expect(screen.getByTestId('dictation-mob-7-keys')).toBeInTheDocument());
-      expect(screen.getByTestId('dictation-mob-7-keys')).toHaveTextContent(
-        'Needs a Deepgram key on hetzner.',
-      );
+      expect(screen.getByTestId('dictation-mob-7-keys')).toHaveTextContent('Needs a Deepgram key.');
       // Whisper on this browser needs no key.
       expect(screen.queryByTestId('dictation-web-dev-1-keys')).toBeNull();
       fireEvent.click(screen.getByTestId('settings-nav-voice'));
       await waitFor(() => expect(screen.getByTestId('voice-keys')).toBeInTheDocument());
-      expect(screen.getByTestId('voice-keys')).toHaveTextContent(
-        'Needs an OpenAI key on hetzner, mac.',
-      );
+      expect(screen.getByTestId('voice-keys')).toHaveTextContent('Needs an OpenAI key.');
     });
 
-    // spec/02 § Provider keys: a key set from Settings → Providers takes effect with
-    // no restart, and the host's next report is what clears the line.
-    it('clears the line live when the host reports the key has been set', async () => {
+    // spec/02 § Provider keys: a key set from Settings → Connected services takes
+    // effect with no restart, and the account's key list is what clears the line.
+    it('clears the line live when the account key is set', async () => {
       usePreferencesStore.setState({
         preferences: {
           ...usePreferencesStore.getState().preferences,
@@ -813,20 +801,12 @@ describe('Settings → Dictation and Voice', () => {
         loaded: true,
       });
       vi.stubGlobal('fetch', makeFetch());
-      reportHost('d1', {
-        hostName: 'hetzner',
-        voiceKeys: { gemini: false, openai: false, groq: false, deepgram: false },
-      });
+      reportHost('d1', { hostName: 'hetzner', voiceKeys: {} });
       renderSettings('/settings/dictation');
       await waitFor(() =>
         expect(screen.getByTestId('dictation-web-dev-1-keys')).toBeInTheDocument(),
       );
-      act(() =>
-        reportHost('d1', {
-          hostName: 'hetzner',
-          voiceKeys: { gemini: false, openai: false, groq: false, deepgram: true },
-        }),
-      );
+      act(() => setAccountKeys({ deepgram: true }));
       await waitFor(() => expect(screen.queryByTestId('dictation-web-dev-1-keys')).toBeNull());
     });
   });
@@ -928,10 +908,7 @@ describe('Settings → Dictation and Voice', () => {
   it('Meetings: the transcription engine is chosen on its own page, and a missing key is named', async () => {
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
-    reportHost('d1', {
-      hostName: 'hetzner',
-      voiceKeys: { gemini: false, openai: false, groq: false, assemblyai: false },
-    });
+    reportHost('d1', { hostName: 'hetzner', voiceKeys: {} });
     renderSettings('/settings/meetings');
     expect(await screen.findByTestId('meeting-engine-pills-local')).toHaveTextContent(
       'Parakeet (free, on device)',
@@ -942,7 +919,7 @@ describe('Settings → Dictation and Voice', () => {
     expect((server.writes[0]!.voiceConfig as Record<string, unknown>).meeting).toBe('assemblyai');
     await waitFor(() =>
       expect(screen.getByTestId('meeting-engine-keys')).toHaveTextContent(
-        'Needs an AssemblyAI key on hetzner.',
+        'Needs an AssemblyAI key.',
       ),
     );
   });

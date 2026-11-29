@@ -13,7 +13,18 @@ const reply =
 describe('checkProviderKey', () => {
   it('reports a working key and what it powers', async () => {
     const c = await checkProviderKey('groq', KEY, reply({ 'api.groq.com': { status: 200 } }));
-    expect(c).toMatchObject({ status: 'ok', features: ['Groq transcription'] });
+    expect(c).toMatchObject({ status: 'ok', features: ['Groq transcription and models'] });
+  });
+
+  it('checks an Anthropic key against its models list with its own headers', async () => {
+    let headers: Record<string, string> = {};
+    const c = await checkProviderKey('anthropic', KEY, async (_url, init) => {
+      headers = init.headers as Record<string, string>;
+      return new Response('{}', { status: 200 });
+    });
+    expect(c).toMatchObject({ status: 'ok', features: ['Claude voice models'] });
+    expect(headers['x-api-key']).toBe(KEY);
+    expect(headers['anthropic-version']).toBe('2023-06-01');
   });
 
   it('reports a refused key as rejected', async () => {

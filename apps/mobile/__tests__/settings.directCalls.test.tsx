@@ -159,7 +159,6 @@ describe('Direct calls (phone)', () => {
           online: true,
           host: {
             hostName: 'box',
-            voiceKeys: { gemini: false, openai: false, groq: true },
             voiceCatalog: { groq: { error: 'Groq model list failed: HTTP 401', at: 1 } },
           },
         },

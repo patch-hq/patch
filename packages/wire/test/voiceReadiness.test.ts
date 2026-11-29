@@ -73,7 +73,8 @@ describe('voice readiness', () => {
     const noGemini = { ...ready, voiceKeys: { ...ready.voiceKeys, gemini: false } };
     expect(gapsFor({ feature: 'call', surface: 'call' }, setup, noGemini)[0]).toMatchObject({
       code: 'voice_key_missing',
-      message: 'Calls need a Gemini key on the Mac.',
+      message: 'Calls need a Gemini key.',
+      where: 'Settings → Connected services',
     });
     // A device on a direct call reads speech with the account's engine.
     const direct = {
@@ -107,17 +108,13 @@ describe('voice readiness', () => {
     expect(hostGaps(setup, noKeys).map((g) => g.feature.feature)).toEqual(['call', 'call', 'call']);
   });
 
-  test('Settings names each host that lacks a key; unreported hosts say nothing', () => {
+  test('Settings names the account key a choice lacks, and nothing once it is held', () => {
     const need = { kind: 'key', provider: 'gemini', role: 'agent' } as const;
-    expect(
-      engineSetupLine(need, [
-        { hostName: 'hetzner', voiceKeys: { gemini: false, openai: false, groq: false } },
-        { hostName: 'old' },
-      ]),
-    ).toBe('Needs a Gemini key on hetzner.');
-    expect(
-      keyMissingGap({ feature: 'meeting', engine: 'assemblyai' }, 'assemblyai', 'h').message,
-    ).toBe('Meetings need an AssemblyAI key on h.');
+    expect(engineSetupLine(need, { gemini: false })).toBe('Needs a Gemini key.');
+    expect(engineSetupLine(need, { gemini: true })).toBeNull();
+    expect(keyMissingGap({ feature: 'meeting', engine: 'assemblyai' }, 'assemblyai').message).toBe(
+      'Meetings need an AssemblyAI key.',
+    );
   });
 });
 
@@ -147,9 +144,49 @@ describe('a Local voice agent call', () => {
     ]);
   });
 
-  test('names the first thing missing on the host', () => {
+  test('names the first thing missing', () => {
     const noGemini: VoiceHostFacts = { ...ready, voiceKeys: { ...ready.voiceKeys, gemini: false } };
     const [gap] = gapsFor({ feature: 'call', surface: 'call' }, localSetup, noGemini);
-    expect(gap?.message).toBe('Calls need a Gemini key on the Mac.');
+    expect(gap?.message).toBe('Calls need a Gemini key.');
+  });
+});
+
+describe('a Local voice agent on Anthropic or Groq', () => {
+  const on = (provider: 'anthropic' | 'groq', id: string): VoiceSetup => ({
+    ...setup,
+    agent: {
+      ...DEFAULT_VOICE_AGENT,
+      provider: 'local',
+      setups: {
+        ...DEFAULT_VOICE_AGENT.setups,
+        local: {
+          stt: { engine: 'whisper' },
+          model: { provider, id },
+          tts: { backend: 'kokoro' },
+          sound: {},
+        },
+      },
+    },
+  });
+
+  test.each([
+    ['anthropic', 'claude-haiku-4-5', 'an Anthropic key'],
+    ['groq', 'openai/gpt-oss-20b', 'a Groq key'],
+  ] as const)('a %s model needs that account key and says where to add it', (provider, id, key) => {
+    const gaps = gapsFor({ feature: 'call', surface: 'call' }, on(provider, id), {
+      ...ready,
+      voiceKeys: { [provider]: false },
+    });
+    expect(gaps[0]).toMatchObject({
+      code: 'voice_key_missing',
+      message: `Calls need ${key}.`,
+      fix: { page: 'providers', row: `key:${provider}` },
+    });
+    expect(
+      gapsFor({ feature: 'call', surface: 'call' }, on(provider, id), {
+        ...ready,
+        voiceKeys: { [provider]: true },
+      }),
+    ).toEqual([]);
   });
 });

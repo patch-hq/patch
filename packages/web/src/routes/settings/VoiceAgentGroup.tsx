@@ -14,7 +14,9 @@ import {
   voiceCatalogView,
   backendSetupLine,
   toneFor,
+  engineSetupLine,
   LOCAL_MODELS,
+  availableLocalModels,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
   hostedAgent,
@@ -30,6 +32,7 @@ import {
   type VoiceCatalogView,
   type VoiceEngine,
 } from '@patch/wire/audio';
+import { accountKeys, useAccountKeys } from '../../lib/accountKeys.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -60,34 +63,31 @@ const PROVIDERS = [
 /** The lists Settings shows for a provider, from whichever host read them. */
 export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
   const hosts = usePresenceStore((s) => s.hosts);
+  const keys = useAccountKeys() ?? {};
   return voiceCatalogView(
     provider,
     Object.values(hosts).flatMap((h) =>
       h.host
-        ? [
-            {
-              hostName: h.host.hostName,
-              online: h.online,
-              voiceKeys: h.host.voiceKeys,
-              voiceCatalog: h.host.voiceCatalog,
-            },
-          ]
+        ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
         : [],
     ),
+    keys,
   );
 }
 
-/** Ask every online host holding the provider's key to read its lists again. */
+/** Ask every online host to read the provider's lists again, with the account's key. */
 export function refreshVoiceCatalog(provider: CatalogProvider): void {
-  const hosts = Object.values(usePresenceStore.getState().hosts).filter(
-    (h) => h.online && h.host?.voiceKeys?.[provider] === true,
-  );
-  if (hosts.length === 0) {
+  if (accountKeys()?.[provider] !== true) {
     useUiStore
       .getState()
       .pushError(
-        `No online host has a ${CATALOG_PROVIDER_LABEL[provider]} key, so nothing can read its lists.`,
+        `The account has no ${CATALOG_PROVIDER_LABEL[provider]} key. Add it in Settings → Connected services.`,
       );
+    return;
+  }
+  const hosts = Object.values(usePresenceStore.getState().hosts).filter((h) => h.online);
+  if (hosts.length === 0) {
+    useUiStore.getState().pushError('No host is online to read the lists.');
     return;
   }
   for (const h of hosts) {
@@ -117,7 +117,7 @@ export function CatalogLine({
         ? `Loading ${noun}s…`
         : view.state === 'failed'
           ? `Could not read ${name}'s ${noun}s: ${view.message}`
-          : `Add an API key for ${name} in Settings → Providers to list its ${noun}s.`;
+          : `Add an API key for ${name} in Settings → Connected services to list its ${noun}s.`;
   return (
     <span className="set-sub-line" data-testid={`${testid}-status`}>
       <span className={view.state === 'failed' ? 'set-sub-error' : undefined}>{text}</span>
@@ -439,12 +439,8 @@ function HostedAgentRows({
     void patchShared('voice agent', {
       voiceAgent: { ...agent, setups: { ...agent.setups, [provider]: next } },
     });
-  const keyStatus = backendSetupLine(
-    provider,
-    Object.values(hosts).flatMap((h) =>
-      h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
-    ),
-  );
+  const keys = useAccountKeys();
+  const keyStatus = keys === null ? null : backendSetupLine(provider, keys);
   const shared = usePreferencesStore((s) => s.shared);
   const attention = providerAttentionLines(
     provider,
@@ -544,6 +540,12 @@ function LocalAgentRows(): JSX.Element {
       ? list.voices.map((v) => ({ id: v.id, label: v.name }))
       : undefined;
   const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
+  const keys = useAccountKeys();
+  const models = keys === null ? LOCAL_MODELS : availableLocalModels(keys, local.model);
+  const modelKeyGap =
+    keys === null
+      ? null
+      : engineSetupLine({ kind: 'key', provider: local.model.provider, role: 'agent' }, keys);
   return (
     <>
       <Row title="Hear me with" testid="voice-local-stt-row">
@@ -557,11 +559,19 @@ function LocalAgentRows(): JSX.Element {
           onChange={(engine) => write({ ...local, stt: { engine } })}
         />
       </Row>
-      <Row title="Answers with" testid="voice-local-model-row">
+      <Row
+        title="Answers with"
+        sub={
+          modelKeyGap === null ? undefined : (
+            <SetupLine text={modelKeyGap} testid="voice-local-model-key" />
+          )
+        }
+        testid="voice-local-model-row"
+      >
         <Pills
           label="Answers with"
-          options={LOCAL_MODELS.map(modelKey)}
-          labels={Object.fromEntries(LOCAL_MODELS.map((m) => [modelKey(m), m.label]))}
+          options={models.map(modelKey)}
+          labels={Object.fromEntries(models.map((m) => [modelKey(m), m.label]))}
           value={modelKey(local.model)}
           disabled={!loaded}
           testid="voice-local-model"

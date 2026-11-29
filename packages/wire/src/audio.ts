@@ -13,6 +13,8 @@
 
 import { z } from 'zod';
 import type { VoiceAgentSetting } from './voiceEngines.js';
+import type { ProviderKeyId } from './provider-keys.js';
+import { LimitedProvider } from './providerLimit.js';
 import { DEFAULT_SPEECH_TO_TEXT, type SpeechToTextEngine } from './speechToTextEngine.js';
 
 // --- session lifecycle -----------------------------------------------------
@@ -293,13 +295,13 @@ export type VoiceCatalogView =
 export interface CatalogHost {
   hostName: string;
   online: boolean;
-  voiceKeys?: Partial<Record<CatalogProvider, boolean | undefined>> | undefined;
   voiceCatalog?: VoiceCatalog | undefined;
 }
 
 export function voiceCatalogView(
   provider: CatalogProvider,
   hosts: ReadonlyArray<CatalogHost>,
+  accountKeys: VoiceKeys,
 ): VoiceCatalogView {
   const reads = hosts
     .flatMap((h) => {
@@ -311,7 +313,7 @@ export function voiceCatalogView(
   if (ok) return { state: 'ready', entry: ok.entry, hostName: ok.h.hostName };
   const failed = reads[0];
   if (failed) return { state: 'failed', message: `${failed.h.hostName}: ${failed.entry.error}` };
-  if (hosts.some((h) => h.voiceKeys?.[provider] === true)) return { state: 'loading' };
+  if (accountKeys[provider] === true) return { state: 'loading' };
   return { state: 'no-key' };
 }
 
@@ -369,16 +371,8 @@ export type HostedVoiceBackend =
   | Exclude<VoiceBackend, 'local' | 'cascade'>
   | 'deepgram'
   | 'elevenlabs'
-  | 'assemblyai';
-
-/** The env var each hosted backend's key may come from on a host. Logs only — never shown to a person. */
-export const VOICE_BACKEND_KEY_ENV: Record<HostedVoiceBackend, string> = {
-  gemini: 'GEMINI_API_KEY',
-  openai: 'OPENAI_REALTIME_API_KEY',
-  elevenlabs: 'ELEVEN_LABS_API_KEY',
-  deepgram: 'DEEPGRAM_API_KEY',
-  assemblyai: 'ASSEMBLYAI_API_KEY',
-};
+  | 'assemblyai'
+  | 'anthropic';
 
 /** How each hosted backend's key is named to a person; never its env var. */
 export const VOICE_BACKEND_KEY_LABEL: Record<HostedVoiceBackend, string> = {
@@ -387,6 +381,7 @@ export const VOICE_BACKEND_KEY_LABEL: Record<HostedVoiceBackend, string> = {
   deepgram: 'Deepgram key',
   elevenlabs: 'ElevenLabs key',
   assemblyai: 'AssemblyAI key',
+  anthropic: 'Anthropic key',
 };
 
 /** How each surface is named on every screen, Settings → Voice included. */
@@ -399,22 +394,11 @@ export const VOICE_SURFACE_LABEL: Record<VoiceSurface, string> = {
 };
 
 /**
- * Which provider keys one host holds (reported on `host.host.voiceKeys`).
- * A key being absent is not a host fault — it only matters for a surface
- * configured onto that provider, and it fails that surface's sessions, never
- * the host.
+ * Which provider keys the account holds (`accountKeyIds`). A key being absent
+ * is not a host fault: it only matters for a surface configured onto that
+ * provider, and it fails that surface's sessions, never the host.
  */
-export interface VoiceKeys {
-  gemini: boolean;
-  openai: boolean;
-  groq: boolean;
-  /** Absent on a host older than ElevenLabs (Agents, Scribe), which cannot run it. */
-  elevenlabs?: boolean;
-  /** Absent on a host older than Deepgram dictation, which cannot run it. */
-  deepgram?: boolean;
-  /** Absent on a host older than AssemblyAI meetings, which cannot run it. */
-  assemblyai?: boolean;
-}
+export type VoiceKeys = Partial<Record<ProviderKeyId, boolean>>;
 
 export * from './voiceReadiness.js';
 
@@ -880,7 +864,7 @@ export const AudioErrorEvent = z
     message: z.string(),
     sessionId: z.string().min(1).optional(),
     /** `voice_provider_limit` only: the provider that is out of credits. */
-    provider: z.enum(['gemini', 'openai', 'elevenlabs']).optional(),
+    provider: LimitedProvider.optional(),
     /** `voice_provider_limit` only: ms epoch the credits return, when the provider says. */
     resetsAt: z.number().int().positive().optional(),
   })
@@ -906,6 +890,9 @@ export const HEARTBEAT_LOST_AFTER_MS = 3 * HEARTBEAT_INTERVAL_MS;
  * provider two minutes of silence.
  */
 export const CALL_RESUME_WINDOW_MS = 120_000;
+
+/** The call line written when a call goes on in a new provider session (its limit, an idle close, a dropped transport). */
+export const CALL_SWITCHED_LINE = 'Switched to a new call';
 
 /**
  * What a call has cost so far, in US dollars (spec/07 § Call cost). `estimate`

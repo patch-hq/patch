@@ -106,7 +106,7 @@ describe('ElevenLabsScribeBackend.transcribeDiarised', () => {
   test('a missing key throws', async () => {
     const backend = new ElevenLabsScribeBackend({ logger, apiKey: () => undefined });
     await expect(backend.transcribeDiarised(Buffer.alloc(100))).rejects.toThrow(
-      /ELEVEN_LABS_API_KEY/,
+      /The account has no ElevenLabs key/,
     );
   });
 });

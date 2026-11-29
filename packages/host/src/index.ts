@@ -96,7 +96,7 @@ import {
   relayFrom,
   isHostAddressedSurfaceEvent,
   OUT_OF_BAND_SEQ,
-  ProviderKeyId,
+  providerKeyInfo,
   type SettingsAdoptRequestEvent,
   type SettingsAdoptResponseEvent,
   type SettingsSnapshotEvent,
@@ -324,7 +324,7 @@ import { HostSearchManager } from './hostSearch.js';
 import { handleBlobRequest } from './blobFetch.js';
 import { ToolLogSink } from './toolLog.js';
 import { ChatTokenReader, UsageHistoryStore } from './usageHistory.js';
-import { ProviderKeyError, ProviderKeyStore, providerKeysPath } from './providerKeys.js';
+import { ProviderKeyStore } from './providerKeys.js';
 import { createSecretsStore, InvalidSecretKeyError, type SecretsStore } from './secrets.js';
 import {
   claudeHomeFromProjectsRoot,
@@ -406,6 +406,7 @@ import {
 } from './audio/vad.js';
 import { clipHasSpeech } from './meetingSpeechGate.js';
 import {
+  CALL_SWITCHED_LINE,
   DEFAULT_VOICE_AGENT,
   DEFAULT_VOICE_CONFIG,
   DEFAULT_CALL_MODE,
@@ -539,17 +540,6 @@ const HOST_SPEECH_BACKEND: Record<SpeechToTextEngine, HostSpeechBackend> = {
   elevenlabs: 'elevenlabs',
 };
 
-/** The provider keys a host cannot start without, given the speech engine its settings name. */
-function speechRequiredKeys(
-  backend: HostSpeechBackend,
-): Partial<Record<'groq' | 'elevenlabs', string>> {
-  if (backend === 'groq') return { groq: 'This host transcribes with Groq (the speech setting)' };
-  if (backend === 'elevenlabs') {
-    return { elevenlabs: 'This host transcribes with ElevenLabs (the speech setting)' };
-  }
-  return {};
-}
-
 export async function main(testHooks?: MainTestHooks): Promise<void> {
   const config = loadConfig({
     speechBackend: new HostStateStore(patchHomeFrom(process.env)).get().speechBackend,
@@ -596,35 +586,15 @@ async function startHost(
     memories: listClaudeMemories(config.claudeProjectsRoot),
   });
 
-  // 0. Deployment credential gate (group H1, spec/11-deployment.md § Env): the
-  // whisper backend's credential is validated EAGERLY, before OAuth, before the
-  // healthz listener, before the /ws dial — "Validation must happen before any
-  // attempt to serve requests. No silent fallback to a degraded mode." A `groq`
-  // host with no GROQ_API_KEY would otherwise present a green audio WSS that
-  // 500s the first real utterance — exactly the degraded mode the deployment
-  // contract forbids. (This supersedes the earlier group-14 lazy-fail affordance.)
-  //
-  // The key itself may come from this host's provider-key store (spec/02
-  // § Provider keys) — set from Settings → Hosts → Keys — which wins over the
-  // environment. The store refuses to revoke the one Groq key a `groq` host has,
-  // since the host would then not start to be given another.
-  const providerKeys = new ProviderKeyStore({
-    path: providerKeysPath(config.patchHome),
-    env: {
-      gemini: config.audio.geminiApiKey,
-      openai: config.audio.openaiApiKey,
-      elevenlabs: config.audio.elevenLabsApiKey,
-      groq: config.audio.groqApiKey,
-      deepgram: config.audio.deepgramApiKey,
-      assemblyai: config.audio.assemblyaiApiKey,
-    },
-    requiredToStart: speechRequiredKeys(config.audio.whisperBackend),
-  });
-  validateWhisperCredentials({
-    ...config.audio,
-    groqApiKey: providerKeys.get('groq'),
-    elevenlabsApiKey: providerKeys.get('elevenlabs'),
-  });
+  // 0. Deployment gate (group H1, spec/11-deployment.md § Env): a speech engine
+  // that runs on this host (local Whisper) has its model validated EAGERLY, before
+  // OAuth and the healthz listener. A hosted engine's key is the account's: it
+  // arrives with the settings snapshot after boot, and a session that needs one is
+  // refused naming the key (voiceReadiness), never failed at start.
+  // Every provider key is the account's, held in memory from the latest snapshot
+  // (spec/02 § Provider keys): no key file, no environment variable.
+  const providerKeys = new ProviderKeyStore();
+  validateWhisperCredentials(config.audio);
   // spec/07 § Python sidecar lifecycle: KOKORO_MODEL_PATH must be validated at
   // startup — a missing model file aborts boot with a clear error rather than
   // silently 500ing the first TTS turn. Same fail-loud contract as Whisper.
@@ -1044,18 +1014,10 @@ async function startHost(
   // whose key is missing does NOT stop the host — voice is one setting, and
   // every chat on this host would go down with it. Instead its sessions are
   // refused with `voice_key_missing` (audio/server.ts, the voice-note RPC),
-  // Settings → Voice marks the cell not configured here (`host.host.voiceKeys`),
   // and this logs it now, on every config change and on every key change.
   // Read live from the provider-key store, so a key set or revoked in
-  // Settings → Hosts → Keys shows here at once.
-  const voiceKeys = (): VoiceKeys => ({
-    gemini: providerKeys.has('gemini'),
-    openai: providerKeys.has('openai'),
-    groq: providerKeys.has('groq'),
-    elevenlabs: providerKeys.has('elevenlabs'),
-    deepgram: providerKeys.has('deepgram'),
-    assemblyai: providerKeys.has('assemblyai'),
-  });
+  // Settings → Connected services shows here at once.
+  const voiceKeys = (): VoiceKeys => providerKeys.held();
   // The on-device speech engines this host has installed, reported with the
   // keys (`host.host.voiceLocal`): everything a surface needs to tell, before
   // the user starts a voice feature, whether this host can run it.
@@ -1738,7 +1700,6 @@ async function startHost(
       ),
       ...(elevenLabsModel !== undefined ? { elevenLabsModel } : {}),
       ttsVoices: { ...ttsVoices },
-      voiceKeys: voiceKeys(),
       voiceLocal: voiceLocal(),
       voiceCatalog: voiceCatalog.snapshot(),
       voiceUsage: {
@@ -1747,7 +1708,6 @@ async function startHost(
           ? { elevenLabsPlan: { used: elevenLabsPlan.used, limit: elevenLabsPlan.limit } }
           : {}),
       },
-      providerKeys: providerKeys.describe(),
       voiceLimits: providerLimits.list(),
       chatNameInterval,
       titleGenerationEnabled,
@@ -3058,14 +3018,7 @@ async function startHost(
     };
     // Provider keys go first: a speech engine named in the settings is checked
     // against the keys this snapshot carries, so they must already be held.
-    await part('provider keys', () => {
-      try {
-        providerKeys.replaceAll(snapshot.secrets.providerKeys);
-      } catch (err) {
-        if (err instanceof ProviderKeyError) throw new Error(err.message);
-        throw err;
-      }
-    });
+    await part('provider keys', () => providerKeys.replaceAll(snapshot.secrets.providerKeys));
     // Before the settings, which apply the endpoints the keys belong to.
     await part('model endpoint keys', () => {
       endpointKeys = snapshot.secrets.endpointKeys;
@@ -3180,7 +3133,7 @@ async function startHost(
                       : null,
                   })),
                   codex: codexAccounts.exportAll(),
-                  providerKeys: providerKeys.settingsKeys(),
+                  providerKeys: {},
                 },
               },
             },
@@ -3216,13 +3169,6 @@ async function startHost(
             ok: true,
             result: { kind: 'codex-login', account: await codexAccounts.exportHostLogin() },
           };
-        case 'provider-key': {
-          const parsed = ProviderKeyId.safeParse(request.id);
-          if (!parsed.success) throw new Error(`no provider key ${request.id ?? '(none)'}`);
-          const value = providerKeys.envValue(parsed.data);
-          if (!value) throw new Error(`${hostName} has no ${parsed.data} key in its environment`);
-          return { ...base, ok: true, result: { kind: 'provider-key', id: parsed.data, value } };
-        }
         case 'codex-signin':
           throw new Error('a ChatGPT sign-in is started with host.backend_add_account');
       }
@@ -3925,7 +3871,7 @@ async function startHost(
         event.type === 'patch.voice.direct_transcribe_request' ||
         event.type === 'patch.voice.direct_speak_request'
       ) {
-        // spec/07 § Direct calls — a device's cloud speech, on this host's key.
+        // spec/07 § Direct calls — a device's cloud speech, on the account's key.
         const deps = {
           key: (p: 'groq' | 'elevenlabs' | 'openai') => providerKeys.get(p),
           logger,
@@ -4933,7 +4879,10 @@ async function startHost(
     onCosted: () => publishHost(),
     lookupRealCharge: async (conversationId) => {
       const apiKey = providerKeys.get('elevenlabs');
-      if (!apiKey) throw new Error('no ElevenLabs key on this host');
+      if (!apiKey)
+        throw new Error(
+          'The account has no ElevenLabs key. Set it in Settings → Connected services.',
+        );
       const charge = await fetchConversationCharge({ apiKey }, conversationId);
       try {
         const breakdown = await fetchConversationBreakdown({ apiKey }, conversationId);
@@ -6279,9 +6228,7 @@ async function startHost(
                 ? assemblyaiMeeting
                 : undefined;
         if (!hosted) {
-          throw new Error(
-            refusalMessage(keyMissingGap({ feature: 'meeting', engine }, engine, hostName)),
-          );
+          throw new Error(refusalMessage(keyMissingGap({ feature: 'meeting', engine }, engine)));
         }
         const startedAt = Date.now();
         const runs = await hosted.transcribeDiarised(wav);
@@ -7218,12 +7165,14 @@ async function startHost(
     let speech: HostSpeechBackend = named;
     try {
       if (!whisperFromComponent(named)) {
-        validateWhisperCredentials({
-          ...config.audio,
-          whisperBackend: named,
-          groqApiKey: providerKeys.get('groq'),
-          elevenlabsApiKey: providerKeys.get('elevenlabs'),
-        });
+        validateWhisperCredentials({ ...config.audio, whisperBackend: named });
+        // A hosted engine runs on the account's key, which arrives with the snapshot.
+        const keyId = named === 'groq' || named === 'elevenlabs' ? named : undefined;
+        if (keyId !== undefined && !providerKeys.has(keyId)) {
+          throw new Error(
+            `The account has no ${providerKeyInfo(keyId).label} key. Add it in Settings → Connected services.`,
+          );
+        }
       }
     } catch (err) {
       logger.error(
@@ -7235,7 +7184,6 @@ async function startHost(
     if (speech === hostStateStore.get().speechBackend) return;
     hostStateStore.update({ speechBackend: speech });
     config.audio.whisperBackend = speech;
-    providerKeys.setRequiredToStart(speechRequiredKeys(speech));
     logger.info({ speechToText: voiceConfig.speechToText, speech }, 'speech engine changed');
     onSpeechBackendChanged();
   };
@@ -7549,6 +7497,8 @@ async function startHost(
     getVoiceCatalog: (provider) => voiceCatalog.entry(provider),
     getDeviceDictation: () => deviceDictation,
     geminiApiKey: () => providerKeys.get('gemini'),
+    groqApiKey: () => providerKeys.get('groq'),
+    anthropicApiKey: () => providerKeys.get('anthropic'),
     deepgramApiKey: () => providerKeys.get('deepgram'),
     elevenlabsApiKey: () => providerKeys.get('elevenlabs'),
     ...(liveRecognizer ? { liveRecognizer } : {}),
@@ -7581,7 +7531,7 @@ async function startHost(
     onCallEnded: (info) => chatVoice.callEnded(info),
     providerLimits,
     onCallRefused: (info) => chatVoice.callRefused(info),
-    onCallSwitched: (chatId) => daemon.recordCallNote(chatId, 'Switched to a new call'),
+    onCallSwitched: (chatId) => daemon.recordCallNote(chatId, CALL_SWITCHED_LINE),
   });
 
   if (config.sdkBackend === 'real') void codexAccounts.start();
@@ -8904,7 +8854,7 @@ export interface AccountReportHelpers {
 class SpeechNotSetUpError extends Error {
   constructor() {
     super(
-      'Meetings need speech-to-text and none is set up on this host. Add a speech API key in Settings → Providers, or download the local voice models in Settings → Hosts.',
+      'Meetings need speech-to-text and none is set up on this host. Add a speech API key in Settings → Connected services, or download the local voice models in Settings → Hosts.',
     );
   }
 }

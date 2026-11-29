@@ -322,11 +322,9 @@ TODOIST_WEBHOOK_SECRET=...
 
 # Voice
 # The speech engine is the in-app speech-to-text setting, not an env var.
-GROQ_API_KEY=...             # or set it in Settings → Providers
-# GEMINI_API_KEY / OPENAI_REALTIME_API_KEY — hosted voice. Optional here:
-# provider keys can be set from Settings → Providers instead (shared by every
-# host, stored on the server), which wins over the environment
-# (02-host.md § Provider keys).
+# Provider keys (Groq, Gemini, OpenAI, Anthropic, ...) are not set here: they are
+# the account's, added in Settings → Connected services, stored on the server
+# and sent to every host (02-host.md § Provider keys).
 # Voice model files are downloaded by the host on demand into its own
 # host-local components directory, which the host resolves itself
 # (02-host.md § Optional components).
@@ -339,11 +337,10 @@ GROQ_API_KEY=...             # or set it in Settings → Providers
 CLAUDE_CODE_OAUTH_TOKEN=...
 ```
 
-`GROQ_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` are read by the
-host, so they are set in the environment of each host's service rather than in
-the server's env — or, for the provider keys, from Settings → Providers, which
-stores them on the server and sends them to every host. The rest are the
-server's.
+`CLAUDE_CODE_OAUTH_TOKEN` is read by the host, so it is set in the
+environment of each host's service rather than in the server's env. Provider
+keys are never set in an environment: Settings → Connected services stores them
+on the server and sends them to every host. The rest are the server's.
 
 ## Deploy guide
 

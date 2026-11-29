@@ -25,16 +25,18 @@ import { startSpeechEngineReports } from '../lib/direct/engineReport.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { PreparedSpeech } from '@patch/wire/direct-call-runtime';
 import type { ChatRow } from '../stores/types.js';
+import type { ProviderKeyId } from '@patch/wire';
+import { setAccountKeys } from './presenceHelpers.js';
 
 const item = (id: string) => ({ id, label: id });
 /** A host holding these keys, with the lists it read from each provider. */
-function hostWithKeys(ids: string[]): HostPresence {
+function hostWithKeys(ids: ProviderKeyId[]): HostPresence {
+  setAccountKeys(Object.fromEntries(ids.map((id) => [id, true])));
   return {
     hostId: 'h1',
     online: true,
     host: {
       hostName: 'box',
-      providerKeys: ids.map((id) => ({ id, source: 'ui', envSet: false })),
       voiceCatalog: {
         groq: { transcriptionModels: [item('whisper-large-v3-turbo')], at: 1 },
         openai: {
@@ -224,7 +226,7 @@ describe('direct call', () => {
       recorder: async () => mic.rec,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post: (async (path: string) => {
-        if (path.endsWith('/transcribe')) throw new Error('no Groq key is set on this host');
+        if (path.endsWith('/transcribe')) throw new Error('The account has no Groq key');
         return {};
       }) as never,
       player: () => ({
@@ -238,7 +240,7 @@ describe('direct call', () => {
     mic.speak(800, false);
     await flush();
     expect(screen.getByTestId('voice-bar-note')).toHaveTextContent(
-      'Groq Whisper failed — no Groq key is set on this host',
+      'Groq Whisper failed — The account has no Groq key',
     );
     expect(directCallActive()).toBe(true);
   });

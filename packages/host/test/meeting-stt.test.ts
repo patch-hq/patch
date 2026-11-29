@@ -47,7 +47,7 @@ describe('DeepgramMeetingBackend', () => {
 
   test('no key fails the clip', async () => {
     const be = new DeepgramMeetingBackend({ logger, apiKey: undefined });
-    await expect(be.transcribeDiarised(wav)).rejects.toThrow(/Deepgram key is no longer set/);
+    await expect(be.transcribeDiarised(wav)).rejects.toThrow(/The account has no Deepgram key/);
   });
 
   test('an HTTP error fails the clip with the status', async () => {
@@ -146,6 +146,6 @@ describe('AssemblyAiMeetingBackend', () => {
 
   test('no key fails the clip', async () => {
     const be = new AssemblyAiMeetingBackend({ logger, apiKey: undefined });
-    await expect(be.transcribeDiarised(wav)).rejects.toThrow(/AssemblyAI key is no longer set/);
+    await expect(be.transcribeDiarised(wav)).rejects.toThrow(/The account has no AssemblyAI key/);
   });
 });

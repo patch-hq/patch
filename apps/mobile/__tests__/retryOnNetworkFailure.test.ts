@@ -3,7 +3,10 @@ import { retryOnNetworkFailure, ApiError } from '../src/api/rest';
 
 describe('retryOnNetworkFailure', () => {
   it('retries a transport failure then succeeds', async () => {
-    const run = vi.fn().mockRejectedValueOnce(new TypeError('Network request failed')).mockResolvedValue('ok');
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValue('ok');
     await expect(retryOnNetworkFailure(run, [0, 0])).resolves.toBe('ok');
     expect(run).toHaveBeenCalledTimes(2);
   });
