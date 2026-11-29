@@ -47,7 +47,7 @@ function requireCallerChat(cmd: string): string {
   const id = process.env['PATCH_CHAT_ID'];
   if (!id) {
     throw new Error(
-      `${cmd} over the host socket needs PATCH_CHAT_ID (run it inside a chat), or use --remote with a CLI credential`,
+      `${cmd} over the host socket needs PATCH_CHAT_ID (run it inside a chat), or sign in with patch auth login to use the server`,
     );
   }
   return id;
@@ -391,11 +391,9 @@ export function registerChatsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (rawId: string, name: string | undefined, opts: CommonOpts) => {
       await run(opts, async () => {
-        const t = getTransport(opts);
+        // Rename is a server REST op; force REST so it works from inside a chat too.
+        const t = getTransport({ ...opts, remote: true });
         const id = await resolveChatId(t, rawId);
-        if (t.kind === 'uds') {
-          throw new Error('chats rename over UDS not supported; use REST (--remote or non-UDS)');
-        }
         const next = name === undefined || name.trim() === '' ? null : name;
         const res = await t.post<{ ok: true }>(`/api/chats/${id}/rename`, { name: next });
         if (opts.json) emitJson(res);
@@ -447,12 +445,10 @@ export function registerChatsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (rawId: string, opts: CommonOpts & { pinned: string }) => {
       await run(opts, async () => {
-        const t = getTransport(opts);
+        // Pin is a server REST op; force REST so it works from inside a chat too.
+        const t = getTransport({ ...opts, remote: true });
         const id = await resolveChatId(t, rawId);
         const pinned = parseBoolFlag('pinned', opts.pinned);
-        if (t.kind === 'uds') {
-          throw new Error('chats pin over UDS not supported; use REST (--remote or non-UDS)');
-        }
         const res = await t.post<{ ok: true }>(`/api/chats/${id}/pin`, { pinned });
         if (opts.json) emitJson(res);
         else emitText(pinned ? 'pinned' : 'unpinned');

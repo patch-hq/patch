@@ -226,6 +226,26 @@ test('chats hide: posts hidden: true to the REST hide route; --show posts false'
   );
 });
 
+test('chats rename and pin: post to the REST routes', async () => {
+  await withBodyCapturingServer(
+    (req) =>
+      req.url === '/api/chats?archived=include'
+        ? { status: 200, body: { chats: [{ chatId: ID }] } }
+        : req.method === 'POST' &&
+            (req.url === `/api/chats/${ID}/rename` || req.url === `/api/chats/${ID}/pin`)
+          ? { status: 200, body: { ok: true } }
+          : { status: 404, body: { error: 'not found' } },
+    async (env, captured) => {
+      const r = await runCli(['chats', 'rename', ID, 'New name', '--json'], env);
+      assert.equal(r.code, 0, `stderr=${r.stderr}`);
+      assert.deepEqual(captured.body, { name: 'New name' });
+      const p = await runCli(['chats', 'pin', ID, '--json'], env);
+      assert.equal(p.code, 0, `stderr=${p.stderr}`);
+      assert.deepEqual(captured.body, { pinned: true });
+    },
+  );
+});
+
 test('chats spawn --hidden over REST is refused, not ignored', async () => {
   await withBodyCapturingServer(
     () => ({ status: 202, body: { chatId: 'c1', status: 'pending' } }),
