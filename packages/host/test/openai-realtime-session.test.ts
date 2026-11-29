@@ -644,6 +644,9 @@ describe('OpenAIRealtimeSession', () => {
     expect(ws.ofType('conversation.item.create').at(-1)).toMatchObject({
       item: { role: 'user', content: [{ type: 'input_text', text: 'hello' }] },
     });
+    // One response at a time: the turn follows the spoken line.
+    expect(ws.ofType('response.create')).toHaveLength(1);
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
     expect(ws.ofType('response.create')).toHaveLength(2);
     expect(await session.finalizeNote()).toBe(false);
     session.setFocus('chat-2');
@@ -976,6 +979,8 @@ describe('a voice device session', () => {
       call_id: 'c1',
       arguments: JSON.stringify({ request: "what is Tom's bank balance" }),
     });
+    await vi.waitFor(() => expect(ws.ofType('conversation.item.create').length).toBeGreaterThan(0));
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
     await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(2));
     expect(passed).toHaveLength(0);
     const out = ws.ofType('conversation.item.create').at(-1) as {
@@ -1061,9 +1066,58 @@ describe('a voice device session', () => {
       audio_start_ms: 3000,
     });
     for (let i = 0; i < 10; i++) await session.onMicFrame(new Int16Array(320).fill(5000));
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
     ws.serverSend({ type: 'input_audio_buffer.speech_stopped', item_id: 'i2', audio_end_ms: 3200 });
     await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(2));
     expect(embed).not.toHaveBeenCalled();
     expect(session.getSpeaker()?.name).toBe('Tom');
+  });
+});
+
+describe('one response at a time', () => {
+  test('a push and a tool result arriving mid-response wait for it and are not dropped', async () => {
+    const { deps, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    await session.speak('first');
+    expect(ws.ofType('response.create')).toHaveLength(1);
+    // A hand-off answer pushed and a transcript injected while it is being spoken.
+    await session.injectTranscript('push one');
+    await session.injectTranscript('push two');
+    await session.speak('second');
+    expect(ws.ofType('response.create')).toHaveLength(1);
+    // Every item is already in the conversation; nothing was discarded.
+    expect(ws.ofType('conversation.item.create')).toHaveLength(2);
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
+    // The pending replies coalesce into one reply, then the verbatim line follows.
+    expect(ws.ofType('response.create')).toHaveLength(2);
+    expect(ws.ofType('response.create')[1]).not.toHaveProperty('response');
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
+    expect(ws.ofType('response.create')).toHaveLength(3);
+    expect(ws.ofType('response.create')[2]).toMatchObject({
+      response: { instructions: expect.stringContaining('second') },
+    });
+  });
+
+  test('a refused response.create is recoverable: requeued, call carries on', async () => {
+    const { deps, last, events, onFatal } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    await session.injectTranscript('hi');
+    expect(ws.ofType('response.create')).toHaveLength(1);
+    // The server had already started its own response.
+    ws.serverSend({
+      type: 'error',
+      error: {
+        code: 'conversation_already_has_active_response',
+        message: 'Conversation already has an active response in progress',
+      },
+    });
+    expect(events.some((e) => e.type === 'audio.error')).toBe(false);
+    expect(onFatal).not.toHaveBeenCalled();
+    expect(ws.ofType('response.create')).toHaveLength(1);
+    ws.serverSend({ type: 'response.created' });
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
+    expect(ws.ofType('response.create')).toHaveLength(2);
   });
 });
