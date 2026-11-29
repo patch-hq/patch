@@ -4382,7 +4382,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
 
   // patch_ask_human with done:true. The agent can see the action it asked for
   // has happened, so it clears its own ask: same effect as the user's Done,
-  // minus the "Done: <task>" turn (the agent is the one running).
+  // minus the "user says they have done this" turn (the agent is the one running).
   app.post('/internal/ask_human_done', async (req, reply) => {
     const start = Date.now();
     if (require503(reply)) return;

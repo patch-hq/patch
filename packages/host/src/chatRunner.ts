@@ -6066,7 +6066,7 @@ export class Daemon {
    * snooze is still running.
    *
    * `user`: the person pressed Done, so the agent is told with a short user turn
-   * "Done: <task>" (which also resumes a goal waiting on them). `agent`: the
+   * "The user says they have done this: <task>…" (which also resumes a goal waiting on them). `agent`: the
    * agent saw it had happened itself and is already running, so nothing is sent.
    * Throws when nothing is outstanding (NO FALLBACK: a stale Done says so).
    */
@@ -6085,7 +6085,11 @@ export class Daemon {
       state.goalProgress = { ...state.goalProgress, waitingOnUser: false };
     }
     if (by === 'user') {
-      await this.sendInput({ chatId, message: `Done: ${task}`, localId: randomUUID() });
+      await this.sendInput({
+        chatId,
+        message: `The user says they have done this: ${task}. Check it has taken effect, then continue.`,
+        localId: randomUUID(),
+      });
     } else {
       state.declaredStatus = null;
       state.statusKind = null;
