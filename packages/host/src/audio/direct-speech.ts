@@ -44,7 +44,7 @@ function needKey(deps: DirectSpeechDeps, provider: 'groq' | 'elevenlabs' | 'open
   if (k === undefined || k === '') {
     throw new DirectSpeechError(
       'key_missing',
-      `no ${KEY_NAME[provider]} key is set on this host (add it in Settings → Keys)`,
+      `The account has no ${KEY_NAME[provider]} key. Add it in Settings → Connected services.`,
     );
   }
   return k;

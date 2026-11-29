@@ -86,7 +86,7 @@ export class OpenAiTtsBackend implements TtsBackend {
     const key = readKey(this.opts.apiKey);
     if (key === undefined) {
       throw new OpenAiTtsError(
-        'OpenAI is selected for speech but this host has no OpenAI key. Set it in Settings → Providers.',
+        'OpenAI is selected for speech but the account has no OpenAI key. Set it in Settings → Connected services.',
       );
     }
     if (voice === undefined || voice === '') {

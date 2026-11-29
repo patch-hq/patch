@@ -32,7 +32,6 @@ async function reportHost(page: Page, extra: Record<string, unknown>): Promise<v
 
 /** What a host read from each provider (spec/07 § The voice agent). */
 const CATALOG = {
-  voiceKeys: { gemini: true, openai: true, elevenlabs: true, deepgram: false },
   voiceCatalog: {
     gemini: {
       at: 1,
@@ -206,30 +205,38 @@ test.describe('Settings — Voice calls', () => {
     await expect(page.getByTestId('settings-voice-more')).not.toContainText('$');
   });
 
-  test('a hosted provider whose key the host lacks says so, with a Set up action', async ({
+  test('a hosted provider whose key the account lacks says so, with a Set up action', async ({
     page,
   }) => {
+    // The account holds an OpenAI key and no Gemini key (Settings → Connected services).
     await page.evaluate(() => {
       const store = (
         window as unknown as {
-          __presenceStore: {
+          __preferencesStore: {
             getState(): {
-              hosts: Record<string, { host: Record<string, unknown> | null }>;
-              setHostReport(r: Record<string, unknown>): void;
+              shared: { secrets: { providerKeys: Array<{ id: string; set: boolean }> } };
             };
+            setState(s: unknown): void;
           };
         }
-      ).__presenceStore;
-      const host = store.getState().hosts['d1']!.host!;
-      store.getState().setHostReport({
-        ...host,
-        type: 'host.host',
-        voiceKeys: { gemini: false, openai: true, deepgram: false },
+      ).__preferencesStore;
+      const shared = store.getState().shared;
+      store.setState({
+        shared: {
+          ...shared,
+          secrets: {
+            ...shared.secrets,
+            providerKeys: shared.secrets.providerKeys.map((k) => ({
+              ...k,
+              set: k.id === 'openai',
+            })),
+          },
+        },
       });
     });
     const line = page.getByTestId('voice-keys');
-    // A calm invitation naming the host and what it lacks, with a Set up action.
-    await expect(line).toHaveText('Needs a Gemini key on dev-host. Set up');
+    // A calm invitation naming what the account lacks, with a Set up action.
+    await expect(line).toHaveText('Needs a Gemini key. Set up');
     await page.getByTestId('voice-agent-provider-openai').click();
     await expect(page.getByTestId('voice-keys')).toHaveCount(0);
   });

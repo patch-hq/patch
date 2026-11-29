@@ -99,17 +99,6 @@ export interface HostConfig {
     /** `host.host.audioRelayHost` — see `loadConfig`'s comment above. */
     relayHost: string | undefined;
     whisperBackend: HostSpeechBackend;
-    /**
-     * GROQ_API_KEY from the environment (required for whisperBackend='groq'
-     * unless one is set from Settings → Hosts → Keys, which wins).
-     */
-    groqApiKey: string | undefined;
-    /** ELEVEN_LABS_API_KEY — ElevenLabs Scribe: the elevenlabs dictation engine, or the speech setting `elevenlabs`. */
-    elevenlabsApiKey: string | undefined;
-    /** DEEPGRAM_API_KEY — needed only while dictation is on the deepgram engine. */
-    deepgramApiKey: string | undefined;
-    /** ASSEMBLYAI_API_KEY — needed only while meetings are on the assemblyai engine. */
-    assemblyaiApiKey: string | undefined;
     whisperLocalSidecarUrl: string | undefined;
     /** faster-whisper model dir (medium.en) — used to spawn the local sidecar. */
     whisperModelPath: string | undefined;
@@ -152,33 +141,6 @@ export interface HostConfig {
     turnModelPath: string | undefined;
     /** Hard cap on concurrent voice sessions. Default 4 (Groq) / 3 (local). */
     maxConcurrentSessions: number;
-    /**
-     * GEMINI_API_KEY — required only when the account's per-surface
-     * `voiceConfig` (a LIVE setting, mirrored down over `host.settings`, not
-     * a boot-time toggle) selects `backend: 'gemini'` for a surface. Unlike
-     * the other audio credentials this is not gated by its own `*_BACKEND`
-     * env var: the backend is chosen per-surface, so the key is simply
-     * present or not, and the per-session check in `audio/server.ts` is what
-     * refuses a `gemini` session with none (NO SILENT FALLBACK — never a
-     * quiet downgrade to the local tier). This is only the ENVIRONMENT's
-     * value: a key set from Settings → Hosts → Keys (providerKeys.ts) wins
-     * over it, and every consumer reads the store, not this field.
-     */
-    geminiApiKey: string | undefined;
-    /**
-     * OPENAI_REALTIME_API_KEY — the OpenAI key voice uses (Realtime sessions for
-     * hands-free/call), required only
-     * when the voice agent's provider is OpenAI. Deliberately NOT
-     * `OPENAI_API_KEY`: that name is what the Codex agent backend and any tool a
-     * chat runs would pick up and bill against, and this key is voice's alone.
-     * The environment's value; a UI-set key wins (providerKeys.ts).
-     */
-    openaiApiKey: string | undefined;
-    /**
-     * ELEVEN_LABS_API_KEY — ElevenLabs Agents voice (`backend: 'elevenlabs'`).
-     * The environment's value; a UI-set key wins (providerKeys.ts).
-     */
-    elevenLabsApiKey: string | undefined;
   };
 }
 
@@ -328,10 +290,6 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
       host: audioHost,
       relayHost: audioRelayHost,
       whisperBackend: whisperBackendRaw,
-      groqApiKey: env['GROQ_API_KEY'],
-      deepgramApiKey: env['DEEPGRAM_API_KEY'],
-      assemblyaiApiKey: env['ASSEMBLYAI_API_KEY'],
-      elevenlabsApiKey: env['ELEVEN_LABS_API_KEY'],
       whisperLocalSidecarUrl: env['WHISPER_LOCAL_SIDECAR_URL'],
       whisperModelPath: env['WHISPER_MODEL_PATH'],
       parakeetModelDir: env['PARAKEET_MODEL_DIR'],
@@ -356,9 +314,6 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
           ? env['TURN_MODEL_PATH']
           : undefined,
       maxConcurrentSessions,
-      geminiApiKey: env['GEMINI_API_KEY'],
-      openaiApiKey: env['OPENAI_REALTIME_API_KEY'],
-      elevenLabsApiKey: env['ELEVEN_LABS_API_KEY'],
     },
   };
 }

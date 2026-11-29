@@ -254,7 +254,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     components: [{ id: 'kokoro', label: 'Kokoro TTS', bytes: 340_000_000, state: 'not-installed' }],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
-    voiceKeys: { gemini: false, openai: true, groq: false },
   },
   'host.account': {
     type: 'host.account',
@@ -429,8 +428,8 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'settings.adopt.request',
     requestId: 'ad1',
     hostId: 'host-a',
-    kind: 'provider-key',
-    id: 'groq',
+    kind: 'codex-signin',
+    id: 'work',
   },
   'acp.login_request': {
     type: 'acp.login_request',
@@ -460,7 +459,10 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     requestId: 'ad1',
     hostId: 'host-a',
     ok: true,
-    result: { kind: 'provider-key', id: 'groq', value: 'gsk_example_not_real_000' },
+    result: {
+      kind: 'codex-login',
+      account: { id: 'c1', label: 'Codex', kind: 'chatgpt', authJson: '{"tokens":{}}' },
+    },
   },
   'settings.account_signed_in': {
     type: 'settings.account_signed_in',
@@ -2107,19 +2109,6 @@ describe('codec', () => {
     };
     const decoded = decode(encode(evt as WireEvent));
     expect(decoded).toEqual(evt);
-  });
-
-  test('decode tolerates a provider key this build does not know in host.host.voiceKeys', () => {
-    const evt = structuredClone(FIXTURES['host.host']) as Record<string, any>;
-    evt.voiceKeys = {
-      gemini: true,
-      openai: true,
-      groq: true,
-      deepgram: false,
-      someFutureProvider: true,
-    };
-    const decoded = decode(JSON.stringify(evt)) as Record<string, any>;
-    expect(decoded.voiceKeys).toMatchObject({ gemini: true, openai: true, deepgram: false });
   });
 
   test('decode rejects chat.input disabledTools that is not a string[]', () => {

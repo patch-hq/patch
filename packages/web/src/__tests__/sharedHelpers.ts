@@ -18,6 +18,8 @@ export const NO_SECRETS: SharedSecretsSummary = {
     { id: 'elevenlabs', set: false },
     { id: 'groq', set: false },
     { id: 'deepgram', set: false },
+    { id: 'assemblyai', set: false },
+    { id: 'anthropic', set: false },
   ],
 };
 

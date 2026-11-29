@@ -347,7 +347,7 @@ describe('audio server — voice config matrix selection', () => {
     expect(msg.type).toBe('audio.error');
     expect(msg).toMatchObject({
       code: 'voice_key_missing',
-      message: 'Calls need a Gemini key on this host. Set it up in Settings → Providers.',
+      message: 'Calls need a Gemini key. Set it up in Settings → Connected services.',
     });
     expect(instances.length).toBe(0);
     ws.close();
@@ -377,7 +377,7 @@ describe('audio server — voice config matrix selection', () => {
     expect(msg.type).toBe('audio.error');
     expect(msg).toMatchObject({
       code: 'voice_key_missing',
-      message: 'Calls need an OpenAI key on this host. Set it up in Settings → Providers.',
+      message: 'Calls need an OpenAI key. Set it up in Settings → Connected services.',
     });
     expect(instances.length).toBe(0);
     ws.close();

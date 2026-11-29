@@ -111,7 +111,7 @@ export class GeminiTtsBackend implements TtsBackend {
     const key = readKey(this.opts.apiKey);
     if (key === undefined) {
       throw new GeminiTtsError(
-        'Gemini is selected for speech but this host has no Gemini key. Set it in Settings → Providers.',
+        'Gemini is selected for speech but the account has no Gemini key. Set it in Settings → Connected services.',
       );
     }
     if (voice === undefined || voice === '') {

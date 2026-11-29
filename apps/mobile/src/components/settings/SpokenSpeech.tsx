@@ -48,7 +48,7 @@ function TtsVoiceRow({
         list === undefined
           ? engine === 'kokoro'
             ? 'No host is online to list voices'
-            : `Add ${label} key under Hosts → Keys to list voices`
+            : `Add ${label} key in Settings → Connected services to list voices`
           : 'error' in list
             ? `Could not list ${label} voices: ${list.error}`
             : current === undefined && engine === 'kokoro'

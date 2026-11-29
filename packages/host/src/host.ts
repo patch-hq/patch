@@ -20,7 +20,6 @@ import type {
   HostInfoEvent,
   HostBackend,
   HostComponent,
-  HostProviderKey,
   McpServerConfig,
   McpServerTools,
   ToolGroup,
@@ -91,8 +90,6 @@ export interface HostDescriptionInput {
   elevenLabsModel?: ElevenLabsTtsModel | undefined;
   /** What this host read from each speech engine's API: voices, or why not. */
   ttsVoices?: HostTtsVoices | undefined;
-  /** Which hosted-voice provider keys this host holds (`host.host.voiceKeys`). */
-  voiceKeys: HostInfoEvent['voiceKeys'];
   /** The on-device speech engines this host has installed (`host.host.voiceLocal`). */
   voiceLocal: HostInfoEvent['voiceLocal'];
   /** Each voice agent provider's models and voices as this host read them (`host.host.voiceCatalog`). */
@@ -101,8 +98,6 @@ export interface HostDescriptionInput {
   voiceUsage?:
     | { monthUsd: number; monthCalls: number; allUsd: number; allCalls: number }
     | undefined;
-  /** Where each provider key comes from, never its value (`host.host.providerKeys`). */
-  providerKeys?: HostProviderKey[] | undefined;
   /** Voice providers this host has found out of credits (`host.host.voiceLimits`). */
   voiceLimits?: HostInfoEvent['voiceLimits'] | undefined;
   /**
@@ -192,11 +187,9 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.geminiVoice !== undefined ? { geminiVoice: input.geminiVoice } : {}),
     ...(input.elevenLabsModel !== undefined ? { elevenLabsModel: input.elevenLabsModel } : {}),
     ...(input.ttsVoices !== undefined ? { ttsVoices: input.ttsVoices } : {}),
-    voiceKeys: input.voiceKeys,
     voiceLocal: input.voiceLocal,
     voiceCatalog: input.voiceCatalog,
     ...(input.voiceUsage !== undefined ? { voiceUsage: input.voiceUsage } : {}),
-    ...(input.providerKeys !== undefined ? { providerKeys: input.providerKeys } : {}),
     ...(input.voiceLimits !== undefined ? { voiceLimits: input.voiceLimits } : {}),
     ...(input.chatNameInterval !== undefined ? { chatNameInterval: input.chatNameInterval } : {}),
     ...(input.titleGenerationEnabled !== undefined

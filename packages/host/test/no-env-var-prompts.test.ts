@@ -24,30 +24,33 @@ function stringLiterals(source: string): string[] {
 }
 
 describe('no env-var prompts', () => {
-  test('the missing-key sentences name Settings → Providers, never an env var', () => {
+  test('the missing-key sentences name Settings → Connected services, never an env var', () => {
     const gap = (
       feature: Parameters<typeof keyMissingGap>[0],
       p: 'deepgram' | 'gemini' | 'openai',
-    ) => refusalMessage(keyMissingGap(feature, p, 'hetzner'));
+    ) => refusalMessage(keyMissingGap(feature, p));
     const messages = [
       gap({ feature: 'dictation', engine: 'deepgram' }, 'deepgram'),
       gap({ feature: 'call', surface: 'call' }, 'gemini'),
       gap({ feature: 'call', surface: 'hands-free' }, 'openai'),
       ...(['gemini', 'openai', 'deepgram'] as const).map(
         (b) =>
-          engineSetupLine({ kind: 'key', provider: b, role: 'agent' }, [
+          engineSetupLine(
+            { kind: 'key', provider: b, role: 'agent' },
             {
-              hostName: 'hetzner',
-              voiceKeys: { gemini: false, openai: false, groq: false, deepgram: false },
+              gemini: false,
+              openai: false,
+              groq: false,
+              deepgram: false,
             },
-          ]) ?? '',
+          ) ?? '',
       ),
     ];
     for (const m of messages) {
       expect(m).not.toMatch(ENV_NAME);
       expect(m.length).toBeGreaterThan(0);
     }
-    expect(messages[0]).toContain('Settings → Providers');
+    expect(messages[0]).toContain('Settings → Connected services');
   });
 
   test('no string in the audio sources asks for an env var', () => {

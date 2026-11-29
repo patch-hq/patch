@@ -3230,18 +3230,8 @@ usePresenceStore.getState().setHosts([
       // apart from "the setting is off" (spec/14 § `/settings` details).
       questionExpiry: true,
       questionExpirySeconds: 60,
-      // spec/02 § Provider keys — one of each state, so Settings → Hosts →
-      // Keys can be seen and exercised without a host.
-      voiceKeys: { gemini: false, openai: false, groq: false, deepgram: false, elevenlabs: false },
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
-      providerKeys: [
-        { id: 'gemini', source: 'none', envSet: false },
-        { id: 'openai', source: 'none', envSet: false },
-        { id: 'groq', source: 'env', last4: 'q9Zk', envSet: true },
-        { id: 'deepgram', source: 'none', envSet: false },
-        { id: 'elevenlabs', source: 'none', envSet: false },
-      ],
     },
     accounts: [
       {

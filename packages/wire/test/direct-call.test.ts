@@ -201,22 +201,13 @@ describe('cloudSpeechEnginesFromHosts', () => {
   };
 
   it('offers each engine the account holds a key for, with the lists its provider returned', () => {
-    const r = cloudSpeechEnginesFromHosts([
-      {
-        hostName: 'a',
-        online: true,
-        providerKeys: [
-          { id: 'groq', source: 'none' },
-          { id: 'openai', source: 'env' },
-        ],
-      },
-      {
-        hostName: 'b',
-        online: true,
-        providerKeys: [{ id: 'elevenlabs', source: 'ui' }],
-        voiceCatalog: catalog,
-      },
-    ]);
+    const r = cloudSpeechEnginesFromHosts(
+      [
+        { hostName: 'a', online: true },
+        { hostName: 'b', online: true, voiceCatalog: catalog },
+      ],
+      { groq: false, openai: true, elevenlabs: true },
+    );
     expect(r.stt).toEqual([{ engine: 'elevenlabs', where: 'cloud', models: ['scribe_v2'] }]);
     expect(r.tts).toEqual([
       { engine: 'elevenlabs', where: 'cloud', models: ['eleven_flash_v2_5'], voices: ['v1', 'v2'] },
@@ -230,18 +221,10 @@ describe('cloudSpeechEnginesFromHosts', () => {
   });
 
   it('a list that failed or was never read is empty and says why — never a built-in list', () => {
-    const r = cloudSpeechEnginesFromHosts([
-      {
-        hostName: 'box',
-        online: true,
-        providerKeys: [
-          { id: 'groq', source: 'ui' },
-          { id: 'openai', source: 'ui' },
-        ],
-        voiceKeys: { groq: true, openai: true },
-        voiceCatalog: { groq: { error: 'HTTP 401', at: 1 } },
-      },
-    ]);
+    const r = cloudSpeechEnginesFromHosts(
+      [{ hostName: 'box', online: true, voiceCatalog: { groq: { error: 'HTTP 401', at: 1 } } }],
+      { groq: true, openai: true },
+    );
     expect(r.stt).toEqual([
       {
         engine: 'groq',

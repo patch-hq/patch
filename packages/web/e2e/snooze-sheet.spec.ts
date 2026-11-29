@@ -59,7 +59,10 @@ const THREE = (running: Row = {}): Row[] => [
     statusSummary: 'Shadow run, pass 1 of ~4',
     ...running,
   }),
-  row('w2', 'Fix flaky checkout', { chatStatus: { state: 'running', since: 0 }, runningSince: Date.now() - 25 * 60_000 }),
+  row('w2', 'Fix flaky checkout', {
+    chatStatus: { state: 'running', since: 0 },
+    runningSince: Date.now() - 25 * 60_000,
+  }),
   row('w3', 'Tempo timesheet'),
 ];
 
@@ -247,7 +250,10 @@ test.describe('snooze sheet', () => {
   test('no box when nothing in the set is running', async ({ page }) => {
     await seed(
       page,
-      THREE({ chatStatus: { state: 'idle', since: 0 }, statusSummary: null }).map((r) => ({ ...r, chatStatus: { state: 'idle', since: 0 } })),
+      THREE({ chatStatus: { state: 'idle', since: 0 }, statusSummary: null }).map((r) => ({
+        ...r,
+        chatStatus: { state: 'idle', since: 0 },
+      })),
     );
     await page.getByTestId('action-more').click();
     await page.getByTestId('action-snooze').click();
@@ -260,7 +266,10 @@ test.describe('snooze sheet', () => {
   }) => {
     await seed(page, THREE());
     // The folder's actions only take space while its header is hovered.
-    await page.locator('.sb-folder').filter({ has: page.getByTestId(`folder-snooze-${FOLDER}`) }).hover();
+    await page
+      .locator('.sb-folder')
+      .filter({ has: page.getByTestId(`folder-snooze-${FOLDER}`) })
+      .hover();
     await page.getByTestId(`folder-snooze-${FOLDER}`).click();
     await expect(page.getByTestId('snooze-sheet-title')).toHaveText('Snooze work');
     await expect(page.getByTestId('snooze-sheet-subtitle')).toHaveText('3 chats');
@@ -282,7 +291,10 @@ test.describe('snooze sheet', () => {
     await page.clock.setFixedTime(new Date('2026-10-21T10:00:00Z'));
     await seed(page, THREE());
     // The folder's actions only take space while its header is hovered.
-    await page.locator('.sb-folder').filter({ has: page.getByTestId(`folder-snooze-${FOLDER}`) }).hover();
+    await page
+      .locator('.sb-folder')
+      .filter({ has: page.getByTestId(`folder-snooze-${FOLDER}`) })
+      .hover();
     await page.getByTestId(`folder-snooze-${FOLDER}`).click();
     await page.getByTestId('snooze-sheet-preset-1-day').click();
     await page.keyboard.press('Enter');

@@ -30,16 +30,14 @@ import { killOnHostExit, reclaimPort, tailOutput } from './sidecarGuard.js';
 /** Subset of the host's audio config the credential check needs. */
 export interface WhisperCredentialConfig {
   whisperBackend: WhisperBackendKind;
-  groqApiKey?: string | undefined;
-  elevenlabsApiKey?: string | undefined;
   whisperLocalSidecarUrl?: string | undefined;
   whisperModelPath?: string | undefined;
 }
 
 /**
- * Eager startup validation of the selected whisper backend's credentials
+ * Eager startup validation of the selected whisper backend's local model
  * (spec/11-deployment.md § Env, group H1). Throws — aborting host boot —
- * when the backend is selected but its required credential/endpoint is absent.
+ * when the backend is selected but its required endpoint/model is absent.
  * The `mock` backend needs nothing. NO SILENT FALLBACK.
  */
 export function validateWhisperCredentials(config: WhisperCredentialConfig): void {
@@ -54,23 +52,11 @@ export function validateWhisperCredentials(config: WhisperCredentialConfig): voi
     // NO SILENT FALLBACK rule is about.
     case 'off':
       return;
+    // Hosted engines need the account's key, which arrives with the settings
+    // snapshot after boot: a session that needs one is refused naming the key
+    // (voiceReadiness), never failed here at start.
     case 'groq':
-      if (!config.groqApiKey || config.groqApiKey.length === 0) {
-        throw new Error(
-          'Speech-to-text is set to groq (the default) but no Groq key is set. ' +
-            'Add it in Settings → Providers, or switch to local speech-to-text. ' +
-            'Refusing to start in a degraded mode (NO SILENT FALLBACK).',
-        );
-      }
-      return;
     case 'elevenlabs':
-      if (!config.elevenlabsApiKey || config.elevenlabsApiKey.length === 0) {
-        throw new Error(
-          'The speech setting is elevenlabs but no ElevenLabs key is set. ' +
-            'Add it in Settings → Providers, or choose another speech engine. ' +
-            'Refusing to start in a degraded mode (NO SILENT FALLBACK).',
-        );
-      }
       return;
     case 'local': {
       const hasUrl = !!config.whisperLocalSidecarUrl && config.whisperLocalSidecarUrl.length > 0;
@@ -216,8 +202,8 @@ export interface CreateWhisperOptions {
   backend: Exclude<WhisperBackendKind, 'elevenlabs'>;
   logger: Logger;
   /**
-   * GROQ_API_KEY (only required when backend === 'groq'). Read per request, so
-   * a key changed in Settings → Hosts → Keys applies to the next one.
+   * The account's Groq key (only required when backend === 'groq'). Read per request, so
+   * a key changed in Settings → Connected services applies to the next one.
    */
   groqApiKey?: KeySource;
   /**
@@ -411,7 +397,7 @@ export class GroqWhisperBackend implements WhisperBackend {
   async transcribe(pcm: Int16Array, opts?: TranscribeOptions): Promise<string> {
     const apiKey = readKey(this.opts.groqApiKey);
     if (apiKey === undefined) {
-      throw new Error('No Groq key is set — add it in Settings → Providers (NO FALLBACKS).');
+      throw new Error('The account has no Groq key. Add it in Settings → Connected services.');
     }
     const priority = opts?.priority ?? 'final';
     const fetchFn = this.opts.fetchImpl ?? fetch;
@@ -480,7 +466,7 @@ export class GroqWhisperBackend implements WhisperBackend {
   async transcribeClip(audio: Buffer, format: 'm4a' | 'wav', opts?: ClipOptions): Promise<string> {
     const apiKey = readKey(this.opts.groqApiKey);
     if (apiKey === undefined) {
-      throw new Error('No Groq key is set — add it in Settings → Providers (NO FALLBACKS).');
+      throw new Error('The account has no Groq key. Add it in Settings → Connected services.');
     }
     const fetchFn = this.opts.fetchImpl ?? fetch;
     const mime = format === 'm4a' ? 'audio/mp4' : 'audio/wav';

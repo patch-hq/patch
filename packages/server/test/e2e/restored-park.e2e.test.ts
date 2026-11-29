@@ -75,9 +75,10 @@ describe('e2e: a parked chat across a host restart', () => {
     await new Promise((r) => setTimeout(r, 500));
     expect(status()).toBe('paused');
     expect(h.built.chatRegistry.get(chatId)?.chatStatus?.resetsAt).toBe(resetsAt);
-    expect(told().slice(before), `frames told: ${told().join(',')} (restart at ${before})`).not.toContain(
-      'idle',
-    );
+    expect(
+      told().slice(before),
+      `frames told: ${told().join(',')} (restart at ${before})`,
+    ).not.toContain('idle');
 
     // The accounts are known and one has credit: the park is released.
     provider.limited = false;

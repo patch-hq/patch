@@ -10,13 +10,15 @@ import type { ToolSchema } from './voiceAgent.js';
 
 type Json = Record<string, unknown>;
 
-export type VoiceProvider = 'elevenlabs' | 'gemini' | 'openai';
+export type VoiceProvider = 'elevenlabs' | 'gemini' | 'openai' | 'anthropic' | 'groq';
 
 /** How a provider is named to the user. */
 export const VOICE_PROVIDER_LABEL: Record<VoiceProvider, string> = {
   elevenlabs: 'ElevenLabs',
   gemini: 'Gemini',
   openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  groq: 'Groq',
 };
 
 export class UnsupportedToolSchema extends Error {}
@@ -317,7 +319,10 @@ function toEleven(n: Node, where: string, label: string, isRoot = false): Json {
 export function providerSchema(provider: VoiceProvider, schema: ToolSchema): Json {
   const node = reduceRoot(schema);
   switch (provider) {
+    // Plain JSON Schema, which OpenAI, Anthropic and Groq all take.
     case 'openai':
+    case 'anthropic':
+    case 'groq':
       return toOpenai(node);
     case 'gemini':
       return toGemini(node, 'arguments', true);

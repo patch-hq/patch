@@ -39,9 +39,16 @@ export const PROBES: Record<ProviderKeyId, Probe[]> = {
     },
   ],
   openai: [{ feature: 'OpenAI voice', url: 'https://api.openai.com/v1/models', headers: bearer }],
+  anthropic: [
+    {
+      feature: 'Claude voice models',
+      url: 'https://api.anthropic.com/v1/models?limit=1',
+      headers: (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' }),
+    },
+  ],
   groq: [
     {
-      feature: 'Groq transcription',
+      feature: 'Groq transcription and models',
       url: 'https://api.groq.com/openai/v1/models',
       headers: bearer,
     },

@@ -17,6 +17,8 @@ import {
   backendSetupLine,
   toneFor,
   LOCAL_MODELS,
+  availableLocalModels,
+  engineSetupLine,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
   hostedAgent,
@@ -39,8 +41,10 @@ import {
   TTS_BACKEND_LABEL,
 } from '@patch/wire';
 import type { AccountPreferences } from '../../api/rest';
+import { accountKeys, useAccountKeys } from '../../lib/accountKeys';
 import { space, typography, useTheme } from '../../lib/theme';
 import { usePresenceStore } from '../../stores/presenceStore';
+import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';
@@ -61,27 +65,30 @@ import {
 /** The lists Settings shows for a provider, from whichever host read them. */
 export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
   const hosts = usePresenceStore((s) => s.hosts);
+  const keys = useAccountKeys() ?? {};
   return voiceCatalogView(
     provider,
     Object.values(hosts).flatMap((h) =>
       h.host
-        ? [
-            {
-              hostName: h.host.hostName,
-              online: h.online,
-              voiceKeys: h.host.voiceKeys,
-              voiceCatalog: h.host.voiceCatalog,
-            },
-          ]
+        ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
         : [],
     ),
+    keys,
   );
 }
 
-/** Ask every online host holding the provider's key to read its lists again. */
+/** Ask every online host to read the provider's lists again, with the account's key. */
 export function refreshVoiceCatalog(provider: CatalogProvider): void {
+  if (accountKeys()?.[provider] !== true) {
+    useUiStore
+      .getState()
+      .pushError(
+        `The account has no ${CATALOG_PROVIDER_LABEL[provider]} key. Add it in Settings → Connected services.`,
+      );
+    return;
+  }
   for (const h of Object.values(usePresenceStore.getState().hosts)) {
-    if (!h.online || h.host?.voiceKeys?.[provider] !== true) continue;
+    if (!h.online) continue;
     sendToHost(
       h.hostId,
       { type: 'host.voice_catalog_refresh', hostId: h.hostId, provider },
@@ -100,7 +107,7 @@ export function catalogText(
   if (view.state === 'ready') return `${count} ${noun}${count === 1 ? '' : 's'}`;
   if (view.state === 'loading') return `Loading ${noun}s…`;
   if (view.state === 'failed') return `Could not read ${name}'s ${noun}s: ${view.message}`;
-  return `Add an API key for ${name} in Settings → Providers to list its ${noun}s.`;
+  return `Add an API key for ${name} in Settings → Connected services to list its ${noun}s.`;
 }
 
 /** A choice from a provider's list. A stored id the list no longer has is kept and marked. */
@@ -453,12 +460,8 @@ function HostedAgentRows({
     void patchShared('Voice agent', {
       voiceAgent: { ...agent, setups: { ...agent.setups, [provider]: next } },
     });
-  const keyStatus = backendSetupLine(
-    provider,
-    Object.values(hosts).flatMap((h) =>
-      h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
-    ),
-  );
+  const keys = useAccountKeys();
+  const keyStatus = keys === null ? null : backendSetupLine(provider, keys);
   const shared = useSettingsStore((s) => s.data?.shared ?? null);
   const attention = providerAttentionLines(
     provider,
@@ -571,6 +574,12 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
       ? list.voices.map((v) => ({ id: v.id, label: v.name }))
       : undefined;
   const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
+  const keys = useAccountKeys();
+  const models = keys === null ? LOCAL_MODELS : availableLocalModels(keys, local.model);
+  const modelKeyGap =
+    keys === null
+      ? null
+      : engineSetupLine({ kind: 'key', provider: local.model.provider, role: 'agent' }, keys);
   return (
     <>
       <ProviderRow preferences={preferences} />
@@ -584,9 +593,18 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
           onSelect={(engine) => write({ ...local, stt: { engine } })}
         />
       </Row>
-      <Row title="Answers with" testID="voice-local-model-row" stack>
+      <Row
+        title="Answers with"
+        testID="voice-local-model-row"
+        subtitle={
+          modelKeyGap === null ? undefined : (
+            <SetupLine text={modelKeyGap} testID="voice-local-model-key" />
+          )
+        }
+        stack
+      >
         <Chips
-          options={LOCAL_MODELS.map(modelKey)}
+          options={models.map(modelKey)}
           selected={modelKey(local.model)}
           labelOf={(k) => LOCAL_MODELS.find((m) => modelKey(m) === k)?.label ?? k}
           testIDPrefix="voice-local-model"

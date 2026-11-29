@@ -4,12 +4,36 @@
 
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import type { HostAccountSummary, HostInfoEvent } from '@patch/wire';
-import { CLAUDE_BACKEND_ID, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import { CLAUDE_BACKEND_ID, DEFAULT_SHARED_SETTINGS, ProviderKeyId } from '@patch/wire';
 import type { SettingsResponse } from '../../src/api/rest';
 import type { PhoneDictationEngine } from '@patch/wire/audio';
 import { usePresenceStore } from '../../src/stores/presenceStore';
 import { useSettingsStore } from '../../src/stores/settingsStore';
 import { useSettingsHostChoice } from '../../src/components/settings/HostSwitcher';
+
+/**
+ * The provider keys the ACCOUNT holds (Settings → Connected services): every
+ * one unless a test says otherwise, since a voice feature is only ever gated on
+ * the account's keys, never on what a host reports.
+ */
+let heldKeys: Partial<Record<ProviderKeyId, boolean>> = Object.fromEntries(
+  ProviderKeyId.options.map((id) => [id, true]),
+);
+const keySummary = () => ProviderKeyId.options.map((id) => ({ id, set: heldKeys[id] === true }));
+
+/** Set which keys the account holds, in the seeded settings and in every later fixture. */
+export function setAccountKeys(held: Partial<Record<ProviderKeyId, boolean>>): void {
+  heldKeys = held;
+  const data = useSettingsStore.getState().data;
+  if (data?.shared) {
+    useSettingsStore.setState({
+      data: {
+        ...data,
+        shared: { ...data.shared, secrets: { ...data.shared.secrets, providerKeys: keySummary() } },
+      },
+    });
+  }
+}
 
 export function settingsFixture(patch: Partial<SettingsResponse> = {}): SettingsResponse {
   return {
@@ -24,11 +48,7 @@ export function settingsFixture(patch: Partial<SettingsResponse> = {}): Settings
       secrets: {
         claude: [],
         codex: [],
-        providerKeys: [
-          { id: 'gemini', set: false },
-          { id: 'openai', set: false },
-          { id: 'groq', set: false },
-        ],
+        providerKeys: keySummary(),
       },
       hosts: [],
     },
@@ -57,6 +77,7 @@ export function seedDictation(phone: PhoneDictationEngine, tidy = false): Settin
 
 /** An empty roster with a live link, and no host picked in the Settings switcher. */
 export function resetHosts(connection: 'connected' | 'offline' = 'connected'): void {
+  heldKeys = Object.fromEntries(ProviderKeyId.options.map((id) => [id, true]));
   usePresenceStore.setState({ hosts: {}, connection, daemon: 'unknown' });
   useSettingsHostChoice.setState({ hostId: null });
 }
@@ -69,14 +90,18 @@ export function pickHost(hostId: string | null): void {
 /** One host, online, having reported itself (`host.host`). */
 export function reportHost(
   hostId: string,
-  patch: Partial<Omit<HostInfoEvent, 'type' | 'hostId'>> = {},
+  patch: Partial<Omit<HostInfoEvent, 'type' | 'hostId'>> & {
+    /** The ACCOUNT's keys, not something a host reports (see `setAccountKeys`). */
+    voiceKeys?: Partial<Record<ProviderKeyId, boolean>>;
+  } = {},
   online = true,
 ): void {
+  const { voiceKeys, ...hostPatch } = patch;
+  if (voiceKeys !== undefined) setAccountKeys(voiceKeys);
   const s = usePresenceStore.getState();
   s.setHostOnline(hostId, online);
   s.setHostReport({
     type: 'host.host',
-    voiceKeys: { gemini: true, openai: true, groq: true, elevenlabs: true, deepgram: true },
     voiceLocal: { whisper: true, parakeet: true, kokoro: true },
     voiceCatalog: {},
     hostId,
@@ -91,7 +116,7 @@ export function reportHost(
     audioRelayHost: '127.0.0.1:3003',
     backends: [],
     components: [],
-    ...patch,
+    ...hostPatch,
   });
 }
 

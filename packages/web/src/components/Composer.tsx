@@ -86,6 +86,7 @@ import {
   SPECIAL_THREAD_IDS,
   accountServesModel,
 } from '@patch/wire';
+import { useAccountKeys } from '../lib/accountKeys.js';
 import { voiceGap } from '../lib/voiceReadiness.js';
 import { hostOutage } from '../lib/usage.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -574,6 +575,8 @@ export const Composer = forwardRef(function Composer(
   // an engine whose key this chat's host lacks is refused at the host, so
   // the mic greys out and says why. Unknown (host not reported) is not blocked.
   const computerDictationEngine = usePreferencesStore((s) => ownDictationEngine(s.preferences));
+  // The gap below reads the account's keys: re-render when they change.
+  useAccountKeys();
   const dictationBlockedReason =
     computerDictationEngine === 'local'
       ? getDesktopBridge()?.localStt

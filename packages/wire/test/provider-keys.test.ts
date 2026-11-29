@@ -1,44 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import {
   HostInfoEvent,
-  HostProviderKey,
   PROVIDER_KEYS,
   ProviderKeyId,
-  providerKeyEnvOnlyNote,
+  SharedSecrets,
+  accountKeyIds,
   providerKeyInfo,
-  providerKeyStatusText,
 } from '../src/index.js';
 
 describe('provider key catalogue', () => {
-  it('lists every id once, with the env var the host reads', () => {
+  it('lists every id once, and names none by an environment variable', () => {
     expect(PROVIDER_KEYS.map((k) => k.id)).toEqual(ProviderKeyId.options);
-    expect(providerKeyInfo('gemini').envVar).toBe('GEMINI_API_KEY');
-    // Deliberately not OPENAI_API_KEY: agent processes would pick that one up.
-    expect(providerKeyInfo('openai').envVar).toBe('OPENAI_REALTIME_API_KEY');
-    expect(providerKeyInfo('groq').envVar).toBe('GROQ_API_KEY');
+    for (const k of PROVIDER_KEYS) expect(Object.keys(k)).not.toContain('envVar');
+  });
+
+  it('includes Anthropic and Groq, which Local voice models run on', () => {
+    expect(providerKeyInfo('anthropic').label).toBe('Anthropic');
+    expect(providerKeyInfo('groq').usedFor).toContain('Local voice agent');
+  });
+
+  it('is carried by the shared secrets the server sends to every host', () => {
+    const secrets = SharedSecrets.parse({
+      claude: [],
+      codex: [],
+      providerKeys: { anthropic: 'sk-ant-example-not-real-000', groq: 'gsk_example_not_real_000' },
+    });
+    expect(Object.keys(secrets.providerKeys).sort()).toEqual(['anthropic', 'groq']);
   });
 });
 
-describe('HostProviderKey', () => {
-  it('has no field that could carry a value', () => {
-    const withValue = HostProviderKey.safeParse({
-      id: 'gemini',
-      source: 'ui',
-      last4: 'abcd',
-      envSet: false,
-      value: 'AIzaSy-full-value',
-    });
-    expect(withValue.success).toBe(false);
-  });
-
-  it('refuses a last4 longer than four characters', () => {
+describe('account keys', () => {
+  it('reads which keys the account holds from the summary a surface already has', () => {
     expect(
-      HostProviderKey.safeParse({ id: 'groq', source: 'env', last4: 'abcde', envSet: true })
-        .success,
-    ).toBe(false);
+      accountKeyIds([
+        { id: 'groq', set: true },
+        { id: 'openai', set: false },
+        { id: 'anthropic', set: true },
+      ]),
+    ).toEqual({ groq: true, openai: false, anthropic: true });
   });
+});
 
-  it('rides on daemon.host', () => {
+describe('host.host', () => {
+  it('carries no key state: the account holds the keys, not the host', () => {
     const host = {
       type: 'host.host',
       hostId: 'h1',
@@ -53,37 +57,14 @@ describe('HostProviderKey', () => {
       audioRelayHost: '127.0.0.1:3003',
       backends: [],
       components: [],
-      voiceKeys: { gemini: false, openai: false, groq: false },
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
-      providerKeys: [{ id: 'gemini', source: 'none', envSet: false }],
     };
-    expect(HostInfoEvent.parse(host).providerKeys).toEqual([
-      { id: 'gemini', source: 'none', envSet: false },
-    ]);
-  });
-});
-
-describe('status text', () => {
-  it('names the source, the last four, and precedence', () => {
+    expect(HostInfoEvent.safeParse(host).success).toBe(true);
     expect(
-      providerKeyStatusText({ id: 'gemini', source: 'ui', last4: 'wxyz', envSet: false }),
-    ).toBe('Set from UI · ends wxyz');
-    expect(providerKeyStatusText({ id: 'gemini', source: 'ui', last4: 'wxyz', envSet: true })).toBe(
-      'Set from UI · ends wxyz (overrides environment)',
-    );
-    expect(providerKeyStatusText({ id: 'groq', source: 'env', last4: '1234', envSet: true })).toBe(
-      'Set from environment · ends 1234',
-    );
-    expect(providerKeyStatusText({ id: 'openai', source: 'none', envSet: false })).toBe('Not set');
-  });
-
-  it('says why an env-only key has no Revoke', () => {
-    expect(
-      providerKeyEnvOnlyNote({ id: 'groq', source: 'env', last4: '1234', envSet: true }),
-    ).not.toContain('GROQ_API_KEY');
-    expect(providerKeyEnvOnlyNote({ id: 'groq', source: 'ui', last4: '1', envSet: true })).toBe(
-      null,
-    );
+      HostInfoEvent.safeParse({ ...host, voiceKeys: { gemini: true, openai: true, groq: true } })
+        .success,
+    ).toBe(false);
+    expect(HostInfoEvent.safeParse({ ...host, providerKeys: [] }).success).toBe(false);
   });
 });

@@ -43,6 +43,7 @@ import { api } from '../api/rest';
 import { apiUrl } from '../config';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore';
 import { usePresenceStore } from '../stores/presenceStore';
+import { accountKeys } from './accountKeys';
 import { useSettingsStore } from '../stores/settingsStore';
 import { isRunning } from '../stores/types';
 import { useUiStore } from '../stores/uiStore';
@@ -102,20 +103,17 @@ export async function deviceSpeechEngines(
 export async function currentSpeechEngines(
   mod: PatchDirectCallModule | null = directCallModule(),
 ): Promise<SpeechEngineReport> {
+  // No account settings yet: no cloud engine is known, and the device's own still are.
+  const keys = accountKeys() ?? {};
   const hosts = Object.values(usePresenceStore.getState().hosts).flatMap((h) =>
     h.host
-      ? [
-          {
-            hostName: h.host.hostName,
-            online: h.online,
-            providerKeys: h.host.providerKeys,
-            voiceKeys: h.host.voiceKeys,
-            voiceCatalog: h.host.voiceCatalog,
-          },
-        ]
+      ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
       : [],
   );
-  return mergeSpeechEngines(await deviceSpeechEngines(mod), cloudSpeechEnginesFromHosts(hosts));
+  return mergeSpeechEngines(
+    await deviceSpeechEngines(mod),
+    cloudSpeechEnginesFromHosts(hosts, keys),
+  );
 }
 
 /** Plays a cloud engine's PCM through the phone, one piece at a time. */

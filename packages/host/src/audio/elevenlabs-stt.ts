@@ -133,7 +133,7 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
   start(): void {
     const key = readKey(this.deps.apiKey);
     if (key === undefined) {
-      this.fail('ELEVEN_LABS_API_KEY is no longer set on this host');
+      this.fail('The account has no ElevenLabs key. Set it in Settings → Connected services.');
       return;
     }
     const params = new URLSearchParams({
@@ -491,7 +491,9 @@ export class ElevenLabsScribeBackend implements WhisperBackend {
   async transcribeClip(audio: Buffer, format: 'm4a' | 'wav'): Promise<string> {
     const apiKey = readKey(this.opts.apiKey);
     if (apiKey === undefined) {
-      throw new ScribeError('ELEVEN_LABS_API_KEY is no longer set on this host');
+      throw new ScribeError(
+        'The account has no ElevenLabs key. Set it in Settings → Connected services.',
+      );
     }
     const form = new FormData();
     form.append('model_id', SCRIBE_MODEL);
@@ -538,7 +540,9 @@ export class ElevenLabsScribeBackend implements WhisperBackend {
   async transcribeDiarised(wav: Buffer): Promise<ScribeSpeakerRun[]> {
     const apiKey = readKey(this.opts.apiKey);
     if (apiKey === undefined) {
-      throw new ScribeError('ELEVEN_LABS_API_KEY is no longer set on this host');
+      throw new ScribeError(
+        'The account has no ElevenLabs key. Set it in Settings → Connected services.',
+      );
     }
     const form = new FormData();
     form.append('model_id', SCRIBE_MODEL);

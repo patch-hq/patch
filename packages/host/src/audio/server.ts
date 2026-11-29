@@ -43,6 +43,7 @@ import {
   setupVoice,
   hostedAgent,
   localModelOf,
+  type LocalModelProvider,
   type VoiceAgentSetting,
   type VoiceCatalogEntry,
   type VoiceTones,
@@ -71,7 +72,7 @@ import type { TtsSpeaker } from './tts.js';
 import type { TurnDetector } from './smartTurn.js';
 import { GeminiLiveSession } from './gemini-live.js';
 import { CascadeSession, optionalTurnDetector } from './cascade.js';
-import { openAiChatModel } from './cascade-model.js';
+import { chatModel } from './cascade-model.js';
 import type { VoiceAgentLink } from './voiceAgent.js';
 import { voiceAgentChoiceRefusal } from './voiceCatalog.js';
 import { isManagerCall } from './chatLookup.js';
@@ -230,6 +231,10 @@ export interface AudioServerOptions {
    * FALLBACK). Read at each session's start, like `geminiApiKey`.
    */
   openaiApiKey?: KeySource;
+  /** The account's Groq key, for a Local voice agent on a Groq model. */
+  groqApiKey?: KeySource;
+  /** The account's Anthropic key, for a Local voice agent on a Claude model. */
+  anthropicApiKey?: KeySource;
   /**
    * DEEPGRAM_API_KEY, for dictation on `deepgram` (deepgram-dictation.ts).
    * Absent: such a session is refused with `voice_key_missing`.
@@ -1077,6 +1082,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               elevenlabs: has(opts.elevenLabsApiKey) || has(opts.elevenlabsApiKey),
               deepgram: has(opts.deepgramApiKey),
               assemblyai: true,
+              anthropic: has(opts.anthropicApiKey),
             },
             localEngines: { whisper: true, parakeet: true, kokoro: true },
           };
@@ -1305,6 +1311,13 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // `carry`; null when a refusal has already been sent.
         // The Local voice agent: this host's own speech to text, text model and text to speech
         // (cascade.ts), each the engine `setups.local` names. Its text model is named, never swapped.
+        const localModelKey = (provider: LocalModelProvider): KeySource =>
+          ({
+            openai: opts.openaiApiKey,
+            gemini: opts.geminiApiKey,
+            groq: opts.groqApiKey,
+            anthropic: opts.anthropicApiKey,
+          })[provider];
         const openCascade = (
           init: SessionInit,
           common: ReturnType<typeof voiceAgentDeps> & {
@@ -1340,10 +1353,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             tts: opts.ttsFor(local.tts.backend),
             ttsBackend: local.tts.backend,
             ...(local.tts.voice !== undefined ? { voice: local.tts.voice } : {}),
-            model: openAiChatModel({
+            model: chatModel({
               provider: model.provider,
               model: model.id,
-              apiKey: model.provider === 'openai' ? opts.openaiApiKey! : opts.geminiApiKey!,
+              reasoningEffort: model.reasoningEffort,
+              apiKey: localModelKey(model.provider),
               ...(opts.cascadeFetch ? { fetchImpl: opts.cascadeFetch } : {}),
             }),
             modelProvider: model.provider,

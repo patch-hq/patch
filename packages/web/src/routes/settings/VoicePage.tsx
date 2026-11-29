@@ -290,7 +290,7 @@ function TtsVoiceRow({ engine }: { engine: TtsBackendId }): JSX.Element {
         list === undefined
           ? engine === 'kokoro'
             ? 'No host is online to list voices'
-            : `Add ${label} key in Settings → Providers to list voices`
+            : `Add ${label} key in Settings → Connected services to list voices`
           : 'error' in list
             ? `Could not list ${label} voices: ${list.error}`
             : current === undefined && engine === 'kokoro'

@@ -16,7 +16,7 @@ import type { Logger } from 'pino';
 import { keyMissingGap, refusalMessage, type DictationEngine } from '@patch/wire/audio';
 
 const keyRefusal = (engine: 'deepgram' | 'elevenlabs'): string =>
-  refusalMessage(keyMissingGap({ feature: 'dictation', engine }, engine, 'this host'));
+  refusalMessage(keyMissingGap({ feature: 'dictation', engine }, engine));
 import { pcm16ToWav, type WhisperBackend } from './whisper.js';
 import { readKey, type KeySource } from './keySource.js';
 import { ElevenLabsScribeBackend } from './elevenlabs-stt.js';
@@ -71,7 +71,7 @@ export class DeepgramTranscribeBackend implements WhisperBackend {
     if (apiKey === undefined) {
       throw new HostedSttError(
         'deepgram',
-        'The Deepgram key is no longer set on this host; add it in Settings → Providers',
+        'The account has no Deepgram key. Add it in Settings → Connected services.',
       );
     }
     const url = `${DEEPGRAM_LISTEN_URL}?${new URLSearchParams({
@@ -123,7 +123,7 @@ export interface DictationTranscribers {
 
 /**
  * What reads a clip for a dictation on `engine`, or an error naming exactly why
- * it can't run (the Deepgram key isn't on this host). A clip from a phone on its
+ * it can't run (the account has no Deepgram key). A clip from a phone on its
  * own recogniser — a voice note, a dictation-mode utterance — is read by
  * Whisper: that recogniser is on the phone, and a clip is on the host.
  */

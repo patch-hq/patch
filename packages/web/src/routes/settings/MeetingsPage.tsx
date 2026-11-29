@@ -5,7 +5,7 @@ import type { JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import { backendSetupLine, type MeetingEngine } from '@patch/wire/audio';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
+import { useAccountKeys } from '../../lib/accountKeys.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { reenableSpeakerNames, setNamesDeclined, useMeetingSetup } from '../../lib/meetingSetup.js';
@@ -57,11 +57,8 @@ function MeetingEngineGroup(): JSX.Element {
   const loaded = usePreferencesStore((s) => s.loaded);
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
-  const hosts = usePresenceStore((s) => s.hosts);
-  const hostReports = Object.values(hosts).flatMap((h) =>
-    h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
-  );
-  const status = backendSetupLine(voiceConfig.meeting, hostReports);
+  const accountKeys = useAccountKeys();
+  const status = accountKeys === null ? null : backendSetupLine(voiceConfig.meeting, accountKeys);
   return (
     <Group testid="settings-voice-meeting">
       <Row

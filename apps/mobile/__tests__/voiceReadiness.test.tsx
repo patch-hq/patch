@@ -8,7 +8,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { reportHost, resetHosts } from './testUtils/settingsFixtures';
+import { reportHost, resetHosts, settingsFixture } from './testUtils/settingsFixtures';
 import type { SettingsResponse } from '../src/api/rest';
 
 const push = vi.hoisted(() => vi.fn());
@@ -30,6 +30,7 @@ function seed(voiceConfig: VoiceConfig): void {
         callMode: 'proxy',
         experimentalFeatures: true,
       },
+      shared: settingsFixture().shared,
     } as unknown as SettingsResponse,
     error: null,
   });
@@ -78,7 +79,7 @@ describe('voice readiness on the phone', () => {
     }));
     expect(ensureVoiceReady({ feature: 'call', surface: 'call' }, 'mac')).toBe(false);
     expect(useUiStore.getState().errors[0]?.message).toMatch(
-      /^Calls need an? (Gemini|OpenAI) key on the Mac\.$/,
+      /^Calls need an? (Gemini|OpenAI) key\.$/,
     );
   });
 
@@ -95,9 +96,7 @@ describe('voice readiness on the phone', () => {
       chats: { ...s.chats, c1: { ...(s.chats['c1'] ?? {}), hostId: 'mac' } as never },
     }));
     expect(ensureDictationReady('c1')).toBe(false);
-    expect(useUiStore.getState().errors[0]?.message).toBe(
-      'Dictation needs a Deepgram key on the Mac.',
-    );
+    expect(useUiStore.getState().errors[0]?.message).toBe('Dictation needs a Deepgram key.');
   });
 
   it('nothing known yet is not a gap', () => {

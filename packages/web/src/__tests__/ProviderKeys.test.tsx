@@ -94,10 +94,7 @@ describe('Settings → Providers → Provider keys', () => {
 
   it('never names a host or an environment, and offers no adopt', () => {
     loadShared({ secrets: KEYS });
-    reportHost('host-a', {
-      hostName: 'hetzner',
-      providerKeys: [{ id: 'groq', source: 'env', last4: '1234', envSet: true }],
-    });
+    reportHost('host-a', { hostName: 'hetzner' });
     usePresenceStore.getState().setHostOnline('host-a', true);
     renderSection();
     expect(screen.getByTestId('provider-key-groq-status')).toHaveTextContent('Not set');

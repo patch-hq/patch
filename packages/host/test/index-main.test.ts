@@ -497,7 +497,24 @@ function geminiHarness(): {
 }
 
 /** Boot options for a test that makes an app call: a Gemini key and the silent model. */
-const CALL_ENV = { GEMINI_API_KEY: 'test-gemini-key' };
+// Voice keys are the account's: a host is handed them in the settings snapshot,
+// never from its own environment (spec/02 § Provider keys).
+const CALL_KEYS = { gemini: 'test-gemini-key-0000' };
+let keySnapshotVersion = 9000;
+async function giveAccountKeys(
+  boot: { fakeServer: FakeServer },
+  providerKeys: Record<string, string>,
+): Promise<void> {
+  const version = keySnapshotVersion++;
+  boot.fakeServer.send({
+    type: 'settings.snapshot',
+    hostId: 'd1',
+    version,
+    settings: DEFAULT_SHARED_SETTINGS,
+    secrets: { claude: [], codex: [], providerKeys },
+  } as unknown as WireEvent);
+  await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === version);
+}
 
 /**
  * Calls are with the chat's agent: a voice device is then answered directly, with
@@ -1452,9 +1469,10 @@ describe('src/index.ts main() — full host boot', () => {
 
   it('a call on an app surface is costed when it ends: its line in the chat, its totals on daemon.host (spec/07 § Call cost)', async () => {
     const gemini = geminiHarness();
-    const boot = await bootMain(CALL_ENV, { geminiWsCtor: gemini.ctor });
+    const boot = await bootMain({}, { geminiWsCtor: gemini.ctor });
     try {
       await boot.fakeServer.waitForAuthed();
+      await giveAccountKeys(boot, CALL_KEYS);
       const folder = makeFolder();
       const spawnRes = await boot.ready.app.inject({
         method: 'POST',
@@ -1533,9 +1551,10 @@ describe('src/index.ts main() — full host boot', () => {
 
   it('a call stays on the chat it was started on when the surface navigates to another chat (spec/07 § A call stays on its chat)', async () => {
     const gemini = geminiHarness();
-    const boot = await bootMain(CALL_ENV, { geminiWsCtor: gemini.ctor });
+    const boot = await bootMain({}, { geminiWsCtor: gemini.ctor });
     try {
       await boot.fakeServer.waitForAuthed();
+      await giveAccountKeys(boot, CALL_KEYS);
       const spawn = async (): Promise<string> => {
         const res = await boot.ready.app.inject({
           method: 'POST',
@@ -1674,9 +1693,10 @@ describe('src/index.ts main() — full host boot', () => {
 
   it('a call on the voice agent: a spoken "yes" or "no" answers a waiting permission (spec/07 § Permission prompts during voice)', async () => {
     const gemini = geminiHarness();
-    const boot = await bootMain(CALL_ENV, { geminiWsCtor: gemini.ctor });
+    const boot = await bootMain({}, { geminiWsCtor: gemini.ctor });
     try {
       await boot.fakeServer.waitForAuthed();
+      await giveAccountKeys(boot, CALL_KEYS);
       const spawnRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/spawn-chat',
@@ -2368,10 +2388,7 @@ describe('src/index.ts main() — full host boot', () => {
   }, 30_000);
 
   it('does not start a speech engine whose key is missing, says so, and applies the rest', async () => {
-    const boot = await bootMain(
-      { GROQ_API_KEY: undefined },
-      { hostJson: { speechBackend: undefined } },
-    );
+    const boot = await bootMain({}, { hostJson: { speechBackend: undefined } });
     try {
       await boot.fakeServer.waitForAuthed();
       boot.fakeServer.send({
@@ -2385,9 +2402,12 @@ describe('src/index.ts main() — full host boot', () => {
         },
         secrets: { claude: [], codex: [], providerKeys: {} },
       } as unknown as WireEvent);
+      const applied = await boot.fakeServer.waitForFrame(
+        (e) => e.type === 'settings.applied' && e.version === 44,
+      );
+      expect(applied).not.toHaveProperty('error');
       const hostJson = (): Record<string, unknown> =>
         JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
-      // The other settings in the same snapshot still take effect...
       await waitFor(() => JSON.stringify(hostJson()['smallJobModels']) === '["m9"]');
       // ...and no engine runs: the host says so rather than using another.
       await waitFor(() => hostJson()['speechBackend'] === 'off');
@@ -3508,7 +3528,7 @@ describe('src/index.ts main() — full host boot', () => {
 
   // spec/01 § Settings — values that start on a host: what it held before
   // settings were shared goes up once, and a key in its environment on request.
-  it('answers the server’s import with what it held, and adopts a key from its environment', async () => {
+  it('answers the server’s import with what it held, and holds no provider key to send', async () => {
     const boot = await bootMain(
       { GROQ_API_KEY: 'env-groq-fake-value-000000-ENV9' },
       {
@@ -3556,34 +3576,8 @@ describe('src/index.ts main() — full host boot', () => {
         },
       });
 
-      boot.fakeServer.send({
-        type: 'settings.adopt.request',
-        requestId: 'key-1',
-        hostId: 'd1',
-        kind: 'provider-key',
-        id: 'groq',
-      });
-      expect(
-        await boot.fakeServer.waitForFrame(
-          (e) => e.type === 'settings.adopt.response' && e.requestId === 'key-1',
-        ),
-      ).toMatchObject({
-        ok: true,
-        result: { kind: 'provider-key', id: 'groq', value: 'env-groq-fake-value-000000-ENV9' },
-      });
-
-      boot.fakeServer.send({
-        type: 'settings.adopt.request',
-        requestId: 'key-2',
-        hostId: 'd1',
-        kind: 'provider-key',
-        id: 'gemini',
-      });
-      const none = (await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'settings.adopt.response' && e.requestId === 'key-2',
-      )) as { ok: boolean; error?: string };
-      expect(none.ok).toBe(false);
-      expect(none.error).toContain('gemini');
+      // A key in the host's environment is not the account's: never sent up.
+      expect(JSON.stringify(imported)).not.toContain('env-groq-fake-value');
     } finally {
       await boot.cleanup();
     }
@@ -4495,7 +4489,7 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
   // local — and no DEEPGRAM_* / OPENAI_* key in the host's environment. That must NOT stop the host (every chat on the
   // host would go down over one voice setting): it boots, says so in the log,
   // reports the missing keys on daemon.host, and refuses only that surface.
-  it('boots, logs each surface whose key is missing, reports voiceKeys, refuses the session', async () => {
+  it('boots, logs each surface whose account key is missing, refuses the session', async () => {
     const lines: Array<Record<string, unknown>> = [];
     const logStream = {
       write(chunk: string): void {
@@ -4504,10 +4498,7 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
         }
       },
     };
-    const boot = await bootMain(
-      { DEEPGRAM_API_KEY: undefined, OPENAI_REALTIME_API_KEY: undefined },
-      { logStream },
-    );
+    const boot = await bootMain({}, { logStream });
     try {
       await boot.fakeServer.waitForAuthed();
       // The voice setup arrives with the shared settings: dictation on Deepgram,
@@ -4536,14 +4527,14 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
             50,
             'dictation',
             expect.stringMatching(
-              /^voice: Dictation needs a Deepgram key on .+\. Set it up in Settings → Providers\. Its sessions will be refused\.$/,
+              /^voice: Dictation needs a Deepgram key\. Set it up in Settings → Connected services\. Its sessions will be refused\.$/,
             ),
           ],
           [
             50,
             'call',
             expect.stringMatching(
-              /^voice: Calls need an OpenAI key on .+\. Set it up in Settings → Providers\. Its sessions will be refused\.$/,
+              /^voice: Calls need an OpenAI key\. Set it up in Settings → Connected services\. Its sessions will be refused\.$/,
             ),
           ],
         ]),
@@ -4551,7 +4542,7 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
 
       await boot.fakeServer.waitForFrame((e) => e.type === 'host.host' && e.hostId === 'd1');
       const host = boot.fakeServer.received.find((e) => e.type === 'host.host');
-      expect(host).toMatchObject({ voiceKeys: { gemini: false, openai: false, deepgram: false } });
+      expect(host).not.toHaveProperty('voiceKeys');
 
       const folder = makeFolder();
       const spawnRes = await boot.ready.app.inject({
@@ -4596,7 +4587,7 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
           type: 'audio.error',
           code: 'voice_key_missing',
           message: expect.stringMatching(
-            /^Dictation needs a Deepgram key on .+\. Set it up in Settings → Providers\.$/,
+            /^Dictation needs a Deepgram key\. Set it up in Settings → Connected services\.$/,
           ),
         },
       ]);
@@ -4650,38 +4641,19 @@ describe('src/index.ts main() — provider keys set from Settings (spec/02 § Pr
     return { first: await first, close: () => ws.close() };
   }
 
-  it('a snapshot with the key → stored 0600, reported without the value, next session runs; without it → refused again', async () => {
+  it('a snapshot with the account key → the next session runs with no key file on the host; without it → refused again', async () => {
     const lines: string[] = [];
     const boot = await bootMain(
-      {
-        GEMINI_API_KEY: undefined,
-        OPENAI_REALTIME_API_KEY: undefined,
-        GROQ_API_KEY: undefined,
-        DEEPGRAM_API_KEY: undefined,
-        ELEVEN_LABS_API_KEY: undefined,
-      },
+      {},
       { logStream: { write: (chunk: string) => void lines.push(chunk) } },
     );
     try {
       await boot.fakeServer.waitForAuthed();
       await boot.fakeServer.waitForFrame((e) => e.type === 'host.host');
-      expect(boot.fakeServer.received.find((e) => e.type === 'host.host')).toMatchObject({
-        voiceKeys: {
-          gemini: false,
-          openai: false,
-          deepgram: false,
-          elevenlabs: false,
-          assemblyai: false,
-        },
-        providerKeys: [
-          { id: 'gemini', source: 'none', envSet: false },
-          { id: 'openai', source: 'none', envSet: false },
-          { id: 'elevenlabs', source: 'none', envSet: false },
-          { id: 'groq', source: 'none', envSet: false },
-          { id: 'deepgram', source: 'none', envSet: false },
-          { id: 'assemblyai', source: 'none', envSet: false },
-        ],
-      });
+      // The host holds no key state of its own to report.
+      const reported = boot.fakeServer.received.find((e) => e.type === 'host.host')!;
+      expect(reported).not.toHaveProperty('voiceKeys');
+      expect(reported).not.toHaveProperty('providerKeys');
       const spawnRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/spawn-chat',
@@ -4714,36 +4686,17 @@ describe('src/index.ts main() — provider keys set from Settings (spec/02 § Pr
       expect(before.first).toMatchObject({ type: 'audio.error', code: 'voice_key_missing' });
       before.close();
 
-      const hostsBefore = boot.fakeServer.received.filter((e) => e.type === 'host.host').length;
       boot.fakeServer.send(withKeys(2, { deepgram: FAKE_DEEPGRAM }));
       const res = await boot.fakeServer.waitForFrame(
         (e) => e.type === 'settings.applied' && e.version === 2,
       );
       expect(res).not.toHaveProperty('error');
-      await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'host.host' &&
-          boot.fakeServer.received.filter((x) => x.type === 'host.host').length > hostsBefore,
-      );
-      const hosts = boot.fakeServer.received.filter((e) => e.type === 'host.host');
-      const latest = hosts[hosts.length - 1]!;
-      expect(latest).toMatchObject({
-        voiceKeys: { gemini: false, openai: false, deepgram: true },
-        providerKeys: [
-          { id: 'gemini', source: 'none', envSet: false },
-          { id: 'openai', source: 'none', envSet: false },
-          { id: 'elevenlabs', source: 'none', envSet: false },
-          { id: 'groq', source: 'none', envSet: false },
-          { id: 'deepgram', source: 'ui', last4: 'LAST', envSet: false },
-          { id: 'assemblyai', source: 'none', envSet: false },
-        ],
-      });
       // Nothing the host sent anywhere carries the value.
       expect(
         JSON.stringify(boot.fakeServer.received.filter((e) => e.type !== 'settings.snapshot')),
       ).not.toContain(FAKE_DEEPGRAM);
-      const keysPath = join(boot.home, 'keys.json');
-      expect(statSync(keysPath).mode & 0o777).toBe(0o600);
+      // The key lives in the host's memory only: no key file is written.
+      expect(existsSync(join(boot.home, 'keys.json'))).toBe(false);
 
       // Same host, no restart: the next dictation session opens.
       const after = await openDictation(boot, 'dict-after', chatId);
@@ -4936,7 +4889,7 @@ describe('handleVoiceNoteTranscribe', () => {
     expect(deepgram).toHaveBeenCalledTimes(1);
   });
 
-  it('dictation on Deepgram with no key on this host is refused, never Whisper', async () => {
+  it('dictation on Deepgram with no account key is refused, never Whisper', async () => {
     const { sender, sent } = captureSender();
     const local = vi.fn(async () => 'whisper words');
     await handleVoiceNoteTranscribe(
@@ -4956,7 +4909,7 @@ describe('handleVoiceNoteTranscribe', () => {
       ok: false,
       error: {
         code: 'voice_key_missing',
-        message: 'Dictation needs a Deepgram key on this host. Set it up in Settings → Providers.',
+        message: 'Dictation needs a Deepgram key. Set it up in Settings → Connected services.',
       },
     });
     expect(local).not.toHaveBeenCalled();

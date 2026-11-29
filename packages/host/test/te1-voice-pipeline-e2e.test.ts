@@ -600,10 +600,6 @@ describe('TE1 voice host pipeline e2e', () => {
   });
 
   test('E1-10: a REAL backend with its model/credential absent fails loudly — no silent fallback', () => {
-    // Whisper groq with no key.
-    expect(() =>
-      validateWhisperCredentials({ whisperBackend: 'groq', groqApiKey: undefined }),
-    ).toThrow(/Settings → Providers/);
     // Whisper local with neither URL nor model path.
     expect(() => validateWhisperCredentials({ whisperBackend: 'local' })).toThrow(
       /WHISPER_MODEL_PATH/,

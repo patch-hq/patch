@@ -65,7 +65,9 @@ export class DeepgramMeetingBackend implements DiarisedClipEngine {
   async transcribeDiarised(wav: Buffer): Promise<ScribeSpeakerRun[]> {
     const apiKey = readKey(this.opts.apiKey);
     if (apiKey === undefined) {
-      throw new MeetingSttError('The Deepgram key is no longer set on this host');
+      throw new MeetingSttError(
+        'The account has no Deepgram key. Add it in Settings → Connected services.',
+      );
     }
     const url = `${DEEPGRAM_LISTEN_URL}?${new URLSearchParams({
       model: DEEPGRAM_MEETING_MODEL,
@@ -121,7 +123,9 @@ export class AssemblyAiMeetingBackend implements DiarisedClipEngine {
   private async call(path: string, init: RequestInit, what: string): Promise<unknown> {
     const apiKey = readKey(this.opts.apiKey);
     if (apiKey === undefined) {
-      throw new MeetingSttError('The AssemblyAI key is no longer set on this host');
+      throw new MeetingSttError(
+        'The account has no AssemblyAI key. Add it in Settings → Connected services.',
+      );
     }
     let res: Response;
     try {

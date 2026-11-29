@@ -29,6 +29,8 @@ const QUOTA_TEXT: Record<LimitedProvider, RegExp> = {
     /quota_exceeded|exceeds your quota|insufficient credits|character limit|out of credits/i,
   openai: /insufficient_quota|exceeded your current quota/i,
   gemini: /RESOURCE_EXHAUSTED|exceeded your current quota|quota exceeded/i,
+  anthropic: /credit balance is too low/i,
+  groq: /insufficient_quota|exceeded your current quota|quota exceeded/i,
 };
 
 /**

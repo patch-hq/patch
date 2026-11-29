@@ -4,6 +4,7 @@
 // between the button and the session opener.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setAccountKeys } from './presenceHelpers.js';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Composer } from '../components/Composer.js';
@@ -35,7 +36,6 @@ const host = {
   accounts: {},
   host: {
     hostName: 'box',
-    providerKeys: ['groq', 'openai'].map((id) => ({ id, source: 'ui', envSet: false })),
     voiceCatalog: {
       groq: { transcriptionModels: [item('whisper-large-v3-turbo')], at: 1 },
       openai: { speechModels: [item('gpt-4o-mini-tts')], speechVoices: [item('alloy')], at: 1 },
@@ -71,6 +71,7 @@ function renderComposer(): void {
 beforeEach(() => {
   opened = [];
   useVoiceStore.setState({ call: null, session: null, note: null });
+  setAccountKeys({ groq: true, openai: true });
   usePresenceStore.setState({ hosts: { h1: host }, surfaceId: 's1' });
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHostOnline('h1', true);

@@ -323,7 +323,7 @@ function ProviderKeys(): JSX.Element {
     const { label } = providerKeyInfo(id);
     const ok = await useUiStore.getState().confirm({
       title: `Revoke ${label} key`,
-      message: `Delete the ${label} key? A host with one in its own environment goes back to that.`,
+      message: `Delete the ${label} key? No host can use it afterwards.`,
       confirmLabel: 'Revoke',
       danger: true,
     });

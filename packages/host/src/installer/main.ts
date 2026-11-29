@@ -371,7 +371,6 @@ export function readBuildInfo(artifactDir: string): BuildInfo {
  * so the host has them on every start without anyone editing the unit.
  */
 export const PASSTHROUGH_ENV = [
-  'GROQ_API_KEY',
   'WHISPER_LOCAL_SIDECAR_URL',
   'PARAKEET_MODEL_DIR',
   'PARAKEET_STREAMING_MODEL_DIR',
@@ -386,7 +385,7 @@ export const PASSTHROUGH_ENV = [
 ] as const;
 
 /** Passed-through variables that are credentials, kept out of the unit file. */
-export const SECRET_ENV = ['GROQ_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'] as const;
+export const SECRET_ENV = ['CLAUDE_CODE_OAUTH_TOKEN'] as const;
 
 export function passThroughEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   const out: Record<string, string> = {};
@@ -403,7 +402,7 @@ export function passThroughEnv(env: NodeJS.ProcessEnv): Record<string, string> {
  * spec/10 § Host registration: "Re-running the installer on a host that is
  * already registered re-uses what is already stored." That has to cover the
  * host's settings too, not just its credential — a re-run invoked without,
- * say, GROQ_API_KEY in its environment must not quietly rewrite the service
+ * say, HTTPS_PROXY in its environment must not quietly rewrite the service
  * unit without it and leave the host refusing to boot. Anything named on the
  * re-run wins; anything not named is what it already was.
  */
@@ -751,8 +750,8 @@ export async function runInstaller(ctx: InstallerContext): Promise<InstallResult
       // (onnxruntime + the VAD model), fetched on first use and found under
       // the patch home. No model path: the artifact no longer carries one.
       VAD_BACKEND: 'silero',
-      // spec/11 § Env: GROQ_API_KEY and CLAUDE_CODE_OAUTH_TOKEN
-      // "are read by the host, so they are set in the environment of each
+      // spec/11 § Env: CLAUDE_CODE_OAUTH_TOKEN
+      // "is read by the host, so it is set in the environment of each
       // host's service rather than in the server's compose env". They travel
       // with the install command, and are carried into the unit here.
       ...Object.fromEntries(

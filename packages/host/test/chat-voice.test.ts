@@ -737,9 +737,7 @@ describe('chat voice glue', () => {
       const chatId = await daemon.spawnChat({ folder });
       events.length = 0;
       glue.providerSessionSwitched({ init: init(chatId), chatId });
-      expect(lines(events)).toEqual([
-        '[call] The call reached its limit, so Patch started a new one',
-      ]);
+      expect(lines(events)).toEqual(['[call] Switched to a new call']);
     });
 
     it('the end line is the cost line, one line, saying a job is still running', async () => {

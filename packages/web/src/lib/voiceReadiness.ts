@@ -4,6 +4,7 @@
 // the same ones the host refuses by.
 
 import { firstGap, type VoiceFeature, type VoiceGap } from '@patch/wire/audio';
+import { accountKeys } from './accountKeys.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -16,10 +17,16 @@ import { appNavigate } from './appNavigate.js';
  */
 export function voiceGap(feature: VoiceFeature, hostId?: string): VoiceGap | null {
   const { voiceConfig, voiceAgent, callMode } = usePreferencesStore.getState().preferences;
+  // Null until the account's settings have loaded: no key is a gap yet, the host decides.
+  const voiceKeys = accountKeys();
   const hosts = Object.values(usePresenceStore.getState().hosts)
     .filter((h) => (hostId === undefined ? h.online : h.hostId === hostId))
-    .flatMap((h) => (h.host?.voiceKeys ? [h.host] : []));
-  return firstGap(feature, { config: voiceConfig, agent: voiceAgent, callMode }, hosts);
+    .flatMap((h) => (h.host ? [h.host] : []));
+  return firstGap(
+    feature,
+    { config: voiceConfig, agent: voiceAgent, callMode, voiceKeys },
+    hosts,
+  );
 }
 
 /** The invitation: what is missing, and a button that opens the fix. */

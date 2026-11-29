@@ -31,7 +31,6 @@ type ProfileAnswer = { exists: boolean; signedIn: boolean | null; error?: string
 const hostInfo = (hostId: string, awsProfiles?: AwsProfileInfo[]): WireEvent =>
   ({
     type: 'host.host',
-    voiceKeys: { gemini: false, openai: false, groq: false },
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
     hostId,
@@ -46,7 +45,6 @@ const hostInfo = (hostId: string, awsProfiles?: AwsProfileInfo[]): WireEvent =>
     runsManager: false,
     backends: [],
     components: [],
-    voiceKeys: { gemini: false, openai: false },
     ...(awsProfiles ? { awsProfiles } : {}),
   }) as WireEvent;
 

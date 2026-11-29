@@ -38,16 +38,14 @@ describe('pruneDeviceCopy', () => {
     await hold('listed');
     await hold('open');
     await hold('deleted-elsewhere');
-    useChatStore
-      .getState()
-      .hydrate([
-        {
-          chatId: 'listed',
-          status: 'active',
-          lastUpdated: 1,
-          name: 'listed',
-        } as unknown as ChatRow,
-      ]);
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'listed',
+        status: 'active',
+        lastUpdated: 1,
+        name: 'listed',
+      } as unknown as ChatRow,
+    ]);
     useChatStore.setState({ activeChatId: 'open' });
 
     await pruneDeviceCopy();

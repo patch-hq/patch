@@ -226,17 +226,19 @@ describe('the service unit', () => {
   it('systemd: credentials go in a 0600 EnvironmentFile, never inline in the unit', () => {
     const unit = systemdUnit({
       ...def,
-      secretEnv: { PATCH_INTERNAL_TOKEN: 'tok-xyz', GROQ_API_KEY: 'gsk_abc' },
+      secretEnv: { PATCH_INTERNAL_TOKEN: 'tok-xyz', CLAUDE_CODE_OAUTH_TOKEN: 'sk-abc' },
     });
     expect(unit).toContain('EnvironmentFile=/home/u/.patch/daemon-secrets.env');
     expect(unit).not.toContain('tok-xyz');
-    expect(unit).not.toContain('gsk_abc');
+    expect(unit).not.toContain('sk-abc');
     expect(systemdSecretsFile({ A: 'a"b\\c' })).toBe('A="a\\"b\\\\c"\n');
     expect(systemdUnit(def)).not.toContain('EnvironmentFile');
   });
 
   it('launchd: credentials still reach the plist (no EnvironmentFile there)', () => {
-    expect(launchdPlist({ ...def, secretEnv: { GROQ_API_KEY: 'gsk_abc' } })).toContain('gsk_abc');
+    expect(launchdPlist({ ...def, secretEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-abc' } })).toContain(
+      'sk-abc',
+    );
   });
 
   it('launchd: start-at-boot, always-restart, and NO working directory', () => {
@@ -729,11 +731,11 @@ describe('what the install puts on the host', () => {
     const first = makeCtx({
       home,
       serviceOps: ops,
-      env: { GROQ_API_KEY: 'gk', WHISPER_BACKEND: 'groq' },
+      env: { CLAUDE_CODE_OAUTH_TOKEN: 'gk', WHISPER_BACKEND: 'groq' },
       argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
     });
     await runInstaller(first);
-    expect(captured['GROQ_API_KEY']).toBe('gk');
+    expect(captured['CLAUDE_CODE_OAUTH_TOKEN']).toBe('gk');
     expect(captured['VAD_BACKEND']).toBe('silero');
     // The model comes from the voice component, never from the install dir.
     expect(captured).not.toHaveProperty('VAD_MODEL_PATH');
@@ -745,7 +747,7 @@ describe('what the install puts on the host', () => {
     captured = {};
     const second = makeCtx({ home, serviceOps: ops, argv: ['--non-interactive'] });
     await runInstaller(second);
-    expect(captured['GROQ_API_KEY']).toBe('gk');
+    expect(captured['CLAUDE_CODE_OAUTH_TOKEN']).toBe('gk');
     expect(captured['PATCH_SERVER_URL']).toBe('http://s');
     expect(captured['PATCH_INTERNAL_TOKEN']).toBe('t');
   });
@@ -780,9 +782,14 @@ describe('installer plumbing', () => {
   });
 
   it('passes only the documented host settings through', () => {
-    expect(passThroughEnv({ GROQ_API_KEY: 'g', SOMETHING_ELSE: 'x', TZ: '' })).toEqual({
-      GROQ_API_KEY: 'g',
-    });
+    expect(
+      passThroughEnv({
+        GROQ_API_KEY: 'g',
+        TZ: 'Europe/London',
+        SOMETHING_ELSE: 'x',
+        HTTPS_PROXY: '',
+      }),
+    ).toEqual({ TZ: 'Europe/London' });
   });
 
   it('stores host settings 0600 under the user’s own patch home', () => {
