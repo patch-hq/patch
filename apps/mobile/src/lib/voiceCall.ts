@@ -249,7 +249,8 @@ export function startVoiceCall(
   ) {
     return;
   }
-  _line?.end();
+  // What a dropped line never got to send goes up with this call's first ack.
+  const carried = _line?.end() ?? [];
   clearQuietTimer();
   // A new call (not this one coming back from a pause) sets how it holds focus.
   if (opts.resume !== true) _transientFocus = opts.transientFocus === true;
@@ -292,6 +293,7 @@ export function startVoiceCall(
       contact: onLineContact,
     },
     nativeCallClock,
+    carried,
   );
   _line = line;
   line.start();

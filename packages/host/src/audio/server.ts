@@ -1410,6 +1410,23 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           );
         }
         if (voiceSurface === 'call') {
+          // A surface dialling a call with no `resumes` has put its dropped one
+          // down (spec/07 § A dropped call comes back: a line never opens a new
+          // session by itself, so this is the user's own dial). The call this
+          // surface still holds is over now, not after the resume window: it
+          // must not keep a provider conversation open and billing.
+          for (const other of [...sessions.values()]) {
+            if (other.held === undefined || other.surfaceId !== start.surfaceId) continue;
+            log.warn(
+              {
+                sessionId: other.id,
+                replacedBy: start.sessionId,
+                heldMs: Date.now() - other.held.since,
+              },
+              'audio: this device dialled a new call, ending the one it left held',
+            );
+            finish(other);
+          }
           // spec/07 § A call can move between devices — a takeover ends this
           // chat's call on every other surface first, so the announcements
           // read "ended there, started here" and never two calls at once.
