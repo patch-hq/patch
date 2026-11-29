@@ -207,6 +207,38 @@ describe('startVoiceCall — happy path', () => {
     expect(FakeCallTransport.instances).toHaveLength(1);
   });
 
+  it('the user ending the call from another device is a clean hang-up, like the agent ending it', async () => {
+    const { startVoiceCall } = await import('../src/lib/voiceCall');
+    startVoiceCall('c1');
+    await flush();
+    const sock = FakeCallTransport.last();
+    sock.emitOpen();
+    sock.emitMessage({ type: 'audio.state', sessionId: 'sess-1', state: 'listening' });
+    playCallSoundMock.mockClear();
+    sock.emitClose(1000, 'ended');
+    await flush();
+    expect(useVoiceStore.getState().activeSession).toBeNull();
+    expect(useVoiceStore.getState().callError).toBeNull();
+    expect(playCallSoundMock.mock.calls).toEqual([['ended']]);
+    expect(FakeCallTransport.instances).toHaveLength(1);
+  });
+
+  it('End closes the native transport (dropping queued reply audio) before anything else runs', async () => {
+    const { startVoiceCall, endVoiceCall } = await import('../src/lib/voiceCall');
+    startVoiceCall('c1');
+    await flush();
+    const sock = FakeCallTransport.last();
+    sock.emitOpen();
+    sock.emitMessage({ type: 'audio.state', sessionId: 'sess-1', state: 'listening' });
+    const order: string[] = [];
+    sock.close.mockImplementation(() => void order.push('close'));
+    playCallSoundMock.mockImplementation(async () => void order.push('sound'));
+    void endVoiceCall();
+    expect(sock.close).toHaveBeenCalledOnce();
+    await flush();
+    expect(order[0]).toBe('close');
+  });
+
   it('a close with no reason is still reported as a dropped call', async () => {
     const { startVoiceCall } = await import('../src/lib/voiceCall');
     startVoiceCall('c1');

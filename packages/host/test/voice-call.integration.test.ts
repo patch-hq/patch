@@ -57,7 +57,10 @@ class FakeGemini extends EventEmitter {
       queueMicrotask(() => this.emit('message', JSON.stringify({ setupComplete: {} }), false));
     }
   }
-  close(): void {}
+  wasClosed = false;
+  close(): void {
+    this.wasClosed = true;
+  }
   say(msg: unknown): void {
     this.emit('message', JSON.stringify(msg), false);
   }
@@ -262,6 +265,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
     start,
     call,
     hold,
+    endNow: (sessionId: string) => server!.endSessionNow(sessionId),
     release: () => release(),
     banners,
     close: async () => {
@@ -473,6 +477,15 @@ describe('a voice call, end to end', () => {
     c.gemini.say({ serverContent: { turnComplete: true } });
     await expect(c.closed).resolves.toBe('ended_by_agent');
     await vi.waitFor(() => expect(w.banners()).toHaveLength(1));
+  });
+
+  it('the user ending the call mid-sentence closes it as `ended`: the provider closes and no more speech is sent', async () => {
+    const chatId = await begin();
+    const c = await w.call(chatId);
+    c.gemini.say(speech());
+    w.endNow(c.sessionId);
+    await expect(c.closed).resolves.toBe('ended');
+    await vi.waitFor(() => expect(c.gemini.wasClosed).toBe(true));
   });
 
   it('a redial just after the agent hung up is ended, not given a new call', async () => {

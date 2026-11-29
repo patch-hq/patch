@@ -437,7 +437,7 @@ async function openAttempt(
           // spec/07 § A call can move between devices — the host closed this
           // session because the call was taken over elsewhere, or the agent hung
           // up. Neither is a failure: end the call here.
-          if (reason === 'transferred' || reason === 'ended_by_agent') {
+          if (reason === 'transferred' || reason === 'ended_by_agent' || reason === 'ended') {
             void endVoiceCall();
             return;
           }
@@ -644,6 +644,9 @@ export async function endVoiceCall(): Promise<void> {
   _line = null;
   clearQuietTimer();
   _transientFocus = false;
+  // Playback stops first, before anything else on this path: the native close
+  // drops the reply audio queued and playing, so no more of it is heard.
+  closeCall();
   // The call's end goes to its host through the server (spec/07 § Ending a
   // call), so it works with the audio socket down.
   if (endingSessionId !== null && endingChatId !== undefined) {
@@ -654,7 +657,6 @@ export async function endVoiceCall(): Promise<void> {
   if (endedState.activeSession !== null && endedState.callError === null) {
     void playCallSound('ended');
   }
-  closeCall();
   _serviceActions?.();
   _serviceActions = null;
   await endDirectCall();

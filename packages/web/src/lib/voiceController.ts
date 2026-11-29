@@ -598,7 +598,7 @@ async function openCallSession(
           // or the agent hangs up; any other close is the line dropping, and
           // the line decides what that means.
           if (!current()) return;
-          if (reason === 'transferred' || reason === 'ended_by_agent') {
+          if (reason === 'transferred' || reason === 'ended_by_agent' || reason === 'ended') {
             endVoiceCall();
             return;
           }
