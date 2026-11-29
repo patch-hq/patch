@@ -50,6 +50,8 @@
 // (`onFatal`) rather than leaving a call bar that says "Listening" over a dead
 // engine.
 
+import { ProviderLimitError, limitAudioError, providerLimitFrom } from './providerLimits.js';
+import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
 import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/audio';
@@ -401,6 +403,18 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     this.deps.onFatal?.(message);
   }
 
+  /** The account is out of credits: say so, in the provider's name, and end the call. */
+  private dieLimit(limit: HostVoiceLimit): void {
+    if (this.fatal || this.closed) return;
+    this.fatal = true;
+    this.deps.logger.error(
+      { sessionId: this.init.sessionId, limit },
+      'openai-realtime: out of credits',
+    );
+    this.deps.sendAudio(limitAudioError(limit, this.init.sessionId));
+    this.deps.onFatal?.(providerLimitMessage(limit));
+  }
+
   private turnDetection(): Record<string, unknown> {
     const answersEverything = !modeRequiresAddress(this.mode);
     return {
@@ -493,7 +507,8 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
   onSessionStart(): void {
     if (this.state !== 'connecting') return;
     void this.connect().catch((err: Error) => {
-      this.die(`OpenAI Realtime session failed to open: ${err.message}`);
+      if (err instanceof ProviderLimitError) this.dieLimit(err.limit);
+      else this.die(`OpenAI Realtime session failed to open: ${err.message}`);
     });
   }
 
@@ -628,10 +643,18 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
           return;
         }
         const message = `OpenAI Realtime error${ev.error?.code ? ` (${ev.error.code})` : ''}: ${ev.error?.message ?? 'unknown'}`;
+        const limit = providerLimitFrom('openai', {
+          errorCode: ev.error?.code,
+          text: ev.error?.message,
+        });
         if (this.setupWaiter) {
           const w = this.setupWaiter;
           this.setupWaiter = undefined;
-          w.reject(new Error(message));
+          w.reject(limit ? new ProviderLimitError(limit) : new Error(message));
+          return;
+        }
+        if (limit) {
+          this.dieLimit(limit);
           return;
         }
         this.reportError(message);
@@ -1000,7 +1023,12 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     if (response.status === 'failed') {
       const detail =
         response.status_details?.error?.message ?? response.status_details?.reason ?? 'no detail';
-      this.reportError(`OpenAI Realtime reply failed: ${detail}`);
+      const limit = providerLimitFrom('openai', {
+        errorCode: response.status_details?.error?.code,
+        text: detail,
+      });
+      if (limit) this.dieLimit(limit);
+      else this.reportError(`OpenAI Realtime reply failed: ${detail}`);
     } else if (response.status === 'completed' && !hadAudio && !hadTool) {
       // NO SILENT FAILURES: a reply the user can't hear is a lost reply.
       this.reportError('OpenAI Realtime reply produced no audio for the surface');
@@ -1105,13 +1133,15 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     if (this.closed) return;
     const why = typeof reason === 'string' ? reason : reason?.toString('utf8');
     const message = `OpenAI Realtime closed the session (code ${code}${why ? `: ${why}` : ''})`;
+    const limit = providerLimitFrom('openai', { wsCode: code, text: why });
     if (this.setupWaiter) {
       const w = this.setupWaiter;
       this.setupWaiter = undefined;
-      w.reject(new Error(message));
+      w.reject(limit ? new ProviderLimitError(limit) : new Error(message));
       return;
     }
-    this.die(message);
+    if (limit) this.dieLimit(limit);
+    else this.die(message);
   }
 
   /** Not a note engine — this class only backs `role: 'voice-call'` (audio/server.ts). */

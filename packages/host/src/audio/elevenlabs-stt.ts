@@ -14,6 +14,7 @@
 // quota failure is an error that reaches the user. Nothing here answers with
 // another provider.
 
+import { throwIfProviderLimit } from './providerLimits.js';
 import WebSocket from 'ws';
 import type { Logger } from 'pino';
 import { pcm16ToWav, type LiveTranscriptStream, type WhisperBackend } from './whisper.js';
@@ -518,6 +519,7 @@ export class ElevenLabsScribeBackend implements WhisperBackend {
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
+      throwIfProviderLimit('elevenlabs', { status: res.status, text: body });
       throw new ScribeError(
         `ElevenLabs transcription failed: HTTP ${res.status}${body ? `: ${body.slice(0, 300)}` : ''}`,
       );
@@ -561,6 +563,7 @@ export class ElevenLabsScribeBackend implements WhisperBackend {
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
+      throwIfProviderLimit('elevenlabs', { status: res.status, text: body });
       throw new ScribeError(
         `ElevenLabs transcription failed: HTTP ${res.status}${body ? `: ${body.slice(0, 300)}` : ''}`,
       );

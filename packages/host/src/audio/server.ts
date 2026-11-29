@@ -26,6 +26,8 @@ import {
   dictationEngineFor,
   type DictationEngine,
   gapsFor,
+  needsFor,
+  AUDIO_NOTICE_CODES,
   refusalMessage,
   type VoiceFeature,
   type VoiceHostFacts,
@@ -54,6 +56,7 @@ import {
   type SessionState,
 } from './session.js';
 import { VoiceComponentMissingError } from '../voiceComponent.js';
+import { limitAudioError, type ProviderLimits } from './providerLimits.js';
 import { MockVad, type Vad } from './vad.js';
 import { startCallHeartbeat, type CallHeartbeat } from './call-heartbeat.js';
 import type { WhisperBackend } from './whisper.js';
@@ -335,7 +338,13 @@ export interface AudioServerOptions {
     startedAt: number;
     endedAt: number;
     engine: EngineCosting;
+    /** Why the call ended in error (the sentence the call bar showed), when it did. */
+    failure?: string;
   }) => void;
+  /** What this host knows about providers out of credits; a call needing one is refused before it dials. */
+  providerLimits?: ProviderLimits;
+  /** A call was refused before it dialled (a provider out of credits): `chatId` gets the line. */
+  onCallRefused?: (info: { chatId: string; message: string }) => void;
   /**
    * spec/07 § A provider's session limit — a call's provider session reached its
    * limit and the call went on in a new one, on `chatId`.
@@ -548,6 +557,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   // one is answered with the end of the call. A session id this host has never
   // heard of is a call this host lost by restarting, which is put on a new one.
   const endedSessions = new Set<string>();
+  // What ended a call in error, by session: the call's chat line says it (spec/07 § Call lines).
+  const failures = new Map<string, string>();
   const ENDED_SESSIONS_KEPT = 500;
 
   /** End `active` on purpose: close its connection, or finish it at once if it is held. */
@@ -582,6 +593,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         startedAt: active.call.startedAt,
         endedAt: Date.now(),
         engine: mergeEngineCostings([...active.priorEngines, active.session.engineCosting()]),
+        ...(failures.has(active.id) ? { failure: failures.get(active.id)! } : {}),
       });
     }
     const stats = {
@@ -590,6 +602,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       ...(active.callLog !== undefined ? { callLog: active.callLog } : {}),
     };
     sessions.delete(active.id);
+    failures.delete(active.id);
     if (active.call !== undefined) {
       endedSessions.add(active.id);
       if (endedSessions.size > ENDED_SESSIONS_KEPT) {
@@ -1073,6 +1086,29 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           rejectConn(ws, gap.code, refusalMessage(gap));
           return;
         }
+        // A provider the host already knows is out of credits is not dialled: the
+        // refusal says so at once, as the provider would, minutes later and
+        // with less to say.
+        const limited = needsFor(feature, {
+          config: voiceConfig,
+          agent,
+          ttsBackend: opts.getTtsBackend?.() ?? 'kokoro',
+        }).flatMap((need) => {
+          if (need.kind !== 'key') return [];
+          const held =
+            need.provider === 'gemini' ||
+            need.provider === 'openai' ||
+            need.provider === 'elevenlabs'
+              ? opts.providerLimits?.get(need.provider)
+              : undefined;
+          return held ? [held] : [];
+        })[0];
+        if (limited !== undefined) {
+          const refusal = limitAudioError(limited);
+          rejectConn(ws, 'voice_provider_limit', refusal.message);
+          opts.onCallRefused?.({ chatId: start.chatId, message: refusal.message });
+          return;
+        }
         // A hosted session whose provider side dies ends the surface session
         // too — the surface must stop streaming into a dead engine.
         const onFatal = (message: string): void => {
@@ -1090,7 +1126,22 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         });
         // Everything the session sends goes to the connection it is on now.
         const link = { socket: ws };
-        const sendAudioFn = (ev: AudioEvent): void => send(link.socket, ev);
+        const sendAudioFn = (ev: AudioEvent): void => {
+          if (ev.type === 'audio.error' && !AUDIO_NOTICE_CODES.has(ev.code)) {
+            failures.set(start.sessionId, ev.message);
+            // Every provider's out-of-credits refusal is remembered here, whichever session found it.
+            if (ev.code === 'voice_provider_limit' && ev.provider !== undefined) {
+              opts.providerLimits?.record(
+                {
+                  provider: ev.provider,
+                  ...(ev.resetsAt !== undefined ? { resetsAt: ev.resetsAt } : {}),
+                },
+                start.chatId,
+              );
+            }
+          }
+          send(link.socket, ev);
+        };
         const sendBinaryFn = (pcm: Int16Array): void =>
           link.socket.send(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength), {
             binary: true,

@@ -79,6 +79,7 @@ import {
   DEFAULT_WATCH_CHECK_IN_PROMPT,
 } from './watch-check-in-prompt.js';
 import { HostProviderKey, ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
+import { HostVoiceLimit } from './providerLimit.js';
 import { AcpAgentConfig, parseAcpModel } from './acpAgents.js';
 import { MODEL_ENDPOINT_ID, ModelEndpoints } from './modelEndpoints.js';
 import {
@@ -3970,6 +3971,12 @@ export const HostInfoEvent = z
      * older than the key store, which gets no Keys block at all.
      */
     providerKeys: z.array(HostProviderKey).optional(),
+    /**
+     * The voice providers this host has found out of credits and not yet
+     * back (spec/07 § A provider that is out of credits). Settings shows each
+     * beside its provider. Absent or empty: none known.
+     */
+    voiceLimits: z.array(HostVoiceLimit).optional(),
     /**
      * How many user messages between auto-regen of the chat name. `0` means
      * regen is disabled (name only from first message). Absent means the

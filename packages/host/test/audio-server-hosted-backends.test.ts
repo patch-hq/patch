@@ -25,6 +25,7 @@ import {
 import type { WhisperBackend } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
+import { ProviderLimits } from '../src/audio/providerLimits.js';
 import { DEFAULT_GEMINI_LIVE_MODEL } from '../src/audio/gemini-live.js';
 import type { OpenAIWsCtor } from '../src/audio/openai-realtime.js';
 import {
@@ -711,6 +712,92 @@ describe('audio server — hosted backends on every app surface', () => {
       }),
     );
   });
+
+  test('a provider out of credits ends the call loudly, is remembered, and the next call is refused before it dials', async () => {
+    const limits = new ProviderLimits();
+    const ended: Array<Parameters<NonNullable<AudioServerOptions['onCallEnded']>>[0]> = [];
+    const refused: Array<{ chatId: string; message: string }> = [];
+    const s = await start({}, undefined, {
+      ...on('openai'),
+      providerLimits: limits,
+      onCallEnded: (info) => ended.push(info),
+      onCallRefused: (info) => refused.push(info),
+    });
+    const first = await openSurface(s.port, 'o-quota-1', 'voice-call', 'call');
+    await until(() =>
+      expect(first.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    openai[0]!.serverSend({
+      type: 'error',
+      error: { code: 'insufficient_quota', message: 'You exceeded your current quota' },
+    });
+    expect(await first.closed).toBe(4400);
+    const sentence = 'OpenAI is out of credits. Switch provider in Settings → Voice calls.';
+    expect(first.events).toContainEqual(
+      expect.objectContaining({
+        type: 'audio.error',
+        code: 'voice_provider_limit',
+        message: sentence,
+      }),
+    );
+    expect(limits.get('openai')).toEqual({ provider: 'openai' });
+    // The call's chat line says why it ended.
+    await until(() => expect(ended).toHaveLength(1));
+    expect(ended[0]!.failure).toBe(sentence);
+
+    const second = await openSurface(s.port, 'o-quota-2', 'voice-call', 'call');
+    await second.closed;
+    expect(second.events).toEqual([
+      { type: 'audio.error', code: 'voice_provider_limit', message: sentence },
+    ]);
+    expect(openai).toHaveLength(1);
+    expect(refused).toEqual([{ chatId: expect.any(String), message: sentence }]);
+  });
+
+  test('a call on a provider with credits is not refused for another provider’s limit', async () => {
+    const limits = new ProviderLimits();
+    limits.record({ provider: 'elevenlabs' });
+    const s = await start({}, undefined, { ...on('openai'), providerLimits: limits });
+    const surface = await openSurface(s.port, 'o-other', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    expect(openai).toHaveLength(1);
+    surface.ws.close();
+  });
+
+  for (const provider of ['gemini', 'openai', 'elevenlabs'] as const) {
+    test(`a known ${provider} limit refuses the call at once, naming when credits return`, async () => {
+      const limits = new ProviderLimits();
+      limits.record({ provider, resetsAt: Date.now() + 3_600_000 });
+      const s = await start(
+        {},
+        { gemini: true, openai: true, elevenlabs: true },
+        {
+          ...on(provider),
+          providerLimits: limits,
+        },
+      );
+      const surface = await openSurface(s.port, `known-${provider}`, 'voice-call', 'call');
+      await surface.closed;
+      expect(surface.events).toHaveLength(1);
+      expect(surface.events[0]).toMatchObject({
+        type: 'audio.error',
+        code: 'voice_provider_limit',
+        message: expect.stringMatching(
+          / is out of credits \(resets \d\d:\d\d UTC \d+ \w+\)\. Switch provider in Settings → Voice calls\.$/,
+        ),
+      });
+      expect(gemini).toHaveLength(0);
+      expect(openai).toHaveLength(0);
+      expect(eleven).toHaveLength(0);
+      expect(elevenRest).toHaveLength(0);
+    });
+  }
 
   test('a Gemini session whose provider hangs up ends the surface session loudly', async () => {
     const s = await start({}, undefined, on('gemini'));

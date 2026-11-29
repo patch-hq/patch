@@ -1331,3 +1331,45 @@ describe('GeminiLiveSession — hands-free address gate', () => {
     expect(audioEvents).toContainEqual(expect.objectContaining({ type: 'audio.error' }));
   });
 });
+
+describe('GeminiLiveSession — out of credits', () => {
+  const limitEvent = {
+    type: 'audio.error',
+    code: 'voice_provider_limit',
+    message: 'Gemini is out of credits. Switch provider in Settings → Voice calls.',
+    provider: 'gemini',
+    sessionId: 'sess-1',
+  };
+
+  test('a close saying RESOURCE_EXHAUSTED ends the call saying the account is out of credits', async () => {
+    const onFatal = vi.fn();
+    const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
+    const session = new GeminiLiveSession(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    ws.emit('close', 1011, Buffer.from('RESOURCE_EXHAUSTED: quota exceeded'));
+    expect(audioEvents.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
+    expect(onFatal).toHaveBeenCalledWith(limitEvent.message);
+  });
+
+  test('a refused connection naming RESOURCE_EXHAUSTED says the same', async () => {
+    const onFatal = vi.fn();
+    const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
+    const session = new GeminiLiveSession(makeInit(), deps);
+    session.onSessionStart();
+    await vi.waitFor(() => expect(lastWs.current).toBeDefined());
+    lastWs.current!.emit('error', new Error('Unexpected server response: 429 RESOURCE_EXHAUSTED'));
+    await vi.waitFor(() => expect(onFatal).toHaveBeenCalledTimes(1));
+    expect(audioEvents.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
+  });
+
+  test('any other close is still the generic failure', async () => {
+    const onFatal = vi.fn();
+    const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
+    const session = new GeminiLiveSession(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    ws.emit('close', 1011, Buffer.from('internal'));
+    expect(audioEvents.find((e) => e.type === 'audio.error')).toMatchObject({
+      code: 'gemini_unavailable',
+    });
+  });
+});

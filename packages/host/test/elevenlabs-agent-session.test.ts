@@ -654,3 +654,62 @@ describe('ElevenLabsAgentSession — hands-free address gating', () => {
     expect(f['addressed']).toBeUndefined();
   });
 });
+
+describe('ElevenLabsAgentSession — out of credits', () => {
+  const limitEvent = {
+    type: 'audio.error',
+    code: 'voice_provider_limit',
+    message: 'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.',
+    provider: 'elevenlabs',
+    sessionId: 'sess-1',
+  };
+
+  test('code 3000 while connecting ends the call saying the account is out of credits', async () => {
+    const { deps, events, onFatal, last } = makeDeps();
+    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    session.onSessionStart();
+    await vi.waitFor(() => expect(last.ws).toBeDefined());
+    last.ws!.emit('open');
+    await vi.waitFor(() =>
+      expect(last.ws!.ofType('conversation_initiation_client_data')).toHaveLength(1),
+    );
+    last.ws!.emit(
+      'close',
+      3000,
+      Buffer.from('The AI agent you are trying to reach is not available.'),
+    );
+    await vi.waitFor(() => expect(onFatal).toHaveBeenCalledTimes(1));
+    expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
+    expect(onFatal).toHaveBeenCalledWith(limitEvent.message);
+  });
+
+  test('code 3000 mid-call says the same', async () => {
+    const { deps, events, onFatal, last } = makeDeps();
+    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.emit('close', 3000, Buffer.from('not available'));
+    expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
+    expect(onFatal).toHaveBeenCalledTimes(1);
+  });
+
+  test('a quota_exceeded answer to provisioning the agent says the same', async () => {
+    const { deps, events, onFatal } = makeDeps({
+      fetchImpl: (async () =>
+        new Response('{"detail":{"status":"quota_exceeded"}}', {
+          status: 401,
+        })) as unknown as ElevenLabsAgentDeps['fetchImpl'],
+    });
+    new ElevenLabsAgentSession(makeInit(), deps).onSessionStart();
+    await vi.waitFor(() => expect(onFatal).toHaveBeenCalled());
+    expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
+  });
+
+  test('an error frame naming quota_exceeded says the same', async () => {
+    const { deps, events, onFatal, last } = makeDeps();
+    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend({ type: 'error', error: { message: 'quota_exceeded' } });
+    expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
+    expect(onFatal).toHaveBeenCalledTimes(1);
+  });
+});

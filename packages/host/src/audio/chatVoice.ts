@@ -161,7 +161,11 @@ export interface ChatVoice {
     startedAt: number;
     endedAt: number;
     engine: EngineCosting;
+    /** Why the call ended in error: said in the chat before the call's own line. */
+    failure?: string;
   }): void;
+  /** A call was refused before it dialled: the reason, as one line in the chat. */
+  callRefused(info: { chatId: string; message: string }): void;
   /**
    * A direct call ended on its device (spec/07 § Call cost): kept on the
    * ledger, and its one line written into the chat, as every call's is.
@@ -912,7 +916,12 @@ export function createChatVoice(deps: {
       note(chatId, 'Call started');
     },
 
+    callRefused({ chatId, message }) {
+      note(chatId, message);
+    },
+
     callEnded(info) {
+      if (info.failure !== undefined) note(info.chatId, info.failure);
       // What is still unanswered stays, so its answer finds its row when it lands.
       for (const [id, h] of handoffs) {
         if (

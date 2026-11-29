@@ -67,6 +67,13 @@ describe('describeVoiceError — a missing provider key', () => {
   });
 });
 
+describe('describeVoiceError — a provider out of credits', () => {
+  it('is the host sentence as is, with no engine or code in front', () => {
+    const message = 'OpenAI is out of credits. Switch provider in Settings → Voice calls.';
+    expect(describeVoiceError('voice_provider_limit', message)).toBe(message);
+  });
+});
+
 describe('voiceConfigOrNull', () => {
   beforeEach(() => {
     __resetPreferences();

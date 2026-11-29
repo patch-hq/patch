@@ -656,6 +656,40 @@ describe('chat voice glue', () => {
     expect(onCosted).not.toHaveBeenCalled();
   });
 
+  it('says why a call ended in error, in the chat, before the call line', async () => {
+    const { daemon, events, folder, glue } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    const failure = 'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.';
+    glue.callEnded({
+      init: init(chatId),
+      chatId,
+      startedAt: Date.UTC(2026, 9, 4, 12),
+      endedAt: Date.UTC(2026, 9, 4, 12, 0, 12),
+      engine: {
+        backend: 'elevenlabs',
+        model: 'claude-sonnet-5-5',
+        tokens: null,
+        stt: null,
+        agentSeconds: 0,
+      },
+      failure,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(messages(events).map((m) => m.content)).toEqual([
+      `[call] ${failure}`,
+      '[call] Call ended · it never connected',
+    ]);
+  });
+
+  it('writes the reason a call was refused before it dialled as one line in the chat', async () => {
+    const { daemon, events, folder, glue } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    const message = 'OpenAI is out of credits. Switch provider in Settings → Voice calls.';
+    glue.callRefused({ chatId, message });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(messages(events).map((m) => m.content)).toEqual([`[call] ${message}`]);
+  });
+
   it('does not write an empty or punctuation-only utterance as the user speaking', async () => {
     const { daemon, events, folder, glue } = setup();
     const chatId = await daemon.spawnChat({ folder });

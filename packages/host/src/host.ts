@@ -101,6 +101,8 @@ export interface HostDescriptionInput {
     | undefined;
   /** Where each provider key comes from, never its value (`host.host.providerKeys`). */
   providerKeys?: HostProviderKey[] | undefined;
+  /** Voice providers this host has found out of credits (`host.host.voiceLimits`). */
+  voiceLimits?: HostInfoEvent['voiceLimits'] | undefined;
   /**
    * How many user messages between auto-regen of the chat name. `0` disables
    * periodic regen; absent means 0 (name only from first message).
@@ -194,6 +196,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     voiceCatalog: input.voiceCatalog,
     ...(input.voiceUsage !== undefined ? { voiceUsage: input.voiceUsage } : {}),
     ...(input.providerKeys !== undefined ? { providerKeys: input.providerKeys } : {}),
+    ...(input.voiceLimits !== undefined ? { voiceLimits: input.voiceLimits } : {}),
     ...(input.chatNameInterval !== undefined ? { chatNameInterval: input.chatNameInterval } : {}),
     ...(input.titleGenerationEnabled !== undefined
       ? { titleGenerationEnabled: input.titleGenerationEnabled }

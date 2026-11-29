@@ -44,6 +44,13 @@
 // 'elevenlabs_unavailable'}`; a closed or never-opened conversation is fatal
 // and ends the surface session (`onFatal`).
 
+import {
+  ProviderLimitError,
+  limitAudioError,
+  providerLimitFrom,
+  throwIfProviderLimit,
+} from './providerLimits.js';
+import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
 import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/audio';
@@ -323,6 +330,19 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     this.deps.onFatal?.(message);
   }
 
+  /** The account is out of credits: say so, in the provider's name, and end the call. */
+  private dieLimit(limit: HostVoiceLimit): void {
+    if (this.fatal || this.closed) return;
+    this.fatal = true;
+    this.deps.logger.error(
+      { sessionId: this.init.sessionId, limit },
+      'elevenlabs-agent: out of credits',
+    );
+    this.deps.sendAudio(limitAudioError(limit, this.init.sessionId));
+    void this.cleanup();
+    this.deps.onFatal?.(providerLimitMessage(limit));
+  }
+
   // --- REST: the throwaway agent -------------------------------------------
 
   private async api(method: string, path: string, body?: unknown): Promise<unknown> {
@@ -338,6 +358,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     });
     const text = await res.text();
     if (!res.ok) {
+      throwIfProviderLimit('elevenlabs', { status: res.status, text });
       throw new Error(`ElevenLabs ${method} ${path} → HTTP ${res.status}: ${text.slice(0, 300)}`);
     }
     return text === '' ? {} : JSON.parse(text);
@@ -456,7 +477,8 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     }, limit);
     void this.connect()
       .catch((err: Error) => {
-        this.die(`ElevenLabs Agents session failed to open: ${err.message}`);
+        if (err instanceof ProviderLimitError) this.dieLimit(err.limit);
+        else this.die(`ElevenLabs Agents session failed to open: ${err.message}`);
       })
       .finally(() => clearTimeout(this.setupTimer));
   }
@@ -625,10 +647,15 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
         const detail =
           typeof ev.error === 'string' ? ev.error : (ev.error?.message ?? ev.message ?? 'unknown');
         const message = `ElevenLabs Agents error: ${detail}`;
+        const limit = providerLimitFrom('elevenlabs', { text: detail });
         if (this.setupWaiter) {
           const w = this.setupWaiter;
           this.setupWaiter = undefined;
-          w.reject(new Error(message));
+          w.reject(limit ? new ProviderLimitError(limit) : new Error(message));
+          return;
+        }
+        if (limit) {
+          this.dieLimit(limit);
           return;
         }
         this.reportError(message);
@@ -887,13 +914,15 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       return;
     }
     const message = `ElevenLabs Agents closed the session (code ${code}${why ? `: ${why}` : ''})`;
+    const limit = providerLimitFrom('elevenlabs', { wsCode: code, text: why });
     if (this.setupWaiter) {
       const w = this.setupWaiter;
       this.setupWaiter = undefined;
-      w.reject(new Error(message));
+      w.reject(limit ? new ProviderLimitError(limit) : new Error(message));
       return;
     }
-    this.die(message);
+    if (limit) this.dieLimit(limit);
+    else this.die(message);
   }
 
   async close(): Promise<void> {

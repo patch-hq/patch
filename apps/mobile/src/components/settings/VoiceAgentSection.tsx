@@ -24,10 +24,11 @@ import {
   type VoiceCatalogView,
   type VoiceEngine,
 } from '@patch/wire/audio';
-import { PAUSE_WHEN_QUIET_CHOICES } from '@patch/wire';
+import { PAUSE_WHEN_QUIET_CHOICES, providerAttentionLines } from '@patch/wire';
 import type { AccountPreferences } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { usePresenceStore } from '../../stores/presenceStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
@@ -383,12 +384,29 @@ function VoiceAgentRows({ preferences }: { preferences: AccountPreferences }): R
       h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
     ),
   );
+  const shared = useSettingsStore((s) => s.data?.shared ?? null);
+  const attention = providerAttentionLines(
+    provider,
+    shared?.secrets.providerKeys.find((k) => k.id === provider)?.check,
+    Object.values(hosts).flatMap((h) => (h.host ? [h.host] : [])),
+  );
   return (
     <>
       <Row
         title="Provider"
         testID="voice-provider"
-        subtitle={keyStatus ? <SetupLine text={keyStatus} testID="voice-keys" /> : undefined}
+        subtitle={
+          keyStatus || attention.length > 0 ? (
+            <>
+              {keyStatus ? <SetupLine text={keyStatus} testID="voice-keys" /> : null}
+              {attention.map((line, i) => (
+                <Text key={line} testID={`voice-attention-${i}`}>
+                  {line}
+                </Text>
+              ))}
+            </>
+          ) : undefined
+        }
         stack
       >
         <Chips

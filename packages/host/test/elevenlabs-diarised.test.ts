@@ -83,13 +83,24 @@ describe('ElevenLabsScribeBackend.transcribeDiarised', () => {
     expect(headers['xi-api-key']).toBe('k');
   });
 
-  test('quota or HTTP failure throws, no fallback', async () => {
+  test('quota failure is the out-of-credits error, no fallback', async () => {
     const backend = new ElevenLabsScribeBackend({
       logger,
       apiKey: () => 'k',
       fetchImpl: async () => new Response('quota_exceeded', { status: 401 }),
     });
-    await expect(backend.transcribeDiarised(Buffer.alloc(100))).rejects.toThrow(/HTTP 401/);
+    await expect(backend.transcribeDiarised(Buffer.alloc(100))).rejects.toThrow(
+      'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.',
+    );
+  });
+
+  test('any other HTTP failure throws, no fallback', async () => {
+    const backend = new ElevenLabsScribeBackend({
+      logger,
+      apiKey: () => 'k',
+      fetchImpl: async () => new Response('boom', { status: 500 }),
+    });
+    await expect(backend.transcribeDiarised(Buffer.alloc(100))).rejects.toThrow(/HTTP 500/);
   });
 
   test('a missing key throws', async () => {

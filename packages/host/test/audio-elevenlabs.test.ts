@@ -123,7 +123,7 @@ describe('ElevenLabsBackend.synthesize', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  test('a quota refusal surfaces the provider message and records no usage', async () => {
+  test('a quota refusal is the out-of-credits error, and records no usage', async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValue(
@@ -134,7 +134,9 @@ describe('ElevenLabsBackend.synthesize', () => {
       );
     const onUsage = vi.fn();
     const b = createElevenLabs({ apiKey: 'k'.repeat(20), logger, fetchImpl, onUsage });
-    await expect(b.synthesize('x', 'v')).rejects.toThrow(/HTTP 401: quota_exceeded out of credits/);
+    await expect(b.synthesize('x', 'v')).rejects.toThrow(
+      'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.',
+    );
     expect(onUsage).not.toHaveBeenCalled();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });

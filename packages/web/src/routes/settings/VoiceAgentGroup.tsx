@@ -37,6 +37,7 @@ import {
   DEFAULT_VOICE_RELAY_FAILURE,
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
+  providerAttentionLines,
 } from '@patch/wire';
 
 const PROVIDERS = VoiceAgentProvider.options;
@@ -387,11 +388,32 @@ export function VoiceAgentGroup(): JSX.Element {
       h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
     ),
   );
+  const shared = usePreferencesStore((s) => s.shared);
+  const attention = providerAttentionLines(
+    provider,
+    shared?.secrets.providerKeys.find((k) => k.id === provider)?.check,
+    Object.values(hosts).flatMap((h) => (h.host ? [h.host] : [])),
+  );
   return (
     <Group label="Voice agent" testid="settings-voice-agent">
       <Row
         title="Provider"
-        sub={keyStatus ? <SetupLine text={keyStatus} testid="voice-keys" /> : undefined}
+        sub={
+          keyStatus || attention.length > 0 ? (
+            <>
+              {keyStatus ? <SetupLine text={keyStatus} testid="voice-keys" /> : null}
+              {attention.map((line, i) => (
+                <span
+                  key={line}
+                  className="set-sub set-sub-error"
+                  data-testid={`voice-attention-${i}`}
+                >
+                  {line}
+                </span>
+              ))}
+            </>
+          ) : undefined
+        }
         testid="voice-provider"
       >
         <Pills

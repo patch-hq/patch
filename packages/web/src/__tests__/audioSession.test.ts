@@ -283,6 +283,21 @@ describe('audioSession', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it('a provider out of credits reaches onError as the plain sentence, with no code in front', async () => {
+    const onError = vi.fn();
+    const { ws } = await open(noopCallbacks({ onError }));
+    const message = 'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.';
+    ws.emit('message', {
+      data: JSON.stringify({
+        type: 'audio.error',
+        code: 'voice_provider_limit',
+        provider: 'elevenlabs',
+        message,
+      }),
+    });
+    expect(onError).toHaveBeenCalledWith(message);
+  });
+
   it('surfaces a backend audio.error to onError', async () => {
     const onError = vi.fn();
     const { ws } = await open(noopCallbacks({ onError }));

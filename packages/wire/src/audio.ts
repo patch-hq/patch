@@ -840,6 +840,13 @@ export const AudioErrorCode = z.enum([
    * opened to carry the call on. Ends the call.
    */
   'voice_session_limit',
+  /**
+   * A voice provider refused the call, speech or transcription because its
+   * account is out of credits (spec/07 § A provider that is out of credits).
+   * `message` is the whole sentence, with the fix; `provider` and `resetsAt`
+   * say which provider and when it comes back, where the provider says.
+   */
+  'voice_provider_limit',
 ]);
 export type AudioErrorCode = z.infer<typeof AudioErrorCode>;
 
@@ -853,12 +860,27 @@ export const AUDIO_NOTICE_CODES: ReadonlySet<AudioErrorCode> = new Set([
   'voice_mcp_unavailable',
 ]);
 
+/**
+ * The errors whose `message` is already the whole sentence for the call bar
+ * (what is wrong and where to fix it): a surface shows it as is, without
+ * prefixing the code.
+ */
+export const AUDIO_WHOLE_SENTENCE_CODES: ReadonlySet<AudioErrorCode> = new Set([
+  'voice_key_missing',
+  'mic_silent',
+  'voice_provider_limit',
+]);
+
 export const AudioErrorEvent = z
   .object({
     type: z.literal('audio.error'),
     code: AudioErrorCode,
     message: z.string(),
     sessionId: z.string().min(1).optional(),
+    /** `voice_provider_limit` only: the provider that is out of credits. */
+    provider: z.enum(['gemini', 'openai', 'elevenlabs']).optional(),
+    /** `voice_provider_limit` only: ms epoch the credits return, when the provider says. */
+    resetsAt: z.number().int().positive().optional(),
   })
   .strict();
 export type AudioErrorEvent = z.infer<typeof AudioErrorEvent>;
