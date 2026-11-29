@@ -22,19 +22,32 @@ describe('checkProviderKey', () => {
     expect(c.message).toContain('401');
   });
 
-  it('reports an ElevenLabs key scoped away from the account as limited', async () => {
+  it('names each ElevenLabs permission the key lacks', async () => {
+    const denied = { status: 401, body: '{"detail":{"status":"missing_permissions"}}' };
     const c = await checkProviderKey(
       'elevenlabs',
       KEY,
       reply({
         '/v1/models': { status: 200 },
-        '/v1/user': { status: 401, body: '{"detail":{"status":"missing_permissions"}}' },
+        '/v1/user': denied,
+        '/v1/voices': { status: 200 },
+        '/v1/text-to-speech/': { status: 422 },
+        '/v1/speech-to-text': denied,
+        '/v1/convai/agents': { status: 200 },
+        '/v1/convai/tools': denied,
+        '/v1/convai/conversations': { status: 200 },
       }),
     );
     expect(c).toMatchObject({
       status: 'limited',
-      features: ['Voice and speech'],
-      missing: ['Account details'],
+      features: [
+        'Models',
+        'Voices',
+        'Text to Speech',
+        'ElevenLabs Agents',
+        'ElevenLabs Agent conversations',
+      ],
+      missing: ['User', 'Speech to Text', 'ElevenLabs Agent tools'],
     });
   });
 
