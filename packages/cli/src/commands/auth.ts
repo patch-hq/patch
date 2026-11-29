@@ -69,12 +69,13 @@ export function registerAuthCommands(program: Command): void {
           return;
         }
 
-        loadOrCreateIdentity();
+        const identity = loadOrCreateIdentity();
         const config = loadConfig();
         const rest = new RestClient({ serverUrl: config.serverUrl, bearer: null });
         const out = await signInByApproval({
           rest,
           label: 'patch-cli',
+          deviceId: identity.publicKey,
           now: () => Date.now(),
           sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
           onRequested: (r) => {

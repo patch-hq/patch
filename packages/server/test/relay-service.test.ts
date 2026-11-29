@@ -102,7 +102,11 @@ describe('a device with only a pairing code', () => {
     const made = await fetch(`${base}/api/auth/account`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ clientType: 'surface-cli', devicePublicKey: owner.publicKey }),
+      body: JSON.stringify({
+        clientType: 'surface-cli',
+        deviceId: 'device-23',
+        devicePublicKey: owner.publicKey,
+      }),
     });
     const { credential } = (await made.json()) as { credential: string };
     const started = (await (
@@ -128,6 +132,7 @@ describe('a device with only a pairing code', () => {
         nonce: code.nonce,
         devicePublicKey: mine.publicKey,
         clientType: 'surface-mobile',
+        deviceId: 'device-24',
       }),
     });
     expect(paired.status).toBe(200);

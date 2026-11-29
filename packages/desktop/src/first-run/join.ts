@@ -13,6 +13,8 @@ import { freePort } from './local-server.js';
 export interface JoinOptions {
   /** What the server shows for this app in its list of devices. */
   label: string;
+  /** This computer's fixed identity, so joining again updates its entry instead of adding one. */
+  deviceId: string;
   /** A loopback port for a relayed server's bridge; chosen once and kept for good. */
   bridgePort?: () => Promise<number>;
 }
@@ -33,6 +35,7 @@ export async function joinServer(input: string, opts: JoinOptions): Promise<Join
     nonce: code.nonce,
     devicePublicKey: generateUserKeypair().publicKey,
     clientType: 'surface-desktop',
+    deviceId: opts.deviceId,
     label: opts.label,
   };
 

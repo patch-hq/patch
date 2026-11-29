@@ -275,6 +275,38 @@ describe('SharedSettingsService', () => {
     expect(loaded.voiceAgent.setups.openai).toEqual(before.openai);
   });
 
+  it('voice devices follow the call mode, and hosts share the one speech-to-text engine', () => {
+    const write = (raw: object): void =>
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify(raw));
+    const oldVoice = {
+      dictation: { phone: 'device', computer: 'whisper', tidy: true },
+      meeting: 'local',
+      deviceAnswer: 'direct',
+    };
+    // The host's own engine, when it named one, becomes the account's.
+    write({
+      voiceDevicePrompt: 'old prompt',
+      speechBackend: 'local',
+      voiceConfig: { ...oldVoice, speechToText: 'groq' },
+    });
+    const named = make().current();
+    expect('voiceDevicePrompt' in named).toBe(false);
+    expect('speechBackend' in named).toBe(false);
+    expect(named.voiceConfig).toEqual({
+      speechToText: 'whisper',
+      dictation: { phone: 'device', computer: 'whisper', tidy: true },
+      meeting: 'local',
+    });
+    // `auto` and `off` named no engine: the call engine stands.
+    for (const speechBackend of ['auto', 'off']) {
+      write({ speechBackend, voiceConfig: { ...oldVoice, speechToText: 'parakeet' } });
+      expect(make().current().voiceConfig.speechToText).toBe('parakeet');
+    }
+    // A voice config saved before speech to text and the meeting engine were settings.
+    write({ voiceConfig: { dictation: oldVoice.dictation } });
+    expect(make().current().voiceConfig).toMatchObject({ speechToText: 'groq', meeting: 'local' });
+  });
+
   it('gives every deployment a stable public name from its generated identity key', () => {
     const first = service.current().agentIdentity.name;
     expect(make().current().agentIdentity.name).toBe(first);
@@ -1061,7 +1093,7 @@ describe('shared settings routes', () => {
     }
   });
 
-  it('PATCH /api/settings sets the small-job models and the speech engine, and refuses bad values', async () => {
+  it('PATCH /api/settings sets the small-job models and the speech-to-text engine, and refuses bad values', async () => {
     const { built, auth } = await boot();
     try {
       const patch = (payload: object) =>
@@ -1069,17 +1101,26 @@ describe('shared settings routes', () => {
       const before = await built.app.inject({ method: 'GET', url: '/api/settings', headers: auth });
       expect(before.json().preferences).toMatchObject({
         smallJobModels: ['claude-haiku-4-5-20251001', 'claude-sonnet-4-5'],
-        speechBackend: 'auto',
+        voiceConfig: { speechToText: 'groq' },
       });
-      const res = await patch({ smallJobModels: ['m1', 'm2'], speechBackend: 'groq' });
+      const voiceConfig = (before.json() as { preferences: { voiceConfig: object } }).preferences
+        .voiceConfig;
+      const res = await patch({
+        smallJobModels: ['m1', 'm2'],
+        voiceConfig: { ...voiceConfig, speechToText: 'parakeet' },
+      });
       expect(res.statusCode).toBe(200);
       expect(res.json().preferences).toMatchObject({
         smallJobModels: ['m1', 'm2'],
-        speechBackend: 'groq',
+        voiceConfig: { speechToText: 'parakeet' },
       });
       expect((await patch({ smallJobModels: [] })).statusCode).toBe(400);
       expect((await patch({ smallJobModels: ['m1', 'm1'] })).statusCode).toBe(400);
-      expect((await patch({ speechBackend: 'mock' })).statusCode).toBe(400);
+      expect(
+        (await patch({ voiceConfig: { ...voiceConfig, speechToText: 'mock' } })).statusCode,
+      ).toBe(400);
+      // The retired host-only setting is gone, not ignored.
+      expect((await patch({ speechBackend: 'groq' })).statusCode).toBe(400);
     } finally {
       await built.app.close();
     }

@@ -10,11 +10,6 @@
 
 import { z } from 'zod';
 
-/** What the voice is told about speaking through a speaker in a room. "Reset to default" writes this back. */
-export const DEFAULT_VOICE_DEVICE_PROMPT = `You are speaking out loud through a speaker in a room. Anyone nearby can hear you, and the person talking may not be the account's owner.
-Keep replies short and conversational: a sentence or two unless you are asked for more. Say things the way a person would, with no lists, markdown or links.
-Never say anything private out loud (money, health, messages, passwords, addresses, or anything from the owner's accounts and files) unless you have been told the speaker is allowed to hear it.`;
-
 /** What the voice is told about a recognised person who has no prompt of their own. */
 export function defaultVoicePersonPrompt(name: string): string {
   return `You are speaking with ${name}.`;

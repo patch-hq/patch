@@ -23,10 +23,8 @@ describe('loadConfig', () => {
   it('takes the speech engine from the host state, never the environment', () => {
     const named = loadConfig({ env: { ...base, WHISPER_BACKEND: 'groq' } });
     expect(named.audio.whisperBackend).toBe('off');
-    expect(named.audio.speechAuto).toBe(true);
     const fromState = loadConfig({ env: { ...base }, speechBackend: 'groq' });
     expect(fromState.audio.whisperBackend).toBe('groq');
-    expect(fromState.audio.speechAuto).toBe(false);
   });
 
   it('loads server URLs from env', () => {

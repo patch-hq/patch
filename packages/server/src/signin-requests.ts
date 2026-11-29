@@ -27,6 +27,8 @@ export interface SignInRequest {
   secret: string;
   code: string;
   label: string;
+  /** The asking device's fixed identity, so signing in again on it lands on its own row. */
+  deviceId: string;
   createdAt: number;
   expiresAt: number;
   state: 'pending' | 'approved' | 'denied';
@@ -50,7 +52,7 @@ export class SignInRequestStore {
   private readonly entries = new Map<string, SignInRequest>();
 
   /** Open a request. Throws when too many are already waiting. */
-  create(label: string, nowMs: number): SignInRequest {
+  create(label: string, deviceId: string, nowMs: number): SignInRequest {
     this.sweep(nowMs);
     if (this.pending(nowMs).length >= SIGNIN_MAX_PENDING) {
       throw new TooManySignInRequestsError();
@@ -60,6 +62,7 @@ export class SignInRequestStore {
       secret: randomBytes(24).toString('base64url'),
       code: String(randomInt(0, 1_000_000)).padStart(6, '0'),
       label,
+      deviceId,
       createdAt: nowMs,
       expiresAt: nowMs + SIGNIN_REQUEST_TTL_MS,
       state: 'pending',

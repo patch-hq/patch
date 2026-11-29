@@ -35,6 +35,8 @@ export interface LocalDeps {
   progress(step: string): void;
   /** What the server calls this app in its device list when no name was chosen (the chosen name wins). */
   label: string;
+  /** This computer's fixed identity (`machine-id.ts`). */
+  deviceId: string;
 }
 
 export async function bringUpLocal(
@@ -53,6 +55,7 @@ export async function bringUpLocal(
       d.progress('account');
       const made = await d.call(server.origin, '/api/auth/account', {
         clientType: 'surface-desktop',
+        deviceId: d.deviceId,
         devicePublicKey: generateUserKeypair().publicKey,
         label: name ?? d.label,
       });

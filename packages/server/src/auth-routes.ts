@@ -95,10 +95,17 @@ const ClientTypeSchema = z.enum([
   'surface-voice-device',
 ]);
 
+/**
+ * The device's own fixed identity (spec/10 § Surface linking): the app-scoped
+ * Android id, the desktop app's OS machine id, a browser's stored id.
+ */
+const DeviceIdSchema = z.string().min(1).max(128);
+
 const AccountBootstrapBody = z
   .object({
     clientType: ClientTypeSchema,
     devicePublicKey: z.string().min(1),
+    deviceId: DeviceIdSchema,
     label: z.string().min(1).optional(),
   })
   .strict();
@@ -108,6 +115,7 @@ const PairCompleteBody = z
     nonce: z.string().min(1),
     devicePublicKey: z.string().min(1),
     clientType: ClientTypeSchema,
+    deviceId: DeviceIdSchema,
     label: z.string().min(1).optional(),
   })
   .strict();
@@ -115,6 +123,7 @@ const PairCompleteBody = z
 const SignInRequestBody = z
   .object({
     clientType: ClientTypeSchema,
+    deviceId: DeviceIdSchema,
     label: z.string().min(1).max(80).optional(),
   })
   .strict();
@@ -410,8 +419,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         // internal bug, not a client error (NO FALLBACK).
         throw new Error('bootstrapAccount succeeded but no account private key is available');
       }
-      const surfaceId = ulid();
       const label = parsed.data.label ?? surfaceKind;
+      const surfaceId =
+        deps.registry.surfaceIdForDevice(parsed.data.deviceId, surfaceKind, label) ?? ulid();
       const credential = await mintSurfaceCredential({
         userPrivateKey: accountPrivateKey,
         surfaceId,
@@ -424,6 +434,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         surfaceKind,
         label,
         issuedAt: Math.floor(now() / 1000),
+        deviceId: parsed.data.deviceId,
       });
       deps.logger.info(
         { accountId: account.accountId, surfaceId, surfaceKind },
@@ -507,8 +518,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!accountPrivateKey) {
         throw new Error('account exists but no account private key is available');
       }
-      const surfaceId = ulid();
       const label = parsed.data.label ?? surfaceKind;
+      const surfaceId =
+        deps.registry.surfaceIdForDevice(parsed.data.deviceId, surfaceKind, label) ?? ulid();
       // Bad client input (expired/unknown nonce, malformed device key) → 400.
       // Anything else (I/O failure, internal bug) is NOT a bad request: rethrow
       // so it surfaces as a real 500 via the app error handler rather than being
@@ -534,6 +546,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         surfaceKind,
         label,
         issuedAt: Math.floor(now() / 1000),
+        deviceId: parsed.data.deviceId,
       });
       deps.logger.info({ surfaceId: result.surfaceId, surfaceKind }, 'surface paired');
       return reply.code(200).send({
@@ -567,7 +580,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const label = parsed.data.label ?? parsed.data.clientType.replace('surface-', '');
       let created;
       try {
-        created = signInStore.create(label, now());
+        created = signInStore.create(label, parsed.data.deviceId, now());
       } catch (e) {
         if (e instanceof TooManySignInRequestsError) {
           return reply.code(429).send({ error: e.message });
@@ -617,7 +630,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const label = signInStore.get(id, now())?.label;
+      const request = signInStore.get(id, now());
+      const label = request?.label;
+      const deviceId = request?.deviceId;
       const result = signInStore.redeem(id, parsed.data.secret, parsed.data.code, now());
       if (!result.ok) {
         if (result.reason === 'locked') {
@@ -632,8 +647,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!account || !accountPrivateKey) {
         throw new Error('sign-in redeemed but the account has no private key');
       }
-      const surfaceId = ulid();
       const surfaceLabel = label ?? 'web';
+      if (deviceId === undefined) throw new Error('sign-in redeemed but its request is gone');
+      const surfaceId = deps.registry.surfaceIdForDevice(deviceId, 'web', surfaceLabel) ?? ulid();
       const credential = await mintSurfaceCredential({
         userPrivateKey: accountPrivateKey,
         surfaceId,
@@ -646,6 +662,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         surfaceKind: 'web',
         label: surfaceLabel,
         issuedAt: Math.floor(now() / 1000),
+        deviceId,
       });
       deps.broadcast?.({ type: 'signin.resolved', id });
       deps.logger.info({ surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'surface signed in by approval');
@@ -865,6 +882,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           surfaceKind: s.surfaceKind,
           label: s.label,
           issuedAt: s.issuedAt,
+          // When it was last heard from: its last connection, else when it was set up.
+          lastUsedAt: s.lastSeenAt ?? s.issuedAt * 1000,
           // A device holds a control socket, not a surface socket.
           status: isDeviceSurfaceKind(s.surfaceKind)
             ? deps.isDeviceOnline?.(s.surfaceId)

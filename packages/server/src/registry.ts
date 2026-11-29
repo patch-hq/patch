@@ -36,6 +36,14 @@ const SurfaceRecord = z
     label: z.string(),
     issuedAt: z.number().int(),
     revoked: z.boolean().optional(),
+    /**
+     * The device's own fixed identity: the app-scoped Android id, the desktop
+     * app's OS machine id, a browser's stored id. Pairing or signing in again on
+     * the same device lands on this row instead of adding another.
+     */
+    deviceId: z.string().min(1).max(128).optional(),
+    /** Epoch ms the device last connected or was heard from, to the hour. Absent: not since this was tracked. */
+    lastSeenAt: z.number().int().optional(),
   })
   .strict();
 export type SurfaceRecord = z.infer<typeof SurfaceRecord>;
@@ -166,6 +174,8 @@ const RegistryFile = z
     pushTokens: z.array(PushTokenRecord).optional(),
     /** Configurable project-launch folders per account (Settings → Project folders). */
     projectFolders: z.array(ProjectFoldersRecord).optional(),
+    /** Set once the rows made before devices had a fixed identity have been merged. */
+    surfacesMerged: z.boolean().optional(),
   })
   .strict();
 export type RegistryFile = z.infer<typeof RegistryFile>;
@@ -248,7 +258,9 @@ export class Registry implements RevocationStoreInterface {
       delete handover['nextSeq'];
     }
     const parsed = RegistryFile.parse(rawObj);
-    return new Registry(path, dataDir, parsed);
+    const registry = new Registry(path, dataDir, parsed);
+    registry.mergeDuplicateSurfaces();
+    return registry;
   }
 
   /** Atomic write: temp + fsync + rename. */
@@ -323,18 +335,87 @@ export class Registry implements RevocationStoreInterface {
     return this.state.surfaces.find((s) => s.surfaceId === surfaceId);
   }
 
+  /** How coarsely a device's last use is kept: an hour, so a heartbeat every few seconds is not a disk write. */
+  static readonly LAST_SEEN_GRAIN_MS = 60 * 60 * 1000;
+
+  /** Note that a device was just heard from. Kept to the hour. */
+  touchSurface(surfaceId: string, nowMs: number = Date.now()): void {
+    const idx = this.state.surfaces.findIndex((s) => s.surfaceId === surfaceId);
+    const surface = this.state.surfaces[idx];
+    if (surface === undefined) return;
+    if (
+      surface.lastSeenAt !== undefined &&
+      nowMs - surface.lastSeenAt < Registry.LAST_SEEN_GRAIN_MS
+    ) {
+      return;
+    }
+    this.state.surfaces[idx] = { ...surface, lastSeenAt: nowMs };
+    this.flush();
+  }
+
+  /**
+   * The row a device already has, by its fixed identity; revoked rows do not
+   * count. A row made before devices had an identity (so none stored) and
+   * carrying this kind and name is the same device's: it is taken over.
+   */
+  surfaceIdForDevice(
+    deviceId: string,
+    surfaceKind: SurfaceKind,
+    label: string,
+  ): string | undefined {
+    const live = this.state.surfaces.filter((s) => s.revoked !== true);
+    return (
+      live.find((s) => s.deviceId === deviceId) ??
+      live.find(
+        (s) => s.deviceId === undefined && s.surfaceKind === surfaceKind && s.label === label,
+      )
+    )?.surfaceId;
+  }
+
+  /**
+   * Before devices had a fixed identity, every pairing or sign-in added a row,
+   * so one device could appear many times under one name. Once, keep the newest
+   * row of each name and kind and revoke the others (the device uses its latest
+   * credential; the older ones were abandoned). Hardware that was set up by hand
+   * (voice devices, screens) is left as it is.
+   */
+  private mergeDuplicateSurfaces(): void {
+    if (this.state.surfacesMerged === true) return;
+    const kept = new Map<string, number>();
+    this.state.surfaces.forEach((s, i) => {
+      if (s.revoked === true || s.deviceId !== undefined) return;
+      if (s.surfaceKind === 'voice-device' || s.surfaceKind === 'screen') return;
+      const key = `${s.surfaceKind}\u0000${s.label}`;
+      const at = kept.get(key);
+      if (at === undefined) {
+        kept.set(key, i);
+        return;
+      }
+      const prior = this.state.surfaces[at]!;
+      const loser = s.issuedAt > prior.issuedAt ? at : i;
+      if (loser === at) kept.set(key, i);
+      this.state.surfaces[loser] = { ...this.state.surfaces[loser]!, revoked: true };
+    });
+    this.state.surfacesMerged = true;
+    this.flush();
+  }
+
   upsertSurface(input: {
     surfaceId: string;
     surfaceKind: SurfaceKind;
     label: string;
     issuedAt: number;
+    deviceId?: string;
   }): SurfaceRecord {
     const existing = this.state.surfaces.findIndex((s) => s.surfaceId === input.surfaceId);
+    const prior = this.state.surfaces[existing];
     const record: SurfaceRecord = {
       surfaceId: input.surfaceId,
       surfaceKind: input.surfaceKind,
       label: input.label,
       issuedAt: input.issuedAt,
+      ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+      ...(prior?.lastSeenAt !== undefined ? { lastSeenAt: prior.lastSeenAt } : {}),
     };
     if (existing >= 0) {
       this.state.surfaces[existing] = record;

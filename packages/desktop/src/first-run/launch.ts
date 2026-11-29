@@ -48,6 +48,8 @@ export interface LaunchOptions {
   ui: SetupUi;
   /** What the server calls this app in its list of devices. */
   label: string;
+  /** This computer's fixed identity (`machine-id.ts`). */
+  deviceId: string;
   /** Bring up the local server and host; `existing` is what was remembered, if anything. */
   startLocal(
     existing: SavedConnection | null,
@@ -120,7 +122,7 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
         };
       }
       opts.ui.progress('pair');
-      const joined = await joinServer(choice.input, { label: opts.label });
+      const joined = await joinServer(choice.input, { label: opts.label, deviceId: opts.deviceId });
       const launched = await resume(joined, opts);
       if (choice.host) {
         try {

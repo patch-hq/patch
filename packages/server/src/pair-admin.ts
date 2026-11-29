@@ -86,7 +86,13 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
     const made = await call<{ credential?: string; error?: string }>(
       opts.baseUrl,
       '/api/auth/account',
-      { clientType: 'surface-cli', devicePublicKey: kp.publicKey, label: 'server-admin' },
+      {
+        clientType: 'surface-cli',
+        // The server's own admin: one per data folder, named by its key.
+        deviceId: `server-admin:${kp.publicKey}`,
+        devicePublicKey: kp.publicKey,
+        label: 'server-admin',
+      },
     );
     if (made.status === 409) {
       throw new Error(

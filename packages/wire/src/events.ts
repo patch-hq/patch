@@ -13,7 +13,6 @@ import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
   DEFAULT_VOICE_AGENT,
-  DeviceAnswer,
   CallMode,
   DEFAULT_CALL_MODE,
   DictationEngineSchema,
@@ -36,7 +35,6 @@ import {
 } from './voice-relay.js';
 import { DEFAULT_LINK_SUMMARY_PROMPT } from './link-summary-prompt.js';
 import {
-  DEFAULT_VOICE_DEVICE_PROMPT,
   RecentVoice,
   VOICE_MATCH_THRESHOLD,
   VOICE_PROFILES_MAX,
@@ -677,16 +675,6 @@ export function parseSmallJobModels(raw: string): { models: string[] } | { error
   return { models };
 }
 
-/** The speech-to-text engines a user can name (`auto` = follow what the host has). */
-export const SpeechBackendSetting = z.enum([
-  'auto',
-  'off',
-  'groq',
-  'elevenlabs',
-  'local',
-  'parakeet',
-]);
-export type SpeechBackendSetting = z.infer<typeof SpeechBackendSetting>;
 export const QUESTION_EXPIRY_SECONDS_MIN = 5;
 export const QUESTION_EXPIRY_SECONDS_MAX = 3600;
 
@@ -2683,12 +2671,9 @@ export const McpServerList = z
 /** Per-feature voice config (spec/07): speech to text, dictation, meetings, voice devices. */
 export const VoiceConfigSetting = z
   .object({
-    // Absent in settings saved before speech to text became a setting.
-    speechToText: SpeechToTextEngine.default('groq'),
+    speechToText: SpeechToTextEngine,
     dictation: DictationSetting,
-    // Absent in settings saved before the meeting engine was a setting.
-    meeting: MeetingEngine.default('local'),
-    deviceAnswer: DeviceAnswer,
+    meeting: MeetingEngine,
   })
   .strict();
 export type VoiceConfigSetting = z.infer<typeof VoiceConfigSetting>;
@@ -2921,8 +2906,6 @@ export const SharedSettings = z
     voiceConfig: VoiceConfigSetting,
     /** How every call button starts a call: proxy (the voice agent) or direct (spec/07 § Two kinds of call). */
     callMode: CallMode,
-    /** What a voice device's engine is told about speaking aloud in a room (spec/16 § Speaking aloud). */
-    voiceDevicePrompt: z.string().min(1),
     /** Who the voice is on a call to the Manager chat (spec/07 § A call to the Manager). */
     managerVoicePrompt: z.string().min(1),
     /** What the voice agent on every other call is told it is (spec/07 § Voice instructions). */
@@ -3081,12 +3064,6 @@ export const SharedSettings = z
       .min(1)
       .refine((m) => new Set(m).size === m.length, 'a model is named twice'),
     /**
-     * Which speech-to-text engine hosts transcribe with (spec/02 § Speech
-     * set-up). `auto` follows what each host has: an installed local model,
-     * else a Groq key, else no speech engine. The others name one engine.
-     */
-    speechBackend: SpeechBackendSetting,
-    /**
      * How a turn picks its account, per provider (spec/10 § Choosing an
      * account). `acp` covers every ACP agent's accounts, each agent ordered on
      * its own; absent reads as `priority` (a settings file from before it).
@@ -3181,17 +3158,14 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   suppressProviderSwitchWarning: false,
   autoContinueInterrupted: false,
   providerContextVerbosity: 'summary',
-  // A voice device starts answering directly, with speech on the host.
   voiceConfig: {
     speechToText: 'groq',
     dictation: { phone: 'device', computer: 'whisper', tidy: false },
     meeting: 'local',
-    deviceAnswer: 'direct',
   },
   callMode: DEFAULT_CALL_MODE,
   voiceAgent: DEFAULT_VOICE_AGENT,
   voiceTones: {},
-  voiceDevicePrompt: DEFAULT_VOICE_DEVICE_PROMPT,
   managerVoicePrompt: DEFAULT_MANAGER_VOICE_PROMPT,
   voiceInstructions: DEFAULT_VOICE_INSTRUCTIONS,
   voiceRelayHandoffAnswer: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
@@ -3225,7 +3199,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   harnessToolsPrompt: null,
   toolPromptOverrides: {},
   smallJobModels: [...DEFAULT_SMALL_JOB_MODELS],
-  speechBackend: 'auto',
   harnessSkills: null,
   harnessMemoryEnabled: false,
   accountStrategy: { claude: 'priority', codex: 'priority' },

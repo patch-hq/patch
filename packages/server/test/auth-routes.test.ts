@@ -102,7 +102,12 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
-        payload: { clientType: 'surface-web', devicePublicKey: device.publicKey, label: 'mac' },
+        payload: {
+          clientType: 'surface-web',
+          deviceId: 'device-1',
+          devicePublicKey: device.publicKey,
+          label: 'mac',
+        },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as {
@@ -155,7 +160,12 @@ describe('auth REST routes', () => {
       const completeRes = await app.inject({
         method: 'POST',
         url: '/api/auth/pair/complete',
-        payload: { nonce, devicePublicKey: device.publicKey, clientType: 'surface-mobile' },
+        payload: {
+          nonce,
+          devicePublicKey: device.publicKey,
+          clientType: 'surface-mobile',
+          deviceId: 'device-2',
+        },
       });
       expect(completeRes.statusCode).toBe(200);
       const completeBody = completeRes.json() as {
@@ -379,7 +389,11 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
-        payload: { clientType: 'surface-web', devicePublicKey: 'not-a-real-ed25519-key' },
+        payload: {
+          clientType: 'surface-web',
+          deviceId: 'device-3',
+          devicePublicKey: 'not-a-real-ed25519-key',
+        },
       });
       expect(res.statusCode).toBe(400);
       const body = res.json() as { error: string };
@@ -398,7 +412,11 @@ describe('auth REST routes', () => {
       const r1 = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
-        payload: { clientType: 'surface-web', devicePublicKey: device.publicKey },
+        payload: {
+          clientType: 'surface-web',
+          deviceId: 'device-4',
+          devicePublicKey: device.publicKey,
+        },
       });
       expect(r1.statusCode).toBe(200);
       const acctKey = (r1.json() as { account: { userPublicKey: string } }).account.userPublicKey;
@@ -406,7 +424,11 @@ describe('auth REST routes', () => {
       const r2 = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
-        payload: { clientType: 'surface-mobile', devicePublicKey: device2.publicKey },
+        payload: {
+          clientType: 'surface-mobile',
+          deviceId: 'device-5',
+          devicePublicKey: device2.publicKey,
+        },
       });
       expect(r2.statusCode).toBe(409);
       const body = r2.json() as { error: string };
@@ -504,6 +526,7 @@ describe('auth REST routes', () => {
           nonce: 'no-such-nonce',
           devicePublicKey: device.publicKey,
           clientType: 'surface-mobile',
+          deviceId: 'device-6',
         },
       });
       expect(bad.statusCode).toBe(400);
@@ -521,7 +544,12 @@ describe('auth REST routes', () => {
       const ok = await app.inject({
         method: 'POST',
         url: '/api/auth/pair/complete',
-        payload: { nonce, devicePublicKey: device.publicKey, clientType: 'surface-mobile' },
+        payload: {
+          nonce,
+          devicePublicKey: device.publicKey,
+          clientType: 'surface-mobile',
+          deviceId: 'device-7',
+        },
       });
       expect(ok.statusCode).toBe(200);
       expect((ok.json() as { credential: string }).credential.length).toBeGreaterThan(0);
@@ -559,7 +587,12 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/pair/complete',
-        payload: { nonce, devicePublicKey: device.publicKey, clientType: 'surface-mobile' },
+        payload: {
+          nonce,
+          devicePublicKey: device.publicKey,
+          clientType: 'surface-mobile',
+          deviceId: 'device-8',
+        },
       });
       expect(res.statusCode).toBe(500);
       expect(res.json()).toEqual({ error: 'internal' });
@@ -576,7 +609,12 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/pair/complete',
-        payload: { nonce: 'x', devicePublicKey: device.publicKey, clientType: 'surface-mobile' },
+        payload: {
+          nonce: 'x',
+          devicePublicKey: device.publicKey,
+          clientType: 'surface-mobile',
+          deviceId: 'device-9',
+        },
       });
       expect(res.statusCode).toBe(400);
       const body = res.json() as { error: string };
@@ -636,7 +674,7 @@ describe('auth REST routes', () => {
         method: 'POST',
         url: '/api/auth/account',
         // Missing required devicePublicKey + an unknown field (.strict()).
-        payload: { clientType: 'surface-web', extraField: 'nope' },
+        payload: { clientType: 'surface-web', deviceId: 'device-10', extraField: 'nope' },
       });
       expect(res.statusCode).toBe(400);
       const body = res.json() as { error: string; issues: unknown };
@@ -662,7 +700,11 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
-        payload: { clientType: 'surface-web', devicePublicKey: device.publicKey },
+        payload: {
+          clientType: 'surface-web',
+          deviceId: 'device-11',
+          devicePublicKey: device.publicKey,
+        },
       });
       expect(res.statusCode).toBe(409);
       expect((res.json() as { error: string }).error).toBe('account already bootstrapped');
@@ -683,7 +725,11 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
-        payload: { clientType: 'surface-web', devicePublicKey: device.publicKey },
+        payload: {
+          clientType: 'surface-web',
+          deviceId: 'device-12',
+          devicePublicKey: device.publicKey,
+        },
       });
       expect(res.statusCode).toBe(500);
       expect(res.json()).toEqual({ error: 'internal' });
@@ -703,7 +749,11 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
-        payload: { clientType: 'surface-web', devicePublicKey: device.publicKey },
+        payload: {
+          clientType: 'surface-web',
+          deviceId: 'device-13',
+          devicePublicKey: device.publicKey,
+        },
       });
       expect(res.statusCode).toBe(500);
       expect(res.json()).toEqual({ error: 'internal' });
@@ -744,6 +794,7 @@ describe('auth REST routes', () => {
           nonce: 'x',
           devicePublicKey: 'not-a-real-ed25519-key',
           clientType: 'surface-mobile',
+          deviceId: 'device-14',
         },
       });
       expect(res.statusCode).toBe(400);
@@ -772,7 +823,12 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/pair/complete',
-        payload: { nonce, devicePublicKey: device.publicKey, clientType: 'surface-mobile' },
+        payload: {
+          nonce,
+          devicePublicKey: device.publicKey,
+          clientType: 'surface-mobile',
+          deviceId: 'device-15',
+        },
       });
       expect(res.statusCode).toBe(500);
       expect(res.json()).toEqual({ error: 'internal' });
@@ -915,7 +971,11 @@ describe('auth REST routes', () => {
       const tooLong = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
-        payload: { clientType: 'surface-web', devicePublicKey: 'A'.repeat(101) },
+        payload: {
+          clientType: 'surface-web',
+          deviceId: 'device-16',
+          devicePublicKey: 'A'.repeat(101),
+        },
       });
       expect(tooLong.statusCode).toBe(400);
       expect((tooLong.json() as { error: string }).error).toBe('invalid devicePublicKey');
@@ -925,7 +985,11 @@ describe('auth REST routes', () => {
       const badChars = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
-        payload: { clientType: 'surface-web', devicePublicKey: 'not+valid/base64=' },
+        payload: {
+          clientType: 'surface-web',
+          deviceId: 'device-17',
+          devicePublicKey: 'not+valid/base64=',
+        },
       });
       expect(badChars.statusCode).toBe(400);
       expect((badChars.json() as { error: string }).error).toBe('invalid devicePublicKey');

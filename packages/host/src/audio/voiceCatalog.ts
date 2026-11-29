@@ -52,6 +52,17 @@ async function getJson(
 
 const byLabel = (a: CatalogItem, b: CatalogItem): number => a.label.localeCompare(b.label);
 
+/**
+ * Whether a model can run a call: a Live or Realtime model that talks. The
+ * providers' lists also hold models that only translate, only transcribe,
+ * drive robots or Genie worlds, are Whisper-only, or are deprecated; none of
+ * those can hold a conversation, so none is offered.
+ */
+const NOT_A_CALL_MODEL = /translat|transcri|robot|genie|whisper|deprecat/i;
+export function canRunACall(...described: (string | undefined)[]): boolean {
+  return !described.some((d) => d !== undefined && NOT_A_CALL_MODEL.test(d));
+}
+
 /** Gemini models that speak the Live API (`bidiGenerateContent`), every page. */
 async function geminiModels(
   fetchImpl: CatalogFetch,
@@ -68,12 +79,18 @@ async function geminiModels(
       { 'x-goog-api-key': key },
       'Gemini model list failed',
     )) as {
-      models?: { name?: string; displayName?: string; supportedGenerationMethods?: string[] }[];
+      models?: {
+        name?: string;
+        displayName?: string;
+        description?: string;
+        supportedGenerationMethods?: string[];
+      }[];
       nextPageToken?: string;
     };
     if (!Array.isArray(body.models)) throw new Error('Gemini model list failed: no models');
     for (const m of body.models) {
       if (!m.name || !m.supportedGenerationMethods?.includes('bidiGenerateContent')) continue;
+      if (!canRunACall(m.name, m.displayName, m.description)) continue;
       out.push({ id: m.name, label: m.displayName || m.name.replace(/^models\//, '') });
     }
     pageToken = body.nextPageToken || undefined;
@@ -101,7 +118,7 @@ async function openaiModels(
       .map((id) => ({ id, label: id }))
       .sort(byLabel);
   return {
-    models: items((id) => /realtime/.test(id) && !/transcri/.test(id)),
+    models: items((id) => /realtime/.test(id) && canRunACall(id)),
     speechModels: items((id) => /tts/.test(id) && !/realtime/.test(id)),
   };
 }

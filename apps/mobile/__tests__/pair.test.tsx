@@ -107,7 +107,12 @@ describe('Pair — scan handling', () => {
       });
     });
     expect(pairCompleteMock).toHaveBeenCalledWith(
-      expect.objectContaining({ nonce: 'abc123', clientType: 'surface-mobile' }),
+      expect.objectContaining({
+        nonce: 'abc123',
+        clientType: 'surface-mobile',
+        deviceId: 'android-app-scoped-id',
+        label: 'Fairphone 4',
+      }),
     );
     expect(saveCredentialMock).toHaveBeenCalledWith('jwt.token.here');
     expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');

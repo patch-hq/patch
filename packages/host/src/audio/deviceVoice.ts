@@ -1,7 +1,7 @@
-// A voice device's session (spec/16 § Speaking aloud, § Who is speaking).
+// A voice device's session (spec/16 § Who is speaking).
 //
-// A device sits in a room: the voice is told it is heard out loud, and, once
-// the account has enrolled voice profiles, who is speaking and what that
+// A device sits in a room: once the account has enrolled voice profiles, the
+// voice is told who is speaking and what that
 // person may have. Enforcement is not left to the prompt: someone Patch does
 // not recognise gets no chat history and no hand-off to the agent, decided
 // here in code.
@@ -10,8 +10,6 @@ import { voicePersonPrompt, type RecentVoice, type VoiceProfile } from '@patch/w
 import type { RecentVoices } from './speakerId.js';
 
 export interface DeviceVoiceDeps {
-  /** What the voice is told about speaking aloud (`voiceDevicePrompt`). */
-  prompt: () => string;
   /** The account's voice profiles. */
   profiles: () => readonly VoiceProfile[];
   /** What the voice is told about anyone not recognised (`voiceGuestPrompt`). */

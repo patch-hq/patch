@@ -298,9 +298,7 @@ const SETTING_KEYS: Record<string, string> = {
   'turn-detection': 'dictationTurnDetection',
   memory: 'harnessMemoryEnabled',
   'small-job-models': 'smallJobModels',
-  'speech-backend': 'speechBackend',
   'call-mode': 'callMode',
-  'voice-device-prompt': 'voiceDevicePrompt',
   'manager-voice-prompt': 'managerVoicePrompt',
   'voice-instructions': 'voiceInstructions',
   'voice-relay-handoff-answer': 'voiceRelayHandoffAnswer',
@@ -313,6 +311,17 @@ const SETTING_KEYS: Record<string, string> = {
   'manager-wake-interval': 'managerWakeIntervalMinutes',
   'manager-prompt': 'managerPrompt',
   'manager-folder': 'managerFolder',
+};
+
+/**
+ * Settings that live inside `voiceConfig`: the CLI name, then the field in it.
+ * `speech-to-text` is the one engine hosts, calls, notes and dictation tidy-up
+ * read speech with; `dictation-tidy` is whether live dictation is tidied up
+ * with it.
+ */
+const VOICE_CONFIG_KEYS: Record<string, { field: 'speechToText' | 'tidy' }> = {
+  'speech-to-text': { field: 'speechToText' },
+  'dictation-tidy': { field: 'tidy' },
 };
 
 /** A value as typed: JSON where it parses (true, 60, "x"), else the text itself. */
@@ -530,20 +539,42 @@ export function registerSettingsCommands(program: Command): void {
 
   settings
     .command('set <key> <value>')
-    .description(`Change one shared setting (e.g. ${Object.keys(SETTING_KEYS).join(', ')})`)
+    .description(
+      `Change one shared setting (e.g. ${[...Object.keys(SETTING_KEYS), ...Object.keys(VOICE_CONFIG_KEYS)].join(', ')})`,
+    )
     .option('--json', 'JSON output')
     .action(async (key: string, value: string, opts: CommonOpts) => {
       await run(opts, async () => {
-        const field = SETTING_KEYS[key] ?? key;
         // Only on/off settings take the words; a text setting may legitimately be "off".
         const current = await server(opts).get<SharedState>('/api/settings/shared');
-        const next =
-          typeof current.settings[field] === 'boolean'
-            ? parseBooleanValue(key, value)
-            : field === 'smallJobModels'
-              ? parseModelList(value)
-              : parseValue(value);
-        const res = await server(opts).patch<unknown>('/api/settings', { [field]: next });
+        const nested = VOICE_CONFIG_KEYS[key];
+        const field = nested ? 'voiceConfig' : (SETTING_KEYS[key] ?? key);
+        let body: Record<string, unknown>;
+        if (nested) {
+          const voiceConfig = current.settings['voiceConfig'] as {
+            speechToText: string;
+            dictation: Record<string, unknown>;
+          };
+          body =
+            nested.field === 'tidy'
+              ? {
+                  voiceConfig: {
+                    ...voiceConfig,
+                    dictation: { ...voiceConfig.dictation, tidy: parseBooleanValue(key, value) },
+                  },
+                }
+              : { voiceConfig: { ...voiceConfig, speechToText: value.trim() } };
+        } else {
+          body = {
+            [field]:
+              typeof current.settings[field] === 'boolean'
+                ? parseBooleanValue(key, value)
+                : field === 'smallJobModels'
+                  ? parseModelList(value)
+                  : parseValue(value),
+          };
+        }
+        const res = await server(opts).patch<unknown>('/api/settings', body);
         if (opts.json) emitJson(res);
         else emitText(`${field}: ${value}`);
       });

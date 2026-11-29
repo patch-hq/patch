@@ -147,18 +147,16 @@ describe('helpers', () => {
 describe('voiceBackendFor', () => {
   test('a call and hands-free always run on the voice agent', () => {
     const agent = { ...DEFAULT_VOICE_AGENT, provider: 'openai' as const };
-    expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'call')).toBe('openai');
-    expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'hands-free')).toBe('openai');
+    for (const mode of ['proxy', 'direct'] as const) {
+      expect(voiceBackendFor(mode, agent, 'call')).toBe('openai');
+      expect(voiceBackendFor(mode, agent, 'hands-free')).toBe('openai');
+    }
   });
 
-  test('a voice device answers directly when its setting says so, else on the voice agent', () => {
+  test('a voice device follows the call mode: the voice agent, or the chat’s agent with speech on the host', () => {
     const agent = { ...DEFAULT_VOICE_AGENT, provider: 'elevenlabs' as const };
-    expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'device')).toBe('local');
-    const onAgent = {
-      ...DEFAULT_VOICE_CONFIG,
-      deviceAnswer: 'agent',
-    };
-    expect(voiceBackendFor(onAgent, agent, 'device')).toBe('elevenlabs');
+    expect(voiceBackendFor('proxy', agent, 'device')).toBe('elevenlabs');
+    expect(voiceBackendFor('direct', agent, 'device')).toBe('local');
   });
 });
 

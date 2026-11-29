@@ -931,7 +931,13 @@ export const api = {
     request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/deny`, { method: 'POST' }),
   // Pairing: complete a QR-initiated pair using the nonce shown on an
   // already-linked surface. Server returns a fresh JWT for this device.
-  pairComplete: (body: { nonce: string; devicePublicKey: string; clientType: 'surface-mobile' }) =>
+  pairComplete: (body: {
+    nonce: string;
+    devicePublicKey: string;
+    clientType: 'surface-mobile';
+    deviceId: string;
+    label: string;
+  }) =>
     request<{ credential: string; accountId: string; surfaceId: string }>(
       '/api/auth/pair/complete',
       { method: 'POST', body },
