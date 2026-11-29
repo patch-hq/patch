@@ -157,6 +157,18 @@ test('pickHost: an empty --host names no host, even with one host registered', a
   assert.equal(pickHost(hosts, 'd-a'), 'd-abc');
 });
 
+test('pickHost: a name matches ignoring case, and an exact name wins over a folded one', async () => {
+  const { pickHost } = await import('../src/commands/hosts.js');
+  const hosts = [
+    { hostId: 'd-abc', hostName: 'Netcup', online: true },
+    { hostId: 'd-def', hostName: 'Mac', online: true },
+  ];
+  assert.equal(pickHost(hosts, 'netcup'), 'd-abc');
+  assert.equal(pickHost(hosts, ' MAC '), 'd-def');
+  const both = [...hosts, { hostId: 'd-ghi', hostName: 'netcup', online: true }];
+  assert.equal(pickHost(both, 'netcup'), 'd-ghi');
+});
+
 test('withHost: a remote call carries its machine id in the body, a local one does not', async () => {
   const { withHost } = await import('../src/commands/hosts.js');
   assert.deepEqual(withHost({}, 'd-abc'), { hostId: 'd-abc' });
