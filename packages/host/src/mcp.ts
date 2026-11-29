@@ -960,7 +960,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         'for an independent user-visible chat and patch_send_to for an existing independent chat. ' +
         "The child follows this chat's account lock, else the shared account order (failing over " +
         'when an account is spent); `account` locks it to one account instead (see ' +
-        'patch_list_accounts). A waited result names the account the child ran on.',
+        'patch_list_accounts). A waited result names the account the child ran on. ' +
+        "Don't ask it to message you when done; its final reply comes back on its own.",
       inputSchema: {
         prompt: z.string().min(1),
         title: z
