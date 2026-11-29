@@ -17,7 +17,6 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { PhoneCommand } from '@patch/wire';
 import { strictArgsSchema } from './toolArgs.js';
-import { withSpokenTimes } from './spokenTime.js';
 
 export interface PatchToolsServerOptions {
   /** UDS path for host control HTTP. */
@@ -198,7 +197,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/peek/${encodeURIComponent(chatId)}${qs ? `?${qs}` : ''}`,
       });
-      return toolResult(withSpokenTimes(peeked, Date.now()));
+      return toolResult(peeked);
     },
   );
 
@@ -1504,7 +1503,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/history/${encodeURIComponent(chatId)}${qs ? `?${qs}` : ''}`,
       });
-      return toolResult(withSpokenTimes(res, Date.now()));
+      return toolResult(res);
     },
   );
 
@@ -1525,7 +1524,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/chats${qs ? `?${qs}` : ''}`,
       });
-      return toolResult(withSpokenTimes(res, Date.now()));
+      return toolResult(res);
     },
   );
 
@@ -1575,7 +1574,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/chats?${params.toString()}`,
       });
-      return toolResult(withSpokenTimes(res, Date.now()));
+      return toolResult(res);
     },
   );
 
@@ -1602,7 +1601,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/search-chats?${params.toString()}`,
       });
-      return toolResult(withSpokenTimes(res, Date.now()));
+      return toolResult(res);
     },
   );
 
@@ -1640,7 +1639,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         method: 'GET',
         path: `/internal/activity?${params.toString()}`,
       });
-      return toolResult(withSpokenTimes(res, Date.now()));
+      return toolResult(res);
     },
   );
 

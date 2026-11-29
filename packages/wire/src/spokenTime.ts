@@ -1,13 +1,11 @@
-// The one place a moment from another chat becomes text an agent can read or a
-// voice can say (spec/07 § Times in what the voice and the Manager read). Every
-// tool that shows another chat's record — the voice's find_chats / chat_status
-// and its pushed replies, the cross-chat MCP tools — goes through here, so a
-// time never reaches an agent as a bare number or a bare "9 minutes ago".
+// The one place a moment becomes text an agent can read or a voice can say
+// (spec/07 § Times in what the voice and the Manager read). Every time an agent
+// is shown, on the host or the server, goes through here in the account's
+// zone (`SharedSettings.timezone`), and every time names that zone, so a time
+// never reaches an agent as a bare number, a bare "9 minutes ago" or a clock
+// time in a zone it has to guess.
 
-/** The zone times are told in: this host's own. */
-export function hostTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
+import { assertValidTimeZone } from './cron-tz.js';
 
 interface Wall {
   year: string;
@@ -16,9 +14,11 @@ interface Wall {
   weekday: string;
   hour: string;
   minute: string;
+  zone: string;
 }
 
 function wall(at: number, timeZone: string): Wall {
+  assertValidTimeZone(timeZone);
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone,
     hourCycle: 'h23',
@@ -28,6 +28,7 @@ function wall(at: number, timeZone: string): Wall {
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZoneName: 'short',
   }).formatToParts(new Date(at));
   const get = (t: string): string => parts.find((p) => p.type === t)!.value;
   return {
@@ -37,6 +38,7 @@ function wall(at: number, timeZone: string): Wall {
     weekday: get('weekday'),
     hour: get('hour'),
     minute: get('minute'),
+    zone: get('timeZoneName'),
   };
 }
 
@@ -55,24 +57,24 @@ export function relativeWords(ms: number): string {
   return future ? `in ${span}` : `${span} ago`;
 }
 
-/** The clock time, with the day when it is not today: "08:14", "Friday 27 November 08:14". */
-export function spokenClock(at: number, now: number, timeZone: string = hostTimeZone()): string {
+/** The clock time and zone, with the day when it is not today: "08:14 GMT", "Friday 27 November 08:14 GMT". */
+export function spokenClock(at: number, now: number, timeZone: string): string {
   const w = wall(at, timeZone);
   const n = wall(now, timeZone);
-  const clock = `${w.hour}:${w.minute}`;
+  const clock = `${w.hour}:${w.minute} ${w.zone}`;
   if (w.year === n.year && w.month === n.month && w.day === n.day) return clock;
   const year = w.year === n.year ? '' : ` ${w.year}`;
   return `${w.weekday} ${w.day} ${w.month}${year} ${clock}`;
 }
 
-/** The current moment with its day, so an agent can place every other time against it: "Sunday 29 November 08:14". */
-export function spokenNow(now: number, timeZone: string = hostTimeZone()): string {
+/** The current moment with its day and zone, so an agent can place every other time against it: "Sunday 29 November 08:14 GMT". */
+export function spokenNow(now: number, timeZone: string): string {
   const w = wall(now, timeZone);
-  return `${w.weekday} ${w.day} ${w.month} ${w.hour}:${w.minute}`;
+  return `${w.weekday} ${w.day} ${w.month} ${w.hour}:${w.minute} ${w.zone}`;
 }
 
-/** A moment as an agent is told it: the clock time, then how long ago: "08:14, 9 min ago". */
-export function spokenTime(at: number, now: number, timeZone: string = hostTimeZone()): string {
+/** A moment as an agent is told it: the clock time, then how long ago: "08:14 GMT, 9 min ago". */
+export function spokenTime(at: number, now: number, timeZone: string): string {
   return `${spokenClock(at, now, timeZone)}, ${relativeWords(now - at)}`;
 }
 
@@ -81,10 +83,10 @@ const TIME_KEYS = ['ts', 'createdAt', 'lastUpdated', 'at', 'start', 'end'] as co
 
 /**
  * A copy of a tool's JSON answer with every moment in it also told in words:
- * `{ ts: 1700000000000 }` becomes `{ ts: 1700000000000, tsSpoken: "08:14, 9 min ago" }`,
+ * `{ ts: 1700000000000 }` becomes `{ ts: 1700000000000, tsSpoken: "08:14 GMT, 9 min ago" }`,
  * at any depth, so a list, a record page or a chat state needs no code of its own.
  */
-export function withSpokenTimes<T>(payload: T, now: number, timeZone: string = hostTimeZone()): T {
+export function withSpokenTimes<T>(payload: T, now: number, timeZone: string): T {
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(walk);
     if (v === null || typeof v !== 'object') return v;

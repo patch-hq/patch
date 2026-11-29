@@ -1,8 +1,9 @@
 // Settings → Account: which account and server this surface is on, and taking
 // this surface off it.
 
-import type { JSX } from 'react';
+import { useMemo, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { timeZoneChoices } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { forgetAccountOnDevice } from '../../lib/forgetAccountOnDevice.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -16,6 +17,8 @@ export function AccountPage(): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
   const syncPosition = usePreferencesStore((s) => s.preferences.syncPosition);
   const prefsLoaded = usePreferencesStore((s) => s.loaded);
+  const timezone = usePreferencesStore((s) => s.preferences.timezone);
+  const zones = useMemo(() => timeZoneChoices(timezone), [timezone]);
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.me() });
   const { data: health } = useQuery({ queryKey: ['healthz'], queryFn: () => api.healthz() });
   const { data: relay } = useQuery({
@@ -96,6 +99,28 @@ export function AccountPage(): JSX.Element {
             onChange={(next) => void patchShared('sync position', { syncPosition: next })}
             testid="sync-position-toggle"
           />
+        </Row>
+      </Group>
+      <Group testid="settings-timezone">
+        <Row
+          title="Time zone"
+          sub="Every time an agent or the voice is told is in this zone."
+          testid="timezone-row"
+        >
+          <select
+            aria-label="Time zone"
+            value={timezone}
+            disabled={!prefsLoaded}
+            data-testid="timezone-select"
+            onChange={(e) => void patchShared('time zone', { timezone: e.target.value })}
+          >
+            {timezone === '' ? <option value="">Not set</option> : null}
+            {zones.map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
+          </select>
         </Row>
       </Group>
       <Group label="This device" testid="settings-session">

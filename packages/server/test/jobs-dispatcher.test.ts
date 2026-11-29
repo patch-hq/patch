@@ -1988,8 +1988,13 @@ describe('JobDispatcher', () => {
       const link = new InProcessHostLink();
       link.setStatus('offline');
       const clock = { now: Date.UTC(2026, 9, 16, 3, 0, 0) };
-      const late: Array<{ jobId: string; hostId: string | null; dueAt: number; jobName: string }> =
-        [];
+      const late: Array<{
+        jobId: string;
+        hostId: string | null;
+        dueAt: number;
+        jobName: string;
+        due: string;
+      }> = [];
       const disp = new TrackedJobDispatcher({
         dataDir: dir,
         logs: new JobLogs(dir),
@@ -1999,6 +2004,7 @@ describe('JobDispatcher', () => {
         ackTimeoutMs: 50,
         nowMs: () => clock.now,
         onLate: (info) => late.push(info),
+        timeZone: () => 'Europe/Paris',
       });
       return { link, clock, late, disp };
     }
@@ -2022,6 +2028,7 @@ describe('JobDispatcher', () => {
         jobName: 'Daily reset',
         hostId: 'd1',
         dueAt: Date.UTC(2026, 9, 16, 3, 0, 0),
+        due: '05:00 CEST',
       });
       disp.close();
     });
@@ -2042,6 +2049,7 @@ describe('JobDispatcher', () => {
         logger: silentLogger,
         nowMs: () => clock.now,
         onLate: (i) => late2.push(i),
+        timeZone: () => 'Europe/Paris',
       });
       disp2.checkLate();
       expect(late).toHaveLength(1);
@@ -2049,7 +2057,7 @@ describe('JobDispatcher', () => {
       disp2.close();
     });
 
-    it('labels a late spawn "ran late (due HH:MM)" in the job timezone when the host returns', () => {
+    it('labels a late spawn "ran late (due HH:MM zone)" in the account zone when the host returns', () => {
       const { link, clock, disp } = lateSetup();
       disp.dispatch(cronJob(), {}, 'cron');
       clock.now += 6 * 60 * MIN;
@@ -2057,8 +2065,8 @@ describe('JobDispatcher', () => {
       expect(link.sent).toHaveLength(1);
       const ev = link.sent[0]!.event as { type: string; name?: string };
       expect(ev.type).toBe('chat.spawn_request');
-      // 03:00 UTC on 16 Oct is 04:00 in London (BST).
-      expect(ev.name).toBe('Daily reset — ran late (due 04:00)');
+      // 03:00 UTC on 16 Oct is 05:00 in the account's zone (Paris, CEST), whatever zone the job's cron is in.
+      expect(ev.name).toBe('Daily reset — ran late (due 05:00 CEST)');
       disp.close();
     });
 
@@ -2088,7 +2096,7 @@ describe('JobDispatcher', () => {
       // c_abc's host is unknown to this link, so it is addressed to no host and flushes.
       const ev = link.sent[0]!.event as { type: string; message: string };
       expect(ev.type).toBe('chat.input');
-      expect(ev.message.startsWith('[Ran late (due 04:00)')).toBe(true);
+      expect(ev.message.startsWith('[Ran late (due 05:00 CEST)')).toBe(true);
       disp.close();
     });
   });

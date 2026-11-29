@@ -9,6 +9,7 @@
 
 import { AccountRefusal, AccountState } from './accountState.js';
 import { z } from 'zod';
+import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
   DEFAULT_VOICE_AGENT,
@@ -2879,6 +2880,17 @@ export const SharedSettings = z
     goalRefusalLimit: z.number().int().positive(),
     /** How far the judge trusts the agent: 1 its last message, 2 the recent chat, 3 nothing (it checks the resources). */
     goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    /**
+     * The account's IANA time zone (spec/01 § Settings): what every time an
+     * agent or the voice is shown is told in, and what quiet hours and the
+     * rotation time are read in. Empty until the first surface sets it.
+     */
+    timezone: z.string().refine(
+      (tz) => tz === '' || isValidTimeZone(tz),
+      (tz) => ({
+        message: `invalid IANA timezone: "${tz}"`,
+      }),
+    ),
     quietHoursStart: TimeOfDay,
     quietHoursEnd: TimeOfDay,
     addressWord: z.string().min(1).max(32),
@@ -3146,6 +3158,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   goalModel: DEFAULT_GOAL_MODEL,
   goalRefusalLimit: DEFAULT_GOAL_REFUSAL_LIMIT,
   goalStringency: DEFAULT_GOAL_STRINGENCY,
+  timezone: '',
   quietHoursStart: '23:00',
   quietHoursEnd: '07:00',
   addressWord: 'patch',

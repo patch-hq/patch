@@ -1962,7 +1962,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
     }
   });
 
-  it('schedules with `in`, with `at`, and with `notAfter` (200 + fireAt/fireAtIso)', async () => {
+  it('schedules with `in`, with `at`, and with `notAfter` (200 + fireAt/fireAtSpoken)', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
@@ -1974,7 +1974,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         payload: { chatId, message: 'ping', in: '10m' },
       });
       expect(withIn.statusCode).toBe(200);
-      expect(typeof withIn.json().fireAtIso).toBe('string');
+      expect(typeof withIn.json().fireAtSpoken).toBe('string');
 
       const withAt = await app.inject({
         method: 'POST',

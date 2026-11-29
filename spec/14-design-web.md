@@ -1107,6 +1107,7 @@ option label at any window width — so no value is shown truncated.
 - Connection — server origin this surface is connected to + that server's git
   SHA (`GET /api/healthz`), so a stale packaged app can't masquerade as current.
   (No Appearance/theme control — the theme always follows the OS; see § Theming.)
+- Time zone — the account's zone (`01-server.md` § Settings, `timezone`), picked from every zone the browser knows. With none set, the first surface that opens sets its own device's zone without asking. After that, when this device's zone differs from the setting (the user travelled), a small prompt sits at the bottom right: "Your computer is on Europe/Paris. Use that for Patch?" with Update (makes it the account zone) and Not now. Not now is remembered on this device for that zone, and the prompt comes back only when the device's zone changes again. The desktop app is the same surface and asks the same way.
 - Remote access — shown only on a server that has a relay (`10-auth.md` §
   Relay): whether devices can reach it through the relay right now, and how many
   are connected; when the relay cannot be reached, why.

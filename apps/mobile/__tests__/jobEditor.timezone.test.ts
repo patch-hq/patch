@@ -10,8 +10,7 @@ import { describe, it, expect } from 'vitest';
 import type { Job } from '@patch/wire/jobs';
 import { JobCreateBody } from '@patch/wire/jobs';
 import {
-  DEFAULT_FORM,
-  deviceTimeZone,
+  defaultForm,
   type FormState,
   formToBody,
   jobToForm,
@@ -22,7 +21,7 @@ const HOST = 'd1';
 
 function form(overrides: Partial<FormState>): FormState {
   return {
-    ...DEFAULT_FORM,
+    ...defaultForm('Europe/London'),
     name: 'daily email update',
     spawnHostId: HOST,
     spawnFolder: '/work',
@@ -44,15 +43,10 @@ function storedJob(trigger: Job['trigger']): Job {
   };
 }
 
-describe('deviceTimeZone / DEFAULT_FORM', () => {
-  it('reports a zone this runtime can actually resolve', () => {
-    const tz = deviceTimeZone();
-    expect(tz.length).toBeGreaterThan(0);
-    expect(() => new Intl.DateTimeFormat('en-US', { timeZone: tz })).not.toThrow();
-  });
-
-  it('a NEW job starts on the device zone — typing 9am should mean local 9am', () => {
-    expect(DEFAULT_FORM.cronTimezone).toBe(deviceTimeZone());
+describe('defaultForm', () => {
+  it('a NEW job starts on the account zone — typing 9am should mean 9am there', () => {
+    expect(defaultForm('Europe/Paris').cronTimezone).toBe('Europe/Paris');
+    expect(defaultForm('Europe/Paris').recurrenceTimezone).toBe('Europe/Paris');
   });
 });
 
@@ -90,21 +84,22 @@ describe('jobToForm', () => {
   it('loads a stored zone verbatim', () => {
     const f = jobToForm(
       storedJob({ type: 'cron', expression: '0 9 * * *', timezone: 'Europe/London' }),
+      'Asia/Tokyo',
     );
     expect(f.cronTimezone).toBe('Europe/London');
   });
 
   it('reads a pre-timezone job as UTC — NOT the device zone', () => {
-    const f = jobToForm(storedJob({ type: 'cron', expression: '0 9 * * *' }));
+    const f = jobToForm(storedJob({ type: 'cron', expression: '0 9 * * *' }), 'Asia/Tokyo');
     expect(f.cronTimezone).toBe('UTC');
   });
 
   // The strip regression: any unrelated edit used to be able to move a job.
   it('round-trips an untouched job without gaining or losing a zone', () => {
     const zoned = storedJob({ type: 'cron', expression: '0 9 * * *', timezone: 'Europe/London' });
-    expect(formToBody(jobToForm(zoned)).trigger).toEqual(zoned.trigger);
+    expect(formToBody(jobToForm(zoned, 'Europe/London')).trigger).toEqual(zoned.trigger);
     const bare = storedJob({ type: 'cron', expression: '0 9 * * *' });
-    expect(formToBody(jobToForm(bare)).trigger).toEqual(bare.trigger);
+    expect(formToBody(jobToForm(bare, 'Europe/London')).trigger).toEqual(bare.trigger);
   });
 });
 

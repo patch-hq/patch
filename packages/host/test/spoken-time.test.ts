@@ -1,5 +1,6 @@
-// spec/07 § Times in what the voice and the Manager read — the one formatter
-// every cross-chat tool uses, and the MCP tools that go through it.
+// spec/07 § Times in what the voice and the Manager read: the MCP tools an
+// agent calls tell their times in the account's zone, zone named. (The
+// formatter's own cases are in packages/wire/test/spoken-time.test.ts.)
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync } from 'node:fs';
@@ -14,97 +15,39 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import {
-  relativeWords,
-  spokenClock,
-  spokenNow,
-  spokenTime,
-  withSpokenTimes,
-} from '../src/spokenTime.js';
+import { setAccountTimeZone } from '../src/accountTime.js';
 
-// Sunday 29 November 2026, 08:23 in London (UTC+0 in winter).
-const NOW = Date.UTC(2026, 10, 29, 8, 23);
 const MIN = 60_000;
-const HOUR = 60 * MIN;
-const LONDON = 'Europe/London';
-
-describe('spokenTime', () => {
-  it('today: the clock time and how long ago', () => {
-    expect(spokenTime(NOW - 9 * MIN, NOW, LONDON)).toBe('08:14, 9 min ago');
-    expect(spokenTime(NOW - 20_000, NOW, LONDON)).toBe('08:22, just now');
-  });
-
-  it('another day: the day comes with the time', () => {
-    expect(spokenTime(NOW - 26 * HOUR, NOW, LONDON)).toBe('Saturday 28 November 06:23, 26 h ago');
-    expect(spokenTime(NOW - 5 * 24 * HOUR, NOW, LONDON)).toBe(
-      'Tuesday 24 November 08:23, 5 days ago',
-    );
-  });
-
-  it('another year: the year is said', () => {
-    expect(spokenClock(Date.UTC(2025, 11, 31, 23, 5), NOW, LONDON)).toBe(
-      'Wednesday 31 December 2025 23:05',
-    );
-  });
-
-  it('is told in the zone it is given, with the day taken in that zone', () => {
-    // 23:30 UTC on 28 Nov is already the 29th in Auckland (UTC+13).
-    const at = Date.UTC(2026, 10, 28, 23, 30);
-    expect(spokenClock(at, NOW, 'Pacific/Auckland')).toBe('12:30');
-    expect(spokenClock(at, NOW, LONDON)).toBe('Saturday 28 November 23:30');
-  });
-
-  it('a time ahead reads as ahead', () => {
-    expect(relativeWords(-5 * MIN)).toBe('in 5 min');
-    expect(spokenTime(NOW + 2 * HOUR, NOW, LONDON)).toBe('10:23, in 2 h');
-  });
-
-  it('now carries its day', () => {
-    expect(spokenNow(NOW, LONDON)).toBe('Sunday 29 November 08:23');
-  });
-});
-
-describe('withSpokenTimes', () => {
-  it('adds a spoken sibling beside every moment, at any depth, and leaves the rest alone', () => {
-    const out = withSpokenTimes(
-      {
-        chat_state: {
-          lastUpdated: NOW - 9 * MIN,
-          lastMessages: [{ role: 'user', content: 'hi', seq: 1, ts: NOW - 2 * HOUR }],
-        },
-        events: [{ seq: 2, createdAt: NOW - 26 * HOUR }, { seq: 3 }],
-        note: 12,
-      },
-      NOW,
-      LONDON,
-    );
-    expect(out).toEqual({
-      chat_state: {
-        lastUpdated: NOW - 9 * MIN,
-        lastUpdatedSpoken: '08:14, 9 min ago',
-        lastMessages: [
-          { role: 'user', content: 'hi', seq: 1, ts: NOW - 2 * HOUR, tsSpoken: '06:23, 2 h ago' },
-        ],
-      },
-      events: [
-        {
-          seq: 2,
-          createdAt: NOW - 26 * HOUR,
-          createdAtSpoken: 'Saturday 28 November 06:23, 26 h ago',
-        },
-        { seq: 3 },
-      ],
-      note: 12,
-    });
-  });
-
-  it('a missing time (null) gets no spoken form', () => {
-    expect(withSpokenTimes({ ts: null }, NOW, LONDON)).toEqual({ ts: null });
-  });
-});
 
 // The chat tools an agent reads through MCP: every one tells its times in words.
 describe('cross-chat MCP tools carry spoken times', () => {
+  it('tells times in whichever zone the account is set to, naming it', async () => {
+    setAccountTimeZone('Pacific/Auckland');
+    try {
+      const res = (await client.callTool({ name: 'patch_list_chats', arguments: {} })) as {
+        content: { text: string }[];
+      };
+      const r = JSON.parse(res.content[0]!.text) as { chats: { lastUpdatedSpoken: string }[] };
+      expect(r.chats[0]!.lastUpdatedSpoken).toMatch(/GMT\+13, \d+ min ago$/);
+    } finally {
+      setAccountTimeZone('Europe/London');
+    }
+  });
+
+  it('with no account zone set, the tool says so instead of telling a time in a guessed zone', async () => {
+    setAccountTimeZone('');
+    try {
+      const res = (await client.callTool({ name: 'patch_list_chats', arguments: {} })) as {
+        isError?: boolean;
+        content: { text: string }[];
+      };
+      expect(res.isError).toBe(true);
+      expect(res.content[0]!.text).toMatch(/account time zone is not set/);
+    } finally {
+      setAccountTimeZone('Europe/London');
+    }
+  });
+
   const LOCAL_KEY = 'test-local-key';
   const home = mkdtempSync(join(tmpdir(), 'patch-spk-'));
   const daemon = new Daemon({
@@ -182,7 +125,8 @@ describe('cross-chat MCP tools carry spoken times', () => {
     };
     return JSON.parse(res.content[0]!.text);
   };
-  const SPOKEN = /^(\d\d:\d\d|[A-Z][a-z]+ \d+ [A-Z][a-z]+ \d\d:\d\d), (just now|\d+ min ago)$/;
+  const SPOKEN =
+    /^(\d\d:\d\d|[A-Z][a-z]+ \d+ [A-Z][a-z]+ \d\d:\d\d) (GMT|BST), (just now|\d+ min ago)$/;
 
   it('patch_peek: the chat, its last messages and its record entries', async () => {
     const r = (await call('patch_peek', { chatId: 'c1' })) as {

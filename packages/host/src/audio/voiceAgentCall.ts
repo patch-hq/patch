@@ -54,7 +54,8 @@ import {
 } from './voiceAgent.js';
 import { toolGroupOf } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
-import { spokenTime } from '../spokenTime.js';
+import { spokenTime } from '@patch/wire';
+import { accountTimeZone } from '../accountTime.js';
 import type { McpVoiceSet, VoiceToolbox } from './voiceTools.js';
 
 /** What a provider session does for its call. */
@@ -547,7 +548,7 @@ export class VoiceAgentCall {
             [
               `Chat: ${name}`,
               `Your message: ${message}`,
-              `Replied: ${spokenTime(Date.now(), Date.now())}`,
+              `Replied: ${spokenTime(Date.now(), Date.now(), accountTimeZone())}`,
             ],
             text,
           ),
@@ -565,7 +566,7 @@ export class VoiceAgentCall {
             [
               `Chat: ${name}`,
               `Your message: ${message}`,
-              `Failed: ${spokenTime(Date.now(), Date.now())}`,
+              `Failed: ${spokenTime(Date.now(), Date.now(), accountTimeZone())}`,
             ],
             `It failed: ${err.message}`,
           ),

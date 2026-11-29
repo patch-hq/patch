@@ -7,14 +7,8 @@ import type { LateFireInfo } from './dispatcher.js';
 
 export function lateFireHandler(log: NotificationLog): (info: LateFireInfo) => void {
   return (info) => {
-    const since = new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      ...(info.timezone !== undefined ? { timeZone: info.timezone } : {}),
-    }).format(info.dueAt);
     log.add({
-      message: `${info.jobName} has not run: host ${info.hostId ?? 'unknown'} unreachable since ${since}. It will run when the host is back.`,
+      message: `${info.jobName} has not run: host ${info.hostId ?? 'unknown'} unreachable since ${info.due}. It will run when the host is back.`,
       importance: 'silent',
       jobId: info.jobId,
     });

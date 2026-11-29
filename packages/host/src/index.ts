@@ -18,6 +18,7 @@ import type { AcpLogin } from './acpLogin.js';
 import { AcpBackend } from './acpBackend.js';
 import { CodexAccounts, CODEX_BACKEND_ID } from './codexAccounts.js';
 import { createSleepGuard } from './sleepGuard.js';
+import { setAccountTimeZone } from './accountTime.js';
 import { createSleepWatch } from './sleepWatch.js';
 import { CodexBackend } from './codexBackend.js';
 import { CodexSessions } from './codexSessions.js';
@@ -2608,6 +2609,7 @@ async function startHost(
   let endpointKeys: Record<string, string> | undefined;
   const applySharedHostSettings = (shared: SharedSettings): void => {
     experimentalFeatures = shared.experimentalFeatures;
+    setAccountTimeZone(shared.timezone);
     if (shared.agentIdentity.enabled !== webBotAuthEnabled) {
       webBotAuthEnabled = shared.agentIdentity.enabled;
       daemon.setWebBotAuth(webBotAuthEnabled ? webBotAuth : undefined);

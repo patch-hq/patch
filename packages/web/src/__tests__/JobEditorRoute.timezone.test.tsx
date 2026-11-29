@@ -11,10 +11,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { JobEditorRoute, browserTimeZone, timeZoneOptions } from '../routes/JobEditorRoute.js';
+import { JobEditorRoute, timeZoneOptions } from '../routes/JobEditorRoute.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { sharedState } from './sharedHelpers.js';
+
+const ACCOUNT_ZONE = 'Europe/Paris';
 
 const FOLDERS_BODY = {
   hosts: [{ hostId: 'd1', roots: ['/Users/tom/projects/portfolio'], recent: [] }],
@@ -133,6 +137,7 @@ function makeChatRow(chatId: string, folder: string) {
 
 describe('cron timezone in the job editor', () => {
   beforeEach(() => {
+    usePreferencesStore.getState().apply(sharedState({ settings: { timezone: ACCOUNT_ZONE } }));
     usePresenceStore
       .getState()
       .setHosts([{ hostId: 'd1', online: true, lastSeenAt: null, host: null, accounts: [] }]);
@@ -157,20 +162,20 @@ describe('cron timezone in the job editor', () => {
       expect(opts.filter((z) => z === 'UTC')).toHaveLength(1);
     });
 
-    it('always contains this browser’s own zone, so opening a job cannot rewrite it', () => {
-      expect(timeZoneOptions()).toContain(browserTimeZone());
+    it('always contains the account’s zone, so opening a job cannot rewrite it', () => {
+      expect(timeZoneOptions()).toContain(ACCOUNT_ZONE);
     });
   });
 
-  it('a NEW job defaults to this browser’s zone and shows it in the readout', () => {
+  it('a NEW job defaults to the account’s zone and shows it in the readout', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => defaultRoute(String(url))),
     );
     renderNew();
     const select = screen.getByTestId('job-cron-timezone') as HTMLSelectElement;
-    expect(select.value).toBe(browserTimeZone());
-    expect(screen.getByTestId('job-cron-timezone-value')).toHaveTextContent(browserTimeZone());
+    expect(select.value).toBe(ACCOUNT_ZONE);
+    expect(screen.getByTestId('job-cron-timezone-value')).toHaveTextContent(ACCOUNT_ZONE);
   });
 
   it('posts the chosen zone alongside the UNCHANGED expression', async () => {

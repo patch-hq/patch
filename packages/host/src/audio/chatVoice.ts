@@ -31,7 +31,8 @@ import {
   type RealCharge,
 } from './voiceCost.js';
 import type { VoiceLedger } from './voiceLedger.js';
-import { spokenTime } from '../spokenTime.js';
+import { spokenTime } from '@patch/wire';
+import { accountTimeZone } from '../accountTime.js';
 import {
   ageWords,
   relayPush,
@@ -370,8 +371,8 @@ export function createChatVoice(deps: {
             relay.handoffAnswer,
             [
               `Request: ${r.request}`,
-              `Sent: ${spokenTime(r.sentAt, now())}`,
-              `Answered: ${spokenTime(now(), now())}`,
+              `Sent: ${spokenTime(r.sentAt, now(), accountTimeZone())}`,
+              `Answered: ${spokenTime(now(), now(), accountTimeZone())}`,
               ...where,
             ],
             answer,
@@ -380,8 +381,8 @@ export function createChatVoice(deps: {
             relay.failure,
             [
               `Request: ${r.request}`,
-              `Sent: ${spokenTime(r.sentAt, now())}`,
-              `Failed: ${spokenTime(now(), now())}`,
+              `Sent: ${spokenTime(r.sentAt, now(), accountTimeZone())}`,
+              `Failed: ${spokenTime(now(), now(), accountTimeZone())}`,
               ...where,
             ],
             `It failed: ${outcome.error}`,
@@ -427,7 +428,7 @@ export function createChatVoice(deps: {
       session.pushMessage(
         relayPush(
           deps.relayInstructions().unprompted,
-          [`Replied: ${spokenTime(now(), now())}`],
+          [`Replied: ${spokenTime(now(), now(), accountTimeZone())}`],
           cap(reply, PUSH_MAX_CHARS),
         ),
       );
@@ -478,7 +479,7 @@ export function createChatVoice(deps: {
     lines.push(
       last === null
         ? 'It has not written a message yet.'
-        : `Its last message (${spokenTime(last.at, t)}): ${cap(last.text, 600)}`,
+        : `Its last message (${spokenTime(last.at, t, accountTimeZone())}): ${cap(last.text, 600)}`,
     );
     return lines;
   }
@@ -570,9 +571,11 @@ export function createChatVoice(deps: {
               : r.state === 'working'
                 ? `being worked on for ${ageWords(t - (r.startedAt ?? r.sentAt))}`
                 : r.state === 'answered'
-                  ? `answered (${spokenTime(r.endedAt ?? t, t)}); the answer was given to you`
-                  : `failed (${spokenTime(r.endedAt ?? t, t)}): ${r.error ?? 'no reason given'}`;
-          lines.push(`- "${r.request}"${where}: ${state}; sent ${spokenTime(r.sentAt, t)}.`);
+                  ? `answered (${spokenTime(r.endedAt ?? t, t, accountTimeZone())}); the answer was given to you`
+                  : `failed (${spokenTime(r.endedAt ?? t, t, accountTimeZone())}): ${r.error ?? 'no reason given'}`;
+          lines.push(
+            `- "${r.request}"${where}: ${state}; sent ${spokenTime(r.sentAt, t, accountTimeZone())}.`,
+          );
         }
       }
       lines.push(...chatNowLines(chatId));

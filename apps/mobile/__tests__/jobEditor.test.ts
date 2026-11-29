@@ -6,7 +6,7 @@ import type { Job } from '@patch/wire/jobs';
 import { JobAction, JobCreateBody } from '@patch/wire/jobs';
 import {
   buildGroupOptions,
-  DEFAULT_FORM,
+  defaultForm,
   type FormState,
   formToBody,
   jobToForm,
@@ -21,12 +21,10 @@ import { parseNaturalSchedule, describeCron } from '../src/lib/naturalCron';
 // refusal clear it explicitly.
 const HOST = 'd1';
 
-// `DEFAULT_FORM.cronTimezone` is the DEVICE's zone, so leaving it alone would
-// make every body assertion below depend on where the test host happens to
-// be. Pin it to UTC (which `formToBody` omits) so the shapes are stable; the
+// Pin the zone to UTC (which `formToBody` omits) so the shapes are stable; the
 // zone's own behaviour is covered in jobEditor.timezone.test.ts.
 function form(overrides: Partial<FormState>): FormState {
-  return { ...DEFAULT_FORM, cronTimezone: 'UTC', spawnHostId: HOST, ...overrides };
+  return { ...defaultForm('UTC'), spawnHostId: HOST, ...overrides };
 }
 
 describe('buildGroupOptions', () => {
@@ -416,7 +414,7 @@ describe('jobToForm', () => {
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go', skill: 'x' },
     };
-    const f = jobToForm(job);
+    const f = jobToForm(job, 'Europe/London');
     expect(f.name).toBe('Brief');
     expect(f.triggerType).toBe('cron');
     expect(f.cronExpression).toBe('30 8 * * 1');
@@ -435,7 +433,7 @@ describe('jobToForm', () => {
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
-    const f = jobToForm(job);
+    const f = jobToForm(job, 'Europe/London');
     expect(f.triggerType).toBe('follows');
     expect(f.followsJobId).toBe('j_ABC');
     expect(f.followsAny).toBe(true);
@@ -450,7 +448,7 @@ describe('jobToForm', () => {
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
-    const f = jobToForm(job);
+    const f = jobToForm(job, 'Europe/London');
     expect(f.followsAny).toBe(false);
     expect(formToBody(f).trigger).toEqual({ type: 'follows', jobId: 'j_ABC' });
   });
@@ -464,7 +462,7 @@ describe('jobToForm', () => {
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
-    expect(jobToForm(job).group).toBe('Home');
+    expect(jobToForm(job, 'Europe/London').group).toBe('Home');
   });
 
   it('a job with no stored permission mode loads as Auto', () => {
@@ -475,7 +473,7 @@ describe('jobToForm', () => {
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
-    expect(jobToForm(job).spawnPermissionMode).toBe('auto');
+    expect(jobToForm(job, 'Europe/London').spawnPermissionMode).toBe('auto');
   });
 
   it('loads a webhook-trigger job into the webhook fields', () => {
@@ -486,7 +484,7 @@ describe('jobToForm', () => {
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
-    const f = jobToForm(job);
+    const f = jobToForm(job, 'Europe/London');
     expect(f.triggerType).toBe('webhook');
     expect(f.webhookScheme).toBe('hmac-sha256');
     expect(f.webhookSecret).toBe('s3cret');
@@ -500,7 +498,7 @@ describe('jobToForm', () => {
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
-    const f = jobToForm(job);
+    const f = jobToForm(job, 'Europe/London');
     expect(f.webhookSecret).toBe('');
   });
 
@@ -512,7 +510,7 @@ describe('jobToForm', () => {
       filter: 'x',
       action: { type: 'message', chatId: 'c9', prompt: 'p' },
     };
-    const f = jobToForm(job);
+    const f = jobToForm(job, 'Europe/London');
     expect(f.actionType).toBe('message');
     expect(f.messageChatId).toBe('c9');
     expect(f.messagePrompt).toBe('p');
@@ -527,7 +525,7 @@ describe('jobToForm', () => {
       filter: null,
       action: { type: 'message', chatId: 'c9', skill: 's1' },
     };
-    const f = jobToForm(job);
+    const f = jobToForm(job, 'Europe/London');
     expect(f.messagePrompt).toBe('');
     expect(f.messageSkill).toBe('s1');
   });
@@ -540,7 +538,7 @@ describe('jobToForm', () => {
       filter: null,
       action: { type: 'continue', hostId: 'd1', folder: '/p', skill: 's' },
     };
-    const body = formToBody(jobToForm(job));
+    const body = formToBody(jobToForm(job, 'Europe/London'));
     expect(body.trigger).toEqual({ type: 'cron', expression: '0 12 * * *' });
     expect(body.action).toEqual({ type: 'continue', hostId: 'd1', folder: '/p', skill: 's' });
   });
@@ -557,7 +555,7 @@ describe('jobToForm', () => {
         filter: null,
         action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
       };
-      const f = jobToForm(job);
+      const f = jobToForm(job, 'Europe/London');
       expect(f.spawnModel).toBe('');
       expect(formToBody(f).action).not.toHaveProperty('model');
     });
@@ -576,7 +574,7 @@ describe('jobToForm', () => {
           model: 'claude-opus-5',
         },
       };
-      const f = jobToForm(job);
+      const f = jobToForm(job, 'Europe/London');
       expect(f.spawnModel).toBe('claude-opus-5');
       expect(formToBody(f).action).toEqual({
         type: 'spawn',
@@ -601,7 +599,7 @@ describe('jobToForm', () => {
           model: 'claude-haiku-4-5',
         },
       };
-      expect(formToBody(jobToForm(job)).action).toEqual({
+      expect(formToBody(jobToForm(job, 'Europe/London')).action).toEqual({
         type: 'continue',
         hostId: 'd1',
         folder: '/p',
@@ -624,13 +622,13 @@ describe('jobToForm', () => {
           model: 'claude-opus-5',
         },
       };
-      const body = formToBody({ ...jobToForm(job), spawnModel: '' });
+      const body = formToBody({ ...jobToForm(job, 'Europe/London'), spawnModel: '' });
       expect(body.action).not.toHaveProperty('model');
     });
 
     it('a message action never carries a model, even with one in form state', () => {
       const body = formToBody({
-        ...DEFAULT_FORM,
+        ...defaultForm('UTC'),
         name: 'Msg',
         actionType: 'message',
         messageChatId: 'c1',
@@ -688,7 +686,7 @@ describe('fields with no mobile control still survive a save', () => {
         startHidden: true,
       },
     };
-    const body = formToBody({ ...jobToForm(job), name: 'renamed' });
+    const body = formToBody({ ...jobToForm(job, 'Europe/London'), name: 'renamed' });
     expect(body.action).toEqual(job.action);
     // And it is still a body the server accepts.
     expect(JobCreateBody.safeParse(body).success).toBe(true);
@@ -706,7 +704,7 @@ describe('fields with no mobile control still survive a save', () => {
         permissionMode: 'acceptEdits',
       },
     };
-    const body = formToBody({ ...jobToForm(job), name: 'renamed' });
+    const body = formToBody({ ...jobToForm(job, 'Europe/London'), name: 'renamed' });
     expect(body.action).toEqual(job.action);
   });
 
@@ -724,7 +722,7 @@ describe('fields with no mobile control still survive a save', () => {
         startArchived: true,
       }),
     };
-    const form = jobToForm(job);
+    const form = jobToForm(job, 'Europe/London');
     expect(form.spawnHidden).toBe(true);
     const body = formToBody({ ...form, name: 'renamed' });
     expect(body.action).toEqual({
@@ -751,7 +749,7 @@ describe('fields with no mobile control still survive a save', () => {
         notifyOnComplete: false,
       },
     };
-    const body = formToBody({ ...jobToForm(job), name: 'renamed' });
+    const body = formToBody({ ...jobToForm(job, 'Europe/London'), name: 'renamed' });
     expect(body.action).toEqual(job.action);
     expect(JobCreateBody.safeParse(body).success).toBe(true);
   });
@@ -769,7 +767,7 @@ describe('fields with no mobile control still survive a save', () => {
         notifyOnComplete: false,
       },
     };
-    const body = formToBody({ ...jobToForm(job), name: 'renamed' });
+    const body = formToBody({ ...jobToForm(job, 'Europe/London'), name: 'renamed' });
     expect(body.action).toEqual(job.action);
     expect(JobCreateBody.safeParse(body).success).toBe(true);
   });
@@ -779,15 +777,21 @@ describe('fields with no mobile control still survive a save', () => {
       { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go', includePayload: false },
       { type: 'message', chatId: 'c1', prompt: 'go', includePayload: false },
     ] as const) {
-      const body = formToBody({ ...jobToForm({ ...base, action }), name: 'renamed' });
+      const body = formToBody({
+        ...jobToForm({ ...base, action }, 'Europe/London'),
+        name: 'renamed',
+      });
       expect(body.action).toEqual(action);
       expect(JobCreateBody.safeParse(body).success).toBe(true);
     }
     const redundant = formToBody(
-      jobToForm({
-        ...base,
-        action: { type: 'message', chatId: 'c1', prompt: 'go', includePayload: true },
-      }),
+      jobToForm(
+        {
+          ...base,
+          action: { type: 'message', chatId: 'c1', prompt: 'go', includePayload: true },
+        },
+        'Europe/London',
+      ),
     );
     expect(redundant.action).not.toHaveProperty('includePayload');
   });
@@ -800,7 +804,7 @@ describe('fields with no mobile control still survive a save', () => {
       ...base,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go', notifyOnComplete: true },
     };
-    const body = formToBody(jobToForm(job));
+    const body = formToBody(jobToForm(job, 'Europe/London'));
     expect(body.action).not.toHaveProperty('notifyOnComplete');
     expect(Object.keys(body.action).sort()).toEqual(['folder', 'hostId', 'prompt', 'type']);
   });
@@ -814,7 +818,7 @@ describe('fields with no mobile control still survive a save', () => {
       ...base,
       action: { type: 'continue', hostId: 'd1', folder: '/p', skill: 'app-update' },
     };
-    const body = formToBody(jobToForm(job));
+    const body = formToBody(jobToForm(job, 'Europe/London'));
     expect(Object.keys(body.action).sort()).toEqual(['folder', 'hostId', 'skill', 'type']);
     expect(JSON.stringify(body.action)).toBe(JSON.stringify(job.action));
   });

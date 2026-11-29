@@ -8,7 +8,7 @@ import { DateTimeField } from '../components/DateTimeField.js';
 import { PromptEditor } from '../components/PromptEditor.js';
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import type { Job, JobAction, JobCreateBody, JobTrigger, WebhookScheme } from '@patch/wire/jobs';
@@ -385,17 +385,6 @@ export function resolveSkillLink(input: {
 }
 
 /**
- * This browser's IANA zone, used as the default for a NEW cron job. Falls back
- * to `UTC` only when the runtime reports no zone at all (a jsdom/ICU-less
- * environment) — that is a missing capability, not a hidden error, and UTC is
- * also what the server does with a trigger carrying no zone.
- */
-export function browserTimeZone(): string {
-  const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return resolved && resolved.length > 0 ? resolved : 'UTC';
-}
-
-/**
  * Every zone this runtime knows, with `UTC` pinned first (it is the meaning of
  * a trigger with no `timezone`, so it must always be selectable). Read once at
  * module load — the list cannot change while the page is open.
@@ -407,12 +396,11 @@ export function timeZoneOptions(): string[] {
   // A zone the list somehow lacks (an older ICU, or the browser's own zone
   // reported under an alias) still has to be selectable, or opening an
   // existing job would silently rewrite its zone on save.
-  const here = browserTimeZone();
-  if (here !== 'UTC' && !rest.includes(here)) rest.push(here);
+  // The account's zone is always selectable, so opening a job cannot rewrite it.
+  const here = usePreferencesStore.getState().preferences.timezone;
+  if (here !== '' && here !== 'UTC' && !rest.includes(here)) rest.push(here);
   return ['UTC', ...rest.sort()];
 }
-
-const TIMEZONE_OPTIONS = timeZoneOptions();
 
 /** Weekday codes in display order, per spec/08 § Recurrence's RRULE fields. */
 const RECURRENCE_WEEKDAYS: ReadonlyArray<{ code: string; label: string }> = [
@@ -728,7 +716,7 @@ interface FormState {
   scriptTimeoutMs: string;
 }
 
-const DEFAULT_FORM: FormState = {
+const BASE_FORM: FormState = {
   name: '',
   group: '',
   autonomyPromptCustom: false,
@@ -739,14 +727,14 @@ const DEFAULT_FORM: FormState = {
   followsAny: false,
   scheduleText: '',
   cronExpression: '0 9 * * *',
-  cronTimezone: browserTimeZone(),
+  cronTimezone: '',
   recurrenceRule: 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
   recurrenceFrequency: 'WEEKLY',
   recurrenceWeekdays: ['SU'],
   recurrenceNth: '1',
   recurrenceMonths: [],
   recurrenceTimeHHMM: '09:00',
-  recurrenceTimezone: browserTimeZone(),
+  recurrenceTimezone: '',
   recurrenceNlText: '',
   webhookScheme: 'none',
   webhookSecret: '',
@@ -798,6 +786,12 @@ const DEFAULT_FORM: FormState = {
   scriptCommand: '',
   scriptTimeoutMs: '',
 };
+
+/** A new job's form: schedules are read in the account's zone unless the user picks another. */
+function defaultForm(): FormState {
+  const zone = usePreferencesStore.getState().preferences.timezone;
+  return { ...BASE_FORM, cronTimezone: zone, recurrenceTimezone: zone };
+}
 
 function randomSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -909,7 +903,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
   const draftKey = isNew ? 'new' : (id ?? 'new');
   const [form, setForm] = useState<FormState>(() => {
     const draft = isNew ? useJobDraftStore.getState().drafts.new : undefined;
-    return draft ? { ...DEFAULT_FORM, ...(draft as Partial<FormState>) } : DEFAULT_FORM;
+    return draft ? { ...defaultForm(), ...(draft as Partial<FormState>) } : defaultForm();
   });
   // True once the server copy (with any draft over it) is in `form`. State, not
   // `data !== undefined`: the render that first sees `data` still holds the blank
@@ -918,12 +912,15 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
   const [autonomyOpen, setAutonomyOpen] = useState(false);
   const accountAutonomyPrompt = usePreferencesStore((s) => s.preferences.jobAutonomyPrompt);
   const jobDefaultModel = usePreferencesStore((s) => s.preferences.jobDefaultModel);
+  const accountTimezone = usePreferencesStore((s) => s.preferences.timezone);
+  // timeZoneOptions reads the account zone, so it is the dependency.
+  const zoneOptions = useMemo(() => timeZoneOptions(), [accountTimezone]);
   // What the form looked like when it was last LOADED from the server or last
   // SAVED — the thing `form` is dirty against (spec/14 § Jobs view — Unsaved
   // changes). Held separately from `form` so the non-interactive writes that
   // set up the page (the server load, the most-recently-used host/folder seed)
   // can move both together and leave an untouched page clean.
-  const [baseline, setBaseline] = useState<FormState>(DEFAULT_FORM);
+  const [baseline, setBaseline] = useState<FormState>(defaultForm);
   // Raw-cron input is hidden by default — the natural-language Schedule field is
   // primary. Toggled on for advanced edits / unparseable phrases.
   const [showRawCron, setShowRawCron] = useState(false);
@@ -1726,7 +1723,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
                     setForm((f) => ({ ...f, cronTimezone: next }));
                   }}
                 >
-                  {TIMEZONE_OPTIONS.map((zone) => (
+                  {zoneOptions.map((zone) => (
                     <option key={zone} value={zone}>
                       {zone}
                     </option>
@@ -1884,7 +1881,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
                     setForm((f) => ({ ...f, recurrenceTimezone: next }));
                   }}
                 >
-                  {TIMEZONE_OPTIONS.map((zone) => (
+                  {zoneOptions.map((zone) => (
                     <option key={zone} value={zone}>
                       {zone}
                     </option>
@@ -2235,7 +2232,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
                     setForm((f) => ({ ...f, windowTimezone: next }));
                   }}
                 >
-                  {TIMEZONE_OPTIONS.map((zone) => (
+                  {zoneOptions.map((zone) => (
                     <option key={zone} value={zone}>
                       {zone}
                     </option>
@@ -3064,7 +3061,7 @@ function RunRow({ run, jobId }: { run: JobRun; jobId: string }): JSX.Element {
 }
 
 function jobToForm(job: Job): FormState {
-  const f: FormState = { ...DEFAULT_FORM };
+  const f: FormState = defaultForm();
   f.name = job.name;
   f.group = job.group ?? '';
   // spec/08 § Autonomy prompt: presence of a stored override is what

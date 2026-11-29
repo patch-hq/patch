@@ -75,6 +75,7 @@ import type {
   JobExecResultEvent,
   WireEvent,
 } from '@patch/wire';
+import { spokenClock } from '@patch/wire';
 import {
   ensureChatId,
   ensureChatKeySlug,
@@ -225,8 +226,8 @@ export interface LateFireInfo {
   dueAt: number;
   /** The chat the fire will land in, once it runs. */
   chatId: string;
-  /** The job's cron timezone, for showing `dueAt` as its schedule reads. */
-  timezone?: string;
+  /** `dueAt` told in the account's zone, zone named ("03:00 GMT"). */
+  due: string;
 }
 
 /** A buffered fire counts as late — alerted, and labelled when it runs — past this. */
@@ -241,6 +242,8 @@ export interface DispatcherOptions {
    */
   onLate?: (info: LateFireInfo) => void;
   lateAfterMs?: number;
+  /** The account's time zone (`SharedSettings.timezone`), in which a late fire's due time is told. Throws while none is set. */
+  timeZone: () => string;
   hostLink: HostLink;
   logger: Logger;
   /** Run log — the dispatcher owns the run entry for every fire it takes. */
@@ -485,9 +488,8 @@ interface GatingFire {
 }
 
 interface PendingEntry {
-  /** The job's name and cron timezone when the fire was buffered, for the late alert and label. */
+  /** The job's name when the fire was buffered, for the late alert and label. */
   jobName?: string;
-  timezone?: string;
   /** Set once `onLate` has been called for this fire, so a restart does not repeat it. */
   lateNotified?: boolean;
   /** A passing gate's output, carried onto the run row this fire eventually writes. */
@@ -754,6 +756,7 @@ export class JobDispatcher {
   private readonly execFiresDir: string;
   private readonly onLate: ((info: LateFireInfo) => void) | undefined;
   private readonly lateAfterMs: number;
+  private readonly timeZone: () => string;
 
   constructor(opts: DispatcherOptions) {
     this.pendingDir = join(opts.dataDir, 'pending');
@@ -788,6 +791,7 @@ export class JobDispatcher {
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
     this.onLate = opts.onLate;
     this.lateAfterMs = opts.lateAfterMs ?? DEFAULT_LATE_AFTER_MS;
+    this.timeZone = opts.timeZone;
     if (!existsSync(this.pendingDir)) mkdirSync(this.pendingDir, { recursive: true });
     // Slots and queued fires are server-owned state that must outlive a
     // restart (spec/08 ## Concurrency), so both are read back at construction:
@@ -2562,9 +2566,6 @@ export class JobDispatcher {
     const filename = `${job.id}-${fireId}.jsonl`;
     const entry: PendingEntry = {
       jobName: job.name,
-      ...(job.trigger.type === 'cron' && job.trigger.timezone !== undefined
-        ? { timezone: job.trigger.timezone }
-        : {}),
       jobId: job.id,
       fireId,
       event,
@@ -2761,8 +2762,19 @@ export class JobDispatcher {
         hostId: entry.hostId,
         dueAt: entry.createdAt,
         chatId: entry.chatId,
-        ...(entry.timezone !== undefined ? { timezone: entry.timezone } : {}),
+        due: this.dueText(entry.createdAt),
       });
+    }
+  }
+
+  private dueText(dueAt: number): string {
+    // A fire must never be lost over how its lateness is worded, so a missing
+    // zone is logged as an error and the time is said to be unknown.
+    try {
+      return spokenClock(dueAt, this.nowMs(), this.timeZone());
+    } catch (err) {
+      this.logger.error({ err }, 'job-dispatcher: cannot tell when a late fire was due');
+      return 'an unknown time (the account time zone is not set)';
     }
   }
 
@@ -2774,12 +2786,7 @@ export class JobDispatcher {
    */
   private labelIfLate(entry: PendingEntry): PendingEntry {
     if (this.nowMs() - entry.createdAt <= this.lateAfterMs) return entry;
-    const due = new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      ...(entry.timezone !== undefined ? { timeZone: entry.timezone } : {}),
-    }).format(entry.createdAt);
+    const due = this.dueText(entry.createdAt);
     const ev = entry.event;
     if (ev.type === 'chat.spawn_request') {
       const base = ev.name ?? entry.jobName ?? entry.jobId;

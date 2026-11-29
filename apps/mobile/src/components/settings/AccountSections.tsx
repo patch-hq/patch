@@ -14,7 +14,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
-import { Row, SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
+import { Field, Row, SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
 import { patchShared } from './sharedWrite';
 import { pushesToday, readLog, readTaskError } from '../../lib/handover';
 
@@ -37,6 +37,35 @@ function seededMe(): Me | null {
         },
       }
     : null;
+}
+
+/** The account's time zone, as an IANA name the server checks: a refused one is said in the server's words. */
+function TimeZoneRow({ current }: { current: string }): React.ReactElement {
+  const [zone, setZone] = React.useState(current);
+  React.useEffect(() => setZone(current), [current]);
+  return (
+    <Row
+      title="Time zone"
+      subtitle="Every time an agent or the voice is told is in this zone."
+      right={
+        <Field
+          testID="timezone-field"
+          accessibilityLabel="Time zone"
+          value={zone}
+          placeholder="Europe/London"
+          onChangeText={setZone}
+          style={{ width: 170 }}
+          onBlur={() => {
+            const next = zone.trim();
+            if (next === current) return;
+            void patchShared('Time zone', { timezone: next }).then((ok) => {
+              if (!ok) setZone(current);
+            });
+          }}
+        />
+      }
+    />
+  );
 }
 
 /** `patch.example.com` — the server's address without its scheme. */
@@ -70,6 +99,13 @@ export function AccountPage(): React.ReactElement {
               value={data.preferences.syncPosition}
               onChange={(next) => void patchShared('Sync position', { syncPosition: next })}
             />
+          </SettingsSection>
+        )}
+      </WithSettings>
+      <WithSettings testID="timezone-settings">
+        {(data) => (
+          <SettingsSection testID="settings-timezone">
+            <TimeZoneRow current={data.preferences.timezone} />
           </SettingsSection>
         )}
       </WithSettings>

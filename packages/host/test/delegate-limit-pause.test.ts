@@ -75,15 +75,8 @@ describe.each([true, false])(
       expect(msg).toContain('OUT OF CREDIT');
       expect(msg).not.toContain('FAILED');
       expect(msg).toContain('Work');
-      expect(msg).toContain(
-        new Date(RESETS_AT).toLocaleString('en-GB', {
-          day: 'numeric',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-          timeZoneName: 'short',
-        }),
-      );
+      // Told in the account's zone (London in this suite), zone named.
+      expect(msg).toMatch(/resumes automatically at .*\d\d:\d\d (GMT|BST)/);
       expect(daemon.listDelegates(parentChatId)).toEqual([
         expect.objectContaining({ id, status: 'running' }),
       ]);

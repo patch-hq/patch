@@ -34,6 +34,7 @@ describe('DELETE /api/cards/:id', () => {
     });
     cardChanges = 0;
     screens = new ScreenService({
+      timeZone: () => 'Europe/London',
       logger,
       screens: () => [],
       isOnline: () => false,

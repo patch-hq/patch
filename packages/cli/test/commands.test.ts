@@ -397,6 +397,8 @@ test('jobs create --cron --action spawn --folder --prompt: builds canonical body
     (req) => {
       if (req.url === '/api/jobs' && req.method === 'POST')
         return { status: 200, body: { id: 'job1' } };
+      if (req.url === '/api/settings/shared')
+        return { status: 200, body: { version: 1, settings: { timezone: 'Europe/London' } } };
       return { status: 404, body: { error: 'not found' } };
     },
     async (env) => {
