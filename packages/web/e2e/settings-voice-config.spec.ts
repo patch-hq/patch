@@ -71,13 +71,14 @@ test.describe('Settings — Voice calls', () => {
     await expect(page.getByTestId('settings-voice-agent')).toBeVisible();
   });
 
-  test('three providers, no Local; each choice appears once the one before is made', async ({
+  test('four providers, Local last; each choice appears once the one before is made', async ({
     page,
   }) => {
     await expect(page.getByTestId('voice-agent-provider').locator('button')).toHaveText([
       'Gemini',
       'OpenAI',
       'ElevenLabs',
+      'Local',
     ]);
     await expectChosen(page, 'voice-agent-provider', 'Gemini');
     await reportHost(page, CATALOG);
