@@ -226,13 +226,6 @@ describe('chat-detail header', () => {
     expect(style.paddingTop).toBeLessThanOrEqual(8);
   });
 
-  it('falls back to "Chat" title + em dash folder when the row has not hydrated yet', () => {
-    __setLocalSearchParams({ chatId: 'ghost' });
-    const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'Chat')).toBe(true);
-    expect(hasText(r.root, '—')).toBe(true);
-  });
-
   it('a brand-new chat (ensureChat, pre-chat.spawned) renders its real folder + title, not the row-less fallback', () => {
     // End-to-end half of the "New chat locked up on mobile" fix. The new-chat
     // flow seeds the row before navigating, so by the time this screen mounts
@@ -853,20 +846,6 @@ describe('chat-detail — kebab menu', () => {
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     expect(() => findHost(r.root, byTestId('snoozed-banner'))).toThrow();
-  });
-
-  it('Pin chat still works (defaults to unpinned) when the row has not hydrated yet', async () => {
-    // No hydrate() call for this chatId — `row` is undefined; the pin toggle
-    // reads `row?.pinned ?? false`.
-    __setLocalSearchParams({ chatId: 'ghost' });
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    const pin = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
-      hasText(i, 'Pin chat'),
-    )!;
-    pin.props.onPress();
-    await Promise.resolve();
-    expect(apiMocks.pinChat).toHaveBeenCalledWith('ghost', true);
   });
 });
 

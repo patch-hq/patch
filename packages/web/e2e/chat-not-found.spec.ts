@@ -39,6 +39,50 @@ test.describe('unknown chat', () => {
     expect(Math.abs(blockMidX - panelMidX)).toBeLessThan(4);
   });
 
+  test('offers no call, send or composer', async ({ page }) => {
+    await page.route(`**/api/chats/${MISSING}`, (route) =>
+      route.fulfill({ status: 404, json: { error: `chat not found: ${MISSING}` } }),
+    );
+    await page.goto(HARNESS);
+    const panel = page.getByTestId('chat-main-empty');
+    await expect(panel.getByText('Chat not found')).toBeVisible();
+    await expect(panel.locator('button.call-btn')).toHaveCount(0);
+    await expect(panel.locator('textarea')).toHaveCount(0);
+  });
+
+  test('an archived chat opened from its URL opens as itself and stays there', async ({ page }) => {
+    await page.route(`**/api/chats/${MISSING}`, (route) =>
+      route.fulfill({
+        status: 200,
+        json: {
+          chatId: MISSING,
+          name: 'archived-by-url',
+          preview: null,
+          goal: null,
+          reminder: null,
+          pendingWake: null,
+          todos: [],
+          hostId: 'd1',
+          folder: '/home/tom/projects/old',
+          chatStatus: { state: 'idle', since: 0 },
+          permissionMode: 'auto',
+          status: 'archived',
+          pinned: false,
+          pinnedAt: null,
+          lastUpdated: 0,
+          jobId: null,
+        },
+      }),
+    );
+    await page.goto(HARNESS);
+    await expect(page.getByTestId('chat-main')).toBeVisible();
+    await expect(page.locator('.chat-head-title')).toContainText('archived-by-url');
+    // Settle: nothing may carry the user on to another chat afterwards.
+    await page.waitForTimeout(1500);
+    await expect(page.locator('.chat-head-title')).toContainText('archived-by-url');
+    expect(page.url()).toContain(MISSING);
+  });
+
   test('Back to Manager lands on the Manager thread', async ({ page }) => {
     await page.route(`**/api/chats/${MISSING}`, (route) =>
       route.fulfill({ status: 404, json: { error: `chat not found: ${MISSING}` } }),
