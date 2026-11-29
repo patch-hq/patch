@@ -18,6 +18,8 @@ import {
   LOCAL_MODELS,
   localModelOf,
   setupVoice,
+  hostedAgent,
+  localAgent,
 } from '../src/audio.js';
 import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../src/events.js';
 
@@ -270,5 +272,21 @@ describe('the Local voice agent setting', () => {
     expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'call')).toBe('cascade');
     expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'hands-free')).toBe('cascade');
     expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'device')).toBe('local');
+  });
+});
+
+describe('telling a Local voice agent from a hosted one', () => {
+  test('exactly one of localAgent and hostedAgent answers for any provider', () => {
+    for (const provider of ['gemini', 'openai', 'elevenlabs', 'local'] as const) {
+      const agent = { ...DEFAULT_VOICE_AGENT, provider };
+      expect((localAgent(agent) === null) !== (hostedAgent(agent) === null)).toBe(true);
+    }
+    expect(hostedAgent({ ...DEFAULT_VOICE_AGENT, provider: 'openai' })).toEqual({
+      provider: 'openai',
+      setup: DEFAULT_VOICE_AGENT.setups.openai,
+    });
+    expect(localAgent({ ...DEFAULT_VOICE_AGENT, provider: 'local' })).toBe(
+      DEFAULT_VOICE_AGENT.setups.local,
+    );
   });
 });

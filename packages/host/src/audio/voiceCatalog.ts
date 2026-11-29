@@ -15,7 +15,8 @@ import {
   OPENAI_TTS_VOICES,
   OPENAI_VOICES,
   VOICE_AGENT_ENGINES,
-  isLocalVoiceAgent,
+  hostedAgent,
+  localAgent,
   localModelOf,
   type LocalSetup,
   type CatalogItem,
@@ -292,9 +293,10 @@ export function voiceAgentChoiceRefusal(
   catalog: VoiceCatalogEntry | undefined,
 ): string | null {
   // A Local call checks its own choices when it opens (local-proxy.ts); the provider's lists hold none of them.
-  if (isLocalVoiceAgent(agent)) return localChoiceRefusal(agent.setups.local);
-  const engine = VOICE_AGENT_ENGINES[agent.provider];
-  const setup = agent.setups[agent.provider];
+  const local = localAgent(agent);
+  if (local !== null) return localChoiceRefusal(local);
+  const { provider, setup } = hostedAgent(agent)!;
+  const engine = VOICE_AGENT_ENGINES[provider];
   if (setup.model === undefined) {
     return `No ${engine.label} model is chosen for the voice agent. Choose one in Settings → Voice calls.`;
   }

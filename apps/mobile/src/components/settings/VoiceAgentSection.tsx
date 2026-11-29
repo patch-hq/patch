@@ -23,7 +23,6 @@ import {
   type VoiceCatalogEntry,
   type VoiceCatalogView,
   type VoiceEngine,
-  isLocalVoiceAgent,
 } from '@patch/wire/audio';
 import {
   PAUSE_WHEN_QUIET_CHOICES,
@@ -36,7 +35,8 @@ import {
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
   type LocalSetup,
-  type VoiceAgentProvider as VoiceAgentProviderId,
+  hostedAgent,
+  type HostedVoiceAgentProvider,
 } from '@patch/wire/audio';
 import { CallMode } from '@patch/wire/audio';
 import type { AccountPreferences } from '../../api/rest';
@@ -384,7 +384,7 @@ function HostedAgentRows({
   provider,
   preferences,
 }: {
-  provider: Exclude<VoiceAgentProviderId, 'local'>;
+  provider: HostedVoiceAgentProvider;
   preferences: AccountPreferences;
 }): React.ReactElement {
   const colors = useTheme();
@@ -591,13 +591,13 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
 }
 
 function VoiceAgentRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
-  const agent = preferences.voiceAgent;
+  const hosted = hostedAgent(preferences.voiceAgent);
   return (
     <>
-      {isLocalVoiceAgent(agent) ? (
+      {hosted === null ? (
         <LocalAgentRows preferences={preferences} />
       ) : (
-        <HostedAgentRows provider={agent.provider} preferences={preferences} />
+        <HostedAgentRows provider={hosted.provider} preferences={preferences} />
       )}
       <TextPromptLink layer="voice-instructions" preferences={preferences} />
       <TextPromptLink layer="voice-relay-handoff-answer" preferences={preferences} />
