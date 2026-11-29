@@ -121,6 +121,7 @@ import {
 import { watchSpeakers } from './meeting-speakers';
 import { MeetingRecorder } from './meeting-recording';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
+import { createFileLogger, ignoreStreamEpipe } from './stdio-guard';
 import {
   buildNotificationExtras,
   decideDesktopIntent,
@@ -163,6 +164,10 @@ const QUIET = quietInstanceFromEnv(process.env);
   app.setPath('userData', dataDir);
 }
 if (QUIET) app.setPath('userData', QUIET.userDataDir);
+
+// A dead stdout (terminal/parent gone) must never throw in main.
+ignoreStreamEpipe(process.stdout);
+ignoreStreamEpipe(process.stderr);
 
 const GLOBAL_HOTKEY = process.env['PATCH_GLOBAL_HOTKEY'] ?? 'Control+Space';
 // spec/14 ## Global hotkey: ⌃⇧Space → toggle a voice CALL with Manager
@@ -2315,6 +2320,7 @@ function setupAutoUpdater(): void {
   // and without a feed it would poll the build's placeholder.
   if (!shouldPollFeed({ hasUpdateConfig, feedUrl }) || feedUrl === null) return;
 
+  autoUpdater.logger = createFileLogger(join(app.getPath('userData'), 'updater.log'));
   autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl, channel: 'latest' });
   autoUpdater.autoDownload = true;
   autoUpdater.on('update-available', (info: { version: string }) => {
