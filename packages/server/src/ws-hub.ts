@@ -507,6 +507,11 @@ export class WsHub {
     return this.lastHostReport.get(hostId)?.audioRelayHost;
   }
 
+  /** Component ids `hostId` last reported it offers, or undefined if it has not reported. */
+  offeredComponents(hostId: string): string[] | undefined {
+    return this.lastHostReport.get(hostId)?.components.map((c) => c.id);
+  }
+
   /** Has `hostId` declared it hands script fires their trigger event (spec/08)? */
   takesScriptPayload(hostId: string): boolean {
     return this.lastHostReport.get(hostId)?.scriptPayload === true;
