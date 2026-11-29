@@ -1,3 +1,4 @@
+import { createChatLookup } from '../src/audio/chatLookup.js';
 import { emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 // A whole voice call, end to end, with only Gemini and the agent's model faked:
 // the surface's audio socket, the real audio server, the real Gemini session,
@@ -138,6 +139,11 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
     daemon,
     sessionsOnChat: (chatId) => server?.sessionsOnChat(chatId) ?? [],
     sessionById: (sessionId) => server?.sessionById(sessionId),
+    lookup: createChatLookup({
+      listChats: async () => [],
+      listOpenChats: async () => [],
+      peekChat: async () => ({}),
+    }),
     endCall: (sessionId) => server!.endSession(sessionId),
     catchUp: async (_chatId, earlier) => `caught up on ${earlier.length} messages`,
     ledger: createVoiceLedger(join(home, 'voice-usage.jsonl')),
