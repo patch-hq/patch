@@ -26,6 +26,22 @@ test.describe('voice bar', () => {
     expect(barBox!.width).toBeGreaterThan(1000);
   });
 
+  test('the running cost sits beside the timer, and is marked when it is an estimate', async ({
+    page,
+  }) => {
+    await page.goto(`${CALL}&voiceCost=0.0234`);
+    const cost = page.getByTestId('voice-bar-cost');
+    await expect(cost).toHaveText('$0.023');
+    const timer = await page.getByTestId('voice-bar-timer').boundingBox();
+    const box = await cost.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(timer!.x + timer!.width - 1);
+    expect(Math.abs(box!.y - timer!.y)).toBeLessThan(6);
+    await page.goto(`${CALL}&voiceCost=0.12~`);
+    await expect(page.getByTestId('voice-bar-cost')).toHaveText('≈ $0.12');
+    await page.goto(CALL);
+    await expect(page.getByTestId('voice-bar-cost')).toHaveCount(0);
+  });
+
   test('hands-free says the word that wakes it', async ({ page }) => {
     await page.goto(HANDS_FREE);
     await expect(page.getByTestId('voice-bar-head')).toContainText('Hands-free');

@@ -166,6 +166,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     paused: Boolean,
     transientFocus: Boolean,
     firstStart: Boolean,
+    cost: String? = null,
   ) {
     val intent =
       Intent(ctx, VoiceAudioService::class.java).apply {
@@ -175,6 +176,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
         putExtra(VoiceAudioService.EXTRA_MUTED, muted)
         putExtra(VoiceAudioService.EXTRA_PAUSED, paused)
         putExtra(VoiceAudioService.EXTRA_TRANSIENT_FOCUS, transientFocus)
+        putExtra(VoiceAudioService.EXTRA_COST, cost)
       }
     // Only the first start promotes the service to the foreground. An update goes
     // to a service that is already foreground — which makes this app count as in
@@ -221,10 +223,20 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     muted: Boolean,
     paused: Boolean,
     transientFocus: Boolean,
+    cost: String?,
     promise: Promise,
   ) {
     try {
-      send(VoiceAudioService.ACTION_START, chatName, mode, muted, paused, transientFocus, false)
+      send(
+        VoiceAudioService.ACTION_START,
+        chatName,
+        mode,
+        muted,
+        paused,
+        transientFocus,
+        false,
+        cost,
+      )
       promise.resolve(null)
     } catch (e: Throwable) {
       promise.reject("voice_fg_update_failed", e.message, e)

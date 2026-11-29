@@ -376,3 +376,26 @@ describe('dictationEngineFor — each device picks its own engine', () => {
     expect(dictationEnginesFor('web')).not.toContain('local');
   });
 });
+
+describe("a call bar's running cost", () => {
+  test('prints dollars as the call lines do, and marks an estimate with ≈', async () => {
+    const { formatCallCost } = await import('../src/audio.js');
+    expect(formatCallCost({ usd: 0.0234, estimate: false })).toBe('$0.023');
+    expect(formatCallCost({ usd: 0, estimate: false })).toBe('$0');
+    expect(formatCallCost({ usd: 1.234, estimate: true })).toBe('≈ $1.23');
+  });
+
+  test('rides on the host heartbeat and nothing else is added to the echo', async () => {
+    const { AudioHeartbeatEvent, heartbeatEcho } = await import('../src/audio.js');
+    const beat = AudioHeartbeatEvent.parse({
+      type: 'audio.heartbeat',
+      sessionId: 's',
+      n: 3,
+      cost: { usd: 0.02, estimate: true },
+    });
+    expect(heartbeatEcho(beat)).toEqual({ type: 'audio.heartbeat', sessionId: 's', n: 3 });
+    expect(() =>
+      AudioHeartbeatEvent.parse({ ...beat, cost: { usd: -1, estimate: false } }),
+    ).toThrow();
+  });
+});

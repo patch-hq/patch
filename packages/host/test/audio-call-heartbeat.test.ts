@@ -117,7 +117,13 @@ describe('call heartbeat', () => {
     const first = beats(frames);
     expect(first.length).toBeGreaterThanOrEqual(2);
     expect(first.map((b) => b.n)).toEqual(first.map((_, i) => i));
-    expect(first[0]).toEqual({ type: 'audio.heartbeat', sessionId: 's1', n: 0 });
+    // A call that has used nothing yet has cost nothing, and says so.
+    expect(first[0]).toEqual({
+      type: 'audio.heartbeat',
+      sessionId: 's1',
+      n: 0,
+      cost: { usd: 0, estimate: false },
+    });
     for (const b of first)
       ws.send(encodeAudio({ type: 'audio.heartbeat', sessionId: 's1', n: b.n }));
     await wait(60);
@@ -181,6 +187,31 @@ describe('call heartbeat', () => {
 });
 
 describe('startCallHeartbeat', () => {
+  test('carries what the call has cost on every beat, and nothing while none is known', () => {
+    const frames: Array<{ cost?: { usd: number; estimate: boolean } }> = [];
+    let known: { usd: number; estimate: boolean } | null = null;
+    const hb = startCallHeartbeat(
+      's',
+      (f) => frames.push(f),
+      60_000,
+      Date.now,
+      () => known,
+    );
+    known = { usd: 0.02, estimate: true };
+    hb.stop();
+    expect(frames[0]).not.toHaveProperty('cost');
+    const again: typeof frames = [];
+    const hb2 = startCallHeartbeat(
+      's',
+      (f) => again.push(f),
+      60_000,
+      Date.now,
+      () => known,
+    );
+    hb2.stop();
+    expect(again[0]?.cost).toEqual({ usd: 0.02, estimate: true });
+  });
+
   test('an echo for a heartbeat it never sent, or one long forgotten, is ignored', () => {
     let t = 0;
     const sent: number[] = [];

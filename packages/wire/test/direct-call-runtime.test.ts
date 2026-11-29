@@ -242,14 +242,19 @@ describe('cloud engines', () => {
   it('read and speak through the chat’s host, on the chosen engine', async () => {
     const { cloudSpeechToText, cloudTextToSpeech, newDirectCallMeter, reportDirectCallEnd } =
       await import('../src/direct-call-runtime.js');
-    const meter = newDirectCallMeter();
+    const shown: unknown[] = [];
+    const meter = newDirectCallMeter((c) => shown.push(c));
     const posts: [string, Record<string, unknown>][] = [];
     const post = async <T>(path: string, body: object): Promise<T> => {
       posts.push([path, body as Record<string, unknown>]);
       return (
         path.endsWith('transcribe')
-          ? { transcript: 'hi' }
-          : { pcmBase64: Buffer.from([1, 0, 2, 0]).toString('base64'), sampleRate: 24000 }
+          ? { transcript: 'hi', costUsd: 0.001 }
+          : {
+              pcmBase64: Buffer.from([1, 0, 2, 0]).toString('base64'),
+              sampleRate: 24000,
+              costUsd: 0.002,
+            }
       ) as T;
     };
     const stt = cloudSpeechToText({ post, chatId: 'c1', engine: 'groq', model: 'm', meter });
@@ -286,7 +291,18 @@ describe('cloud engines', () => {
     ]);
     expect([...got!]).toEqual([1, 2]);
     // spec/07 § Call cost — what was sent is counted, and reported when the call ends.
-    expect(meter).toEqual({ utteranceSeconds: [0.5], ttsRequests: 1, ttsCharacters: 6 });
+    expect(meter).toMatchObject({
+      utteranceSeconds: [0.5],
+      ttsRequests: 1,
+      ttsCharacters: 6,
+      costUsd: 0.003,
+      unpriced: false,
+    });
+    // The bar is told the running cost as each request lands, exact while all are priced.
+    expect(shown).toEqual([
+      { usd: 0.001, estimate: false },
+      { usd: 0.003, estimate: false },
+    ]);
     await reportDirectCallEnd({
       post,
       chatId: 'c1',
@@ -321,6 +337,34 @@ describe('cloud engines', () => {
       chatId: 'c1',
     });
     expect(posts).toEqual([['/api/voice/direct/start', { chatId: 'c1' }]]);
+  });
+
+  it('a request the host has no price for leaves the cost as what is known, marked an estimate', async () => {
+    const { cloudSpeechToText, cloudTextToSpeech, newDirectCallMeter, directCallCost } =
+      await import('../src/direct-call-runtime.js');
+    const meter = newDirectCallMeter();
+    const post = async <T>(path: string): Promise<T> =>
+      (path.endsWith('transcribe')
+        ? { transcript: 'hi', costUsd: null }
+        : { pcmBase64: 'AQA=', sampleRate: 24000, costUsd: 0.004 }) as T;
+    await cloudSpeechToText({
+      post,
+      chatId: 'c1',
+      engine: 'elevenlabs',
+      model: 'scribe_v2',
+      meter,
+    }).transcribe(new Int16Array(10));
+    await cloudTextToSpeech({
+      post,
+      chatId: 'c1',
+      engine: 'openai',
+      model: 'tts-1',
+      voice: 'alloy',
+      sound: {},
+      meter,
+      play: () => ({ play: async () => {}, stop: () => {} }),
+    }).prepare('Hi.');
+    expect(directCallCost(meter)).toEqual({ usd: 0.004, estimate: true });
   });
 
   it('a failed request is not counted', async () => {

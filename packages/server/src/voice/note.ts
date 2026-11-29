@@ -496,7 +496,9 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     if (result === 'timeout' || !result.ok || !('transcript' in result)) {
       return directFailure(reply, result, 'transcription');
     }
-    return reply.code(200).send({ ok: true, transcript: result.transcript ?? '' });
+    return reply
+      .code(200)
+      .send({ ok: true, transcript: result.transcript ?? '', costUsd: result.costUsd ?? null });
   });
 
   const SpeakBody = z
@@ -532,7 +534,12 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     if (result === 'timeout' || !result.ok || !('pcmBase64' in result) || !result.pcmBase64) {
       return directFailure(reply, result, 'speech');
     }
-    return reply.code(200).send({ ok: true, pcmBase64: result.pcmBase64, sampleRate: 24000 });
+    return reply.code(200).send({
+      ok: true,
+      pcmBase64: result.pcmBase64,
+      sampleRate: 24000,
+      costUsd: result.costUsd ?? null,
+    });
   });
 
   // A direct call has opened on its device (spec/07 § Call lines): the chat's host

@@ -6,7 +6,11 @@
 // measures the round trip — it sends the latest back on the next heartbeat, so the surface can log it, and
 // keeps its own count for the session's closing log.
 
-import { HEARTBEAT_INTERVAL_MS, type AudioHeartbeatEvent } from '@patch/wire/audio';
+import {
+  HEARTBEAT_INTERVAL_MS,
+  type AudioHeartbeatEvent,
+  type LiveCallCost,
+} from '@patch/wire/audio';
 
 /** How many unanswered heartbeats are remembered for a late echo. */
 const PENDING_ECHOES = 30;
@@ -29,6 +33,8 @@ export function startCallHeartbeat(
   send: (frame: AudioHeartbeatEvent) => void,
   intervalMs: number = HEARTBEAT_INTERVAL_MS,
   now: () => number = Date.now,
+  /** What the call has cost so far, sent on every beat (spec/07 § Call cost); a session that is not a call has none. */
+  cost?: () => LiveCallCost | null,
 ): CallHeartbeat {
   let seq = 0;
   let echoed = 0;
@@ -40,11 +46,13 @@ export function startCallHeartbeat(
   const beat = (): void => {
     sentAt.set(seq, now());
     if (sentAt.size > PENDING_ECHOES) sentAt.delete(seq - PENDING_ECHOES);
+    const running = cost?.() ?? null;
     send({
       type: 'audio.heartbeat',
       sessionId,
       n: seq,
       ...(lastRtt !== undefined ? { rttMs: lastRtt } : {}),
+      ...(running !== null ? { cost: running } : {}),
     });
     seq += 1;
   };

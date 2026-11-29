@@ -47,6 +47,7 @@ interface PatchVoiceAudioServiceModule {
     muted: boolean,
     paused: boolean,
     transientFocus: boolean,
+    cost: string | null,
   ) => Promise<void>;
   stop: () => Promise<void>;
 }
@@ -62,6 +63,8 @@ export interface VoiceServiceState {
    * an agent, so other playback pauses and resumes when it ends.
    */
   transientFocus: boolean;
+  /** What the call has cost so far, as the notification prints it (`$0.02`, `≈ $0.02`); null until known. */
+  cost: string | null;
 }
 
 function getModule(): PatchVoiceAudioServiceModule | null {
@@ -77,7 +80,7 @@ function getModule(): PatchVoiceAudioServiceModule | null {
 
 export async function startVoiceAudioService(
   chatName: string | null,
-  state: Omit<VoiceServiceState, 'paused'>,
+  state: Omit<VoiceServiceState, 'paused' | 'cost'>,
 ): Promise<void> {
   const m = getModule();
   if (!m) return;
@@ -91,7 +94,7 @@ export async function updateVoiceAudioService(
 ): Promise<void> {
   const m = getModule();
   if (!m) return;
-  await m.update(chatName, state.mode, state.muted, state.paused, state.transientFocus);
+  await m.update(chatName, state.mode, state.muted, state.paused, state.transientFocus, state.cost);
 }
 
 export async function stopVoiceAudioService(): Promise<void> {

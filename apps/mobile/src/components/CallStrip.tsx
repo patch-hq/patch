@@ -26,6 +26,7 @@ import {
 import { callModeLabel, formatElapsed, handsFreeHint } from '../lib/callStatus';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { ConnectingLabel, useNow } from './CallParts';
+import { formatCallCost } from '@patch/wire/audio';
 import { agentWorkingLabel } from '@patch/wire/direct-call';
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 
@@ -95,6 +96,7 @@ export function CallStrip(): React.ReactElement | null {
   const error = useVoiceStore((s) => s.callError);
   const connectedAt = useVoiceStore((s) => s.callConnectedAt);
   const reconnectingSince = useVoiceStore((s) => s.callReconnectingSince);
+  const cost = useVoiceStore((s) => s.callCost);
   const addressWord = useVoiceStore((s) => s.callAddressWord);
   const paused = useVoiceStore((s) => s.callPaused) !== null;
   const direct = useVoiceStore((s) => s.callDirect);
@@ -153,6 +155,14 @@ export function CallStrip(): React.ReactElement | null {
             >
               {/* Held at the moment the line dropped until it is back. */}
               {formatElapsed((reconnectingSince ?? now) - connectedAt)}
+            </Text>
+          ) : null}
+          {cost !== null && !failed ? (
+            <Text
+              testID="call-cost"
+              style={{ color: fixed.stripText, fontSize: 14, fontVariant: ['tabular-nums'] }}
+            >
+              {formatCallCost(cost)}
             </Text>
           ) : null}
           {direct ? (

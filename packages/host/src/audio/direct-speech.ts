@@ -6,6 +6,7 @@
 
 import type { Logger } from 'pino';
 import type { DirectTtsSound } from '@patch/wire/direct-call';
+import { billedSeconds, directSttUsd, directTtsUsd } from './voiceCost.js';
 import type {
   PatchVoiceDirectSpeakRequestEvent,
   PatchVoiceDirectTranscribeRequestEvent,
@@ -163,6 +164,15 @@ export async function directSpeak(
   return Buffer.from(await res.arrayBuffer());
 }
 
+const defaultSttModel = (engine: 'groq' | 'elevenlabs'): string =>
+  engine === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_SCRIBE_MODEL;
+
+/** Length of a 16 kHz mono PCM16 WAV the device sent: its bytes after the 44-byte header. */
+function wavSeconds(audioBase64: string): number {
+  const bytes = Buffer.byteLength(audioBase64, 'base64');
+  return Math.max(0, bytes - 44) / (16_000 * 2);
+}
+
 function errorOf(err: unknown): { code: ErrorCode; message: string } {
   if (err instanceof DirectSpeechError) return { code: err.code, message: err.message };
   return { code: 'internal', message: (err as Error).message };
@@ -181,6 +191,11 @@ export async function handleDirectTranscribe(
       requestId: event.requestId,
       ok: true,
       transcript,
+      costUsd: directSttUsd(
+        event.engine,
+        event.model ?? defaultSttModel(event.engine),
+        billedSeconds(event.engine, wavSeconds(event.audioBase64)),
+      ),
     });
   } catch (err) {
     const error = errorOf(err);
@@ -210,6 +225,7 @@ export async function handleDirectSpeak(
       requestId: event.requestId,
       ok: true,
       pcmBase64: pcm.toString('base64'),
+      costUsd: directTtsUsd(event.engine, event.model, event.text.length),
     });
   } catch (err) {
     const error = errorOf(err);

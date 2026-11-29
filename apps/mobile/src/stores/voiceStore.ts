@@ -3,7 +3,7 @@
 // established" and the overlay must surface that to the user.
 
 import { create } from 'zustand';
-import type { AudioSessionStateName, AudioSessionMode } from '@patch/wire/audio';
+import type { AudioSessionStateName, AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 
 /** A direct call's own half of the strip (spec/07 § Direct calls). */
@@ -130,6 +130,8 @@ interface VoiceState {
   callPaused: PauseReason | null;
   /** Set on a direct call: no voice agent and no session; speech runs on this phone. */
   callDirect: DirectCallBarState | null;
+  /** What the call has cost so far, as the host last said; null until it has (spec/07 § Call cost). */
+  callCost: LiveCallCost | null;
 
   setIncoming(call: IncomingCall | null): void;
   /** Apply a `voice.call` event: add on active, remove on end. */
@@ -138,6 +140,7 @@ interface VoiceState {
   setRemoteCalls(calls: RemoteCall[]): void;
   setActive(session: ActiveVoiceSession | null): void;
   setCallReconnecting(on: boolean): void;
+  setCallCost(cost: LiveCallCost): void;
   /**
    * The open session got its real id and audio URL: swap them in WITHOUT
    * resetting what the user has done since the bar came up (mute, phase).
@@ -183,6 +186,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callEngine: null,
   callPaused: null,
   callDirect: null,
+  callCost: null,
   setIncoming(call) {
     set({ incomingCall: call });
   },
@@ -209,12 +213,20 @@ export const useVoiceStore = create<VoiceState>((set) => ({
       callReconnectingSince: null,
       callPaused: null,
       callDirect: null,
+      callCost: null,
     });
   },
   setCallReconnecting(on) {
     set((st) => ({
       callReconnectingSince: on ? (st.callReconnectingSince ?? Date.now()) : null,
     }));
+  },
+  setCallCost(cost) {
+    set((st) =>
+      st.callCost?.usd === cost.usd && st.callCost.estimate === cost.estimate
+        ? {}
+        : { callCost: cost },
+    );
   },
   upgradeActive(session) {
     set({ activeSession: session });

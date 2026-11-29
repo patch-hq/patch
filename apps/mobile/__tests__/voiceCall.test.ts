@@ -612,6 +612,35 @@ describe('audio WS message dispatch', () => {
     expect(useVoiceStore.getState().activeSession?.sessionId).toBe('sess-1');
   });
 
+  it("the host's heartbeat cost reaches the call strip's store and the notification", async () => {
+    const sock = await openCall();
+    updateVoiceAudioServiceMock.mockClear();
+    sock.emitMessage(
+      JSON.stringify({
+        type: 'audio.heartbeat',
+        sessionId: 'sess-1',
+        n: 0,
+        cost: { usd: 0.023, estimate: true },
+      }),
+    );
+    expect(useVoiceStore.getState().callCost).toEqual({ usd: 0.023, estimate: true });
+    expect(updateVoiceAudioServiceMock).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({ cost: '≈ $0.023' }),
+    );
+    // The same figure again changes nothing: the notification is not rebuilt every second.
+    updateVoiceAudioServiceMock.mockClear();
+    sock.emitMessage(
+      JSON.stringify({
+        type: 'audio.heartbeat',
+        sessionId: 'sess-1',
+        n: 1,
+        cost: { usd: 0.023, estimate: true },
+      }),
+    );
+    expect(updateVoiceAudioServiceMock).not.toHaveBeenCalled();
+  });
+
   it('audio.chat_switched moves the call, and its notification, to the new chat', async () => {
     const sock = await openCall();
     sock.emitMessage(
@@ -744,6 +773,7 @@ describe('session modes + the notification as a control surface', () => {
       muted: false,
       paused: false,
       transientFocus: false,
+      cost: null,
     });
     // Flipping to what it already is does nothing at all.
     sock.sent.length = 0;
@@ -787,6 +817,7 @@ describe('session modes + the notification as a control surface', () => {
       muted: true,
       paused: false,
       transientFocus: false,
+      cost: null,
     });
 
     serviceActionHandler!('mode');

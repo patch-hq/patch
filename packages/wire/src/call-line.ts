@@ -30,6 +30,7 @@ import {
   HEARTBEAT_LOST_AFTER_MS,
   type AudioCallLogEvent,
   type AudioHeartbeatEvent,
+  type LiveCallCost,
   type CallLogEntry,
   type CallStopReason,
 } from './audio.js';
@@ -81,6 +82,8 @@ export interface CallLineSurface {
    * and sounded (spec/07 § A dropped call comes back); it never ends the line.
    */
   contact(heard: boolean): void;
+  /** What the host says the call has cost so far, from its heartbeat (spec/07 § Call cost). */
+  cost(cost: LiveCallCost): void;
 }
 
 interface Quality {
@@ -240,6 +243,7 @@ export class CallLine {
       q.rttCount += 1;
     }
     this.cur.lastHeardAt = now;
+    if (frame.cost !== undefined) this.surface.cost(frame.cost);
     // Before the acknowledgement the ack timeout is what judges the attempt.
     if (this.state === 'live') this.hear();
   }

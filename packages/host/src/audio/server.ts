@@ -44,6 +44,7 @@ import {
   type AudioErrorCode,
   type AudioSessionRole,
   type AudioSurfaceKind,
+  type LiveCallCost,
   type SpeechToTextEngine,
   type VoiceBackend,
   type VoiceConfig,
@@ -75,7 +76,7 @@ import {
 } from './elevenlabs-agent.js';
 import type { ElevenLabsAgentRegistry } from './elevenlabs-registry.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
-import { mergeEngineCostings, type EngineCosting } from './voiceCost.js';
+import { liveCallCost, mergeEngineCostings, type EngineCosting } from './voiceCost.js';
 import type { CallCarry } from './voiceAgentCall.js';
 import { verifyVoiceToken, VoiceTokenError, type VoiceTokenClaims } from './token-verifier.js';
 import { readKey, type KeySource } from './keySource.js';
@@ -450,6 +451,13 @@ export interface AudioServerHandle {
   /** The user ended the call (`voice.end_call_request`): closed with `ended`, and the surface stops speaking at once. */
   endSessionNow(sessionId: string): void;
   close(): Promise<void>;
+}
+
+/** What a call has cost so far across every provider session it has run (spec/07 § Call cost). */
+function runningCost(active: ActiveSession): LiveCallCost | null {
+  return liveCallCost(
+    mergeEngineCostings([...active.priorEngines, active.session.engineCosting()]),
+  );
 }
 
 interface ActiveSession {
@@ -995,6 +1003,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               prior.id,
               (frame) => send(ws, frame),
               opts.heartbeatIntervalMs,
+              Date.now,
+              () => runningCost(prior),
             );
             prior.session.setLine(true);
             log.info(
@@ -1474,6 +1484,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             start.sessionId,
             (frame) => send(link.socket, frame),
             opts.heartbeatIntervalMs,
+            Date.now,
+            voiceSurface === 'call' ? () => runningCost(live) : undefined,
           );
         }
         if (voiceSurface === 'call') {

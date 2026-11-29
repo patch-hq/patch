@@ -418,6 +418,7 @@ describe('AppShell', () => {
         phase: 'listening',
         reconnecting: false,
         paused: null,
+        cost: null,
         direct: null,
       },
     });
@@ -474,6 +475,7 @@ describe('AppShell', () => {
         phase: 'listening',
         reconnecting: false,
         paused: null,
+        cost: null,
         direct: null,
       },
     });

@@ -16,7 +16,7 @@
 
 import { create } from 'zustand';
 import type { AudioSession } from '../lib/audioSession.js';
-import type { AudioSessionMode, AudioSessionStateName } from '@patch/wire/audio';
+import type { AudioSessionMode, AudioSessionStateName, LiveCallCost } from '@patch/wire/audio';
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 
 /** A direct call's own half of the bar (spec/07 § Direct calls). */
@@ -108,6 +108,8 @@ export interface VoiceCallState {
   paused: PauseReason | null;
   /** Set on a direct call: no voice agent, speech runs on this device. */
   direct: DirectCallBarState | null;
+  /** What the call has cost so far, as the host last said; null until it has said (spec/07 § Call cost). */
+  cost: LiveCallCost | null;
 }
 
 /** Why a call paused: the button, the headphones coming out, or the silence timeout. */
@@ -183,6 +185,7 @@ interface VoiceState {
   setCallUnaddressed(text: string | null): void;
   setCallPhase(phase: AudioSessionStateName): void;
   setCallReconnecting(reconnecting: boolean): void;
+  setCallCost(cost: LiveCallCost): void;
   /** Focus-follow: route subsequent utterances to a different chat mid-call. */
   setCallChat(chatId: string): void;
   setCallMuted(muted: boolean): void;
@@ -269,6 +272,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
         phase: 'connecting',
         reconnecting: false,
         paused: null,
+        cost: direct ? { usd: 0, estimate: false } : null,
         direct: direct
           ? {
               setup: direct.setup,
@@ -294,6 +298,13 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setCallReconnecting(reconnecting) {
     set((s) => (s.call ? { call: { ...s.call, reconnecting } } : {}));
+  },
+  setCallCost(cost) {
+    set((s) =>
+      s.call && (s.call.cost?.usd !== cost.usd || s.call.cost.estimate !== cost.estimate)
+        ? { call: { ...s.call, cost } }
+        : {},
+    );
   },
   setCallChat(chatId) {
     set((s) => (s.call ? { call: { ...s.call, chatId } } : {}));

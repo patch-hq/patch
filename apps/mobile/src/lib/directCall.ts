@@ -312,6 +312,7 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
   const store = useVoiceStore.getState();
   store.setActive({ sessionId: '', chatId, audioUrl: '', startedAt: Date.now() });
   store.setCallMode('call');
+  store.setCallCost({ usd: 0, estimate: false });
   store.setCallDirect({
     setup: directCallSummary(resolved.call),
     status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
@@ -321,7 +322,7 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     resolved: resolved.call,
     deps,
     startedAt: Date.now(),
-    meter: newDirectCallMeter(),
+    meter: newDirectCallMeter((cost) => useVoiceStore.getState().setCallCost(cost)),
   };
   reportDirectCallStart({ post: deps.post ?? api.voiceDirect, chatId }).catch((e: Error) =>
     useUiStore.getState().pushError(`The call's start was not recorded: ${e.message}`),
