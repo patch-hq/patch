@@ -204,19 +204,22 @@ describe('open chats', () => {
   test('the roster stays under about 4k characters with 7,000 hidden chats', async () => {
     const roster = openChatsRoster(account(20, 7_000), NOW);
     expect(roster.length).toBeLessThan(4_100);
-    expect(roster).toContain('OPEN CHATS (20;');
+    expect(roster).toContain('ACTIVE CHATS (19)');
     expect(roster).toContain('"Chat 19"');
+    expect(roster).not.toContain('Chat 1"');
+    expect(roster).not.toContain('Passport');
     expect(roster).not.toContain('Black Friday');
     expect(roster).toContain(
-      'Also 7000 hidden open chats (5250 of them job chats), and archived chats: use list_open_chats / find_chats.',
+      'Also 1 snoozed and 7000 hidden chats. Use list_open_chats or find_chats to look them up.',
     );
-    expect(roster).toContain('snoozed');
   });
 
   test('a roster over its size cap says how many visible chats it left out', () => {
     const roster = openChatsRoster(account(300, 5), NOW);
     expect(roster.length).toBeLessThan(4_100);
-    expect(roster).toMatch(/\n\d+ more open chats: use list_open_chats\nAlso 5 hidden/);
+    expect(roster).toMatch(
+      /\n\d+ more active chats: use list_open_chats\nAlso 1 snoozed and 5 hidden chats\./,
+    );
   });
 
   test('the start roster is built from the server list and leaves the Manager out', async () => {
@@ -234,7 +237,7 @@ describe('open chats', () => {
     ]);
     const roster = await tools.openChatsRoster(CALLER);
     expect(roster).not.toContain(MANAGER_CHAT_ID);
-    expect(roster).toContain('Also 3 hidden open chats (2 of them job chats)');
+    expect(roster).toContain('Also 1 snoozed and 3 hidden chats.');
   });
 
   test('an empty find_chats is the visible open chats first, then how to page the rest', async () => {

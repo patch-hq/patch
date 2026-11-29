@@ -241,9 +241,9 @@ function hiddenCounts(open: readonly ChatEntry[]): { hidden: number; jobs: numbe
 }
 
 /**
- * The open chats a call or a Manager session starts with: the ones the user
- * can see (not hidden), one line each, newest first, then one line counting
- * the hidden ones and pointing at the tools for them and for archived chats.
+ * The chats a call or a Manager session starts with: the active ones (not
+ * hidden, not snoozed, not archived), one line each, newest first, then one
+ * line counting the snoozed and hidden ones, no titles, pointing at the tools.
  * Over `maxChars` and the cut is counted in the text.
  */
 export function openChatsRoster(
@@ -252,20 +252,21 @@ export function openChatsRoster(
   maxChars: number = ROSTER_MAX_CHARS,
 ): string {
   const all = nameableChats([...open]);
-  const visible = newestFirst(filterOpen(all, { hidden: false }));
-  const { hidden, jobs } = hiddenCounts(all);
-  const head = `OPEN CHATS (${visible.length}; not hidden, snoozed ones marked), newest activity first:`;
-  const foot = `Also ${hidden} hidden open chats (${jobs} of them job chats), and archived chats: use ${LIST_OPEN_CHATS_TOOL_NAME} / ${FIND_CHATS_TOOL_NAME}.`;
+  const active = newestFirst(all.filter((c) => shelf(c) === null));
+  const snoozed = all.filter((c) => shelf(c) === 'snoozed').length;
+  const hidden = all.filter((c) => shelf(c) === 'hidden').length;
+  const head = `ACTIVE CHATS (${active.length}), newest activity first:`;
+  const foot = `Also ${snoozed} snoozed and ${hidden} hidden chats. Use ${LIST_OPEN_CHATS_TOOL_NAME} or ${FIND_CHATS_TOOL_NAME} to look them up.`;
   const lines: string[] = [];
   let used = head.length + foot.length + 2;
-  for (const c of visible) {
+  for (const c of active) {
     const l = chatLine(c, now);
     if (used + l.length + 1 > maxChars) break;
     lines.push(l);
     used += l.length + 1;
   }
-  const more = visible.length - lines.length;
-  if (more > 0) lines.push(`${more} more open chats: use ${LIST_OPEN_CHATS_TOOL_NAME}`);
+  const more = active.length - lines.length;
+  if (more > 0) lines.push(`${more} more active chats: use ${LIST_OPEN_CHATS_TOOL_NAME}`);
   return [head, ...lines, foot].join('\n');
 }
 
