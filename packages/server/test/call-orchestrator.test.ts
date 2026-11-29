@@ -23,7 +23,7 @@ interface FakeWsHub {
   sendToKinds: (kinds: ReadonlySet<string>, ev: WireEvent) => number;
   sendToSurface: (id: string, ev: WireEvent) => boolean;
   sendToAll: (ev: WireEvent) => number;
-  delivered: { event: WireEvent }[];
+  delivered: { event: WireEvent; surfaceId?: string }[];
 }
 
 function makeFakeWsHub(): FakeWsHub {
@@ -38,8 +38,8 @@ function makeFakeWsHub(): FakeWsHub {
       delivered.push({ event: ev });
       return 1;
     },
-    sendToSurface: (_id, ev) => {
-      delivered.push({ event: ev });
+    sendToSurface: (id, ev) => {
+      delivered.push({ event: ev, surfaceId: id });
       return true;
     },
     sendToAll: (ev) => {
@@ -327,6 +327,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
       router,
       idGenerator: () => 'call-auto',
       reach: () => 'auto-notify',
+      speakTarget: () => ({ surfaceId: 's-desk', surfaceKind: 'desktop', evidence: 'test' }),
     });
     await orch.startCall({
       type: 'patch.call',
@@ -336,11 +337,32 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     // One frame out, and it is the spoken one — no ring, and no push/desktop
     // fanout, because nobody is being asked to accept anything.
     expect(wsHub.delivered.map((d) => d.event.type)).toEqual(['chat.speak']);
+    expect(wsHub.delivered[0]!.surfaceId).toBe('s-desk');
     expect(wsHub.delivered[0]!.event).toMatchObject({
       chatId: 'c1',
       message: 'the bus chat is blocked on a permission',
     });
     expect(routeSpy).not.toHaveBeenCalled();
+  });
+
+  it('under auto-notify with no surface to speak on, it sends a notification and speaks nowhere', async () => {
+    const dir = tmpDir();
+    const wsHub = makeFakeWsHub();
+    const router = makeRouter(dir);
+    const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
+    const orch = new CallOrchestrator({
+      logger: silent,
+      wsHub: wsHub as never,
+      router,
+      idGenerator: () => 'call-nobody',
+      reach: () => 'auto-notify',
+      speakTarget: () => null,
+    });
+    await orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'blocked' });
+    expect(wsHub.delivered).toEqual([]);
+    expect(routeSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ chatId: 'c1', channel: 'push', message: 'blocked' }),
+    );
   });
 
   it('under notify it rings, which is the default when no reach is wired', async () => {
@@ -367,6 +389,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
       router: makeRouter(dir),
       idGenerator: () => 'call-feed-auto',
       reach: () => 'auto-notify',
+      speakTarget: () => ({ surfaceId: 's-desk', surfaceKind: 'desktop', evidence: 'test' }),
     });
     await orch.startCall({
       type: 'patch.call',

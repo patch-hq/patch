@@ -1266,7 +1266,7 @@ export class PatchWs {
     // spec/09 § Reaching the user — under `auto-notify` a call is spoken aloud
     // rather than ringing. Nothing is accepted and nothing is answered.
     if (event.type === 'chat.speak') {
-      void speakInterrupt(event.chatId, event.message);
+      void speakInterrupt(event.callId, event.chatId, event.message);
       return;
     }
     if (event.type === 'chat.call_winner' || event.type === 'chat.call_timeout') {

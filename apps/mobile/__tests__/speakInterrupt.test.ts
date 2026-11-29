@@ -58,7 +58,7 @@ afterEach(() => {
 
 describe('speakInterrupt', () => {
   it('speaks the message on its own session', async () => {
-    speakInterrupt('c1', 'the bus is late');
+    speakInterrupt('call1', 'c1', 'the bus is late');
     await flush();
     const ws = FakeWebSocket.last();
     ws.emitOpen();
@@ -71,18 +71,18 @@ describe('speakInterrupt', () => {
     useVoiceStore.setState({
       activeSession: { sessionId: 's', chatId: 'c1', audioUrl: '/a', startedAt: 0 },
     });
-    speakInterrupt('c1', 'x');
+    speakInterrupt('call1', 'c1', 'x');
     await flush();
     expect(FakeWebSocket.instances).toHaveLength(0);
   });
 
   it('a second interrupt replaces the first: the first socket closing does not end the second', async () => {
-    speakInterrupt('c1', 'first');
+    speakInterrupt('call1', 'c1', 'first');
     await flush();
     const first = FakeWebSocket.last();
     first.emitOpen();
 
-    speakInterrupt('c1', 'second');
+    speakInterrupt('call1', 'c1', 'second');
     await flush();
     const second = FakeWebSocket.last();
     expect(second).not.toBe(first);
@@ -96,15 +96,15 @@ describe('speakInterrupt', () => {
   });
 
   it('two interrupts started together leave one live socket', async () => {
-    speakInterrupt('c1', 'a');
-    speakInterrupt('c1', 'b');
+    speakInterrupt('call1', 'c1', 'a');
+    speakInterrupt('call1', 'c1', 'b');
     await flush(30);
     const live = FakeWebSocket.instances.filter((w) => w.readyState !== FakeWebSocket.CLOSED);
     expect(live).toHaveLength(1);
   });
 
   it('a finished interrupt does not stop the sink or audio mode of a call that has since started', async () => {
-    speakInterrupt('c1', 'x');
+    speakInterrupt('call1', 'c1', 'x');
     await flush();
     const ws = FakeWebSocket.last();
     ws.emitOpen();
@@ -128,7 +128,7 @@ describe('speakInterrupt', () => {
           resolveToken = res;
         }),
     );
-    speakInterrupt('c1', 'x');
+    speakInterrupt('call1', 'c1', 'x');
     await flush();
     // The user starts a call meanwhile.
     useVoiceStore.setState({
@@ -139,5 +139,48 @@ describe('speakInterrupt', () => {
 
     expect(FakeWebSocket.instances).toHaveLength(0);
     expect(startTtsMock).not.toHaveBeenCalled();
+  });
+
+  it('says what happened: opened, first audio, playback, end and the close reason, sent to the host before it closes', async () => {
+    speakInterrupt('call1', 'c1', 'hello');
+    await flush();
+    const ws = FakeWebSocket.last();
+    ws.emitOpen();
+    ws.emitMessage(new Int16Array([1, 2, 3, 4]).buffer);
+    ws.emitMessage(JSON.stringify({ type: 'audio.tts_end', sessionId: 's1' }));
+    await flush();
+    const frames = ws.sent
+      .map(
+        (s) =>
+          JSON.parse(String(s)) as {
+            type: string;
+            entries?: { step: string; callId: string; detail?: string }[];
+          },
+      )
+      .filter((f) => f.type === 'audio.call_log');
+    expect(frames).toHaveLength(1);
+    expect(frames[0]!.entries!.map((e) => e.step)).toEqual([
+      'speak_received',
+      'open',
+      'first_audio',
+      'playback_start',
+      'playback_end',
+      'closed',
+    ]);
+    expect(frames[0]!.entries!.at(-1)).toMatchObject({ detail: 'spoken', callId: 'call1' });
+  });
+
+  it('a host that closes the socket first is recorded as such, with no audio', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    speakInterrupt('call2', 'c1', 'hello');
+    await flush();
+    const ws = FakeWebSocket.last();
+    ws.emitOpen();
+    ws.emitClose();
+    await flush();
+    const line = info.mock.calls.find((c) => c[0] === '[speak]');
+    expect(String(line?.[2])).toContain('closed(closed by the host)');
+    expect(String(line?.[2])).not.toContain('first_audio');
+    info.mockRestore();
   });
 });

@@ -70,6 +70,13 @@ export interface ComputerPresence {
   scope?: InputScope;
 }
 
+/** The surface an automatic spoken alert goes to, and why it was picked. */
+export interface SpeakTarget {
+  surfaceId: string;
+  surfaceKind: SurfaceKind;
+  evidence: string;
+}
+
 /**
  * Wire shape returned by `GET /api/presence` (consumed by the CLI
  * `patch surfaces list`). Carries the surface `kind` (known at auth) plus a
@@ -268,6 +275,45 @@ export class PresenceTracker {
       out.push(this.presenceOf(r, nowMs));
     }
     return out;
+  }
+
+  /**
+   * The one surface an automatic spoken alert goes to (spec/09 § Reaching the
+   * user, spec/07 § Which surface it reaches): the surface the user is at.
+   * A computer counts when someone is at it (`active`), ranked by its last
+   * input; the most recent wins. With nobody at a computer the phone is the
+   * answer, since a phone in a pocket is backgrounded and does not heartbeat;
+   * the most recently heard one wins. `null` means no surface qualifies.
+   * `evidence` is what the choice rested on, for the log.
+   */
+  speakTarget(accountId: string, nowMs: number = Date.now()): SpeakTarget | null {
+    let best: { r: PresenceRecord; at: number } | undefined;
+    for (const r of this.records.values()) {
+      if (r.accountId !== accountId || !isComputerSurface(r.surfaceKind)) continue;
+      const p = this.presenceOf(r, nowMs);
+      if (p.state !== 'active' || r.lastInputAt === undefined) continue;
+      if (!best || r.lastInputAt > best.at) best = { r, at: r.lastInputAt };
+    }
+    if (best) {
+      return {
+        surfaceId: best.r.surfaceId,
+        surfaceKind: best.r.surfaceKind,
+        evidence: `${best.r.surfaceKind} active, last input ${nowMs - best.at}ms ago`,
+      };
+    }
+    for (const r of this.records.values()) {
+      if (r.accountId !== accountId || r.surfaceKind !== 'mobile') continue;
+      if (r.status === 'offline') continue;
+      if (!best || r.lastHeartbeat > best.at) best = { r, at: r.lastHeartbeat };
+    }
+    if (best) {
+      return {
+        surfaceId: best.r.surfaceId,
+        surfaceKind: best.r.surfaceKind,
+        evidence: `no computer active; phone heard ${nowMs - best.at}ms ago`,
+      };
+    }
+    return null;
   }
 
   /** One surface's presence; a surface the tracker has never heard of is not reporting. */
