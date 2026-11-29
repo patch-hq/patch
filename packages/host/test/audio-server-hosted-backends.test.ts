@@ -523,6 +523,39 @@ describe('audio server — hosted backends on every app surface', () => {
     surface.ws.close();
   });
 
+  test('Gemini sending goAway then closing 1008 "Requested entity was not found." keeps the call on: a new session, the switch-over cue, no error', async () => {
+    const s = await start({}, undefined, on('gemini'));
+    const surface = await openSurface(s.port, 'gone-g', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    gemini[0]!.emit('message', JSON.stringify({ goAway: { timeLeft: '5s' } }), false);
+    gemini[0]!.emit('close', 1008, Buffer.from('Requested entity was not found.'));
+    await until(() => expect(gemini).toHaveLength(2));
+    await until(() =>
+      expect(surface.events).toContainEqual({ type: 'audio.call_switched', sessionId: 'gone-g' }),
+    );
+    expect(surface.events.some((e) => e.type === 'audio.error')).toBe(false);
+    expect(surface.ws.readyState).toBe(WebSocket.OPEN);
+    surface.ws.close();
+  });
+
+  test('Gemini closing 1008 "Requested entity was not found." with no goAway is carried on too', async () => {
+    const s = await start({}, undefined, on('gemini'));
+    const surface = await openSurface(s.port, 'gone-g2', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    gemini[0]!.emit('close', 1008, Buffer.from('Requested entity was not found.'));
+    await until(() => expect(gemini).toHaveLength(2));
+    expect(surface.events.some((e) => e.type === 'audio.error')).toBe(false);
+    surface.ws.close();
+  });
+
   test('sessions that keep ending at once end the call loudly instead of reconnecting forever', async () => {
     const s = await start({}, undefined, on('gemini'));
     const surface = await openSurface(s.port, 'burst-g', 'voice-call', 'call');

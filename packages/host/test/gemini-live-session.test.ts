@@ -827,8 +827,9 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
     const session = new GeminiLiveSession(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ goAway: { timeLeft: '30s' } });
-    expect(onSessionEnded).not.toHaveBeenCalled();
-    ws.emit('close', 1000, Buffer.from(''));
+    // The move starts at goAway, before the old connection closes.
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    ws.emit('close', 1008, Buffer.from('Requested entity was not found.'));
     expect(onSessionEnded).toHaveBeenCalledTimes(1);
     expect(onSessionEnded.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1', openHandoffs: 0 });
     expect(onFatal).not.toHaveBeenCalled();
