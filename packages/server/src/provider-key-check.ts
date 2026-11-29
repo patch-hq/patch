@@ -16,9 +16,19 @@ interface Probe {
   feature: string;
   url: string;
   headers: (key: string) => Record<string, string>;
+  /** Defaults to GET. A POST probe sends an empty body so nothing is spent. */
+  method?: 'GET' | 'POST';
+  /**
+   * Statuses that prove the key passed the permission check even though the
+   * request itself was refused (e.g. 422 for an empty body on a POST probe).
+   */
+  okStatuses?: number[];
 }
 
 const bearer = (key: string): Record<string, string> => ({ Authorization: `Bearer ${key}` });
+
+const EL = 'https://api.elevenlabs.io';
+const xi = (key: string): Record<string, string> => ({ 'xi-api-key': key });
 
 export const PROBES: Record<ProviderKeyId, Probe[]> = {
   gemini: [
@@ -50,16 +60,35 @@ export const PROBES: Record<ProviderKeyId, Probe[]> = {
       headers: (key) => ({ Authorization: key }),
     },
   ],
+  // One probe per ElevenLabs API-key permission Patch relies on; `feature` is
+  // the permission's name in the ElevenLabs key settings. Read-only GETs where
+  // one exists. Speech to Text and Text to Speech have no free read, so they
+  // POST an empty body: the permission check runs before validation, and a 422
+  // proves it passed without generating (or billing) anything.
   elevenlabs: [
+    { feature: 'Models', url: `${EL}/v1/models`, headers: xi },
+    { feature: 'User', url: `${EL}/v1/user`, headers: xi },
+    { feature: 'Voices', url: `${EL}/v1/voices?page_size=1`, headers: xi },
     {
-      feature: 'Voice and speech',
-      url: 'https://api.elevenlabs.io/v1/models',
-      headers: (key) => ({ 'xi-api-key': key }),
+      feature: 'Text to Speech',
+      url: `${EL}/v1/text-to-speech/patch-key-check/stream`,
+      headers: xi,
+      method: 'POST',
+      okStatuses: [404, 422],
     },
     {
-      feature: 'Account details',
-      url: 'https://api.elevenlabs.io/v1/user',
-      headers: (key) => ({ 'xi-api-key': key }),
+      feature: 'Speech to Text',
+      url: `${EL}/v1/speech-to-text`,
+      headers: xi,
+      method: 'POST',
+      okStatuses: [422],
+    },
+    { feature: 'ElevenLabs Agents', url: `${EL}/v1/convai/agents?page_size=1`, headers: xi },
+    { feature: 'ElevenLabs Agent tools', url: `${EL}/v1/convai/tools`, headers: xi },
+    {
+      feature: 'ElevenLabs Agent conversations',
+      url: `${EL}/v1/convai/conversations?page_size=1`,
+      headers: xi,
     },
   ],
 };
@@ -74,13 +103,14 @@ async function runProbe(fetchFn: FetchLike, probe: Probe, key: string): Promise<
   let res: Response;
   try {
     res = await fetchFn(probe.url, {
+      method: probe.method ?? 'GET',
       headers: probe.headers(key),
       signal: AbortSignal.timeout(10_000),
     });
   } catch (err) {
     return { kind: 'unreachable', message: (err as Error).message };
   }
-  if (res.ok) return { kind: 'ok' };
+  if (res.ok || probe.okStatuses?.includes(res.status)) return { kind: 'ok' };
   const body = await res.text().catch(() => '');
   if (res.status === 401 || res.status === 403 || res.status === 400) {
     // ElevenLabs answers 401 `missing_permissions` for a valid key scoped away
