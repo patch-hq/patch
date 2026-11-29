@@ -120,6 +120,14 @@ describe('timer tools', () => {
     expect(new Date(calls[1]!).toISOString()).toBe('2026-07-01T06:00:00.000Z');
   });
 
+  test('a quick tool refuses an argument it does not take, naming the ones it does', async () => {
+    const { deps, tools } = makeHost();
+    await expect(tools.quick('update_timer', { timer: 'pasta', action: 'pause' })).rejects.toThrow(
+      /does not take "action".*state/,
+    );
+    expect(deps.timers).not.toHaveBeenCalled();
+  });
+
   test('update_timer needs a change; pause, resume, add, set and rename all pass through', async () => {
     const { deps, tools } = makeHost();
     await expect(tools.quick('update_timer', { timer: 'pasta' })).rejects.toThrow(/what to change/);

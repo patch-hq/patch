@@ -49,6 +49,8 @@ import {
   type VoiceAgentLink,
   type VoiceToolSpec,
   voiceAgentTools,
+  refuseUnknownArgs,
+  type ToolSchema,
 } from './voiceAgent.js';
 import { toolGroupOf } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
@@ -134,6 +136,8 @@ export class VoiceAgentCall {
   private mcp: McpVoiceSet | undefined;
   /** What the provider was last asked to declare, so a refresh can be told from a no-op. */
   private declared = '';
+  /** Patch's own tools' argument schemas, by name, for refusing arguments they do not take. */
+  private ownSchemas = new Map<string, ToolSchema>();
   private stopWatching: (() => void) | undefined;
 
   constructor(opts: VoiceAgentCallOptions) {
@@ -191,6 +195,7 @@ export class VoiceAgentCall {
     });
     // Patch's own schemas are ours: one that cannot be declared is a bug and fails loudly.
     const declared: DeclaredTool[] = own.map((t) => declare(opts.provider, t));
+    this.ownSchemas = new Map(own.map((t) => [t.name, t.schema]));
     const leftOut = new Map<string, string[]>();
     for (const t of mcp.specs) {
       try {
@@ -391,6 +396,8 @@ export class VoiceAgentCall {
     const { link, sessionId } = this.opts;
     this.log('tool', { tool: name, args });
     try {
+      const schema = this.ownSchemas.get(name);
+      if (schema) refuseUnknownArgs(name, schema, args);
       switch (name) {
         case PASS_TO_AGENT_TOOL_NAME: {
           link.passToAgent({

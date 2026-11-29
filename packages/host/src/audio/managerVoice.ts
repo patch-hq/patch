@@ -23,6 +23,7 @@ import {
   FIND_CHATS_TOOL_NAME,
   LIST_OPEN_CHATS_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
+  refuseUnknownArgs,
   stringParamsSchema,
   type VoiceToolSpec,
 } from './voiceAgent.js';
@@ -356,7 +357,7 @@ export interface ManagerVoiceTools {
   /** Who the voice is told it is (`host.settings` → `managerVoicePrompt`). Absent: the built-in text. */
   voicePrompt?: () => string;
   /** Run one of {@link MANAGER_QUICK_TOOLS}; rejects when the action failed or is not set up. */
-  quick(name: string, args: Record<string, string>, ctx?: ManagerQuickContext): Promise<string>;
+  quick(name: string, args: unknown, ctx?: ManagerQuickContext): Promise<string>;
 }
 
 export interface ManagerVoiceHostDeps {
@@ -535,7 +536,16 @@ export function londonToEpoch(iso: string): number {
 export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoiceTools {
   return {
     ...(deps.voicePrompt ? { voicePrompt: deps.voicePrompt } : {}),
-    async quick(name, args, ctx) {
+    async quick(name, rawArgs, ctx) {
+      const spec = MANAGER_QUICK_TOOLS.find((t) => t.name === name);
+      if (spec) {
+        try {
+          refuseUnknownArgs(name, spec.schema, (rawArgs ?? {}) as Record<string, unknown>);
+        } catch (err) {
+          throw new ChatLookupError((err as Error).message);
+        }
+      }
+      const args = stringArgs(rawArgs);
       const need = (k: string): string => {
         const v = (args[k] ?? '').trim();
         if (v === '') throw new ChatLookupError(`Say the ${k.replace('_', ' ')}.`);

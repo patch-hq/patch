@@ -272,6 +272,14 @@ describe('ElevenLabs Agents', () => {
     expect(line).not.toContain('$');
   });
 
+  it('names ElevenLabs and the model family whatever model the agent runs', () => {
+    const c = costCall({ ...base, engine: { ...engine, model: 'claude-sonnet-5-5' }, handoffs: 0 });
+    c.real = { error: 'no conversation id' };
+    const line = callSummaryLine(c);
+    expect(line).toContain('ElevenLabs Sonnet · cost unavailable');
+    expect(line).not.toContain('claude-');
+  });
+
   it('shows dollars only when paid by usage, and counts them in the ledger', () => {
     const c = costCall({ ...base, engine, handoffs: 1 });
     c.real = { credits: 1616, usd: 0.29, creditsLeft: 0 };

@@ -18,6 +18,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Logger } from 'pino';
 import type { McpServerConfig, McpServerTools, ToolGroup } from '@patch/wire';
 import { connectMcpClient, mcpConnectionKey, type SecretLookup } from '../mcpClient.js';
+import { voiceMcpServers } from '../mcpServers.js';
 import type { VoiceToolSpec } from './voiceAgent.js';
 
 /** The longest a provider accepts a function name. */
@@ -152,7 +153,7 @@ export class VoiceToolbox {
   /** Every configured server's tools now, for Settings (turned on for the voice or not). */
   async describeAll(): Promise<Record<string, McpServerTools>> {
     // Only servers on for the voice are read: one that is off is not connected to here.
-    const specs = this.deps.servers().filter((s) => s.voice);
+    const specs = voiceMcpServers(this.deps.servers());
     const entries = await Promise.all(
       specs.map(async (s) => [s.name, await this.describeOne(s)] as const),
     );
@@ -164,7 +165,7 @@ export class VoiceToolbox {
     const specs: VoiceToolSpec[] = [];
     const problems: string[] = [];
     const byName = new Map<string, { server: string; tool: string }>();
-    const servers = this.deps.servers().filter((s) => s.voice);
+    const servers = voiceMcpServers(this.deps.servers());
     const read = await Promise.all(
       servers.map(async (s) => {
         try {

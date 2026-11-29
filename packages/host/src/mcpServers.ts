@@ -71,3 +71,24 @@ export function withBrowserToolsEnabled(
 export function enabledMcpServers(servers: readonly McpServerConfig[]): McpServerConfig[] {
   return servers.filter((s) => s.enabled);
 }
+
+/** The servers a voice call can use: the entries turned on for the voice, in list order. */
+export function voiceMcpServers(servers: readonly McpServerConfig[]): McpServerConfig[] {
+  return servers.filter((s) => s.voice);
+}
+
+/**
+ * The servers a chat's tool boxes may talk to (MCP Apps): Claude Code's own for
+ * the chat's folder, then the ones its agent sees, then the ones the voice uses,
+ * since a voice call's tool calls land in the chat. A later entry of the same name wins.
+ */
+export function mcpAppServers(
+  claude: readonly McpServerConfig[],
+  harness: readonly McpServerConfig[],
+): McpServerConfig[] {
+  const merged = new Map<string, McpServerConfig>();
+  for (const s of [...claude, ...enabledMcpServers(harness), ...voiceMcpServers(harness)]) {
+    merged.set(s.name, s);
+  }
+  return [...merged.values()];
+}

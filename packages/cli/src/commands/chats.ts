@@ -10,7 +10,7 @@
 //   resume-now → POST /chats/:id/resume-now (uds) | POST /api/chats/:id/resume-now (rest)
 //   set-model → POST /chats/:id/model (uds) | POST /api/chats/:id/model (rest)
 //   archive   → POST /chats/:id/archive (uds) | POST /api/chats/:id/archive (rest)
-//   hide      → POST /chats/:id/hide (uds) | POST /api/chats/:id/hide (rest)
+//   hide      → POST /api/chats/:id/hide, always through the server (the chat may be on another host)
 //   pin       → POST /api/chats/:id/pin (rest)
 //   rename    → POST /api/chats/:id/rename (rest)
 //   move      → POST /api/chats/:id/move (rest — drafts a linked chat on the target host)
@@ -341,12 +341,11 @@ export function registerChatsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (rawId: string, opts: CommonOpts & { show?: boolean }) => {
       await run(opts, async () => {
-        const t = getTransport(opts);
+        // The server knows every host's chats and relays to the owner, as the web does.
+        const t = getTransport({ ...opts, remote: true });
         const id = await resolveChatId(t, rawId);
         const hidden = opts.show !== true;
-        const body = { hidden };
-        const path = pickPath(t, `/chats/${id}/hide`, `/api/chats/${id}/hide`);
-        const res = await t.post<{ ok: true }>(path, body);
+        const res = await t.post<{ ok: true }>(`/api/chats/${id}/hide`, { hidden });
         if (opts.json) emitJson(res);
         else emitText(hidden ? 'hidden' : 'shown');
       });

@@ -94,7 +94,6 @@ import {
   managerHostedInstruction,
   MANAGER_QUICK_TOOLS,
   MANAGER_QUICK_TOOL_NAMES,
-  stringArgs,
   type ManagerVoiceTools,
 } from './managerVoice.js';
 
@@ -1113,7 +1112,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     );
     let result: string;
     try {
-      result = await manager.quick(name, stringArgs(args), this.quickContext());
+      result = await manager.quick(name, args, this.quickContext());
     } catch (err) {
       const reason = (err as Error).message;
       result = reason;

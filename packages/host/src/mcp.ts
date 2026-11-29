@@ -16,6 +16,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { PhoneCommand } from '@patch/wire';
+import { strictArgsSchema } from './toolArgs.js';
 import { withSpokenTimes } from './spokenTime.js';
 
 export interface PatchToolsServerOptions {
@@ -139,6 +140,12 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     if (override !== undefined) {
       const config = rest[0] as Record<string, unknown>;
       rest[0] = { ...config, description: override };
+    }
+    // Every tool's arguments are strict, whichever tool this is (src/toolArgs.ts).
+    const config = rest[0] as { inputSchema?: unknown };
+    const shape = config.inputSchema;
+    if (shape !== undefined && shape !== null && !(shape instanceof z.ZodType)) {
+      rest[0] = { ...config, inputSchema: strictArgsSchema(name, shape as z.ZodRawShape) };
     }
     const tool = (
       registerTool as (n: string, ...r: unknown[]) => { enable: () => void; disable: () => void }

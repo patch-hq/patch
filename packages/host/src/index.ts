@@ -299,6 +299,7 @@ import { appBrowserLink } from './appBrowser.js';
 import {
   browserToolsEnabledOf,
   enabledMcpServers,
+  mcpAppServers,
   seedMcpServers,
   withBrowserToolsEnabled,
 } from './mcpServers.js';
@@ -1255,15 +1256,11 @@ async function startHost(
   };
   if (persistedHostState.harnessClaudeMdEnabled === false) ignoreClaudeMdOff('host.json');
   // MCP Apps (SEP-1865): the servers a chat's agent sees are the ones its UI
-  // may talk to — this host's enabled list, then Claude Code's own for the folder.
+  // may talk to — this host's enabled list, then Claude Code's own for the folder
+  // — and the ones the voice uses, whose tool calls a chat's tool boxes show too.
   const mcpApps = new McpApps({
     logger,
-    serversFor: (folder) => {
-      const merged = new Map<string, McpServerConfig>();
-      for (const s of discoverClaudeMcpServers(folder)) merged.set(s.name, s);
-      for (const s of enabledMcpServers(harnessMcpServers)) merged.set(s.name, s);
-      return [...merged.values()];
-    },
+    serversFor: (folder) => mcpAppServers(discoverClaudeMcpServers(folder), harnessMcpServers),
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
     connect: mcpAppConnector(logger, (key) => secretsStore.get(key)),
   });

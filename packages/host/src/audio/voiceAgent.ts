@@ -23,6 +23,7 @@
 // The provider modules turn these into their own tool shapes and answer them
 // through a {@link VoiceAgentLink}, which the host implements (chatVoice.ts).
 
+import { unknownArgs, unknownArgsMessage } from '../toolArgs.js';
 import type { VoiceRelayInstructions } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
 import type { VoiceTurnSource } from './session.js';
@@ -136,6 +137,18 @@ export function stringParamsSchema(
     ),
     required,
   };
+}
+
+/** Refuse arguments the tool's schema does not declare, naming the ones it does (src/toolArgs.ts). */
+export function refuseUnknownArgs(
+  name: string,
+  schema: ToolSchema,
+  args: Record<string, unknown>,
+): void {
+  const props = schema['properties'];
+  const accepted = typeof props === 'object' && props !== null ? Object.keys(props) : [];
+  const unknown = unknownArgs(args, accepted);
+  if (unknown.length > 0) throw new Error(unknownArgsMessage(name, unknown, accepted));
 }
 
 function stringTool(
