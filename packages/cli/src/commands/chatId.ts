@@ -31,7 +31,7 @@ export async function resolveChatId(t: Transport, id: string): Promise<string> {
     const caller = process.env['PATCH_CHAT_ID'];
     if (!caller) {
       throw new Error(
-        'finding a chat over the host socket needs PATCH_CHAT_ID (run it inside a chat), or use --remote with a CLI credential',
+        'finding a chat over the host socket needs PATCH_CHAT_ID (run it inside a chat), or sign in with patch auth login to use the server',
       );
     }
     qs += `&callerChatId=${encodeURIComponent(caller)}`;

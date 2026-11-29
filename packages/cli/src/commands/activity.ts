@@ -110,7 +110,7 @@ export function registerActivityCommands(program: Command): void {
             const callerChatId = process.env['PATCH_CHAT_ID'];
             if (!callerChatId) {
               throw new Error(
-                'patch activity over the host socket needs PATCH_CHAT_ID (run it inside a chat), or use --remote with a CLI credential',
+                'patch activity over the host socket needs PATCH_CHAT_ID (run it inside a chat), or sign in with patch auth login to use the server',
               );
             }
             params.set('callerChatId', callerChatId);
