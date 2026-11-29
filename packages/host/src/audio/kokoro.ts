@@ -102,6 +102,43 @@ export function createKokoro(opts: CreateKokoroOptions): KokoroBackend {
 }
 
 /**
+ * A Kokoro that follows its component: callers hold this one object, and
+ * `refresh()` re-reads which backend the host should have (the component was
+ * installed or removed) and swaps to it, closing the old one. The change takes
+ * effect at once rather than at the next restart.
+ */
+export interface FollowingKokoro extends KokoroBackend {
+  /** Re-read the wanted backend; returns the new kind if it changed, else undefined. */
+  refresh(): KokoroBackendKind | undefined;
+  readonly kind: KokoroBackendKind;
+}
+
+export function createFollowingKokoro(opts: {
+  wanted: () => KokoroBackendKind;
+  build: (kind: KokoroBackendKind) => KokoroBackend;
+}): FollowingKokoro {
+  let kind = opts.wanted();
+  let current = opts.build(kind);
+  return {
+    get kind() {
+      return kind;
+    },
+    synthesize: (text, voice, o) => current.synthesize(text, voice, o),
+    isReady: () => current.isReady(),
+    close: () => current.close(),
+    refresh() {
+      const want = opts.wanted();
+      if (want === kind) return undefined;
+      const old = current;
+      current = opts.build(want);
+      kind = want;
+      void old.close().catch(() => undefined);
+      return want;
+    },
+  };
+}
+
+/**
  * TTS is not installed on this host. The ~340 MB Kokoro weights are an
  * optional component the artifact deliberately omits, so a fresh install has
  * no voice — that must not stop the host booting, and must not silently

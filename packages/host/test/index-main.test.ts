@@ -2173,17 +2173,8 @@ describe('src/index.ts main() — full host boot', () => {
     await bootOk.cleanup();
     await new Promise<void>((resolve) => sidecarWss.close(() => resolve()));
 
-    // No-sidecar-listening case: RealKokoroBackend's request/stream contract
-    // (persistent-ws) deliberately converts ANY mid-stream sidecar failure
-    // into a logged warn + a gracefully-EMPTY iterator (see the `requestPromise
-    // .catch()` in kokoro.ts) rather than a rejection — by design, so a
-    // dropped sidecar mid-reply degrades to silence, not a thrown error. So
-    // `kokoro.synthesize('Ready.')` here still resolves and its iterator
-    // still completes normally (zero chunks) even with nothing listening;
-    // this is exercising the boot-time prewarm's tolerance of that, not a
-    // literal exception path (see the v8-ignore on index.ts's prewarm catch
-    // block for why that branch is unreachable under any config that passes
-    // boot validation).
+    // No-sidecar-listening case: a failed synthesis is a logged warn, and the
+    // pre-warm treats it as non-fatal — boot still completes.
     const deadPort = await freePort();
     const bootFail = await bootMain({
       KOKORO_BACKEND: 'real',

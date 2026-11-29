@@ -371,7 +371,12 @@ import { ParakeetWhisperBackend } from './audio/parakeet.js';
 import { createSpeechToTextResolver } from './audio/stt-engines.js';
 import { handleDirectSpeak, handleDirectTranscribe } from './audio/direct-speech.js';
 import { ParakeetLiveRecognizer } from './audio/parakeet-live.js';
-import { createKokoro, validateKokoroModel } from './audio/kokoro.js';
+import {
+  createFollowingKokoro,
+  createKokoro,
+  validateKokoroModel,
+  type KokoroBackend,
+} from './audio/kokoro.js';
 import { createElevenLabs, createRoutedTts, type ElevenLabsVoice } from './audio/elevenlabs.js';
 import {
   createDictationTranscribers,
@@ -7242,70 +7247,73 @@ async function startHost(
   // from baking the venv at build time; an artifact-installed host now gets it
   // from having been asked for it.
   // `installed` already requires the runtime stamp (components.ts settledState).
-  const kokoroInstalled =
-    components.describe().find((c) => c.id === 'kokoro')?.state === 'installed';
-  const kokoroBackend =
-    process.env['KOKORO_BACKEND'] === undefined && kokoroInstalled
-      ? ('real' as const)
+  const kokoroKind = (): 'off' | 'real' | 'mock' =>
+    process.env['KOKORO_BACKEND'] === undefined &&
+    components.describe().find((c) => c.id === 'kokoro')?.state === 'installed'
+      ? 'real'
       : config.audio.kokoroBackend;
-  if (kokoroBackend !== config.audio.kokoroBackend) {
+  if (kokoroKind() !== config.audio.kokoroBackend) {
     logger.info(
       { component: 'kokoro' },
       'TTS enabled: the Kokoro component is installed on this host',
     );
   }
-  const kokoro = createKokoro({
-    backend: kokoroBackend,
-    logger: logger.child({ component: 'kokoro' }),
-    ...(config.audio.kokoroSidecarUrl !== undefined
-      ? { sidecarUrl: config.audio.kokoroSidecarUrl }
-      : {}),
-    ...(config.audio.kokoroModelPath !== undefined
-      ? { modelPath: config.audio.kokoroModelPath }
-      : {}),
-    // When no external KOKORO_SIDECAR_URL is set, the host spawns the
-    // `patch_kokoro_sidecar` itself; run `uv run` in the sidecar package dir
-    // so the module resolves. KOKORO_SIDECAR_CWD overrides for non-standard
-    // layouts (e.g. docker images that vendor the sidecar elsewhere).
-    //
-    // The `??` fallback below is deliberately never exercised: the boot test
-    // for this branch (KOKORO_BACKEND=real with no sidecar URL) always sets
-    // KOKORO_SIDECAR_CWD to a throwaway temp path, on purpose. Falling
-    // through to this default resolves to the REAL `packages/kokoro-sidecar`
-    // directory in this repo, and the kokoro prewarm that immediately
-    // follows would `uv run` a genuine subprocess there (real venv, real
-    // `patch_kokoro_sidecar` module) — the same class of "test accidentally
-    // does something real" risk this session already hit once for real (see
-    // the `~/.claude.json` CLAUDE_CONFIG_PATH comment in bootMain). The
-    // expression itself is a trivial two-segment `resolve()` path join with
-    // no branching of its own.
-    ...(kokoroBackend === 'real' && config.audio.kokoroSidecarUrl === undefined
-      ? {
-          /* v8 ignore next 3 */
-          sidecarCwd: process.env['KOKORO_SIDECAR_CWD'] ?? bundledSidecarDir('kokoro'),
-          // The venv the component install built for this host. `uv run
-          // --no-sync` uses it as-is; without it, `uv` would resolve a fresh
-          // environment inside the artifact — read-only on some installs, and
-          // several GB of wheels the host already has.
-          sidecarEnv: {
-            UV_PROJECT_ENVIRONMENT: components.runtimeDir('kokoro'),
-            // Import the sidecar from THIS host version's source. The venv's
-            // own install is an editable link to whichever version folder built
-            // it, and an update prunes that folder: on 2026-09-25 every spawn
-            // died with "No module named patch_kokoro_sidecar" after 0.1.1064
-            // was removed, while the venv still counted as provisioned.
-            /* v8 ignore next */
-            PYTHONPATH: join(
-              process.env['KOKORO_SIDECAR_CWD'] ?? bundledSidecarDir('kokoro'),
-              'src',
-            ),
-          },
-          // A host that had no `uv` got one during the install, in the patch
-          // home rather than on PATH — so name it rather than hoping.
-          uvPath: uvCandidates(config.patchHome).find((p) => existsSync(p)) ?? 'uv',
-        }
-      : {}),
-  });
+  const buildKokoro = (kokoroBackend: 'off' | 'real' | 'mock'): KokoroBackend =>
+    createKokoro({
+      backend: kokoroBackend,
+      logger: logger.child({ component: 'kokoro' }),
+      ...(config.audio.kokoroSidecarUrl !== undefined
+        ? { sidecarUrl: config.audio.kokoroSidecarUrl }
+        : {}),
+      ...(config.audio.kokoroModelPath !== undefined
+        ? { modelPath: config.audio.kokoroModelPath }
+        : {}),
+      // When no external KOKORO_SIDECAR_URL is set, the host spawns the
+      // `patch_kokoro_sidecar` itself; run `uv run` in the sidecar package dir
+      // so the module resolves. KOKORO_SIDECAR_CWD overrides for non-standard
+      // layouts (e.g. docker images that vendor the sidecar elsewhere).
+      //
+      // The `??` fallback below is deliberately never exercised: the boot test
+      // for this branch (KOKORO_BACKEND=real with no sidecar URL) always sets
+      // KOKORO_SIDECAR_CWD to a throwaway temp path, on purpose. Falling
+      // through to this default resolves to the REAL `packages/kokoro-sidecar`
+      // directory in this repo, and the kokoro prewarm that immediately
+      // follows would `uv run` a genuine subprocess there (real venv, real
+      // `patch_kokoro_sidecar` module) — the same class of "test accidentally
+      // does something real" risk this session already hit once for real (see
+      // the `~/.claude.json` CLAUDE_CONFIG_PATH comment in bootMain). The
+      // expression itself is a trivial two-segment `resolve()` path join with
+      // no branching of its own.
+      ...(kokoroBackend === 'real' && config.audio.kokoroSidecarUrl === undefined
+        ? {
+            /* v8 ignore next 3 */
+            sidecarCwd: process.env['KOKORO_SIDECAR_CWD'] ?? bundledSidecarDir('kokoro'),
+            // The venv the component install built for this host. `uv run
+            // --no-sync` uses it as-is; without it, `uv` would resolve a fresh
+            // environment inside the artifact — read-only on some installs, and
+            // several GB of wheels the host already has.
+            sidecarEnv: {
+              UV_PROJECT_ENVIRONMENT: components.runtimeDir('kokoro'),
+              // Import the sidecar from THIS host version's source. The venv's
+              // own install is an editable link to whichever version folder built
+              // it, and an update prunes that folder: on 2026-09-25 every spawn
+              // died with "No module named patch_kokoro_sidecar" after 0.1.1064
+              // was removed, while the venv still counted as provisioned.
+              /* v8 ignore next */
+              PYTHONPATH: join(
+                process.env['KOKORO_SIDECAR_CWD'] ?? bundledSidecarDir('kokoro'),
+                'src',
+              ),
+            },
+            // A host that had no `uv` got one during the install, in the patch
+            // home rather than on PATH — so name it rather than hoping.
+            uvPath: uvCandidates(config.patchHome).find((p) => existsSync(p)) ?? 'uv',
+          }
+        : {}),
+    });
+  // The engine follows the component, as Whisper does: installing or removing
+  // Kokoro takes effect at once, not at the next restart.
+  const kokoro = createFollowingKokoro({ wanted: kokoroKind, build: buildKokoro });
   // Pre-warm the Kokoro sidecar at boot (real backend only) so the model load
   // (~327 MB weights + spaCy, several seconds) happens off the FIRST voice
   // call's critical path. Fire-and-forget: never blocks host readiness, and a
@@ -7321,46 +7329,42 @@ async function startHost(
       void chunk; // drain + discard — we only want the model resident in the sidecar.
     }
   };
-  if (kokoroBackend === 'real') {
+  const prewarmKokoro = (): void => {
     void (async () => {
       try {
         await warmKokoro();
         logger.info({ component: 'kokoro' }, 'kokoro sidecar pre-warmed');
-        /* v8 ignore start -- RealKokoroBackend's synthesize()/iterator
-         * contract (src/audio/kokoro.ts) deliberately converts every
-         * mid-stream sidecar failure into a `requestPromise.catch()` that
-         * logs a warn and ends the iterator gracefully (empty), rather than
-         * rejecting — verified by reading that implementation and confirmed
-         * empirically in test/index-main.test.ts's "no sidecar listening"
-         * prewarm case, which still resolves cleanly. The only way to reach
-         * THIS catch is `kokoro.synthesize()` itself throwing synchronously
-         * (e.g. `ensureProcess()`'s missing-modelPath guard), which can't
-         * happen here: `validateKokoroModel` already refuses to boot at all
-         * without a real KOKORO_MODEL_PATH. Kept as a genuine NO FALLBACK
-         * safety net against a future kokoro.ts contract change, not gamed
-         * away. */
       } catch (err) {
         logger.warn(
           { component: 'kokoro', err: (err as Error).message },
           'kokoro pre-warm failed (non-fatal)',
         );
       }
-      /* v8 ignore stop */
     })();
-    // KEEP it warm, don't just start it warm. The boot pre-warm alone left the
-    // first call after a quiet hour paying the whole model load again —
-    // measured at 19s to first audio, against a ~200ms budget — because the
-    // weights get paged out while the box does something else. By then the user
-    // has hung up, which reads as "the call doesn't speak". A short synthesis on
-    // a slow timer keeps the weights resident for the cost of a few hundred ms
-    // of CPU an interval.
-    const keepWarm = setInterval(() => {
-      void warmKokoro().catch((err: Error) => {
-        logger.warn({ component: 'kokoro', err: err.message }, 'kokoro keep-warm failed');
-      });
-    }, KOKORO_KEEP_WARM_MS);
-    keepWarm.unref();
-  }
+  };
+  if (kokoro.kind === 'real') prewarmKokoro();
+  // KEEP it warm, don't just start it warm. The boot pre-warm alone left the
+  // first call after a quiet hour paying the whole model load again —
+  // measured at 19s to first audio, against a ~200ms budget — because the
+  // weights get paged out while the box does something else. By then the user
+  // has hung up, which reads as "the call doesn't speak". A short synthesis on
+  // a slow timer keeps the weights resident for the cost of a few hundred ms
+  // of CPU an interval.
+  const keepWarm = setInterval(() => {
+    if (kokoro.kind !== 'real') return;
+    void warmKokoro().catch((err: Error) => {
+      logger.warn({ component: 'kokoro', err: err.message }, 'kokoro keep-warm failed');
+    });
+  }, KOKORO_KEEP_WARM_MS);
+  keepWarm.unref();
+  const settlePrevKokoro = onComponentsSettled;
+  onComponentsSettled = (): void => {
+    settlePrevKokoro();
+    const changed = kokoro.refresh();
+    if (changed === undefined) return;
+    logger.info({ component: 'kokoro', backend: changed }, 'kokoro backend follows its component');
+    if (changed === 'real') prewarmKokoro();
+  };
   // VAD factory: with VAD_BACKEND=silero load the real onnxruntime session once
   // (validated at boot above) and build a fresh per-session Vad reusing it; the
   // mock backend stays the docker-compose/test default. NO silent fallback —
