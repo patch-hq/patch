@@ -1,115 +1,101 @@
-// Settings → Voice calls (spec/14 § Voice): the voice agent every call runs
-// on, whether agents can call you, the call settings, what calls have used,
-// and the voice devices paired to the account. Dictation and Meetings have
-// their own pages.
+// Settings → Voice calls (spec/14 § Voice): how a call is answered and what that
+// takes, then the things most people never change, each a row that opens: the
+// voice devices, who is speaking, agents calling you, the instructions, spoken
+// alerts and usage. Dictation and Meetings have their own pages.
 
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { useState } from 'react';
-import { CallMode, DeviceAnswer } from '@patch/wire/audio';
+import { CallMode } from '@patch/wire/audio';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
-import { AddDevice } from '../../components/AddDevice.js';
 import { Toggle } from '../../components/Toggle.js';
 import { patchShared } from './sharedWrite.js';
-import { DeviceRow, useDevices } from './DevicesPage.js';
-import { VoiceProfilesGroup } from './VoiceProfilesGroup.js';
-import { CatalogLine, VoiceAgentGroup, useVoiceCatalog } from './VoiceAgentGroup.js';
-import { DirectCallsGroup } from './DirectCallsGroup.js';
-import { Group, Note, Pills, Row, SettingsPage } from './ui.js';
+import { GuestPromptRow, SpeakersRows } from './SpeakersRows.js';
+import { VoiceDevicesRows, useVoiceDevices } from './VoiceDevicesRows.js';
 import {
-  DEFAULT_VOICE_DEVICE_PROMPT,
+  CatalogLine,
+  VoiceAgentRows,
+  VoiceInstructionsRow,
+  VoiceRelayRows,
+  useVoiceCatalog,
+} from './VoiceAgentGroup.js';
+import { DirectCallsGroup } from './DirectCallsGroup.js';
+import { Disclosure, Group, Pills, Row, SettingsPage } from './ui.js';
+import {
   PAUSE_WHEN_QUIET_CHOICES,
+  DEFAULT_VOICE_GUEST_PROMPT,
+  DEFAULT_VOICE_INSTRUCTIONS,
+  DEFAULT_VOICE_RELAY_CHAT_REPLY,
+  DEFAULT_VOICE_RELAY_FAILURE,
+  DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  DEFAULT_VOICE_RELAY_UNPROMPTED,
   TTS_BACKEND_LABEL,
   TTS_VOICE_SETTING,
   TtsBackendId,
   type TtsVoiceList,
 } from '@patch/wire';
-import { PromptRow } from './PromptRow.js';
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
 const calls = (n: number): string => `${n} ${n === 1 ? 'call' : 'calls'}`;
 
+/** The sections that open into a card of their own. */
+type Section = 'devices' | 'speakers';
+
 export function VoicePage(): JSX.Element {
+  const callMode = usePreferencesStore((s) => s.preferences.callMode);
+  const [open, setOpen] = useState<Set<Section>>(new Set());
+  const toggle = (s: Section): void =>
+    setOpen((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(s)) next.add(s);
+      return next;
+    });
   return (
-    <SettingsPage
-      title="Voice calls"
-      intro="Talking to a chat out loud: the voice engine, how it sounds, and who it recognises."
-      experimental
-      testid="settings-voice"
-    >
-      <VoiceAgentGroup />
-      <AgentsCallingGroup />
-      <CallsGroup />
-      <SpokenSpeechGroup />
-      <DirectCallsGroup />
-      <UsageGroup />
-      <VoiceDevicesGroup />
-      <VoiceProfilesGroup />
+    <SettingsPage title="Voice calls" testid="settings-voice">
+      <CallGroup />
+      {callMode === 'direct' ? <DirectCallsGroup /> : null}
+      {open.has('devices') ? (
+        <Group
+          label="Voice devices"
+          testid="settings-voice-devices"
+          onClose={() => toggle('devices')}
+        >
+          <VoiceDevicesRows />
+        </Group>
+      ) : null}
+      {open.has('speakers') ? (
+        <Group
+          label="Who is speaking"
+          testid="settings-voice-profiles"
+          onClose={() => toggle('speakers')}
+        >
+          <SpeakersRows />
+        </Group>
+      ) : null}
+      <MoreGroup open={open} onOpen={toggle} />
     </SettingsPage>
   );
 }
 
-/** Agents calling you (spec/07 § Agent-initiated voice). */
-function AgentsCallingGroup(): JSX.Element {
-  const canCall = usePreferencesStore((s) => s.preferences.agentsCanCall);
-  const autoAnswer = usePreferencesStore((s) => s.preferences.agentCallAutoAnswer);
-  const loaded = usePreferencesStore((s) => s.loaded);
-  return (
-    <Group label="Agents calling you" testid="settings-agents-calling">
-      <Row title="Agents can call you" sub="Rings every device" testid="agents-can-call-row">
-        <Toggle
-          checked={canCall}
-          disabled={!loaded}
-          testid="agents-can-call"
-          onChange={(on) => void patchShared('agents can call you', { agentsCanCall: on })}
-        />
-      </Row>
-      {canCall ? (
-        <Row
-          title="Answer automatically in hands-free"
-          sub="Pauses playback while the agent talks"
-          testid="agent-call-auto-answer-row"
-        >
-          <Toggle
-            checked={autoAnswer}
-            disabled={!loaded}
-            testid="agent-call-auto-answer"
-            onChange={(on) => void patchShared('answer automatically', { agentCallAutoAnswer: on })}
-          />
-        </Row>
-      ) : null}
-    </Group>
-  );
-}
-
-type QuietOption = `${(typeof PAUSE_WHEN_QUIET_CHOICES)[number]}`;
-const QUIET_OPTIONS = PAUSE_WHEN_QUIET_CHOICES.map(String) as QuietOption[];
-const QUIET_LABELS = Object.fromEntries(
-  QUIET_OPTIONS.map((o) => [o, o === '0' ? 'Off' : `${o} min`]),
-) as Record<QuietOption, string>;
-
-/** Calls (spec/07 § Pause): pause a call nobody has spoken in for a while. */
-function CallsGroup(): JSX.Element {
-  const minutes = usePreferencesStore((s) => s.preferences.pauseWhenQuietMinutes);
+/** How a call is answered, and the voice agent that answers it when it is the voice agent. */
+function CallGroup(): JSX.Element {
   const callMode = usePreferencesStore((s) => s.preferences.callMode);
+  const minutes = usePreferencesStore((s) => s.preferences.pauseWhenQuietMinutes);
   const loaded = usePreferencesStore((s) => s.loaded);
   return (
-    <Group label="Calls" testid="settings-calls">
-      <Row
-        title="Calls are answered by"
-        sub="Every call button starts a call this way"
-        testid="call-mode-row"
-      >
+    <Group label="Call" testid="settings-calls">
+      <Row title="Call with" testid="call-mode-row" className="stack set-row-choices">
         <Pills
-          label="Calls are answered by"
+          label="Call with"
           options={CallMode.options}
-          labels={{ proxy: 'Voice agent', direct: 'Direct to the chat’s agent' }}
+          labels={{ direct: 'Chat’s agent', proxy: 'Voice agent' }}
           value={callMode}
           disabled={!loaded}
           testid="call-mode"
           onChange={(next) => void patchShared('call mode', { callMode: next })}
         />
       </Row>
+      {callMode === 'proxy' ? <VoiceAgentRows /> : null}
       <Row title="Pause when quiet for" testid="pause-when-quiet-row">
         <Pills
           label="Pause when quiet for"
@@ -126,6 +112,159 @@ function CallsGroup(): JSX.Element {
         />
       </Row>
     </Group>
+  );
+}
+
+type QuietOption = `${(typeof PAUSE_WHEN_QUIET_CHOICES)[number]}`;
+const QUIET_OPTIONS = PAUSE_WHEN_QUIET_CHOICES.map(String) as QuietOption[];
+const QUIET_LABELS = Object.fromEntries(
+  QUIET_OPTIONS.map((o) => [o, o === '0' ? 'Off' : `${o} min`]),
+) as Record<QuietOption, string>;
+
+/**
+ * Everything else, folded away: the voice devices and who is speaking open into
+ * a card of their own; the rest open in place.
+ */
+function MoreGroup({
+  open,
+  onOpen,
+}: {
+  open: Set<Section>;
+  onOpen: (s: Section) => void;
+}): JSX.Element {
+  const prefs = usePreferencesStore((s) => s.preferences);
+  const { devices } = useVoiceDevices();
+  const people = prefs.voiceProfiles.length;
+  const hosts = usePresenceStore((s) => s.hosts);
+  const usages = Object.values(hosts).flatMap((h) =>
+    h.host?.voiceUsage ? [h.host.voiceUsage] : [],
+  );
+  const monthCalls = usages.reduce((n, u) => n + u.monthCalls, 0);
+  return (
+    <Group label="More" testid="settings-voice-more">
+      {open.has('devices') ? null : (
+        <MoreRow
+          title="Voice devices"
+          summary={devices === null ? '' : String(devices.length)}
+          testid="voice-more-devices"
+          onOpen={() => onOpen('devices')}
+        />
+      )}
+      {open.has('speakers') ? null : (
+        <MoreRow
+          title="Who is speaking"
+          summary={`${people} ${people === 1 ? 'person' : 'people'}`}
+          testid="voice-more-speakers"
+          onOpen={() => onOpen('speakers')}
+        />
+      )}
+      <AgentsCallingRows />
+      <Disclosure
+        title="Instructions"
+        summary={instructionsSummary(prefs)}
+        testid="voice-instructions-section"
+      >
+        <VoiceInstructionsRow />
+        <VoiceRelayRows />
+        <GuestPromptRow />
+      </Disclosure>
+      <SpokenSpeechRows />
+      {usages.length > 0 ? (
+        <Disclosure title="Usage" summary={`${calls(monthCalls)} this month`} testid="voice-usage">
+          <UsageRows usages={usages} />
+        </Disclosure>
+      ) : null}
+    </Group>
+  );
+}
+
+/** A row that opens a section into its own card. */
+function MoreRow({
+  title,
+  summary,
+  testid,
+  onOpen,
+}: {
+  title: string;
+  summary: ReactNode;
+  testid: string;
+  onOpen: () => void;
+}): JSX.Element {
+  return (
+    <div className="set-row vs-more" data-testid={testid}>
+      <button
+        type="button"
+        className="set-row-text set-row-open"
+        data-testid={`${testid}-open`}
+        onClick={onOpen}
+      >
+        <span className="set-row-title">{title}</span>
+      </button>
+      <div className="set-row-ctrl">
+        <span className="set-sub">{summary}</span>
+        <svg
+          className="vs-chev"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m9 18 6-6-6-6" />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+/** Instructions: Default until the user has written any of them. */
+function instructionsSummary(
+  prefs: ReturnType<typeof usePreferencesStore.getState>['preferences'],
+): string {
+  const custom =
+    prefs.voiceInstructions !== DEFAULT_VOICE_INSTRUCTIONS ||
+    prefs.voiceRelayHandoffAnswer !== DEFAULT_VOICE_RELAY_HANDOFF_ANSWER ||
+    prefs.voiceRelayChatReply !== DEFAULT_VOICE_RELAY_CHAT_REPLY ||
+    prefs.voiceRelayUnprompted !== DEFAULT_VOICE_RELAY_UNPROMPTED ||
+    prefs.voiceRelayFailure !== DEFAULT_VOICE_RELAY_FAILURE ||
+    prefs.voiceGuestPrompt !== DEFAULT_VOICE_GUEST_PROMPT;
+  return custom ? 'Custom' : 'Default';
+}
+
+/** Agents calling you (spec/07 § Agent-initiated voice). */
+function AgentsCallingRows(): JSX.Element {
+  const canCall = usePreferencesStore((s) => s.preferences.agentsCanCall);
+  const autoAnswer = usePreferencesStore((s) => s.preferences.agentCallAutoAnswer);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  return (
+    <Disclosure
+      title="Agents calling you"
+      summary={canCall ? 'On' : 'Off'}
+      testid="settings-agents-calling"
+    >
+      <Row title="Agents can call you" testid="agents-can-call-row">
+        <Toggle
+          checked={canCall}
+          disabled={!loaded}
+          testid="agents-can-call"
+          onChange={(on) => void patchShared('agents can call you', { agentsCanCall: on })}
+        />
+      </Row>
+      {canCall ? (
+        <Row title="Answer automatically in hands-free" testid="agent-call-auto-answer-row">
+          <Toggle
+            checked={autoAnswer}
+            disabled={!loaded}
+            testid="agent-call-auto-answer"
+            onChange={(on) => void patchShared('answer automatically', { agentCallAutoAnswer: on })}
+          />
+        </Row>
+      ) : null}
+    </Disclosure>
   );
 }
 
@@ -241,17 +380,80 @@ function SpokenSpeechGroup(): JSX.Element {
 }
 
 /**
+ * The speech engine and voice for everything Patch says outside a voice-agent
+ * call (spec/07 § Speaking with no session open): spoken alerts, read-aloud,
+ * house speakers, and what a voice device answers with when calls are with the
+ * chat's agent.
+ */
+function SpokenSpeechRows(): JSX.Element {
+  const ttsBackend = usePreferencesStore((s) => s.preferences.ttsBackend) ?? 'kokoro';
+  const elevenLabsModel = usePreferencesStore((s) => s.preferences.elevenLabsModel);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  const catalog = useVoiceCatalog('elevenlabs');
+  const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
+  return (
+    <Disclosure
+      title="Spoken alerts"
+      summary={TTS_BACKEND_LABEL[ttsBackend]}
+      testid="settings-spoken-speech"
+    >
+      <Row title="Speak with" testid="voice-local-tts" className="stack set-row-choices">
+        <Pills
+          label="Speak with"
+          value={ttsBackend}
+          options={TtsBackendId.options}
+          labels={TTS_BACKEND_LABEL}
+          testid="tts-backend"
+          onChange={(v) => void patchShared('speech engine', { ttsBackend: v })}
+        />
+      </Row>
+      <TtsVoiceRow engine={ttsBackend} />
+      {ttsBackend === 'elevenlabs' ? (
+        <Row
+          title="Model"
+          sub={
+            catalog.state === 'ready' ? undefined : (
+              <CatalogLine
+                view={catalog}
+                provider="elevenlabs"
+                count={models.length}
+                noun="model"
+                testid="elevenlabs-model-list"
+              />
+            )
+          }
+        >
+          <select
+            aria-label="Model"
+            data-testid="elevenlabs-model"
+            value={elevenLabsModel ?? ''}
+            disabled={!loaded || models.length === 0}
+            onChange={(e) => void patchShared('model', { elevenLabsModel: e.target.value })}
+          >
+            {elevenLabsModel === undefined ? <option value="">Automatic</option> : null}
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ) : null}
+    </Disclosure>
+  );
+}
+
+type Usage = NonNullable<
+  ReturnType<typeof usePresenceStore.getState>['hosts'][string]['host']
+>['voiceUsage'];
+
+/**
  * What voice has used across every host, in the providers' own units: tokens
  * for Gemini and OpenAI, credits for ElevenLabs, and the ElevenLabs plan's
  * credits used this period.
  */
-function UsageGroup(): JSX.Element | null {
-  const hosts = usePresenceStore((s) => s.hosts);
-  const usages = Object.values(hosts).flatMap((h) =>
-    h.host?.voiceUsage ? [h.host.voiceUsage] : [],
-  );
-  if (usages.length === 0) return null;
-  const sum = (f: (u: (typeof usages)[number]) => number | undefined): number =>
+function UsageRows({ usages }: { usages: NonNullable<Usage>[] }): JSX.Element {
+  const sum = (f: (u: NonNullable<Usage>) => number | undefined): number =>
     usages.reduce((n, u) => n + (f(u) ?? 0), 0);
   const plan = usages.find((u) => u.elevenLabsPlan !== undefined)?.elevenLabsPlan;
   const line = (callsN: number, tokens: number, credits: number): string =>
@@ -259,7 +461,7 @@ function UsageGroup(): JSX.Element | null {
       ' · ',
     );
   return (
-    <Group label="Usage" testid="voice-usage">
+    <>
       <Row title="This month" testid="voice-usage-month">
         <span className="set-sub">
           {line(
@@ -283,96 +485,6 @@ function UsageGroup(): JSX.Element | null {
           <span className="set-sub">{`${fmtInt(plan.used)} of ${fmtInt(plan.limit)} credits used`}</span>
         </Row>
       ) : null}
-    </Group>
-  );
-}
-
-/**
- * Voice devices paired to the account (spec/16). A voice device is a surface:
- * it pairs through the same single-use code as a phone (PairVoiceDevice) and is
- * revoked like one.
- */
-function VoiceDevicesGroup(): JSX.Element {
-  const { devices, revoke } = useDevices();
-  const [pairing, setPairing] = useState(false);
-  const voice = devices?.filter((d) => d.surfaceKind === 'voice-device') ?? null;
-  const pairButton = pairing ? null : (
-    <button
-      type="button"
-      className="set-btn"
-      data-testid="voice-device-add-open"
-      onClick={() => setPairing(true)}
-    >
-      Add device
-    </button>
-  );
-  return (
-    <Group label="Voice devices" testid="settings-voice-devices">
-      <DeviceAnswerRow />
-      {voice === null ? (
-        <Note>Loading…</Note>
-      ) : voice.length === 0 ? (
-        <Row title="None yet" testid="voice-devices-empty">
-          {pairButton}
-        </Row>
-      ) : (
-        <>
-          {voice.map((d) => (
-            <DeviceRow key={d.surfaceId} device={d} onRevoke={revoke} />
-          ))}
-          {pairButton ? <Row title="Add another">{pairButton}</Row> : null}
-        </>
-      )}
-      {pairing ? (
-        <div className="set-row stack">
-          <AddDevice kind="voice-device" onClose={() => setPairing(false)} />
-        </div>
-      ) : null}
-      <SpeakingAloudPromptRow />
-    </Group>
-  );
-}
-
-/**
- * How a voice device's conversation is answered (spec/16): by the account's
- * voice agent, or directly, with speech on the chat's host.
- */
-function DeviceAnswerRow(): JSX.Element {
-  const voiceConfig = usePreferencesStore((s) => s.preferences.voiceConfig);
-  const loaded = usePreferencesStore((s) => s.loaded);
-  return (
-    <>
-      <Row title="Answers with" testid="voice-device-answer-row">
-        <Pills
-          label="Voice devices answer with"
-          options={DeviceAnswer.options}
-          labels={{ agent: 'Voice agent', direct: 'Direct' }}
-          value={voiceConfig.deviceAnswer}
-          disabled={!loaded}
-          testid="voice-device-answer"
-          onChange={(deviceAnswer) =>
-            void patchShared('voice devices', { voiceConfig: { ...voiceConfig, deviceAnswer } })
-          }
-        />
-      </Row>
     </>
-  );
-}
-
-/** What a voice device's voice and agent are told about being heard in a room (spec/16 § Speaking aloud). */
-function SpeakingAloudPromptRow(): JSX.Element {
-  const current = usePreferencesStore((s) => s.preferences.voiceDevicePrompt);
-  return (
-    <PromptRow
-      id="voice-device"
-      title="Speaking aloud"
-      sub="What a device's voice and agent are told: they are heard out loud, by whoever is in the room."
-      defaultText={DEFAULT_VOICE_DEVICE_PROMPT}
-      current={current}
-      onSave={(text) => patchShared('speaking aloud prompt', { voiceDevicePrompt: text })}
-      onDefault={() =>
-        patchShared('speaking aloud prompt', { voiceDevicePrompt: DEFAULT_VOICE_DEVICE_PROMPT })
-      }
-    />
   );
 }

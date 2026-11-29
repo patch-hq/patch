@@ -1,4 +1,4 @@
-// Settings → Voice calls → Direct calls (spec/07 § Direct calls, spec/14 §
+// Settings → Voice calls with the chat’s agent (spec/07 § Direct calls, spec/14 §
 // Voice): one setup for every device, On device or a cloud engine at each
 // step, checked against the device Settings is open on.
 
@@ -91,7 +91,7 @@ const CLOUD = {
 /** `current`: the device Settings is open on. */
 function setup(saved?: unknown, current = 'mac-1') {
   usePreferencesStore.setState((st) => ({
-    preferences: { ...st.preferences, directCall: saved as never },
+    preferences: { ...st.preferences, callMode: 'direct', directCall: saved as never },
   }));
   const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
   const devices = DEVICES.map((d) => ({ ...d, isCurrent: d.surfaceId === current }));
@@ -124,10 +124,11 @@ describe('Direct calls', () => {
     expect(screen.queryByTestId('direct-mac-2-row')).toBeNull();
   });
 
-  it('On device needs no model or voice; this device says what it runs', async () => {
+  it('On device needs no model or voice', async () => {
     setup({ stt: { engine: 'device' }, tts: { engine: 'device' } });
     renderSettings('/settings/voice');
-    expect(await screen.findByTestId('direct-summary')).toHaveTextContent('Parakeet → Kokoro');
+    expect(await screen.findByTestId('direct-tts')).toBeInTheDocument();
+    expect(screen.getByTestId('direct-stt-device')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByTestId('direct-stt-model')).toBeNull();
     expect(screen.queryByTestId('direct-voice')).toBeNull();
   });
@@ -143,10 +144,12 @@ describe('Direct calls', () => {
   it('a cloud engine: its model, voice and sound — ElevenLabs shows tone, stability, similarity, style and speed', async () => {
     setup(CLOUD);
     renderSettings('/settings/voice');
-    expect(await screen.findByTestId('direct-summary')).toHaveTextContent(
-      'Groq Whisper → ElevenLabs',
+    expect(((await screen.findByTestId('direct-voice')) as HTMLSelectElement).value).toBe(
+      'v-rachel',
     );
-    expect((screen.getByTestId('direct-voice') as HTMLSelectElement).value).toBe('v-rachel');
+    // How it sounds is folded until opened.
+    expect(screen.queryByTestId('direct-tone')).toBeNull();
+    fireEvent.click(screen.getByTestId('direct-sound-toggle'));
     for (const c of ['tone', 'stability', 'similarity', 'style', 'speed']) {
       expect(screen.getByTestId(`direct-${c}`)).toBeInTheDocument();
     }

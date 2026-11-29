@@ -882,8 +882,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           surfaceKind: s.surfaceKind,
           label: s.label,
           issuedAt: s.issuedAt,
-          // When it was last heard from: its last connection, else when it was set up.
-          lastUsedAt: s.lastSeenAt ?? s.issuedAt * 1000,
+          // When it last connected, to the hour; null until it has (a new voice device waiting to be set up).
+          lastSeenAt: s.lastSeenAt ?? null,
           // A device holds a control socket, not a surface socket.
           status: isDeviceSurfaceKind(s.surfaceKind)
             ? deps.isDeviceOnline?.(s.surfaceId)

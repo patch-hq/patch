@@ -199,7 +199,7 @@ function ScreensGroup(): JSX.Element {
       )}
       {adding ? (
         <div className="set-row stack">
-          <AddDevice kind="screen" onClose={() => setAdding(false)} />
+          <AddDevice onClose={() => setAdding(false)} />
         </div>
       ) : null}
     </Group>

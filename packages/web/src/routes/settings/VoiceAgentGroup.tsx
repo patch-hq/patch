@@ -13,13 +13,14 @@ import {
   soundValues,
   voiceCatalogView,
   backendSetupLine,
-  voiceToneKey,
+  toneFor,
   LOCAL_MODELS,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
   hostedAgent,
   type HostedVoiceAgentProvider,
   type LocalSetup,
+  voiceToneKey,
   type CatalogItem,
   type CatalogProvider,
   type SliderControl,
@@ -35,7 +36,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { patchShared } from './sharedWrite.js';
 import { sendToHost } from './hostWrite.js';
-import { Group, Pills, Row } from './ui.js';
+import { Disclosure, Pills, Row } from './ui.js';
 import { PromptRow } from './PromptRow.js';
 import {
   DEFAULT_VOICE_INSTRUCTIONS,
@@ -48,7 +49,8 @@ import {
   TTS_BACKEND_LABEL,
 } from '@patch/wire';
 
-const PROVIDERS = VoiceAgentProvider.options;
+// Local first, then the hosted providers.
+const PROVIDERS = ['local', 'gemini', 'openai', 'elevenlabs'] as const satisfies readonly VoiceAgentProvider[];
 
 /** The lists Settings shows for a provider, from whichever host read them. */
 export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
@@ -378,20 +380,23 @@ export function SoundControls({
   );
 }
 
-export function VoiceAgentGroup(): JSX.Element {
+/**
+ * The voice agent's own rows (spec/07 § The voice agent): which provider, its
+ * model, voice and how it sounds. They sit in the Call section when the account
+ * calls with the voice agent. A list says why it is empty (loading, failed, no
+ * key); a good one says nothing.
+ */
+export function VoiceAgentRows(): JSX.Element {
   const agent = usePreferencesStore((s) => s.preferences.voiceAgent);
   const loaded = usePreferencesStore((s) => s.loaded);
-  const hosts = usePresenceStore((s) => s.hosts);
-  const provider = agent.provider;
   const hosted = hostedAgent(agent);
-  const shared = usePreferencesStore((s) => s.shared);
   const providerRow = (sub: JSX.Element | undefined): JSX.Element => (
-    <Row title="Provider" sub={sub} testid="voice-provider">
+    <Row title="Voice agent" sub={sub} testid="voice-provider" className="stack set-row-choices">
       <Pills
-        label="Voice agent provider"
+        label="Voice agent"
         options={PROVIDERS}
         labels={VOICE_AGENT_PROVIDER_LABEL}
-        value={provider}
+        value={agent.provider}
         disabled={!loaded}
         testid="voice-agent-provider"
         onChange={(next) =>
@@ -400,24 +405,13 @@ export function VoiceAgentGroup(): JSX.Element {
       />
     </Row>
   );
-  return (
-    <Group label="Voice agent" testid="settings-voice-agent">
-      {hosted === null ? (
-        <>
-          {providerRow(undefined)}
-          <LocalAgentRows />
-        </>
-      ) : (
-        <HostedAgentRows
-          provider={hosted.provider}
-          providerRow={providerRow}
-          hosts={hosts}
-          shared={shared}
-        />
-      )}
-      <VoiceInstructionsRow />
-      <VoiceRelayRows />
-    </Group>
+  return hosted === null ? (
+    <>
+      {providerRow(undefined)}
+      <LocalAgentRows />
+    </>
+  ) : (
+    <HostedAgentRows provider={hosted.provider} providerRow={providerRow} />
   );
 }
 
@@ -425,16 +419,14 @@ export function VoiceAgentGroup(): JSX.Element {
 function HostedAgentRows({
   provider,
   providerRow,
-  hosts,
-  shared,
 }: {
   provider: HostedVoiceAgentProvider;
   providerRow: (sub: JSX.Element | undefined) => JSX.Element;
-  hosts: ReturnType<typeof usePresenceStore.getState>['hosts'];
-  shared: ReturnType<typeof usePreferencesStore.getState>['shared'];
 }): JSX.Element {
   const agent = usePreferencesStore((s) => s.preferences.voiceAgent);
+  const tones = usePreferencesStore((s) => s.preferences.voiceTones);
   const loaded = usePreferencesStore((s) => s.loaded);
+  const hosts = usePresenceStore((s) => s.hosts);
   const view = useVoiceCatalog(provider);
   const entry = view.state === 'ready' ? view.entry : undefined;
   const setup = agent.setups[provider];
@@ -448,44 +440,45 @@ function HostedAgentRows({
       h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
     ),
   );
+  const shared = usePreferencesStore((s) => s.shared);
   const attention = providerAttentionLines(
     provider,
     shared?.secrets.providerKeys.find((k) => k.id === provider)?.check,
     Object.values(hosts).flatMap((h) => (h.host ? [h.host] : [])),
   );
+  const keyLines =
+    keyStatus || attention.length > 0 ? (
+      <>
+        {keyStatus ? <SetupLine text={keyStatus} testid="voice-keys" /> : null}
+        {attention.map((line, i) => (
+          <span key={line} className="set-sub set-sub-error" data-testid={`voice-attention-${i}`}>
+            {line}
+          </span>
+        ))}
+      </>
+    ) : undefined;
+  const customSound =
+    Object.keys(setup.sound).length > 0 || toneFor(tones, provider, setup.voice) !== undefined;
   return (
     <>
-      {providerRow(
-        keyStatus || attention.length > 0 ? (
-          <>
-            {keyStatus ? <SetupLine text={keyStatus} testid="voice-keys" /> : null}
-            {attention.map((line, i) => (
-              <span
-                key={line}
-                className="set-sub set-sub-error"
-                data-testid={`voice-attention-${i}`}
-              >
-                {line}
-              </span>
-            ))}
-          </>
-        ) : undefined,
-      )}
+      {providerRow(keyLines)}
       <Row
-        title="Model"
+        title={provider === 'elevenlabs' ? 'Model behind the voice' : 'Model'}
         sub={
-          <CatalogLine
-            view={view}
-            provider={provider}
-            count={entry?.models?.length ?? 0}
-            noun="model"
-            testid="voice-agent-model"
-          />
+          view.state === 'ready' ? undefined : (
+            <CatalogLine
+              view={view}
+              provider={provider}
+              count={0}
+              noun="model"
+              testid="voice-agent-model"
+            />
+          )
         }
         testid="voice-agent-model-row"
       >
         <CatalogSelect
-          label="Model"
+          label={provider === 'elevenlabs' ? 'Model behind the voice' : 'Model'}
           items={entry?.models}
           value={setup.model}
           placeholder="Choose a model"
@@ -508,10 +501,11 @@ function HostedAgentRows({
         </Row>
       )}
       {setup.model === undefined || setup.voice === undefined ? null : (
-        <>
-          <div className="set-row set-row-heading" data-testid="voice-agent-sound">
-            <span className="set-sub">How it sounds</span>
-          </div>
+        <Disclosure
+          title="How it sounds"
+          summary={customSound ? 'Custom' : 'Default'}
+          testid="voice-agent-sound"
+        >
           <SoundControls
             engine={VOICE_AGENT_ENGINES[provider]}
             stored={setup.sound}
@@ -521,7 +515,7 @@ function HostedAgentRows({
             testid="voice-agent"
             onChange={(sound) => writeSetup({ ...setup, sound })}
           />
-        </>
+        </Disclosure>
       )}
     </>
   );
@@ -547,9 +541,9 @@ function LocalAgentRows(): JSX.Element {
   const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
   return (
     <>
-      <Row title="Speech to text" testid="voice-local-stt-row">
+      <Row title="Hear me with" testid="voice-local-stt-row">
         <Pills
-          label="Speech to text"
+          label="Hear me with"
           options={SpeechToTextEngine.options}
           labels={SPEECH_TO_TEXT_LABEL}
           value={local.stt.engine}
@@ -558,9 +552,9 @@ function LocalAgentRows(): JSX.Element {
           onChange={(engine) => write({ ...local, stt: { engine } })}
         />
       </Row>
-      <Row title="Model" testid="voice-local-model-row">
+      <Row title="Answers with" testid="voice-local-model-row">
         <Pills
-          label="Model"
+          label="Answers with"
           options={LOCAL_MODELS.map(modelKey)}
           labels={Object.fromEntries(LOCAL_MODELS.map((m) => [modelKey(m), m.label]))}
           value={modelKey(local.model)}
@@ -572,9 +566,9 @@ function LocalAgentRows(): JSX.Element {
           }}
         />
       </Row>
-      <Row title="Text to speech" testid="voice-local-tts-row">
+      <Row title="Speak with" testid="voice-local-tts-row">
         <Pills
-          label="Text to speech"
+          label="Speak with"
           options={TtsBackendId.options}
           labels={TTS_BACKEND_LABEL}
           value={local.tts.backend}
@@ -603,13 +597,12 @@ function LocalAgentRows(): JSX.Element {
 }
 
 /** What the voice agent is told it is (spec/07 § Voice instructions): the user's own text. */
-function VoiceInstructionsRow(): JSX.Element {
+export function VoiceInstructionsRow(): JSX.Element {
   const current = usePreferencesStore((s) => s.preferences.voiceInstructions);
   return (
     <PromptRow
       id="voice-instructions"
       title="Voice instructions"
-      sub="What the voice agent on a call is told it is. Nothing else is added but its tone and the chat."
       defaultText={DEFAULT_VOICE_INSTRUCTIONS}
       current={current}
       onSave={(text) => patchShared('voice instructions', { voiceInstructions: text })}
@@ -624,35 +617,31 @@ const RELAY_ROWS = [
   {
     id: 'voice-relay-handoff-answer',
     title: 'Hand-off answer',
-    sub: 'How the voice relays the answer to something it passed on.',
     key: 'voiceRelayHandoffAnswer',
     def: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
   },
   {
     id: 'voice-relay-chat-reply',
     title: 'Reply from another chat',
-    sub: "How the voice relays another chat's reply to a message it sent.",
     key: 'voiceRelayChatReply',
     def: DEFAULT_VOICE_RELAY_CHAT_REPLY,
   },
   {
     id: 'voice-relay-unprompted',
     title: 'Unprompted message',
-    sub: "How the voice relays a message the chat's agent sends on its own.",
     key: 'voiceRelayUnprompted',
     def: DEFAULT_VOICE_RELAY_UNPROMPTED,
   },
   {
     id: 'voice-relay-failure',
     title: 'Failure',
-    sub: 'How the voice relays a request or message that failed.',
     key: 'voiceRelayFailure',
     def: DEFAULT_VOICE_RELAY_FAILURE,
   },
 ] as const;
 
 /** How the voice relays each kind of push (spec/07 § Pushes): the user's own instruction per kind. */
-function VoiceRelayRows(): JSX.Element {
+export function VoiceRelayRows(): JSX.Element {
   const preferences = usePreferencesStore((s) => s.preferences);
   return (
     <>
@@ -661,7 +650,6 @@ function VoiceRelayRows(): JSX.Element {
           key={r.id}
           id={r.id}
           title={r.title}
-          sub={r.sub}
           defaultText={r.def}
           current={preferences[r.key]}
           onSave={(text) => patchShared(r.title, { [r.key]: text })}

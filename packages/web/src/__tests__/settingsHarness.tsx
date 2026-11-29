@@ -40,6 +40,7 @@ export const SETTINGS_PAYLOAD = {
       issuedAt: 2,
       status: 'online',
       lastHeartbeat: 1000,
+      lastSeenAt: Date.now(),
       isCurrent: true,
     },
     {
@@ -49,6 +50,7 @@ export const SETTINGS_PAYLOAD = {
       issuedAt: 3,
       status: 'offline',
       lastHeartbeat: null,
+      lastSeenAt: Date.now(),
       isCurrent: false,
     },
   ],

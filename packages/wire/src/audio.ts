@@ -138,6 +138,17 @@ export const DictationEngineSchema = z.enum([
 ]);
 
 /**
+ * Whether tidy-up applies to a dictation engine (spec/07 § Dictation engines):
+ * the two live engines, whose words are the transcript until the speaker
+ * pauses and the phrase just finished is read again with the speech-to-text
+ * engine. The others read the whole clip once, or (ElevenLabs) say tidy-up does
+ * not apply.
+ */
+export function tidyApplies(engine: DictationEngine): boolean {
+  return engine === 'deepgram' || engine === 'device';
+}
+
+/**
  * Engines a device of this kind can run: the phone's recogniser only on a
  * phone, Parakeet only in the desktop app (a browser cannot carry it).
  */
@@ -1263,3 +1274,53 @@ export const OPENAI_VOICES: readonly string[] = [
   'shimmer',
   'verse',
 ];
+
+
+// --- devices in use, and voice devices' state (Settings, every surface) ------
+
+/** A device not heard from for this long is most likely gone (spec/14 § Devices). */
+export const UNUSED_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+
+export interface DeviceUseFacts {
+  /** Epoch seconds it was set up. */
+  issuedAt: number;
+  /** Epoch ms it last connected, to the hour; null until it has. */
+  lastSeenAt: number | null;
+  status: 'online' | 'stale' | 'offline';
+  isCurrent: boolean;
+}
+
+/** When a device was last in use: its last connection, else when it was set up. */
+export const deviceLastUsedAt = (d: Pick<DeviceUseFacts, 'issuedAt' | 'lastSeenAt'>): number =>
+  d.lastSeenAt ?? d.issuedAt * 1000;
+
+/** This device, an online one, and one heard from within the month are in use. */
+export function deviceInUse(d: DeviceUseFacts, now: number): boolean {
+  return d.isCurrent || d.status === 'online' || now - deviceLastUsedAt(d) < UNUSED_AFTER_MS;
+}
+
+/** The devices still in use, and those unused for a month (offered for removal together). */
+export function splitByUse<T extends DeviceUseFacts>(
+  devices: readonly T[],
+  now: number,
+): { active: T[]; unused: T[] } {
+  return {
+    active: devices.filter((d) => deviceInUse(d, now)),
+    unused: devices.filter((d) => !deviceInUse(d, now)),
+  };
+}
+
+/** A voice device's state in a word. One nobody has connected yet is waiting for it. */
+export function voiceDeviceState(d: Pick<DeviceUseFacts, 'status' | 'lastSeenAt'>): {
+  text: 'Online' | 'Offline' | 'Waiting for device';
+  state: 'on' | 'wait' | 'off';
+} {
+  if (d.status === 'online') return { text: 'Online', state: 'on' };
+  if (d.lastSeenAt === null) return { text: 'Waiting for device', state: 'wait' };
+  return { text: 'Offline', state: 'off' };
+}
+
+/** Whether the account's calls tell voices apart: only the OpenAI voice agent does (spec/16 § Who is speaking). */
+export function speakersRecognised(callMode: CallMode, provider: string): boolean {
+  return callMode === 'proxy' && provider === 'openai';
+}

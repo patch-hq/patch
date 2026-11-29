@@ -1,20 +1,25 @@
-// Settings → Dictation: speaking words into the composer — where each
-// device's words come from, when a dictation sends, and this host's dictate
-// shortcut. Meetings have their own page (MeetingsPage).
+// Settings → Dictation (spec/07 § Dictation engines): where this device's words
+// come from, tidy-up, when a dictation sends, and the dictate shortcut. Every
+// other signed-in device keeps its own engine, listed under Other devices.
+// Meetings have their own page (MeetingsPage).
 
 import type { JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   SPEECH_TO_TEXT_LABEL,
-  dictationEnginesFor,
   SpeechToTextEngine,
   backendSetupLine,
+  dictationEnginesFor,
+  splitByUse,
+  tidyApplies,
   type AudioSurfaceKind,
   type DictationConfig,
   type DictationEngine,
 } from '@patch/wire/audio';
-import { DICTATION_PAUSE_CHOICES, SpeechBackendSetting } from '@patch/wire';
+import { DICTATION_PAUSE_CHOICES } from '@patch/wire';
+import { api } from '../../api/rest.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -23,64 +28,191 @@ import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';
 import { Toggle } from '../../components/Toggle.js';
 import { patchShared } from './sharedWrite.js';
-import { useDevices } from './DevicesPage.js';
-import { Group, Note, Pills, Row, SettingsPage } from './ui.js';
+import { useDevices, type LinkedDevice } from './DevicesPage.js';
+import { Disclosure, Group, Note, Pills, Row, SettingsPage } from './ui.js';
 import { failed } from '../../lib/errorCopy.js';
 
 export function DictationPage(): JSX.Element {
   return (
-    <SettingsPage
-      intro="Speaking instead of typing in the message box."
-      title="Dictation"
-      testid="settings-dictation"
-    >
-      <SpeechToTextGroup />
-      <HostSpeechGroup />
-      <DictationEnginesGroup />
+    <SettingsPage title="Dictation" testid="settings-dictation">
+      <DictateWithGroup />
       <DictationGroup />
       <ShortcutGroup />
     </SettingsPage>
   );
 }
 
-const HOST_SPEECH_LABELS: Record<SpeechBackendSetting, string> = {
-  auto: 'Automatic',
-  off: 'Off',
-  groq: 'Groq',
-  elevenlabs: 'ElevenLabs',
-  local: 'Local',
-  parakeet: 'Parakeet',
+const DICTATION_LABELS: Record<DictationEngine, string> = {
+  local: 'Parakeet on this computer',
+  device: 'Built-in speech',
+  deepgram: 'Deepgram',
+  elevenlabs: 'ElevenLabs Scribe',
+  host: 'Parakeet on host',
+  whisper: 'Whisper on host',
 };
 
-/** The engine every host transcribes with (spec/02 § Speech set-up). */
-function HostSpeechGroup(): JSX.Element {
-  const backend = usePreferencesStore((s) => s.preferences.speechBackend);
+/** Devices that dictate: phones, desktop apps and browsers. */
+const DICTATING_KINDS = new Set(['mobile', 'desktop', 'web']);
+
+/**
+ * The engine shown for a device: its own choice, or — until it has made one —
+ * the engine its kind runs on. A stored choice the device cannot run is shown
+ * as it is (the device refuses dictation and says so) rather than masked.
+ */
+function dictationEngineShown(
+  dictation: DictationConfig,
+  kind: AudioSurfaceKind,
+  surfaceId: string,
+  deviceDictation: Record<string, DictationEngine>,
+): DictationEngine {
+  return deviceDictation[surfaceId] ?? (kind === 'mobile' ? dictation.phone : dictation.computer);
+}
+
+/**
+ * Where dictation's words come from: this device's engine, tidy-up where the
+ * engine has one, the other devices, and the ones no longer in use.
+ */
+function DictateWithGroup(): JSX.Element {
+  const voiceConfig = usePreferencesStore((s) => s.preferences.voiceConfig);
+  const deviceDictation = usePreferencesStore((s) => s.preferences.deviceDictation) ?? {};
   const loaded = usePreferencesStore((s) => s.loaded);
-  return (
-    <Group label="Host transcription" testid="settings-host-speech">
-      <Row title="Hosts transcribe with" testid="host-speech-row">
+  const update = usePreferencesStore((s) => s.update);
+  const pushError = useUiStore((s) => s.pushError);
+  const hosts = usePresenceStore((s) => s.hosts);
+  const { devices } = useDevices();
+  const dictation = voiceConfig.dictation;
+  const hostReports = Object.values(hosts).flatMap((h) =>
+    h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
+  );
+  const dictating = (devices ?? []).filter((d) => DICTATING_KINDS.has(d.surfaceKind));
+  const here = dictating.find((d) => d.isCurrent);
+  const { active, unused } = splitByUse(
+    dictating.filter((d) => !d.isCurrent),
+    Date.now(),
+  );
+  const keys = (engine: DictationEngine, testid: string): JSX.Element | undefined => {
+    const status = backendSetupLine(engine, hostReports);
+    return status ? <SetupLine text={status} testid={testid} /> : undefined;
+  };
+  const engineRow = (d: LinkedDevice, title: string): JSX.Element => {
+    const kind = d.surfaceKind as AudioSurfaceKind;
+    const engine = dictationEngineShown(dictation, kind, d.surfaceId, deviceDictation);
+    return (
+      <Row
+        key={d.surfaceId}
+        title={title}
+        sub={
+          engine === 'local' ? (
+            d.isCurrent ? (
+              <LocalSttStatus />
+            ) : undefined
+          ) : (
+            keys(engine, `dictation-${d.surfaceId}-keys`)
+          )
+        }
+        testid={`dictation-device-${d.surfaceId}`}
+        className="stack set-row-choices"
+      >
         <Pills
-          label="Hosts transcribe with"
-          options={SpeechBackendSetting.options}
-          labels={HOST_SPEECH_LABELS}
-          value={backend}
+          label={`${d.label} dictation`}
+          options={dictationEnginesFor(kind)}
+          labels={DICTATION_LABELS}
+          value={engine}
           disabled={!loaded}
-          testid="host-speech-backend"
-          onChange={(next) => void patchShared('speech engine', { speechBackend: next })}
+          testid={`dictation-device-${d.surfaceId}-engine`}
+          onChange={(next) =>
+            void patchShared('dictation', {
+              deviceDictation: { ...deviceDictation, [d.surfaceId]: next },
+            })
+          }
         />
       </Row>
+    );
+  };
+  const hereEngine =
+    here === undefined
+      ? undefined
+      : dictationEngineShown(
+          dictation,
+          here.surfaceKind as AudioSurfaceKind,
+          here.surfaceId,
+          deviceDictation,
+        );
+  const tidyValue = dictation.tidy ? voiceConfig.speechToText : 'off';
+  return (
+    <Group label="Dictate with" testid="settings-voice-dictation-engines">
+      {devices === null ? <Note>Loading…</Note> : null}
+      {here !== undefined ? engineRow(here, 'This device') : null}
+      {hereEngine !== undefined && tidyApplies(hereEngine) ? (
+        <Row
+          title="Tidy up each phrase with"
+          testid="dictation-tidy-row"
+          className="stack set-row-choices"
+        >
+          <Pills
+            label="Tidy up each phrase with"
+            options={['off', ...SpeechToTextEngine.options] as const}
+            labels={{ off: 'Off', ...SPEECH_TO_TEXT_LABEL }}
+            value={tidyValue}
+            disabled={!loaded}
+            testid="dictation-tidy"
+            onChange={(next) => {
+              // One speech-to-text setting: choosing an engine here sets it for calls and notes too.
+              const config =
+                next === 'off'
+                  ? { ...voiceConfig, dictation: { ...dictation, tidy: false } }
+                  : { ...voiceConfig, speechToText: next, dictation: { ...dictation, tidy: true } };
+              void update({ voiceConfig: config }).catch((e: Error) =>
+                pushError(failed('settings'), undefined, e.message),
+              );
+            }}
+          />
+        </Row>
+      ) : null}
+      {active.length > 0 ? (
+        <Disclosure
+          title="Other devices"
+          summary={`${active.length} active`}
+          testid="dictation-others"
+        >
+          {active.map((d) => engineRow(d, d.label))}
+        </Disclosure>
+      ) : null}
+      {unused.length > 0 ? <RemoveUnused unused={unused} /> : null}
     </Group>
   );
 }
 
-const DICTATION_LABELS: Record<DictationEngine, string> = {
-  local: 'Parakeet (free, on device)',
-  device: 'Built-in',
-  deepgram: 'Deepgram',
-  elevenlabs: 'ElevenLabs',
-  host: 'Host server',
-  whisper: 'Whisper',
-};
+/** Take away the devices not used for a month, together. */
+function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
+  const qc = useQueryClient();
+  const pushError = useUiStore((s) => s.pushError);
+  const [busy, setBusy] = useState(false);
+  const remove = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await Promise.all(unused.map((d) => api.revoke(d.surfaceId)));
+    } catch (e) {
+      pushError(failed('revoke'), undefined, (e as Error).message);
+    } finally {
+      setBusy(false);
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+    }
+  };
+  return (
+    <Row title="">
+      <button
+        type="button"
+        className="set-btn"
+        data-testid="dictation-remove-unused"
+        disabled={busy}
+        onClick={() => void remove()}
+      >
+        {`Remove ${unused.length} not used for 30 days`}
+      </button>
+    </Row>
+  );
+}
 
 /**
  * Dictation mode (spec/07 § Dictation mode): whether Smart Turn decides when
@@ -222,140 +354,4 @@ function LocalSttStatus(): JSX.Element {
       )}
     </span>
   );
-}
-
-/**
- * Where dictation's words come from (spec/07 § Dictation engines): every
- * signed-in device picks its own engine, all listed at once so nothing needs
- * opening on the device itself; and whether Whisper tidies up a live engine's
- * words as dictation goes on.
- */
-/** What reads speech on turn-based calls and tidies dictation (spec/07 § Speech to text). */
-function SpeechToTextGroup(): JSX.Element {
-  const voiceConfig = usePreferencesStore((s) => s.preferences.voiceConfig);
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const update = usePreferencesStore((s) => s.update);
-  const pushError = useUiStore((s) => s.pushError);
-  return (
-    <Group label="Speech to text" testid="settings-voice-stt">
-      <Row title="Reads speech with" testid="stt-row">
-        <Pills
-          label="Speech to text"
-          options={SpeechToTextEngine.options}
-          labels={SPEECH_TO_TEXT_LABEL}
-          value={voiceConfig.speechToText}
-          disabled={!loaded}
-          testid="stt-engine"
-          onChange={(speechToText) => {
-            void update({ voiceConfig: { ...voiceConfig, speechToText } }).catch((e: Error) =>
-              pushError(failed('settings'), undefined, e.message),
-            );
-          }}
-        />
-      </Row>
-    </Group>
-  );
-}
-
-function DictationEnginesGroup(): JSX.Element {
-  const dictation = usePreferencesStore((s) => s.preferences.voiceConfig.dictation);
-  const voiceConfig = usePreferencesStore((s) => s.preferences.voiceConfig);
-  const deviceDictation = usePreferencesStore((s) => s.preferences.deviceDictation) ?? {};
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const update = usePreferencesStore((s) => s.update);
-  const pushError = useUiStore((s) => s.pushError);
-  const { devices } = useDevices();
-  const hosts = usePresenceStore((s) => s.hosts);
-  const hostReports = Object.values(hosts).flatMap((h) =>
-    h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
-  );
-  const dictating = (devices ?? []).filter((d) => DICTATING_KINDS.has(d.surfaceKind));
-  // A paid choice names each host that holds no key for it.
-  const keys = (engine: DictationEngine, testid: string): JSX.Element | undefined => {
-    const status = backendSetupLine(engine, hostReports);
-    return status ? <SetupLine text={status} testid={testid} /> : undefined;
-  };
-  return (
-    <Group label="Engine" testid="settings-voice-dictation-engines">
-      {devices === null ? <Note>Loading…</Note> : null}
-      {dictating.map((d) => {
-        const kind = d.surfaceKind as AudioSurfaceKind;
-        const engine = dictationEngineShown(dictation, kind, d.surfaceId, deviceDictation);
-        const where = d.isCurrent ? 'This device' : (KIND_LABELS[d.surfaceKind] ?? d.surfaceKind);
-        return (
-          <Row
-            key={d.surfaceId}
-            title={d.label}
-            sub={
-              <>
-                <span className="set-sub-line">{where}</span>
-                {engine === 'local' ? (
-                  d.isCurrent ? (
-                    <LocalSttStatus />
-                  ) : (
-                    <span className="set-sub-line">Downloaded from Settings on that computer</span>
-                  )
-                ) : (
-                  keys(engine, `dictation-${d.surfaceId}-keys`)
-                )}
-              </>
-            }
-            testid={`dictation-device-${d.surfaceId}`}
-            className="stack set-row-choices"
-          >
-            <Pills
-              label={`${d.label} dictation`}
-              options={dictationEnginesFor(kind)}
-              labels={DICTATION_LABELS}
-              value={engine}
-              disabled={!loaded}
-              testid={`dictation-device-${d.surfaceId}-engine`}
-              onChange={(next) =>
-                void patchShared('dictation', {
-                  deviceDictation: { ...deviceDictation, [d.surfaceId]: next },
-                })
-              }
-            />
-          </Row>
-        );
-      })}
-      <Row
-        title={`Tidy up each phrase with ${SPEECH_TO_TEXT_LABEL[voiceConfig.speechToText]}`}
-        testid="dictation-tidy-row"
-      >
-        <Toggle
-          checked={dictation.tidy}
-          disabled={!loaded}
-          onChange={(tidy) =>
-            void update({
-              voiceConfig: { ...voiceConfig, dictation: { ...dictation, tidy } },
-            }).catch((e: Error) => pushError(failed('settings'), undefined, e.message))
-          }
-          testid="dictation-tidy-toggle"
-        />
-      </Row>
-    </Group>
-  );
-}
-
-/** Devices that dictate: phones, desktop apps and browsers. */
-const DICTATING_KINDS = new Set(['mobile', 'desktop', 'web']);
-const KIND_LABELS: Record<string, string> = {
-  web: 'Browser',
-  desktop: 'Desktop app',
-  mobile: 'Phone',
-};
-
-/**
- * The engine shown for a device: its own choice, or — until it has made one —
- * the engine its kind runs on. A stored choice the device cannot run is shown
- * as it is (the device refuses dictation and says so) rather than masked.
- */
-function dictationEngineShown(
-  dictation: DictationConfig,
-  kind: AudioSurfaceKind,
-  surfaceId: string,
-  deviceDictation: Record<string, DictationEngine>,
-): DictationEngine {
-  return deviceDictation[surfaceId] ?? (kind === 'mobile' ? dictation.phone : dictation.computer);
 }

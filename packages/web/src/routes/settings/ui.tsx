@@ -4,7 +4,7 @@
 // right. Pages compose these and nothing else, so the eleven pages read as one
 // thing.
 
-import { createContext, useContext, type JSX, type ReactNode } from 'react';
+import { createContext, useContext, useState, type JSX, type ReactNode } from 'react';
 import { useGoBack } from '../../lib/useGoBack.js';
 import type { HostPresence } from '../../stores/presenceStore.js';
 import { hostLabel, useSettingsHost } from './hostScope.js';
@@ -85,21 +85,57 @@ export function SettingsPage({
   );
 }
 
-/** Uppercase label over a card; `after` sits below the card (e.g. "Add account"). */
+/**
+ * Uppercase label over a card; `after` sits below the card (e.g. "Add account").
+ * With `onClose` the label is a button that closes a section opened from a
+ * collapsed row.
+ */
 export function Group({
   label,
   children,
   after,
   testid,
+  onClose,
 }: {
   label?: string;
   children: ReactNode;
   after?: ReactNode;
   testid?: string;
+  onClose?: () => void;
 }): JSX.Element {
   return (
     <section className="set-group" data-testid={testid}>
-      {label ? <h2 className="set-label">{label}</h2> : null}
+      {label ? (
+        <h2 className="set-label">
+          {onClose ? (
+            <button
+              type="button"
+              className="set-label-close"
+              aria-expanded="true"
+              data-testid={testid ? `${testid}-close` : undefined}
+              onClick={onClose}
+            >
+              {label}
+              <svg
+                className="vs-chev"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+          ) : (
+            label
+          )}
+        </h2>
+      ) : null}
       <div className="set-card">{children}</div>
       {after}
     </section>
@@ -141,6 +177,81 @@ export function Row({
       )}
       {children !== undefined ? <div className="set-row-ctrl">{children}</div> : null}
     </div>
+  );
+}
+
+/**
+ * A row that opens: its title and a short summary of what is inside, with the
+ * rows themselves underneath once opened. For the things most people never
+ * change, so the page stays short (design/voice-settings-redesign).
+ */
+export function Disclosure({
+  title,
+  summary,
+  testid,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  summary?: ReactNode;
+  testid: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}): JSX.Element {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <>
+      <div className="set-row vs-more" data-testid={testid}>
+        <button
+          type="button"
+          className="set-row-text set-row-open"
+          aria-expanded={open}
+          data-testid={`${testid}-toggle`}
+          onClick={() => setOpen(!open)}
+        >
+          <span className="set-row-title">{title}</span>
+        </button>
+        <div className="set-row-ctrl">
+          {summary !== undefined && summary !== '' ? (
+            <span className="set-sub" data-testid={`${testid}-summary`}>
+              {summary}
+            </span>
+          ) : null}
+          <svg
+            className="vs-chev"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d={open ? 'm6 9 6 6 6-6' : 'm9 18 6-6-6-6'} />
+          </svg>
+        </div>
+      </div>
+      {open ? <div className="vs-kids">{children}</div> : null}
+    </>
+  );
+}
+
+/** A state in a word: Online, Offline, Waiting for device. */
+export function Chip({
+  state,
+  children,
+  testid,
+}: {
+  state?: 'on' | 'wait';
+  children: ReactNode;
+  testid?: string;
+}): JSX.Element {
+  return (
+    <span className={`vs-chip${state ? ` ${state}` : ''}`} data-testid={testid}>
+      {children}
+    </span>
   );
 }
 
