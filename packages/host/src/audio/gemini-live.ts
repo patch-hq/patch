@@ -327,7 +327,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
   private closed = false;
   private fatal = false;
   /** Gemini has said it is ending the session at its limit: the close that follows is that. */
-  private goAway = false;
   // Gemini closes a session after about two minutes with nothing from the client.
   // 20 ms of digital silence every beat is audio to it, bills about half an audio
   // token a beat (~60 tokens an idle hour), and is not speech, so it starts no turn.
@@ -601,10 +600,14 @@ export class GeminiLiveSession implements VoiceSessionLike {
 
   /** The provider ended this session for a recoverable reason: the call carries on in a new one. */
   private sessionEnded(): void {
-    if (this.fatal || this.closed) return;
+    if (this.fatal || this.closed || this.moved) return;
+    this.moved = true;
     this.log('session ended, the call carries on');
     this.deps.onSessionEnded(this.call.carry());
   }
+
+  /** The call has been handed to a new session: a later close of this one is not a second end. */
+  private moved = false;
 
   private async connect(): Promise<void> {
     const url = this.deps.wsUrl ?? bidiGenerateContentUrl(this.deps.apiKey);
@@ -788,8 +791,11 @@ export class GeminiLiveSession implements VoiceSessionLike {
       (k) => !['serverContent', 'usageMetadata', 'toolCall', 'toolCallCancellation'].includes(k),
     );
     if (msg.goAway) {
-      this.goAway = true;
+      // Gemini is about to close this session: move the call now, while the
+      // old connection is still up, rather than waiting for the close.
       this.log('session limit coming', { timeLeft: msg.goAway.timeLeft });
+      this.sessionEnded();
+      return;
     }
     if (unhandled.length > 0) this.log('server message', { keys: unhandled });
     if (msg.usageMetadata) {
@@ -1304,7 +1310,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
     // log line, leaving the surface on "Listening" over a dead engine.
     const limit = providerLimitFrom('gemini', { wsCode: code, text: why });
     if (limit) this.dieLimit(limit);
-    else if (this.goAway || (this.setupDone && isRecoverableClose({ wsCode: code, text: why }))) {
+    else if (this.setupDone && isRecoverableClose({ wsCode: code, text: why })) {
       this.sessionEnded();
       return;
     } else
