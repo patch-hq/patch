@@ -222,6 +222,21 @@ function bounds(n: Node): string {
   return ` (${n.minimum ?? 'no minimum'} to ${n.maximum ?? 'no maximum'})`;
 }
 
+/**
+ * An argument the server leaves untyped (Home Assistant's mute flag) takes any
+ * value; Gemini and ElevenLabs need a type, so it is declared as text, and the
+ * server reads the text it is given ("true", "5") as the value.
+ */
+function untypedAsText(n: Node): Node {
+  const base = n.description ?? '';
+  const note = 'Give the value as plain text, for example true or 5.';
+  return {
+    ...n,
+    type: 'string',
+    description: base ? `${base}. ${note}`.replace(/\.\. /, '. ') : note,
+  };
+}
+
 /** OpenAI Realtime takes JSON Schema; this is the part of it the reduced shape holds. */
 function toOpenai(n: Node): Json {
   const out: Json = {};
@@ -242,7 +257,7 @@ function toOpenai(n: Node): Json {
 
 /** Gemini's subset: upper-case types, `nullable`, only `date-time` as a format, no empty objects or item-less arrays. */
 function toGemini(n: Node, where: string, isRoot = false): Json {
-  if (!n.type) return unsupported(where, 'no type, which Gemini needs');
+  if (!n.type) return toGemini(untypedAsText(n), where, isRoot);
   const out: Json = { type: n.type.toUpperCase() };
   if (n.nullable) out['nullable'] = true;
   if (n.description) out['description'] = n.description;
@@ -273,7 +288,7 @@ function toGemini(n: Node, where: string, isRoot = false): Json {
  * string enums, properties and items are taken, so bounds go into the description.
  */
 function toEleven(n: Node, where: string, label: string, isRoot = false): Json {
-  if (!n.type) return unsupported(where, 'no type, which ElevenLabs needs');
+  if (!n.type) return toEleven(untypedAsText(n), where, label, isRoot);
   const out: Json = { type: n.type };
   if (!isRoot) out['description'] = `${n.description ?? label}${bounds(n)}`;
   if (n.enum) out['enum'] = n.enum;
