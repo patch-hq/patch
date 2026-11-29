@@ -200,7 +200,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     'patch_send_to',
     {
       description:
-        "Agent-to-agent. Deliver a message as a user-turn into another existing chat — on ANY registered host, not just this one — the recipient's agent processes it as if the human sent it. Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
+        "Agent-to-agent. Deliver a message as a user-turn into another existing chat — on ANY registered host, not just this one — the recipient's agent processes it as if the human sent it. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
       inputSchema: {
         chatId: z.string().min(1).describe(CHAT_ID_PARAM),
         message: z.string().min(1),

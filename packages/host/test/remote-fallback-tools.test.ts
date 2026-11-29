@@ -311,7 +311,7 @@ describe('patch_send_to — falls back to the owning host when not local', () =>
         payload: { chatId: 'chat-on-host-b', message: 'hi', callerChatId: 'mgr' },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ ok: true, queued: true });
+      expect(res.json()).toEqual({ ok: true, queued: false });
       expect(called).toEqual({
         sourceChatId: 'mgr',
         targetChatId: 'chat-on-host-b',

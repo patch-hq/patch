@@ -307,7 +307,7 @@ describe('audio server — a hosted call to the Manager', () => {
       message: 'put ferns in the north bed',
     });
     await until(() => expect(g.responses()).toHaveLength(2));
-    expect(g.responses()[1]!['response'].result).toBe('received');
+    expect(g.responses()[1]!['response'].result).toBe('sent');
 
     t.playTurn('c-garden', t.delivered[0]!.localId, 'Added ferns to the north bed.');
     await until(() => expect(g.clientTurns()).toHaveLength(1));

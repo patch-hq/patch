@@ -284,8 +284,6 @@ export function createChatVoice(deps: {
     if (!c) chats.set(chatId, (c = { handoffs: new Map(), replySeqs: [] }));
     return c;
   };
-  /** Sends out and not yet answered, by calling chat and target: a second would cut the first off. */
-  const awaitingReply = new Set<string>();
   /** A quiet line in the calling chat; a chat that cannot take it is logged, not fatal. */
   const note = (chatId: string, line: string): void => {
     try {
@@ -611,21 +609,12 @@ export function createChatVoice(deps: {
           message: `"${name}" is this call's own chat: pass it to the chat's agent instead.`,
         };
       }
-      const key = `${chatId}\u0000${target.chatId}`;
-      if (awaitingReply.has(key)) {
-        return {
-          ok: false,
-          message: `"${name}" has not answered the last message yet. Tell the user, and send this once it has.`,
-        };
-      }
+      // A chat takes a message at any time: mid-turn it queues behind the turn
+      // (the same path as a message typed into a busy chat) and runs in order.
+      const activity = daemon.chatActivity(target.chatId);
+      const queued = activity !== null && activity !== 'idle' && activity !== 'errored';
       const localId = `voice-send-${now()}-${randomUUID().slice(0, 8)}`;
-      awaitingReply.add(key);
-      try {
-        await deps.deliver({ callerChatId: chatId, chatId: target.chatId, message, localId });
-      } catch (err) {
-        awaitingReply.delete(key);
-        throw err;
-      }
+      await deps.deliver({ callerChatId: chatId, chatId: target.chatId, message, localId });
       note(
         chatId,
         target.status === 'archived'
@@ -647,11 +636,8 @@ export function createChatVoice(deps: {
             throw err;
           },
         )
-        .finally(() => {
-          awaitingReply.delete(key);
-          settleOwed(sessionId);
-        });
-      return { ok: true, name, reply };
+        .finally(() => settleOwed(sessionId));
+      return { ok: true, name, queued, reply };
     },
 
     chatStatus(chatId, chat) {

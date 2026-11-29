@@ -441,19 +441,58 @@ describe('chat voice glue', () => {
       chatId: 'c-away',
       localId: req.localId,
     });
-    // One message per chat is awaited at a time.
-    expect(
-      await glue.link.sendToChat({ chatId: chatA, chat: 'laptop', message: 'again' }),
-    ).toMatchObject({ ok: false });
-    expect(deliver).toHaveBeenCalledTimes(1);
-    replies.get('c-away')!.resolve('All pass.');
-    await expect(sent.reply).resolves.toBe('All pass.');
-    expect(awaitReply).toHaveBeenCalledTimes(1);
-    // Answered: the next send goes.
+    const firstReply = replies.get('c-away')!;
+    // A second message to a chat that has not answered the first goes too.
     expect(
       await glue.link.sendToChat({ chatId: chatA, chat: 'laptop', message: 'again' }),
     ).toMatchObject({ ok: true });
     expect(deliver).toHaveBeenCalledTimes(2);
+    firstReply.resolve('All pass.');
+    await expect(sent.reply).resolves.toBe('All pass.');
+  });
+
+  it('send to chat: a busy chat takes the message, queued behind its turn, and runs them in order', async () => {
+    const { daemon, events, folder, glue, listing, deliver, holdTurns, releaseTurns } = setup();
+    const caller = await daemon.spawnChat({ folder });
+    const target = await daemon.spawnChat({ folder });
+    listing.push({ chatId: target, name: 'Delivery Monitor Setup', status: 'active' } as ChatEntry);
+    deliver.mockImplementation((req) =>
+      daemon.submitInput({
+        chatId: req.chatId,
+        message: req.message,
+        localId: req.localId,
+        origin: 'machine',
+      }),
+    );
+    holdTurns();
+    const first = await glue.link.sendToChat({
+      chatId: caller,
+      chat: 'delivery',
+      message: 'first',
+    });
+    await vi.waitFor(() => expect(daemon.chatActivity(target)).not.toBe('idle'));
+    const second = await glue.link.sendToChat({
+      chatId: caller,
+      chat: 'delivery',
+      message: 'second',
+    });
+    const third = await glue.link.sendToChat({
+      chatId: caller,
+      chat: 'delivery',
+      message: 'third',
+    });
+    expect(first).toMatchObject({ ok: true, queued: false });
+    expect(second).toMatchObject({ ok: true, queued: true });
+    expect(third).toMatchObject({ ok: true, queued: true });
+    releaseTurns();
+    await vi.waitFor(() => expect(daemon.chatActivity(target)).toBe('idle'));
+    const received = messages(events)
+      .filter((m) => m.chatId === target && m.role === 'user')
+      .map((m) => m.content);
+    expect(received).toHaveLength(3);
+    expect(received[0]).toContain('first');
+    expect(received[1]).toContain('second');
+    expect(received[2]).toContain('third');
   });
 
   it('send to chat: an archived chat is sent to, and the call chat records the send and the reply', async () => {

@@ -35,6 +35,8 @@ import {
   CHECK_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
   HANDOFF_RECEIVED,
+  QUEUED_FOR_CHAT,
+  SENT_TO_CHAT,
   LOOK_BACK_TOOL_NAME,
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
@@ -420,7 +422,7 @@ export class VoiceAgentCall {
           this.handoffOpened();
           this.opts.sendAudio({ type: 'audio.passed_to_agent', sessionId });
           this.followChatReply(sent.name, message, sent.reply);
-          return HANDOFF_RECEIVED;
+          return sent.queued ? QUEUED_FOR_CHAT : SENT_TO_CHAT;
         }
         case SWITCH_CHAT_TOOL_NAME: {
           const outcome = await link.switchChat(sessionId, this.chat, arg('chat'));

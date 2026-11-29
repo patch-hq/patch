@@ -4004,7 +4004,7 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
       });
       const res = await pending;
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ ok: true, queued: true });
+      expect(res.json()).toMatchObject({ ok: true, queued: false });
     } finally {
       await boot.cleanup();
     }
