@@ -727,6 +727,11 @@ export interface HostOptions {
    */
   managerContextWindow?: number;
   /**
+   * Every open chat on the account, one line each (spec/06 § Open chats), for the
+   * front of a Manager session's first turn. Rejects when the server cannot be asked.
+   */
+  openChatsRoster?: () => Promise<string>;
+  /**
    * spec/16 § Speaking aloud — what a turn heard on a voice device is told
    * about being answered out loud in a room (`host.settings` → `voiceDevicePrompt`).
    */
@@ -10715,6 +10720,12 @@ export class Daemon {
       // this turn starts its fresh session in the new folder.
       this.applyManagerFolder();
       prompt = this.managerHandover(chatId) + prompt;
+      // A fresh Manager session starts knowing every open chat; a later turn
+      // reaches them with patch_list_open_chats. A roster that cannot be read
+      // fails the turn rather than start the Manager believing it knows them all.
+      if (!state.sessionId && this.opts.openChatsRoster) {
+        prompt = noteBlock('Open chats', await this.opts.openChatsRoster()) + prompt;
+      }
     }
 
     // A RESUME is any query on a chat restored from disk (pre-existing across

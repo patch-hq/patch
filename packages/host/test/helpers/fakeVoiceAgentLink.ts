@@ -44,8 +44,8 @@ export function fakeVoiceAgentLink(
   const calls: string[] = [];
   const afterHangup: Array<{ chatId: string; text: string; deviceId?: string }> = [];
   const link: VoiceAgentLink = {
-    startContext: vi.fn(
-      opts.startContext ?? ((): StartContext => ({ text: FAKE_START_CONTEXT, catchUp: null })),
+    startContext: vi.fn(async () =>
+      (opts.startContext ?? ((): StartContext => ({ text: FAKE_START_CONTEXT, catchUp: null })))(),
     ),
     relayInstructions: opts.relay ?? (() => relayFrom(DEFAULT_SHARED_SETTINGS)),
     passToAgent: vi.fn((req) => {
@@ -60,6 +60,10 @@ export function fakeVoiceAgentLink(
     lookBack: vi.fn((chatId: string, query: string) => {
       calls.push(`lookBack:${query}`);
       return `found in ${chatId}: dentist on Tuesday`;
+    }),
+    listOpenChats: vi.fn(async (chatId: string, offset: number) => {
+      calls.push(`open:${chatId}:${offset}`);
+      return `open chats from ${offset}`;
     }),
     findChats: vi.fn(async (chatId: string, query: string) => {
       calls.push(`find:${chatId}:${query}`);

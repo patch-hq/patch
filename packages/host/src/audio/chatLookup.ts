@@ -7,6 +7,9 @@
 import { stripVoiceTag } from '../chatRunner.js';
 import { spokenTime } from '../spokenTime.js';
 
+/** The voice tool that lists every open chat, paged. */
+export const LIST_OPEN_CHATS_TOOL_NAME = 'list_open_chats';
+
 /** The chat a call must be on to be a Manager call. */
 export const MANAGER_CHAT_ID = 'thread_manager';
 
@@ -32,8 +35,45 @@ export interface ChatEntry {
 
 export const LIST_LIMIT = 8;
 
+/** Chats in one page of the open-chats list, when the caller names no size. */
+export const OPEN_CHATS_PAGE = 40;
+/** The most chats one page may hold. */
+export const OPEN_CHATS_MAX_PAGE = 200;
+/** The most characters the open-chats roster in a start context may take; the rest is counted, never dropped silently. */
+export const ROSTER_MAX_CHARS = 60_000;
+
+/** Newest activity first, whatever else a list is sorted on. */
+export function newestFirst<T extends object>(chats: readonly T[]): T[] {
+  const at = (c: T): number => {
+    const v = (c as { lastUpdated?: unknown }).lastUpdated;
+    return typeof v === 'number' ? v : 0;
+  };
+  return [...chats].sort((a, b) => at(b) - at(a));
+}
+
+/**
+ * One page of the open chats (not archived, not deleted; hidden and snoozed
+ * included), newest activity first. The one paging every surface of the list
+ * shares: the Patch tool, the voice tool and an empty find_chats.
+ */
+export function pageOpenChats<T extends object>(
+  chats: readonly T[],
+  offset: number,
+  limit: number,
+): { total: number; offset: number; chats: T[]; nextOffset?: number } {
+  const sorted = newestFirst(chats);
+  const page = sorted.slice(offset, offset + limit);
+  const next = offset + page.length;
+  return {
+    total: sorted.length,
+    offset,
+    chats: page,
+    ...(next < sorted.length ? { nextOffset: next } : {}),
+  };
+}
+
 /** The server's status in words the voice can say. */
-function statusWords(state: string | undefined): string {
+export function statusWords(state: string | undefined): string {
   switch (state) {
     case 'running':
       return 'working';
@@ -77,7 +117,7 @@ export function nameableChats(all: ChatEntry[]): ChatEntry[] {
 }
 
 /** Where a chat is kept, for the voice to say: nothing for an active chat. */
-function shelf(c: ChatEntry): 'archived' | 'hidden' | 'snoozed' | null {
+export function shelf(c: ChatEntry): 'archived' | 'hidden' | 'snoozed' | null {
   if (c.status === 'archived') return 'archived';
   if (c.hidden) return 'hidden';
   if (c.snoozed) return 'snoozed';
@@ -167,9 +207,65 @@ function chatDetail(chatState: unknown): ChatDetail {
   };
 }
 
+/** One open chat on one line: name, id, where it stands (hidden/snoozed say so) and when it was last active. */
+export function chatLine(c: ChatEntry, now: number): string {
+  const kept = shelf(c);
+  const parts = kept === 'archived' ? [kept] : [statusWords(c.chatStatus)];
+  if (kept === 'hidden' || kept === 'snoozed') parts.push(kept);
+  if (c.lastUpdated !== undefined) parts.push(`last active ${spokenTime(c.lastUpdated, now)}`);
+  return `"${displayName(c)}" (id ${c.chatId}) — ${parts.join(', ')}`;
+}
+
+/**
+ * Every open chat as the start of a call or of a Manager session tells it:
+ * one line each, newest first. Too big for `maxChars` and the rest is counted
+ * in the text, with the tool that lists them.
+ */
+export function openChatsRoster(
+  open: readonly ChatEntry[],
+  now: number,
+  maxChars: number = ROSTER_MAX_CHARS,
+): string {
+  const sorted = newestFirst(nameableChats([...open]));
+  const head = `OPEN CHATS (${sorted.length}; not archived, hidden and snoozed ones marked), newest activity first:`;
+  const lines: string[] = [];
+  let used = head.length;
+  for (const c of sorted) {
+    const l = chatLine(c, now);
+    if (used + l.length + 1 > maxChars) break;
+    lines.push(l);
+    used += l.length + 1;
+  }
+  const more = sorted.length - lines.length;
+  if (more > 0) lines.push(`${more} more open chats: use ${LIST_OPEN_CHATS_TOOL_NAME}`);
+  return [head, ...lines].join('\n');
+}
+
+/** A page of the open chats for a voice: lines, then how to get the next page. */
+export function openChatsPageText(
+  open: readonly ChatEntry[],
+  offset: number,
+  limit: number,
+  now: number,
+): string {
+  const page = pageOpenChats(nameableChats([...open]), offset, limit);
+  if (page.total === 0) return 'There are no open chats.';
+  if (page.chats.length === 0) return `Only ${page.total} open chats: nothing at offset ${offset}.`;
+  const lines = page.chats.map((c) => chatLine(c, now));
+  const to = page.offset + page.chats.length;
+  lines.push(
+    page.nextOffset !== undefined
+      ? `Open chats ${page.offset + 1}-${to} of ${page.total}, newest first. For more call ${LIST_OPEN_CHATS_TOOL_NAME} with offset ${page.nextOffset}.`
+      : `Open chats ${page.offset + 1}-${to} of ${page.total}: that is all of them.`,
+  );
+  return lines.join('\n');
+}
+
 export interface ChatLookupDeps {
   /** Every chat the account has, on every host, hidden, snoozed and archived included, from the server (`patch_list_chats`). */
   listChats(callerChatId: string): Promise<ChatEntry[]>;
+  /** Every open chat (not archived, not deleted; hidden and snoozed included) on every host, from the server's chat registry. */
+  listOpenChats(callerChatId: string): Promise<ChatEntry[]>;
   /** A chat as the server's record holds it, on any host (`patch_peek`'s `chat_state`), read on behalf of `callerChatId`. */
   peekChat(chatId: string, callerChatId: string): Promise<unknown>;
   now?: () => number;
@@ -177,6 +273,10 @@ export interface ChatLookupDeps {
 
 export interface ChatLookup {
   findChats(query: string, callerChatId: string): Promise<string>;
+  /** A page of the open chats, newest activity first. */
+  listOpenChats(callerChatId: string, offset?: number, limit?: number): Promise<string>;
+  /** The open-chats roster a start context carries. */
+  openChatsRoster(callerChatId: string): Promise<string>;
   /** Where `chat` (a name or id) stands. `callerChatId` is the chat the call is on; the server reads on its behalf. */
   chatStatus(chat: string, callerChatId: string): Promise<string>;
   /** The one chat a name or id means; rejects with {@link ChatLookupError} for none or several. */
@@ -186,20 +286,24 @@ export interface ChatLookup {
 export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
   const now = deps.now ?? Date.now;
 
-  const line = (c: ChatEntry): string => {
-    const kept = shelf(c);
-    const parts = kept ? [kept] : [statusWords(c.chatStatus)];
-    if (c.lastUpdated !== undefined) parts.push(`last active ${spokenTime(c.lastUpdated, now())}`);
-    return `"${displayName(c)}" (id ${c.chatId}) — ${parts.join(', ')}`;
-  };
-
   const resolve = async (chat: string, callerChatId: string): Promise<ChatEntry> =>
     resolveChat(await deps.listChats(callerChatId), chat);
 
   return {
     resolve,
 
+    async listOpenChats(callerChatId, offset = 0, limit = OPEN_CHATS_PAGE) {
+      return openChatsPageText(await deps.listOpenChats(callerChatId), offset, limit, now());
+    },
+
+    async openChatsRoster(callerChatId) {
+      return openChatsRoster(await deps.listOpenChats(callerChatId), now());
+    },
+
     async findChats(query, callerChatId) {
+      if (words(query).length === 0) {
+        return openChatsPageText(await deps.listOpenChats(callerChatId), 0, OPEN_CHATS_PAGE, now());
+      }
       const all = nameableChats(await deps.listChats(callerChatId));
       const terms = words(query);
       const scored = all
@@ -212,14 +316,14 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       if (scored.length === 0) return `No chat matches "${query}".`;
       return scored
         .slice(0, LIST_LIMIT)
-        .map((x) => line(x.c))
+        .map((x) => chatLine(x.c, now()))
         .join('\n');
     },
 
     async chatStatus(chat, callerChatId) {
       const target = await resolve(chat, callerChatId);
       const d = chatDetail(await deps.peekChat(target.chatId, callerChatId));
-      const out = [line(target)];
+      const out = [chatLine(target, now())];
       if (d.status) out.push(`Where it stands: ${d.status}`);
       if (d.goal) out.push(`Goal: ${d.goal}`);
       if (d.openTodos.length > 0) out.push(`Still to do: ${d.openTodos.slice(0, 6).join('; ')}`);

@@ -100,6 +100,7 @@ import { GIT_SHA, VERSION } from './version.js';
 import { RemoteRelayError } from './remote-relay.js';
 import { createChatDelivery } from './chatDelivery.js';
 import { probeFolderAccess } from './folderAccess.js';
+import { OPEN_CHATS_MAX_PAGE, OPEN_CHATS_PAGE, pageOpenChats } from './audio/chatLookup.js';
 
 /** A stop refused because the chat's provider does not declare interrupt (spec/02 § Provider adapters). */
 const INTERRUPT_UNSUPPORTED = {
@@ -217,7 +218,7 @@ export interface BuildOptions {
    */
   listAccountChats?: (
     sourceChatId: string,
-    scope?: 'archived' | 'all',
+    scope?: 'archived' | 'all' | 'open',
   ) => Promise<Array<{ chatId: string; hostId: string } & Record<string, unknown>>>;
   /**
    * `patch_set_timer` and friends: the server-held timer store, the same one the
@@ -945,7 +946,10 @@ const ScreenRequestBody = ScreensRequestEvent.omit({ type: true, requestId: true
 
 const ListChatsQuery = z
   .object({
-    scope: z.enum(['archived', 'all']).optional(),
+    scope: z.enum(['archived', 'all', 'open']).optional(),
+    /** For scope 'open': where the page starts and how many chats it holds. */
+    offset: z.coerce.number().int().nonnegative().optional(),
+    limit: z.coerce.number().int().positive().max(OPEN_CHATS_MAX_PAGE).optional(),
     /** The calling chat, when there is one (the CLI in a terminal has none). */
     callerChatId: z.string().min(1).optional(),
   })
@@ -3532,6 +3536,9 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         durationMs: Date.now() - start,
         ok: true,
       });
+      if (q.data.scope === 'open') {
+        return pageOpenChats(chats, q.data.offset ?? 0, q.data.limit ?? OPEN_CHATS_PAGE);
+      }
       return { chats };
     } catch (err) {
       toolLog({

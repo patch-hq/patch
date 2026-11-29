@@ -430,9 +430,11 @@ export function createChatVoice(deps: {
     }
   };
 
-  function startContext(chatId: string): StartContext {
+  async function startContext(chatId: string): Promise<StartContext> {
     const facts = daemon.voiceStartFacts(chatId, START_RECENT_MESSAGES);
-    const text = startContextText(facts, now());
+    // Every open chat, from the server's registry: a call that cannot read it fails loudly.
+    const roster = await deps.lookup.openChatsRoster(chatId);
+    const text = `${startContextText(facts, now())}\n\n${roster}`;
     if (facts.earlier.length === 0) return { text, catchUp: null };
     if (!deps.catchUp) {
       return { text, catchUp: Promise.reject(new Error('this host cannot write a catch-up')) };
@@ -592,6 +594,9 @@ export function createChatVoice(deps: {
     findChats(chatId, query) {
       return deps.lookup.findChats(query, chatId);
     },
+    listOpenChats(chatId, offset) {
+      return deps.lookup.listOpenChats(chatId, offset);
+    },
 
     async sendToChat({ sessionId, chatId, chat, message }): Promise<SendToChatOutcome> {
       let target: ChatEntry;
@@ -676,7 +681,7 @@ export function createChatVoice(deps: {
         };
       }
       // The start context first: a chat that cannot be read is not moved to.
-      const context = startContext(target.chatId);
+      const context = await startContext(target.chatId);
       deps.retargetCall(sessionId, target.chatId);
       logger.info(
         { sessionId, from: fromChatId, to: target.chatId },

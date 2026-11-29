@@ -34,6 +34,7 @@ import { MANAGER_CHAT_ID } from '../src/audio/chatLookup.js';
 import {
   CHAT_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
+  LIST_OPEN_CHATS_TOOL_NAME,
   type VoiceAgentLink,
 } from '../src/audio/voiceAgent.js';
 import type { SessionInit } from '../src/audio/session.js';
@@ -173,6 +174,7 @@ describe('Gemini Live on a Manager call', () => {
       ...MANAGER_QUICK_TOOLS.map((t) => t.name),
       LOOK_BACK_TOOL_NAME,
       FIND_CHATS_TOOL_NAME,
+      LIST_OPEN_CHATS_TOOL_NAME,
       CHAT_STATUS_TOOL_NAME,
       SEND_TO_CHAT_TOOL_NAME,
       'end_call',
@@ -192,6 +194,7 @@ describe('Gemini Live on a Manager call', () => {
       'check_status',
       LOOK_BACK_TOOL_NAME,
       FIND_CHATS_TOOL_NAME,
+      LIST_OPEN_CHATS_TOOL_NAME,
       CHAT_STATUS_TOOL_NAME,
       SEND_TO_CHAT_TOOL_NAME,
       'end_call',
@@ -402,6 +405,7 @@ describe('OpenAI Realtime on a Manager call', () => {
       ...MANAGER_QUICK_TOOLS.map((t) => t.name),
       LOOK_BACK_TOOL_NAME,
       FIND_CHATS_TOOL_NAME,
+      LIST_OPEN_CHATS_TOOL_NAME,
       CHAT_STATUS_TOOL_NAME,
       SEND_TO_CHAT_TOOL_NAME,
       'end_call',
@@ -518,6 +522,7 @@ describe('ElevenLabs Agents on a Manager call', () => {
       ...MANAGER_QUICK_TOOLS.map((t) => t.name),
       LOOK_BACK_TOOL_NAME,
       FIND_CHATS_TOOL_NAME,
+      LIST_OPEN_CHATS_TOOL_NAME,
       CHAT_STATUS_TOOL_NAME,
       SEND_TO_CHAT_TOOL_NAME,
       'end_call',

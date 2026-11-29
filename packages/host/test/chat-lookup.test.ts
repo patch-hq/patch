@@ -8,6 +8,7 @@ import {
   MANAGER_CHAT_ID,
   resolveChat,
   type ChatEntry,
+  openChatsRoster,
 } from '../src/audio/chatLookup.js';
 
 // 2001-09-09 01:46:40 UTC; times are told in the host's zone, pinned here.
@@ -107,10 +108,27 @@ const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
 }));
 
 const CALLER = 'c-caller';
-const makeLookup = (listChats: () => Promise<ChatEntry[]> = async () => CHATS) => ({
+const OPEN_CHATS = CHATS.filter((c) => c.status !== 'archived');
+const makeLookup = (
+  listChats: () => Promise<ChatEntry[]> = async () => CHATS,
+  listOpenChats: () => Promise<ChatEntry[]> = async () => OPEN_CHATS,
+) => ({
   peekChat,
-  tools: createChatLookup({ now: () => NOW, listChats, peekChat }),
+  tools: createChatLookup({ now: () => NOW, listChats, listOpenChats, peekChat }),
 });
+
+// Many open chats, the oldest well past any short page, as on a real account.
+const manyOpen = (n: number): ChatEntry[] =>
+  Array.from({ length: n }, (_, i) => ({
+    chatId: `c-${i}`,
+    name: i === 299 ? 'Black Friday deal evaluation' : `Chat ${i}`,
+    folder: `/p/${i}`,
+    status: 'active',
+    hidden: i % 50 === 0,
+    snoozed: false,
+    chatStatus: 'idle',
+    lastUpdated: NOW - i * 3_600_000,
+  }));
 
 describe('find_chats', () => {
   test('an empty query lists the most recent chats, never the Manager', async () => {
@@ -143,10 +161,10 @@ describe('find_chats', () => {
   test('hidden and snoozed chats are found too, and say so', async () => {
     const { tools } = makeLookup();
     expect(await tools.findChats('invoices', CALLER)).toBe(
-      '"Quarterly invoices" (id c-hidden) — hidden, last active 00:46, 1 h ago',
+      '"Quarterly invoices" (id c-hidden) — idle, hidden, last active 00:46, 1 h ago',
     );
     expect(await tools.findChats('passport', CALLER)).toBe(
-      '"Passport renewal" (id c-snoozed) — snoozed, last active 00:46, 1 h ago',
+      '"Passport renewal" (id c-snoozed) — idle, snoozed, last active 00:46, 1 h ago',
     );
   });
 
@@ -156,10 +174,73 @@ describe('find_chats', () => {
   });
 
   test('a list the host cannot get is an error, not an empty answer', async () => {
-    const { tools } = makeLookup(async () => {
+    const offline = async (): Promise<ChatEntry[]> => {
+      throw new Error('the server link is offline');
+    };
+    const { tools } = makeLookup(offline, offline);
+    await expect(tools.findChats('', CALLER)).rejects.toThrow('offline');
+  });
+});
+
+describe('open chats', () => {
+  test('an empty find_chats is the open-chats list, paged, with the next page named', async () => {
+    const { tools } = makeLookup(undefined, async () => manyOpen(300));
+    const out = await tools.findChats('', CALLER);
+    expect(out).toContain('"Chat 0"');
+    expect(out).not.toContain('Black Friday');
+    expect(out).toContain('Open chats 1-40 of 300, newest first');
+    expect(out).toContain('list_open_chats with offset 40');
+    expect(out).toBe(await tools.listOpenChats(CALLER));
+  });
+
+  test('list_open_chats pages through all 300, oldest included, hidden marked', async () => {
+    const { tools } = makeLookup(undefined, async () => manyOpen(300));
+    const seen: string[] = [];
+    let offset = 0;
+    for (;;) {
+      const page = await tools.listOpenChats(CALLER, offset, 100);
+      seen.push(...page.split('\n').filter((l) => l.startsWith('"')));
+      const next = /with offset (\d+)/.exec(page);
+      if (!next) break;
+      offset = Number(next[1]);
+    }
+    expect(seen).toHaveLength(300);
+    expect(seen.find((l) => l.includes('Black Friday deal evaluation'))).toContain('idle');
+    expect(seen[0]).toContain('hidden');
+  });
+
+  test('the start roster names every open chat, oldest included', async () => {
+    const { tools } = makeLookup(undefined, async () => manyOpen(300));
+    const roster = await tools.openChatsRoster(CALLER);
+    expect(roster).toContain('OPEN CHATS (300');
+    expect(roster).toContain('"Black Friday deal evaluation" (id c-299)');
+    expect(roster).toContain('hidden');
+    expect(roster).not.toContain('more open chats');
+  });
+
+  test('a roster over its size cap says how many it left out and what lists them', () => {
+    const roster = openChatsRoster(manyOpen(300), NOW, 2_000);
+    expect(roster).toMatch(/\n\d+ more open chats: use list_open_chats$/);
+    expect(roster.length).toBeLessThan(2_200);
+  });
+
+  test('the roster leaves the Manager out and is an error when the server cannot be read', async () => {
+    const { tools } = makeLookup(undefined, async () => [
+      ...manyOpen(2),
+      {
+        chatId: MANAGER_CHAT_ID,
+        name: 'Manager',
+        folder: '/m',
+        status: 'active',
+        hidden: false,
+        snoozed: false,
+      },
+    ]);
+    expect(await tools.openChatsRoster(CALLER)).not.toContain(MANAGER_CHAT_ID);
+    const down = makeLookup(undefined, async () => {
       throw new Error('the server link is offline');
     });
-    await expect(tools.findChats('', CALLER)).rejects.toThrow('offline');
+    await expect(down.tools.openChatsRoster(CALLER)).rejects.toThrow('offline');
   });
 });
 

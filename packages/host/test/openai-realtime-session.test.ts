@@ -197,6 +197,7 @@ describe('OpenAIRealtimeSession', () => {
       'check_status',
       'look_back',
       'find_chats',
+      'list_open_chats',
       'chat_status',
       'send_to_chat',
       'end_call',

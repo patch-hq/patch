@@ -34,6 +34,8 @@ export const LOOK_BACK_TOOL_NAME = 'look_back';
 export const SWITCH_CHAT_TOOL_NAME = 'switch_chat';
 export const END_CALL_TOOL_NAME = 'end_call';
 export const FIND_CHATS_TOOL_NAME = 'find_chats';
+import { LIST_OPEN_CHATS_TOOL_NAME } from './chatLookup.js';
+export { LIST_OPEN_CHATS_TOOL_NAME };
 export const CHAT_STATUS_TOOL_NAME = 'chat_status';
 export const SEND_TO_CHAT_TOOL_NAME = 'send_to_chat';
 
@@ -75,7 +77,12 @@ export const FIND_CHATS_DESCRIPTION =
   "List the user's chats, or find the ones matching a few words of a name or folder. Answers at " +
   "once with each chat's name, id, whether it is working, and when it was last active. Archived " +
   'chats are included and marked archived; a message to one brings it back. An empty query ' +
-  'lists the most recently active chats.';
+  'lists the open chats, newest activity first, the first page of what list_open_chats gives.';
+
+export const LIST_OPEN_CHATS_DESCRIPTION =
+  'List every open chat (not archived; hidden and snoozed ones are marked), newest activity ' +
+  'first, a page at a time, each with its name, id, whether it is working and when it was last ' +
+  'active. The call already started with this list; use this for a fresh one or the next page.';
 
 export const CHAT_STATUS_DESCRIPTION =
   'Where one chat stands now: its status line, goal, open to-dos and the last few messages. ' +
@@ -177,7 +184,13 @@ export function voiceAgentTools(opts: {
     stringTool(
       FIND_CHATS_TOOL_NAME,
       FIND_CHATS_DESCRIPTION,
-      { query: 'A few words of the chat name or folder; empty to list recent chats.' },
+      { query: 'A few words of the chat name or folder; empty to list the open chats.' },
+      [],
+    ),
+    stringTool(
+      LIST_OPEN_CHATS_TOOL_NAME,
+      LIST_OPEN_CHATS_DESCRIPTION,
+      { offset: 'Where the page starts; 0 or empty for the first page.' },
       [],
     ),
     stringTool(
@@ -249,7 +262,7 @@ export interface VoiceAgentLink {
    * The chat as it stands, for the start of a call. Throws when the chat
    * cannot be read: a voice that knows nothing of its chat is a failure.
    */
-  startContext(chatId: string): StartContext;
+  startContext(chatId: string): Promise<StartContext>;
   /** The user's four relay instructions, read afresh for each push. */
   relayInstructions(): VoiceRelayInstructions;
   /**
@@ -275,6 +288,8 @@ export interface VoiceAgentLink {
   ): (outcome: { result: string; isError: boolean }) => void;
   /** Find chats of the account by a few words of name or folder (chatLookup.ts). */
   findChats(chatId: string, query: string): Promise<string>;
+  /** A page of every open chat, newest activity first. */
+  listOpenChats(chatId: string, offset: number): Promise<string>;
   /**
    * Send `message` to another chat for the call on `chatId`, as `patch_send_to`
    * does. Resolves once that chat has it; `reply` settles with its reply when

@@ -21,6 +21,7 @@ import { DEFAULT_MANAGER_VOICE_PROMPT, type ScreenRequest, type TimerRequest } f
 import {
   CHAT_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
+  LIST_OPEN_CHATS_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
   stringParamsSchema,
   type VoiceToolSpec,
@@ -292,7 +293,7 @@ export const MANAGER_TOOLS_RULE =
   `sets a new one. To put something on a screen call ${SHOW_ON_SCREEN_TOOL_NAME}, to change it ` +
   `${UPDATE_SCREEN_TOOL_NAME}, to take it off ${REMOVE_FROM_SCREEN_TOOL_NAME}, and to see the ` +
   `screens ${LIST_SCREENS_TOOL_NAME}. A request to log, add or remind is one of these ` +
-  `— never go looking for a chat for it. To find a chat call ${FIND_CHATS_TOOL_NAME}; to say how ` +
+  `— never go looking for a chat for it. The call started with every open chat listed; to find a chat call ${FIND_CHATS_TOOL_NAME}, and for a fresh or longer list call ${LIST_OPEN_CHATS_TOOL_NAME}; to say how ` +
   `one is getting on call ${CHAT_STATUS_TOOL_NAME}; to tell or ask an existing chat something call ` +
   `${SEND_TO_CHAT_TOOL_NAME} with the chat and the message, phrased for that chat. Only when the ` +
   `user names a chat does it go there. Real work that none of these covers — research, changes, ` +

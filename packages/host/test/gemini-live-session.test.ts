@@ -965,6 +965,7 @@ describe('GeminiLiveSession — one conversation with the chat', () => {
       'check_status',
       'look_back',
       'find_chats',
+      'list_open_chats',
       'chat_status',
       'send_to_chat',
       'end_call',
@@ -1166,6 +1167,7 @@ describe('GeminiLiveSession — hand-off mode', () => {
         'check_status',
         'look_back',
         'find_chats',
+        'list_open_chats',
         'chat_status',
         'send_to_chat',
         'end_call',
@@ -1178,6 +1180,7 @@ describe('GeminiLiveSession — hand-off mode', () => {
     expect(await toolsFor('never')).toEqual([
       'look_back',
       'find_chats',
+      'list_open_chats',
       'chat_status',
       'send_to_chat',
       'end_call',

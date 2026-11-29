@@ -54,6 +54,7 @@ describe('voice instructions', () => {
       'check_status',
       'look_back',
       'find_chats',
+      'list_open_chats',
       'chat_status',
       'send_to_chat',
       'end_call',
@@ -208,9 +209,9 @@ describe('VoiceAgentCall', () => {
     return { call, events, engine, spoken, context, setIdle: (v: boolean) => (idle = v) };
   }
 
-  test("an agent's call: its reason ends the start context, and the voice opens with it first", () => {
+  test("an agent's call: its reason ends the start context, and the voice opens with it first", async () => {
     const { call, engine, spoken } = makeCall(undefined, 'The deploy failed; roll back?');
-    expect(call.startContext()).toMatch(
+    expect(await call.startContext()).toMatch(
       /The chat's agent called the user: The deploy failed; roll back\?$/,
     );
     call.push('an answer that landed meanwhile');
@@ -451,7 +452,7 @@ describe('VoiceAgentCall', () => {
       startContext: () => ({ text: 'CTX', catchUp: Promise.resolve('caught up') }),
     });
     const { call, engine, context } = makeCall(link);
-    expect(call.startContext()).toBe('CTX');
+    expect(await call.startContext()).toBe('CTX');
     await Promise.resolve();
     await Promise.resolve();
     expect(context).toEqual([]);

@@ -106,7 +106,11 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
     sessionsOnChat: (chatId) => open.filter((s) => s.getCurrentChatId() === chatId),
     sessionById: (sessionId) => byId.get(sessionId),
     catchUp,
-    lookup: createChatLookup({ listChats: async () => listing, peekChat }),
+    lookup: createChatLookup({
+      listChats: async () => listing,
+      listOpenChats: async () => listing.filter((c) => c.status !== 'archived'),
+      peekChat,
+    }),
     deliver,
     awaitReply,
     isLocal: (chatId) => daemon.chatState.has(chatId),
@@ -557,8 +561,10 @@ describe('chat voice glue', () => {
     for (const m of ['one', 'two', 'three']) {
       await daemon.sendInput({ chatId, message: m, localId: randomUUID() });
     }
-    const context = glue.link.startContext(chatId);
+    const context = await glue.link.startContext(chatId);
     expect(context.text).toContain('User: three');
+    // Every open chat rides along with the chat's own state.
+    expect(context.text).toContain('OPEN CHATS (');
     expect(context.text).not.toContain('User: one');
     expect(await context.catchUp).toBe('caught up on 2 messages');
     expect(catchUp.mock.calls[0]![1].map((m) => m.text)).toEqual(['one', 'agent says hi']);
@@ -567,7 +573,7 @@ describe('chat voice glue', () => {
   it('a chat with nothing before its last messages needs no catch-up', async () => {
     const { daemon, folder, glue, catchUp } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    expect(glue.link.startContext(chatId).catchUp).toBeNull();
+    expect((await glue.link.startContext(chatId)).catchUp).toBeNull();
     expect(catchUp).not.toHaveBeenCalled();
   });
 

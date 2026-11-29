@@ -1,7 +1,7 @@
 // The Manager's prompt, folder, Clear and finished-chats delivery (spec/06 §
 // Manager prompt and folder, § Bounded context, § Finished chats).
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,6 +101,27 @@ describe('the Manager prompt', () => {
     await turn(t, manager, 'native-2');
     expect(t.sdk.lastOptions()?.resumeSessionId).toBeUndefined();
     expect(t.sdk.lastOptions()?.toolsPrompt).toBe('You are the Manager.');
+  });
+});
+
+describe('the open chats roster', () => {
+  it('opens a fresh Manager session, once, and no other chat', async () => {
+    n = 0;
+    const openChatsRoster = vi.fn(async () => 'OPEN CHATS (2)\n"Black Friday deal evaluation"');
+    const t = setup({ openChatsRoster });
+    const manager = await t.daemon.spawnChat({ folder: t.folder });
+    await turn(t, manager);
+    expect(t.sdk.lastOptions()?.prompt).toContain('[Note: Open chats]');
+    expect(t.sdk.lastOptions()?.prompt).toContain('Black Friday deal evaluation');
+    await turn(t, manager);
+    expect(t.sdk.lastOptions()?.prompt).not.toContain('Open chats');
+    await t.daemon.rotateThread(manager, { carry: false });
+    await turn(t, manager, 'native-2');
+    expect(t.sdk.lastOptions()?.prompt).toContain('Black Friday deal evaluation');
+    const other = await t.daemon.spawnChat({ folder: t.folder });
+    await turn(t, other);
+    expect(t.sdk.lastOptions()?.prompt).not.toContain('Open chats');
+    expect(openChatsRoster).toHaveBeenCalledTimes(2);
   });
 });
 
