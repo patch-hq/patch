@@ -1326,6 +1326,35 @@ describe('audio WSS server', () => {
     expect(closed.code).toBe(4400);
   });
 
+  test('a session_start with a field this host no longer knows says the app is out of date', async () => {
+    const ws = await openSocket(server.port, 'sess-old-app');
+    const closePromise = new Promise<{ code: number; reason: string }>((resolve) => {
+      ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() }));
+    });
+    ws.send(
+      JSON.stringify({
+        type: 'audio.session_start',
+        sessionId: 'sess-old-app',
+        accountId: 'a',
+        surfaceId: 's',
+        surfaceKind: 'mobile',
+        chatId: 'c',
+        role: 'voice-call',
+        token: 't',
+        surfaceHasAec: true,
+      }),
+    );
+    const msg = await recvOne(ws);
+    expect(msg.type).toBe('audio.error');
+    if (msg.type === 'audio.error') {
+      expect(msg.code).toBe('invalid_frame');
+      expect(msg.message).toContain('app is out of date');
+      expect(msg.message).toContain('surfaceHasAec');
+    }
+    const closed = await closePromise;
+    expect(closed.code).toBe(4400);
+  });
+
   test('rejects a session_start whose sessionId differs from the URL path', async () => {
     const ws = await openSocket(server.port, 'sess-url-one');
     const token = mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'sess-url-one' });

@@ -738,6 +738,20 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     ws.close(closeCodeFor(code), closeReason(message));
   }
 
+  /**
+   * Why a control frame did not decode. A field this host no longer knows is a
+   * surface running an older protocol (the minimum protocol rises when a field
+   * is removed) — say so, so the person knows to update instead of retrying.
+   */
+  function decodeFailureMessage(err: unknown): string {
+    const issues = (err as { issues?: Array<{ code?: string; keys?: string[] }> }).issues;
+    const unknown = issues?.find((i) => i.code === 'unrecognized_keys');
+    if (unknown?.keys?.length) {
+      return `app is out of date (sent ${unknown.keys.join(', ')}); update Patch`;
+    }
+    return 'decode failed';
+  }
+
   function handleConnection(ws: WebSocket, urlSessionId: string): void {
     let claims: VoiceTokenClaims | undefined;
     let session: VoiceSessionLike | undefined;
@@ -841,7 +855,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         parsed = decodeAudio(data as string | Buffer);
       } catch (err) {
         log.warn({ err: (err as Error).message }, 'audio: decode failed');
-        rejectConn(ws, 'invalid_frame', 'decode failed');
+        rejectConn(ws, 'invalid_frame', decodeFailureMessage(err));
         return;
       }
       if (!session) {
