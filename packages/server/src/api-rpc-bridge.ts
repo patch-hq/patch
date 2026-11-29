@@ -49,7 +49,7 @@ export function isRelayablePath(path: string): boolean {
   // have their own host-to-host path). The account-wide chat list is how the CLI
   // turns a name or id prefix into a chat id for those.
   if (bare === '/api/chats') return true;
-  if (/^\/api\/chats\/[^/]+\/(archive|hide|move)$/.test(bare)) return true;
+  if (/^\/api\/chats\/[^/]+\/(archive|hide|move|pin|rename)$/.test(bare)) return true;
   return ALLOWED_PREFIXES.some((p) => bare === p || bare.startsWith(p + '/'));
 }
 
