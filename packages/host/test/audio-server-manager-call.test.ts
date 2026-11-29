@@ -210,6 +210,7 @@ describe('audio server — a hosted call to the Manager', () => {
       relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
       daemon: {
         recordCallNote: (_chatId: string, line: string) => managerNotes.push(line),
+        chatActivity: () => 'idle',
       } as unknown as ChatVoiceHost,
       sessionsOnChat: () => [],
       lookup,
