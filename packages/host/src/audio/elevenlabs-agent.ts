@@ -43,6 +43,8 @@
 // and ends the surface session (`onFatal`).
 
 import { ProviderLimitError, limitAudioError, providerLimitFrom } from './providerLimits.js';
+import { isRecoverableClose } from './providerClose.js';
+import { Keepalive } from './keepalive.js';
 import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
@@ -150,8 +152,8 @@ export interface ElevenLabsAgentDeps {
    * the audio server closes this session and starts a new one from `carry`
    * (spec/07 § A provider's session limit).
    */
-  onLimit: (carry: CallCarry) => void;
-  /** Set when this session carries on a call whose last provider session reached its limit. */
+  onSessionEnded: (carry: CallCarry) => void;
+  /** Set when this session carries on a call whose last provider session ended. */
   carry?: CallCarry;
   /** Test seams. */
   /** Override of {@link SETUP_TIMEOUT_MS}. */
@@ -192,6 +194,18 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   private mode: AudioSessionMode;
   private ws?: WsSocket;
   private setupDone = false;
+  // No idle limit is documented for this provider, so the beat is a WebSocket ping:
+  // no tokens, no credits, no model input (nothing billed per idle hour).
+  private readonly keepalive = new Keepalive(() => {
+    try {
+      this.ws?.ping();
+    } catch (err) {
+      this.deps.logger.warn(
+        { sessionId: this.init.sessionId, err: (err as Error).message },
+        'elevenlabs-keepalive: ping failed',
+      );
+    }
+  });
   private closed = false;
   private fatal = false;
   private micQueue: Buffer[] = [];
@@ -470,6 +484,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     await configured;
     if (this.closed) return;
     this.setupDone = true;
+    this.keepalive.start();
     this.setState('listening');
     const queued = this.micQueue;
     this.micQueue = [];
@@ -858,6 +873,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
 
   private onWsClose(code: number, reason: Buffer | string): void {
     if (this.closed) return;
+    this.keepalive.stop();
     const why = typeof reason === 'string' ? reason : reason?.toString('utf8');
     const hitLimit = code === 1000 && /max call duration/i.test(why ?? '');
     if (hitLimit && !this.setupWaiter && !this.fatal) {
@@ -865,7 +881,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
         { sessionId: this.init.sessionId },
         'elevenlabs-agent: call limit reached',
       );
-      this.deps.onLimit(this.call.carry());
+      this.deps.onSessionEnded(this.call.carry());
       return;
     }
     const message = `ElevenLabs Agents closed the session (code ${code}${why ? `: ${why}` : ''})`;
@@ -877,6 +893,8 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       return;
     }
     if (limit) this.dieLimit(limit);
+    else if (isRecoverableClose({ wsCode: code, text: why }))
+      this.deps.onSessionEnded(this.call.carry());
     else this.die(message);
   }
 
@@ -887,6 +905,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     this.lastReply?.flush();
     this.call.close();
     this.closed = true;
+    this.keepalive.stop();
     this.closedAt = Date.now();
     const w = this.setupWaiter;
     this.setupWaiter = undefined;

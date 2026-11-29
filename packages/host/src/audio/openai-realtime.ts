@@ -51,6 +51,8 @@
 // engine.
 
 import { ProviderLimitError, limitAudioError, providerLimitFrom } from './providerLimits.js';
+import { isRecoverableClose } from './providerClose.js';
+import { Keepalive } from './keepalive.js';
 import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
@@ -144,8 +146,8 @@ export interface OpenAIRealtimeDeps {
    * the audio server closes this session and starts a new one from `carry`
    * (spec/07 § A provider's session limit).
    */
-  onLimit: (carry: CallCarry) => void;
-  /** Set when this session carries on a call whose last provider session reached its limit. */
+  onSessionEnded: (carry: CallCarry) => void;
+  /** Set when this session carries on a call whose last provider session ended. */
   carry?: CallCarry;
   /** A voice device's session: the spoken-aloud prompt and who is speaking (spec/16). */
   device?: DeviceVoiceDeps;
@@ -236,6 +238,18 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
   private mode: AudioSessionMode;
   private ws?: WsSocket;
   private setupDone = false;
+  // No idle limit is documented for this provider, so the beat is a WebSocket ping:
+  // no tokens, no credits, no model input (nothing billed per idle hour).
+  private readonly keepalive = new Keepalive(() => {
+    try {
+      this.ws?.ping();
+    } catch (err) {
+      this.deps.logger.warn(
+        { sessionId: this.init.sessionId, err: (err as Error).message },
+        'openai-keepalive: ping failed',
+      );
+    }
+  });
   private closed = false;
   private fatal = false;
   private micQueue: string[] = [];
@@ -385,14 +399,14 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     });
   }
 
-  /** The provider's session limit ended this session: the call carries on in a new one. */
-  private limitReached(): void {
+  /** The provider ended this session for a recoverable reason: the call carries on in a new one. */
+  private sessionEnded(): void {
     if (this.fatal || this.closed) return;
     this.deps.logger.info(
       { sessionId: this.init.sessionId },
-      'openai-realtime: session limit reached',
+      'openai-realtime: session ended, the call carries on',
     );
-    this.deps.onLimit(this.call.carry());
+    this.deps.onSessionEnded(this.call.carry());
   }
 
   private die(message: string): void {
@@ -549,6 +563,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     await configured;
     if (this.closed) return;
     this.setupDone = true;
+    this.keepalive.start();
     this.setState('listening');
     const queued = this.micQueue;
     this.micQueue = [];
@@ -629,7 +644,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
       case 'error': {
         // The 60 minute session limit: Realtime says so and closes the socket.
         if (ev.error?.code === 'session_expired' && !this.setupWaiter) {
-          this.limitReached();
+          this.sessionEnded();
           return;
         }
         if (ev.error?.code === 'conversation_already_has_active_response') {
@@ -1133,6 +1148,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
 
   private onWsClose(code: number, reason: Buffer | string): void {
     if (this.closed) return;
+    this.keepalive.stop();
     const why = typeof reason === 'string' ? reason : reason?.toString('utf8');
     const message = `OpenAI Realtime closed the session (code ${code}${why ? `: ${why}` : ''})`;
     const limit = providerLimitFrom('openai', { wsCode: code, text: why });
@@ -1143,6 +1159,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
       return;
     }
     if (limit) this.dieLimit(limit);
+    else if (isRecoverableClose({ wsCode: code, text: why })) this.sessionEnded();
     else this.die(message);
   }
 
@@ -1179,6 +1196,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     this.lastReply?.flush();
     this.call.close();
     this.closed = true;
+    this.keepalive.stop();
     const w = this.setupWaiter;
     this.setupWaiter = undefined;
     w?.reject(new Error('session closed'));

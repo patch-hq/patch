@@ -56,6 +56,8 @@
 // playing on the surface, is a barge-in the host makes itself.
 
 import { limitAudioError, providerLimitFrom } from './providerLimits.js';
+import { isRecoverableClose } from './providerClose.js';
+import { Keepalive } from './keepalive.js';
 import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
@@ -96,6 +98,8 @@ export const DEFAULT_GEMINI_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-p
  * v1alpha only when first added), and Gemini 2.5 Flash Live is the only model
  * that takes it: another model refuses the session, which is reported.
  */
+const SILENT_FRAME_B64 = Buffer.alloc(640).toString('base64');
+
 function bidiGenerateContentUrl(apiKey: string): string {
   return (
     'wss://generativelanguage.googleapis.com/ws/' +
@@ -145,12 +149,13 @@ export interface GeminiLiveDeps {
    */
   onFatal?: (message: string) => void;
   /**
-   * The provider ended this session at its own session limit. The call goes on:
-   * the audio server closes this session and starts a new one from `carry`
-   * (spec/07 § A provider's session limit).
+   * The provider ended this session for a reason the call survives (its session
+   * limit, an idle close, a dropped transport). The call goes on: the audio
+   * server closes this session and starts a new one from `carry` (spec/07 § A
+   * provider's session limit).
    */
-  onLimit: (carry: CallCarry) => void;
-  /** Set when this session carries on a call whose last provider session reached its limit. */
+  onSessionEnded: (carry: CallCarry) => void;
+  /** Set when this session carries on a call whose last provider session ended. */
   carry?: CallCarry;
   /** Test seam: substitute the WebSocket constructor (mirrors persistent-ws.ts). */
   wsCtor?: new (url: string) => WsSocket;
@@ -323,6 +328,12 @@ export class GeminiLiveSession implements VoiceSessionLike {
   private fatal = false;
   /** Gemini has said it is ending the session at its limit: the close that follows is that. */
   private goAway = false;
+  // Gemini closes a session after about two minutes with nothing from the client.
+  // 20 ms of digital silence every beat is audio to it, bills about half an audio
+  // token a beat (~60 tokens an idle hour), and is not speech, so it starts no turn.
+  private readonly keepalive = new Keepalive(() => {
+    if (this.setupDone) this.sendAudioChunk(SILENT_FRAME_B64);
+  });
   private setupCompleteWaiters: Array<() => void> = [];
   private gate?: AddressGate;
   /** Frames the gate produced before the WS handshake finished. */
@@ -588,11 +599,11 @@ export class GeminiLiveSession implements VoiceSessionLike {
     this.deps.onFatal?.(providerLimitMessage(limit));
   }
 
-  /** The provider's session limit ended this session: the call carries on in a new one. */
-  private limitReached(): void {
+  /** The provider ended this session for a recoverable reason: the call carries on in a new one. */
+  private sessionEnded(): void {
     if (this.fatal || this.closed) return;
-    this.log('session limit reached');
-    this.deps.onLimit(this.call.carry());
+    this.log('session ended, the call carries on');
+    this.deps.onSessionEnded(this.call.carry());
   }
 
   private async connect(): Promise<void> {
@@ -655,6 +666,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
     if (this.fatal) return;
     if (this.closed) return;
     this.setupDone = true;
+    this.keepalive.start();
     this.setState('listening');
     const queued = this.micQueue;
     this.micQueue = [];
@@ -1285,17 +1297,17 @@ export class GeminiLiveSession implements VoiceSessionLike {
 
   private onWsClose(code?: number, reason?: Buffer | string): void {
     if (this.closed) return;
+    this.keepalive.stop();
     const why = typeof reason === 'string' ? reason : reason?.toString('utf8');
     this.deps.logger.warn({ sessionId: this.init.sessionId, code, why }, 'gemini-live: ws closed');
-    if (this.goAway) {
-      this.limitReached();
-      return;
-    }
     // NO SILENT FAILURES: Gemini hanging up on an open call used to be only a
     // log line, leaving the surface on "Listening" over a dead engine.
     const limit = providerLimitFrom('gemini', { wsCode: code, text: why });
     if (limit) this.dieLimit(limit);
-    else
+    else if (this.goAway || (this.setupDone && isRecoverableClose({ wsCode: code, text: why }))) {
+      this.sessionEnded();
+      return;
+    } else
       this.die(
         `Gemini Live closed the session (code ${code ?? 'unknown'}${why ? `: ${why}` : ''})`,
       );
@@ -1366,6 +1378,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
     this.reply?.flush();
     this.lastReply?.flush();
     this.closed = true;
+    this.keepalive.stop();
     void this.gate?.close();
     const waiters = this.setupCompleteWaiters;
     this.setupCompleteWaiters = [];

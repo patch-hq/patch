@@ -506,6 +506,44 @@ describe('audio server — hosted backends on every app surface', () => {
     await surface.closed;
   });
 
+  test('Gemini closing an idle session keeps the call on screen: a new session, the switch-over cue, no error', async () => {
+    const s = await start({}, undefined, on('gemini'));
+    const surface = await openSurface(s.port, 'idle-g', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    gemini[0]!.emit('close', 1008, Buffer.from('Session closed due to client inactivity.'));
+    await until(() => expect(gemini).toHaveLength(2));
+    await until(() =>
+      expect(surface.events).toContainEqual({ type: 'audio.call_switched', sessionId: 'idle-g' }),
+    );
+    expect(surface.events.some((e) => e.type === 'audio.error')).toBe(false);
+    surface.ws.close();
+  });
+
+  test('sessions that keep ending at once end the call loudly instead of reconnecting forever', async () => {
+    const s = await start({}, undefined, on('gemini'));
+    const surface = await openSurface(s.port, 'burst-g', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    for (let i = 0; i < 3; i++) {
+      await until(() => expect(gemini).toHaveLength(i + 1));
+      await until(() => expect(gemini[i]!.sent.length).toBeGreaterThan(0));
+      gemini[i]!.emit('close', 1006, Buffer.from(''));
+    }
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.error', code: 'voice_session_limit' }),
+      ),
+    );
+    await surface.closed;
+  });
+
   test('a dictation is never costed as a call', async () => {
     const ended: unknown[] = [];
     const s = await start({}, undefined, {
@@ -709,14 +747,14 @@ describe('audio server — hosted backends on every app surface', () => {
         expect.objectContaining({ type: 'audio.state', state: 'listening' }),
       ),
     );
-    openai[0]!.emit('close', 1011, Buffer.from('server error'));
+    openai[0]!.emit('close', 1003, Buffer.from('server error'));
     const code = await surface.closed;
     expect(code).toBe(4400);
     expect(surface.events).toContainEqual(
       expect.objectContaining({
         type: 'audio.error',
         code: 'openai_unavailable',
-        message: expect.stringContaining('1011'),
+        message: expect.stringContaining('1003'),
       }),
     );
   });

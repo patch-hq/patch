@@ -121,7 +121,7 @@ function makeDeps(overrides: Partial<GeminiLiveDeps> = {}): {
     apiKey: 'test-key',
     wsCtor,
     timeline,
-    onLimit: vi.fn(),
+    onSessionEnded: vi.fn(),
     ...overrides,
   };
   return { deps, audioEvents, binaryFrames, lastWs, passed, link, timeline };
@@ -811,38 +811,38 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
     const session = new GeminiLiveSession(makeInit(), deps);
     const ws = await openSession(session, lastWs);
-    ws.emit('close', 1011, Buffer.from('internal'));
+    ws.emit('close', 1003, Buffer.from('internal'));
     expect(onFatal).toHaveBeenCalledTimes(1);
     expect(audioEvents.at(-1)).toMatchObject({
       type: 'audio.error',
       code: 'gemini_unavailable',
-      message: expect.stringContaining('1011: internal'),
+      message: expect.stringContaining('1003: internal'),
     });
   });
 
   test('Gemini ending the session at its limit (goAway, then close) carries the call on, with no error', async () => {
     const onFatal = vi.fn();
-    const onLimit = vi.fn();
-    const { deps, lastWs, audioEvents } = makeDeps({ onFatal, onLimit });
+    const onSessionEnded = vi.fn();
+    const { deps, lastWs, audioEvents } = makeDeps({ onFatal, onSessionEnded });
     const session = new GeminiLiveSession(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ goAway: { timeLeft: '30s' } });
-    expect(onLimit).not.toHaveBeenCalled();
+    expect(onSessionEnded).not.toHaveBeenCalled();
     ws.emit('close', 1000, Buffer.from(''));
-    expect(onLimit).toHaveBeenCalledTimes(1);
-    expect(onLimit.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1', openHandoffs: 0 });
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    expect(onSessionEnded.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1', openHandoffs: 0 });
     expect(onFatal).not.toHaveBeenCalled();
     expect(audioEvents.some((e) => e.type === 'audio.error')).toBe(false);
   });
 
   test('Gemini closing with no goAway is still a failure, never taken for a limit', async () => {
-    const onLimit = vi.fn();
+    const onSessionEnded = vi.fn();
     const onFatal = vi.fn();
-    const { deps, lastWs } = makeDeps({ onLimit, onFatal });
+    const { deps, lastWs } = makeDeps({ onSessionEnded, onFatal });
     const session = new GeminiLiveSession(makeInit(), deps);
     const ws = await openSession(session, lastWs);
-    ws.emit('close', 1011, Buffer.from('internal'));
-    expect(onLimit).not.toHaveBeenCalled();
+    ws.emit('close', 1003, Buffer.from('internal'));
+    expect(onSessionEnded).not.toHaveBeenCalled();
     expect(onFatal).toHaveBeenCalledTimes(1);
   });
 
@@ -1367,9 +1367,86 @@ describe('GeminiLiveSession — out of credits', () => {
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
     const session = new GeminiLiveSession(makeInit(), deps);
     const ws = await openSession(session, lastWs);
-    ws.emit('close', 1011, Buffer.from('internal'));
+    ws.emit('close', 1003, Buffer.from('internal'));
     expect(audioEvents.find((e) => e.type === 'audio.error')).toMatchObject({
       code: 'gemini_unavailable',
     });
+  });
+});
+
+describe('GeminiLiveSession — a call nobody is speaking into', () => {
+  const INACTIVITY = 'Session closed due to client inactivity.';
+
+  test('Gemini closing an idle session (1008) carries the call on, with no error', async () => {
+    const onFatal = vi.fn();
+    const onSessionEnded = vi.fn();
+    const { deps, lastWs, audioEvents } = makeDeps({ onFatal, onSessionEnded });
+    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    ws.emit('close', 1008, Buffer.from(INACTIVITY));
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    expect(onFatal).not.toHaveBeenCalled();
+    expect(audioEvents.some((e) => e.type === 'audio.error')).toBe(false);
+  });
+
+  test('a policy close that is a refusal (1008, not idle) still ends the call', async () => {
+    const onFatal = vi.fn();
+    const onSessionEnded = vi.fn();
+    const { deps, lastWs } = makeDeps({ onFatal, onSessionEnded });
+    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    ws.emit('close', 1008, Buffer.from('API key not valid'));
+    expect(onSessionEnded).not.toHaveBeenCalled();
+    expect(onFatal).toHaveBeenCalledTimes(1);
+  });
+
+  test('with no mic audio for 10 minutes, a provider that drops idle sessions never does: silent keepalive frames flow, and they are not mic audio', async () => {
+    const onFatal = vi.fn();
+    const onSessionEnded = vi.fn();
+    const { deps, lastWs } = makeDeps({ onFatal, onSessionEnded });
+    const session = new GeminiLiveSession(makeInit(), deps);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    const ws = await openSession(session, lastWs);
+    try {
+      const audioFrames = (): Array<{ data: string }> =>
+        (ws.sentJson() as Array<{ realtimeInput?: { audio?: { data: string } } }>).flatMap((f) =>
+          f.realtimeInput?.audio ? [f.realtimeInput.audio] : [],
+        );
+      const before = audioFrames().length;
+      let last = Date.now();
+      // The fake provider: closes the session after 2 minutes with no client frame.
+      let seen = ws.sent.length;
+      for (let t = 0; t < 600; t += 5) {
+        vi.advanceTimersByTime(5_000);
+        if (ws.sent.length > seen) {
+          seen = ws.sent.length;
+          last = Date.now();
+        }
+        if (Date.now() - last > 120_000) ws.emit('close', 1008, Buffer.from(INACTIVITY));
+      }
+      const frames = audioFrames().slice(before);
+      expect(frames.length).toBe(20);
+      for (const f of frames)
+        expect(Buffer.from(f.data, 'base64').every((b) => b === 0)).toBe(true);
+      expect(onSessionEnded).not.toHaveBeenCalled();
+      expect(onFatal).not.toHaveBeenCalled();
+      expect(session.stats().micSeconds).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      await session.close();
+    }
+  });
+
+  test('the keepalive stops when the session closes', async () => {
+    const { deps, lastWs } = makeDeps();
+    const session = new GeminiLiveSession(makeInit(), deps);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const ws = await openSession(session, lastWs);
+    try {
+      await session.close();
+      const sent = ws.sent.length;
+      vi.advanceTimersByTime(300_000);
+      expect(ws.sent.length).toBe(sent);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

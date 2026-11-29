@@ -58,6 +58,7 @@ import {
 } from './session.js';
 import { VoiceComponentMissingError } from '../voiceComponent.js';
 import { limitAudioError, type ProviderLimits } from './providerLimits.js';
+import { RECONNECT_BURST, RECONNECT_BURST_WINDOW_MS } from './providerClose.js';
 import { MockVad, type Vad } from './vad.js';
 import { startCallHeartbeat, type CallHeartbeat } from './call-heartbeat.js';
 import type { WhisperBackend } from './whisper.js';
@@ -465,6 +466,8 @@ interface ActiveSession {
   session: VoiceSessionLike;
   /** What the provider sessions that reached their limit used, oldest first (spec/07 § Call cost). */
   priorEngines: EngineCosting[];
+  /** When the provider ended this call's recent sessions (the reconnect burst guard). */
+  switchTimes: number[];
   /** The session's id on the wire: its frames name it, whichever connection carries them. */
   id: string;
   /**
@@ -1279,7 +1282,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             sendBinary: hostedSendBinary,
             ...voiceAgentDeps(),
             onFatal,
-            onLimit,
+            onSessionEnded,
             ...(carry ? { carry } : {}),
             ...managerDeps,
           };
@@ -1323,13 +1326,24 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           });
         };
         // spec/07 § A provider's session limit — the provider ended its session
-        // at its own limit. The call is not over: a new provider session takes
-        // its place, starting from the chat as it stands and carrying what the
-        // call still owes; the device plays the switch-over sound.
-        const onLimit = (carry: CallCarry): void => {
+        // for a reason the call survives (its limit, an idle close, a dropped
+        // transport). The call is not over: a new provider session takes its
+        // place, starting from the chat as it stands and carrying what the call
+        // still owes; the device plays the switch-over sound. Sessions that keep
+        // ending at once are a failure, not a limit: that ends the call loudly.
+        const onSessionEnded = (carry: CallCarry): void => {
           const entry = sessions.get(start.sessionId);
           if (entry === undefined) return;
+          const now = Date.now();
+          entry.switchTimes = [...entry.switchTimes, now].filter(
+            (t) => now - t < RECONNECT_BURST_WINDOW_MS,
+          );
           try {
+            if (entry.switchTimes.length >= RECONNECT_BURST) {
+              throw new Error(
+                `the provider ended ${entry.switchTimes.length} sessions within ${RECONNECT_BURST_WINDOW_MS / 1000} seconds`,
+              );
+            }
             const prior = entry.session;
             const closing = prior.close();
             entry.priorEngines.push(prior.engineCosting());
@@ -1364,7 +1378,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               { err: (err as Error).message, sessionId: start.sessionId },
               'audio: could not carry the call on after its provider session limit',
             );
-            const message = `The call reached its limit and could not carry on: ${(err as Error).message}`;
+            const message = `The provider ended the session and the call could not carry on: ${(err as Error).message}`;
             sendAudioFn({
               type: 'audio.error',
               code: 'voice_session_limit',
@@ -1461,6 +1475,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         sessions.set(start.sessionId, {
           session,
           priorEngines: [],
+          switchTimes: [],
           id: start.sessionId,
           link,
           lastActivityAt: Date.now(),
