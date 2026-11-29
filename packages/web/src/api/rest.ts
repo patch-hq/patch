@@ -1354,7 +1354,7 @@ export const api = {
     request<{ surfaceId: string; label: string; token: string; serverUrl: string | null }>(
       '/api/devices',
       { method: 'POST', body: { kind, label } },
-    }),
+    ),
   surfacePairStart: () =>
     request<{ nonce: string; expiresAt: number; uri?: string }>('/api/auth/pair/start', {
       method: 'POST',
