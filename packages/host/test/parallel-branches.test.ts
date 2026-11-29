@@ -414,6 +414,8 @@ describe('spec/04 § Send back', () => {
     expect(sendBackNote).toBeDefined();
     expect(sendBackNote!.label).toMatch(/^From /);
     expect(sendBackNote!.text).toContain('From');
+    // The note says when the side branch sent it back.
+    expect(sendBackNote!.text).toMatch(/\(\d\d:\d\d, [^)]+\)/);
     expect(sendBackNote!.seq).toBeLessThan(persistedUserTurn!.seq);
     expect(persistedUserTurn).not.toHaveProperty('systemContext');
 

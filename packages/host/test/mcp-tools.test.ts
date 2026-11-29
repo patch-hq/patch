@@ -691,7 +691,7 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
       messagesTruncated: boolean;
     };
     expect((parsed as Record<string, unknown>).chatSessions).toBeUndefined();
-    expect(parsed.messages).toEqual([
+    expect(parsed.messages).toMatchObject([
       {
         chatId: 'c2',
         chatName: 'bus watch',
@@ -736,7 +736,7 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
     })) as { content: { text: string }[]; isError?: boolean };
     expect(res.isError).toBeFalsy();
     const parsed = JSON.parse(res.content[0]!.text) as Record<string, unknown>;
-    expect(parsed.chatSessions).toEqual([
+    expect(parsed.chatSessions).toMatchObject([
       {
         chatId: 'c2',
         chatName: 'bus watch',

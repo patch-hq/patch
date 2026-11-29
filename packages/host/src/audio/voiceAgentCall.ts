@@ -49,6 +49,7 @@ import {
 } from './voiceAgent.js';
 import { toolGroupOf } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
+import { spokenTime } from '../spokenTime.js';
 import type { McpVoiceSet, VoiceToolbox } from './voiceTools.js';
 
 /** What a provider session does for its call. */
@@ -511,7 +512,11 @@ export class VoiceAgentCall {
         this.push(
           relayPush(
             this.opts.link.relayInstructions().chatReply,
-            [`Chat: ${name}`, `Your message: ${message}`],
+            [
+              `Chat: ${name}`,
+              `Your message: ${message}`,
+              `Replied: ${spokenTime(Date.now(), Date.now())}`,
+            ],
             text,
           ),
           { handoffSettled: true, afterHangup: `${name} replied: ${text.trim()}` },
@@ -525,7 +530,11 @@ export class VoiceAgentCall {
         this.push(
           relayPush(
             this.opts.link.relayInstructions().failure,
-            [`Chat: ${name}`, `Your message: ${message}`],
+            [
+              `Chat: ${name}`,
+              `Your message: ${message}`,
+              `Failed: ${spokenTime(Date.now(), Date.now())}`,
+            ],
             `It failed: ${err.message}`,
           ),
           { handoffSettled: true, afterHangup: `${name} could not answer: ${err.message}` },

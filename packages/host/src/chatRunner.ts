@@ -17,6 +17,7 @@ import {
   type DurableTurnConfig,
 } from './durableTurn.js';
 import { cancelBashCall } from './cancelCommand.js';
+import { spokenTime } from './spokenTime.js';
 import type { SleepGuard } from './sleepGuard.js';
 import type { SleepWatch } from './sleepWatch.js';
 import { expandHome } from './expandHome.js';
@@ -9291,7 +9292,7 @@ export class Daemon {
    */
   private readonly pendingBranchSendBacks = new Map<
     string,
-    Array<{ fromBranchId: string; fromBranchName: string | null; summary: string }>
+    Array<{ fromBranchId: string; fromBranchName: string | null; summary: string; at: number }>
   >();
 
   /**
@@ -10218,11 +10219,12 @@ export class Daemon {
     const owed = this.pendingBranchSendBacks.get(key);
     if (!owed || owed.length === 0) return '';
     this.pendingBranchSendBacks.delete(key);
+    const now = this.opts.now();
     return owed
       .map((sb) =>
         noteBlock(
           `From ${(sb.fromBranchName ?? 'a side branch').replace(/[\]\r\n]+/g, ' ')}`,
-          `From ${sb.fromBranchName ?? 'a side branch'}: ${sb.summary}`,
+          `From ${sb.fromBranchName ?? 'a side branch'} (${spokenTime(sb.at, now)}): ${sb.summary}`,
         ),
       )
       .join('');
@@ -10354,7 +10356,7 @@ export class Daemon {
     const fromBranchName = branch.name ?? null;
     const parentKey = this.branchKey(chatId, parentBranchId);
     const owed = this.pendingBranchSendBacks.get(parentKey) ?? [];
-    owed.push({ fromBranchId: branchId, fromBranchName, summary });
+    owed.push({ fromBranchId: branchId, fromBranchName, summary, at: this.opts.now() });
     this.pendingBranchSendBacks.set(parentKey, owed);
 
     const seq = this.bumpSeq(chatId);
