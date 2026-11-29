@@ -204,7 +204,7 @@ A voice device's direct conversations (`16-voice-device.md`) run speech on the c
 
 - Speech to text — `voiceConfig.speechToText` (§ Speech to text).
 - Agent — the chat's agent, every utterance its turn.
-- Text to speech — Kokoro (`hexgrad/Kokoro-82M`), 24 kHz PCM16 output.
+- Text to speech — the account's speech engine (§ Speech engines for everything outside a call), 24 kHz PCM16 output.
 - VAD — Silero (`silero_vad.onnx`), for end-of-utterance and barge-in.
 
 The large model files are downloaded per host, on demand, from the app (`02-host.md` § Optional components). Kokoro is ~340 MB including voices; a local Whisper model is ~1.5 GB. `silero_vad.onnx` is ~2 MB and sits inside the host artifact instead (`02-host.md` § Installation), so VAD and barge-in work on every host with nothing downloaded.
@@ -584,6 +584,10 @@ A deliberate interrupt goes to the surface the user is actually at. When a susta
 Under `auto-notify` an interrupt is spoken on a surface that is not in a session at all (`09-notifications.md` § Reaching the user). The surface opens a short audio session for it — role `announcement` (the host's own speech engine, never the voice agent, and not a call), mic never started — plays the synthesised message, and closes. Because no microphone is held, a podcast can play underneath: the surface takes transient-exclusive audio focus for the length of the message, which pauses it, and releases focus when the message ends, at which point it resumes on its own.
 
 There is no reply path. `auto-notify` is monitoring, not conversation: to answer, the user opens a session.
+
+#### Speech engines for everything outside a call
+
+Spoken alerts, read-aloud, house speakers and the replies a direct call reads out are all spoken by one engine the account chooses, `ttsBackend`: Kokoro (on the host), ElevenLabs, OpenAI (`gpt-4o-mini-tts`) or Gemini (its text to speech model). Voice calls are not part of this: they use the voice agent's realtime provider. Every engine sits behind one interface on the host: it streams 24 kHz PCM16 mono, lists its voices, and refuses in the provider's own words, an out-of-credits refusal through the shared mapping (§ A provider that is out of credits) so "<Provider> is out of credits" is said at once. A cloud engine speaks with the host's key for that provider, the same key calls use; an engine that cannot speak says so and nothing is spoken by another instead. Each engine keeps its own voice (`kokoroVoice`, `elevenLabsVoice`, `openaiVoice`, `geminiVoice`), chosen from the list the host read from the provider and reported on `host.host.ttsVoices` (OpenAI's and Gemini's APIs have no voice list, so those are the ones their documentation names). Settings → Voice (web, desktop, Android) picks the engine and the voice; the CLI sets them with `patch settings set tts-backend kokoro|elevenlabs|openai|gemini` and `kokoro-voice`, `elevenlabs-voice`, `openai-voice` or `gemini-voice`.
 
 An announcement session needs only the host's text to speech. The host does not resolve a speech-to-text engine for it, so a host with no Groq key, no Whisper and no Parakeet still speaks. If the host has no voice, turning Auto-notify on shows the readiness invitation (§ Readiness) instead of switching it on.
 

@@ -41,6 +41,7 @@ import {
 type DictationPauseChoice = (typeof DICTATION_PAUSE_CHOICES)[number];
 import { SettingsSection } from '../SettingsSection';
 import { VoiceDevicesSection } from './DevicesSections';
+import { SpokenSpeechSection } from './VoiceDeviceAnswer';
 import { AgentsCallingSection, CallsSection, VoiceAgentSection } from './VoiceAgentSection';
 import { DirectCallsSection } from './DirectCallsSection';
 import { patchShared } from './sharedWrite';
@@ -488,6 +489,7 @@ export function VoicePage(): React.ReactElement {
       <VoiceAgentSection />
       <AgentsCallingSection />
       <CallsSection />
+      <SpokenSpeechSection />
       <DirectCallsSection />
       <VoiceUsage />
       <VoiceDevicesSection />

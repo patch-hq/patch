@@ -373,13 +373,17 @@ import { ParakeetWhisperBackend } from './audio/parakeet.js';
 import { createSpeechToTextResolver } from './audio/stt-engines.js';
 import { handleDirectSpeak, handleDirectTranscribe } from './audio/direct-speech.js';
 import { ParakeetLiveRecognizer } from './audio/parakeet-live.js';
+import { createFollowingKokoro, createKokoro, validateKokoroModel } from './audio/kokoro.js';
+import { createElevenLabs } from './audio/elevenlabs.js';
+import { createOpenAiTts } from './audio/openai-tts.js';
+import { createGeminiTts } from './audio/gemini-tts.js';
+import { createTtsRouter, type TtsBackend } from './audio/tts.js';
 import {
-  createFollowingKokoro,
-  createKokoro,
-  validateKokoroModel,
-  type KokoroBackend,
-} from './audio/kokoro.js';
-import { createElevenLabs, createRoutedTts, type ElevenLabsVoice } from './audio/elevenlabs.js';
+  TTS_BACKEND_PROVIDER,
+  TTS_VOICE_SETTING,
+  TtsBackendId,
+  type HostTtsVoices,
+} from '@patch/wire';
 import {
   createDictationTranscribers,
   pickDictationTranscriber,
@@ -993,14 +997,16 @@ async function startHost(
   let hostName = persistedHostState.hostName ?? config.hostName;
   /** Does the server have this host running the Manager (`host.set_manager`)? */
   let runsManager = persistedHostState.runsManager ?? false;
-  /** Currently selected Kokoro TTS voice (`host.settings` → `kokoroVoice`). */
   /** Agents can call you, from the last shared-settings snapshot (spec/07 § Agent-initiated voice). */
   let agentsCanCall = true;
-  let kokoroVoice: string | undefined = persistedHostState.kokoroVoice;
   /** Which engine speaks (`host.settings` → `ttsBackend`); absent is Kokoro. */
-  let ttsBackend: 'kokoro' | 'elevenlabs' = persistedHostState.ttsBackend ?? 'kokoro';
-  /** The ElevenLabs voice id in use (`host.settings` → `elevenLabsVoice`). */
-  let elevenLabsVoice: string | undefined = persistedHostState.elevenLabsVoice;
+  let ttsBackend: TtsBackendId = persistedHostState.ttsBackend ?? 'kokoro';
+  /** The voice chosen for each engine (`host.settings` → `kokoroVoice`, `elevenLabsVoice`, …). */
+  const ttsVoice: Partial<Record<TtsBackendId, string>> = {};
+  for (const id of TtsBackendId.options) {
+    const v = persistedHostState[TTS_VOICE_SETTING[id]];
+    if (v !== undefined) ttsVoice[id] = v;
+  }
   /** The ElevenLabs speech model (`host.settings` → `elevenLabsModel`); absent keeps the per-purpose defaults. */
   let elevenLabsModel: ElevenLabsTtsModel | undefined = persistedHostState.elevenLabsModel;
   /**
@@ -1013,9 +1019,8 @@ async function startHost(
   /** The ElevenLabs plan's credits as last read (after each ElevenLabs call, and when the voice list is read). */
   let elevenLabsPlan: PlanCredits | undefined;
   let deviceDictation: Record<string, DictationEngine> | undefined;
-  /** The account's ElevenLabs voices, or why they could not be listed. */
-  let elevenLabsVoices: ElevenLabsVoice[] | undefined;
-  let elevenLabsVoicesError: string | undefined;
+  /** What each speech engine's API offered, or why the read failed (`host.host.ttsVoices`). */
+  const ttsVoices: HostTtsVoices = {};
   /**
    * The account's voice config (shared settings → `voiceConfig`, spec/07):
    * speech to text, dictation, meetings and how voice devices answer. Not
@@ -1713,12 +1718,14 @@ async function startHost(
         ...acpRegistry.backendEntries(),
       ],
       components: components.describe(),
-      ...(kokoroVoice !== undefined ? { kokoroVoice } : {}),
       ttsBackend,
-      ...(elevenLabsVoice !== undefined ? { elevenLabsVoice } : {}),
+      ...Object.fromEntries(
+        TtsBackendId.options.flatMap((id) =>
+          ttsVoice[id] !== undefined ? [[TTS_VOICE_SETTING[id], ttsVoice[id]]] : [],
+        ),
+      ),
       ...(elevenLabsModel !== undefined ? { elevenLabsModel } : {}),
-      ...(elevenLabsVoices !== undefined ? { elevenLabsVoices } : {}),
-      ...(elevenLabsVoicesError !== undefined ? { elevenLabsVoicesError } : {}),
+      ttsVoices: { ...ttsVoices },
       voiceKeys: voiceKeys(),
       voiceLocal: voiceLocal(),
       voiceCatalog: voiceCatalog.snapshot(),
@@ -1970,10 +1977,24 @@ async function startHost(
       publishHost();
     },
   });
-  const refreshElevenLabsVoices = (): void => {
+  const openaiTts = createOpenAiTts({
+    apiKey: () => providerKeys.get('openai'),
+    logger: logger.child({ component: 'openai-tts' }),
+    onUsage: (usage) => {
+      voiceLedger.recordSpeech(usage);
+      publishHost();
+    },
+  });
+  const geminiTts = createGeminiTts({
+    apiKey: () => providerKeys.get('gemini'),
+    logger: logger.child({ component: 'gemini-tts' }),
+    onUsage: (usage) => {
+      voiceLedger.recordSpeech(usage);
+      publishHost();
+    },
+  });
+  const refreshElevenLabsPlan = (): void => {
     if (!providerKeys.has('elevenlabs')) {
-      elevenLabsVoices = undefined;
-      elevenLabsVoicesError = undefined;
       elevenLabsPlan = undefined;
       publishHost();
       return;
@@ -1990,21 +2011,6 @@ async function startHost(
         )
         .finally(publishHost);
     }
-    void elevenlabs
-      .listVoices()
-      .then((voices) => {
-        elevenLabsVoices = voices;
-        elevenLabsVoicesError = undefined;
-      })
-      .catch((err: Error) => {
-        elevenLabsVoices = undefined;
-        elevenLabsVoicesError = err.message;
-        logger.error(
-          { component: 'elevenlabs', err: err.message },
-          'elevenlabs: voice list failed',
-        );
-      })
-      .finally(publishHost);
   };
   // The voice agent catalog's first read; again on a key change below.
   void voiceCatalog.refreshAll();
@@ -2012,10 +2018,11 @@ async function startHost(
     logVoiceGaps();
     publishHost();
     void voiceCatalog.refreshAll();
-    refreshElevenLabsVoices();
+    refreshTtsVoices();
+    refreshElevenLabsPlan();
     onSpeechKeysChanged();
   });
-  if (providerKeys.has('elevenlabs')) refreshElevenLabsVoices();
+  refreshElevenLabsPlan();
 
   /**
    * Optional components (spec/02 § Optional components) — real downloads onto
@@ -2630,21 +2637,19 @@ async function startHost(
       logger.info({ voiceConfig }, 'voice config changed');
       logVoiceGaps();
     }
-    if (shared.kokoroVoice !== undefined && shared.kokoroVoice !== kokoroVoice) {
-      kokoroVoice = shared.kokoroVoice;
-      hostStateStore.update({ kokoroVoice });
-      logger.info({ kokoroVoice }, 'kokoro voice changed');
-    }
     if (shared.ttsBackend !== undefined && shared.ttsBackend !== ttsBackend) {
       ttsBackend = shared.ttsBackend;
       hostStateStore.update({ ttsBackend });
       logger.info({ ttsBackend }, 'speech engine changed');
-      if (ttsBackend === 'elevenlabs') refreshElevenLabsVoices();
     }
-    if (shared.elevenLabsVoice !== undefined && shared.elevenLabsVoice !== elevenLabsVoice) {
-      elevenLabsVoice = shared.elevenLabsVoice;
-      hostStateStore.update({ elevenLabsVoice });
-      logger.info({ elevenLabsVoice }, 'elevenlabs voice changed');
+    for (const id of TtsBackendId.options) {
+      const setting = TTS_VOICE_SETTING[id];
+      const voice = shared[setting];
+      if (voice !== undefined && voice !== ttsVoice[id]) {
+        ttsVoice[id] = voice;
+        hostStateStore.update({ [setting]: voice });
+        logger.info({ engine: id, voice }, 'speech voice changed');
+      }
     }
     if (shared.elevenLabsModel !== undefined && shared.elevenLabsModel !== elevenLabsModel) {
       elevenLabsModel = shared.elevenLabsModel;
@@ -3129,9 +3134,13 @@ async function startHost(
             ...(state.permissionModeDefault
               ? { permissionModeDefault: state.permissionModeDefault }
               : {}),
-            ...(state.kokoroVoice ? { kokoroVoice: state.kokoroVoice } : {}),
             ...(state.ttsBackend ? { ttsBackend: state.ttsBackend } : {}),
-            ...(state.elevenLabsVoice ? { elevenLabsVoice: state.elevenLabsVoice } : {}),
+            ...Object.fromEntries(
+              TtsBackendId.options.flatMap((id) => {
+                const v = state[TTS_VOICE_SETTING[id]];
+                return v ? [[TTS_VOICE_SETTING[id], v]] : [];
+              }),
+            ),
             ...(state.elevenLabsModel ? { elevenLabsModel: state.elevenLabsModel } : {}),
             chatNameInterval,
             titleGenerationEnabled,
@@ -7269,7 +7278,7 @@ async function startHost(
       'TTS enabled: the Kokoro component is installed on this host',
     );
   }
-  const buildKokoro = (kokoroBackend: 'off' | 'real' | 'mock'): KokoroBackend =>
+  const buildKokoro = (kokoroBackend: 'off' | 'real' | 'mock'): TtsBackend =>
     createKokoro({
       backend: kokoroBackend,
       logger: logger.child({ component: 'kokoro' }),
@@ -7325,6 +7334,38 @@ async function startHost(
   // The engine follows the component, as Whisper does: installing or removing
   // Kokoro takes effect at once, not at the next restart.
   const kokoro = createFollowingKokoro({ wanted: kokoroKind, build: buildKokoro });
+  // Every engine behind the one interface; Settings → Voice's choice picks one.
+  const ttsBackends: Record<TtsBackendId, TtsBackend> = {
+    kokoro,
+    elevenlabs,
+    openai: openaiTts,
+    gemini: geminiTts,
+  };
+  /** Read each engine's voices from its provider; an engine with no key here has none to list. */
+  const refreshTtsVoices = (): void => {
+    for (const id of TtsBackendId.options) {
+      const provider = id === 'kokoro' ? undefined : TTS_BACKEND_PROVIDER[id];
+      if (provider !== undefined && !providerKeys.has(provider)) {
+        delete ttsVoices[id];
+        continue;
+      }
+      void ttsBackends[id]
+        .listVoices()
+        .then((voices) => {
+          ttsVoices[id] = { voices };
+        })
+        .catch((err: Error) => {
+          ttsVoices[id] = { error: err.message };
+          logger.error(
+            { component: 'tts', engine: id, err: err.message },
+            'tts: voice list failed',
+          );
+        })
+        .finally(publishHost);
+    }
+    publishHost();
+  };
+  refreshTtsVoices();
   // Pre-warm the Kokoro sidecar at boot (real backend only) so the model load
   // (~327 MB weights + spaCy, several seconds) happens off the FIRST voice
   // call's critical path. Fire-and-forget: never blocks host readiness, and a
@@ -7439,7 +7480,7 @@ async function startHost(
     }),
     // Every place that speaks goes through this: the voice session (calls, house
     // speakers, announcements) takes whichever engine Settings chose.
-    kokoro: createRoutedTts({ kokoro, elevenlabs, choice: () => ttsBackend }),
+    tts: createTtsRouter(ttsBackends, () => ttsBackend),
     makeVad,
     maxConcurrentSessions: config.audio.maxConcurrentSessions,
     // E1-d3: a voice session must bind to a chat that exists. Check live
@@ -7495,10 +7536,9 @@ async function startHost(
     getPendingPermission: (chatId: string) => daemon.getPendingPermissionForChat(chatId),
     resolvePermission: (requestId: string, approve: boolean) =>
       daemon.submitPermissionResponse({ requestId, decision: approve ? 'approve' : 'deny' }),
-    // Voice-in-settings: read the live value so a settings change takes effect
-    // on the next utterance without restarting an open session.
-    // The voice for whichever engine is chosen: read per utterance.
-    getKokoroVoice: () => (ttsBackend === 'elevenlabs' ? elevenLabsVoice : kokoroVoice),
+    // The voice for whichever engine is chosen, read per utterance so a settings
+    // change takes effect on the next one without restarting an open session.
+    getTtsVoice: () => ttsVoice[ttsBackend],
     // spec/07 § Voice — live read, same pattern as getKokoroVoice above.
     getVoiceConfig: () => voiceConfig,
     resolveSpeechToText: sttEngineResolver,

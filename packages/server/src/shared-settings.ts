@@ -82,6 +82,8 @@ const HOST_HELD_KEYS = [
   'kokoroVoice',
   'ttsBackend',
   'elevenLabsVoice',
+  'openaiVoice',
+  'geminiVoice',
   'elevenLabsModel',
   'permissionModeDefault',
   'chatNameInterval',

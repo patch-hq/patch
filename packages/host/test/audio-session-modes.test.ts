@@ -8,7 +8,7 @@ import { describe, test, expect } from 'vitest';
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
-import type { KokoroBackend, KokoroSynthesis } from '../src/audio/kokoro.js';
+import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import {
   VoiceSession,
   isAddressed,
@@ -36,10 +36,10 @@ const whisper: WhisperBackend = {
   async close() {},
 };
 
-const kokoro: KokoroBackend = {
+const kokoro: TtsSpeaker = {
   isReady: () => true,
   async close() {},
-  async synthesize(): Promise<KokoroSynthesis> {
+  async synthesize(): Promise<TtsSynthesis> {
     async function* gen() {
       yield { pcm: new Int16Array(240), first: true };
     }
@@ -57,7 +57,7 @@ function makeSession(init: Partial<SessionInit> = {}): {
   const deps: SessionDeps = {
     vad: new SilentVad(),
     whisper,
-    kokoro,
+    tts: kokoro,
     logger,
     sendAudio: (ev) => audio.push(ev),
     sendBinary: () => {},

@@ -12,10 +12,9 @@ import {
   createFollowingKokoro,
   createKokoro,
   validateKokoroModel,
-  type KokoroBackend,
   type KokoroBackendKind,
-  type KokoroChunk,
 } from '../src/audio/kokoro.js';
+import type { TtsBackend, TtsChunk } from '../src/audio/tts.js';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('../src/audio/sidecarGuard.js', () => ({
@@ -110,12 +109,14 @@ describe('createFollowingKokoro (the engine follows its component)', () => {
       build: (kind) => {
         const real = createKokoro({ backend: kind, logger });
         return {
+          id: 'kokoro',
+          listVoices: () => real.listVoices(),
           synthesize: (...a) => real.synthesize(...a),
           isReady: () => real.isReady(),
           close: async () => {
             closed.push(kind);
           },
-        } satisfies KokoroBackend;
+        } satisfies TtsBackend;
       },
     });
     expect(k.kind).toBe('off');
@@ -126,7 +127,7 @@ describe('createFollowingKokoro (the engine follows its component)', () => {
     expect(k.refresh()).toBe('mock');
     expect(closed).toEqual(['off']);
     const synth = await k.synthesize('hello');
-    const chunks: KokoroChunk[] = [];
+    const chunks: TtsChunk[] = [];
     for await (const c of synth.iterator) chunks.push(c);
     expect(chunks.length).toBeGreaterThan(0);
 
@@ -275,7 +276,7 @@ describe('RealKokoroBackend (external sidecarUrl — operator-owned process)', (
       // flips true; the operator owns the sidecar's lifecycle.
       expect(k.isReady()).toBe(false);
       const synth = await k.synthesize('hello');
-      const chunks: KokoroChunk[] = [];
+      const chunks: TtsChunk[] = [];
       for await (const c of synth.iterator) chunks.push(c);
       expect(chunks).toHaveLength(3);
       expect(chunks[0]?.first).toBe(true);
@@ -478,7 +479,7 @@ describe('RealKokoroBackend (external sidecarUrl — operator-owned process)', (
     });
     try {
       const synth = await k.synthesize('hello');
-      const chunks: KokoroChunk[] = [];
+      const chunks: TtsChunk[] = [];
       await expect(
         (async () => {
           for await (const c of synth.iterator) chunks.push(c);
@@ -515,7 +516,7 @@ describe('RealKokoroBackend (external sidecarUrl — operator-owned process)', (
     });
     try {
       const synth = await k.synthesize('hello');
-      const chunks: KokoroChunk[] = [];
+      const chunks: TtsChunk[] = [];
       for await (const c of synth.iterator) chunks.push(c);
       expect(chunks).toHaveLength(2);
     } finally {
@@ -752,7 +753,7 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
     });
     try {
       const synth = await k.synthesize('hello');
-      const chunks: KokoroChunk[] = [];
+      const chunks: TtsChunk[] = [];
       for await (const c of synth.iterator) chunks.push(c);
       expect(chunks).toHaveLength(1);
       expect(chunks[0]?.first).toBe(true);

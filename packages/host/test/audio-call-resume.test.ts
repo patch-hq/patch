@@ -99,7 +99,7 @@ async function start(): Promise<void> {
     logger,
     internalToken: SECRET,
     whisper: createWhisper({ backend: 'mock', logger }),
-    kokoro: createKokoro({ backend: 'mock', logger }),
+    tts: createKokoro({ backend: 'mock', logger }),
     makeVad: () => new MockVad(),
     submitUserTurn: async () => 'ok',
     chatExists: () => true,

@@ -60,7 +60,7 @@ import { limitAudioError, type ProviderLimits } from './providerLimits.js';
 import { MockVad, type Vad } from './vad.js';
 import { startCallHeartbeat, type CallHeartbeat } from './call-heartbeat.js';
 import type { WhisperBackend } from './whisper.js';
-import type { KokoroBackend } from './kokoro.js';
+import type { TtsSpeaker } from './tts.js';
 import { GeminiLiveSession } from './gemini-live.js';
 import type { VoiceAgentLink } from './voiceAgent.js';
 import { voiceAgentChoiceRefusal } from './voiceCatalog.js';
@@ -83,7 +83,7 @@ import { DeepgramDictationSession } from './deepgram-dictation.js';
 import { ElevenLabsDictationSession } from './elevenlabs-dictation.js';
 import { HostDictationSession } from './host-dictation.js';
 import type { LiveRecognizer } from './parakeet-live.js';
-import type { VoiceProfile } from '@patch/wire';
+import type { TtsBackendId, VoiceProfile } from '@patch/wire';
 import { appSpeakerInstruction, type DeviceVoiceDeps } from './deviceVoice.js';
 
 const AUDIO_PATH_PREFIX = '/audio/';
@@ -137,7 +137,7 @@ export interface AudioServerOptions {
   /** Shared HMAC secret — same as PATCH_INTERNAL_TOKEN. */
   internalToken: string;
   whisper: WhisperBackend;
-  kokoro: KokoroBackend;
+  tts: TtsSpeaker;
   /** Build a per-session VAD (factory so each session gets a fresh state). */
   makeVad?: () => Vad;
   /**
@@ -159,10 +159,10 @@ export interface AudioServerOptions {
    * without restarting an open session. Optional: when absent, the sidecar
    * uses its own default voice.
    */
-  getKokoroVoice?: SessionDeps['getKokoroVoice'];
+  getTtsVoice?: SessionDeps['getTtsVoice'];
   /**
    * Live read of the account's per-surface voice config (spec/07 § Voice — a
-   * config matrix), same pattern as `getKokoroVoice` — read on every new
+   * config matrix), same pattern as `getTtsVoice` — read on every new
    * session so a settings change takes effect on the next call without a
    * host restart. Absent (the in-process audio smoke tests don't wire a
    * host) behaves as `DEFAULT_VOICE_CONFIG` (every surface on `local`/
@@ -197,7 +197,7 @@ export interface AudioServerOptions {
    */
   voiceFacts?: () => VoiceHostFacts;
   /** The engine that speaks on this host. Absent: Kokoro. */
-  getTtsBackend?: () => 'kokoro' | 'elevenlabs';
+  getTtsBackend?: () => TtsBackendId;
   /**
    * GEMINI_API_KEY. Required to construct a `GeminiLiveSession` — absent (or
    * empty) on a surface configured for `backend: 'gemini'` rejects the
@@ -1422,7 +1422,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           session = new VoiceSession(sessionInit, {
             vad,
             whisper,
-            kokoro: opts.kokoro,
+            tts: opts.tts,
             logger: sessionLog,
             sendAudio: sendAudioFn,
             sendBinary: sendBinaryFn,
@@ -1431,7 +1431,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               ? { getPendingPermission: opts.getPendingPermission }
               : {}),
             ...(opts.resolvePermission ? { resolvePermission: opts.resolvePermission } : {}),
-            ...(opts.getKokoroVoice ? { getKokoroVoice: opts.getKokoroVoice } : {}),
+            ...(opts.getTtsVoice ? { getTtsVoice: opts.getTtsVoice } : {}),
           });
         }
         isAppCall = voiceSurface === 'call' || voiceSurface === 'hands-free';

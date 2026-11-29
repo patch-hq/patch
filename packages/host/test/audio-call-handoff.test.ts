@@ -60,7 +60,7 @@ async function start(calls: CallInfo[]): Promise<AudioServerHandle & { port: num
     logger,
     internalToken: SECRET,
     whisper: createWhisper({ backend: 'mock', logger }),
-    kokoro: createKokoro({ backend: 'mock', logger }),
+    tts: createKokoro({ backend: 'mock', logger }),
     makeVad: () => new MockVad(),
     submitUserTurn: async () => 'ok',
     chatExists: () => true,

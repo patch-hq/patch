@@ -7,7 +7,7 @@ import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
-import type { KokoroBackend, KokoroSynthesis } from '../src/audio/kokoro.js';
+import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import {
   VoiceSession,
   resampleTtsTo48k,
@@ -89,11 +89,11 @@ function mockKokoro(
     /** If provided, records the voice argument passed to synthesize(). */
     onSynthesize?: (text: string, voice: string | undefined) => void;
   } = {},
-): KokoroBackend {
+): TtsSpeaker {
   return {
     isReady: () => true,
     async close() {},
-    async synthesize(text: string, voice?: string): Promise<KokoroSynthesis> {
+    async synthesize(text: string, voice?: string): Promise<TtsSynthesis> {
       opts.onSynthesize?.(text, voice);
       let cancelled = false;
       const total = opts.chunks ?? 5;
@@ -118,7 +118,7 @@ function mockKokoro(
 
 function depsForTest(args: {
   whisper: WhisperBackend;
-  kokoro: KokoroBackend;
+  tts: TtsSpeaker;
   vad: Vad;
   capturedAudio: AudioEvent[];
   binaryFrames: Int16Array[];
@@ -128,7 +128,7 @@ function depsForTest(args: {
   return {
     vad: args.vad,
     whisper: args.whisper,
-    kokoro: args.kokoro,
+    tts: args.tts,
     logger,
     sendAudio: (ev) => args.capturedAudio.push(ev),
     sendBinary: (pcm) => args.binaryFrames.push(pcm),
@@ -165,7 +165,7 @@ describe('VoiceSession', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('hello world'),
-        kokoro: mockKokoro({ chunks: 3 }),
+        tts: mockKokoro({ chunks: 3 }),
         vad,
         capturedAudio: audio,
         binaryFrames: binary,
@@ -223,7 +223,7 @@ describe('VoiceSession', () => {
       initBase,
       depsForTest({
         whisper,
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad(['utterance_start', null, 'utterance_end']),
         capturedAudio: audio,
         binaryFrames: [],
@@ -251,7 +251,7 @@ describe('VoiceSession', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('hi'),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: [],
         binaryFrames: [],
@@ -284,7 +284,7 @@ describe('VoiceSession', () => {
       },
       depsForTest({
         whisper: mockWhisper('lights off'),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: [],
         binaryFrames: [],
@@ -309,7 +309,7 @@ describe('VoiceSession', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('hi'),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: audio,
         binaryFrames: [],
@@ -337,7 +337,7 @@ describe('VoiceSession', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('hello'),
-        kokoro: mockKokoro({
+        tts: mockKokoro({
           chunks: 20,
           onCancel: () => {
             cancelled = true;
@@ -380,7 +380,7 @@ describe('VoiceSession', () => {
       { ...initBase, surfaceKind: 'device' as const, deviceId: 'kitchen' },
       depsForTest({
         whisper: mockWhisper('hello'),
-        kokoro: mockKokoro({
+        tts: mockKokoro({
           chunks: 20,
           onCancel: () => {
             cancelled = true;
@@ -420,7 +420,7 @@ describe('VoiceSession', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('unused'),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: [],
         binaryFrames: [],
@@ -444,7 +444,7 @@ describe('VoiceSession', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('unused'),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]),
         capturedAudio: audio,
         binaryFrames: [],
@@ -481,7 +481,7 @@ describe('VoiceSession', () => {
     let resolved: { requestId: string; approve: boolean } | undefined;
     const deps = depsForTest({
       whisper: mockWhisper('unused'),
-      kokoro: mockKokoro({ chunks: 1 }),
+      tts: mockKokoro({ chunks: 1 }),
       vad,
       capturedAudio: [],
       binaryFrames: [],
@@ -507,7 +507,7 @@ describe('VoiceSession', () => {
     let submittedMsg: string | undefined;
     const deps = depsForTest({
       whisper: mockWhisper('unused'),
-      kokoro: mockKokoro({ chunks: 1 }),
+      tts: mockKokoro({ chunks: 1 }),
       vad,
       capturedAudio: [],
       binaryFrames: [],
@@ -543,7 +543,7 @@ describe('VoiceSession', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('hello'),
-        kokoro: mockKokoro({
+        tts: mockKokoro({
           chunks: 30,
           onCancel: () => {
             cancelled = true;
@@ -590,7 +590,7 @@ describe('VoiceSession', () => {
       },
       depsForTest({
         whisper: mockWhisper('hello'),
-        kokoro: mockKokoro({
+        tts: mockKokoro({
           chunks: 5,
           pcmFor: () => new Int16Array(240),
         }),
@@ -624,7 +624,7 @@ describe('VoiceSession', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('hello'),
-        kokoro: mockKokoro({ chunks: 5, pcmFor: () => new Int16Array(240) }),
+        tts: mockKokoro({ chunks: 5, pcmFor: () => new Int16Array(240) }),
         vad,
         capturedAudio: [],
         binaryFrames: binary,
@@ -661,7 +661,7 @@ describe('VoiceSession', () => {
       },
       depsForTest({
         whisper: mockWhisper('hello'),
-        kokoro: mockKokoro({
+        tts: mockKokoro({
           chunks: 8,
           pcmFor: () => {
             const a = new Int16Array(240);
@@ -718,7 +718,7 @@ describe('VoiceSession — voice-note gesture semantics (spec/07 mode 1, G5-d3)'
       noteInit,
       depsForTest({
         whisper: mockWhisper('buffered words'),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: [],
         binaryFrames: [],
@@ -744,7 +744,7 @@ describe('VoiceSession — voice-note gesture semantics (spec/07 mode 1, G5-d3)'
       noteInit,
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]),
         capturedAudio: audio,
         binaryFrames: [],
@@ -768,7 +768,7 @@ describe('VoiceSession — voice-note gesture semantics (spec/07 mode 1, G5-d3)'
       noteInit,
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -793,7 +793,7 @@ describe('VoiceSession — voice-note gesture semantics (spec/07 mode 1, G5-d3)'
       noteInit,
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -860,7 +860,7 @@ describe('VoiceSession — misc accessors + lifecycle guards', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro(),
+        tts: mockKokoro(),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -877,7 +877,7 @@ describe('VoiceSession — misc accessors + lifecycle guards', () => {
     const warnSpy = vi.spyOn(spyLogger, 'warn');
     const deps = depsForTest({
       whisper: mockWhisper(''),
-      kokoro: mockKokoro(),
+      tts: mockKokoro(),
       vad: new ScriptedVad([]),
       capturedAudio: [],
       binaryFrames: [],
@@ -910,7 +910,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
       initBase,
       depsForTest({
         whisper: throwingWhisper,
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: audio,
         binaryFrames: [],
@@ -937,7 +937,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: audio,
         binaryFrames: [],
@@ -962,7 +962,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     const vad = new ScriptedVad(['utterance_start', 'utterance_end']);
     const deps = depsForTest({
       whisper: mockWhisper('hello'),
-      kokoro: mockKokoro({ chunks: 1 }),
+      tts: mockKokoro({ chunks: 1 }),
       vad,
       capturedAudio: audio,
       binaryFrames: [],
@@ -988,10 +988,10 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
   test('kokoro.synthesize failure emits audio.error{kokoro_unavailable} and returns to listening', async () => {
     const audio: AudioEvent[] = [];
     const vad = new ScriptedVad(['utterance_start', 'utterance_end']);
-    const throwingKokoro: KokoroBackend = {
+    const throwingKokoro: TtsSpeaker = {
       isReady: () => true,
       async close() {},
-      async synthesize(): Promise<KokoroSynthesis> {
+      async synthesize(): Promise<TtsSynthesis> {
         throw new Error('kokoro down');
       },
     };
@@ -999,7 +999,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('hi'),
-        kokoro: throwingKokoro,
+        tts: throwingKokoro,
         vad,
         capturedAudio: audio,
         binaryFrames: [],
@@ -1019,10 +1019,10 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
   test('an error mid-Kokoro-stream is logged, reaches the surface with its reason, and the session still recovers', async () => {
     const spyLogger = pino({ level: 'silent' });
     const errorSpy = vi.spyOn(spyLogger, 'error');
-    const throwingStreamKokoro: KokoroBackend = {
+    const throwingStreamKokoro: TtsSpeaker = {
       isReady: () => true,
       async close() {},
-      async synthesize(): Promise<KokoroSynthesis> {
+      async synthesize(): Promise<TtsSynthesis> {
         async function* gen(): AsyncGenerator<{ pcm: Int16Array; first: boolean }> {
           yield { pcm: new Int16Array(240), first: true };
           throw new Error('stream broke');
@@ -1034,7 +1034,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     const streamAudio: AudioEvent[] = [];
     const deps = depsForTest({
       whisper: mockWhisper('hi'),
-      kokoro: throwingStreamKokoro,
+      tts: throwingStreamKokoro,
       vad,
       capturedAudio: streamAudio,
       binaryFrames: [],
@@ -1066,10 +1066,10 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
   test('streaming reply: speaks each sentence as it arrives, markdown-stripped, one tts_end', async () => {
     const audio: AudioEvent[] = [];
     const synthTexts: string[] = [];
-    const recordingKokoro: KokoroBackend = {
+    const recordingKokoro: TtsSpeaker = {
       isReady: () => true,
       async close() {},
-      async synthesize(text: string): Promise<KokoroSynthesis> {
+      async synthesize(text: string): Promise<TtsSynthesis> {
         synthTexts.push(text);
         async function* gen() {
           yield { pcm: new Int16Array(240), first: true };
@@ -1079,7 +1079,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     };
     const deps = depsForTest({
       whisper: mockWhisper('hello'),
-      kokoro: recordingKokoro,
+      tts: recordingKokoro,
       vad: new ScriptedVad(['utterance_start', null, 'utterance_end']),
       capturedAudio: audio,
       binaryFrames: [],
@@ -1121,7 +1121,7 @@ describe('VoiceSession — speak() diag/guard branches', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 3 }),
+        tts: mockKokoro({ chunks: 3 }),
         vad: new ScriptedVad([]),
         capturedAudio: audio,
         binaryFrames: binary,
@@ -1148,7 +1148,7 @@ describe('VoiceSession — speak() diag/guard branches', () => {
       },
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]),
         capturedAudio: audio,
         binaryFrames: binary,
@@ -1170,7 +1170,7 @@ describe('VoiceSession — speak() diag/guard branches', () => {
       initBase, // surfaceKind: 'web'
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 2, pcmFor: () => new Int16Array(100) }),
+        tts: mockKokoro({ chunks: 2, pcmFor: () => new Int16Array(100) }),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: binary,
@@ -1198,7 +1198,7 @@ describe('VoiceSession — speak() diag/guard branches', () => {
       },
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]),
         capturedAudio: audio,
         binaryFrames: binary,
@@ -1218,7 +1218,7 @@ describe('VoiceSession — speak() diag/guard branches', () => {
       initBase, // surfaceKind: 'web'
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 2, pcmFor: () => new Int16Array(100) }),
+        tts: mockKokoro({ chunks: 2, pcmFor: () => new Int16Array(100) }),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: binary,
@@ -1247,7 +1247,7 @@ describe('VoiceSession — utterance ring-buffer overflow (group 14 M3)', () => 
       initBase,
       depsForTest({
         whisper,
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: [],
         binaryFrames: [],
@@ -1280,7 +1280,7 @@ describe('VoiceSession — utterance ring-buffer overflow (group 14 M3)', () => 
       initBase,
       depsForTest({
         whisper,
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: [],
         binaryFrames: [],
@@ -1301,7 +1301,7 @@ describe('VoiceSession — finalizeNote driven by buffered mic audio (not the in
       { ...initBase, role: 'voice-note' },
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -1332,7 +1332,7 @@ describe('VoiceSession — finalizeNote driven by buffered mic audio (not the in
       { ...initBase, role: 'voice-note' },
       depsForTest({
         whisper,
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]), // no VAD event — the gesture end drives everything
         capturedAudio: [],
         binaryFrames: [],
@@ -1362,7 +1362,7 @@ describe('VoiceSession.close()', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro(),
+        tts: mockKokoro(),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -1378,10 +1378,10 @@ describe('VoiceSession.close()', () => {
     const gate = new Promise<void>((r) => {
       releaseGate = r;
     });
-    const gatedKokoro: KokoroBackend = {
+    const gatedKokoro: TtsSpeaker = {
       isReady: () => true,
       async close() {},
-      async synthesize(): Promise<KokoroSynthesis> {
+      async synthesize(): Promise<TtsSynthesis> {
         async function* gen(): AsyncGenerator<{ pcm: Int16Array; first: boolean }> {
           yield { pcm: new Int16Array(240), first: true };
           await gate;
@@ -1399,7 +1399,7 @@ describe('VoiceSession.close()', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('hi'),
-        kokoro: gatedKokoro,
+        tts: gatedKokoro,
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -1429,7 +1429,7 @@ describe('VoiceSession — pre-"listening" no-op guards (state === "connecting")
       initBase,
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro(),
+        tts: mockKokoro(),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -1447,7 +1447,7 @@ describe('VoiceSession — pre-"listening" no-op guards (state === "connecting")
       initBase,
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro(),
+        tts: mockKokoro(),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -1467,7 +1467,7 @@ describe('VoiceSession — pre-"listening" no-op guards (state === "connecting")
       { ...initBase, role: 'voice-note' },
       depsForTest({
         whisper: mockWhisper(''),
-        kokoro: mockKokoro(),
+        tts: mockKokoro(),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -1490,7 +1490,7 @@ describe('VoiceSession — pre-"listening" no-op guards (state === "connecting")
       { ...initBase, role: 'voice-note' },
       depsForTest({
         whisper,
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],
@@ -1514,7 +1514,7 @@ describe('VoiceSession — SDK failure message sanitization edge case', () => {
     const vad = new ScriptedVad(['utterance_start', 'utterance_end']);
     const deps = depsForTest({
       whisper: mockWhisper('hello'),
-      kokoro: mockKokoro({ chunks: 1 }),
+      tts: mockKokoro({ chunks: 1 }),
       vad,
       capturedAudio: audio,
       binaryFrames: [],
@@ -1540,10 +1540,10 @@ describe('VoiceSession — device TTS-chunk audio.tts_chunk firstFrameLatencyMs 
     const audio: AudioEvent[] = [];
     const binary: Int16Array[] = [];
     const vad = new ScriptedVad(['utterance_start', 'utterance_end']);
-    const neverFirstKokoro: KokoroBackend = {
+    const neverFirstKokoro: TtsSpeaker = {
       isReady: () => true,
       async close() {},
-      async synthesize(): Promise<KokoroSynthesis> {
+      async synthesize(): Promise<TtsSynthesis> {
         async function* gen(): AsyncGenerator<{ pcm: Int16Array; first: boolean }> {
           // `first` is explicitly false on every chunk (including the very
           // first), so `firstFrameLatency` never gets assigned in speak().
@@ -1562,7 +1562,7 @@ describe('VoiceSession — device TTS-chunk audio.tts_chunk firstFrameLatencyMs 
       },
       depsForTest({
         whisper: mockWhisper('hi'),
-        kokoro: neverFirstKokoro,
+        tts: neverFirstKokoro,
         vad,
         capturedAudio: audio,
         binaryFrames: binary,
@@ -1611,7 +1611,7 @@ describe('VoiceSession — barge-in during the device-audio SEND loop (post-resa
 
     const deps = depsForTest({
       whisper: mockWhisper('hi'),
-      kokoro: mockKokoro({ chunks: 8, pcmFor: () => new Int16Array(2000) }),
+      tts: mockKokoro({ chunks: 8, pcmFor: () => new Int16Array(2000) }),
       vad: startEndVad,
       capturedAudio: audio,
       binaryFrames: [],
@@ -1656,13 +1656,13 @@ describe('VoiceSession — barge-in during the device-audio SEND loop (post-resa
   });
 });
 
-describe('VoiceSession: getKokoroVoice forwarding', () => {
-  test('voice from getKokoroVoice is passed to kokoro.synthesize()', async () => {
+describe('VoiceSession: getTtsVoice forwarding', () => {
+  test('voice from getTtsVoice is passed to kokoro.synthesize()', async () => {
     const capturedVoice: Array<string | undefined> = [];
     const vad = new ScriptedVad(['utterance_start', null, 'utterance_end']);
     const kokoroDeps = depsForTest({
       whisper: mockWhisper('test phrase'),
-      kokoro: mockKokoro({
+      tts: mockKokoro({
         chunks: 1,
         onSynthesize: (_text, voice) => capturedVoice.push(voice),
       }),
@@ -1673,7 +1673,7 @@ describe('VoiceSession: getKokoroVoice forwarding', () => {
     });
     const session = new VoiceSession(initBase, {
       ...kokoroDeps,
-      getKokoroVoice: () => 'af_sky',
+      getTtsVoice: () => 'af_sky',
     });
     session.onSessionStart();
     await session.onMicFrame(new Int16Array(480));
@@ -1684,14 +1684,14 @@ describe('VoiceSession: getKokoroVoice forwarding', () => {
     expect(capturedVoice[0]).toBe('af_sky');
   });
 
-  test('when getKokoroVoice is absent, synthesize() is called with undefined voice', async () => {
+  test('when getTtsVoice is absent, synthesize() is called with undefined voice', async () => {
     const capturedVoice: Array<string | undefined> = [];
     const vad = new ScriptedVad(['utterance_start', null, 'utterance_end']);
     const session = new VoiceSession(
       initBase,
       depsForTest({
         whisper: mockWhisper('test phrase'),
-        kokoro: mockKokoro({
+        tts: mockKokoro({
           chunks: 1,
           onSynthesize: (_text, voice) => capturedVoice.push(voice),
         }),
@@ -1710,7 +1710,7 @@ describe('VoiceSession: getKokoroVoice forwarding', () => {
     expect(capturedVoice[0]).toBeUndefined();
   });
 
-  test('getKokoroVoice is read dynamically — a change between turns takes effect on the next utterance', async () => {
+  test('getTtsVoice is read dynamically — a change between turns takes effect on the next utterance', async () => {
     const capturedVoice: Array<string | undefined> = [];
     let currentVoice = 'af_sky';
     // Two back-to-back utterances with the voice changing between them.
@@ -1718,7 +1718,7 @@ describe('VoiceSession: getKokoroVoice forwarding', () => {
     const session = new VoiceSession(initBase, {
       ...depsForTest({
         whisper: mockWhisper('first'),
-        kokoro: mockKokoro({
+        tts: mockKokoro({
           chunks: 1,
           onSynthesize: (_text, voice) => capturedVoice.push(voice),
         }),
@@ -1727,7 +1727,7 @@ describe('VoiceSession: getKokoroVoice forwarding', () => {
         binaryFrames: [],
         reply: 'r',
       }),
-      getKokoroVoice: () => currentVoice,
+      getTtsVoice: () => currentVoice,
     });
     session.onSessionStart();
     await session.onMicFrame(new Int16Array(480));
@@ -1736,12 +1736,12 @@ describe('VoiceSession: getKokoroVoice forwarding', () => {
     await session.waitForSpeakDone();
     // Change voice for the next utterance.
     currentVoice = 'am_adam';
-    // Simulate a second utterance: start a new session with the same getKokoroVoice callback.
+    // Simulate a second utterance: start a new session with the same getTtsVoice callback.
     const vadScript2 = new ScriptedVad(['utterance_start', null, 'utterance_end']);
     const session2 = new VoiceSession(initBase, {
       ...depsForTest({
         whisper: mockWhisper('second'),
-        kokoro: mockKokoro({
+        tts: mockKokoro({
           chunks: 1,
           onSynthesize: (_text, voice) => capturedVoice.push(voice),
         }),
@@ -1750,7 +1750,7 @@ describe('VoiceSession: getKokoroVoice forwarding', () => {
         binaryFrames: [],
         reply: 'r',
       }),
-      getKokoroVoice: () => currentVoice,
+      getTtsVoice: () => currentVoice,
     });
     session2.onSessionStart();
     await session2.onMicFrame(new Int16Array(480));
@@ -1797,7 +1797,7 @@ describe('VoiceSession — engine costing', () => {
       initBase,
       depsForTest({
         whisper,
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad,
         capturedAudio: [],
         binaryFrames: [],
@@ -1823,7 +1823,7 @@ describe('VoiceSession — engine costing', () => {
       initBase,
       depsForTest({
         whisper: mockWhisper('x'),
-        kokoro: mockKokoro({ chunks: 1 }),
+        tts: mockKokoro({ chunks: 1 }),
         vad: new ScriptedVad([]),
         capturedAudio: [],
         binaryFrames: [],

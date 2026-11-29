@@ -14,7 +14,7 @@
 
 import type { ElevenLabsTtsModel } from './audio/elevenlabs.js';
 import { platform, arch } from 'node:os';
-import { CLAUDE_BACKEND_ID } from '@patch/wire';
+import { CLAUDE_BACKEND_ID, type HostTtsVoices, type TtsBackendId } from '@patch/wire';
 import type {
   AwsProfileInfo,
   HostInfoEvent,
@@ -84,11 +84,13 @@ export interface HostDescriptionInput {
    * or the voice has never been explicitly set.
    */
   kokoroVoice?: string | undefined;
-  ttsBackend?: 'kokoro' | 'elevenlabs' | undefined;
+  ttsBackend?: TtsBackendId | undefined;
   elevenLabsVoice?: string | undefined;
+  openaiVoice?: string | undefined;
+  geminiVoice?: string | undefined;
   elevenLabsModel?: ElevenLabsTtsModel | undefined;
-  elevenLabsVoices?: { id: string; name: string; category?: string }[] | undefined;
-  elevenLabsVoicesError?: string | undefined;
+  /** What this host read from each speech engine's API: voices, or why not. */
+  ttsVoices?: HostTtsVoices | undefined;
   /** Which hosted-voice provider keys this host holds (`host.host.voiceKeys`). */
   voiceKeys: HostInfoEvent['voiceKeys'];
   /** The on-device speech engines this host has installed (`host.host.voiceLocal`). */
@@ -186,11 +188,10 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.kokoroVoice !== undefined ? { kokoroVoice: input.kokoroVoice } : {}),
     ...(input.ttsBackend !== undefined ? { ttsBackend: input.ttsBackend } : {}),
     ...(input.elevenLabsVoice !== undefined ? { elevenLabsVoice: input.elevenLabsVoice } : {}),
+    ...(input.openaiVoice !== undefined ? { openaiVoice: input.openaiVoice } : {}),
+    ...(input.geminiVoice !== undefined ? { geminiVoice: input.geminiVoice } : {}),
     ...(input.elevenLabsModel !== undefined ? { elevenLabsModel: input.elevenLabsModel } : {}),
-    ...(input.elevenLabsVoices !== undefined ? { elevenLabsVoices: input.elevenLabsVoices } : {}),
-    ...(input.elevenLabsVoicesError !== undefined
-      ? { elevenLabsVoicesError: input.elevenLabsVoicesError }
-      : {}),
+    ...(input.ttsVoices !== undefined ? { ttsVoices: input.ttsVoices } : {}),
     voiceKeys: input.voiceKeys,
     voiceLocal: input.voiceLocal,
     voiceCatalog: input.voiceCatalog,

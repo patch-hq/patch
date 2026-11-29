@@ -236,7 +236,7 @@ describe('audio server — a hosted call to the Manager', () => {
         logger,
         internalToken: SECRET,
         whisper,
-        kokoro: createKokoro({ backend: 'mock', logger }),
+        tts: createKokoro({ backend: 'mock', logger }),
         makeVad: () => new SilentVad(),
         makeTimeline: () => ({
           userSaid() {},

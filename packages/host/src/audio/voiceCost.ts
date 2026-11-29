@@ -472,9 +472,11 @@ const ELEVENLABS_CREDITS_PER_CHAR: Record<string, number> = {
 /** One synthesis request to a paid speech provider, as the ledger keeps it. */
 export interface SpeechUsage {
   kind: 'tts';
-  provider: 'elevenlabs';
+  provider: 'elevenlabs' | 'openai' | 'gemini';
   model: string;
   characters: number;
+  /** The audio the request made, for providers that bill by it. */
+  audioSeconds?: number;
   at: number;
   /** `null` = the model's price is unknown. */
   usd: number | null;
@@ -490,4 +492,18 @@ export function speechCostUsd(model: string, characters: number): number | null 
   const perChar = ELEVENLABS_CREDITS_PER_CHAR[model];
   if (perChar === undefined) return null;
   return characters * perChar * ELEVENLABS_USD_PER_CREDIT;
+}
+
+/**
+ * What OpenAI's gpt-4o-mini-tts and Gemini's speech models cost a minute of
+ * audio, as an estimate from their published token rates (~$0.015 a minute
+ * each); the text a request reads in is a negligible part of it.
+ */
+const TTS_USD_PER_AUDIO_MINUTE = { openai: 0.015, gemini: 0.015 } as const;
+
+export function ttsAudioUsd(
+  provider: keyof typeof TTS_USD_PER_AUDIO_MINUTE,
+  seconds: number,
+): number {
+  return (seconds / 60) * TTS_USD_PER_AUDIO_MINUTE[provider];
 }

@@ -986,37 +986,79 @@ describe('Settings → Dictation and Voice', () => {
     await waitFor(() => expect(server.writes).toContainEqual({ dictationTurnDetection: false }));
   });
 
-  describe('Voice devices answering directly (speech on the host)', () => {
+  describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () => {
+    const reportVoices = (): void => {
+      usePresenceStore.getState().setHostOnline('d1', true);
+      reportHost('d1', {
+        ttsVoices: {
+          kokoro: {
+            voices: [
+              { id: 'af_heart', name: 'Heart (American F)' },
+              { id: 'bm_george', name: 'George (British M)' },
+            ],
+          },
+          openai: { voices: [{ id: 'coral', name: 'coral' }] },
+          gemini: { voices: [{ id: 'Kore', name: 'Kore' }] },
+          elevenlabs: { error: 'HTTP 401' },
+        },
+      });
+    };
+
     it('writes the chosen Kokoro voice to the account', async () => {
+      reportVoices();
       const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { kokoroVoice: 'af_heart' } });
       renderSettings('/settings/voice');
-      const select = (await screen.findByTestId('kokoro-voice')) as HTMLSelectElement;
+      const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
       expect(select.value).toBe('af_heart');
       fireEvent.change(select, { target: { value: 'bm_george' } });
       await waitFor(() => expect(server.writes).toContainEqual({ kokoroVoice: 'bm_george' }));
     });
 
-    it('chooses ElevenLabs to read replies and writes it to the account', async () => {
-      const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
-      vi.stubGlobal('fetch', makeFetch({}, server.handler));
-      loadShared();
-      renderSettings('/settings/voice');
-      await screen.findByTestId('kokoro-voice');
-      fireEvent.click(within(screen.getByTestId('tts-backend')).getByText('ElevenLabs'));
-      await waitFor(() => expect(server.writes).toContainEqual({ ttsBackend: 'elevenlabs' }));
-    });
+    it.each([
+      ['OpenAI', 'openai', 'openaiVoice', 'coral'],
+      ['Gemini', 'gemini', 'geminiVoice', 'Kore'],
+    ] as const)(
+      'chooses %s to speak, lists its voices and writes the voice to the account',
+      async (label, backend, setting, voice) => {
+        reportVoices();
+        const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+        vi.stubGlobal('fetch', makeFetch({}, server.handler));
+        loadShared();
+        renderSettings('/settings/voice');
+        await screen.findByTestId('tts-voice');
+        fireEvent.click(within(screen.getByTestId('tts-backend')).getByText(label));
+        await waitFor(() => expect(server.writes).toContainEqual({ ttsBackend: backend }));
+        // The page follows the saved choice once it is stored.
+        usePreferencesStore.setState((st) => ({
+          preferences: { ...st.preferences, ttsBackend: backend },
+        }));
+        const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
+        fireEvent.change(select, { target: { value: voice } });
+        await waitFor(() => expect(server.writes).toContainEqual({ [setting]: voice }));
+      },
+    );
 
-    it('with ElevenLabs chosen and no key on any host, says why there are no voices', async () => {
+    it('with ElevenLabs chosen and its voice list failing, says why', async () => {
+      reportVoices();
       vi.stubGlobal('fetch', makeFetch());
       loadShared({ settings: { ttsBackend: 'elevenlabs' } });
       renderSettings('/settings/voice');
-      const select = (await screen.findByTestId('elevenlabs-voice')) as HTMLSelectElement;
+      const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
       expect(select.disabled).toBe(true);
-      expect(screen.getByTestId('settings-voice-devices')).toHaveTextContent(
-        'Add an ElevenLabs key',
+      expect(screen.getByTestId('settings-spoken-speech')).toHaveTextContent(
+        'Could not list ElevenLabs voices: HTTP 401',
       );
+    });
+
+    it('with ElevenLabs chosen and no host reporting voices, asks for a key', async () => {
+      vi.stubGlobal('fetch', makeFetch());
+      loadShared({ settings: { ttsBackend: 'elevenlabs' } });
+      renderSettings('/settings/voice');
+      const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
+      expect(select.disabled).toBe(true);
+      expect(screen.getByTestId('settings-spoken-speech')).toHaveTextContent('key');
     });
 
     it('chooses an ElevenLabs model from the provider list and writes it to the account', async () => {
@@ -1048,9 +1090,10 @@ describe('Settings → Dictation and Voice', () => {
       vi.stubGlobal('fetch', makeFetch());
       loadShared();
       renderSettings('/settings/voice');
-      const select = (await screen.findByTestId('kokoro-voice')) as HTMLSelectElement;
+      reportVoices();
+      const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
       expect(select.value).toBe('');
-      expect(screen.getByTestId('settings-voice-devices')).toHaveTextContent(
+      expect(screen.getByTestId('settings-spoken-speech')).toHaveTextContent(
         'Each host’s Kokoro default',
       );
     });
