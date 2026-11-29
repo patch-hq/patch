@@ -75,16 +75,14 @@ function ListLine({
   testid: string;
 }): JSX.Element | null {
   const provider = listProviderOf(step, engine);
-  return provider ? <ProviderListLine provider={provider} step={step} testid={testid} /> : null;
+  return provider ? <ProviderListLine provider={provider} testid={testid} /> : null;
 }
 
 function ProviderListLine({
   provider,
-  step,
   testid,
 }: {
   provider: CatalogProvider;
-  step: 'stt' | 'tts';
   testid: string;
 }): JSX.Element | null {
   const view = useVoiceCatalog(provider);
