@@ -278,7 +278,8 @@ export default function RootLayout(): React.ReactElement | null {
   // dropdown has to stay live wherever the user is in the app. The check-in
   // notification itself is a real push, handled above like any other.
   useBatchWatcher();
-  useShakeToCapture(useCurrentRoute().pathname);
+  const pathname = useCurrentRoute().pathname;
+  useShakeToCapture(pathname);
 
   // An answered incoming call opens its chat (spec/15 § Manager incoming-call
   // UX): the call lives inside the chat — its stream is the transcript and its
@@ -369,7 +370,8 @@ export default function RootLayout(): React.ReactElement | null {
           {/* Pinned above every screen while a call runs (spec/15 § Voice states). */}
           <CallStrip />
           <RemoteCallPill />
-          <TimersBar />
+          {/* The display draws the timers itself (spec/16 § Screens). */}
+          {pathname === '/screen' ? null : <TimersBar />}
           <Stack screenOptions={{ headerShown: false }}>
             {/* New-chat is an INLINE flow — no slide-up-from-the-bottom animation
               and no dimmed/black overlay. It appears instantly, matching the

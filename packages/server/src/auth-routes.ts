@@ -13,6 +13,7 @@ import {
   InMemoryPairingNonceStore,
   verifySurfaceCredential,
   CredentialBindingError,
+  isDeviceSurfaceKind,
   CredentialVerificationError,
   CredentialMissingExpError,
   CredentialFutureIatError,
@@ -257,6 +258,8 @@ export interface AuthRoutesDeps {
   presence: PresenceTracker;
   /** Each device's last speech-engine report, shown in Settings (spec/05 § Speech engines). */
   speechEngines?: SpeechEngineStore;
+  /** Whether a device (voice device or screen) is connected to the control socket right now. */
+  isDeviceOnline?: (surfaceId: string) => boolean;
   /**
    * spec/10 ## Revocation — used to terminate a revoked surface's live WS.
    * Optional only so unit tests can exercise the registry side in isolation;
@@ -862,7 +865,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           surfaceKind: s.surfaceKind,
           label: s.label,
           issuedAt: s.issuedAt,
-          status: p?.status ?? 'offline',
+          // A device holds a control socket, not a surface socket.
+          status: isDeviceSurfaceKind(s.surfaceKind)
+            ? deps.isDeviceOnline?.(s.surfaceId)
+              ? 'online'
+              : 'offline'
+            : (p?.status ?? 'offline'),
           lastHeartbeat: p?.lastHeartbeat ?? null,
           isCurrent: s.surfaceId === auth.surfaceId,
           // Absent: the device has never reported (spec/05 § Speech engines).

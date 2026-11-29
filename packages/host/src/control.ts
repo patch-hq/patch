@@ -33,10 +33,12 @@ import {
   ReminderEvery,
   isReservedSpecialThread,
   TimersRequestEvent,
+  ScreensRequestEvent,
 } from '@patch/wire';
 import type {
   HostAccountEvent,
   TimerRequest,
+  ScreenRequest,
   ClaudeMemoryEntry,
   HostInfoEvent,
   HealthzResponse,
@@ -222,6 +224,11 @@ export interface BuildOptions {
    * voice reaches. Resolves with the sentence to return; rejects with a refusal.
    */
   timers?: (req: TimerRequest) => Promise<string>;
+  /**
+   * `patch_show_on_screen` and friends: what the server holds for each screen.
+   * Resolves with the sentence to return; rejects with a refusal.
+   */
+  screens?: (req: ScreenRequest) => Promise<string>;
   /**
    * `patch_search_chats`: search every chat on the account, answered by the
    * server from its chat index and record.
@@ -934,6 +941,7 @@ const AccountsStrategyBody = z
   .strict();
 
 const TimerRequestBody = TimersRequestEvent.omit({ type: true, requestId: true, deviceId: true });
+const ScreenRequestBody = ScreensRequestEvent.omit({ type: true, requestId: true });
 
 const ListChatsQuery = z
   .object({
@@ -3469,6 +3477,28 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     } catch (err) {
       return reply.code(409).send({
         error: 'timer_refused',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  // patch_list_screens / patch_show_on_screen / patch_update_screen / patch_remove_from_screen.
+  app.post('/internal/screens', async (req, reply) => {
+    if (require503(reply)) return;
+    const body = ScreenRequestBody.safeParse(req.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'invalid_input', message: body.error.message });
+    }
+    if (!opts.screens) {
+      return reply
+        .code(503)
+        .send({ error: 'unavailable', message: 'screens: no Patch server to ask' });
+    }
+    try {
+      return { message: await opts.screens(body.data) };
+    } catch (err) {
+      return reply.code(409).send({
+        error: 'screen_refused',
         message: err instanceof Error ? err.message : String(err),
       });
     }

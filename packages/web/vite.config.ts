@@ -88,5 +88,10 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // The display page (`/app/screen.html`) is its own small entry: a screen
+    // loads it with no app shell, and it must not pull the app's bundle in.
+    rollupOptions: {
+      input: { index: 'index.html', screen: 'screen.html' },
+    },
   },
 });

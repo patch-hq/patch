@@ -50,6 +50,7 @@ import { searchChats } from './chat-search.js';
 import { chatHistory, peekChat } from './agent-reads.js';
 import { replyFromRecord } from './reply-from-record.js';
 import type { TimerService } from './timers.js';
+import type { ScreenService } from './screens.js';
 
 /** Surface id used for server-originated frames on the host link. */
 const BRIDGE_SURFACE_ID = 'cross-host-bridge';
@@ -63,6 +64,8 @@ export interface CrossHostBridgeDeps {
   chatLogStore: ChatLogStore;
   /** Voice timers and alarms; a host's voice tools act on these. */
   timers?: TimerService;
+  /** What each screen shows; a host's screen tools act on these. */
+  screens?: ScreenService;
 }
 
 /**
@@ -73,7 +76,8 @@ export interface CrossHostBridgeDeps {
 const RELAY_ROUTE_TTL_MS = 60_000;
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
-  const { logger, hostLink, chatRegistry, registry, activity, chatLogStore, timers } = deps;
+  const { logger, hostLink, chatRegistry, registry, activity, chatLogStore, timers, screens } =
+    deps;
 
   /**
    * requestId → the host that raised a relayed `patch.spawn`, so its
@@ -349,6 +353,19 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
         : { ok: false, message: 'Timers are not available on this server.' };
       hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
         type: 'timers.response',
+        requestId: event.requestId,
+        ...outcome,
+      });
+      return;
+    }
+
+    if (event.type === 'screens.request') {
+      if (fromHostId === null) return;
+      const outcome = screens
+        ? screens.handle(event)
+        : { ok: false, message: 'Screens are not available on this server.' };
+      hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
+        type: 'screens.response',
         requestId: event.requestId,
         ...outcome,
       });

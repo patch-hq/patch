@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { build, buildAll } from '../src/app.js';
+import { build, buildAll, SCREEN_PAGE_CSP } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from '../src/host-link.js';
 import { JobStore } from '../src/jobs/store.js';
@@ -801,6 +801,29 @@ describe('app.ts — /app SPA mount: wildcard route + root redirect', () => {
       // wildcard fallback even runs) since it's registered first in scope.
       const res = await app.inject({ method: 'GET', url: '/app/assets/present.js' });
       expect(res.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('the display page has its own policy, so an agent page can run scripts and show images; the app keeps the strict one', async () => {
+    writeFileSync(join(webDir, 'screen.html'), '<!doctype html><html><body>screen</body></html>');
+    const registry = Registry.load(dir);
+    const app = await build({
+      logger: false,
+      registry,
+      hostLink: new InProcessHostLink(),
+      webDistDir: webDir,
+    });
+    try {
+      const screen = await app.inject({ method: 'GET', url: '/app/screen.html' });
+      expect(screen.statusCode).toBe(200);
+      const csp = String(screen.headers['content-security-policy']);
+      expect(csp).toBe(SCREEN_PAGE_CSP);
+      expect(csp).toContain("script-src 'self' 'unsafe-inline'");
+      expect(csp).toContain('img-src * data: blob:');
+      const index = await app.inject({ method: 'GET', url: '/app/index.html' });
+      expect(String(index.headers['content-security-policy'])).toContain("script-src 'self';");
     } finally {
       await app.close();
     }

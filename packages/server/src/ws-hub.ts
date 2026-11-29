@@ -36,7 +36,12 @@ import {
   type FeedFollow,
   type WireEvent,
 } from '@patch/wire';
-import { verifySurfaceCredential, verifyDaemonKey, CredentialExpiredError } from '@patch/auth';
+import {
+  verifySurfaceCredential,
+  verifyDaemonKey,
+  CredentialExpiredError,
+  type SurfaceKind as AuthSurfaceKind,
+} from '@patch/auth';
 import type { Registry } from './registry.js';
 import type { ActivityLog } from './activity-log.js';
 import type { PresenceTracker, ClientBuildInfo } from './presence.js';
@@ -94,13 +99,13 @@ type ConnState = 'awaiting-hello' | 'authenticating' | 'authed' | 'daemon' | 'cl
 /** Sentinel returned by handleHello when the authenticated client is the host. */
 const HOST_CONN = Symbol('daemon-connection');
 
-export type SurfaceKind = 'terminal' | 'web' | 'desktop' | 'mobile' | 'voice-device';
+export type SurfaceKind = AuthSurfaceKind;
 
 interface ConnectedSurface {
   socket: WebSocket;
   accountId: string;
   surfaceId: string;
-  surfaceKind: 'terminal' | 'web' | 'desktop' | 'mobile' | 'voice-device';
+  surfaceKind: SurfaceKind;
   /**
    * Chats this surface is actively watching for *detail-level* events
    * (chat.message / chat.tool_call / chat.tool_result). Populated by

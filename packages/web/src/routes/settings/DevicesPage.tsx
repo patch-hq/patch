@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
+import { AddDevice } from '../../components/AddDevice.js';
 import { LinkDeviceQr } from '../../components/LinkDeviceQr.js';
 import { Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
 import { failed } from '../../lib/errorCopy.js';
@@ -61,6 +62,7 @@ const KIND_LABEL: Record<string, string> = {
   mobile: 'Android',
   terminal: 'Terminal',
   'voice-device': 'Voice device',
+  screen: 'Screen',
 };
 
 export function DeviceRow({
@@ -104,7 +106,8 @@ export function DeviceRow({
 export function DevicesPage(): JSX.Element {
   const { devices, pushCount, revoke } = useDevices();
   const [linking, setLinking] = useState(false);
-  const linked = devices?.filter((d) => d.surfaceKind !== 'voice-device') ?? null;
+  const linked =
+    devices?.filter((d) => d.surfaceKind !== 'voice-device' && d.surfaceKind !== 'screen') ?? null;
 
   return (
     <SettingsPage
@@ -155,6 +158,50 @@ export function DevicesPage(): JSX.Element {
           ))
         )}
       </Group>
+      <ScreensGroup />
     </SettingsPage>
+  );
+}
+
+/**
+ * Screens (spec/16 § Screens): displays that show what Patch puts on them. A
+ * screen is set up with its own token, and revoked like any device.
+ */
+function ScreensGroup(): JSX.Element {
+  const { devices, revoke } = useDevices();
+  const [adding, setAdding] = useState(false);
+  const screens = devices?.filter((d) => d.surfaceKind === 'screen') ?? null;
+  const addButton = adding ? null : (
+    <button
+      type="button"
+      className="set-btn"
+      data-testid="screen-add-open"
+      onClick={() => setAdding(true)}
+    >
+      Add screen
+    </button>
+  );
+  return (
+    <Group label="Screens" testid="settings-screens">
+      {screens === null ? (
+        <Note>Loading…</Note>
+      ) : screens.length === 0 ? (
+        <Row title="None yet" testid="screens-empty">
+          {addButton}
+        </Row>
+      ) : (
+        <>
+          {screens.map((d) => (
+            <DeviceRow key={d.surfaceId} device={d} onRevoke={revoke} />
+          ))}
+          {addButton ? <Row title="Add another">{addButton}</Row> : null}
+        </>
+      )}
+      {adding ? (
+        <div className="set-row stack">
+          <AddDevice kind="screen" onClose={() => setAdding(false)} />
+        </div>
+      ) : null}
+    </Group>
   );
 }

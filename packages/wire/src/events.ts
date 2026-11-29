@@ -2650,7 +2650,7 @@ export type StdioMcpServerConfig = Extract<McpServerConfig, { command: string }>
 export type HttpMcpServerConfig = Extract<McpServerConfig, { url: string }>;
 
 /** The groups of Patch's own tools a user can switch off, for the voice and for every chat's agent (Settings → Tools). */
-export const ToolGroup = z.enum(['chats', 'timers', 'tasks']);
+export const ToolGroup = z.enum(['chats', 'timers', 'screens', 'tasks']);
 export type ToolGroup = z.infer<typeof ToolGroup>;
 
 /** One tool a server offers right now, as Settings lists it. */
@@ -3597,6 +3597,57 @@ export const TimersChangedEvent = z
   })
   .strict();
 export type TimersChangedEvent = z.infer<typeof TimersChangedEvent>;
+
+/** The most HTML a page on a screen may hold, in characters. */
+export const SCREEN_PAGE_MAX_CHARS = 1_000_000;
+/** How many pages one screen shows at once (each is a tab). */
+export const SCREEN_MAX_PAGES = 8;
+
+/** One page on a screen: a box the agent fills with its own HTML. */
+export const ScreenPage = z
+  .object({
+    id: z.string().min(1),
+    /** The tab's name. */
+    title: z.string().min(1).max(60),
+    html: z.string().max(SCREEN_PAGE_MAX_CHARS),
+    /** True: the page owns the whole screen, with no frame around it. */
+    fullscreen: z.boolean(),
+  })
+  .strict();
+export type ScreenPage = z.infer<typeof ScreenPage>;
+
+/** Host → server: a screen tool's action, from the voice or from a chat's agent. The server owns the state. */
+export const ScreensRequestEvent = z
+  .object({
+    type: z.literal('screens.request'),
+    requestId: z.string().min(1),
+    action: z.enum(['list', 'show', 'update', 'remove']),
+    /** Which screen, by name or id. Empty picks the only one. */
+    screen: z.string().optional(),
+    /** `update` / `remove`: which page, by id or title. Empty picks the only one on that screen. */
+    page: z.string().optional(),
+    /** `show`: the tab's name. `update`: rename it to this. */
+    title: z.string().optional(),
+    /** `show` / `update`: the page, as HTML. */
+    html: z.string().optional(),
+    /** `show` / `update`: draw it with no frame, filling the screen. */
+    fullscreen: z.boolean().optional(),
+  })
+  .strict();
+export type ScreensRequestEvent = z.infer<typeof ScreensRequestEvent>;
+/** A screen action before it is addressed: what a voice or an agent tool asks for. */
+export type ScreenRequest = Omit<ScreensRequestEvent, 'type' | 'requestId'>;
+
+/** Server → host: the outcome, in words to say or show. `ok: false` is a refusal to report. */
+export const ScreensResponseEvent = z
+  .object({
+    type: z.literal('screens.response'),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    message: z.string(),
+  })
+  .strict();
+export type ScreensResponseEvent = z.infer<typeof ScreensResponseEvent>;
 
 /** Host → server: a credential this host refreshed while running a turn. */
 export const SettingsSecretUpdateEvent = z
@@ -11407,6 +11458,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   TimersChangedEvent,
   TimersRequestEvent,
   TimersResponseEvent,
+  ScreensRequestEvent,
+  ScreensResponseEvent,
   SettingsSecretUpdateEvent,
   SettingsAdoptRequestEvent,
   SettingsAdoptResponseEvent,
@@ -11767,6 +11820,8 @@ export const EVENT_SCHEMAS = {
   'timers.changed': TimersChangedEvent,
   'timers.request': TimersRequestEvent,
   'timers.response': TimersResponseEvent,
+  'screens.request': ScreensRequestEvent,
+  'screens.response': ScreensResponseEvent,
   'settings.secret_update': SettingsSecretUpdateEvent,
   'settings.adopt.request': SettingsAdoptRequestEvent,
   'settings.adopt.response': SettingsAdoptResponseEvent,

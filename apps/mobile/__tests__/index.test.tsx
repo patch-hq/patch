@@ -12,6 +12,9 @@ import { routerMock, __resetRouterMock } from './stubs/expo-router';
 const { loadCredentialMock } = vi.hoisted(() => ({ loadCredentialMock: vi.fn() }));
 vi.mock('../src/lib/credential', () => ({ loadCredential: loadCredentialMock }));
 
+const getScreenTokenMock = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/screenMode', () => ({ getScreenToken: getScreenTokenMock }));
+
 const getRouteMock = vi.hoisted(() => vi.fn());
 vi.mock('../src/config', () => ({ getRoute: getRouteMock }));
 import Index from '../app/index';
@@ -20,6 +23,7 @@ beforeEach(() => {
   __resetRouterMock();
   loadCredentialMock.mockReset();
   getRouteMock.mockReturnValue({ kind: 'direct', url: 'https://patch.test' });
+  getScreenTokenMock.mockReturnValue(null);
 });
 
 describe('Index — auth gate', () => {
@@ -45,4 +49,11 @@ it('sends an upgraded phone with a credential but no saved server to pairing', (
   getRouteMock.mockReturnValue(null);
   const r = renderRN(<Index />);
   expect(findHost(r.root, byType('Redirect')).props.href).toBe('/pair');
+});
+
+it('opens a device that is set up as a screen straight onto its display', () => {
+  loadCredentialMock.mockReturnValue('a.b.c');
+  getScreenTokenMock.mockReturnValue('screen-token');
+  const r = renderRN(<Index />);
+  expect(findHost(r.root, byType('Redirect')).props.href).toBe('/screen');
 });

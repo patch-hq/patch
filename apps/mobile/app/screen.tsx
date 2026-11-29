@@ -1,0 +1,75 @@
+// The display (spec/16 § Screens): Patch's display page, full-screen. The
+// screen stays awake, and the system navigation bar stays where it is, with the
+// page kept clear of it (the shell already clears the status bar). Back asks before leaving, since a screen is meant to
+// stay up.
+
+import React from 'react';
+import { Alert, BackHandler, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useKeepAwake } from 'expo-keep-awake';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { WebView } from 'react-native-webview';
+import { fixed } from '../src/lib/theme';
+import { clearScreenToken, getScreenToken, screenUrl } from '../src/lib/screenMode';
+
+export default function ScreenRoute(): React.ReactElement {
+  useKeepAwake();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const token = getScreenToken();
+
+  React.useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      Alert.alert('Stop using this device as a screen?', undefined, [
+        { text: 'Keep showing', style: 'cancel' },
+        {
+          text: 'Stop',
+          style: 'destructive',
+          onPress: () => {
+            clearScreenToken();
+            router.replace('/');
+          },
+        },
+      ]);
+      return true;
+    });
+    return () => sub.remove();
+  }, [router]);
+
+  if (token === null) {
+    return (
+      <View testID="screen-missing" style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+        <Text>This device is not set up as a screen.</Text>
+      </View>
+    );
+  }
+  let uri: string;
+  try {
+    uri = screenUrl(token);
+  } catch (e) {
+    return (
+      <View testID="screen-error" style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+        <Text>{(e as Error).message}</Text>
+      </View>
+    );
+  }
+  return (
+    <View
+      testID="screen-display"
+      style={{
+        flex: 1,
+        backgroundColor: fixed.displayGround,
+        paddingBottom: insets.bottom,
+      }}
+    >
+      <WebView
+        source={{ uri }}
+        style={{ flex: 1, backgroundColor: fixed.displayGround }}
+        javaScriptEnabled
+        domStorageEnabled
+        mediaPlaybackRequiresUserAction={false}
+        onError={(e) => Alert.alert('The screen could not load', e.nativeEvent.description)}
+      />
+    </View>
+  );
+}

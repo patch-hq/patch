@@ -8,6 +8,7 @@ import {
   encodeDeviceControl,
   DeviceControlInbound,
   DeviceSessionStartFrame,
+  screenAddress,
   type DeviceControlOutbound,
 } from '../src/device-control.js';
 
@@ -80,5 +81,30 @@ describe('device-control wire codec', () => {
     expect(
       DeviceControlInbound.safeParse({ type: 'ring', chatId: 'c', conversational: false }).success,
     ).toBe(false);
+  });
+
+  it('a screen is told its pages and dismisses one; nothing loose is accepted', () => {
+    const frame: DeviceControlOutbound = {
+      type: 'screen',
+      pages: [{ id: 'a1b2c3', title: 'Carbonara', html: '<h1/>', fullscreen: false }],
+      focus: 'a1b2c3',
+    };
+    expect(JSON.parse(encodeDeviceControl(frame))).toEqual(frame);
+    expect(
+      decodeDeviceControl(JSON.stringify({ type: 'screen_dismissed', pageId: 'a1b2c3' })),
+    ).toEqual({ type: 'screen_dismissed', pageId: 'a1b2c3' });
+    expect(() => decodeDeviceControl('{"type":"screen_dismissed"}')).toThrow();
+    expect(() =>
+      decodeDeviceControl('{"type":"screen_dismissed","pageId":"a","extra":1}'),
+    ).toThrow();
+  });
+
+  it('a screen address carries the token in the fragment, whatever the origin ends with', () => {
+    expect(screenAddress('https://patch.example', 'a.b-c_d')).toBe(
+      'https://patch.example/app/screen.html#token=a.b-c_d',
+    );
+    expect(screenAddress('http://10.0.0.5:3000/', 'x y')).toBe(
+      'http://10.0.0.5:3000/app/screen.html#token=x%20y',
+    );
   });
 });

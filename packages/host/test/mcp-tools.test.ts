@@ -126,8 +126,12 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_capture_screen',
         'patch_cancel_timer',
         'patch_cancel_wake',
+        'patch_list_screens',
         'patch_list_timers',
+        'patch_remove_from_screen',
         'patch_set_timer',
+        'patch_show_on_screen',
+        'patch_update_screen',
         'patch_update_timer',
         'patch_wake_status',
         'patch_doc_comment',
@@ -912,5 +916,87 @@ describe('timer tools — full MCP round-trip through the shared timers request'
     const res = await call('patch_set_timer', { at: 'tea time' });
     expect(res.isError).toBe(true);
     expect(asked).toEqual([]);
+  });
+});
+
+describe('screen tools — full MCP round-trip through the shared screens request', () => {
+  const home = mkdtempSync(join(tmpdir(), 'patch-mcp-screen-'));
+  const daemon = new Daemon({
+    hostId: 'd1',
+    metaStore: createMetaStore(home),
+    sdkBackend: createMockSdkBackend(),
+    oauthAccessToken: 'tok',
+    emit: () => undefined,
+    logger: silent,
+  });
+  const socketPath = join(home, 'daemon.sock');
+  const asked: unknown[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let app: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let client: any;
+
+  beforeAll(async () => {
+    app = await buildControl({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs: new MemoryJobsStore(),
+      screens: async (req) => {
+        asked.push(req);
+        if (req.page === 'nope') throw new Error('No page matches "nope".');
+        return 'done';
+      },
+    });
+    await app.listen({ path: socketPath });
+    const server = buildPatchToolsServer({
+      hostSocketPath: socketPath,
+      chatId: 'caller-screen-1',
+      localKey: LOCAL_KEY,
+    });
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    client = new Client({ name: 'test', version: '0.0.0' });
+    await Promise.all([server.connect(serverT), client.connect(clientT)]);
+  });
+
+  afterAll(async () => {
+    await client?.close();
+    await app?.close();
+  });
+
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await client.callTool({ name, arguments: args })) as {
+      content: { text: string }[];
+      isError?: boolean;
+    };
+
+  it('list, show, update and remove pass the same request the voice sends', async () => {
+    await call('patch_show_on_screen', {
+      screen: 'Kitchen',
+      title: 'Carbonara',
+      html: '<h1>Carbonara</h1>',
+      fullscreen: true,
+    });
+    await call('patch_update_screen', { page: 'Carbonara', html: '<h1>v2</h1>' });
+    await call('patch_remove_from_screen', { page: 'Carbonara' });
+    const listed = await call('patch_list_screens', {});
+    expect(JSON.parse(listed.content[0]!.text)).toEqual({ message: 'done' });
+    expect(asked).toEqual([
+      {
+        action: 'show',
+        screen: 'Kitchen',
+        title: 'Carbonara',
+        html: '<h1>Carbonara</h1>',
+        fullscreen: true,
+      },
+      { action: 'update', page: 'Carbonara', html: '<h1>v2</h1>' },
+      { action: 'remove', page: 'Carbonara' },
+      { action: 'list' },
+    ]);
+  });
+
+  it('a refusal is the tool error, with the reason', async () => {
+    const res = await call('patch_remove_from_screen', { page: 'nope' });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]!.text).toContain('No page matches');
   });
 });

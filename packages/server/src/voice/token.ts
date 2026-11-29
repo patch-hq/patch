@@ -15,7 +15,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import { verifySurfaceCredential } from '@patch/auth';
+import { isDeviceSurfaceKind, verifySurfaceCredential } from '@patch/auth';
 import type { Registry } from '../registry.js';
 import type { ChatRegistry } from '../chat-registry.js';
 import { z } from 'zod';
@@ -217,7 +217,7 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
         now: nowSec,
         expectAnyExp: true,
       });
-      if (claims.surface_kind !== 'voice-device' && claims.exp === undefined) {
+      if (!isDeviceSurfaceKind(claims.surface_kind) && claims.exp === undefined) {
         throw new Error('credential has no exp');
       }
     } catch (err) {

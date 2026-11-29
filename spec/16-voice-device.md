@@ -6,9 +6,9 @@ Patch's side is one endpoint on the server, described here. Device firmware live
 
 ## Setting a device up
 
-In Settings → Voice → Voice devices, Add device asks for a name and creates a long-lived device token, shown once. The device is given two things: the server's address and that token. The device keeps them and needs nothing else, so it works on any network.
+In Settings → Voice → Voice devices, Add device asks for a name and creates a long-lived device token, shown once. The device is given two things: the server's address and that token. The device keeps them and needs nothing else, so it works on any network. A screen is added the same way from Settings → Devices → Screens (`POST /api/devices` with `kind: "voice-device"` or `"screen"`).
 
-The token is a surface credential of kind `voice-device` with no expiry. Revoking the device in the same list ends it: the server refuses the token from then on and closes a connection that is already open within a minute.
+The token is a surface credential of kind `voice-device` (or `screen`) with no expiry. Revoking the device in its list ends it: the server refuses the token from then on and closes a connection that is already open within a minute. A device that connects again replaces its earlier connection, which is closed with code 4409 (`replaced`); a screen takes that as final and stays closed, so two copies of one screen never fight over it.
 
 ## Connection model
 
@@ -123,6 +123,27 @@ The voice has `set_timer`, `list_timers`, `update_timer` (pause, resume, add or 
 - Every connected device gets a `timers` control frame on connect and after each change: the timers with `endsAt` (and `serverNow`, so the device can convert to its own clock), `leftMs` while paused, and whether it set each (`own`). The device draws the ring from it: the countdown and its colours for its own timers, and the alarm sound when one is `ringing`.
 - A ringing timer sounds on the device that set it, or on every connected device when the setter is offline. The device sends `timer_stopped` when the user stops it (button or voice); nobody stopping it silences it after ten minutes.
 - Apps and displays receive `timers.changed` on the surface socket with every live timer (`running`, `paused` or `ringing`), in the greeting and after each change. The web app (and so the desktop app) and the Android app show them in a bar under the top of the shell, each counting down from `endsAt`, with pause, resume and cancel; a ringing one reads Done with a Stop control. The web and desktop app also sound an alarm until it is stopped while their window is visible. A hidden desktop window cannot be trusted to run the page's timers, so then the desktop shell's main process rings it instead: the page hands it every change in the timers (`timersChanged`), and it raises a native notification with the urgent sound and a Stop button, again every ten seconds while the timer keeps ringing, and takes it down when the timer stops. Stop goes back to the page, which cancels the timer. A visible window is rung by the page and a hidden one by the shell, never both, and the Notifications master switch silences the native ring. A phone holds no live connection when put away, so when a timer goes off the server also pushes it to every phone (urgent, with the urgent sound, `data.kind = 'timer'`); the phone takes that notification down once the timer stops ringing, wherever it was stopped.
+
+## Screens
+
+A screen is a display that shows what Patch puts on it and nothing else: a tablet, a spare monitor, any browser. It is a device like a voice device (same registry, same control WSS, same revocation), of surface kind `screen`, and it runs Patch's display page, `/app/screen.html`. The page is opened at an address that carries the token in its fragment (`screenAddress`), keeps it in local storage and connects to `/device/control` with the token as a second WebSocket subprotocol after `patch.device` (a browser cannot set the `Authorization` header). It sends `hello` like any device. It is never offered a wake, a session or an announcement (a screen that sends `wake_detected` is told so).
+
+**What a screen is told.** On connect and after each change, `screen` (its pages in the order they were shown, and `focus`, the page shown last) and `timers` (every timer, and a ringing one rings on every screen, not only on the device that set it). It sends `screen_dismissed` when the user closes a page and `timer_stopped` when they stop or close a timer; "+1 min", Pause and "+2 min" go to `POST /api/timers` with the same token (an alarm that is ringing cannot be changed, so "+2 min" stops it and sets a new one with its name).
+
+**What Patch keeps.** The server keeps each screen's pages (`screens.json`, written atomically; a corrupt file stops the server), so a screen that reloads, loses its network or outlives a restart comes back showing the same. A page is a title (its tab, 60 characters), HTML (1,000,000 characters at most), and whether it is `fullscreen`; a screen shows at most 8. A page shown to an offline screen is kept for when it returns, and the answer says so.
+
+**Tools.** Every chat's agent and the voice have four tools (the Screens group; Voice and Agent switches, `07-voice-app.md` § Voice tools): `list_screens` (each screen, whether it is online and what it shows), `show_on_screen` (screen, title, html, fullscreen; returns the page id), `update_screen` (screen, page, then any of title, html, fullscreen) and `remove_from_screen` (screen, page). On the agent's MCP server they are `patch_list_screens`, `patch_show_on_screen`, `patch_update_screen` and `patch_remove_from_screen`. Like the timer tools, they ask the server over the host link (`screens.request` / `screens.response`) and the answer is a sentence. A screen is named by its name or id, a page by its title or id; with one screen or one page the name can be left out, and an ambiguous one is reported back, never guessed.
+
+**Layouts** (the page draws them; the agent never does):
+
+- Nothing showing and no timer: the clock, large, with the weekday.
+- Nothing showing and one timer: the timer fills the screen (name, time and day across the top, a ring, +1 min, Pause or Resume, Stop). With several timers and no page the clock stays and each timer is a bubble.
+- A page showing: its tab (and any others) across the top, each closable, the active page in a plain box, and each timer a large bubble over it that can be dragged anywhere and closed. A `fullscreen` page has no tabs or frame, only a small close button.
+- A timer ringing: the alarm screen, the timer's name over a pulsing border, Stop and +2 min, and a tone until it is stopped (a browser keeps a page silent until it has been touched, and the screen says so).
+
+**The page box.** The page is the agent's own HTML in a sandboxed frame (`allow-scripts`): it runs its own script, but in an opaque origin, so it cannot reach the display's token or Patch. The display page is served with its own Content-Security-Policy, which the frame inherits: scripts and styles inline, images and media from anywhere, requests over `https:`. Timers and the clock are drawn by Patch over the page, so a page never draws them.
+
+**On Android.** The Patch app can make a device a screen: Settings → Devices → Screens → Use this device as a screen adds it as a screen, keeps its token and from then on opens full-screen onto the display page in a WebView (the device stays awake; Back asks before leaving; the app's own timer bar is not shown). It needs the direct route to the server, since a WebView cannot use a relay. On a computer the same page opens in a browser or a window from Settings → Devices → Screens.
 
 ## Cross-refs
 

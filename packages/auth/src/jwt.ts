@@ -20,8 +20,27 @@ export const SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS = 90 * 24 * 60 * 60;
 /** Allow 60s of clock skew when checking that `iat` isn't in the future. */
 const IAT_FUTURE_TOLERANCE_SECONDS = 60;
 
-export const SURFACE_KINDS = ['terminal', 'web', 'desktop', 'mobile', 'voice-device'] as const;
+export const SURFACE_KINDS = [
+  'terminal',
+  'web',
+  'desktop',
+  'mobile',
+  'voice-device',
+  'screen',
+] as const;
 export type SurfaceKind = (typeof SURFACE_KINDS)[number];
+
+/**
+ * The surface kinds that are hardware a person sets up once with a long-lived
+ * credential (a voice device, a screen). Their credentials carry no `exp`;
+ * revoking the device ends them. Every other kind must expire.
+ */
+export const DEVICE_SURFACE_KINDS = ['voice-device', 'screen'] as const;
+export type DeviceSurfaceKind = (typeof DEVICE_SURFACE_KINDS)[number];
+
+export function isDeviceSurfaceKind(kind: SurfaceKind): kind is DeviceSurfaceKind {
+  return (DEVICE_SURFACE_KINDS as readonly SurfaceKind[]).includes(kind);
+}
 
 export interface SurfaceCredentialClaims {
   sub: string;
@@ -93,15 +112,15 @@ export async function mintSurfaceCredential(opts: MintSurfaceCredentialOptions):
 
   const iat = opts.now ?? Math.floor(Date.now() / 1000);
 
-  // Surface JWTs are bearer tokens — they MUST expire. Voice-device
-  // credentials are the one exception (long-lived hardware-bound). For every
+  // Surface JWTs are bearer tokens — they MUST expire. Device credentials
+  // (voice devices, screens) are the exception (long-lived hardware-bound). For every
   // other surface kind we require an explicit expiresAt, or default to a
   // 90-day ceiling so a missed call site doesn't accidentally mint a
   // permanent token.
   let exp: number | undefined;
   if (opts.expiresAt !== undefined) {
     exp = opts.expiresAt;
-  } else if (opts.surfaceKind !== 'voice-device') {
+  } else if (!isDeviceSurfaceKind(opts.surfaceKind)) {
     exp = iat + SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS;
   }
 

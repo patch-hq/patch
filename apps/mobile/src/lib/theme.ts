@@ -124,6 +124,8 @@ export const fixed = {
   stripText: '#cfc8b8',
   stripAccent: '#a9d391',
   stripOn: '#f4f0e4',
+  // A screen's display page draws its own light ground in both schemes; the margins around it match.
+  displayGround: '#f2f0ea',
 } as const;
 
 // Pure scheme → palette resolver (unit-testable without a renderer). A null /

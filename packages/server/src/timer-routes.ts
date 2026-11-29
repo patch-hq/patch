@@ -3,7 +3,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { verifySurfaceCredential } from '@patch/auth';
+import { isDeviceSurfaceKind, verifySurfaceCredential } from '@patch/auth';
 import { TimersRequestEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { TimerService } from './timers.js';
@@ -18,9 +18,13 @@ export function registerTimerRoutes(
     const account = deps.registry.getAccount();
     if (!account || !header?.startsWith('Bearer ')) return false;
     try {
+      // A screen drives its own timers with its device token, which carries no
+      // `exp` by design; every other surface still needs one.
       const claims = await verifySurfaceCredential(header.slice('Bearer '.length).trim(), {
         userPublicKey: account.userPublicKey,
+        expectAnyExp: true,
       });
+      if (claims.exp === undefined && !isDeviceSurfaceKind(claims.surface_kind)) return false;
       return !deps.registry.isRevoked(claims.surface_id);
     } catch {
       return false;

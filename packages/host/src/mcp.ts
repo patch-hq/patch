@@ -548,6 +548,72 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     async () => timerCall({ action: 'list' }),
   );
 
+  // ---- screens (patch_list_screens / show_on_screen / update_screen / remove_from_screen) ----
+  // A screen is a display set up in Settings. Patch keeps what each one shows;
+  // a refusal comes back as the tool's error with the reason.
+  const screenCall = async (req: Record<string, unknown>) =>
+    toolResult(await uds<unknown>({ method: 'POST', path: '/internal/screens', body: req }));
+  const SCREEN_WHICH =
+    'Which screen: its name or id (from patch_list_screens). Empty when there is only one.';
+  const PAGE_WHICH =
+    'Which page: its id or title (from patch_list_screens). Empty when only one page is showing.';
+  server.registerTool(
+    'patch_list_screens',
+    {
+      description:
+        "The screens the user has set up: each one's name and id, whether it is online, and the pages it is showing. Read-only.",
+      inputSchema: {},
+    },
+    async () => screenCall({ action: 'list' }),
+  );
+  server.registerTool(
+    'patch_show_on_screen',
+    {
+      description:
+        "Put a page on a screen. `html` is a complete HTML page drawn in a plain box (a recipe, a chart, a full-page image: whatever you build); it runs sandboxed and cannot reach Patch. One page fills the screen; more become tabs the user can close. Timers and the clock are Patch's own, drawn over your page: do not draw them. Returns the page id for patch_update_screen and patch_remove_from_screen.",
+      inputSchema: {
+        screen: z.string().optional().describe(SCREEN_WHICH),
+        title: z.string().describe("The name on the page's tab (60 characters at most)."),
+        html: z.string().describe('The page, as HTML.'),
+        fullscreen: z
+          .boolean()
+          .optional()
+          .describe('true draws the page with no frame, filling the screen (an image, a poster).'),
+      },
+    },
+    async (args) => screenCall({ action: 'show', ...args }),
+  );
+  server.registerTool(
+    'patch_update_screen',
+    {
+      description:
+        'Change a page already on a screen: replace its HTML, rename its tab, or switch full screen. Give at least one change.',
+      inputSchema: {
+        screen: z.string().optional().describe(SCREEN_WHICH),
+        page: z.string().optional().describe(PAGE_WHICH),
+        title: z.string().optional().describe('A new tab name.'),
+        html: z.string().optional().describe('The new page, as HTML.'),
+        fullscreen: z
+          .boolean()
+          .optional()
+          .describe('Draw with no frame (true) or in the box (false).'),
+      },
+    },
+    async (args) => screenCall({ action: 'update', ...args }),
+  );
+  server.registerTool(
+    'patch_remove_from_screen',
+    {
+      description:
+        'Take a page off a screen. With nothing left showing, the screen goes back to the clock.',
+      inputSchema: {
+        screen: z.string().optional().describe(SCREEN_WHICH),
+        page: z.string().optional().describe(PAGE_WHICH),
+      },
+    },
+    async (args) => screenCall({ action: 'remove', ...args }),
+  );
+
   // ---- patch_wake_status --------------------------------------------------
   server.registerTool(
     'patch_wake_status',

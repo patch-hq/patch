@@ -17,7 +17,7 @@
 // `createManagerVoiceTools`, the host-side implementation the engines call.
 
 import type { Logger } from 'pino';
-import { DEFAULT_MANAGER_VOICE_PROMPT, type TimerRequest } from '@patch/wire';
+import { DEFAULT_MANAGER_VOICE_PROMPT, type ScreenRequest, type TimerRequest } from '@patch/wire';
 import {
   CHAT_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
@@ -48,6 +48,10 @@ export const SET_TIMER_TOOL_NAME = 'set_timer';
 export const CANCEL_TIMER_TOOL_NAME = 'cancel_timer';
 export const UPDATE_TIMER_TOOL_NAME = 'update_timer';
 export const LIST_TIMERS_TOOL_NAME = 'list_timers';
+export const LIST_SCREENS_TOOL_NAME = 'list_screens';
+export const SHOW_ON_SCREEN_TOOL_NAME = 'show_on_screen';
+export const UPDATE_SCREEN_TOOL_NAME = 'update_screen';
+export const REMOVE_FROM_SCREEN_TOOL_NAME = 'remove_from_screen';
 
 export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
   {
@@ -175,6 +179,58 @@ export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
     ),
   },
   {
+    name: LIST_SCREENS_TOOL_NAME,
+    description:
+      'Read the screens set up in the house: each one, whether it is online and what it shows. ' +
+      'Answers at once. It changes nothing.',
+    schema: stringParamsSchema({}, []),
+  },
+  {
+    name: SHOW_ON_SCREEN_TOOL_NAME,
+    description:
+      'Put a page on a screen: a recipe, a list, a chart, anything you can write as HTML. ' +
+      'Answers at once with the page id. One page fills the screen; more become tabs. Timers ' +
+      'and the clock are drawn by Patch, so never put them in the page.',
+    schema: stringParamsSchema(
+      {
+        screen: "The screen's name; empty when there is only one.",
+        title: "The name on the page's tab, a word or two.",
+        html: 'The page, as complete HTML.',
+        fullscreen: 'The word "true" to fill the screen with no frame, otherwise empty.',
+      },
+      ['title', 'html'],
+    ),
+  },
+  {
+    name: UPDATE_SCREEN_TOOL_NAME,
+    description:
+      'Change a page that is on a screen: new HTML, a new tab name, or full screen on or off. ' +
+      'Say which page by its title or id; empty when only one is showing.',
+    schema: stringParamsSchema(
+      {
+        screen: "The screen's name; empty when there is only one.",
+        page: "The page's title or id; empty when only one is showing.",
+        title: 'A new tab name; otherwise empty.',
+        html: 'The new page, as complete HTML; otherwise empty.',
+        fullscreen: 'The word "true" or "false" to change full screen; otherwise empty.',
+      },
+      [],
+    ),
+  },
+  {
+    name: REMOVE_FROM_SCREEN_TOOL_NAME,
+    description:
+      'Take a page off a screen; with nothing left it goes back to the clock. Say which page ' +
+      'by its title or id; empty when only one is showing.',
+    schema: stringParamsSchema(
+      {
+        screen: "The screen's name; empty when there is only one.",
+        page: "The page's title or id; empty when only one is showing.",
+      },
+      [],
+    ),
+  },
+  {
     name: ASK_AGENT_TOOL_NAME,
     description:
       "Hand real work to the Manager's own agent: research, changes to code or files, anything that " +
@@ -233,7 +289,9 @@ export const MANAGER_TOOLS_RULE =
   `list call ${READ_PROJECT_TOOL_NAME}; to read the diary call ${CALENDAR_AGENDA_TOOL_NAME}; ` +
   `to book something call ${ADD_EVENT_TOOL_NAME}; for a timer or alarm call ${SET_TIMER_TOOL_NAME}, ` +
   `and to hear how the timers are going call ${LIST_TIMERS_TOOL_NAME} — asking about a timer never ` +
-  `sets a new one. A request to log, add or remind is one of these ` +
+  `sets a new one. To put something on a screen call ${SHOW_ON_SCREEN_TOOL_NAME}, to change it ` +
+  `${UPDATE_SCREEN_TOOL_NAME}, to take it off ${REMOVE_FROM_SCREEN_TOOL_NAME}, and to see the ` +
+  `screens ${LIST_SCREENS_TOOL_NAME}. A request to log, add or remind is one of these ` +
   `— never go looking for a chat for it. To find a chat call ${FIND_CHATS_TOOL_NAME}; to say how ` +
   `one is getting on call ${CHAT_STATUS_TOOL_NAME}; to tell or ask an existing chat something call ` +
   `${SEND_TO_CHAT_TOOL_NAME} with the chat and the message, phrased for that chat. Only when the ` +
@@ -285,6 +343,8 @@ export interface ManagerVoiceHostDeps {
   calendar(args: string[]): Promise<string>;
   /** Timers and alarms live on the server; resolves with what to tell the user, rejects on a refusal. */
   timers(req: TimerRequest): Promise<string>;
+  /** Screens are kept by the server; resolves with what to tell the user, rejects on a refusal. */
+  screens(req: ScreenRequest): Promise<string>;
   /** Hand a request to the Manager chat's own agent; resolves once it has it. */
   askAgent(request: string): Promise<void>;
   /** A quiet `[call]` line in the Manager chat. */
@@ -308,6 +368,41 @@ function seconds(args: Record<string, string>, key: string): number | undefined 
   const n = Number(raw);
   if (!Number.isFinite(n)) throw new ChatLookupError(`"${raw}" is not a number of seconds.`);
   return n;
+}
+
+function screenRequest(name: string, args: Record<string, string>): ScreenRequest {
+  const screen = (args['screen'] ?? '').trim();
+  const page = (args['page'] ?? '').trim();
+  const flag = (key: string): boolean | undefined => {
+    const v = (args[key] ?? '').trim().toLowerCase();
+    if (v === '') return undefined;
+    if (v === 'true' || v === 'false') return v === 'true';
+    throw new ChatLookupError(`${key.replace('_', ' ')} is "true" or "false".`);
+  };
+  const title = (args['title'] ?? '').trim();
+  const html = args['html'] ?? '';
+  const fullscreen = flag('fullscreen');
+  if (name === LIST_SCREENS_TOOL_NAME) return { action: 'list' };
+  if (name === REMOVE_FROM_SCREEN_TOOL_NAME) {
+    return { action: 'remove', screen, page };
+  }
+  if (name === UPDATE_SCREEN_TOOL_NAME) {
+    return {
+      action: 'update',
+      screen,
+      page,
+      ...(title !== '' ? { title } : {}),
+      ...(html.trim() !== '' ? { html } : {}),
+      ...(fullscreen !== undefined ? { fullscreen } : {}),
+    };
+  }
+  return {
+    action: 'show',
+    screen,
+    title,
+    html,
+    ...(fullscreen !== undefined ? { fullscreen } : {}),
+  };
 }
 
 function timerRequest(
@@ -488,6 +583,14 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
         name === UPDATE_TIMER_TOOL_NAME
       ) {
         return deps.timers(timerRequest(name, args, ctx?.deviceId));
+      }
+      if (
+        name === LIST_SCREENS_TOOL_NAME ||
+        name === SHOW_ON_SCREEN_TOOL_NAME ||
+        name === UPDATE_SCREEN_TOOL_NAME ||
+        name === REMOVE_FROM_SCREEN_TOOL_NAME
+      ) {
+        return deps.screens(screenRequest(name, args));
       }
       if (name === ASK_AGENT_TOOL_NAME) {
         const request = need('request');

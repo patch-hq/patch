@@ -1341,11 +1341,11 @@ export const api = {
     }),
   signInDeny: (id: string) =>
     request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/deny`, { method: 'POST' }),
-  // Settings → Voice devices → Add device: a long-lived device token, shown once.
-  addVoiceDevice: (label: string) =>
-    request<{ surfaceId: string; label: string; token: string }>('/api/voice-devices', {
+  // Settings → Add a voice device or a screen: a long-lived device token, shown once.
+  addDevice: (kind: 'voice-device' | 'screen', label: string) =>
+    request<{ surfaceId: string; label: string; token: string }>('/api/devices', {
       method: 'POST',
-      body: { label },
+      body: { kind, label },
     }),
   surfacePairStart: () =>
     request<{ nonce: string; expiresAt: number; uri?: string }>('/api/auth/pair/start', {

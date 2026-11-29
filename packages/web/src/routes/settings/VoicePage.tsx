@@ -9,7 +9,7 @@ import { DeviceAnswer } from '@patch/wire/audio';
 import { HOST_KOKORO_VOICES, kokoroVoiceLabel } from '@patch/wire/direct-call';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
-import { AddVoiceDevice } from '../../components/AddVoiceDevice.js';
+import { AddDevice } from '../../components/AddDevice.js';
 import { Toggle } from '../../components/Toggle.js';
 import { patchShared } from './sharedWrite.js';
 import { DeviceRow, useDevices } from './DevicesPage.js';
@@ -314,7 +314,7 @@ function VoiceDevicesGroup(): JSX.Element {
       )}
       {pairing ? (
         <div className="set-row stack">
-          <AddVoiceDevice onClose={() => setPairing(false)} />
+          <AddDevice kind="voice-device" onClose={() => setPairing(false)} />
         </div>
       ) : null}
       <SpeakingAloudPromptRow />

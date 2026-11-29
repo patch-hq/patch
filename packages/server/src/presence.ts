@@ -12,6 +12,7 @@
 // unless the user has granted idle detection. A report may also say the host
 // is `away` (locked, asleep), which beats any idle time.
 
+import type { SurfaceKind as AuthSurfaceKind } from '@patch/auth';
 import type { SendToPhoneAfter } from '@patch/wire';
 
 export type PresenceStatus = 'online' | 'stale' | 'offline';
@@ -21,7 +22,7 @@ export type AwayReason = 'locked' | 'asleep';
 
 export type InputScope = 'system' | 'page';
 
-export type SurfaceKind = 'terminal' | 'web' | 'desktop' | 'mobile' | 'voice-device';
+export type SurfaceKind = AuthSurfaceKind;
 
 /**
  * What a client told us about its own build at hello time (spec/11 § Version

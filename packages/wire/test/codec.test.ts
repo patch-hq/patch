@@ -401,6 +401,21 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     ok: true,
     message: 'Timer set: the pasta timer, 10 minutes.',
   },
+  'screens.request': {
+    type: 'screens.request',
+    requestId: 'screens-1',
+    action: 'show',
+    screen: 'Kitchen',
+    title: 'Carbonara',
+    html: '<h1>Carbonara</h1>',
+    fullscreen: false,
+  },
+  'screens.response': {
+    type: 'screens.response',
+    requestId: 'screens-1',
+    ok: true,
+    message: 'Showing "Carbonara" on Kitchen (page a1b2c3).',
+  },
   'settings.secret_update': {
     type: 'settings.secret_update',
     hostId: 'host-a',
