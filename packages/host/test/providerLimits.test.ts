@@ -84,12 +84,7 @@ describe('the error a limit becomes', () => {
   });
   test('audioErrorFor: a limit is voice_provider_limit, anything else keeps its own code', () => {
     expect(
-      audioErrorFor(
-        new ProviderLimitError({ provider: 'openai' }),
-        'kokoro_unavailable',
-        'x',
-        's1',
-      ),
+      audioErrorFor(new ProviderLimitError({ provider: 'openai' }), 'tts_unavailable', 'x', 's1'),
     ).toEqual({
       type: 'audio.error',
       code: 'voice_provider_limit',
@@ -97,9 +92,9 @@ describe('the error a limit becomes', () => {
       provider: 'openai',
       sessionId: 's1',
     });
-    expect(audioErrorFor(new Error('boom'), 'kokoro_unavailable', 'boom', 's1')).toEqual({
+    expect(audioErrorFor(new Error('boom'), 'tts_unavailable', 'boom', 's1')).toEqual({
       type: 'audio.error',
-      code: 'kokoro_unavailable',
+      code: 'tts_unavailable',
       message: 'boom',
       sessionId: 's1',
     });

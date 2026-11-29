@@ -48,7 +48,7 @@ describe('describeVoiceError', () => {
     expect(describeVoiceError('voice_config_not_implemented', 'device')).toBe(
       'Not available with this voice setting — device',
     );
-    expect(describeVoiceError('kokoro_unavailable', 'down')).toBe('kokoro_unavailable: down');
+    expect(describeVoiceError('tts_unavailable', 'down')).toBe('tts_unavailable: down');
   });
 
   it('a silent microphone is already the whole sentence, fix included', () => {

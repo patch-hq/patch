@@ -40,7 +40,7 @@ describe('voice readiness', () => {
     const noVoice = { ...ready, localEngines: { ...ready.localEngines, kokoro: false } };
     const [gap] = gapsFor({ feature: 'spoken-alert' }, setup, noVoice);
     expect(gap).toMatchObject({
-      code: 'kokoro_unavailable',
+      code: 'tts_unavailable',
       message: 'Spoken alerts need a speech voice on the Mac.',
       fix: { page: 'hosts', row: 'component:kokoro' },
     });

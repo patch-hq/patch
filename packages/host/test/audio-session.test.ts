@@ -985,7 +985,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     expect(session.getState()).toBe('listening');
   });
 
-  test('kokoro.synthesize failure emits audio.error{kokoro_unavailable} and returns to listening', async () => {
+  test('kokoro.synthesize failure emits audio.error{tts_unavailable} and returns to listening', async () => {
     const audio: AudioEvent[] = [];
     const vad = new ScriptedVad(['utterance_start', 'utterance_end']);
     const throwingKokoro: TtsSpeaker = {
@@ -1012,7 +1012,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     await session.waitForSpeakDone();
     const err = audio.find((e) => e.type === 'audio.error');
     expect(err).toBeDefined();
-    if (err?.type === 'audio.error') expect(err.code).toBe('kokoro_unavailable');
+    if (err?.type === 'audio.error') expect(err.code).toBe('tts_unavailable');
     expect(session.getState()).toBe('listening');
   });
 
@@ -1053,7 +1053,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     expect(streamAudio).toContainEqual(
       expect.objectContaining({
         type: 'audio.error',
-        code: 'kokoro_unavailable',
+        code: 'tts_unavailable',
         message: 'stream broke',
       }),
     );
