@@ -41,6 +41,10 @@ class FakeOpenAIWs extends EventEmitter {
   close(): void {
     this.closed = true;
   }
+  pings = 0;
+  ping(): void {
+    this.pings += 1;
+  }
   serverSend(ev: unknown): void {
     this.emit('message', JSON.stringify(ev));
   }
@@ -92,7 +96,7 @@ function makeDeps(overrides: Partial<OpenAIRealtimeDeps> = {}): {
     model: 'gpt-realtime-2.1-mini',
     wsCtor,
     onFatal,
-    onLimit: vi.fn(),
+    onSessionEnded: vi.fn(),
     timeline,
     ...overrides,
   };
@@ -387,15 +391,15 @@ describe('OpenAIRealtimeSession', () => {
   });
 
   test('the session limit carries the call on: no error shown, the call handed to the next session', async () => {
-    const onLimit = vi.fn();
-    const { deps, last, events, onFatal } = makeDeps({ onLimit });
+    const onSessionEnded = vi.fn();
+    const { deps, last, events, onFatal } = makeDeps({ onSessionEnded });
     const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
     ws.serverSend({
       type: 'error',
       error: { code: 'session_expired', message: 'maximum duration of 60 minutes' },
     });
-    expect(onLimit).toHaveBeenCalledTimes(1);
-    expect(onLimit.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1' });
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    expect(onSessionEnded.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1' });
     expect(onFatal).not.toHaveBeenCalled();
     expect(events.some((e) => e.type === 'audio.error')).toBe(false);
   });
@@ -607,11 +611,11 @@ describe('OpenAIRealtimeSession', () => {
       const { deps, last, events, onFatal } = makeDeps();
       const session = new OpenAIRealtimeSession(makeInit(), deps);
       const ws = await open(session, last);
-      ws.emit('close', 1006, Buffer.from(''));
+      ws.emit('close', 1003, Buffer.from(''));
       expect(onFatal).toHaveBeenCalledTimes(1);
       expect(events.at(-1)).toMatchObject({
         code: 'openai_unavailable',
-        message: expect.stringContaining('1006'),
+        message: expect.stringContaining('1003'),
       });
       const before = ws.ofType('input_audio_buffer.append').length;
       await session.onMicFrame(new Int16Array(320));
@@ -1180,5 +1184,42 @@ describe('OpenAIRealtimeSession — out of credits', () => {
       code: 'openai_unavailable',
     });
     expect(onFatal).not.toHaveBeenCalled();
+  });
+});
+
+describe('OpenAIRealtimeSession — a call nobody is speaking into', () => {
+  test('pings the socket every beat for 10 minutes without sending any model input', async () => {
+    const { deps, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const ws = await open(session, last);
+    try {
+      const sent = ws.sent.length;
+      const before = ws.pings;
+      vi.advanceTimersByTime(600_000);
+      expect(ws.pings - before).toBe(20);
+      expect(ws.sent.length).toBe(sent);
+      await session.close();
+      const after = ws.pings;
+      vi.advanceTimersByTime(600_000);
+      expect(ws.pings).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a dropped transport or restart (1006, 1011) carries the call on; a refusal ends it', async () => {
+    for (const [code, ended] of [
+      [1006, true],
+      [1011, true],
+      [1003, false],
+    ] as const) {
+      const onSessionEnded = vi.fn();
+      const { deps, last, onFatal } = makeDeps({ onSessionEnded });
+      const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
+      ws.emit('close', code, Buffer.from(''));
+      expect(onSessionEnded).toHaveBeenCalledTimes(ended ? 1 : 0);
+      expect(onFatal).toHaveBeenCalledTimes(ended ? 0 : 1);
+    }
   });
 });

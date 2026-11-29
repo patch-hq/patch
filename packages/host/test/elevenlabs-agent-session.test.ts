@@ -39,6 +39,10 @@ class FakeWs extends EventEmitter {
   close(): void {
     this.closed = true;
   }
+  pings = 0;
+  ping(): void {
+    this.pings += 1;
+  }
   serverSend(ev: unknown): void {
     this.emit('message', JSON.stringify(ev));
   }
@@ -73,7 +77,7 @@ function makeDeps(overrides: Partial<ElevenLabsAgentDeps> = {}, failPath?: strin
   const last: { ws?: FakeWs } = {};
   const { link, passed } = fakeVoiceAgentLink();
   const onFatal = vi.fn();
-  const onLimit = vi.fn();
+  const onSessionEnded = vi.fn();
   const timeline = new FakeTimeline();
   let n = 0;
   const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
@@ -114,11 +118,11 @@ function makeDeps(overrides: Partial<ElevenLabsAgentDeps> = {}, failPath?: strin
     wsCtor,
     fetchImpl: fetchImpl as unknown as ElevenLabsAgentDeps['fetchImpl'],
     onFatal,
-    onLimit,
+    onSessionEnded,
     timeline,
     ...overrides,
   };
-  return { deps, events, binary, rest, last, passed, link, onFatal, onLimit, timeline };
+  return { deps, events, binary, rest, last, passed, link, onFatal, onSessionEnded, timeline };
 }
 
 const metadata = (out = 'pcm_24000', inp = 'pcm_16000') => ({
@@ -345,22 +349,22 @@ describe('ElevenLabsAgentSession — provisioning', () => {
   });
 
   test('hitting the max call duration carries the call on in a new session, with no error', async () => {
-    const { deps, events, onFatal, onLimit, last } = makeDeps();
+    const { deps, events, onFatal, onSessionEnded, last } = makeDeps();
     const session = new ElevenLabsAgentSession(makeInit(), deps);
     const ws = await open(session, last);
     ws.emit('close', 1000, Buffer.from('Max call duration exceeded'));
-    expect(onLimit).toHaveBeenCalledTimes(1);
-    expect(onLimit.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1', openHandoffs: 0 });
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    expect(onSessionEnded.mock.calls[0]![0]).toMatchObject({ chatId: 'chat-1', openHandoffs: 0 });
     expect(onFatal).not.toHaveBeenCalled();
     expect(events.some((e) => e.type === 'audio.error')).toBe(false);
   });
 
   test('any other close is still a failure, never taken for the limit', async () => {
-    const { deps, onFatal, onLimit, last } = makeDeps();
+    const { deps, onFatal, onSessionEnded, last } = makeDeps();
     const session = new ElevenLabsAgentSession(makeInit(), deps);
     const ws = await open(session, last);
-    ws.emit('close', 1011, Buffer.from('internal'));
-    expect(onLimit).not.toHaveBeenCalled();
+    ws.emit('close', 1003, Buffer.from('internal'));
+    expect(onSessionEnded).not.toHaveBeenCalled();
     expect(onFatal).toHaveBeenCalledTimes(1);
   });
 
@@ -659,10 +663,10 @@ describe('ElevenLabsAgentSession — conversation', () => {
   test('the provider closing the socket is fatal', async () => {
     const { deps, events, onFatal, last } = makeDeps();
     const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
-    ws.emit('close', 1011, Buffer.from('boom'));
+    ws.emit('close', 1003, Buffer.from('boom'));
     expect(onFatal).toHaveBeenCalledOnce();
     expect((events.find((e) => e.type === 'audio.error') as { message: string }).message).toContain(
-      '1011: boom',
+      '1003: boom',
     );
   });
 
@@ -779,5 +783,41 @@ describe('ElevenLabsAgentSession — out of credits', () => {
     ws.serverSend({ type: 'error', error: { message: 'quota_exceeded' } });
     expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
     expect(onFatal).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a call nobody is speaking into', () => {
+  test('pings the socket every beat for 10 minutes without sending any audio', async () => {
+    const { deps, last } = makeDeps();
+    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const ws = await open(session, last);
+    try {
+      const sent = ws.sent.length;
+      const before = ws.pings;
+      vi.advanceTimersByTime(600_000);
+      expect(ws.pings - before).toBe(20);
+      expect(ws.sent.length).toBe(sent);
+      await session.close();
+      const after = ws.pings;
+      vi.advanceTimersByTime(600_000);
+      expect(ws.pings).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a dropped transport (1006, 1011) carries the call on; a refusal ends it', async () => {
+    for (const [code, ended] of [
+      [1006, true],
+      [1011, true],
+      [1003, false],
+    ] as const) {
+      const { deps, last, onFatal, onSessionEnded } = makeDeps();
+      const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
+      ws.emit('close', code, Buffer.from(''));
+      expect(onSessionEnded).toHaveBeenCalledTimes(ended ? 1 : 0);
+      expect(onFatal).toHaveBeenCalledTimes(ended ? 0 : 1);
+    }
   });
 });
