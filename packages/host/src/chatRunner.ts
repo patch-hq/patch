@@ -1475,6 +1475,10 @@ export function autoBashDeniedMessage(reason?: string): string {
   return r ? `${AUTO_BASH_DENIED_MESSAGE}\n\nClassifier response: ${r}` : AUTO_BASH_DENIED_MESSAGE;
 }
 
+/** Appended to a `patch_agent` child's system prompt: its final reply already reaches the parent. */
+export const SUBAGENT_REPLY_INSTRUCTION =
+  "Your final reply is delivered to the chat that started you automatically; don't also send it with patch_send_to.";
+
 /** What a `patch_agent` child is told when it needs a decision: its parent makes those, not the user. */
 export const SUBAGENT_PERMISSION_DENIED_MESSAGE =
   'Not run: you are a subagent and nobody is available to approve or answer this. It was denied, not approved. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your final reply what you needed and why, so your parent can decide.';
@@ -17101,12 +17105,13 @@ export class Daemon {
 
   /**
    * What a turn appends to the system prompt: the patch-tools guidance, then
-   * on the Manager's turns only the Manager prompt.
+   * on the Manager's turns only the Manager prompt, and for a subagent its reply note.
    */
   private appendedPromptFor(chatId: string): { toolsPrompt?: string } {
     const parts = [
       this.harnessConfig.toolsPrompt,
       chatId === SPECIAL_THREAD_IDS.manager ? this.managerPrompt : undefined,
+      this.opts.metaStore.read(chatId)?.subagent ? SUBAGENT_REPLY_INSTRUCTION : undefined,
     ].filter((p): p is string => p !== undefined && p.trim() !== '');
     return parts.length > 0 ? { toolsPrompt: parts.join('\n\n') } : {};
   }

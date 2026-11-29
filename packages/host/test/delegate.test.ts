@@ -14,7 +14,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon, SUBAGENT_PERMISSION_DENIED_MESSAGE } from '../src/chatRunner.js';
+import {
+  Daemon,
+  SUBAGENT_PERMISSION_DENIED_MESSAGE,
+  SUBAGENT_REPLY_INSTRUCTION,
+} from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend } from '../src/sdkBackend.js';
 import { RecordImport } from '../src/recordImport.js';
@@ -154,6 +158,30 @@ describe('patch_delegate', () => {
     await daemon.createDelegate({ parentChatId: parent, prompt: 'a', preferredAccountId: 'acc-3' });
     const children = spawned.filter((r) => r.subagent !== undefined);
     expect(children[0]?.preferredAccountId).toBe('acc-3');
+  });
+
+  it('tells the child its final reply is delivered automatically, and tells no other chat', async () => {
+    const { daemon, sdk, events, folder } = setup();
+    daemon.setHarnessConfig({ toolsPrompt: 'TOOLS' });
+    const runs: Array<{ prompt?: string; toolsPrompt?: string | undefined }> = [];
+    const realRun = sdk.run.bind(sdk);
+    sdk.run = ((o) => {
+      runs.push(o);
+      return realRun(o);
+    }) as typeof sdk.run;
+    const parentChatId = await daemon.spawnChat({ folder });
+    sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
+    await daemon.createDelegate({ parentChatId, prompt: 'do it' });
+    await flushUntil(() => messagesOn(events, parentChatId).some((m) => m.role === 'user'));
+    expect(runs.find((r) => r.prompt === 'do it')?.toolsPrompt).toBe(
+      `TOOLS\n\n${SUBAGENT_REPLY_INSTRUCTION}`,
+    );
+    expect(runs.filter((r) => r.prompt !== 'do it').map((r) => r.toolsPrompt)).not.toContain(
+      `TOOLS\n\n${SUBAGENT_REPLY_INSTRUCTION}`,
+    );
+    expect(SUBAGENT_REPLY_INSTRUCTION).toBe(
+      "Your final reply is delivered to the chat that started you automatically; don't also send it with patch_send_to.",
+    );
   });
 
   it('uses the given title as the label instead of the prompt', async () => {
