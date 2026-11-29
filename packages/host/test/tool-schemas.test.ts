@@ -45,12 +45,11 @@ describe('the real MCP schemas', () => {
       })
       .map((t) => t.name);
 
-  it('Home Assistant: all 26 tools convert for OpenAI; ElevenLabs and Gemini leave out the two with an untyped argument', () => {
+  it('Home Assistant: all 26 tools convert for OpenAI; ElevenLabs and Gemini take the two with an untyped argument as text', () => {
     expect(homeAssistant).toHaveLength(26);
     expect(leftOut(homeAssistant, 'openai')).toEqual([]);
-    const untyped = ['media_player__HassMediaPlayerMute', 'media_player__HassMediaPlayerUnmute'];
-    expect(leftOut(homeAssistant, 'elevenlabs')).toEqual(untyped);
-    expect(leftOut(homeAssistant, 'gemini')).toEqual(untyped);
+    expect(leftOut(homeAssistant, 'elevenlabs')).toEqual([]);
+    expect(leftOut(homeAssistant, 'gemini')).toEqual([]);
   });
 
   it('Chrome DevTools: every tool converts for every provider', () => {
@@ -196,7 +195,11 @@ describe('schema forms', () => {
     };
     expect(() => providerSchema('openai', loop)).toThrow(/refers to itself/);
     const anything = { type: 'object', properties: { a: { description: 'any' } } };
-    expect(() => providerSchema('elevenlabs', anything)).toThrow(/no type/);
+    expect((providerSchema('elevenlabs', anything) as J).properties.a).toMatchObject({
+      type: 'string',
+      description: expect.stringContaining('any'),
+    });
+    expect((providerSchema('gemini', anything) as J).properties.a.type).toBe('STRING');
     expect((providerSchema('openai', anything) as J).properties.a).toEqual({ description: 'any' });
   });
 });
