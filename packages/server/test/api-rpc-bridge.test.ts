@@ -19,7 +19,21 @@ describe('isRelayablePath: finished chats', () => {
   it('relays the finished-chats status and send-now routes for the CLI', () => {
     expect(isRelayablePath('/api/manager/finished')).toBe(true);
     expect(isRelayablePath('/api/manager/finished/send-now')).toBe(true);
-    expect(isRelayablePath('/api/manager/home')).toBe(false);
+    expect(isRelayablePath('/api/manager/preferences')).toBe(false);
+  });
+});
+
+describe('isRelayablePath: remote CLI commands', () => {
+  it('carries speak-test, presence, manager home and the chat list and move', () => {
+    for (const p of [
+      '/api/speak-test',
+      '/api/presence',
+      '/api/manager/home',
+      '/api/manager/home/draft?hostId=h',
+      '/api/chats?archived=include',
+      '/api/chats/01ABC/move',
+    ])
+      expect(isRelayablePath(p), p).toBe(true);
   });
 });
 
@@ -30,7 +44,7 @@ describe('isRelayablePath: chat archive and hide', () => {
     expect(isRelayablePath('/api/chats/01ABC/hide/x')).toBe(false);
     expect(isRelayablePath('/api/chats/01ABC/stop')).toBe(false);
     expect(isRelayablePath('/api/chats/01ABC/archive/x')).toBe(false);
-    expect(isRelayablePath('/api/chats')).toBe(false);
+    expect(isRelayablePath('/api/chats/01ABC')).toBe(false);
   });
 });
 

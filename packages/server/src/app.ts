@@ -59,6 +59,7 @@ import { CommitAcks } from './commit-acks.js';
 import { ManagerHome, ManagerHomeError } from './manager-home.js';
 import { HeldInputStore } from './held-input-store.js';
 import { registerHostReplaceRoutes } from './host-replace-routes.js';
+import { registerHostControlRoutes } from './host-control-routes.js';
 import { QueueTracker } from './queue-tracker.js';
 import { ServerQueue } from './server-queue.js';
 import { registerManagerFinishedRoutes } from './manager-finished-routes.js';
@@ -2071,6 +2072,13 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       throw e;
     }
     return { ok: true, hosts: wsHub.hosts() };
+  });
+
+  registerHostControlRoutes(app, {
+    logger: log.child({ component: 'host-control-routes' }),
+    registry,
+    hostLink,
+    claudeSettings: (hostId) => wsHub.claudeSettingsFor(hostId),
   });
 
   registerHostReplaceRoutes(app, {
