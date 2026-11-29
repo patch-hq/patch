@@ -465,10 +465,10 @@ describe('SharedSettingsService', () => {
           ...DEFAULT_SHARED_SETTINGS.voiceConfig,
           call: { backend: 'local', layer: 'direct', handoff: 'auto' },
         },
-        geminiVoice: 'Kore',
+        retiredSpeechSetting: 'Kore',
       }),
     );
-    expect(() => make()).toThrow(/geminiVoice/);
+    expect(() => make()).toThrow(/retiredSpeechSetting/);
     expect(() => make()).toThrow(/call/);
   });
 
