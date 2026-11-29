@@ -1477,7 +1477,7 @@ export function autoBashDeniedMessage(reason?: string): string {
 
 /** Appended to a `patch_agent` child's system prompt: its final reply already reaches the parent. */
 export const SUBAGENT_REPLY_INSTRUCTION =
-  "Your final reply is delivered to the chat that started you automatically; don't also send it with patch_send_to.";
+  'Your final reply is delivered to the chat that started you automatically.';
 
 /** What a `patch_agent` child is told when it needs a decision: its parent makes those, not the user. */
 export const SUBAGENT_PERMISSION_DENIED_MESSAGE =

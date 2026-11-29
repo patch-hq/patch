@@ -961,7 +961,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         "The child follows this chat's account lock, else the shared account order (failing over " +
         'when an account is spent); `account` locks it to one account instead (see ' +
         'patch_list_accounts). A waited result names the account the child ran on. ' +
-        "Don't ask it to message you when done; its final reply comes back on its own.",
+        'Agents will deliver a final report when complete.',
       inputSchema: {
         prompt: z.string().min(1),
         title: z
