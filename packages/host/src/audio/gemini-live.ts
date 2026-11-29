@@ -619,7 +619,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
     const manager = this.deps.manager;
     const instructions = voiceAgentInstructions({
       instructions: manager
-        ? managerHostedInstruction(manager.voicePrompt?.())
+        ? managerHostedInstruction(manager.voicePrompt?.(), manager.managerPrompt?.())
         : this.deps.instructions,
       extra: this.deps.extra ?? [],
       ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),

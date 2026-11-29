@@ -1365,8 +1365,8 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
   the Manager is working is shown as an error. The new rows carry titles
   only, no line beneath.
 - Prompts — Prompt (`managerPrompt`), applied to each Manager turn (an edit
-  takes effect from the next turn), and Voice (`managerVoicePrompt`), who the voice is on a call
-  to the Manager (`07-voice-app.md` § A call to the Manager), each Default or
+  takes effect from the next turn), and Voice (`managerVoicePrompt`), how the Manager speaks on a call
+  to the Manager, added after the Manager prompt (`07-voice-app.md` § A call to the Manager), each Default or
   Custom like a row on the Prompts page; the rules for the call's tools are
   added after the voice prompt and are not part of its text.
 - Finished chats — Send to the Manager, pills Off / Each one / Batched

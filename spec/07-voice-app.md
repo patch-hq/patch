@@ -95,7 +95,7 @@ A chat is named by its id or by what the user called it. An exact name wins; oth
 
 The Manager chat records the call as any call is recorded — the user's words and the voice's replies — plus one quiet line for each message sent (`-> "<chat>": <message>`) and one for each reply or failure (`<- "<chat>": <reply>`). Whether a call is a Manager call is fixed when it opens. A host that cannot provide the tools refuses a voice agent call to the Manager rather than opening it with the usual hand-off.
 
-Who the voice is told it is comes from the account's `managerVoicePrompt` (Settings → Manager → Prompts → Voice), read at the start of each call, in place of the voice instructions and with nothing added on top; what the voice needs to know about each tool is in the tool's own description. A blank prompt uses the built-in one.
+What the voice is told is the Manager's own prompt (`managerPrompt`, Settings → Manager → Prompts → Prompt) followed by the account's `managerVoicePrompt` (Voice, how to speak on a call), read at the start of each call, in place of the voice instructions — one Manager, not a separate voice persona; what the voice needs to know about each tool is in the tool's own description. A blank prompt uses the built-in one.
 
 Calls on any other chat are unchanged apart from the shared tools above.
 

@@ -162,7 +162,7 @@ export function ManagerPage(): JSX.Element {
         <PromptRow
           id="manager-voice"
           title="Voice"
-          sub="Who the voice is on a call to the Manager. The rules for its tools are added after this."
+          sub="How the Manager speaks on a call. It follows the Manager prompt above; the rules for its tools are added after."
           defaultText={DEFAULT_MANAGER_VOICE_PROMPT}
           current={preferences.managerVoicePrompt}
           onSave={(text) => patchShared('Manager voice prompt', { managerVoicePrompt: text })}

@@ -4972,6 +4972,7 @@ async function startHost(
   const managerVoice = createManagerVoiceTools({
     logger: logger.child({ component: 'manager-voice' }),
     voicePrompt: () => managerVoicePrompt,
+    managerPrompt: () => managerPrompt,
     lookup: chatLookup,
     timers: requestTimers,
     screens: requestScreens,

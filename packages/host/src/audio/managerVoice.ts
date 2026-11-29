@@ -356,6 +356,8 @@ export interface ManagerQuickContext {
 export interface ManagerVoiceTools {
   /** Who the voice is told it is (`host.settings` → `managerVoicePrompt`). Absent: the built-in text. */
   voicePrompt?: () => string;
+  /** The Manager chat's own prompt (`managerPrompt`), put ahead of the voice prompt. Absent or blank: none. */
+  managerPrompt?: () => string | undefined;
   /** Run one of {@link MANAGER_QUICK_TOOLS}; rejects when the action failed or is not set up. */
   quick(name: string, args: unknown, ctx?: ManagerQuickContext): Promise<string>;
 }
@@ -383,6 +385,8 @@ export interface ManagerVoiceHostDeps {
   recordNote(line: string): void;
   /** The account's Manager voice prompt, read at the start of each call. */
   voicePrompt?: () => string;
+  /** The Manager's own prompt, read at the start of each call. */
+  managerPrompt?: () => string | undefined;
 }
 
 /** The day after a YYYY-MM-DD date: Google's all-day end is exclusive. */
@@ -536,6 +540,7 @@ export function londonToEpoch(iso: string): number {
 export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoiceTools {
   return {
     ...(deps.voicePrompt ? { voicePrompt: deps.voicePrompt } : {}),
+    ...(deps.managerPrompt ? { managerPrompt: deps.managerPrompt } : {}),
     async quick(name, rawArgs, ctx) {
       const spec = MANAGER_QUICK_TOOLS.find((t) => t.name === name);
       if (spec) {
@@ -671,10 +676,13 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
  * The voice's instructions on a call to the Manager (spec/07 § A call to the
  * Manager).
  */
-export function managerHostedInstruction(voicePrompt?: string): string {
-  const preamble = voicePrompt?.trim() ? `${voicePrompt.trim()}\n\n` : MANAGER_VOICE_PREAMBLE;
+export function managerHostedInstruction(voicePrompt?: string, managerPrompt?: string): string {
+  const voice = voicePrompt?.trim() ? `${voicePrompt.trim()}\n\n` : MANAGER_VOICE_PREAMBLE;
+  // The Manager's own prompt comes first: the voice is the Manager, with the voice prompt on top.
+  const manager = managerPrompt?.trim() ? `${managerPrompt.trim()}\n\n` : '';
   return (
-    preamble +
+    manager +
+    voice +
     FRAGMENT_RULE +
     MANAGER_TOOLS_RULE +
     ACKNOWLEDGEMENT_RULE +
