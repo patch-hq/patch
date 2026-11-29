@@ -416,7 +416,20 @@ export class VoiceAgentCall {
           if (!Number.isInteger(offset) || offset < 0) {
             return `offset must be a whole number from 0, not "${raw}".`;
           }
-          return await link.listOpenChats(this.chat, offset);
+          const flag = (k: string): boolean | undefined | Error => {
+            const v = arg(k).trim().toLowerCase();
+            if (v === '') return undefined;
+            if (v === 'true' || v === 'false') return v === 'true';
+            return new Error(`${k} must be true, false or empty, not "${v}".`);
+          };
+          const hidden = flag('hidden');
+          const jobs = flag('jobs');
+          if (hidden instanceof Error) return hidden.message;
+          if (jobs instanceof Error) return jobs.message;
+          return await link.listOpenChats(this.chat, offset, {
+            ...(hidden !== undefined ? { hidden } : {}),
+            ...(jobs !== undefined ? { jobs } : {}),
+          });
         }
         case CHAT_STATUS_TOOL_NAME:
           return await link.chatStatus(this.chat, arg('chat'));

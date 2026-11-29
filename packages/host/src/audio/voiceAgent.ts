@@ -80,9 +80,9 @@ export const FIND_CHATS_DESCRIPTION =
   'lists the open chats, newest activity first, the first page of what list_open_chats gives.';
 
 export const LIST_OPEN_CHATS_DESCRIPTION =
-  'List every open chat (not archived; hidden and snoozed ones are marked), newest activity ' +
+  'List the open chats (not archived; hidden and snoozed ones are marked), newest activity ' +
   'first, a page at a time, each with its name, id, whether it is working and when it was last ' +
-  'active. The call already started with this list; use this for a fresh one or the next page.';
+  'active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true) and job chats (jobs true).';
 
 export const CHAT_STATUS_DESCRIPTION =
   'Where one chat stands now: its status line, goal, open to-dos and the last few messages. ' +
@@ -190,7 +190,12 @@ export function voiceAgentTools(opts: {
     stringTool(
       LIST_OPEN_CHATS_TOOL_NAME,
       LIST_OPEN_CHATS_DESCRIPTION,
-      { offset: 'Where the page starts; 0 or empty for the first page.' },
+      {
+        offset: 'Where the page starts; 0 or empty for the first page.',
+        hidden:
+          'true for only hidden chats, false for only chats that are not hidden; empty for both.',
+        jobs: 'true for only chats a job started, false for only chats a person started; empty for both.',
+      },
       [],
     ),
     stringTool(
@@ -289,7 +294,11 @@ export interface VoiceAgentLink {
   /** Find chats of the account by a few words of name or folder (chatLookup.ts). */
   findChats(chatId: string, query: string): Promise<string>;
   /** A page of every open chat, newest activity first. */
-  listOpenChats(chatId: string, offset: number): Promise<string>;
+  listOpenChats(
+    chatId: string,
+    offset: number,
+    filter: { hidden?: boolean; jobs?: boolean },
+  ): Promise<string>;
   /**
    * Send `message` to another chat for the call on `chatId`, as `patch_send_to`
    * does. Resolves once that chat has it; `reply` settles with its reply when

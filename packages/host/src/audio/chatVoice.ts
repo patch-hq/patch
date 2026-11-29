@@ -594,8 +594,8 @@ export function createChatVoice(deps: {
     findChats(chatId, query) {
       return deps.lookup.findChats(query, chatId);
     },
-    listOpenChats(chatId, offset) {
-      return deps.lookup.listOpenChats(chatId, offset);
+    listOpenChats(chatId, offset, filter) {
+      return deps.lookup.listOpenChats(chatId, offset, undefined, filter);
     },
 
     async sendToChat({ sessionId, chatId, chat, message }): Promise<SendToChatOutcome> {

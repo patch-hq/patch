@@ -332,6 +332,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
           status: c.status,
           hidden: c.hidden,
           snoozed: chatRegistry.isSnoozed(c),
+          job: c.jobId !== null,
           activity: c.activity,
           ...(c.chatStatus !== undefined ? { chatStatus: c.chatStatus } : {}),
           pinned: c.pinned,

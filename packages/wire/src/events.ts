@@ -7041,6 +7041,8 @@ export const PatchListChatsResponseEvent = z
           hidden: z.boolean(),
           /** The chat is snoozed right now (spec/04 § Snooze). */
           snoozed: z.boolean(),
+          /** The chat was started by a job (an automation), not by the user. */
+          job: z.boolean(),
           pinned: z.boolean().optional(),
           pinnedAt: z.number().nullable().optional(),
           lastUpdated: z.number().optional(),

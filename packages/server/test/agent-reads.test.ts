@@ -303,6 +303,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
     expect(ids).toContain('c1');
     expect(ids).toContain('c-hidden');
     expect(ids).not.toContain('c-archived');
+    expect(reply.chats.every((c) => (c as { job?: boolean }).job === false)).toBe(true);
   });
 
   it('does not answer an older host’s audit record (no requestId)', () => {

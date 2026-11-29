@@ -9,6 +9,7 @@ import { spokenTime } from '../spokenTime.js';
 
 /** The voice tool that lists every open chat, paged. */
 export const LIST_OPEN_CHATS_TOOL_NAME = 'list_open_chats';
+const FIND_CHATS_TOOL_NAME = 'find_chats';
 
 /** The chat a call must be on to be a Manager call. */
 export const MANAGER_CHAT_ID = 'thread_manager';
@@ -28,6 +29,8 @@ export interface ChatEntry {
   status: string;
   hidden: boolean;
   snoozed: boolean;
+  /** Started by a job rather than by the user. */
+  job: boolean;
   /** The chat's status as the server decided it (spec/12 § Chat status). */
   chatStatus?: string;
   lastUpdated?: number;
@@ -39,8 +42,8 @@ export const LIST_LIMIT = 8;
 export const OPEN_CHATS_PAGE = 40;
 /** The most chats one page may hold. */
 export const OPEN_CHATS_MAX_PAGE = 200;
-/** The most characters the open-chats roster in a start context may take; the rest is counted, never dropped silently. */
-export const ROSTER_MAX_CHARS = 60_000;
+/** The most characters the open-chats roster in a start context may take (cost and latency at every call start); the rest is counted, never dropped silently. */
+export const ROSTER_MAX_CHARS = 4_000;
 
 /** Newest activity first, whatever else a list is sorted on. */
 export function newestFirst<T extends object>(chats: readonly T[]): T[] {
@@ -49,6 +52,21 @@ export function newestFirst<T extends object>(chats: readonly T[]): T[] {
     return typeof v === 'number' ? v : 0;
   };
   return [...chats].sort((a, b) => at(b) - at(a));
+}
+
+/** Narrow the open chats: `hidden` and `jobs` each keep only the true ones, only the false ones, or (omitted) both. */
+export interface OpenFilter {
+  hidden?: boolean | undefined;
+  jobs?: boolean | undefined;
+}
+
+export function filterOpen<T extends object>(chats: readonly T[], f: OpenFilter): T[] {
+  const flag = (c: T, k: 'hidden' | 'job'): boolean => (c as Record<string, unknown>)[k] === true;
+  return chats.filter(
+    (c) =>
+      (f.hidden === undefined || flag(c, 'hidden') === f.hidden) &&
+      (f.jobs === undefined || flag(c, 'job') === f.jobs),
+  );
 }
 
 /**
@@ -216,29 +234,39 @@ export function chatLine(c: ChatEntry, now: number): string {
   return `"${displayName(c)}" (id ${c.chatId}) — ${parts.join(', ')}`;
 }
 
+/** How many open chats are hidden, and how many of those a job started. */
+function hiddenCounts(open: readonly ChatEntry[]): { hidden: number; jobs: number } {
+  const hidden = filterOpen(open, { hidden: true });
+  return { hidden: hidden.length, jobs: filterOpen(hidden, { jobs: true }).length };
+}
+
 /**
- * Every open chat as the start of a call or of a Manager session tells it:
- * one line each, newest first. Too big for `maxChars` and the rest is counted
- * in the text, with the tool that lists them.
+ * The open chats a call or a Manager session starts with: the ones the user
+ * can see (not hidden), one line each, newest first, then one line counting
+ * the hidden ones and pointing at the tools for them and for archived chats.
+ * Over `maxChars` and the cut is counted in the text.
  */
 export function openChatsRoster(
   open: readonly ChatEntry[],
   now: number,
   maxChars: number = ROSTER_MAX_CHARS,
 ): string {
-  const sorted = newestFirst(nameableChats([...open]));
-  const head = `OPEN CHATS (${sorted.length}; not archived, hidden and snoozed ones marked), newest activity first:`;
+  const all = nameableChats([...open]);
+  const visible = newestFirst(filterOpen(all, { hidden: false }));
+  const { hidden, jobs } = hiddenCounts(all);
+  const head = `OPEN CHATS (${visible.length}; not hidden, snoozed ones marked), newest activity first:`;
+  const foot = `Also ${hidden} hidden open chats (${jobs} of them job chats), and archived chats: use ${LIST_OPEN_CHATS_TOOL_NAME} / ${FIND_CHATS_TOOL_NAME}.`;
   const lines: string[] = [];
-  let used = head.length;
-  for (const c of sorted) {
+  let used = head.length + foot.length + 2;
+  for (const c of visible) {
     const l = chatLine(c, now);
     if (used + l.length + 1 > maxChars) break;
     lines.push(l);
     used += l.length + 1;
   }
-  const more = sorted.length - lines.length;
+  const more = visible.length - lines.length;
   if (more > 0) lines.push(`${more} more open chats: use ${LIST_OPEN_CHATS_TOOL_NAME}`);
-  return [head, ...lines].join('\n');
+  return [head, ...lines, foot].join('\n');
 }
 
 /** A page of the open chats for a voice: lines, then how to get the next page. */
@@ -247,15 +275,20 @@ export function openChatsPageText(
   offset: number,
   limit: number,
   now: number,
+  filter: OpenFilter = {},
 ): string {
-  const page = pageOpenChats(nameableChats([...open]), offset, limit);
-  if (page.total === 0) return 'There are no open chats.';
+  const page = pageOpenChats(filterOpen(nameableChats([...open]), filter), offset, limit);
+  if (page.total === 0) return 'No open chats match.';
   if (page.chats.length === 0) return `Only ${page.total} open chats: nothing at offset ${offset}.`;
   const lines = page.chats.map((c) => chatLine(c, now));
   const to = page.offset + page.chats.length;
+  const args = [
+    ...(filter.hidden !== undefined ? [`hidden ${filter.hidden}`] : []),
+    ...(filter.jobs !== undefined ? [`jobs ${filter.jobs}`] : []),
+  ];
   lines.push(
     page.nextOffset !== undefined
-      ? `Open chats ${page.offset + 1}-${to} of ${page.total}, newest first. For more call ${LIST_OPEN_CHATS_TOOL_NAME} with offset ${page.nextOffset}.`
+      ? `Open chats ${page.offset + 1}-${to} of ${page.total}, newest first. For more call ${LIST_OPEN_CHATS_TOOL_NAME} with ${[...args, `offset ${page.nextOffset}`].join(', ')}.`
       : `Open chats ${page.offset + 1}-${to} of ${page.total}: that is all of them.`,
   );
   return lines.join('\n');
@@ -274,7 +307,12 @@ export interface ChatLookupDeps {
 export interface ChatLookup {
   findChats(query: string, callerChatId: string): Promise<string>;
   /** A page of the open chats, newest activity first. */
-  listOpenChats(callerChatId: string, offset?: number, limit?: number): Promise<string>;
+  listOpenChats(
+    callerChatId: string,
+    offset?: number,
+    limit?: number,
+    filter?: OpenFilter,
+  ): Promise<string>;
   /** The open-chats roster a start context carries. */
   openChatsRoster(callerChatId: string): Promise<string>;
   /** Where `chat` (a name or id) stands. `callerChatId` is the chat the call is on; the server reads on its behalf. */
@@ -292,8 +330,14 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
   return {
     resolve,
 
-    async listOpenChats(callerChatId, offset = 0, limit = OPEN_CHATS_PAGE) {
-      return openChatsPageText(await deps.listOpenChats(callerChatId), offset, limit, now());
+    async listOpenChats(callerChatId, offset = 0, limit = OPEN_CHATS_PAGE, filter = {}) {
+      return openChatsPageText(
+        await deps.listOpenChats(callerChatId),
+        offset,
+        limit,
+        now(),
+        filter,
+      );
     },
 
     async openChatsRoster(callerChatId) {
@@ -302,7 +346,13 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
 
     async findChats(query, callerChatId) {
       if (words(query).length === 0) {
-        return openChatsPageText(await deps.listOpenChats(callerChatId), 0, OPEN_CHATS_PAGE, now());
+        // The chats the user can see first; the hidden ones are paged with list_open_chats.
+        const open = nameableChats(await deps.listOpenChats(callerChatId));
+        const visible = openChatsPageText(open, 0, OPEN_CHATS_PAGE, now(), { hidden: false });
+        const { hidden, jobs } = hiddenCounts(open);
+        return hidden === 0
+          ? visible
+          : `${visible}\nAlso ${hidden} hidden open chats (${jobs} of them job chats): call ${LIST_OPEN_CHATS_TOOL_NAME} with hidden true to page them.`;
       }
       const all = nameableChats(await deps.listChats(callerChatId));
       const terms = words(query);

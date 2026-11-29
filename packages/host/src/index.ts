@@ -4806,6 +4806,7 @@ async function startHost(
         status: str(e['status']) ?? 'active',
         hidden: e['hidden'] === true,
         snoozed: e['snoozed'] === true,
+        job: e['job'] === true,
         ...(state !== undefined ? { chatStatus: state } : {}),
         ...(typeof lastUpdated === 'number' ? { lastUpdated } : {}),
       };
