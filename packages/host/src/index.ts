@@ -2020,7 +2020,7 @@ async function startHost(
     refreshElevenLabsPlan();
     onSpeechKeysChanged();
   });
-  refreshElevenLabsPlan();
+  if (providerKeys.has('elevenlabs')) refreshElevenLabsPlan();
 
   /**
    * Optional components (spec/02 § Optional components) — real downloads onto
@@ -7335,7 +7335,10 @@ async function startHost(
     for (const id of TtsBackendId.options) {
       const provider = id === 'kokoro' ? undefined : TTS_BACKEND_PROVIDER[id];
       if (provider !== undefined && !providerKeys.has(provider)) {
-        delete ttsVoices[id];
+        if (ttsVoices[id] !== undefined) {
+          delete ttsVoices[id];
+          publishHost();
+        }
         continue;
       }
       void ttsBackends[id]
@@ -7352,7 +7355,6 @@ async function startHost(
         })
         .finally(publishHost);
     }
-    publishHost();
   };
   refreshTtsVoices();
   // Pre-warm the Kokoro sidecar at boot (real backend only) so the model load
