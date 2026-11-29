@@ -26,6 +26,7 @@ import {
   type VoiceCatalogEntry,
   type VoiceCatalogView,
   type VoiceEngine,
+  isLocalVoiceAgent,
 } from '@patch/wire/audio';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
@@ -399,7 +400,7 @@ export function VoiceAgentGroup(): JSX.Element {
   );
   return (
     <Group label="Voice agent" testid="settings-voice-agent">
-      {provider === 'local' ? (
+      {isLocalVoiceAgent(agent) ? (
         <>
           {providerRow(undefined)}
           <LocalAgentRows />

@@ -91,6 +91,7 @@ import { ElevenLabsDictationSession } from './elevenlabs-dictation.js';
 import { HostDictationSession } from './host-dictation.js';
 import type { LiveRecognizer } from './parakeet-live.js';
 import type { TtsBackendId, VoiceProfile } from '@patch/wire';
+import { isLocalVoiceAgent } from '@patch/wire/audio';
 import { appSpeakerInstruction, type DeviceVoiceDeps } from './deviceVoice.js';
 
 const AUDIO_PATH_PREFIX = '/audio/';
@@ -1104,7 +1105,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // for every provider from its engine description; each session merges
         // the sound config into its own provider config.
         // The Local voice agent has its own choices (`setups.local`), read by its cascade.
-        const setup = agent.provider === 'local' ? undefined : agent.setups[agent.provider];
+        const setup = isLocalVoiceAgent(agent) ? undefined : agent.setups[agent.provider];
         const tone = toneFor(tones, agent.provider, setupVoice(agent));
         const backend: VoiceBackend =
           voiceSurface === 'dictation' || voiceSurface === 'announcement'
@@ -1265,7 +1266,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         const refuseChoice = (): boolean => {
           const refusal = voiceAgentChoiceRefusal(
             agent,
-            agent.provider === 'local' ? undefined : opts.getVoiceCatalog?.(agent.provider),
+            isLocalVoiceAgent(agent) ? undefined : opts.getVoiceCatalog?.(agent.provider),
           );
           if (refusal === null) return false;
           rejectConn(ws, `${agent.provider}_unavailable`, refusal);

@@ -11,6 +11,7 @@
 
 import {
   VOICE_AGENT_PROVIDER_LABEL,
+  isLocalVoiceAgent,
   type AudioErrorCode,
   type VoiceAgentSetting,
 } from '@patch/wire/audio';
@@ -24,7 +25,7 @@ import {
 export function callEngineLabel(agent: VoiceAgentSetting | null): string | null {
   if (agent === null) return null;
   const model =
-    agent.provider === 'local' ? agent.setups.local.model.id : agent.setups[agent.provider].model;
+    isLocalVoiceAgent(agent) ? agent.setups.local.model.id : agent.setups[agent.provider].model;
   if (model === undefined) return null;
   return `${VOICE_AGENT_PROVIDER_LABEL[agent.provider]} · ${model.replace(/^models\//, '')}`;
 }
