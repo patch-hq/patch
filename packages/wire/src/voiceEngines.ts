@@ -7,6 +7,8 @@
 // branch per provider for what a control is or does.
 
 import { z } from 'zod';
+import { SpeechToTextEngine } from './speechToTextEngine.js';
+import { TtsBackendId } from './tts.js';
 
 export type SoundValue = number | boolean | string;
 
@@ -76,7 +78,7 @@ export interface VoiceEngine {
 const tone: ToneControl = { kind: 'tone', key: 'tone', label: 'Tone' };
 const slower = { low: 'Slower', high: 'Faster', suffix: '×' } as const;
 
-export const VoiceAgentProvider = z.enum(['gemini', 'openai', 'elevenlabs']);
+export const VoiceAgentProvider = z.enum(['gemini', 'openai', 'elevenlabs', 'local']);
 export type VoiceAgentProvider = z.infer<typeof VoiceAgentProvider>;
 
 /**
@@ -121,6 +123,9 @@ export const VOICE_AGENT_ENGINES: Record<VoiceAgentProvider, VoiceEngine> = {
       },
     ],
   },
+  // The host's own cascade: speech to text, a text model and text to speech, each chosen in
+  // `setups.local`. How it sounds is the chosen speech engine's voice and the tone.
+  local: { id: 'local', label: 'Local', controls: [tone] },
   elevenlabs: {
     id: 'elevenlabs',
     label: 'ElevenLabs',
@@ -194,6 +199,7 @@ export const VOICE_AGENT_ENGINES: Record<VoiceAgentProvider, VoiceEngine> = {
 };
 
 export const VOICE_AGENT_PROVIDER_LABEL: Record<VoiceAgentProvider, string> = {
+  local: VOICE_AGENT_ENGINES.local.label,
   gemini: VOICE_AGENT_ENGINES.gemini.label,
   openai: VOICE_AGENT_ENGINES.openai.label,
   elevenlabs: VOICE_AGENT_ENGINES.elevenlabs.label,
@@ -316,6 +322,72 @@ export const EngineSetup = z
   .strict();
 export type EngineSetup = z.infer<typeof EngineSetup>;
 
+// --- the Local voice agent (a cascade run by the host) ----------------------
+
+/** The providers whose text models a Local voice agent can run on; each is called with that provider's key on the host. */
+export const LocalModelProvider = z.enum(['openai', 'gemini']);
+export type LocalModelProvider = z.infer<typeof LocalModelProvider>;
+
+/**
+ * A fast, cheap text model with tool calling, and what it costs in US dollars per
+ * million tokens (published prices, checked 2026-11-29). Chat model lists are
+ * long and say nothing of speed or price, so these are the ones offered.
+ */
+export interface LocalModel {
+  provider: LocalModelProvider;
+  id: string;
+  label: string;
+  usdPerMTok: { input: number; cachedInput: number; output: number };
+}
+export const LOCAL_MODELS: readonly LocalModel[] = [
+  {
+    provider: 'openai',
+    id: 'gpt-5.4-nano',
+    label: 'GPT-5.4 nano',
+    usdPerMTok: { input: 0.2, cachedInput: 0.02, output: 1.25 },
+  },
+  {
+    provider: 'openai',
+    id: 'gpt-5.4-mini',
+    label: 'GPT-5.4 mini',
+    usdPerMTok: { input: 0.75, cachedInput: 0.075, output: 4.5 },
+  },
+  {
+    provider: 'openai',
+    id: 'gpt-4.1-mini',
+    label: 'GPT-4.1 mini',
+    usdPerMTok: { input: 0.4, cachedInput: 0.1, output: 1.6 },
+  },
+  {
+    provider: 'gemini',
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite',
+    usdPerMTok: { input: 0.3, cachedInput: 0.03, output: 2.5 },
+  },
+];
+
+/** The Local voice agent's own choices: what hears, what thinks and what speaks. */
+export const LocalSetup = z
+  .object({
+    /** Speech to text: any of the host's engines (`SpeechToTextEngine`). */
+    stt: z.object({ engine: SpeechToTextEngine }).strict(),
+    /** The text model: its provider and one of {@link LOCAL_MODELS}. */
+    model: z.object({ provider: LocalModelProvider, id: z.string().min(1) }).strict(),
+    /** Text to speech: the host's engine (`TtsBackendId`) and a voice from its list; absent: the engine's own default. */
+    tts: z.object({ backend: TtsBackendId, voice: z.string().min(1).optional() }).strict(),
+    /** The engine's sound controls: tone only, kept per voice (`voiceTones`). */
+    sound: SoundValues,
+  })
+  .strict();
+export type LocalSetup = z.infer<typeof LocalSetup>;
+
+/** The local model `setup` names, or null when it is not one of {@link LOCAL_MODELS}. */
+export function localModelOf(setup: LocalSetup): LocalModel | null {
+  return (
+    LOCAL_MODELS.find((m) => m.provider === setup.model.provider && m.id === setup.model.id) ?? null
+  );
+}
+
 /**
  * The account's one voice agent setup: the provider, and each provider's own
  * setup, so switching provider and back finds it as it was.
@@ -324,7 +396,12 @@ export const VoiceAgentSetting = z
   .object({
     provider: VoiceAgentProvider,
     setups: z
-      .object({ gemini: EngineSetup, openai: EngineSetup, elevenlabs: EngineSetup })
+      .object({
+        gemini: EngineSetup,
+        openai: EngineSetup,
+        elevenlabs: EngineSetup,
+        local: LocalSetup,
+      })
       .strict(),
   })
   .strict()
@@ -347,8 +424,21 @@ export const DEFAULT_VOICE_AGENT: VoiceAgentSetting = {
     gemini: { model: 'models/gemini-2.5-flash-native-audio-preview-12-2025', sound: {} },
     openai: { model: 'gpt-realtime-2.1-mini', voice: 'marin', sound: {} },
     elevenlabs: { model: 'claude-haiku-4-5', sound: {} },
+    local: {
+      stt: { engine: 'groq' },
+      model: { provider: 'openai', id: 'gpt-5.4-mini' },
+      tts: { backend: 'kokoro' },
+      sound: {},
+    },
   },
 };
+
+/** The voice a provider's setup speaks in: its own, or for Local the text to speech engine's. */
+export function setupVoice(agent: VoiceAgentSetting): string | undefined {
+  return agent.provider === 'local'
+    ? agent.setups.local.tts.voice
+    : agent.setups[agent.provider].voice;
+}
 
 /** Tone texts by voice, `<engine>:<voice id>` → raw text (`voiceTones`). */
 export const VoiceTones = z.record(z.string().min(1), z.string().max(2000));

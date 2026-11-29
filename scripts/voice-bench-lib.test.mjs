@@ -102,3 +102,21 @@ test('summarises calls, leaving failed ones out of the numbers but counting them
   assert.ok(Math.abs(s.usdTotal - 0.06) < 1e-9);
   assert.equal(s.contextGrowthPerCall, 600);
 });
+
+test('parses a Local voice agent call line, and reads its context per turn from the host log', () => {
+  const line = parseCallLine(
+    '[call] Call ended · 1:10 · Local GPT-5.4 nano · $0.021 · 31,000 tokens in / 240 out',
+  );
+  assert.deepEqual(line, {
+    engine: 'Local GPT-5.4 nano',
+    usd: 0.021,
+    credits: null,
+    tokensIn: 31000,
+    tokensOut: 240,
+  });
+  const log = [
+    JSON.stringify({ sessionId: 's1', contextTokens: 9500, msg: 'cascade: context' }),
+    JSON.stringify({ sessionId: 's1', contextTokens: 9800, msg: 'cascade: context' }),
+  ].join('\n');
+  assert.deepEqual(contextPerTurn(log, 's1'), [9500, 9800]);
+});

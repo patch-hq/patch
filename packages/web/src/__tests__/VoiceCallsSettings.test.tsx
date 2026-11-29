@@ -76,7 +76,7 @@ afterEach(() => {
 });
 
 describe('Voice agent', () => {
-  it('provider writes only the provider; the old Local choice is gone', async () => {
+  it('provider writes only the provider', async () => {
     const server = setup();
     renderSettings('/settings/voice');
     const pills = await screen.findByTestId('voice-agent-provider');
@@ -84,11 +84,40 @@ describe('Voice agent', () => {
       within(pills)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Gemini', 'OpenAI', 'ElevenLabs']);
+    ).toEqual(['Gemini', 'OpenAI', 'ElevenLabs', 'Local']);
     fireEvent.click(screen.getByTestId('voice-agent-provider-elevenlabs'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(agentWrite(server.writes[0]!).provider).toBe('elevenlabs');
     expect(server.writes[0]!.voiceConfig).toBeUndefined();
+  });
+
+  it('Local shows its own speech to text, model and text to speech, and writes only setups.local', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('voice-agent-provider-local'));
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    expect(agentWrite(server.writes[0]!).provider).toBe('local');
+    usePreferencesStore.setState((s) => ({
+      preferences: {
+        ...s.preferences,
+        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
+      },
+    }));
+    // No provider model or voice lists: Local's own rows instead.
+    expect(await screen.findByTestId('voice-local-stt')).toBeInTheDocument();
+    expect(screen.queryByTestId('voice-agent-model')).toBeNull();
+    fireEvent.click(screen.getByTestId('voice-local-stt-parakeet'));
+    await waitFor(() => expect(server.writes).toHaveLength(2));
+    expect(agentWrite(server.writes[1]!).setups.local).toMatchObject({
+      stt: { engine: 'parakeet' },
+      model: { provider: 'openai', id: 'gpt-5.4-mini' },
+      tts: { backend: 'kokoro' },
+    });
+    fireEvent.click(screen.getByTestId('voice-local-model-gemini:gemini-3.5-flash-lite'));
+    await waitFor(() => expect(server.writes).toHaveLength(3));
+    expect(agentWrite(server.writes[2]!).setups.local).toMatchObject({
+      model: { provider: 'gemini', id: 'gemini-3.5-flash-lite' },
+    });
   });
 
   it('lists the models a host read, with the count, and reveals Voice then How it sounds', async () => {

@@ -14,6 +14,10 @@ import {
   voiceCatalogView,
   backendSetupLine,
   voiceToneKey,
+  LOCAL_MODELS,
+  SpeechToTextEngine,
+  SPEECH_TO_TEXT_LABEL,
+  type LocalSetup,
   type CatalogItem,
   type CatalogProvider,
   type SliderControl,
@@ -38,6 +42,8 @@ import {
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
   providerAttentionLines,
+  TtsBackendId,
+  TTS_BACKEND_LABEL,
 } from '@patch/wire';
 
 const PROVIDERS = VoiceAgentProvider.options;
@@ -375,6 +381,59 @@ export function VoiceAgentGroup(): JSX.Element {
   const loaded = usePreferencesStore((s) => s.loaded);
   const hosts = usePresenceStore((s) => s.hosts);
   const provider = agent.provider;
+  const shared = usePreferencesStore((s) => s.shared);
+  const providerRow = (sub: JSX.Element | undefined): JSX.Element => (
+    <Row title="Provider" sub={sub} testid="voice-provider">
+      <Pills
+        label="Voice agent provider"
+        options={PROVIDERS}
+        labels={VOICE_AGENT_PROVIDER_LABEL}
+        value={provider}
+        disabled={!loaded}
+        testid="voice-agent-provider"
+        onChange={(next) =>
+          void patchShared('voice agent', { voiceAgent: { ...agent, provider: next } })
+        }
+      />
+    </Row>
+  );
+  return (
+    <Group label="Voice agent" testid="settings-voice-agent">
+      {provider === 'local' ? (
+        <>
+          {providerRow(undefined)}
+          <LocalAgentRows />
+        </>
+      ) : (
+        <HostedAgentRows
+          provider={provider}
+          providerRow={providerRow}
+          hosts={hosts}
+          shared={shared}
+        />
+      )}
+      <VoiceInstructionsRow />
+      <VoiceRelayRows />
+    </Group>
+  );
+}
+
+type HostedProvider = Exclude<VoiceAgentProvider, 'local'>;
+
+/** Provider's own model, voice and sound: what Gemini, OpenAI and ElevenLabs each offer. */
+function HostedAgentRows({
+  provider,
+  providerRow,
+  hosts,
+  shared,
+}: {
+  provider: HostedProvider;
+  providerRow: (sub: JSX.Element | undefined) => JSX.Element;
+  hosts: ReturnType<typeof usePresenceStore.getState>['hosts'];
+  shared: ReturnType<typeof usePreferencesStore.getState>['shared'];
+}): JSX.Element {
+  const agent = usePreferencesStore((s) => s.preferences.voiceAgent);
+  const loaded = usePreferencesStore((s) => s.loaded);
   const view = useVoiceCatalog(provider);
   const entry = view.state === 'ready' ? view.entry : undefined;
   const setup = agent.setups[provider];
@@ -388,46 +447,29 @@ export function VoiceAgentGroup(): JSX.Element {
       h.host ? [{ hostName: h.host.hostName, voiceKeys: h.host.voiceKeys }] : [],
     ),
   );
-  const shared = usePreferencesStore((s) => s.shared);
   const attention = providerAttentionLines(
     provider,
     shared?.secrets.providerKeys.find((k) => k.id === provider)?.check,
     Object.values(hosts).flatMap((h) => (h.host ? [h.host] : [])),
   );
   return (
-    <Group label="Voice agent" testid="settings-voice-agent">
-      <Row
-        title="Provider"
-        sub={
-          keyStatus || attention.length > 0 ? (
-            <>
-              {keyStatus ? <SetupLine text={keyStatus} testid="voice-keys" /> : null}
-              {attention.map((line, i) => (
-                <span
-                  key={line}
-                  className="set-sub set-sub-error"
-                  data-testid={`voice-attention-${i}`}
-                >
-                  {line}
-                </span>
-              ))}
-            </>
-          ) : undefined
-        }
-        testid="voice-provider"
-      >
-        <Pills
-          label="Voice agent provider"
-          options={PROVIDERS}
-          labels={VOICE_AGENT_PROVIDER_LABEL}
-          value={provider}
-          disabled={!loaded}
-          testid="voice-agent-provider"
-          onChange={(next) =>
-            void patchShared('voice agent', { voiceAgent: { ...agent, provider: next } })
-          }
-        />
-      </Row>
+    <>
+      {providerRow(
+        keyStatus || attention.length > 0 ? (
+          <>
+            {keyStatus ? <SetupLine text={keyStatus} testid="voice-keys" /> : null}
+            {attention.map((line, i) => (
+              <span
+                key={line}
+                className="set-sub set-sub-error"
+                data-testid={`voice-attention-${i}`}
+              >
+                {line}
+              </span>
+            ))}
+          </>
+        ) : undefined,
+      )}
       <Row
         title="Model"
         sub={
@@ -480,9 +522,82 @@ export function VoiceAgentGroup(): JSX.Element {
           />
         </>
       )}
-      <VoiceInstructionsRow />
-      <VoiceRelayRows />
-    </Group>
+    </>
+  );
+}
+
+/** The Local voice agent (spec/07 § The voice agent): what hears, what thinks and what speaks. */
+function LocalAgentRows(): JSX.Element {
+  const agent = usePreferencesStore((s) => s.preferences.voiceAgent);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  const hosts = usePresenceStore((s) => s.hosts);
+  const local = agent.setups.local;
+  const write = (next: LocalSetup): void =>
+    void patchShared('voice agent', {
+      voiceAgent: { ...agent, setups: { ...agent.setups, local: next } },
+    });
+  const list = Object.values(hosts)
+    .map((h) => h.host?.ttsVoices?.[local.tts.backend])
+    .find((l) => l !== undefined);
+  const voices =
+    list !== undefined && 'voices' in list
+      ? list.voices.map((v) => ({ id: v.id, label: v.name }))
+      : undefined;
+  const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
+  return (
+    <>
+      <Row title="Speech to text" testid="voice-local-stt-row">
+        <Pills
+          label="Speech to text"
+          options={SpeechToTextEngine.options}
+          labels={SPEECH_TO_TEXT_LABEL}
+          value={local.stt.engine}
+          disabled={!loaded}
+          testid="voice-local-stt"
+          onChange={(engine) => write({ ...local, stt: { engine } })}
+        />
+      </Row>
+      <Row title="Model" testid="voice-local-model-row">
+        <Pills
+          label="Model"
+          options={LOCAL_MODELS.map(modelKey)}
+          labels={Object.fromEntries(LOCAL_MODELS.map((m) => [modelKey(m), m.label]))}
+          value={modelKey(local.model)}
+          disabled={!loaded}
+          testid="voice-local-model"
+          onChange={(next) => {
+            const m = LOCAL_MODELS.find((x) => modelKey(x) === next)!;
+            write({ ...local, model: { provider: m.provider, id: m.id } });
+          }}
+        />
+      </Row>
+      <Row title="Text to speech" testid="voice-local-tts-row">
+        <Pills
+          label="Text to speech"
+          options={TtsBackendId.options}
+          labels={TTS_BACKEND_LABEL}
+          value={local.tts.backend}
+          disabled={!loaded}
+          testid="voice-local-tts"
+          onChange={(backend) => write({ ...local, tts: { backend } })}
+        />
+      </Row>
+      <Row
+        title="Voice"
+        sub={list !== undefined && 'error' in list ? list.error : undefined}
+        testid="voice-local-voice-row"
+      >
+        <CatalogSelect
+          label="Voice"
+          items={voices}
+          value={local.tts.voice}
+          placeholder="Engine default"
+          disabled={!loaded || voices === undefined}
+          testid="voice-local-voice"
+          onChange={(voice) => write({ ...local, tts: { ...local.tts, voice } })}
+        />
+      </Row>
+    </>
   );
 }
 

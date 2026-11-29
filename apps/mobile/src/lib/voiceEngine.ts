@@ -23,7 +23,8 @@ import {
  */
 export function callEngineLabel(agent: VoiceAgentSetting | null): string | null {
   if (agent === null) return null;
-  const model = agent.setups[agent.provider].model;
+  const model =
+    agent.provider === 'local' ? agent.setups.local.model.id : agent.setups[agent.provider].model;
   if (model === undefined) return null;
   return `${VOICE_AGENT_PROVIDER_LABEL[agent.provider]} · ${model.replace(/^models\//, '')}`;
 }
@@ -40,6 +41,8 @@ export function describeVoiceError(code: AudioErrorCode, message: string): strin
       return `Gemini Live failed — ${message}`;
     case 'openai_unavailable':
       return `OpenAI Realtime failed — ${message}`;
+    case 'local_unavailable':
+      return `Local voice failed — ${message}`;
     case 'voice_key_missing':
     case 'voice_provider_limit':
     case 'mic_silent':

@@ -11,7 +11,9 @@ import {
   type DirectTtsEngine,
 } from '@patch/wire/direct-call';
 import type { DirectCallUsage } from '@patch/wire';
-import { formatUsd, type LiveCallCost } from '@patch/wire/audio';
+import { formatUsd, LOCAL_MODELS, type LiveCallCost } from '@patch/wire/audio';
+import type { TtsBackendId } from '@patch/wire';
+import { ELEVENLABS_LIVE_MODEL } from './elevenlabs.js';
 
 /** Tokens one engine used, by kind, summed over the session. */
 export interface EngineTokens {
@@ -76,6 +78,17 @@ const TOKEN_PRICES: Record<string, TokenPrices> = {
     audioOut: 20,
   },
 };
+
+// The Local voice agent's text models (wire LOCAL_MODELS): text only, no audio tokens.
+for (const m of LOCAL_MODELS) {
+  TOKEN_PRICES[m.id] = {
+    textIn: m.usdPerMTok.input,
+    audioIn: 0,
+    cachedIn: m.usdPerMTok.cachedInput,
+    textOut: m.usdPerMTok.output,
+    audioOut: 0,
+  };
+}
 
 /** Groq bills each transcription request for at least 10 s (console.groq.com/docs/speech-to-text). */
 export const GROQ_MIN_BILLED_SECONDS = 10;
@@ -184,12 +197,39 @@ export function directSpeechCredits(speech: DirectCallSpeech): number {
   return speechCredits(speech.tts.model, speech.tts.characters) ?? 0;
 }
 
+/** What a Local call's text to speech was asked to say and produced. */
+export interface CascadeSpeech {
+  backend: TtsBackendId;
+  characters: number;
+  audioSeconds: number;
+}
+
+/**
+ * The dollars of a Local call's text to speech: Kokoro runs on the host and costs
+ * nothing; OpenAI and Gemini by the audio they made; ElevenLabs by character.
+ */
+export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
+  switch (speech.backend) {
+    case 'kokoro':
+      return 0;
+    case 'openai':
+    case 'gemini':
+      return ttsAudioUsd(speech.backend, speech.audioSeconds);
+    case 'elevenlabs':
+      return speechCostUsd(ELEVENLABS_LIVE_MODEL, speech.characters);
+  }
+}
+
 /** What the session's engine reports on close. */
 export interface EngineCosting {
-  backend: 'local' | 'gemini' | 'openai' | 'elevenlabs';
+  backend: 'local' | 'cascade' | 'gemini' | 'openai' | 'elevenlabs';
+  /** Local calls only: what the call's text to speech made. */
+  tts?: CascadeSpeech;
   model: string;
   tokens: EngineTokens | null;
   stt: SttUsage | null;
+  /** Local calls only: the speech to text model `stt` was billed on; absent for an engine with no price. */
+  sttModel?: string;
   /** ElevenLabs only: seconds the agent conversation was open (what it bills by). */
   agentSeconds?: number;
   /**
@@ -230,6 +270,15 @@ export function mergeEngineCostings(parts: EngineCosting[]): EngineCosting {
       model: a.model,
       tokens: a.tokens && b.tokens ? addTokens(a.tokens, b.tokens) : (a.tokens ?? b.tokens),
       stt: a.stt && b.stt ? addStt(a.stt, b.stt) : (a.stt ?? b.stt),
+      ...(a.tts !== undefined || b.tts !== undefined
+        ? {
+            tts: {
+              backend: (a.tts ?? b.tts)!.backend,
+              characters: (a.tts?.characters ?? 0) + (b.tts?.characters ?? 0),
+              audioSeconds: (a.tts?.audioSeconds ?? 0) + (b.tts?.audioSeconds ?? 0),
+            },
+          }
+        : {}),
       ...(agentSeconds !== undefined ? { agentSeconds } : {}),
       ...(conversationIds.length > 0 ? { conversationIds } : {}),
     };
@@ -272,7 +321,9 @@ export interface CallCosting {
   surfaceKind: string;
   startedAt: number;
   endedAt: number;
-  backend: 'local' | 'gemini' | 'openai' | 'elevenlabs' | 'direct';
+  backend: 'local' | 'cascade' | 'gemini' | 'openai' | 'elevenlabs' | 'direct';
+  /** A Local call: its text to speech. */
+  tts?: CascadeSpeech;
   model: string;
   tokens: EngineTokens | null;
   stt: SttUsage | null;
@@ -329,6 +380,18 @@ export function costDirectCall(args: {
   };
 }
 
+/**
+ * A Local call (the Local voice agent): the text model's tokens, the speech to
+ * text it read and the text to speech it made; `null` when any part is unpriced.
+ * `engine.model` is the text model; the speech to text is priced by its own model.
+ */
+function cascadeUsd(engine: EngineCosting): number | null {
+  const llm = engine.tokens ? engineCostUsd(engine.model, engine.tokens) : 0;
+  const stt = engine.stt ? sttCostUsd(engine.stt, engine.sttModel ?? '') : 0;
+  const tts = engine.tts ? cascadeSpeechUsd(engine.tts) : 0;
+  return llm === null || stt === null || tts === null ? null : llm + stt + tts;
+}
+
 export function costCall(args: {
   sessionId: string;
   chatId: string;
@@ -340,7 +403,9 @@ export function costCall(args: {
 }): CallCosting {
   const { engine } = args;
   let engineUsd: number | null;
-  if (engine.backend === 'local') {
+  if (engine.backend === 'cascade') {
+    engineUsd = cascadeUsd(engine);
+  } else if (engine.backend === 'local') {
     engineUsd = engine.stt ? sttCostUsd(engine.stt, engine.model) : 0;
   } else if (engine.backend === 'elevenlabs') {
     // Billed in plan credits: the real figure comes from ElevenLabs after the call.
@@ -358,6 +423,7 @@ export function costCall(args: {
     model: engine.model,
     tokens: engine.tokens,
     stt: engine.stt,
+    ...(engine.tts !== undefined ? { tts: engine.tts } : {}),
     ...(engine.agentSeconds !== undefined ? { agentSeconds: engine.agentSeconds } : {}),
     ...(engine.conversationIds !== undefined ? { conversationIds: engine.conversationIds } : {}),
     engineUsd,
@@ -380,6 +446,8 @@ function engineName(c: CallCosting): string {
       tts: { engine: c.direct.tts.engine },
     });
   }
+  if (c.backend === 'cascade')
+    return `Local ${LOCAL_MODELS.find((m) => m.id === c.model)?.label ?? c.model}`;
   if (c.backend === 'local') return c.model === 'scribe_v2' ? 'ElevenLabs Scribe' : 'Local';
   if (c.backend === 'elevenlabs') return `ElevenLabs ${elevenLabsLlmName(c.model)}`;
   return ENGINE_NAMES[modelKey(c.model)] ?? modelKey(c.model);
@@ -516,6 +584,10 @@ export function liveCallCost(engine: EngineCosting): LiveCallCost | null {
   if (engine.backend === 'elevenlabs') {
     const minutes = (engine.agentSeconds ?? 0) / 60;
     return { usd: minutes * ELEVENLABS_AGENT_USD_PER_MINUTE, estimate: true };
+  }
+  if (engine.backend === 'cascade') {
+    const usd = cascadeUsd(engine);
+    return usd === null ? null : { usd, estimate: false };
   }
   const usd =
     engine.backend === 'local'

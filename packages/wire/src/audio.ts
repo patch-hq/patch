@@ -13,6 +13,7 @@
 
 import { z } from 'zod';
 import type { VoiceAgentSetting } from './voiceEngines.js';
+import { DEFAULT_SPEECH_TO_TEXT, type SpeechToTextEngine } from './speechToTextEngine.js';
 
 // --- session lifecycle -----------------------------------------------------
 
@@ -64,7 +65,7 @@ export function modeRequiresAddress(mode: AudioSessionMode): boolean {
 // plain TS types and the one place that decides which surface an incoming
 // session is and which backend it runs on.
 
-export const VoiceBackend = z.enum(['local', 'gemini', 'openai', 'elevenlabs']);
+export const VoiceBackend = z.enum(['local', 'cascade', 'gemini', 'openai', 'elevenlabs']);
 export type VoiceBackend = z.infer<typeof VoiceBackend>;
 
 /**
@@ -173,23 +174,6 @@ export function dictationEngineFor(
 }
 
 /**
- * What reads speech on a turn-based call (backend `local`), and tidies each
- * dictation phrase (spec/07 § Speech to text): `groq` — Groq Whisper over the
- * network; `whisper` — Whisper on the host; `parakeet` — Parakeet on the host;
- * `elevenlabs` — ElevenLabs Scribe. An account setting, not host config. A host
- * that cannot run the chosen one refuses the call and says which.
- */
-export const SpeechToTextEngine = z.enum(['groq', 'whisper', 'parakeet', 'elevenlabs']);
-export type SpeechToTextEngine = z.infer<typeof SpeechToTextEngine>;
-export const DEFAULT_SPEECH_TO_TEXT: SpeechToTextEngine = 'groq';
-export const SPEECH_TO_TEXT_LABEL: Record<SpeechToTextEngine, string> = {
-  groq: 'Groq Whisper',
-  whisper: 'Whisper on host',
-  parakeet: 'Parakeet on host',
-  elevenlabs: 'ElevenLabs Scribe',
-};
-
-/**
  * Who does the work on a hosted voice (spec/07 § The fast voice and the chat's
  * agent): `auto` — the voice answers what it can and hands the rest to the
  * chat's agent; `always` — the voice only speaks, every request goes to the
@@ -244,6 +228,7 @@ export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
 // What each engine offers is described once, in voiceEngines.ts, and that one
 // description drives Settings on every surface and the host's provider config.
 export * from './voiceEngines.js';
+export * from './speechToTextEngine.js';
 
 /**
  * The providers a host reads lists from for Settings → Voice calls: the voice
@@ -371,12 +356,14 @@ export function voiceBackendFor(
   surface: ConversationSurface,
 ): VoiceBackend {
   if (surface === 'device' && config.deviceAnswer === 'direct') return 'local';
-  return agent.provider;
+  // The Local voice agent is the host's own speech to text, text model and text to speech
+  // run as one cascade; `local` is the turn-based tier that hands every utterance to the chat's agent.
+  return agent.provider === 'local' ? 'cascade' : agent.provider;
 }
 
 /** A backend that runs on a provider's API and so needs a key on the host. */
 export type HostedVoiceBackend =
-  | Exclude<VoiceBackend, 'local'>
+  | Exclude<VoiceBackend, 'local' | 'cascade'>
   | 'deepgram'
   | 'elevenlabs'
   | 'assemblyai';
@@ -789,6 +776,8 @@ export const AudioErrorCode = z.enum([
   'openai_unavailable',
   /** ElevenLabs Agents counterpart of `openai_unavailable`. Never answered by running another backend. */
   'elevenlabs_unavailable',
+  /** The Local voice agent's cascade (speech to text, text model, text to speech) could not run a turn. Never answered by another engine. */
+  'local_unavailable',
   'sdk_error',
   'invalid_frame',
   'session_not_found',

@@ -24,7 +24,19 @@ import {
   type VoiceCatalogView,
   type VoiceEngine,
 } from '@patch/wire/audio';
-import { PAUSE_WHEN_QUIET_CHOICES, providerAttentionLines } from '@patch/wire';
+import {
+  PAUSE_WHEN_QUIET_CHOICES,
+  providerAttentionLines,
+  TtsBackendId,
+  TTS_BACKEND_LABEL,
+} from '@patch/wire';
+import {
+  LOCAL_MODELS,
+  SpeechToTextEngine,
+  SPEECH_TO_TEXT_LABEL,
+  type LocalSetup,
+  type VoiceAgentProvider as VoiceAgentProviderId,
+} from '@patch/wire/audio';
 import { CallMode } from '@patch/wire/audio';
 import type { AccountPreferences } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
@@ -367,11 +379,16 @@ export function SoundControls({
   );
 }
 
-function VoiceAgentRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
+function HostedAgentRows({
+  provider,
+  preferences,
+}: {
+  provider: Exclude<VoiceAgentProviderId, 'local'>;
+  preferences: AccountPreferences;
+}): React.ReactElement {
   const colors = useTheme();
   const hosts = usePresenceStore((s) => s.hosts);
   const agent = preferences.voiceAgent;
-  const provider = agent.provider;
   const view = useVoiceCatalog(provider);
   const entry = view.state === 'ready' ? view.entry : undefined;
   const setup = agent.setups[provider];
@@ -489,6 +506,97 @@ function VoiceAgentRows({ preferences }: { preferences: AccountPreferences }): R
             onChange={(sound) => writeSetup({ ...setup, sound })}
           />
         </>
+      )}
+    </>
+  );
+}
+
+/** The Local voice agent (spec/07 § The voice agent): what hears, what thinks and what speaks. */
+function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
+  const hosts = usePresenceStore((s) => s.hosts);
+  const agent = preferences.voiceAgent;
+  const local = agent.setups.local;
+  const write = (next: LocalSetup): void =>
+    void patchShared('Voice agent', {
+      voiceAgent: { ...agent, setups: { ...agent.setups, local: next } },
+    });
+  const list = Object.values(hosts)
+    .map((h) => h.host?.ttsVoices?.[local.tts.backend])
+    .find((l) => l !== undefined);
+  const voices =
+    list !== undefined && 'voices' in list
+      ? list.voices.map((v) => ({ id: v.id, label: v.name }))
+      : undefined;
+  const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
+  return (
+    <>
+      <Row title="Provider" testID="voice-provider" stack>
+        <Chips
+          options={VoiceAgentProvider.options}
+          selected="local"
+          labelOf={(p) => VOICE_AGENT_PROVIDER_LABEL[p]}
+          testIDPrefix="voice-agent-provider"
+          labelPrefix="Voice agent provider"
+          onSelect={(p) =>
+            void patchShared('Voice agent', { voiceAgent: { ...agent, provider: p } })
+          }
+        />
+      </Row>
+      <Row title="Speech to text" testID="voice-local-stt-row" stack>
+        <Chips
+          options={SpeechToTextEngine.options}
+          selected={local.stt.engine}
+          labelOf={(e) => SPEECH_TO_TEXT_LABEL[e]}
+          testIDPrefix="voice-local-stt"
+          labelPrefix="Speech to text"
+          onSelect={(engine) => write({ ...local, stt: { engine } })}
+        />
+      </Row>
+      <Row title="Model" testID="voice-local-model-row" stack>
+        <Chips
+          options={LOCAL_MODELS.map(modelKey)}
+          selected={modelKey(local.model)}
+          labelOf={(k) => LOCAL_MODELS.find((m) => modelKey(m) === k)?.label ?? k}
+          testIDPrefix="voice-local-model"
+          labelPrefix="Model"
+          onSelect={(k) => {
+            const m = LOCAL_MODELS.find((x) => modelKey(x) === k)!;
+            write({ ...local, model: { provider: m.provider, id: m.id } });
+          }}
+        />
+      </Row>
+      <Row title="Text to speech" testID="voice-local-tts-row" stack>
+        <Chips
+          options={TtsBackendId.options}
+          selected={local.tts.backend}
+          labelOf={(b) => TTS_BACKEND_LABEL[b]}
+          testIDPrefix="voice-local-tts"
+          labelPrefix="Text to speech"
+          onSelect={(backend) => write({ ...local, tts: { backend } })}
+        />
+      </Row>
+      <Row title="Voice" testID="voice-local-voice-row" stack>
+        <CatalogPicker
+          items={voices}
+          value={local.tts.voice}
+          placeholder="Engine default"
+          disabled={voices === undefined}
+          testID="voice-local-voice"
+          onSelect={(voice) => write({ ...local, tts: { ...local.tts, voice } })}
+        />
+      </Row>
+    </>
+  );
+}
+
+function VoiceAgentRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
+  const agent = preferences.voiceAgent;
+  return (
+    <>
+      {agent.provider === 'local' ? (
+        <LocalAgentRows preferences={preferences} />
+      ) : (
+        <HostedAgentRows provider={agent.provider} preferences={preferences} />
       )}
       <TextPromptLink layer="voice-instructions" preferences={preferences} />
       <TextPromptLink layer="voice-relay-handoff-answer" preferences={preferences} />
