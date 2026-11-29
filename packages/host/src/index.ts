@@ -4036,7 +4036,7 @@ async function startHost(
         // here: the session ends at once, whether its line is open or held.
         // Redelivery of an end already done finds no session, and that is fine.
         if (audioServer?.sessionById(event.sessionId) !== undefined) {
-          audioServer.endSession(event.sessionId);
+          audioServer.endSessionNow(event.sessionId);
         }
         return;
       }

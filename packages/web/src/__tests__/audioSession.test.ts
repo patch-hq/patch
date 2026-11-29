@@ -420,21 +420,44 @@ describe('audioSession', () => {
     }
   });
 
-  it('closing the session lets scheduled speech finish before the audio context closes', async () => {
-    try {
-      const { session, ws } = await open(noopCallbacks());
-      vi.useFakeTimers();
-      const ctx = FakeAudioContext.instances.at(-1) as FakeAudioContext;
-      const close = vi.spyOn(ctx, 'close');
-      ws.emit('message', { data: new Int16Array(72_000).buffer });
-      session.end('spoken');
-      expect(close).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(3_100);
-      expect(close).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
+  it('End mid-sentence stops playback at once and drops audio still arriving', async () => {
+    const { session, ws } = await open(noopCallbacks());
+    const ctx = FakeAudioContext.instances.at(-1) as FakeAudioContext;
+    const close = vi.spyOn(ctx, 'close');
+    const create = vi.spyOn(ctx, 'createBufferSource');
+    ws.emit('message', { data: new Int16Array(72_000).buffer });
+    const scheduled = create.mock.calls.length;
+    const t0 = Date.now();
+    session.end('ended');
+    expect(close).toHaveBeenCalledOnce();
+    expect(Date.now() - t0).toBeLessThan(100);
+    ws.emit('message', { data: new Int16Array(72_000).buffer });
+    expect(create.mock.calls.length).toBe(scheduled);
   });
+
+  it.each([
+    ['', true],
+    ['ended', true],
+    ['transferred', true],
+    ['ended_by_agent', false],
+  ])(
+    'a host close with reason %j drops queued speech at once: %s (only the agent’s goodbye plays out)',
+    async (reason, closesAtOnce) => {
+      try {
+        const { ws } = await open(noopCallbacks());
+        vi.useFakeTimers();
+        const ctx = FakeAudioContext.instances.at(-1) as FakeAudioContext;
+        const close = vi.spyOn(ctx, 'close');
+        ws.emit('message', { data: new Int16Array(72_000).buffer });
+        ws.emit('close', { reason });
+        expect(close).toHaveBeenCalledTimes(closesAtOnce ? 1 : 0);
+        vi.advanceTimersByTime(3_100);
+        expect(close).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('a binary message plays back as TTS PCM16 (no callback dispatch)', async () => {
     const onError = vi.fn();

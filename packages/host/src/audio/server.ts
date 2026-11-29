@@ -99,6 +99,8 @@ const CLOSE_AUTH_FAILED = 4401;
 const CLOSE_NORMAL = 1000;
 /** Close reason the clients read as 'the agent hung up' (spec/07). */
 const END_BY_AGENT = 'ended_by_agent';
+/** Close reason for a call the user ended: every surface stops speaking at once (spec/07 § Ending a call). */
+const END_BY_USER = 'ended';
 
 /** Map an audio error code to its WS close code. Auth/token failures → 4401; everything else (frame/session/capacity/backend) → 4400. */
 /**
@@ -445,6 +447,8 @@ export interface AudioServerHandle {
    * session is not open.
    */
   endSession(sessionId: string): void;
+  /** The user ended the call (`voice.end_call_request`): closed with `ended`, and the surface stops speaking at once. */
+  endSessionNow(sessionId: string): void;
   close(): Promise<void>;
 }
 
@@ -643,6 +647,14 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   const hangUpByAgent = (active: ActiveSession): void => {
     if (active.callAnnounced === true) announceCall(active, false);
     endHere(active, CLOSE_NORMAL, END_BY_AGENT);
+  };
+
+  // spec/07 § Ending a call — the user hung up: the same end, but the device
+  // holding the call drops what it has queued instead of playing it out. The
+  // session's close shuts the provider (which cancels its response) and any TTS stream.
+  const hangUpByUser = (active: ActiveSession): void => {
+    if (active.callAnnounced === true) announceCall(active, false);
+    endHere(active, CLOSE_NORMAL, END_BY_USER);
   };
 
   // Forward-declared so the HTTP request handler (defined before the handle's
@@ -1786,6 +1798,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       const active = sessions.get(sessionId);
       if (!active) throw new Error(`no open call ${sessionId} to end`);
       hangUpByAgent(active);
+    },
+    endSessionNow(sessionId: string): void {
+      const active = sessions.get(sessionId);
+      if (!active) throw new Error(`no open call ${sessionId} to end`);
+      hangUpByUser(active);
     },
     async close(): Promise<void> {
       for (const [, active] of sessions) {

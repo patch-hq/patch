@@ -287,7 +287,12 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     sink.connect(audioCtx.destination);
   }
 
-  function cleanup(): void {
+  // One "end now" for the session: an End, a lost line, a failure or a host
+  // close drops whatever is queued and stops at once. Only the agent's own
+  // hang-up (`ended_by_agent`, said after its goodbye) lets queued speech play
+  // out, as does a spoken alert's natural finish (its `tts_end` is held back
+  // until the speech has been heard, so nothing is left to drop by then).
+  function cleanup(drain = false): void {
     if (closed) return;
     closed = true;
     if (pendingEnd) clearTimeout(pendingEnd.timer);
@@ -301,15 +306,16 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
       /* best-effort */
     }
     if (stream) for (const t of stream.getTracks()) t.stop();
-    // Closing the context drops whatever it has not yet played: let the speech
-    // already scheduled finish first.
+    // Closing the context drops whatever it has not yet played.
     const closeCtx = (): void => void audioCtx.close().catch(() => {});
-    const wait = unplayedMs();
+    const wait = drain ? unplayedMs() : 0;
     if (wait > 0) setTimeout(closeCtx, wait);
     else closeCtx();
   }
 
   ws.addEventListener('message', (evt: MessageEvent) => {
+    // Nothing more is played once the session has ended: frames still in flight are dropped.
+    if (closed) return;
     if (typeof evt.data !== 'string') {
       // Binary frame = TTS PCM16 @ 24 kHz.
       const ab = evt.data instanceof ArrayBuffer ? evt.data : null;
@@ -437,7 +443,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
       }
     });
     ws.addEventListener('close', (ev: CloseEvent) => {
-      cleanup();
+      cleanup(ev.reason === 'ended_by_agent');
       callbacks.onClose(ev.reason || undefined);
     });
   });
