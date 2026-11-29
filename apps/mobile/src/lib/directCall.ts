@@ -300,10 +300,13 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
   }
   const resolved = resolveDirectCall(report, prefs.directCall, prefs.voiceTones);
   if (!resolved.ok) {
-    // A choice to make in Settings opens it — Settings shows what to change —
-    // rather than only refusing (spec/07 § Direct calls).
+    // Nothing starts, and the reason is said where the user is, with the way
+    // to the setting as an action (spec/07 § Direct calls).
     if (resolved.settings) {
-      (deps.openSetup ?? (() => router.push('/settings/voice' as Href)))();
+      useUiStore.getState().pushInvitation(`Cannot call direct: ${resolved.reason}`, {
+        label: 'Voice settings',
+        run: deps.openSetup ?? (() => router.push('/settings/voice' as Href)),
+      });
       return;
     }
     useUiStore.getState().pushError(`Cannot call direct: ${resolved.reason}`);
