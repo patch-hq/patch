@@ -44,12 +44,12 @@ export function isRelayablePath(path: string): boolean {
   if (!path.startsWith('/api/') || path.includes('..') || path.includes('//')) return false;
   const bare = path.split('?')[0]!;
   if (bare === '/api/auth/me') return true;
-  // A chat on another machine is archived, hidden or moved through the server,
-  // which forwards to its owner: the chat ops a host's CLI relays (stop/send
-  // have their own host-to-host path). The account-wide chat list is how the CLI
-  // turns a name or id prefix into a chat id for those.
+  // A chat on another machine is archived, hidden, moved, renamed or pinned
+  // through the server, which forwards to its owner: the chat ops a host's CLI
+  // relays (stop/send have their own host-to-host path). The account-wide chat
+  // list is how the CLI turns a name or id prefix into a chat id for those.
   if (bare === '/api/chats') return true;
-  if (/^\/api\/chats\/[^/]+\/(archive|hide|move)$/.test(bare)) return true;
+  if (/^\/api\/chats\/[^/]+\/(archive|hide|move|rename|pin)$/.test(bare)) return true;
   return ALLOWED_PREFIXES.some((p) => bare === p || bare.startsWith(p + '/'));
 }
 
