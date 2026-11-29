@@ -2081,6 +2081,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     registry,
     hostLink,
     claudeSettings: (hostId) => wsHub.claudeSettingsFor(hostId),
+    offeredComponents: (hostId) => wsHub.offeredComponents(hostId),
   });
 
   registerHostReplaceRoutes(app, {

@@ -78,6 +78,53 @@ describe('host control routes', () => {
     });
   }
 
+  it('refuses a component the host does not offer instead of a silent 202', async () => {
+    const { app, link, headers } = await boot();
+    try {
+      link.addOnlineHost('host-b');
+      link.emit(
+        {
+          type: 'host.host',
+          voiceKeys: { gemini: false, openai: false, groq: false },
+          voiceLocal: { whisper: false, parakeet: false, kokoro: false },
+          voiceCatalog: {},
+          hostId: 'host-b',
+          hostName: 'box-b',
+          platform: 'linux',
+          arch: 'x64',
+          hostVersion: '0.0.0',
+          updateAvailable: false,
+          permissionModeDefault: 'auto',
+          permissionOverrides: 0,
+          runsManager: false,
+          audioRelayHost: '127.0.0.1:3003',
+          backends: [],
+          components: [{ id: 'whisper', label: 'Whisper', bytes: 1, state: 'not-installed' }],
+        } as never,
+        'host-b',
+      );
+      const sentBefore = link.sent.length;
+      const bad = await app.inject({
+        method: 'POST',
+        url: '/api/hosts/components/install',
+        headers,
+        payload: { componentId: 'bogus', hostId: 'host-b' },
+      });
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json().error).toBe('component_not_offered');
+      expect(link.sent.length).toBe(sentBefore);
+      const ok = await app.inject({
+        method: 'POST',
+        url: '/api/hosts/components/install',
+        headers,
+        payload: { componentId: 'whisper', hostId: 'host-b' },
+      });
+      expect(ok.statusCode).toBe(202);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('refuses unknown, offline, malformed and unauthenticated calls without sending', async () => {
     const { app, link, headers } = await boot();
     try {

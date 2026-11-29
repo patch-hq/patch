@@ -65,6 +65,8 @@ export interface HostControlRoutesDeps {
   hostLink: HostLink;
   /** The last Claude Code settings snapshot a host published, if it has. */
   claudeSettings: (hostId: string) => ClaudeSettingsListEvent | undefined;
+  /** Component ids the host last reported it offers; undefined if it has not reported. */
+  offeredComponents: (hostId: string) => string[] | undefined;
 }
 
 export function registerHostControlRoutes(app: FastifyInstance, deps: HostControlRoutesDeps): void {
@@ -94,6 +96,20 @@ export function registerHostControlRoutes(app: FastifyInstance, deps: HostContro
           message: `${frame.hostId} is offline`,
           hostId: frame.hostId,
         });
+      }
+      // The host's own refusal of an unknown component goes out-of-band to
+      // surfaces, never back to this caller, so a bad id would be a silent 202.
+      // Refuse it here against what the host reported it offers.
+      if (frame.type === 'host.component_install' || frame.type === 'host.component_remove') {
+        const componentId = (frame as { componentId: string }).componentId;
+        const offered = deps.offeredComponents(frame.hostId);
+        if (offered && !offered.includes(componentId)) {
+          return reply.code(400).send({
+            error: 'component_not_offered',
+            message: `${frame.hostId} does not offer component "${componentId}" (offers: ${offered.join(', ') || 'none'})`,
+            hostId: frame.hostId,
+          });
+        }
       }
       deps.hostLink.sendTo(frame.hostId, auth.surfaceId, frame);
       deps.logger.info(
