@@ -22,6 +22,12 @@ vi.mock('../lib/voiceReadiness.js', async (orig) => ({
 }));
 vi.mock('../lib/callSound.js', () => ({ playCallSound: vi.fn(), syncCallSoundLoop: vi.fn() }));
 
+// jsdom has no microphone; the direct call keeps its line only if one opens.
+vi.mock('../lib/voiceRecorder.js', async (orig) => ({
+  ...(await orig<typeof import('../lib/voiceRecorder.js')>()),
+  startRecording: async () => ({ cancel: () => {}, onPcm: () => {}, onLevel: () => {} }),
+}));
+
 const item = (id: string) => ({ id, label: id });
 const host = {
   hostId: 'h1',
