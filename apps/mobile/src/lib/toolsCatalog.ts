@@ -246,6 +246,28 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'screen?: string, page?: string',
   },
   {
+    name: patchToolId('patch_show_card'),
+    label: 'patch_show_card',
+    category: 'patch',
+    description:
+      'Leaves a small glance card on idle screens and in the app, until dismissed or expired.',
+    params: 'text: string, detail?: string, until?: string, screens?: string[]',
+  },
+  {
+    name: patchToolId('patch_list_cards'),
+    label: 'patch_list_cards',
+    category: 'patch',
+    description: 'Reads the glance cards showing now.',
+    params: '(no params)',
+  },
+  {
+    name: patchToolId('patch_dismiss_card'),
+    label: 'patch_dismiss_card',
+    category: 'patch',
+    description: 'Takes a glance card down everywhere.',
+    params: 'card?: string',
+  },
+  {
     name: patchToolId('patch_wake_me'),
     label: 'patch_wake_me',
     category: 'patch',

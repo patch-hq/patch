@@ -426,6 +426,9 @@ export const api = {
   /** spec/16 § Timers and alarms — pause, resume, add time, rename or cancel one. */
   timerAction: (req: TimerRequest) =>
     request<{ ok: true; message: string }>('/api/timers', { method: 'POST', body: req }),
+  /** spec/16 § Glance cards — dismiss one; it goes from every screen and app. */
+  dismissCard: (id: string) =>
+    request<{ ok: true }>(`/api/cards/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** spec/16 § Setting a device up — a long-lived device token for a screen, shown once. */
   addScreen: (label: string) =>
     request<{ surfaceId: string; label: string; token: string }>('/api/devices', {

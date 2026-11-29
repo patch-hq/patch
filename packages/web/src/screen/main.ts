@@ -9,7 +9,7 @@
 import './screen.css';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
-import type { ScreenPage } from '@patch/wire';
+import type { GlanceCard, ScreenPage } from '@patch/wire';
 import {
   chooseView,
   clockText,
@@ -47,6 +47,7 @@ const state = {
   focus: null as string | null,
   active: null as string | null,
   timers: [] as ScreenTimer[],
+  cards: [] as GlanceCard[],
   /** The server's clock minus this one's, from the last `timers` frame. */
   skewMs: 0,
 };
@@ -77,7 +78,10 @@ const stageEl = el('div', 'stage');
 const idleEl = el('div', 'idle');
 const idleTime = el('div', 'time');
 const idleDay = el('div', 'day');
-idleEl.append(idleTime, idleDay);
+const idleCards = el('div', 'cards');
+idleEl.append(idleTime, idleDay, idleCards);
+/** The same cards as a thin strip under a page, when a page is showing. */
+const stripEl = el('div', 'cards strip');
 const oneEl = el('div', 'wrap');
 const oneLabel = el('div', 'label');
 const ringEl = el('div', 'ring');
@@ -116,7 +120,7 @@ const dismissFull = button('dismiss-full', '×', () => {
   if (state.active) dismissPage(state.active);
 });
 const statusEl = el('div', 'status');
-document.body.append(nowEl, tabsEl, stageEl, bubblesEl, alarmEl, dismissFull, statusEl);
+document.body.append(nowEl, tabsEl, stageEl, stripEl, bubblesEl, alarmEl, dismissFull, statusEl);
 
 function svgCircle(stroke: string): SVGCircleElement {
   const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -152,6 +156,10 @@ function showStatus(text: string, hold = false): void {
 
 function dismissPage(pageId: string): void {
   send({ type: 'screen_dismissed', pageId });
+}
+
+function dismissCard(cardId: string): void {
+  send({ type: 'card_dismissed', cardId });
 }
 
 async function timersApi(body: Record<string, unknown>): Promise<void> {
@@ -335,6 +343,21 @@ function syncTabs(active: ScreenPage | null): void {
   );
 }
 
+/** A card is a button: tap it and it is gone from every screen and app. */
+function syncCards(container: HTMLElement): void {
+  const signature = JSON.stringify(state.cards);
+  if (container.dataset['signature'] === signature) return;
+  container.dataset['signature'] = signature;
+  container.replaceChildren(
+    ...state.cards.map((c) => {
+      const card = button('card', '', () => dismissCard(c.id));
+      card.append(el('span', 'dot'), el('span', 'text', c.text));
+      if (c.detail !== undefined) card.append(el('span', 'detail', c.detail));
+      return card;
+    }),
+  );
+}
+
 // --- the alarm sound -------------------------------------------------------
 
 let audio: AudioContext | null = null;
@@ -389,6 +412,8 @@ function render(): void {
   boxEl.hidden = view.kind !== 'page';
   alarmEl.hidden = view.kind !== 'alarm';
   dismissFull.hidden = !full;
+  idleCards.hidden = view.kind !== 'idle' || state.cards.length === 0;
+  stripEl.hidden = !page || full || state.cards.length === 0;
 
   const clock = clockText(new Date(now));
   if (view.kind === 'idle') {
@@ -421,6 +446,8 @@ function render(): void {
 
   syncPages(page);
   syncTabs(page);
+  syncCards(idleCards);
+  syncCards(stripEl);
   syncBubbles(view.kind === 'page' || view.kind === 'idle' ? view.bubbles : [], now);
 }
 
@@ -441,6 +468,7 @@ function connect(deviceId: string): void {
         state.pages = frame.pages;
         state.active = pickActive(frame.pages, frame.focus, state.focus, state.active);
         state.focus = frame.focus;
+        state.cards = frame.cards;
         break;
       }
       case 'timers': {

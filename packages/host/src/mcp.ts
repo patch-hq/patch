@@ -614,6 +614,66 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     async (args) => screenCall({ action: 'remove', ...args }),
   );
 
+  // ---- glance cards (patch_show_card / list_cards / dismiss_card) ----
+  // A small note on idle screens ("Bins out tonight"); a scheduled job or any
+  // chat can leave one. Tapping it dismisses it everywhere.
+  const CARD_WHICH =
+    'Which card: its id or text (from patch_list_cards). Empty when only one is showing.';
+  server.registerTool(
+    'patch_show_card',
+    {
+      description:
+        'Leave a small glance card on the user\'s idle screens and in the app, e.g. "Bins out tonight". Use it for a short reminder they should notice in passing, not for anything that needs a page (use patch_show_on_screen). The user taps it to dismiss it, which dismisses it everywhere. Give `until` so it goes by itself when it stops being true. Returns the card id.',
+      inputSchema: {
+        text: z.string().describe('The note, a few words (120 characters at most).'),
+        detail: z.string().optional().describe('A short line under it (300 characters at most).'),
+        until: z
+          .string()
+          .optional()
+          .describe(
+            'When it expires, with its UTC offset, ISO 8601 (2026-12-04T22:00:00+00:00). Absent: it stays until dismissed.',
+          ),
+        screens: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'The screens it is for, by name or id (from patch_list_screens). Absent: every screen.',
+          ),
+      },
+    },
+    async ({ text, detail, until, screens }) => {
+      let untilMs: number | undefined;
+      if (until !== undefined) {
+        untilMs = Date.parse(until);
+        if (Number.isNaN(untilMs)) throw new Error(`"${until}" is not a time.`);
+      }
+      return screenCall({
+        action: 'show_card',
+        text,
+        ...(detail !== undefined ? { detail } : {}),
+        ...(untilMs !== undefined ? { until: untilMs } : {}),
+        ...(screens !== undefined ? { screens } : {}),
+      });
+    },
+  );
+  server.registerTool(
+    'patch_list_cards',
+    {
+      description:
+        'The glance cards showing now, with where each is and when it expires. Read-only.',
+      inputSchema: {},
+    },
+    async () => screenCall({ action: 'list_cards' }),
+  );
+  server.registerTool(
+    'patch_dismiss_card',
+    {
+      description: 'Take a glance card down, everywhere.',
+      inputSchema: { card: z.string().optional().describe(CARD_WHICH) },
+    },
+    async (args) => screenCall({ action: 'dismiss_card', ...args }),
+  );
+
   // ---- patch_wake_status --------------------------------------------------
   server.registerTool(
     'patch_wake_status',

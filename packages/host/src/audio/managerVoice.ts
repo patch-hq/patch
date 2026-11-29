@@ -53,6 +53,9 @@ export const LIST_SCREENS_TOOL_NAME = 'list_screens';
 export const SHOW_ON_SCREEN_TOOL_NAME = 'show_on_screen';
 export const UPDATE_SCREEN_TOOL_NAME = 'update_screen';
 export const REMOVE_FROM_SCREEN_TOOL_NAME = 'remove_from_screen';
+export const SHOW_CARD_TOOL_NAME = 'show_card';
+export const LIST_CARDS_TOOL_NAME = 'list_cards';
+export const DISMISS_CARD_TOOL_NAME = 'dismiss_card';
 
 export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
   {
@@ -232,6 +235,32 @@ export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
     ),
   },
   {
+    name: SHOW_CARD_TOOL_NAME,
+    description:
+      'Leave a small note on the idle screens, like "Bins out tonight". Answers at once with the ' +
+      'card id. The user taps it to dismiss it.',
+    schema: stringParamsSchema(
+      {
+        text: 'The note, a few words.',
+        detail: 'A short line under it; otherwise empty.',
+        until: 'When it goes by itself, London local, ISO (2026-12-04T22:00:00); otherwise empty.',
+        screens: 'The screens it is for, names separated by commas; empty for every screen.',
+      },
+      ['text'],
+    ),
+  },
+  {
+    name: LIST_CARDS_TOOL_NAME,
+    description: 'Read the notes showing on the screens. Answers at once. It changes nothing.',
+    schema: stringParamsSchema({}, []),
+  },
+  {
+    name: DISMISS_CARD_TOOL_NAME,
+    description:
+      'Take a note down from every screen. Say which by its text or id; empty when only one is showing.',
+    schema: stringParamsSchema({ card: "The card's text or id; empty when only one." }, []),
+  },
+  {
     name: ASK_AGENT_TOOL_NAME,
     description:
       "Hand real work to the Manager's own agent: research, changes to code or files, anything that " +
@@ -292,7 +321,8 @@ export const MANAGER_TOOLS_RULE =
   `and to hear how the timers are going call ${LIST_TIMERS_TOOL_NAME} — asking about a timer never ` +
   `sets a new one. To put something on a screen call ${SHOW_ON_SCREEN_TOOL_NAME}, to change it ` +
   `${UPDATE_SCREEN_TOOL_NAME}, to take it off ${REMOVE_FROM_SCREEN_TOOL_NAME}, and to see the ` +
-  `screens ${LIST_SCREENS_TOOL_NAME}. A request to log, add or remind is one of these ` +
+  `screens ${LIST_SCREENS_TOOL_NAME}; for a short note on the idle screens call ` +
+  `${SHOW_CARD_TOOL_NAME}, to see them ${LIST_CARDS_TOOL_NAME}, to take one down ${DISMISS_CARD_TOOL_NAME}. A request to log, add or remind is one of these ` +
   `— never go looking for a chat for it. The call started with every open chat listed; to find a chat call ${FIND_CHATS_TOOL_NAME}, and for a fresh or longer list call ${LIST_OPEN_CHATS_TOOL_NAME}; to say how ` +
   `one is getting on call ${CHAT_STATUS_TOOL_NAME}; to tell or ask an existing chat something call ` +
   `${SEND_TO_CHAT_TOOL_NAME} with the chat and the message, phrased for that chat. Only when the ` +
@@ -372,6 +402,26 @@ function seconds(args: Record<string, string>, key: string): number | undefined 
 }
 
 function screenRequest(name: string, args: Record<string, string>): ScreenRequest {
+  if (name === LIST_CARDS_TOOL_NAME) return { action: 'list_cards' };
+  if (name === DISMISS_CARD_TOOL_NAME) {
+    return { action: 'dismiss_card', card: (args['card'] ?? '').trim() };
+  }
+  if (name === SHOW_CARD_TOOL_NAME) {
+    const detail = (args['detail'] ?? '').trim();
+    const untilRaw = (args['until'] ?? '').trim();
+    const names = (args['screens'] ?? '')
+      .split(',')
+      .map((n) => n.trim())
+      .filter((n) => n !== '');
+    return {
+      action: 'show_card',
+      text: (args['text'] ?? '').trim(),
+      ...(detail !== '' ? { detail } : {}),
+      // London local, as for an alarm.
+      ...(untilRaw !== '' ? { until: londonToEpoch(untilRaw) } : {}),
+      ...(names.length > 0 ? { screens: names } : {}),
+    };
+  }
   const screen = (args['screen'] ?? '').trim();
   const page = (args['page'] ?? '').trim();
   const flag = (key: string): boolean | undefined => {
@@ -589,7 +639,10 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
         name === LIST_SCREENS_TOOL_NAME ||
         name === SHOW_ON_SCREEN_TOOL_NAME ||
         name === UPDATE_SCREEN_TOOL_NAME ||
-        name === REMOVE_FROM_SCREEN_TOOL_NAME
+        name === REMOVE_FROM_SCREEN_TOOL_NAME ||
+        name === SHOW_CARD_TOOL_NAME ||
+        name === LIST_CARDS_TOOL_NAME ||
+        name === DISMISS_CARD_TOOL_NAME
       ) {
         return deps.screens(screenRequest(name, args));
       }

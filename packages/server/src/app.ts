@@ -74,6 +74,7 @@ import type { Timer } from '@patch/wire';
 import { TimerService } from './timers.js';
 import { ScreenService } from './screens.js';
 import { registerTimerRoutes } from './timer-routes.js';
+import { registerCardRoutes } from './card-routes.js';
 import { registerChatRoutes } from './chat-routes.js';
 import { BatchStore } from './batch/store.js';
 import { registerBatchRoutes } from './batch/routes.js';
@@ -1157,6 +1158,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     onChatLinkLost: (chatId) => chatCompletionNotifier.hostLinkLost(chatId),
     ...(accountSettings ? { sharedSettings: () => accountSettings.changedEvent() } : {}),
     timersSnapshot: () => ({ type: 'timers.changed', timers: timers.list() }),
+    cardsSnapshot: () => ({ type: 'cards.changed', cards: screens.allCards() }),
     registry,
     presence,
     hostLink,
@@ -1287,8 +1289,17 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         .map((s) => ({ id: s.surfaceId, label: s.label })),
     isOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
     onChanged: (id) => deviceControl?.syncScreen(id),
+    onCardsChanged: () => {
+      deviceControl?.syncScreens();
+      void wsHub.sendToAll({ type: 'cards.changed', cards: screens.allCards() });
+    },
+    ...(opts.nowMs ? { now: opts.nowMs } : {}),
   });
-  app.addHook('onClose', async () => timers.close());
+  registerCardRoutes(app, { registry, screens });
+  app.addHook('onClose', async () => {
+    timers.close();
+    screens.close();
+  });
   registerCrossHostBridge({
     logger: log.child({ component: 'cross-host' }),
     timers,

@@ -58,13 +58,25 @@ export const TOOL_GROUPS: readonly ToolGroupInfo[] = [
   {
     id: 'screens',
     label: 'Screens',
-    description: 'See the screens, put a page on one, change it and take it off',
-    tools: ['list_screens', 'show_on_screen', 'update_screen', 'remove_from_screen'],
+    description:
+      'See the screens, put a page on one, change it and take it off; leave a small card on idle screens',
+    tools: [
+      'list_screens',
+      'show_on_screen',
+      'update_screen',
+      'remove_from_screen',
+      'show_card',
+      'list_cards',
+      'dismiss_card',
+    ],
     agentTools: [
       'patch_list_screens',
       'patch_show_on_screen',
       'patch_update_screen',
       'patch_remove_from_screen',
+      'patch_show_card',
+      'patch_list_cards',
+      'patch_dismiss_card',
     ],
   },
   {

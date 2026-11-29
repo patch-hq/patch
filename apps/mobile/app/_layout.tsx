@@ -51,6 +51,7 @@ import {
 import { HandoverChip } from '../src/components/HandoverChip';
 import { ErrorToasts } from '../src/components/ErrorToasts';
 import { TimersBar } from '../src/components/TimersBar';
+import { CardsBar } from '../src/components/CardsBar';
 import { PermissionExplainerModal } from '../src/components/PermissionExplainerModal';
 import { fonts, useTheme } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
@@ -371,7 +372,12 @@ export default function RootLayout(): React.ReactElement | null {
           <CallStrip />
           <RemoteCallPill />
           {/* The display draws the timers itself (spec/16 § Screens). */}
-          {pathname === '/screen' ? null : <TimersBar />}
+          {pathname === '/screen' ? null : (
+            <>
+              <TimersBar />
+              <CardsBar />
+            </>
+          )}
           <Stack screenOptions={{ headerShown: false }}>
             {/* New-chat is an INLINE flow — no slide-up-from-the-bottom animation
               and no dimmed/black overlay. It appears instantly, matching the

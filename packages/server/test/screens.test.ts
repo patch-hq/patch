@@ -1,7 +1,7 @@
 // The screen store (spec/16 § Screens): which screen an action means, what it
 // does to the pages, and that it survives a restart.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,8 @@ describe('ScreenService', () => {
   let known: ScreenInfo[];
   let online: Set<string>;
   let changed: string[];
+  let cardChanges: number;
+  let clock: number;
 
   const make = (): ScreenService =>
     new ScreenService({
@@ -24,6 +26,8 @@ describe('ScreenService', () => {
       screens: () => known,
       isOnline: (id) => online.has(id),
       onChanged: (id) => changed.push(id),
+      onCardsChanged: () => cardChanges++,
+      now: () => clock,
     });
 
   const ask = (
@@ -37,6 +41,8 @@ describe('ScreenService', () => {
     known = [{ id: 'k1', label: 'Kitchen' }];
     online = new Set(['k1']);
     changed = [];
+    cardChanges = 0;
+    clock = 1_000_000;
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -118,7 +124,7 @@ describe('ScreenService', () => {
     expect(svc.state('k1').focus).toBe(a!.id);
     const last = ask(svc, { action: 'remove' });
     expect(last.message).toMatch(/shows the clock/);
-    expect(svc.state('k1')).toEqual({ pages: [], focus: null });
+    expect(svc.state('k1')).toEqual({ pages: [], focus: null, cards: [] });
     expect(ask(svc, { action: 'remove' }).message).toMatch(/Nothing is showing on Kitchen/);
   });
 
@@ -155,5 +161,84 @@ describe('ScreenService', () => {
 
     writeFileSync(file, '{not json');
     expect(() => make()).toThrow();
+  });
+
+  describe('glance cards', () => {
+    it('shows a card to every screen, lists it and tells everyone', () => {
+      known = [...known, { id: 'h1', label: 'Hall' }];
+      const svc = make();
+      const out = ask(svc, { action: 'show_card', text: 'Bins out tonight', detail: 'Green too' });
+      expect(out.ok).toBe(true);
+      expect(svc.cardsFor('k1')).toHaveLength(1);
+      expect(svc.cardsFor('h1')[0]).toMatchObject({
+        text: 'Bins out tonight',
+        detail: 'Green too',
+      });
+      expect(svc.state('k1').cards).toHaveLength(1);
+      expect(cardChanges).toBe(1);
+      expect(ask(svc, { action: 'list_cards' }).message).toMatch(/Bins out tonight.*every screen/);
+    });
+
+    it('aims a card at the screens it names and refuses one it cannot find', () => {
+      known = [...known, { id: 'h1', label: 'Hall' }];
+      const svc = make();
+      expect(ask(svc, { action: 'show_card', text: 'Hi', screens: ['hall'] }).ok).toBe(true);
+      expect(svc.cardsFor('h1')).toHaveLength(1);
+      expect(svc.cardsFor('k1')).toHaveLength(0);
+      const bad = ask(svc, { action: 'show_card', text: 'Hi', screens: ['Attic'] });
+      expect(bad.ok).toBe(false);
+      expect(bad.message).toMatch(/No screen is called "Attic"/);
+    });
+
+    it('refuses empty, over-long and already-expired cards', () => {
+      const svc = make();
+      expect(ask(svc, { action: 'show_card', text: ' ' }).ok).toBe(false);
+      expect(ask(svc, { action: 'show_card', text: 'x'.repeat(121) }).ok).toBe(false);
+      expect(ask(svc, { action: 'show_card', text: 'a', until: clock - 1 }).message).toMatch(
+        /already passed/,
+      );
+      expect(cardChanges).toBe(0);
+    });
+
+    it('dismissing a card removes it everywhere; by text, id or the only one', () => {
+      const svc = make();
+      ask(svc, { action: 'show_card', text: 'Bins' });
+      ask(svc, { action: 'show_card', text: 'Post' });
+      expect(ask(svc, { action: 'dismiss_card' }).message).toMatch(/Which card/);
+      expect(ask(svc, { action: 'dismiss_card', card: 'bins' }).ok).toBe(true);
+      const left = svc.allCards();
+      expect(left.map((c) => c.text)).toEqual(['Post']);
+      expect(svc.dismissCard('nope')).toBe(false);
+      expect(svc.dismissCard(left[0]!.id)).toBe(true);
+      expect(ask(svc, { action: 'dismiss_card' }).ok).toBe(false);
+    });
+
+    it('drops an expired card by itself and tells everyone, without anyone asking', () => {
+      vi.useFakeTimers();
+      try {
+        const svc = make();
+        ask(svc, { action: 'show_card', text: 'Short', until: clock + 5_000 });
+        ask(svc, { action: 'show_card', text: 'Stays' });
+        cardChanges = 0;
+        clock += 5_001;
+        vi.advanceTimersByTime(5_001);
+        expect(svc.allCards().map((c) => c.text)).toEqual(['Stays']);
+        expect(cardChanges).toBe(1);
+        svc.close();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps cards across a restart and drops those that expired meanwhile', () => {
+      const svc = make();
+      ask(svc, { action: 'show_card', text: 'Stays' });
+      ask(svc, { action: 'show_card', text: 'Goes', until: clock + 1000 });
+      svc.close();
+      clock += 2000;
+      const again = make();
+      expect(again.allCards().map((c) => c.text)).toEqual(['Stays']);
+      again.close();
+    });
   });
 });

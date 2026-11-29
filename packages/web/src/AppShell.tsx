@@ -25,6 +25,7 @@ import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThread
 import { ColumnDivider } from './components/ColumnDivider.js';
 import { OfflineBanner } from './components/OfflineBanner.js';
 import { TimersBar } from './components/TimersBar.js';
+import { CardsBar } from './components/CardsBar.js';
 import { initDesktopTimers } from './lib/desktopTimers.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
@@ -748,6 +749,7 @@ export function AppShell(): JSX.Element {
     <div className={`app-shell${zen ? ' zen' : ''}`} data-testid="app-shell">
       <OfflineBanner />
       <TimersBar />
+      <CardsBar />
       <ViewPositionSync ws={wsRef.current} />
       {/* App-level, not per-chat: the WS can be connected while every daemon
           is offline, and that is just as true on Jobs/Settings/New chat as it

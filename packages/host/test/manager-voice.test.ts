@@ -185,6 +185,30 @@ describe('screen tools', () => {
     ]);
   });
 
+  test('card tools pass the same request the agent tools send; until is London local', async () => {
+    const { deps, tools } = makeHost();
+    await tools.quick('show_card', {
+      text: 'Bins out tonight',
+      detail: 'Green bin too',
+      until: '2026-12-04T22:00:00',
+      screens: 'Kitchen, Hall',
+    });
+    await tools.quick('list_cards', {});
+    await tools.quick('dismiss_card', { card: '' });
+    const asked = (deps.screens as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
+    expect(asked).toEqual([
+      {
+        action: 'show_card',
+        text: 'Bins out tonight',
+        detail: 'Green bin too',
+        until: Date.parse('2026-12-04T22:00:00Z'),
+        screens: ['Kitchen', 'Hall'],
+      },
+      { action: 'list_cards' },
+      { action: 'dismiss_card', card: '' },
+    ]);
+  });
+
   test('a full-screen flag that is not true or false is refused before the server is asked', async () => {
     const { deps, tools } = makeHost();
     await expect(
@@ -195,7 +219,15 @@ describe('screen tools', () => {
 
   test('the Manager instruction names the screen tools', () => {
     const text = managerHostedInstruction();
-    for (const name of ['show_on_screen', 'update_screen', 'remove_from_screen', 'list_screens']) {
+    for (const name of [
+      'show_on_screen',
+      'update_screen',
+      'remove_from_screen',
+      'list_screens',
+      'show_card',
+      'list_cards',
+      'dismiss_card',
+    ]) {
       expect(text).toContain(name);
     }
   });
