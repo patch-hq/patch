@@ -81,8 +81,10 @@ describe('voiceAudioService — Android, module present', () => {
       muted: true,
       paused: false,
       transientFocus: false,
+      cost: '≈ $0.02',
     });
-    expect(update).toHaveBeenCalledWith('Manager', 'call', true, false, false);
+    // The notification prints the cost beside the call.
+    expect(update).toHaveBeenCalledWith('Manager', 'call', true, false, false, '≈ $0.02');
   });
 
   it('update carries a pause to the service, which releases the audio', async () => {
@@ -99,8 +101,9 @@ describe('voiceAudioService — Android, module present', () => {
       muted: false,
       paused: true,
       transientFocus: true,
+      cost: null,
     });
-    expect(update).toHaveBeenCalledWith('Manager', 'hands-free', false, true, true);
+    expect(update).toHaveBeenCalledWith('Manager', 'hands-free', false, true, true, null);
   });
 
   it('stop calls the native stop()', async () => {

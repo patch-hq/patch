@@ -3951,6 +3951,13 @@ if (voiceParam === 'call' || voiceParam === 'hands-free') {
   useVoiceStore.getState().setCallPhase('listening');
   const dropped = params.get('voiceLine');
   if (dropped !== null) useVoiceStore.getState().setCallUnaddressed(dropped);
+  // `?voiceCost=0.02` (or `0.02~` for an estimate) seeds the cost the host last sent.
+  const cost = params.get('voiceCost');
+  if (cost !== null) {
+    useVoiceStore
+      .getState()
+      .setCallCost({ usd: Number.parseFloat(cost), estimate: cost.endsWith('~') });
+  }
 }
 
 // `?remoteCall=mobile|web|desktop` seeds a call live on ANOTHER surface, so the

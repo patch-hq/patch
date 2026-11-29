@@ -136,7 +136,7 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     resolved: resolved.call,
     deps,
     startedAt: Date.now(),
-    meter: newDirectCallMeter(),
+    meter: newDirectCallMeter((cost) => useVoiceStore.getState().setCallCost(cost)),
   };
   reportDirectCallStart({ post: deps.post ?? api.voiceDirect, chatId }).catch((e: Error) =>
     useUiStore.getState().pushError(`The call's start was not recorded: ${e.message}`),

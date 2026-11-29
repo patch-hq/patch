@@ -420,6 +420,7 @@ async function placeCall(
       },
       phase: onLinePhase,
       contact: onLineContact,
+      cost: (cost) => useVoiceStore.getState().setCallCost(cost),
     },
     callClock,
   );

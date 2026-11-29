@@ -15,6 +15,7 @@ import {
   CALL_RESUME_WINDOW_MS,
   HEARTBEAT_LOST_AFTER_MS,
   heartbeatEcho,
+  type LiveCallCost,
   type AudioCallLogEvent,
   type AudioHeartbeatEvent,
 } from '../src/audio.js';
@@ -59,8 +60,12 @@ class Surface implements CallLineSurface {
   phases: Array<{ next: CallLinePhase; prev: CallLinePhase; reason?: string }> = [];
   open = true;
   contacts: boolean[] = [];
+  costs: LiveCallCost[] = [];
   contact(heard: boolean): void {
     this.contacts.push(heard);
+  }
+  cost(cost: LiveCallCost): void {
+    this.costs.push(cost);
   }
   dial(attempt: number, resumes: string | null): void {
     this.dials.push({ attempt, resumes });
@@ -294,6 +299,13 @@ describe('heartbeats', () => {
       sessionId: 's1',
       n: 7,
     });
+  });
+
+  test('the cost a heartbeat carries goes to the surface, and a heartbeat without one says nothing', () => {
+    live();
+    line.heartbeat(1, hb(1));
+    line.heartbeat(1, { ...hb(2), cost: { usd: 0.02, estimate: true } });
+    expect(surface.costs).toEqual([{ usd: 0.02, estimate: true }]);
   });
 
   test('three seconds without one shows lost contact; the line stays up and is never hung up', () => {

@@ -72,6 +72,7 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
   const bus = new EventEmitter();
   const dialled: Array<string | null> = [];
   const contacts: boolean[] = [];
+  const costs: unknown[] = [];
   const line: CallLine = new CallLine({
     dial: (attempt, resumes) => {
       dialled.push(resumes);
@@ -117,6 +118,7 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
       phases.push(next);
       bus.emit('phase', next);
     },
+    cost: (c) => costs.push(c),
     contact: (heard) => {
       contacts.push(heard);
       bus.emit('contact', heard);
@@ -161,6 +163,9 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
   await contactIs(true, 0);
 
   expect(contacts).toEqual([false, true]);
+  // The host's heartbeat carries the call's cost to the line the whole way through.
+  expect(costs.length).toBeGreaterThan(0);
+  expect(costs[0]).toEqual({ usd: 0, estimate: false });
   expect(phases.slice(mark)).toEqual([]);
   expect(dialled).toEqual([null]);
   expect(providerSockets).toBe(1);

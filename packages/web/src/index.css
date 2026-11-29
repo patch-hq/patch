@@ -14221,7 +14221,8 @@ input.browse-filter {
   background: #a9d391;
   opacity: 0.85;
 }
-.vb-timer {
+.vb-timer,
+.vb-cost {
   font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
   color: #cfc8b8;
   flex: 0 0 auto;

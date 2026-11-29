@@ -25,7 +25,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Ear, MicOff, MessageSquare, Pause, PhoneOff, Play } from 'lucide-react';
-import type { AudioSessionMode } from '@patch/wire/audio';
+import { formatCallCost, type AudioSessionMode } from '@patch/wire/audio';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
@@ -103,6 +103,11 @@ export function VoiceBar(): JSX.Element | null {
         <span className="vb-timer" data-testid="voice-bar-timer">
           {formatElapsed(Math.max(0, now - call.startedAt))}
         </span>
+        {call.cost ? (
+          <span className="vb-cost" data-testid="voice-bar-cost">
+            {formatCallCost(call.cost)}
+          </span>
+        ) : null}
         {direct ? (
           <span className="vb-setup" data-testid="voice-bar-setup">
             {direct.setup}

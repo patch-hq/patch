@@ -137,8 +137,47 @@ describe('handlers answer every request', () => {
         requestId: 'r1',
         ok: true,
         transcript: 'ok',
+        // Groq bills a request for at least 10 s, whatever its clip.
+        costUsd: (10 * 0.04) / 3600,
       },
     ]);
+  });
+
+  it('a transcription on an engine with no price says so, never a guess', async () => {
+    const sent: WireEvent[] = [];
+    const f = fakeFetch(new Response(JSON.stringify({ text: 'ok' })));
+    await handleDirectTranscribe(
+      {
+        type: 'patch.voice.direct_transcribe_request',
+        requestId: 'r1',
+        chatId: 'c1',
+        engine: 'elevenlabs',
+        audioBase64: 'AA==',
+      },
+      { key: keys({ elevenlabs: 'e' }), fetchImpl: f.fetch, logger },
+      (e) => sent.push(e),
+    );
+    expect(sent[0]).toMatchObject({ ok: true, costUsd: null });
+  });
+
+  it('a spoken piece is priced by its characters on its engine and model', async () => {
+    const sent: WireEvent[] = [];
+    const f = fakeFetch(new Response(new Uint8Array([1, 0, 2, 0])));
+    await handleDirectSpeak(
+      {
+        type: 'patch.voice.direct_speak_request',
+        requestId: 'r2',
+        chatId: 'c1',
+        engine: 'openai',
+        model: 'tts-1',
+        voice: 'alloy',
+        sound: {},
+        text: 'Hello there.',
+      },
+      { key: keys({ openai: 'o' }), fetchImpl: f.fetch, logger },
+      (e) => sent.push(e),
+    );
+    expect(sent[0]).toMatchObject({ ok: true, costUsd: (12 * 15) / 1_000_000 });
   });
 
   it('speech with no key answers key_missing', async () => {

@@ -12,7 +12,7 @@ import { VoiceBar, describeLine, HEARD_LINGER_MS } from '../components/VoiceBar.
 import { useVoiceStore, type PauseReason } from '../stores/voiceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import * as voiceController from '../lib/voiceController.js';
-import type { AudioSessionMode } from '@patch/wire/audio';
+import type { AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
 
 function base(mode: AudioSessionMode) {
   return {
@@ -29,6 +29,7 @@ function base(mode: AudioSessionMode) {
     phase: 'listening' as const,
     reconnecting: false,
     paused: null as PauseReason | null,
+    cost: null as LiveCallCost | null,
     direct: null as import('../stores/voiceStore.js').DirectCallBarState | null,
   };
 }
@@ -50,6 +51,22 @@ describe('voice bar', () => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('shows the running cost beside the timer, plain, and "≈" when it is an estimate', () => {
+    open('call', { cost: { usd: 0.0234, estimate: false } });
+    render(<VoiceBar />);
+    const timer = screen.getByTestId('voice-bar-timer');
+    expect(timer.nextElementSibling).toBe(screen.getByTestId('voice-bar-cost'));
+    expect(screen.getByTestId('voice-bar-cost').textContent).toBe('$0.023');
+    act(() => useVoiceStore.getState().setCallCost({ usd: 0.12, estimate: true }));
+    expect(screen.getByTestId('voice-bar-cost').textContent).toBe('≈ $0.12');
+  });
+
+  it('shows no cost until the host has said one', () => {
+    open('call');
+    render(<VoiceBar />);
+    expect(screen.queryByTestId('voice-bar-cost')).toBeNull();
   });
 
   it('is absent with no session', () => {

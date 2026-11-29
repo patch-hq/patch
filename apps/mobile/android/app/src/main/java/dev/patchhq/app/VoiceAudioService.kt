@@ -71,6 +71,7 @@ class VoiceAudioService : Service() {
     const val EXTRA_MODE = "mode"
     const val EXTRA_MUTED = "muted"
     const val EXTRA_PAUSED = "paused"
+    const val EXTRA_COST = "cost"
     const val EXTRA_TRANSIENT_FOCUS = "transientFocus"
     const val ACTION_START = "dev.patchhq.app.voice.START"
     const val ACTION_STOP = "dev.patchhq.app.voice.STOP"
@@ -116,6 +117,8 @@ class VoiceAudioService : Service() {
   private var mode: String = "call"
   private var muted: Boolean = false
   private var paused: Boolean = false
+  /** What the call has cost so far, as the app formats it; null until the host has said. */
+  private var cost: String? = null
   private var transientFocus: Boolean = false
   private var inForeground = false
 
@@ -165,6 +168,7 @@ class VoiceAudioService : Service() {
       muted = intent.getBooleanExtra(EXTRA_MUTED, false)
       Companion.muted = muted
       paused = intent.getBooleanExtra(EXTRA_PAUSED, false)
+      cost = intent.getStringExtra(EXTRA_COST)
       transientFocus = intent.getBooleanExtra(EXTRA_TRANSIENT_FOCUS, false)
     }
     ensureChannel()
@@ -402,7 +406,8 @@ class VoiceAudioService : Service() {
 
     val handsFree = mode == "hands-free"
     val label = if (paused) "Paused" else if (handsFree) "Hands-free" else "On call"
-    val status = if (chat.isNullOrBlank()) label else "$label · $chat"
+    val parts = listOfNotNull(label, chat?.takeIf { it.isNotBlank() }, cost?.takeIf { !paused })
+    val status = parts.joinToString(" · ")
 
     val builder =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

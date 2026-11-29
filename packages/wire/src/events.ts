@@ -10324,6 +10324,8 @@ export const PatchVoiceDirectTranscribeResponseEvent = z
     requestId: z.string().min(1),
     ok: z.boolean(),
     transcript: z.string().optional(),
+    /** What the request cost, in US dollars, present when `ok`; `null` = this engine and model have no price (spec/07 § Call cost). */
+    costUsd: z.number().nonnegative().nullable().optional(),
     error: DirectSpeechError.optional(),
   })
   .strict();
@@ -10352,6 +10354,8 @@ export const PatchVoiceDirectSpeakResponseEvent = z
     ok: z.boolean(),
     /** 24 kHz mono PCM16, base64, present when `ok`. */
     pcmBase64: z.string().optional(),
+    /** What the request cost, in US dollars, present when `ok`; `null` = this engine and model have no price (spec/07 § Call cost). */
+    costUsd: z.number().nonnegative().nullable().optional(),
     error: DirectSpeechError.optional(),
   })
   .strict();

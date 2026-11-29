@@ -916,10 +916,37 @@ export const HEARTBEAT_LOST_AFTER_MS = 3 * HEARTBEAT_INTERVAL_MS;
 export const CALL_RESUME_WINDOW_MS = 120_000;
 
 /**
+ * What a call has cost so far, in US dollars (spec/07 § Call cost). `estimate`
+ * is true when part of the price is not known until the call ends (ElevenLabs
+ * reports its charge only then), so the figure is what is known, shown with "≈".
+ */
+export const LiveCallCost = z
+  .object({ usd: z.number().nonnegative(), estimate: z.boolean() })
+  .strict();
+export type LiveCallCost = z.infer<typeof LiveCallCost>;
+
+/** Dollars as the call lines print them: pennies matter, so two significant figures below 10 cents. */
+export function formatUsd(usd: number): string {
+  if (usd === 0) return '$0';
+  // `toFixed` rather than printing the number: below 1e-6 a number prints as `5e-7`.
+  if (usd < 0.1) {
+    const sig = Number(usd.toPrecision(2));
+    const decimals = Math.min(20, Math.max(2, 1 - Math.floor(Math.log10(sig))));
+    return `$${sig.toFixed(decimals)}`.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  }
+  return `$${usd.toFixed(2)}`;
+}
+
+/** A call bar's running cost: `$0.02`, or `≈ $0.02` when it is an estimate. */
+export function formatCallCost(cost: LiveCallCost): string {
+  return `${cost.estimate ? '≈ ' : ''}${formatUsd(cost.usd)}`;
+}
+
+/**
  * Both ways on every app audio session. The host sends one every `HEARTBEAT_INTERVAL_MS`,
- * numbered from 0 per session and carrying the round trip it last measured;
- * the surface echoes each back with the same `n` and no `rttMs`, which is how
- * the host measures it.
+ * numbered from 0 per session and carrying the round trip it last measured and
+ * what the call has cost so far; the surface echoes each back with the same `n`
+ * and nothing else, which is how the host measures the round trip.
  */
 export const AudioHeartbeatEvent = z
   .object({
@@ -929,6 +956,8 @@ export const AudioHeartbeatEvent = z
     n: z.number().int().nonnegative(),
     /** Host → surface: the last round trip the host measured, in ms. */
     rttMs: z.number().nonnegative().optional(),
+    /** Host → surface: what the call has cost so far. Absent when nothing is known. */
+    cost: LiveCallCost.optional(),
   })
   .strict();
 export type AudioHeartbeatEvent = z.infer<typeof AudioHeartbeatEvent>;

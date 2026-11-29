@@ -11,6 +11,7 @@ import {
   type DirectTtsEngine,
 } from '@patch/wire/direct-call';
 import type { DirectCallUsage } from '@patch/wire';
+import { formatUsd, type LiveCallCost } from '@patch/wire/audio';
 
 /** Tokens one engine used, by kind, summed over the session. */
 export interface EngineTokens {
@@ -142,30 +143,39 @@ export interface DirectCallSpeech {
 
 const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'openai']);
 
+/** What Groq bills for one request: at least 10 s, whatever the clip's length; every other engine bills the audio. */
+export function billedSeconds(engine: DirectSttEngine, audioSeconds: number): number {
+  return engine === 'groq' ? Math.max(GROQ_MIN_BILLED_SECONDS, audioSeconds) : audioSeconds;
+}
+
+/** The dollars `billed` seconds of cloud speech to text cost; `null` when the engine or model has no price here. */
+export function directSttUsd(
+  engine: DirectSttEngine,
+  model: string,
+  billed: number,
+): number | null {
+  if (!CLOUD_ENGINES.has(engine)) return 0;
+  return sttCostUsd({ requests: 1, audioSeconds: billed, billedSeconds: billed }, model);
+}
+
+/** The dollars `characters` of cloud text to speech cost; `null` when the engine or model has no price here. */
+export function directTtsUsd(
+  engine: DirectTtsEngine,
+  model: string,
+  characters: number,
+): number | null {
+  if (!CLOUD_ENGINES.has(engine)) return 0;
+  if (engine === 'elevenlabs') return speechCostUsd(model, characters);
+  const perChar = OPENAI_TTS_USD_PER_CHAR[model];
+  return perChar === undefined ? null : characters * perChar;
+}
+
 /** The dollars of a direct call's speech; `null` when a cloud engine it used has no price here. */
 export function directSpeechUsd(speech: DirectCallSpeech): number | null {
-  let usd = 0;
   const { stt, tts } = speech;
-  if (CLOUD_ENGINES.has(stt.engine) && stt.requests > 0) {
-    const cost = sttCostUsd(
-      { requests: stt.requests, audioSeconds: stt.audioSeconds, billedSeconds: stt.billedSeconds },
-      stt.model,
-    );
-    if (cost === null) return null;
-    usd += cost;
-  }
-  if (CLOUD_ENGINES.has(tts.engine) && tts.requests > 0) {
-    const cost =
-      tts.engine === 'elevenlabs'
-        ? speechCostUsd(tts.model, tts.characters)
-        : (() => {
-            const perChar = OPENAI_TTS_USD_PER_CHAR[tts.model];
-            return perChar === undefined ? null : tts.characters * perChar;
-          })();
-    if (cost === null) return null;
-    usd += cost;
-  }
-  return usd;
+  const sttUsd = stt.requests > 0 ? directSttUsd(stt.engine, stt.model, stt.billedSeconds) : 0;
+  const ttsUsd = tts.requests > 0 ? directTtsUsd(tts.engine, tts.model, tts.characters) : 0;
+  return sttUsd === null || ttsUsd === null ? null : sttUsd + ttsUsd;
 }
 
 /** ElevenLabs credits a direct call's speech used (text to speech on ElevenLabs only). */
@@ -295,11 +305,7 @@ export function costDirectCall(args: {
       model: stt.model,
       requests: seconds.length,
       audioSeconds: seconds.reduce((a, b) => a + b, 0),
-      // Groq bills each request for at least 10 s.
-      billedSeconds: seconds.reduce(
-        (a, b) => a + (stt.engine === 'groq' ? Math.max(GROQ_MIN_BILLED_SECONDS, b) : b),
-        0,
-      ),
+      billedSeconds: seconds.reduce((a, b) => a + billedSeconds(stt.engine, b), 0),
     },
     tts: {
       engine: tts.engine,
@@ -383,18 +389,6 @@ function engineName(c: CallCosting): string {
 function elevenLabsLlmName(model: string): string {
   const family = /^claude-([a-z]+)-\d/.exec(modelKey(model))?.[1];
   return family === undefined ? modelKey(model) : family[0]!.toUpperCase() + family.slice(1);
-}
-
-export function formatUsd(usd: number): string {
-  if (usd === 0) return '$0';
-  // Pennies matter here: two significant figures below 10 cents.
-  // `toFixed` rather than printing the number: below 1e-6 a number prints as `5e-7`.
-  if (usd < 0.1) {
-    const sig = Number(usd.toPrecision(2));
-    const decimals = Math.min(20, Math.max(2, 1 - Math.floor(Math.log10(sig))));
-    return `$${sig.toFixed(decimals)}`.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-  }
-  return `$${usd.toFixed(2)}`;
 }
 
 function formatDuration(ms: number): string {
@@ -506,4 +500,30 @@ export function ttsAudioUsd(
   seconds: number,
 ): number {
   return (seconds / 60) * TTS_USD_PER_AUDIO_MINUTE[provider];
+}
+
+/** ElevenLabs Agents bill $0.08 a call minute on every plan; the LLM's own charge, from credits, is read after the call. */
+export const ELEVENLABS_AGENT_USD_PER_MINUTE = 0.08;
+
+/**
+ * What a running call has cost so far, from what its provider sessions have
+ * reported (spec/07 § Call cost), priced from the same tables as the call's
+ * line. `null` when nothing is known: a model not in the table, or an engine
+ * whose usage is not priced. A figure that leaves out a charge the provider
+ * only reports at the end (ElevenLabs' LLM credits) is marked an estimate.
+ */
+export function liveCallCost(engine: EngineCosting): LiveCallCost | null {
+  if (engine.backend === 'elevenlabs') {
+    const minutes = (engine.agentSeconds ?? 0) / 60;
+    return { usd: minutes * ELEVENLABS_AGENT_USD_PER_MINUTE, estimate: true };
+  }
+  const usd =
+    engine.backend === 'local'
+      ? engine.stt
+        ? sttCostUsd(engine.stt, engine.model)
+        : 0
+      : engine.tokens
+        ? engineCostUsd(engine.model, engine.tokens)
+        : 0;
+  return usd === null ? null : { usd, estimate: false };
 }

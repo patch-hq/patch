@@ -58,6 +58,7 @@ function call(extra: Partial<ReturnType<typeof useVoiceStore.getState>> = {}): v
     callAddressWord: 'patch',
     callPaused: null,
     callDirect: null,
+    callCost: null,
     ...extra,
   });
 }
@@ -91,6 +92,16 @@ describe('CallStrip', () => {
       vi.advanceTimersByTime(83_000);
     });
     expect(textOf(findHost(r.root, byTestId('call-timer')))).toBe('1:23');
+  });
+
+  it('shows the running cost after the length, "≈" when it is an estimate, and nothing before one is known', () => {
+    call();
+    const r = renderRN(<CallStrip />);
+    expect(queryHost(r.root, byTestId('call-cost'))).toBeNull();
+    actSync(() => useVoiceStore.getState().setCallCost({ usd: 0.0234, estimate: false }));
+    expect(textOf(findHost(r.root, byTestId('call-cost')))).toBe('$0.023');
+    actSync(() => useVoiceStore.getState().setCallCost({ usd: 0.12, estimate: true }));
+    expect(textOf(findHost(r.root, byTestId('call-cost')))).toBe('≈ $0.12');
   });
 
   it('the waveform follows the mic level and goes flat when muted', () => {

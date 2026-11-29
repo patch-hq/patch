@@ -42,10 +42,12 @@ import { Audio } from 'expo-av';
 import {
   AUDIO_NOTICE_CODES,
   decodeAudio,
+  formatCallCost,
   type AudioCallLogEvent,
   type AudioEvent,
   type AudioHeartbeatEvent,
   type AudioSessionMode,
+  type LiveCallCost,
 } from '@patch/wire/audio';
 import { CallLine, type CallLinePhase } from '@patch/wire/call-line';
 import {
@@ -292,6 +294,7 @@ export function startVoiceCall(
       send: sendOn,
       phase: onLinePhase,
       contact: onLineContact,
+      cost: (cost) => useVoiceStore.getState().setCallCost(cost),
     },
     nativeCallClock,
     carried,
@@ -688,6 +691,20 @@ export async function retryVoiceCall(): Promise<void> {
 }
 
 /** The service's view of the call as it stands, with any field about to change. */
+/** The cost as the notification prints it, or null while the host has not said one. */
+function costText(cost: LiveCallCost | null): string | null {
+  return cost === null ? null : formatCallCost(cost);
+}
+
+// The notification carries the running cost beside the call (spec/07 § Call cost):
+// it is re-rendered each time the cost changes, while the service is up.
+useVoiceStore.subscribe((st, prev) => {
+  if (st.callCost === prev.callCost || _serviceActions === null || st.activeSession === null)
+    return;
+  if (st.callPaused !== null) return;
+  void updateVoiceAudioService(st.activeSession.chatId, serviceState()).catch(() => undefined);
+});
+
 function serviceState(change: Partial<VoiceServiceState> = {}): VoiceServiceState {
   const st = useVoiceStore.getState();
   return {
@@ -695,6 +712,7 @@ function serviceState(change: Partial<VoiceServiceState> = {}): VoiceServiceStat
     muted: st.callMuted,
     paused: st.callPaused !== null,
     transientFocus: _transientFocus,
+    cost: costText(st.callCost),
     ...change,
   };
 }

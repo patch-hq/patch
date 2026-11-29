@@ -29,6 +29,7 @@ class FakeDirectHost extends InProcessHostLink {
               requestId: event.requestId,
               ok: true,
               transcript: 'what is left',
+              costUsd: 0.001,
             }
           : {
               type: 'patch.voice.direct_transcribe_response',
@@ -46,6 +47,7 @@ class FakeDirectHost extends InProcessHostLink {
               requestId: event.requestId,
               ok: true,
               pcmBase64: 'AAEC',
+              costUsd: null,
             }
           : {
               type: 'patch.voice.direct_speak_response',
@@ -104,7 +106,7 @@ describe('direct call routes', () => {
         },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ ok: true, transcript: 'what is left' });
+      expect(res.json()).toEqual({ ok: true, transcript: 'what is left', costUsd: 0.001 });
       const req = hostLink.sent.find((e) => e.type === 'patch.voice.direct_transcribe_request');
       expect(req).toMatchObject({ chatId: 'c1', engine: 'groq', model: 'whisper-large-v3' });
     } finally {
@@ -155,7 +157,12 @@ describe('direct call routes', () => {
         payload: body,
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ ok: true, pcmBase64: 'AAEC', sampleRate: 24000 });
+      expect(res.json()).toEqual({
+        ok: true,
+        pcmBase64: 'AAEC',
+        sampleRate: 24000,
+        costUsd: null,
+      });
       hostLink.answer = 'key_missing';
       const failed = await built.app.inject({
         method: 'POST',

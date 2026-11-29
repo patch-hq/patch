@@ -10,13 +10,15 @@ import {
   costDirectCall,
   ELEVENLABS_USD_PER_CREDIT,
   engineCostUsd,
-  formatUsd,
+  liveCallCost,
+  ELEVENLABS_AGENT_USD_PER_MINUTE,
   mergeEngineCostings,
   mergeRealCharges,
   stillRunning,
   ZERO_TOKENS,
   type EngineCosting,
 } from '../src/audio/voiceCost.js';
+import { formatUsd } from '@patch/wire/audio';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 
 const base = {
@@ -374,5 +376,72 @@ describe('the call’s end line (spec/07 § Call lines)', () => {
     expect(callSummaryLine(c)).toBe('Call ended · 0:52 · Local · $0');
     expect(callSummaryLine(c, 1)).toBe('Call ended · 0:52 · Local · $0 · 1 job still running');
     expect(callSummaryLine(c, 2).endsWith(' · 2 hand-offs still running')).toBe(true);
+  });
+});
+
+describe('the running cost of a live call', () => {
+  const tokens = { ...ZERO_TOKENS, audioIn: 1_000_000 };
+
+  it('prices what Gemini and OpenAI have reported so far, from the same table as the call line', () => {
+    for (const model of [
+      'gemini-2.5-flash-native-audio-preview-12-2025',
+      'gpt-realtime-2.1-mini',
+    ]) {
+      const engine: EngineCosting = {
+        backend: model.startsWith('gemini') ? 'gemini' : 'openai',
+        model,
+        tokens,
+        stt: null,
+      };
+      expect(liveCallCost(engine)).toEqual({
+        usd: costCall({ ...base, engine, handoffs: 0 }).engineUsd,
+        estimate: false,
+      });
+    }
+  });
+
+  it('is nothing yet, not an estimate, before a provider has reported usage', () => {
+    const engine: EngineCosting = {
+      backend: 'gemini',
+      model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+      tokens: ZERO_TOKENS,
+      stt: null,
+    };
+    expect(liveCallCost(engine)).toEqual({ usd: 0, estimate: false });
+  });
+
+  it('has no figure for a model that is not in the price table', () => {
+    expect(liveCallCost({ backend: 'openai', model: 'gpt-unknown', tokens, stt: null })).toBeNull();
+  });
+
+  it('prices a call on the local tier by its billed speech to text, and has none for an unpriced engine', () => {
+    const stt = { requests: 1, audioSeconds: 3600, billedSeconds: 3600 };
+    expect(
+      liveCallCost({ backend: 'local', model: 'whisper-large-v3', tokens: null, stt })?.usd,
+    ).toBeCloseTo(0.111, 9);
+    expect(liveCallCost({ backend: 'local', model: 'scribe_v2', tokens: null, stt })).toBeNull();
+  });
+
+  it('marks ElevenLabs an estimate: the call minutes are known, the LLM charge only after the call', () => {
+    const live = liveCallCost({
+      backend: 'elevenlabs',
+      model: 'claude-sonnet-5-5',
+      tokens: ZERO_TOKENS,
+      stt: null,
+      agentSeconds: 90,
+    });
+    expect(live?.estimate).toBe(true);
+    expect(live?.usd).toBeCloseTo(1.5 * ELEVENLABS_AGENT_USD_PER_MINUTE, 9);
+  });
+
+  it('adds up across the provider sessions a call has run', () => {
+    const part: EngineCosting = {
+      backend: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      tokens,
+      stt: null,
+    };
+    const one = liveCallCost(part)!.usd;
+    expect(liveCallCost(mergeEngineCostings([part, part]))!.usd).toBeCloseTo(2 * one, 9);
   });
 });

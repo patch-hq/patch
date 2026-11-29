@@ -30,6 +30,7 @@ import {
   type DirectTtsSound,
   type ResolvedDirectCall,
 } from './direct-call.js';
+import type { LiveCallCost } from './audio.js';
 import { TURN_CHECK_PAUSE_MS, TURN_COMPLETE } from './smart-turn.js';
 
 export const DIRECT_CALL_SAMPLE_RATE = 16000;
@@ -382,10 +383,35 @@ export interface DirectCallMeter {
   utteranceSeconds: number[];
   ttsRequests: number;
   ttsCharacters: number;
+  /** What the host priced the cloud requests at so far, in US dollars (spec/07 § Call cost). */
+  costUsd: number;
+  /** A cloud request the host has no price for: `costUsd` is then only what is known. */
+  unpriced: boolean;
+  /** Told the running cost each time a priced request lands, for the call bar. */
+  onCost?: (cost: LiveCallCost) => void;
 }
 
-export function newDirectCallMeter(): DirectCallMeter {
-  return { utteranceSeconds: [], ttsRequests: 0, ttsCharacters: 0 };
+export function newDirectCallMeter(onCost?: (cost: LiveCallCost) => void): DirectCallMeter {
+  return {
+    utteranceSeconds: [],
+    ttsRequests: 0,
+    ttsCharacters: 0,
+    costUsd: 0,
+    unpriced: false,
+    ...(onCost !== undefined ? { onCost } : {}),
+  };
+}
+
+/** Add one request's price, as the host answered it; `null` is a request it has no price for. */
+function meterCost(meter: DirectCallMeter, costUsd: number | null): void {
+  if (costUsd === null) meter.unpriced = true;
+  else meter.costUsd += costUsd;
+  meter.onCost?.(directCallCost(meter));
+}
+
+/** A direct call's running cost for its bar: an estimate once a cloud request has no price, since only the rest is counted. */
+export function directCallCost(meter: DirectCallMeter): LiveCallCost {
+  return { usd: meter.costUsd, estimate: meter.unpriced };
 }
 
 /** Tell the chat's host a direct call has opened, so it leaves the `Call started` line. */
@@ -437,13 +463,17 @@ export function cloudSpeechToText(args: {
   return {
     label: STT_ENGINE_LABEL[args.engine],
     async transcribe(pcm) {
-      const r = await args.post<{ transcript: string }>('/api/voice/direct/transcribe', {
-        chatId: args.chatId,
-        engine: args.engine,
-        model: args.model,
-        audioBase64: bytesToBase64(pcm16ToWav(pcm)),
-      });
+      const r = await args.post<{ transcript: string; costUsd: number | null }>(
+        '/api/voice/direct/transcribe',
+        {
+          chatId: args.chatId,
+          engine: args.engine,
+          model: args.model,
+          audioBase64: bytesToBase64(pcm16ToWav(pcm)),
+        },
+      );
       args.meter.utteranceSeconds.push(pcm.length / DIRECT_CALL_SAMPLE_RATE);
+      meterCost(args.meter, r.costUsd);
       return r.transcript;
     },
   };
@@ -463,7 +493,7 @@ export function cloudTextToSpeech(args: {
   return {
     label: TTS_ENGINE_LABEL[args.engine],
     async prepare(text) {
-      const r = await args.post<{ pcmBase64: string; sampleRate: number }>(
+      const r = await args.post<{ pcmBase64: string; sampleRate: number; costUsd: number | null }>(
         '/api/voice/direct/speak',
         {
           chatId: args.chatId,
@@ -476,6 +506,7 @@ export function cloudTextToSpeech(args: {
       );
       args.meter.ttsRequests += 1;
       args.meter.ttsCharacters += text.length;
+      meterCost(args.meter, r.costUsd);
       return args.play(bytesToPcm16(base64ToBytes(r.pcmBase64)), r.sampleRate);
     },
   };
