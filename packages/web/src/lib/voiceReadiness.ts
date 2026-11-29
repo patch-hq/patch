@@ -22,11 +22,7 @@ export function voiceGap(feature: VoiceFeature, hostId?: string): VoiceGap | nul
   const hosts = Object.values(usePresenceStore.getState().hosts)
     .filter((h) => (hostId === undefined ? h.online : h.hostId === hostId))
     .flatMap((h) => (h.host ? [h.host] : []));
-  return firstGap(
-    feature,
-    { config: voiceConfig, agent: voiceAgent, callMode, voiceKeys },
-    hosts,
-  );
+  return firstGap(feature, { config: voiceConfig, agent: voiceAgent, callMode, voiceKeys }, hosts);
 }
 
 /** The invitation: what is missing, and a button that opens the fix. */
