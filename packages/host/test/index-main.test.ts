@@ -500,6 +500,22 @@ function geminiHarness(): {
 const CALL_ENV = { GEMINI_API_KEY: 'test-gemini-key' };
 
 /**
+ * Calls are with the chat's agent: a voice device is then answered directly, with
+ * speech on the host (spec/16 § Answering engines). A host that has read no settings
+ * answers devices on the voice agent, which needs a key none of these boots has.
+ */
+async function answerDirectly(boot: Awaited<ReturnType<typeof bootMain>>): Promise<void> {
+  boot.fakeServer.send({
+    type: 'settings.snapshot',
+    hostId: 'd1',
+    version: 1,
+    settings: { ...DEFAULT_SHARED_SETTINGS, callMode: 'direct' },
+    secrets: { claude: [], codex: [], providerKeys: {} },
+  } as WireEvent);
+  await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === 1);
+}
+
+/**
  * Boots the real `main()` against a temp PATCH_HOME + a fake patch-server,
  * with SDK/whisper/kokoro/vad all mocked so no real credentials/models/
  * sidecars are needed. Returns once `testHooks.onReady` fires (full boot
@@ -1314,6 +1330,7 @@ describe('src/index.ts main() — full host boot', () => {
     const boot = await bootMain();
     try {
       await boot.fakeServer.waitForAuthed();
+      await answerDirectly(boot);
       const folder = makeFolder();
       const spawnRes = await boot.ready.app.inject({
         method: 'POST',
@@ -1588,6 +1605,7 @@ describe('src/index.ts main() — full host boot', () => {
     const boot = await bootMain();
     try {
       await boot.fakeServer.waitForAuthed();
+      await answerDirectly(boot);
       const folder = makeFolder();
       // Write directly to the on-disk meta store AFTER boot — daemon.hydrate()
       // already ran, so this chat is on disk but absent from live chatState,
@@ -1720,6 +1738,7 @@ describe('src/index.ts main() — full host boot', () => {
     const boot = await bootMain();
     try {
       await boot.fakeServer.waitForAuthed();
+      await answerDirectly(boot);
       const folder = makeFolder();
       const spawnRes = await boot.ready.app.inject({
         method: 'POST',

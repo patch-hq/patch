@@ -70,6 +70,8 @@ describe('audio server — voice component missing', () => {
   test('a voice device answering directly is refused with voice_component_missing, naming the component', async () => {
     const handle = await startAudioServer({
       host: '127.0.0.1',
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
       port: 0,
       logger,
       internalToken: SECRET,
