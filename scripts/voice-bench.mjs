@@ -5,7 +5,11 @@
 // per turn. docs/voice-bench.md says how to run it and keeps the results.
 //
 //   node scripts/voice-bench.mjs --server https://patch.example --host <host name>
-//     [--providers gemini,openai,elevenlabs]  which providers, in order
+//     [--providers gemini,openai,elevenlabs,local]  which providers, in order
+//     [--local-stt groq|whisper|parakeet|elevenlabs]  the Local voice agent's speech to text
+//     [--local-model <provider>:<id>]         its text model, e.g. openai:gpt-5.4-nano
+//     [--local-tts kokoro|openai|gemini|elevenlabs] [--local-voice <id>]  its text to speech
+//                                             (each defaults to the account's own Local setup)
 //     [--calls 10]                            calls per provider
 //     [--budget 5]                            stop before total spend passes this (USD)
 //     [--max-call 0.25]                       the most one call can cost (USD): a run stops before
@@ -53,6 +57,10 @@ if (!SERVER || !HOST) {
 }
 const PROVIDERS = arg('providers', 'gemini,openai,elevenlabs').split(',');
 const CALLS = Number(arg('calls', '10'));
+const LOCAL_STT = arg('local-stt');
+const LOCAL_MODEL = arg('local-model');
+const LOCAL_TTS = arg('local-tts');
+const LOCAL_VOICE = arg('local-voice');
 const BUDGET_USD = Number(arg('budget', '5'));
 const CRED = readFileSync(
   arg('credential', resolve(homedir(), '.patch/credential.jwt')),
@@ -297,16 +305,39 @@ try {
     ]);
   }
   for (const provider of PROVIDERS) {
-    const setup = original.setups[provider];
-    if (!setup?.model) throw new Error(`${provider} has no model chosen in Settings → Voice calls`);
+    const setups = { ...original.setups };
+    let model;
+    if (provider === 'local') {
+      const [mp, ...mid] = (LOCAL_MODEL ?? '').split(':');
+      const local = original.setups.local;
+      if (!local) throw new Error('the account has no Local setup: update the server first');
+      setups.local = {
+        ...local,
+        ...(LOCAL_STT ? { stt: { engine: LOCAL_STT } } : {}),
+        ...(LOCAL_MODEL ? { model: { provider: mp, id: mid.join(':') } } : {}),
+        ...(LOCAL_TTS || LOCAL_VOICE
+          ? {
+              tts: {
+                backend: LOCAL_TTS ?? local.tts.backend,
+                ...(LOCAL_VOICE ? { voice: LOCAL_VOICE } : {}),
+              },
+            }
+          : {}),
+      };
+      const l = setups.local;
+      model = `${l.model.id} (${l.stt.engine} → ${l.tts.backend})`;
+    } else {
+      model = original.setups[provider]?.model;
+      if (!model) throw new Error(`${provider} has no model chosen in Settings → Voice calls`);
+    }
     await api('/api/settings', {
       method: 'PATCH',
-      body: JSON.stringify({ voiceAgent: { ...original, provider } }),
+      body: JSON.stringify({ voiceAgent: { ...original, provider, setups } }),
     });
     await sleep(2000); // the host picks the change up from the settings snapshot
     const calls = [];
     // Recorded as it goes, so a run that stops part-way still writes what it measured.
-    const record = (results.providers[provider] = { model: setup.model, calls });
+    const record = (results.providers[provider] = { model, calls });
     for (let i = 0; i < CALLS; i++) {
       if (spent + MAX_CALL_USD > BUDGET_USD) {
         throw new Error(

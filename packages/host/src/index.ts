@@ -7549,6 +7549,8 @@ async function startHost(
     resolveSpeechToText: sttEngineResolver,
     voiceFacts: voiceHostFacts,
     getTtsBackend: () => ttsBackend,
+    ttsFor: (id) => ttsBackends[id],
+    loadTurnDetector,
     getVoiceAgent: () => voiceAgent,
     getVoiceTones: () => voiceTones,
     getVoiceCatalog: (provider) => voiceCatalog.entry(provider),

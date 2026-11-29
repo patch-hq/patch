@@ -37,7 +37,7 @@ about $0.03 on Gemini or OpenAI and about $0.07 on ElevenLabs.
 
 ```
 node scripts/voice-bench.mjs --server <server url> --host <host name> \
-  --credential <file> [--providers gemini,openai,elevenlabs] [--calls 10] \
+  --credential <file> [--providers gemini,openai,elevenlabs,local] [--calls 10] \
   [--budget 5] [--max-call 0.25] [--out results.json] [--trace]
 ```
 
@@ -47,6 +47,14 @@ node scripts/voice-bench.mjs --server <server url> --host <host name> \
   the repo and revoke it afterwards (`POST /api/auth/revoke`).
 - `--max-call` is the most one call can cost; a run stops before a call that
   could take the total past `--budget`. Set it near the provider's real price.
+- `--providers local` runs the Local voice agent (the host's own speech to text,
+  text model and text to speech). `--local-stt`, `--local-model <provider>:<id>`
+  (for example `openai:gpt-5.4-nano`), `--local-tts` and `--local-voice` set its
+  choices for the run; any left out is the account's own Local setup. Pick engines
+  the call line can price (Groq or on-host speech to text; a Scribe call has no
+  price and the run stops on it), so the cost is real. Switching the provider is
+  the account's setting for the length of the run, so point `--server` at a test
+  stack, not an account someone is using.
 - `--trace` prints every event of every call, for working out a failure.
 
 It prints the table below, and `--out` keeps every call's raw numbers.

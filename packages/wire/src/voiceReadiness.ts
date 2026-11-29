@@ -105,10 +105,14 @@ function featureLabel(f: VoiceFeature): string {
   return FEATURE_LABEL[f.feature];
 }
 
-function speechNeeds(setup: VoiceSetup): VoiceNeed[] {
-  return setup.ttsBackend === 'kokoro'
+function ttsNeeds(backend: TtsBackendId): VoiceNeed[] {
+  return backend === 'kokoro'
     ? [{ kind: 'engine', engine: 'kokoro', role: 'speech' }]
-    : [{ kind: 'key', provider: TTS_BACKEND_PROVIDER[setup.ttsBackend], role: 'speech' }];
+    : [{ kind: 'key', provider: TTS_BACKEND_PROVIDER[backend], role: 'speech' }];
+}
+
+function speechNeeds(setup: VoiceSetup): VoiceNeed[] {
+  return ttsNeeds(setup.ttsBackend);
 }
 
 function transcribeNeeds(engine: SpeechToTextEngine): VoiceNeed[] {
@@ -125,10 +129,17 @@ export function needsFor(f: VoiceFeature, setup: VoiceSetup): VoiceNeed[] {
       return speechNeeds(setup);
     case 'call': {
       const backend: VoiceBackend = voiceBackendFor(setup.config, setup.agent, f.surface);
+      const local = setup.agent.setups.local;
       const needs: VoiceNeed[] =
         backend === 'local'
           ? [...transcribeNeeds(setup.config.speechToText), ...speechNeeds(setup)]
-          : [{ kind: 'key', provider: backend, role: 'agent' }];
+          : backend === 'cascade'
+            ? [
+                ...transcribeNeeds(local.stt.engine),
+                { kind: 'key', provider: local.model.provider, role: 'agent' },
+                ...ttsNeeds(local.tts.backend),
+              ]
+            : [{ kind: 'key', provider: backend, role: 'agent' }];
       return [...needs, { kind: 'mic' }, { kind: 'notifications' }];
     }
     case 'dictation':
@@ -323,6 +334,7 @@ export function backendNeed(
 ): VoiceNeed | null {
   if (
     backend === 'local' ||
+    backend === 'cascade' ||
     backend === 'device' ||
     backend === 'host' ||
     backend === 'whisper' ||

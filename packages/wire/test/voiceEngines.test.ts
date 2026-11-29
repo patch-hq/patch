@@ -15,6 +15,9 @@ import {
   toneFor,
   voiceBackendFor,
   voiceCatalogView,
+  LOCAL_MODELS,
+  localModelOf,
+  setupVoice,
 } from '../src/audio.js';
 import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../src/events.js';
 
@@ -200,5 +203,72 @@ describe('shared settings', () => {
     expect(
       SharedSettings.safeParse({ ...DEFAULT_SHARED_SETTINGS, pauseWhenQuietMinutes: 7 }).success,
     ).toBe(false);
+  });
+});
+
+describe('the Local voice agent setting', () => {
+  const local = DEFAULT_VOICE_AGENT.setups.local;
+
+  test('is part of the default setup and passes the schema', () => {
+    expect(VoiceAgentSetting.parse({ ...DEFAULT_VOICE_AGENT, provider: 'local' }).provider).toBe(
+      'local',
+    );
+  });
+
+  test('keeps its own speech to text, model and text to speech, and refuses anything else', () => {
+    const next = {
+      ...DEFAULT_VOICE_AGENT,
+      provider: 'local',
+      setups: {
+        ...DEFAULT_VOICE_AGENT.setups,
+        local: {
+          stt: { engine: 'parakeet' },
+          model: { provider: 'gemini', id: 'gemini-3.5-flash-lite' },
+          tts: { backend: 'openai', voice: 'marin' },
+          sound: {},
+        },
+      },
+    };
+    expect(VoiceAgentSetting.safeParse(next).success).toBe(true);
+    expect(
+      VoiceAgentSetting.safeParse({
+        ...next,
+        setups: { ...next.setups, local: { ...next.setups.local, stt: { engine: 'deepgram' } } },
+      }).success,
+    ).toBe(false);
+    expect(
+      VoiceAgentSetting.safeParse({
+        ...next,
+        setups: { ...next.setups, local: { ...next.setups.local, voice: 'x' } },
+      }).success,
+    ).toBe(false);
+  });
+
+  test('every model offered has a price and is found by its provider and id', () => {
+    for (const m of LOCAL_MODELS) {
+      expect(m.usdPerMTok.input).toBeGreaterThan(0);
+      expect(localModelOf({ ...local, model: { provider: m.provider, id: m.id } })).toBe(m);
+    }
+    expect(localModelOf({ ...local, model: { provider: 'openai', id: 'gpt-nope' } })).toBeNull();
+  });
+
+  test('the voice is the text to speech engine’s, for tones and the call', () => {
+    const agent = {
+      ...DEFAULT_VOICE_AGENT,
+      provider: 'local' as const,
+      setups: {
+        ...DEFAULT_VOICE_AGENT.setups,
+        local: { ...local, tts: { backend: 'kokoro' as const, voice: 'af_heart' } },
+      },
+    };
+    expect(setupVoice(agent)).toBe('af_heart');
+    expect(setupVoice({ ...agent, provider: 'openai' })).toBe('marin');
+  });
+
+  test('a call runs on the cascade, a device answering directly stays on the turn-based tier', () => {
+    const agent = { ...DEFAULT_VOICE_AGENT, provider: 'local' as const };
+    expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'call')).toBe('cascade');
+    expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'hands-free')).toBe('cascade');
+    expect(voiceBackendFor(DEFAULT_VOICE_CONFIG, agent, 'device')).toBe('local');
   });
 });

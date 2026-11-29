@@ -114,3 +114,36 @@ describe('voice readiness', () => {
     ).toBe('Meetings need an AssemblyAI key on h.');
   });
 });
+
+describe('a Local voice agent call', () => {
+  const agent = {
+    ...DEFAULT_VOICE_AGENT,
+    provider: 'local' as const,
+    setups: {
+      ...DEFAULT_VOICE_AGENT.setups,
+      local: {
+        stt: { engine: 'groq' as const },
+        model: { provider: 'gemini' as const, id: 'gemini-3.5-flash-lite' },
+        tts: { backend: 'openai' as const },
+        sound: {},
+      },
+    },
+  };
+  const localSetup: VoiceSetup = { ...setup, agent };
+
+  test('needs what its own choices need, not the account’s speech settings', () => {
+    expect(needsFor({ feature: 'call', surface: 'call' }, localSetup)).toEqual([
+      { kind: 'key', provider: 'groq', role: 'transcribe' },
+      { kind: 'key', provider: 'gemini', role: 'agent' },
+      { kind: 'key', provider: 'openai', role: 'speech' },
+      { kind: 'mic' },
+      { kind: 'notifications' },
+    ]);
+  });
+
+  test('names the first thing missing on the host', () => {
+    const noGemini: VoiceHostFacts = { ...ready, voiceKeys: { ...ready.voiceKeys, gemini: false } };
+    const [gap] = gapsFor({ feature: 'call', surface: 'call' }, localSetup, noGemini);
+    expect(gap?.message).toBe('Calls need a Gemini key on the Mac.');
+  });
+});

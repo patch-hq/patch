@@ -28,7 +28,7 @@ import {
 } from '../src/audio/server.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
-import type { Vad, VadFrameResult } from '../src/audio/vad.js';
+import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
 import { ProviderLimits } from '../src/audio/providerLimits.js';
 import { DEFAULT_GEMINI_LIVE_MODEL } from '../src/audio/gemini-live.js';
 import type { OpenAIWsCtor } from '../src/audio/openai-realtime.js';
@@ -915,6 +915,105 @@ describe('audio server — hosted backends on every app surface', () => {
     expect(samples).toBe(1920 - 32);
     expect(events.some((e) => e.type === 'audio.error')).toBe(false);
     ws.close();
+  });
+
+  // --- the Local voice agent: the host's own cascade (cascade.ts) -----------
+
+  describe('Local', () => {
+    const localSetup = (
+      over: Partial<VoiceAgentSetting['setups']['local']> = {},
+    ): Partial<AudioServerOptions> => {
+      const agent: VoiceAgentSetting = {
+        provider: 'local',
+        setups: {
+          ...DEFAULT_VOICE_AGENT.setups,
+          local: {
+            stt: { engine: 'parakeet' },
+            model: { provider: 'openai', id: 'gpt-5.4-mini' },
+            tts: { backend: 'kokoro' },
+            sound: {},
+            ...over,
+          },
+        },
+      };
+      return { getVoiceAgent: () => agent };
+    };
+    const sse = (...chunks: unknown[]): Response =>
+      new Response(
+        chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n',
+        {
+          headers: { 'content-type': 'text/event-stream' },
+        },
+      );
+
+    test('a call with no key for its text model is refused, naming the key', async () => {
+      const s = await start({}, { gemini: true }, localSetup());
+      const surface = await openSurface(s.port, 'l-nokey', 'voice-call', 'call');
+      await surface.closed;
+      expect(surface.events).toEqual([
+        {
+          type: 'audio.error',
+          code: 'voice_key_missing',
+          message: 'Calls need an OpenAI key on this host. Set it up in Settings → Providers.',
+        },
+      ]);
+    });
+
+    test('a call hears the user, asks the text model, speaks its answer, and is costed as a cascade', async () => {
+      const requests: Array<{ url: string; body: { model: string; messages: unknown[] } }> = [];
+      const ended: Array<Parameters<NonNullable<AudioServerOptions['onCallEnded']>>[0]> = [];
+      const s = await start({}, undefined, {
+        ...localSetup(),
+        makeVad: () => new MockVad(),
+        resolveSpeechToText: () => fakeTranscriber('what is a nebula'),
+        ttsFor: () => createKokoro({ backend: 'mock', logger }),
+        onCallEnded: (info) => ended.push(info),
+        cascadeFetch: (async (url: string, init: RequestInit) => {
+          requests.push({ url, body: JSON.parse(init.body as string) });
+          return sse(
+            { choices: [{ delta: { content: 'A cloud of gas. ' } }] },
+            { choices: [{ delta: { content: 'It makes stars.' } }] },
+            {
+              choices: [],
+              usage: {
+                prompt_tokens: 1000,
+                completion_tokens: 20,
+                prompt_tokens_details: { cached_tokens: 400 },
+              },
+            },
+          );
+        }) as unknown as typeof fetch,
+      });
+      const surface = await openSurface(s.port, 'l-call', 'voice-call', 'call');
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+        ),
+      );
+      const loud = Buffer.alloc(960);
+      for (let i = 0; i < 480; i++) loud.writeInt16LE(8000, i * 2);
+      for (let i = 0; i < 10; i++) surface.ws.send(loud, { binary: true });
+      for (let i = 0; i < 20; i++) surface.ws.send(Buffer.alloc(960), { binary: true });
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({ type: 'audio.transcript_final', text: 'what is a nebula' }),
+        ),
+      );
+      await until(() => expect(surface.events.map((e) => e.type)).toContain('audio.tts_end'));
+      expect(surface.events.some((e) => e.type === 'audio.tts_chunk')).toBe(true);
+      expect(requests[0]!.url).toBe('https://api.openai.com/v1/chat/completions');
+      expect(requests[0]!.body.model).toBe('gpt-5.4-mini');
+
+      surface.ws.send(JSON.stringify({ type: 'audio.session_end' }));
+      surface.ws.close();
+      await until(() => expect(ended).toHaveLength(1));
+      expect(ended[0]!.engine).toMatchObject({
+        backend: 'cascade',
+        model: 'gpt-5.4-mini',
+        tokens: { textIn: 600, cachedIn: 400, textOut: 20 },
+        tts: { backend: 'kokoro' },
+      });
+    });
   });
 });
 

@@ -1,0 +1,434 @@
+// The Local voice agent's pipeline (cascade.ts): turn taking, streaming the
+// model's sentences into speech, barge-in, tool calls and hand-offs, pushes,
+// cost, provider limits and End. Speech to text, the model and text to speech
+// are fakes; nothing here touches a network or spends anything.
+
+import { describe, test, expect, vi } from 'vitest';
+import pino from 'pino';
+import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
+import type { AudioEvent } from '@patch/wire/audio';
+import { CascadeSession, optionalTurnDetector, type CascadeDeps } from '../src/audio/cascade.js';
+import type {
+  CascadeModel,
+  ChatMessage,
+  ModelEvent,
+  ModelRequest,
+} from '../src/audio/cascade-model.js';
+import { MockVad } from '../src/audio/vad.js';
+import type { SessionInit } from '../src/audio/session.js';
+import type { TtsChunk, TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
+import type { WhisperBackend } from '../src/audio/whisper.js';
+import { ProviderLimitError } from '../src/audio/providerLimits.js';
+import { liveCallCost } from '../src/audio/voiceCost.js';
+import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
+
+const logger = pino({ level: 'silent' });
+const FRAME = 480; // 30 ms of 16 kHz
+
+const loud = (): Int16Array => new Int16Array(FRAME).fill(8000);
+const quiet = (): Int16Array => new Int16Array(FRAME);
+
+const init = (over: Partial<SessionInit> = {}): SessionInit => ({
+  sessionId: 'sess-1',
+  accountId: 'acct',
+  surfaceId: 'surf',
+  surfaceKind: 'web',
+  chatId: 'chat-1',
+  role: 'voice-call',
+  ...over,
+});
+
+/** Resolves when `release()` is called; lets a test hold a fake mid-stream. */
+function gate(): { wait: Promise<void>; release: () => void } {
+  let release!: () => void;
+  const wait = new Promise<void>((r) => (release = r));
+  return { wait, release };
+}
+
+type Round = Array<ModelEvent | { hold: Promise<void> } | { throw: Error }>;
+
+class FakeModel implements CascadeModel {
+  requests: Array<{ messages: ChatMessage[]; toolNames: string[]; signal: AbortSignal }> = [];
+  constructor(private readonly rounds: Round[]) {}
+  async *stream(req: ModelRequest): AsyncGenerator<ModelEvent> {
+    this.requests.push({
+      messages: JSON.parse(JSON.stringify(req.messages)) as ChatMessage[],
+      toolNames: req.tools.map((t) => t.name),
+      signal: req.signal,
+    });
+    const round = this.rounds.shift();
+    if (!round) throw new Error('the model was asked for a round the test did not script');
+    for (const ev of round) {
+      if ('hold' in ev) {
+        await ev.hold;
+        continue;
+      }
+      if ('throw' in ev) throw ev.throw;
+      if (req.signal.aborted) return;
+      yield ev;
+    }
+  }
+}
+
+class FakeTts implements TtsSpeaker {
+  said: string[] = [];
+  cancelled = 0;
+  /** Holds each synthesis open after its first chunk until released. */
+  hold: Promise<void> | null = null;
+  async synthesize(text: string): Promise<TtsSynthesis> {
+    this.said.push(text);
+    const hold = this.hold;
+    let cancelled = false;
+    const onCancel = (): void => {
+      this.cancelled += 1;
+    };
+    async function* chunks(): AsyncGenerator<TtsChunk> {
+      yield { pcm: new Int16Array(2400).fill(100), first: true };
+      if (hold) await hold;
+      if (!cancelled) yield { pcm: new Int16Array(2400).fill(100), first: false };
+    }
+    return {
+      iterator: chunks(),
+      cancel: async () => {
+        cancelled = true;
+        onCancel();
+      },
+    };
+  }
+  isReady = (): boolean => true;
+  close = async (): Promise<void> => undefined;
+}
+
+function fakeStt(texts: string[]): WhisperBackend {
+  return {
+    supportsLivePartials: false,
+    transcribe: vi.fn(async () => texts.shift() ?? ''),
+    transcribeClip: vi.fn(async () => ''),
+    close: async () => undefined,
+  } as unknown as WhisperBackend;
+}
+
+class Timeline {
+  log: string[] = [];
+  userSaid(chatId: string, text: string): void {
+    this.log.push(`user:${text}`);
+  }
+  beginReply(): { set(text: string): void; finish(): void } {
+    let text = '';
+    let done = '';
+    return {
+      set: (t) => (text = t),
+      finish: () => {
+        if (text !== done) this.log.push(`reply:${text.trim()}`);
+        done = text;
+      },
+    };
+  }
+}
+
+function setup(
+  rounds: Round[],
+  over: Partial<CascadeDeps> = {},
+  heard: string[] = ['what time is it'],
+) {
+  const events: AudioEvent[] = [];
+  const binary: Int16Array[] = [];
+  const timeline = new Timeline();
+  const { link, passed } = fakeVoiceAgentLink();
+  const model = new FakeModel(rounds);
+  const tts = new FakeTts();
+  const onFatal = vi.fn();
+  const session = new CascadeSession(init(), {
+    logger,
+    sendAudio: (e) => events.push(e),
+    sendBinary: (p) => binary.push(p),
+    timeline,
+    link,
+    toolbox: emptyToolbox(),
+    instructions: DEFAULT_VOICE_INSTRUCTIONS,
+    makeVad: () => new MockVad(),
+    stt: fakeStt(heard),
+    sttEngine: 'parakeet',
+    tts,
+    ttsBackend: 'kokoro',
+    model,
+    modelProvider: 'openai',
+    modelId: 'gpt-5.4-mini',
+    onFatal,
+    ...over,
+  });
+  return { session, events, binary, timeline, link, passed, model, tts, onFatal };
+}
+
+async function open(s: ReturnType<typeof setup>): Promise<void> {
+  s.session.onSessionStart();
+  await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
+}
+
+/** The user says something: loud frames, then the quiet that ends it. */
+async function speak(session: CascadeSession, loudFrames = 10): Promise<void> {
+  for (let i = 0; i < loudFrames; i++) await session.onMicFrame(loud());
+  for (let i = 0; i < 20; i++) await session.onMicFrame(quiet());
+}
+
+const text = (s: string): ModelEvent => ({ type: 'text', delta: s });
+const usage = (textIn: number, textOut: number): ModelEvent => ({
+  type: 'usage',
+  tokens: { textIn, audioIn: 0, cachedIn: 0, textOut, audioOut: 0 },
+});
+
+describe('CascadeSession — a turn', () => {
+  test('hears the user, answers sentence by sentence, and writes both into the chat', async () => {
+    const s = setup([[text('It is half past two. '), text('Anything else?'), usage(900, 12)]]);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['It is half past two.', 'Anything else?']));
+    await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
+    expect(s.timeline.log).toEqual([
+      'user:what time is it',
+      'reply:It is half past two. Anything else?',
+    ]);
+    expect(s.binary.length).toBe(4); // two chunks per sentence
+    const types = s.events.map((e) => e.type);
+    expect(types).toContain('audio.transcript_final');
+    expect(types).toContain('audio.tts_chunk');
+    expect(types).toContain('audio.tts_end');
+    // The model was told the instructions with the chat's start context, and the user's words.
+    const sent = s.model.requests[0]!.messages;
+    expect(sent[0]!.role).toBe('system');
+    expect(String(sent[0]!.content)).toContain('THE CHAT AS IT STANDS');
+    expect(sent[sent.length - 1]).toEqual({ role: 'user', content: 'what time is it' });
+    // The same tools every voice agent has.
+    expect(s.model.requests[0]!.toolNames).toEqual(
+      expect.arrayContaining(['pass_to_agent', 'check_status', 'send_to_chat', 'end_call']),
+    );
+  });
+
+  test('starts speaking on the first sentence while the model is still writing', async () => {
+    const more = gate();
+    const s = setup([[text('First sentence. '), { hold: more.wait }, text('Second one.')]]);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['First sentence.']));
+    expect(s.session.getState()).toBe('speaking');
+    more.release();
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['First sentence.', 'Second one.']));
+  });
+
+  test('silence and noise are not turns', async () => {
+    const s = setup([], {}, ['']);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
+    expect(s.model.requests).toHaveLength(0);
+    expect(s.timeline.log).toEqual([]);
+  });
+});
+
+describe('CascadeSession — barge-in', () => {
+  test('the user speaking stops the speech, aborts the model and keeps what was heard', async () => {
+    const hold = gate();
+    const s = setup([[text('A long answer begins here. '), text('And it goes on and on.')]], {}, [
+      'tell me a story',
+      'stop',
+    ]);
+    s.tts.hold = hold.wait;
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.session.getState()).toBe('speaking'));
+    for (let i = 0; i < 6; i++) await s.session.onMicFrame(loud());
+    await vi.waitFor(() => expect(s.events.map((e) => e.type)).toContain('audio.barge_in'));
+    const end = s.events.find((e) => e.type === 'audio.tts_end' && 'bargedIn' in e && e.bargedIn);
+    expect(end).toBeDefined();
+    expect(s.tts.cancelled).toBeGreaterThan(0);
+    expect(s.model.requests[0]!.signal.aborted).toBe(true);
+    hold.release();
+    // The chat's reply is cut, marked as such.
+    await vi.waitFor(() =>
+      expect(s.timeline.log.some((l) => l.startsWith('reply:') && l.endsWith('…'))).toBe(true),
+    );
+  });
+});
+
+describe('CascadeSession — tools and hand-offs', () => {
+  const handoff: Round = [
+    {
+      type: 'tool_calls',
+      calls: [{ id: 'c1', name: 'pass_to_agent', args: '{"request":"book a table"}' }],
+    },
+  ];
+
+  test('passes a request to the chat’s agent, then speaks about it with the tool’s answer', async () => {
+    const s = setup([handoff, [text('I have passed that on.')]], {}, ['book a table please']);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['I have passed that on.']));
+    expect(s.passed).toEqual([{ sessionId: 'sess-1', chatId: 'chat-1', request: 'book a table' }]);
+    const second = s.model.requests[1]!.messages;
+    expect(second.slice(-2)).toEqual([
+      expect.objectContaining({
+        role: 'assistant',
+        tool_calls: [expect.objectContaining({ id: 'c1' })],
+      }),
+      { role: 'tool', tool_call_id: 'c1', content: 'received' },
+    ]);
+    expect(s.events.map((e) => e.type)).toContain('audio.passed_to_agent');
+  });
+
+  test('the agent’s answer is pushed into the call and spoken when the line is quiet', async () => {
+    const s = setup([handoff, [text('Passed on.')], [text('Your table is booked.')]], {}, [
+      'book a table',
+    ]);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Passed on.']));
+    await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
+    s.session.pushMessage('The agent answered: table booked for 7.', { handoffSettled: true });
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Passed on.', 'Your table is booked.']));
+    const last = s.model.requests[2]!.messages.at(-1)!;
+    expect(last).toEqual({ role: 'user', content: expect.stringContaining('table booked for 7') });
+  });
+
+  test('a push that arrives while the user is speaking waits for them', async () => {
+    const s = setup([[text('Heard you.')]], {}, ['hello']);
+    await open(s);
+    for (let i = 0; i < 5; i++) await s.session.onMicFrame(loud());
+    s.session.pushMessage('Something arrived.');
+    expect(s.model.requests).toHaveLength(0);
+    for (let i = 0; i < 20; i++) await s.session.onMicFrame(quiet());
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Heard you.']));
+  });
+
+  test('a tool the model invents is answered, not run', async () => {
+    const s = setup(
+      [
+        [{ type: 'tool_calls', calls: [{ id: 'x', name: 'launch_rocket', args: '{}' }] }],
+        [text('Sorry, I cannot.')],
+      ],
+      {},
+      ['do it'],
+    );
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Sorry, I cannot.']));
+    expect(s.model.requests[1]!.messages.at(-1)).toEqual({
+      role: 'tool',
+      tool_call_id: 'x',
+      content: 'There is no tool called launch_rocket.',
+    });
+  });
+
+  test('end_call hangs up once the goodbye has been heard', async () => {
+    const s = setup(
+      [
+        [text('Bye. '), { type: 'tool_calls', calls: [{ id: 'e', name: 'end_call', args: '{}' }] }],
+        [text('')],
+      ],
+      {},
+      ['goodbye'],
+    );
+    const ended = vi.spyOn(s.link, 'endCall');
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledWith('sess-1'));
+  });
+});
+
+describe('CascadeSession — failures, cost and End', () => {
+  test('a provider out of credits ends the call with the shared limit error', async () => {
+    const s = setup([[{ throw: new ProviderLimitError({ provider: 'openai' }) }]]);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.onFatal).toHaveBeenCalled());
+    const err = s.events.find((e) => e.type === 'audio.error');
+    expect(err).toMatchObject({ code: 'voice_provider_limit', provider: 'openai' });
+  });
+
+  test('any other model failure is said, and the call carries on', async () => {
+    const s = setup([[{ throw: new Error('model fell over') }], [text('Back again.')]], {}, [
+      'one',
+      'two',
+    ]);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() =>
+      expect(s.events.find((e) => e.type === 'audio.error')).toMatchObject({
+        code: 'local_unavailable',
+        message: 'model fell over',
+      }),
+    );
+    expect(s.onFatal).not.toHaveBeenCalled();
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Back again.']));
+  });
+
+  test('a speech to text failure is reported as whisper_unavailable', async () => {
+    const stt = fakeStt([]);
+    (stt.transcribe as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stt down'));
+    const s = setup([], { stt });
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() =>
+      expect(s.events.find((e) => e.type === 'audio.error')).toMatchObject({
+        code: 'whisper_unavailable',
+        message: 'stt down',
+      }),
+    );
+    expect(s.session.getState()).toBe('listening');
+  });
+
+  test('costs the text model by its tokens and the speech by what it made', async () => {
+    const s = setup([[text('Half past two.'), usage(1_000_000, 100_000)]]);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
+    const costing = s.session.engineCosting();
+    expect(costing.backend).toBe('cascade');
+    expect(costing.tokens).toMatchObject({ textIn: 1_000_000, textOut: 100_000 });
+    expect(costing.tts).toMatchObject({ backend: 'kokoro', characters: 14 });
+    // gpt-5.4-mini: $0.75 in + $4.50 out per million; Kokoro and Parakeet cost nothing.
+    expect(liveCallCost(costing)).toEqual({ usd: 0.75 + 0.45, estimate: false });
+  });
+
+  test('End stops the speech, the model and the mic at once', async () => {
+    const hold = gate();
+    const s = setup([[text('Going on and on. '), { hold: hold.wait }, text('More.')]]);
+    s.tts.hold = hold.wait;
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.session.getState()).toBe('speaking'));
+    const before = s.binary.length;
+    await s.session.close();
+    hold.release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s.tts.cancelled).toBeGreaterThan(0);
+    expect(s.model.requests[0]!.signal.aborted).toBe(true);
+    expect(s.binary.length).toBe(before);
+  });
+});
+
+describe('end of turn with Smart Turn', () => {
+  test('a pause that sounds unfinished is waited out, a finished one ends the turn', async () => {
+    const answers = [0.1, 0.9];
+    const probability = vi.fn(async () => answers.shift() ?? 1);
+    const s = setup([[text('Done.')]], { turnDetector: { probability } });
+    await open(s);
+    for (let i = 0; i < 10; i++) await s.session.onMicFrame(loud());
+    for (let i = 0; i < 40; i++) await s.session.onMicFrame(quiet());
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Done.']));
+    expect(probability.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('a host without the model ends turns on the VAD alone, and says so', async () => {
+    const warn = vi.fn();
+    const d = optionalTurnDetector(
+      async () => {
+        throw new Error('no smart_turn.onnx');
+      },
+      { warn } as never,
+    );
+    expect(await d.probability(new Int16Array(10))).toBe(1);
+    expect(await d.probability(new Int16Array(10))).toBe(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});

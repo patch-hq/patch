@@ -26,6 +26,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
+import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import {
   DEFAULT_MANAGER_PROMPT,
   DEFAULT_SWEEP_PROMPT,
@@ -259,6 +260,19 @@ describe('SharedSettingsService', () => {
       JSON.stringify({ deviceDirectCall: { s1: { stt: { engine: 'groq' } } } }),
     );
     expect(() => make().current()).toThrow(/deviceDirectCall/);
+  });
+
+  it('a voice agent setup stored before the Local voice agent gains its default setup', () => {
+    const { local, ...before } = DEFAULT_VOICE_AGENT.setups;
+    void local;
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({ voiceAgent: { provider: 'openai', setups: before } }),
+    );
+    const loaded = make().current();
+    expect(loaded.voiceAgent.provider).toBe('openai');
+    expect(loaded.voiceAgent.setups.local).toEqual(DEFAULT_VOICE_AGENT.setups.local);
+    expect(loaded.voiceAgent.setups.openai).toEqual(before.openai);
   });
 
   it('gives every deployment a stable public name from its generated identity key', () => {

@@ -15,6 +15,8 @@ import {
   OPENAI_TTS_VOICES,
   OPENAI_VOICES,
   VOICE_AGENT_ENGINES,
+  localModelOf,
+  type LocalSetup,
   type CatalogItem,
   type VoiceAgentSetting,
   type VoiceCatalog,
@@ -270,6 +272,13 @@ export class VoiceCatalogStore {
   }
 }
 
+/** A Local setup's text model must be one this product offers (wire `LOCAL_MODELS`): the model is named, never swapped. */
+function localChoiceRefusal(setup: LocalSetup): string | null {
+  return localModelOf(setup) === null
+    ? `The Local voice agent's model ${setup.model.id} is not one Patch offers for ${setup.model.provider}. Choose another in Settings → Voice calls.`
+    : null;
+}
+
 /**
  * Why the voice agent setup cannot open a session on this host, or null. A
  * stored model, voice or listed sound choice (a speech model) the provider no
@@ -281,6 +290,8 @@ export function voiceAgentChoiceRefusal(
   agent: VoiceAgentSetting,
   catalog: VoiceCatalogEntry | undefined,
 ): string | null {
+  // A Local call checks its own choices when it opens (local-proxy.ts); the provider's lists hold none of them.
+  if (agent.provider === 'local') return localChoiceRefusal(agent.setups.local);
   const engine = VOICE_AGENT_ENGINES[agent.provider];
   const setup = agent.setups[agent.provider];
   if (setup.model === undefined) {

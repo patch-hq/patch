@@ -226,10 +226,10 @@ describe('Voice calls: the voice agent', () => {
     });
   });
 
-  it('offers the three providers, no Local, and writes only the provider', async () => {
+  it('offers the four providers and writes only the provider', async () => {
     seedSettings();
     const r = renderRN(<VoicePage />);
-    expect(queryHost(r.root, byTestId('voice-agent-provider-local'))).toBeNull();
+    expect(queryHost(r.root, byTestId('voice-agent-provider-local'))).not.toBeNull();
     expect(
       findHost(r.root, byTestId('voice-agent-provider-gemini')).props.accessibilityState.selected,
     ).toBe(true);
@@ -239,6 +239,35 @@ describe('Voice calls: the voice agent', () => {
     });
     expect(api.setPreferences).toHaveBeenCalledWith({
       voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'elevenlabs' },
+    });
+  });
+
+  it('Local shows its own speech to text, model and text to speech, and writes only setups.local', async () => {
+    seedSettings();
+    useSettingsStore.setState((st) => ({
+      data: {
+        ...st.data!,
+        preferences: {
+          ...st.data!.preferences,
+          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
+        },
+      },
+    }));
+    const r = renderRN(<VoicePage />);
+    expect(queryHost(r.root, byTestId('voice-agent-model'))).toBeNull();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-local-stt-parakeet')).props.onPress();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({
+      voiceAgent: {
+        ...DEFAULT_VOICE_AGENT,
+        provider: 'local',
+        setups: {
+          ...DEFAULT_VOICE_AGENT.setups,
+          local: { ...DEFAULT_VOICE_AGENT.setups.local, stt: { engine: 'parakeet' } },
+        },
+      },
     });
   });
 

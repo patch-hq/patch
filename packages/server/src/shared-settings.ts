@@ -27,6 +27,7 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
+import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import {
   DEFAULT_SHARED_SETTINGS,
   EMPTY_SHARED_SECRETS,
@@ -532,6 +533,18 @@ export class SharedSettingsService {
       Object.keys(perDevice).length === 0
     ) {
       delete raw['deviceDirectCall'];
+    }
+    // The Local voice agent arrived after voice agent setups were stored: a stored
+    // setup without it gains its default, as a missing setting does.
+    const agent = raw['voiceAgent'] as { setups?: Record<string, unknown> } | undefined;
+    if (
+      typeof agent === 'object' &&
+      agent !== null &&
+      typeof agent.setups === 'object' &&
+      agent.setups !== null &&
+      agent.setups['local'] === undefined
+    ) {
+      agent.setups['local'] = structuredClone(DEFAULT_VOICE_AGENT.setups.local);
     }
     const parsed = SharedSettings.partial().strict().safeParse(raw);
     if (!parsed.success) {

@@ -38,6 +38,8 @@ import {
   VOICE_AGENT_ENGINES,
   soundConfig,
   toneFor,
+  setupVoice,
+  localModelOf,
   type VoiceAgentSetting,
   type VoiceCatalogEntry,
   type VoiceTones,
@@ -63,7 +65,10 @@ import { MockVad, type Vad } from './vad.js';
 import { startCallHeartbeat, type CallHeartbeat } from './call-heartbeat.js';
 import type { WhisperBackend } from './whisper.js';
 import type { TtsSpeaker } from './tts.js';
+import type { TurnDetector } from './smartTurn.js';
 import { GeminiLiveSession } from './gemini-live.js';
+import { CascadeSession, optionalTurnDetector } from './cascade.js';
+import { openAiChatModel } from './cascade-model.js';
 import type { VoiceAgentLink } from './voiceAgent.js';
 import { voiceAgentChoiceRefusal } from './voiceCatalog.js';
 import { isManagerCall } from './chatLookup.js';
@@ -184,7 +189,9 @@ export interface AudioServerOptions {
    * This host's latest read of a provider's models and voices (voiceCatalog.ts).
    * A stored choice the read no longer lists is refused at session start.
    */
-  getVoiceCatalog?: (provider: VoiceAgentSetting['provider']) => VoiceCatalogEntry | undefined;
+  getVoiceCatalog?: (
+    provider: Exclude<VoiceAgentSetting['provider'], 'local'>,
+  ) => VoiceCatalogEntry | undefined;
   /** Each device's own dictation engine, by surface id (`deviceDictation`), read per session. */
   getDeviceDictation?: () => Record<string, DictationEngine> | undefined;
   /**
@@ -244,6 +251,12 @@ export interface AudioServerOptions {
   elevenLabsApiKey?: KeySource;
   /** Test seams: the WebSocket constructor, REST fetch and API base an ElevenLabs session uses. */
   elevenLabsWsCtor?: ElevenLabsWsCtor;
+  /** A text to speech engine by id, for the Local voice agent's own choice of speech engine. */
+  ttsFor?: (id: TtsBackendId) => TtsSpeaker;
+  /** Smart Turn, when this host has the model (rejects when it has not): a Local call's end-of-turn. */
+  loadTurnDetector?: () => Promise<TurnDetector>;
+  /** Test seam: the network the Local voice agent's text model is reached over. */
+  cascadeFetch?: typeof fetch;
   /** The permanent ElevenLabs agents calls run on (elevenlabs-registry.ts). Required with an ElevenLabs key. */
   elevenLabsAgents?: ElevenLabsAgentRegistry;
   elevenLabsFetch?: ElevenLabsFetch;
@@ -1090,8 +1103,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // The chosen provider's model, voice, tone and sound, read the same way
         // for every provider from its engine description; each session merges
         // the sound config into its own provider config.
-        const setup = agent.setups[agent.provider];
-        const tone = toneFor(tones, agent.provider, setup.voice);
+        // The Local voice agent has its own choices (`setups.local`), read by its cascade.
+        const setup = agent.provider === 'local' ? undefined : agent.setups[agent.provider];
+        const tone = toneFor(tones, agent.provider, setupVoice(agent));
         const backend: VoiceBackend =
           voiceSurface === 'dictation' || voiceSurface === 'announcement'
             ? 'local'
@@ -1202,7 +1216,10 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // itself. Fixed for the session from the chat it opened on.
         const hosted =
           voiceSurface !== 'dictation' &&
-          (backend === 'gemini' || backend === 'openai' || backend === 'elevenlabs');
+          (backend === 'gemini' ||
+            backend === 'openai' ||
+            backend === 'elevenlabs' ||
+            backend === 'cascade');
         const managerCall = hosted && isManagerCall(start.chatId);
         if (managerCall && !opts.managerVoice) {
           rejectConn(
@@ -1234,15 +1251,22 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             toolbox: opts.voiceToolbox,
             instructions: opts.getVoiceInstructions(),
             ...(tone !== undefined ? { tone } : {}),
-            ...(setup.voice !== undefined ? { voice: setup.voice } : {}),
-            soundConfig: soundConfig(VOICE_AGENT_ENGINES[agent.provider], setup.sound, tone),
+            ...(setupVoice(agent) !== undefined ? { voice: setupVoice(agent)! } : {}),
+            soundConfig: soundConfig(
+              VOICE_AGENT_ENGINES[agent.provider],
+              agent.setups[agent.provider].sound,
+              tone,
+            ),
           };
         };
         // A stored model or voice the provider no longer lists is refused,
         // naming it, never swapped (spec/07 § The voice agent). Checked once
         // the key is known to be here, so a missing key is what is reported.
         const refuseChoice = (): boolean => {
-          const refusal = voiceAgentChoiceRefusal(agent, opts.getVoiceCatalog?.(agent.provider));
+          const refusal = voiceAgentChoiceRefusal(
+            agent,
+            agent.provider === 'local' ? undefined : opts.getVoiceCatalog?.(agent.provider),
+          );
           if (refusal === null) return false;
           rejectConn(ws, `${agent.provider}_unavailable`, refusal);
           return true;
@@ -1273,6 +1297,57 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // One voice agent session on the chosen provider. Also what a provider's
         // session limit opens in place of the one that ended, from the call's
         // `carry`; null when a refusal has already been sent.
+        // The Local voice agent: this host's own speech to text, text model and text to speech
+        // (cascade.ts), each the engine `setups.local` names. Its text model is named, never swapped.
+        const openCascade = (
+          init: SessionInit,
+          common: ReturnType<typeof voiceAgentDeps> & {
+            timeline: VoiceTimeline;
+            sendBinary: (pcm: Int16Array) => void;
+          },
+          extra: string[],
+        ): VoiceSessionLike | null => {
+          const local = agent.setups.local;
+          const model = localModelOf(local);
+          if (model === null)
+            throw new Error('audio server: the Local model was checked at session start');
+          if (!opts.ttsFor) throw new Error('audio server: the Local voice agent needs ttsFor');
+          const vad = buildVad();
+          if (vad === null) return null;
+          const stt = opts.resolveSpeechToText
+            ? opts.resolveSpeechToText(local.stt.engine)
+            : opts.whisper;
+          return new CascadeSession(init, {
+            logger: sessionLog,
+            sendAudio: sendAudioFn,
+            sendBinary: hostedSendBinary,
+            timeline: common.timeline,
+            link: common.link,
+            toolbox: common.toolbox,
+            instructions: common.instructions,
+            ...(common.tone !== undefined ? { tone: common.tone } : {}),
+            extra,
+            ...(managerCall ? { manager: opts.managerVoice! } : {}),
+            makeVad: (): Vad => vad,
+            stt,
+            sttEngine: local.stt.engine,
+            tts: opts.ttsFor(local.tts.backend),
+            ttsBackend: local.tts.backend,
+            ...(local.tts.voice !== undefined ? { voice: local.tts.voice } : {}),
+            model: openAiChatModel({
+              provider: model.provider,
+              model: model.id,
+              apiKey: model.provider === 'openai' ? opts.openaiApiKey! : opts.geminiApiKey!,
+              ...(opts.cascadeFetch ? { fetchImpl: opts.cascadeFetch } : {}),
+            }),
+            modelProvider: model.provider,
+            modelId: model.id,
+            ...(opts.loadTurnDetector
+              ? { turnDetector: optionalTurnDetector(opts.loadTurnDetector, sessionLog) }
+              : {}),
+            onFatal,
+          });
+        };
         const openHosted = (init: SessionInit, carry?: CallCarry): VoiceSessionLike | null => {
           if (!opts.makeTimeline) throw new Error('audio server: hosted voice needs makeTimeline');
           const common = {
@@ -1297,17 +1372,18 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
                 transcriber: opts.whisper,
               },
               // refuseChoice() has refused a session with no model.
-              model: setup.model!,
+              model: setup!.model!,
               extra,
               ...(opts.geminiWsCtor ? { wsCtor: opts.geminiWsCtor } : {}),
               ...(opts.geminiWsUrl ? { wsUrl: opts.geminiWsUrl } : {}),
             });
           }
+          if (backend === 'cascade') return openCascade(init, common, extra);
           if (backend === 'openai') {
             return new OpenAIRealtimeSession(init, {
               ...common,
               apiKey: readKey(opts.openaiApiKey)!,
-              model: setup.model!,
+              model: setup!.model!,
               ...(device ? { device } : {}),
               extra,
               ...(opts.openaiWsCtor ? { wsCtor: opts.openaiWsCtor } : {}),
@@ -1318,7 +1394,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             ...common,
             apiKey: readKey(opts.elevenLabsApiKey)!,
             agents: opts.elevenLabsAgents!,
-            llm: setup.model!,
+            llm: setup!.model!,
             extra,
             ...(opts.elevenLabsWsCtor ? { wsCtor: opts.elevenLabsWsCtor } : {}),
             ...(opts.elevenLabsFetch ? { fetchImpl: opts.elevenLabsFetch } : {}),
