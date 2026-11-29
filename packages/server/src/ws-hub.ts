@@ -2470,6 +2470,11 @@ export class WsHub {
     }
   }
 
+  /** The last Claude Code settings + memory snapshot this host published. */
+  claudeSettingsFor(hostId: string): ClaudeSettingsListEvent | undefined {
+    return this.lastClaudeSettings.get(hostId);
+  }
+
   // ---- introspection (used by /api/presence) ----
 
   connectedSurfaceIds(): string[] {

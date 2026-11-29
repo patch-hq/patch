@@ -249,7 +249,7 @@ export function registerHostsCommands(program: Command): void {
         const { t, path } = await hostRoute(
           opts,
           '/claude-settings',
-          () => '/api/hosts/claude-settings',
+          (id) => `/api/hosts/claude-settings?hostId=${encodeURIComponent(id)}`,
         );
         emitJson(await t.get<unknown>(path));
       });
