@@ -74,7 +74,7 @@ beforeEach(() => {
     'AudioContext',
     class {
       state = 'running';
-      close = vi.fn();
+      close = vi.fn(async () => {});
     },
   );
   window.AudioContext = globalThis.AudioContext;
