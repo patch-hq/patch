@@ -42,7 +42,6 @@ import {
   Target,
   MailOpen,
   Check,
-  X,
 } from 'lucide-react';
 import { CloseIcon, DeleteIcon } from './icons.js';
 import {
@@ -2557,7 +2556,7 @@ const ChatRowView = memo(function ChatRowView({
             {
               id: 'ask-reject',
               label: 'Reject action',
-              icon: <X size={14} aria-hidden />,
+              icon: <CloseIcon size={14} aria-hidden />,
               run: () => pressAskReject(row.chatId),
             },
           ]
