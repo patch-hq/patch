@@ -48,7 +48,7 @@ export function pickHost(hosts: HostSummary[], needle: string): string {
   // An empty needle is a prefix of every id; it names no host at all.
   if (needle === '') throw new Error('--host must not be empty');
   // Names are matched exactly first, then ignoring case/surrounding space, so
-  // `--host netcup` finds "Netcup" the way a person typing it expects.
+  // `--host laptop` finds "Laptop" the way a person typing it expects.
   const exact = hosts.filter((h) => h.hostName === needle);
   const folded = needle.trim().toLowerCase();
   const byName =
