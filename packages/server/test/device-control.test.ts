@@ -228,11 +228,23 @@ describe('voice device control on the server', () => {
       body: JSON.stringify({ label: 'kitchen', kind: 'voice-device' }),
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { surfaceId: string; token: string; label: string };
+    const body = (await res.json()) as {
+      surfaceId: string;
+      token: string;
+      label: string;
+      serverUrl: string | null;
+    };
     expect(body.label).toBe('kitchen');
+    // The address to give the device: the server's public one, when it has one.
+    expect(body.serverUrl).toBe(
+      process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? null,
+    );
+    // A device nobody has connected yet is listed as such; connecting is what ends the wait.
+    expect(registry.getSurface(body.surfaceId)?.lastSeenAt).toBeUndefined();
     const { ws, log } = connect(body.token);
     await new Promise<void>((r) => ws.once('open', () => r()));
     hello(ws, body.surfaceId);
+    await log.waitFor(() => registry.getSurface(body.surfaceId)?.lastSeenAt !== undefined);
     ws.send(JSON.stringify({ type: 'wake_detected' }));
     await log.waitFor(() => log.frames.some((f) => f.type === 'session_start'));
     ws.close();

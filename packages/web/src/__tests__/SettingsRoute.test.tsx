@@ -131,12 +131,17 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     );
   });
 
-  it('every page says what it is for in one line', async () => {
+  it('every page says what it is for in one line, but Voice calls and Dictation', async () => {
     vi.stubGlobal('fetch', makeFetch());
     for (const p of SETTINGS_PAGES) {
       const view = renderSettings(`/settings/${p.id}`);
       await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[p.id]!)).toBeInTheDocument());
-      expect(screen.getByTestId('settings-intro').textContent?.length).toBeGreaterThan(10);
+      // Voice calls and Dictation say nothing about themselves: titles and labels only.
+      if (p.id === 'voice' || p.id === 'dictation') {
+        expect(screen.queryByTestId('settings-intro')).toBeNull();
+      } else {
+        expect(screen.getByTestId('settings-intro').textContent?.length).toBeGreaterThan(10);
+      }
       view.unmount();
     }
   });
@@ -759,7 +764,6 @@ describe('Settings → Dictation and Voice', () => {
             speechToText: 'groq',
             dictation: { phone: 'deepgram', computer: 'whisper', tidy: false },
             meeting: 'local',
-            deviceAnswer: 'agent',
           },
           voiceAgent: {
             ...usePreferencesStore.getState().preferences.voiceAgent,
@@ -780,6 +784,7 @@ describe('Settings → Dictation and Voice', () => {
       });
       reportHost('d3', { hostName: 'old-daemon', runsManager: false });
       renderSettings('/settings/dictation');
+      fireEvent.click(await screen.findByTestId('dictation-others-toggle'));
       await waitFor(() => expect(screen.getByTestId('dictation-mob-7-keys')).toBeInTheDocument());
       expect(screen.getByTestId('dictation-mob-7-keys')).toHaveTextContent(
         'Needs a Deepgram key on hetzner.',
@@ -803,7 +808,6 @@ describe('Settings → Dictation and Voice', () => {
             speechToText: 'groq',
             dictation: { phone: 'whisper', computer: 'deepgram', tidy: false },
             meeting: 'local',
-            deviceAnswer: 'direct',
           },
         },
         loaded: true,
@@ -828,21 +832,30 @@ describe('Settings → Dictation and Voice', () => {
   });
 
   describe('Dictation engines, one per device', () => {
-    it('lists every device at once, each with only the engines it can run', async () => {
+    it('this device first, with only the engines it can run; the others folded under Other devices', async () => {
       vi.stubGlobal('fetch', makeFetch());
       renderSettings('/settings/dictation');
-      expect(await screen.findByTestId('dictation-device-mob-7-engine-device')).toHaveTextContent(
-        'Built-in',
+      expect(await screen.findByTestId('dictation-device-web-dev-1')).toHaveTextContent(
+        'This device',
       );
-      expect(screen.getByTestId('dictation-device-web-dev-1')).toHaveTextContent('This device');
       // A browser has no recogniser of its own and cannot carry Parakeet.
       expect(screen.queryByTestId('dictation-device-web-dev-1-engine-device')).toBeNull();
       expect(screen.queryByTestId('dictation-device-web-dev-1-engine-local')).toBeNull();
-      expect(screen.getByTestId('dictation-device-mob-7-engine-device')).toHaveAttribute(
+      expect(screen.getByTestId('dictation-device-web-dev-1-engine-whisper')).toHaveAttribute(
         'aria-pressed',
         'true',
       );
-      expect(screen.getByTestId('dictation-device-web-dev-1-engine-whisper')).toHaveAttribute(
+      expect(screen.getByTestId('dictation-device-web-dev-1-engine-whisper')).toHaveTextContent(
+        'Whisper on host',
+      );
+      // The phone is in the other devices, folded until they are opened.
+      expect(screen.getByTestId('dictation-others-summary')).toHaveTextContent('1 active');
+      expect(screen.queryByTestId('dictation-device-mob-7')).toBeNull();
+      fireEvent.click(screen.getByTestId('dictation-others-toggle'));
+      expect(await screen.findByTestId('dictation-device-mob-7-engine-device')).toHaveTextContent(
+        'Built-in speech',
+      );
+      expect(screen.getByTestId('dictation-device-mob-7-engine-device')).toHaveAttribute(
         'aria-pressed',
         'true',
       );
@@ -852,35 +865,63 @@ describe('Settings → Dictation and Voice', () => {
       const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       renderSettings('/settings/dictation');
+      fireEvent.click(await screen.findByTestId('dictation-others-toggle'));
       fireEvent.click(await screen.findByTestId('dictation-device-mob-7-engine-deepgram'));
       await waitFor(() =>
         expect(server.writes).toContainEqual({ deviceDictation: { 'mob-7': 'deepgram' } }),
       );
     });
 
-    it('speech to text: choosing an engine writes it', async () => {
-      const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-      vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    it('tidy-up is offered only for an engine it applies to', async () => {
+      vi.stubGlobal('fetch', makeFetch());
+      // This browser runs Whisper on the host, which reads the whole clip once.
       renderSettings('/settings/dictation');
-      expect(await screen.findByTestId('stt-engine-groq')).toHaveTextContent('Groq Whisper');
-      fireEvent.click(screen.getByTestId('stt-engine-parakeet'));
-      await waitFor(() => expect(server.writes).toHaveLength(1));
-      expect((server.writes[0]!.voiceConfig as Record<string, unknown>).speechToText).toBe(
-        'parakeet',
-      );
+      await screen.findByTestId('dictation-device-web-dev-1');
+      expect(screen.queryByTestId('dictation-tidy-row')).toBeNull();
     });
 
-    it('tidy-up is one switch for every device', async () => {
+    it('tidy-up on a live engine is one choice with Off; an engine written is the one speech-to-text setting', async () => {
+      usePreferencesStore.setState((st) => ({
+        preferences: { ...st.preferences, deviceDictation: { 'web-dev-1': 'deepgram' } },
+        loaded: true,
+      }));
       const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       renderSettings('/settings/dictation');
-      fireEvent.click(await screen.findByTestId('dictation-tidy-toggle'));
+      const pills = await screen.findByTestId('dictation-tidy');
+      expect([...pills.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+        'Off',
+        'Groq Whisper',
+        'Whisper on host',
+        'Parakeet on host',
+        'ElevenLabs Scribe',
+      ]);
+      expect(screen.getByTestId('dictation-tidy-off')).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByTestId('dictation-tidy-parakeet'));
       await waitFor(() => expect(server.writes).toHaveLength(1));
-      expect((server.writes[0]!.voiceConfig as Record<string, unknown>).dictation).toEqual({
-        phone: 'device',
-        computer: 'whisper',
-        tidy: true,
+      expect(server.writes[0]!.voiceConfig).toEqual({
+        speechToText: 'parakeet',
+        dictation: { phone: 'device', computer: 'whisper', tidy: true },
+        meeting: 'local',
       });
+      // Off turns tidy-up off and leaves the engine alone.
+      usePreferencesStore.setState((st) => ({
+        preferences: { ...st.preferences, voiceConfig: server.writes[0]!.voiceConfig as never },
+      }));
+      fireEvent.click(await screen.findByTestId('dictation-tidy-off'));
+      await waitFor(() => expect(server.writes).toHaveLength(2));
+      expect(server.writes[1]!.voiceConfig).toMatchObject({
+        speechToText: 'parakeet',
+        dictation: { tidy: false },
+      });
+    });
+
+    it('there is no separate host or call speech setting on this page any more', async () => {
+      vi.stubGlobal('fetch', makeFetch());
+      renderSettings('/settings/dictation');
+      await screen.findByTestId('dictation-device-web-dev-1');
+      expect(screen.queryByTestId('host-speech-backend')).toBeNull();
+      expect(screen.queryByTestId('stt-engine')).toBeNull();
     });
   });
 
@@ -943,6 +984,10 @@ describe('Settings → Dictation and Voice', () => {
         voiceUsage: { monthUsd: 0, monthCalls: 1, allUsd: 0, allCalls: 1, monthTokens: 500 },
       });
       renderSettings('/settings/voice');
+      expect(await screen.findByTestId('voice-usage-summary')).toHaveTextContent(
+        '3 calls this month',
+      );
+      fireEvent.click(screen.getByTestId('voice-usage-toggle'));
       expect(await screen.findByTestId('voice-usage-month')).toHaveTextContent(
         '3 calls · 1,500 tokens · 2,000 ElevenLabs credits',
       );
@@ -954,7 +999,9 @@ describe('Settings → Dictation and Voice', () => {
   });
 
   it('the voice instructions are editable, starting from the default', async () => {
+    vi.stubGlobal('fetch', makeFetch());
     renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('voice-instructions-section-toggle'));
     const row = await screen.findByTestId('prompt-voice-instructions');
     expect(row).toHaveTextContent('Voice instructions');
     // Default until the user writes their own.
@@ -1010,6 +1057,7 @@ describe('Settings → Dictation and Voice', () => {
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { kokoroVoice: 'af_heart' } });
       renderSettings('/settings/voice');
+      fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
       const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
       expect(select.value).toBe('af_heart');
       fireEvent.change(select, { target: { value: 'bm_george' } });
@@ -1027,6 +1075,7 @@ describe('Settings → Dictation and Voice', () => {
         vi.stubGlobal('fetch', makeFetch({}, server.handler));
         loadShared();
         renderSettings('/settings/voice');
+        fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
         await screen.findByTestId('tts-voice');
         fireEvent.click(within(screen.getByTestId('tts-backend')).getByText(label));
         await waitFor(() => expect(server.writes).toContainEqual({ ttsBackend: backend }));
@@ -1045,9 +1094,10 @@ describe('Settings → Dictation and Voice', () => {
       vi.stubGlobal('fetch', makeFetch());
       loadShared({ settings: { ttsBackend: 'elevenlabs' } });
       renderSettings('/settings/voice');
+      fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
       const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
       expect(select.disabled).toBe(true);
-      expect(screen.getByTestId('settings-spoken-speech')).toHaveTextContent(
+      expect(screen.getByTestId('tts-voice-row')).toHaveTextContent(
         'Could not list ElevenLabs voices: HTTP 401',
       );
     });
@@ -1056,9 +1106,10 @@ describe('Settings → Dictation and Voice', () => {
       vi.stubGlobal('fetch', makeFetch());
       loadShared({ settings: { ttsBackend: 'elevenlabs' } });
       renderSettings('/settings/voice');
+      fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
       const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
       expect(select.disabled).toBe(true);
-      expect(screen.getByTestId('settings-spoken-speech')).toHaveTextContent('key');
+      expect(screen.getByTestId('tts-voice-row')).toHaveTextContent('key');
     });
 
     it('chooses an ElevenLabs model from the provider list and writes it to the account', async () => {
@@ -1079,6 +1130,7 @@ describe('Settings → Dictation and Voice', () => {
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { ttsBackend: 'elevenlabs' } });
       renderSettings('/settings/voice');
+      fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
       const select = await screen.findByTestId('elevenlabs-model');
       fireEvent.change(select, { target: { value: 'eleven_v3_conversational' } });
       await waitFor(() =>
@@ -1091,18 +1143,17 @@ describe('Settings → Dictation and Voice', () => {
       loadShared();
       renderSettings('/settings/voice');
       reportVoices();
+      fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
       const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
       expect(select.value).toBe('');
-      expect(screen.getByTestId('settings-spoken-speech')).toHaveTextContent(
-        'Each host’s Kokoro default',
-      );
+      expect(screen.getByTestId('tts-voice-row')).toHaveTextContent('Each host’s Kokoro default');
     });
 
     it('has no chat title setting: a title is set once', async () => {
       vi.stubGlobal('fetch', makeFetch());
       loadShared();
       renderSettings('/settings/voice');
-      await screen.findByTestId('settings-voice-devices');
+      await screen.findByTestId('settings-calls');
       expect(screen.queryByTestId('chat-name-interval')).toBeNull();
     });
   });
@@ -1195,16 +1246,21 @@ describe('Settings → Dictation and Voice', () => {
       ],
     };
 
-    it('says none are set up, and creates a token only when asked', async () => {
+    const openDevices = async (): Promise<void> => {
+      renderSettings('/settings/voice');
+      fireEvent.click(await screen.findByTestId('voice-more-devices-open'));
+      await screen.findByTestId('settings-voice-devices');
+    };
+
+    it('adds a device: it is listed at once as Waiting for device, with the address and token to give it', async () => {
       const fetchMock = makeFetch();
       vi.stubGlobal('fetch', fetchMock);
-      renderSettings('/settings/voice');
-      await waitFor(() => expect(screen.getByTestId('voice-devices-empty')).toBeInTheDocument());
+      await openDevices();
       // Linked phones and browsers are not voice devices.
       expect(screen.queryByTestId('device-mob-7')).toBeNull();
       const created = (): boolean =>
         fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/devices'));
-      fireEvent.click(screen.getByTestId('voice-device-add-open'));
+      fireEvent.click(await screen.findByTestId('voice-device-add-open'));
       expect(screen.getByTestId('voice-device-add-submit')).toBeDisabled();
       fireEvent.change(screen.getByTestId('voice-device-label'), { target: { value: 'Kitchen' } });
       expect(created()).toBe(false);
@@ -1213,18 +1269,20 @@ describe('Settings → Dictation and Voice', () => {
         expect(screen.getByTestId('voice-device-token')).toHaveTextContent('DEVICE-TOKEN-xyz'),
       );
       expect(created()).toBe(true);
+      expect(screen.getByTestId('voice-device-server')).toHaveTextContent(window.location.origin);
+      expect(screen.getByTestId('voice-device-open-setup')).toHaveAttribute('href');
       expect(screen.queryByTestId('voice-device-add-open')).toBeNull();
       fireEvent.click(screen.getByTestId('voice-device-add-close'));
-      await waitFor(() => expect(screen.queryByTestId('voice-device-add-panel')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('voice-device-token')).toBeNull());
       expect(screen.getByTestId('voice-device-add-open')).toBeInTheDocument();
     });
 
     it('lists voice devices, each revocable, with Add another', async () => {
       const fetchMock = makeFetch(withVoiceDevice);
       vi.stubGlobal('fetch', fetchMock);
-      renderSettings('/settings/voice');
+      await openDevices();
       await waitFor(() => expect(screen.getByTestId('device-vd-1')).toHaveTextContent('kitchen'));
-      expect(screen.getByTestId('device-vd-1')).toHaveTextContent('Voice device');
+      expect(screen.getByTestId('device-vd-1-state')).toHaveTextContent('Online');
       expect(screen.getByTestId('voice-device-add-open')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('device-revoke-vd-1'));
       await waitFor(() =>

@@ -13,7 +13,6 @@ import {
   DEFAULT_LINK_SUMMARY_PROMPT,
   DEFAULT_MANAGER_VOICE_PROMPT,
   DEFAULT_QUESTION_EXPIRED_PROMPT,
-  DEFAULT_VOICE_DEVICE_PROMPT,
   DEFAULT_MANAGER_PROMPT,
   DEFAULT_WATCH_CHECK_IN_PROMPT,
 } from '@patch/wire';
@@ -70,7 +69,6 @@ describe('Settings prompts', () => {
           ['manager-voice', DEFAULT_MANAGER_VOICE_PROMPT],
         ],
       ],
-      ['voice', [['voice-device', DEFAULT_VOICE_DEVICE_PROMPT]]],
       [
         'meetings',
         [

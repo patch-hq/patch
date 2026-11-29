@@ -1,9 +1,11 @@
-// Settings → Voice → Who is speaking (spec/16 § Who is speaking).
+// Settings → Voice calls → Who is speaking (spec/16 § Who is speaking).
 //
-// The people a voice device recognises by voice: each with how much they may
-// do, what Patch should know when they speak, and a voiceprint built from
-// samples. A sample is either recorded here or picked from the voices the
-// devices heard lately, which matches the device's own microphone best.
+// The people Patch recognises by voice: each with how much they may do, what
+// Patch should know when they speak, and a voiceprint built from samples. A
+// sample is either recorded here or picked from the voices the devices heard
+// lately, which matches the device's own microphone best. How sure a match must
+// be is three levels, with the exact cut-off under Advanced; recent voices show
+// each one's score and who it matched.
 
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
@@ -18,12 +20,13 @@ import {
   type VoiceProfile,
   type VoiceProfileAccess,
 } from '@patch/wire';
+import { VOICE_AGENT_PROVIDER_LABEL, speakersRecognised } from '@patch/wire/audio';
 import { api } from '../../api/rest.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { recordVoiceSample, VOICE_SAMPLE_SECONDS } from '../../lib/voiceSample.js';
 import { patchShared, problemText } from './sharedWrite.js';
-import { Group, Note, Pills, Row } from './ui.js';
+import { Disclosure, Note, Pills, Row } from './ui.js';
 import { PromptRow } from './PromptRow.js';
 
 const ACCESS: readonly VoiceProfileAccess[] = ['owner', 'household', 'guest'];
@@ -71,12 +74,16 @@ function ago(at: number): string {
   return `${Math.round(s / 3600)} h ago`;
 }
 
-export function VoiceProfilesGroup(): JSX.Element {
+/** The rows of the Who is speaking section. */
+export function SpeakersRows(): JSX.Element {
   const prefs = usePreferencesStore((s) => s.preferences);
   const profiles = prefs.voiceProfiles;
-  // Only the OpenAI voice agent recognises speakers so far.
-  const recognises =
-    prefs.voiceConfig.deviceAnswer === 'agent' && prefs.voiceAgent.provider === 'openai';
+  const recognises = speakersRecognised(prefs.callMode, prefs.voiceAgent.provider);
+  const engine =
+    prefs.callMode === 'direct'
+      ? 'the chat’s agent'
+      : VOICE_AGENT_PROVIDER_LABEL[prefs.voiceAgent.provider];
+  const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
 
   const update = (id: string, change: (p: VoiceProfile) => VoiceProfile): Promise<boolean> =>
@@ -90,71 +97,166 @@ export function VoiceProfilesGroup(): JSX.Element {
     const access: VoiceProfileAccess = profiles.length === 0 ? 'owner' : 'household';
     void saveProfiles([...profiles, { id, name: trimmed, access, prompt: '', samples: 0 }]).then(
       (ok) => {
-        if (ok) setName('');
+        if (ok) {
+          setName('');
+          setAdding(false);
+        }
       },
     );
   };
 
   return (
-    <Group label="Who is speaking" testid="settings-voice-profiles">
-      <Note>
-        A voice device can tell people apart by their voice. Someone it does not recognise gets
-        general chat only: no agent, and nothing from your chats.
-      </Note>
-      {!recognises && profiles.some((p) => p.voiceprint) ? (
-        <Note testid="voice-profiles-engine-note">
-          Voices are recognised when voice devices use OpenAI (Voice conversations above). With the
-          current choice, everyone in the room is answered alike.
-        </Note>
-      ) : null}
-      {profiles.length > 0 ? (
-        <Row
-          title="How sure to be"
-          sub="How closely a voice must match before Patch treats it as that person."
-        >
-          <Pills
-            label="How sure Patch must be of a voice"
-            options={MATCH_LEVELS}
-            labels={MATCH_LABELS}
-            titles={MATCH_TITLES}
-            value={levelOf(prefs.voiceMatchThreshold)}
-            testid="voice-match-level"
-            onChange={(l) =>
-              void patchShared('voice recognition', { voiceMatchThreshold: VOICE_MATCH_LEVELS[l] })
-            }
-          />
-        </Row>
-      ) : null}
-      <GuestPromptRow />
+    <>
       {profiles.map((p) => (
         <ProfileCard key={p.id} profile={p} update={update} all={profiles} />
       ))}
       {profiles.length < VOICE_PROFILES_MAX ? (
-        <Row title="Add a person">
-          <input
-            type="text"
-            aria-label="Name of the person to add"
-            data-testid="voice-profile-new-name"
-            placeholder="Name"
-            value={name}
-            maxLength={60}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') add();
-            }}
-          />
-          <button
-            type="button"
-            className="set-btn"
-            data-testid="voice-profile-add"
-            disabled={name.trim() === ''}
-            onClick={add}
-          >
-            Add
-          </button>
-        </Row>
+        adding ? (
+          <Row title="Name">
+            <input
+              type="text"
+              aria-label="Name of the person to add"
+              data-testid="voice-profile-new-name"
+              placeholder="Name"
+              value={name}
+              maxLength={60}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') add();
+              }}
+            />
+            <button
+              type="button"
+              className="set-btn primary"
+              data-testid="voice-profile-add"
+              disabled={name.trim() === ''}
+              onClick={add}
+            >
+              Add
+            </button>
+          </Row>
+        ) : (
+          <Row title="">
+            <button
+              type="button"
+              className="set-btn"
+              data-testid="voice-profile-add-open"
+              onClick={() => setAdding(true)}
+            >
+              Add person
+            </button>
+          </Row>
+        )
       ) : null}
-    </Group>
+      {recognises ? (
+        <>
+          <Row title="Match" testid="voice-match-row" className="stack set-row-choices">
+            <Pills
+              label="How sure Patch must be of a voice"
+              options={MATCH_LEVELS}
+              labels={MATCH_LABELS}
+              titles={MATCH_TITLES}
+              value={levelOf(prefs.voiceMatchThreshold)}
+              testid="voice-match-level"
+              onChange={(l) =>
+                void patchShared('voice recognition', {
+                  voiceMatchThreshold: VOICE_MATCH_LEVELS[l],
+                })
+              }
+            />
+          </Row>
+          <Disclosure
+            title="Advanced"
+            summary={`${Math.round(prefs.voiceMatchThreshold * 100)}% similar`}
+            testid="voice-match-advanced"
+          >
+            <CutOffRow threshold={prefs.voiceMatchThreshold} />
+          </Disclosure>
+        </>
+      ) : (
+        <Row title="Match when at least" testid="voice-match-unused">
+          <span className="set-sub">{`Not used with ${engine}`}</span>
+        </Row>
+      )}
+      <Disclosure title="Recent voices" testid="voice-recent-section">
+        <RecentVoicesList profiles={profiles} />
+      </Disclosure>
+    </>
+  );
+}
+
+/** The exact cut-off: a similarity from 50% to 99%, written when it is left. */
+function CutOffRow({ threshold }: { threshold: number }): JSX.Element {
+  const shown = Math.round(threshold * 100);
+  const [draft, setDraft] = useState(String(shown));
+  useEffect(() => setDraft(String(shown)), [shown]);
+  const commit = (): void => {
+    const n = Number(draft);
+    if (!Number.isFinite(n) || n < 50 || n > 99) {
+      setDraft(String(shown));
+      return;
+    }
+    if (n !== shown) void patchShared('voice recognition', { voiceMatchThreshold: n / 100 });
+  };
+  return (
+    <Row title="Match when at least" testid="voice-match-cutoff-row">
+      <input
+        type="number"
+        aria-label="Match when at least, in percent"
+        data-testid="voice-match-cutoff"
+        min={50}
+        max={99}
+        step={1}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+        }}
+      />
+      <span className="set-unit">% similar</span>
+    </Row>
+  );
+}
+
+/** The last voices heard: when, who Patch took each for, and how close the match was. */
+function RecentVoicesList({ profiles }: { profiles: VoiceProfile[] }): JSX.Element {
+  const [state, setState] = useState<
+    { kind: 'loading' } | { kind: 'ok'; recent: RecentVoice[] } | { kind: 'error'; message: string }
+  >({ kind: 'loading' });
+  useEffect(() => {
+    let live = true;
+    api
+      .recentVoices()
+      .then((r) => {
+        if (live) setState({ kind: 'ok', recent: r.recent });
+      })
+      .catch((e: unknown) => {
+        if (live) setState({ kind: 'error', message: problemText(e) });
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (state.kind === 'loading') return <Row title="Loading…" />;
+  if (state.kind === 'error') return <Note testid="voice-recent-error">{state.message}</Note>;
+  return (
+    <>
+      {state.recent.map((v) => {
+        const who = profiles.find((p) => p.id === v.matchedProfileId)?.name;
+        return (
+          <Row key={v.id} title={who ?? 'No match'} testid={`voice-recent-${v.id}`}>
+            <span className="set-sub">{ago(v.at)}</span>
+            <span
+              className={`vs-score${who !== undefined ? ' ok' : ''}`}
+              data-testid={`voice-recent-${v.id}-score`}
+            >
+              {`${Math.round(v.score * 100)}%`}
+            </span>
+          </Row>
+        );
+      })}
+    </>
   );
 }
 
@@ -229,47 +331,51 @@ function ProfileCard({
           Remove
         </button>
       </Row>
-      <PromptRow
-        id={`${tid}-prompt`}
-        title={`What the voice is told when ${profile.name} is speaking`}
-        defaultText={voicePersonDefault(profile, guestPrompt)}
-        current={voicePersonPrompt(profile, guestPrompt)}
-        onSave={(prompt) => update(profile.id, (p) => ({ ...p, prompt }))}
-        onDefault={() => update(profile.id, (p) => ({ ...p, prompt: '' }))}
-      />
-      <div className="set-actions">
-        <button
-          type="button"
-          className="set-btn"
-          data-testid={`${tid}-record`}
-          disabled={recording !== null || busy}
-          onClick={() => void record()}
-        >
-          {recording !== null
-            ? `Recording… ${Math.max(0, Math.ceil(VOICE_SAMPLE_SECONDS - recording))} s`
-            : busy
-              ? 'Saving…'
-              : 'Record a sample'}
-        </button>
-        <button
-          type="button"
-          className="set-btn ghost"
-          data-testid={`${tid}-pick`}
-          onClick={() => setPicking((v) => !v)}
-        >
-          {picking ? 'Close' : 'Pick from voices heard'}
-        </button>
-      </div>
-      {recording !== null ? <Note>Read a sentence or two aloud in your normal voice.</Note> : null}
-      {picking ? (
-        <RecentVoices
-          profile={profile}
-          all={all}
-          onPick={async (v) => {
-            await addSample(v.voiceprint);
-          }}
+      <Disclosure title="Voice" testid={`${tid}-voice`}>
+        <PromptRow
+          id={`${tid}-prompt`}
+          title={`What the voice is told when ${profile.name} is speaking`}
+          defaultText={voicePersonDefault(profile, guestPrompt)}
+          current={voicePersonPrompt(profile, guestPrompt)}
+          onSave={(prompt) => update(profile.id, (p) => ({ ...p, prompt }))}
+          onDefault={() => update(profile.id, (p) => ({ ...p, prompt: '' }))}
         />
-      ) : null}
+        <div className="set-actions">
+          <button
+            type="button"
+            className="set-btn"
+            data-testid={`${tid}-record`}
+            disabled={recording !== null || busy}
+            onClick={() => void record()}
+          >
+            {recording !== null
+              ? `Recording… ${Math.max(0, Math.ceil(VOICE_SAMPLE_SECONDS - recording))} s`
+              : busy
+                ? 'Saving…'
+                : 'Record a sample'}
+          </button>
+          <button
+            type="button"
+            className="set-btn ghost"
+            data-testid={`${tid}-pick`}
+            onClick={() => setPicking((v) => !v)}
+          >
+            {picking ? 'Close' : 'Pick from voices heard'}
+          </button>
+        </div>
+        {recording !== null ? (
+          <Note>Read a sentence or two aloud in your normal voice.</Note>
+        ) : null}
+        {picking ? (
+          <RecentVoices
+            profile={profile}
+            all={all}
+            onPick={async (v) => {
+              await addSample(v.voiceprint);
+            }}
+          />
+        ) : null}
+      </Disclosure>
     </div>
   );
 }
@@ -343,7 +449,7 @@ function RecentVoices({
   );
 }
 
-function GuestPromptRow(): JSX.Element {
+export function GuestPromptRow(): JSX.Element {
   const current = usePreferencesStore((s) => s.preferences.voiceGuestPrompt);
   return (
     <PromptRow

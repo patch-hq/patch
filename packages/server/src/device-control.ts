@@ -327,6 +327,7 @@ export function registerDeviceControlRoute(
                   return;
                 }
                 helloed = true;
+                deps.registry.touchSurface(deviceId);
                 const previous = live.get(deviceId);
                 if (previous && previous.socket !== socket)
                   previous.socket.close(CLOSE_REPLACED, 'replaced');
@@ -459,7 +460,13 @@ export function registerDeviceControlRoute(
       issuedAt: Math.floor(now() / 1000),
     });
     deps.logger.info({ surfaceId, kind: parsed.data.kind }, 'device-control: device added');
-    return reply.code(200).send({ surfaceId, label: parsed.data.label, token });
+    // Where the device reaches this server from outside, when the server is told its public address.
+    const serverUrl = (process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? '')
+      .trim()
+      .replace(/\/+$/, '');
+    return reply
+      .code(200)
+      .send({ surfaceId, label: parsed.data.label, token, serverUrl: serverUrl || null });
   });
 
   const announce = (a: Announcement): number => {

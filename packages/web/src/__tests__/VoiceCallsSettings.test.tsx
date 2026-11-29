@@ -1,6 +1,7 @@
 // Settings → Voice calls (spec/14 § Voice, spec/07 § The voice agent): the
 // voice agent revealed one choice at a time, its sound drawn from the engine
 // description, the lists read by a host, Agents calling you and Calls.
+// Everything that is not the call itself folds into a row that opens.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
@@ -84,7 +85,8 @@ describe('Voice agent', () => {
       within(pills)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Gemini', 'OpenAI', 'ElevenLabs', 'Local']);
+    ).toEqual(['Local', 'Gemini', 'OpenAI', 'ElevenLabs']);
+    expect(screen.getByTestId('voice-provider')).toHaveTextContent('Voice agent');
     fireEvent.click(screen.getByTestId('voice-agent-provider-elevenlabs'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(agentWrite(server.writes[0]!).provider).toBe('elevenlabs');
@@ -120,10 +122,16 @@ describe('Voice agent', () => {
     });
   });
 
-  it('lists the models a host read, with the count, and reveals Voice then How it sounds', async () => {
+  it('lists the models a host read, and reveals Voice then How it sounds', async () => {
     const server = setup();
     renderSettings('/settings/voice');
-    expect(await screen.findByTestId('voice-agent-model-status')).toHaveTextContent('2 models');
+    const models = (await screen.findByTestId('voice-agent-model')) as HTMLSelectElement;
+    expect([...models.options].map((o) => o.textContent)).toEqual([
+      'Gemini 2.5 Flash Native Audio',
+      'Gemini 3.8 Live',
+    ]);
+    // A good list says nothing about itself.
+    expect(screen.queryByTestId('voice-agent-model-status')).toBeNull();
     // The default setup has a model but no Gemini voice: Voice shows, How it sounds does not.
     expect(screen.getByTestId('voice-agent-voice')).toBeInTheDocument();
     expect(screen.queryByTestId('voice-agent-sound')).toBeNull();
@@ -131,6 +139,9 @@ describe('Voice agent', () => {
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(agentWrite(server.writes[0]!).setups.gemini!.voice).toBe('Kore');
     expect(await screen.findByTestId('voice-agent-sound')).toHaveTextContent('How it sounds');
+    // It is folded until opened.
+    expect(screen.queryByTestId('voice-agent-tone')).toBeNull();
+    fireEvent.click(screen.getByTestId('voice-agent-sound-toggle'));
     expect(screen.getByTestId('voice-agent-tone')).toBeInTheDocument();
     expect(screen.getByTestId('voice-agent-matchTone')).toBeInTheDocument();
     // Only Gemini's own controls.
@@ -174,12 +185,16 @@ describe('Voice agent', () => {
     }));
     renderSettings('/settings/voice');
     await screen.findByTestId('voice-agent-sound');
-    const group = screen.getByTestId('settings-voice-agent');
+    fireEvent.click(screen.getByTestId('voice-agent-sound-toggle'));
+    const group = screen.getByTestId('settings-calls');
     const titles = [...group.querySelectorAll('.set-row-title')].map((t) => t.textContent);
     expect(titles).toEqual([
-      'Provider',
-      'Model',
+      'Call with',
+      'Voice agent',
+      // ElevenLabs' model is the one behind the voice, not the voice itself.
+      'Model behind the voice',
       'Voice',
+      'How it sounds',
       'Speech model',
       'Tone',
       'Expressive mode',
@@ -187,11 +202,7 @@ describe('Voice agent', () => {
       'Similarity',
       'Speed',
       'Reply eagerness',
-      'Voice instructions',
-      'Hand-off answer',
-      'Reply from another chat',
-      'Unprompted message',
-      'Failure',
+      'Pause when quiet for',
     ]);
     expect(screen.getByTestId('voice-agent-stability-value')).toHaveTextContent('0.7');
     expect(screen.getByTestId('voice-agent-speed-value')).toHaveTextContent('0.95×');
@@ -224,6 +235,7 @@ describe('Voice agent', () => {
       },
     }));
     renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('voice-agent-sound-toggle'));
     fireEvent.click(await screen.findByTestId('voice-agent-eagerness-eager'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(agentWrite(server.writes[0]!).setups.elevenlabs!.sound).toEqual({ eagerness: 'eager' });
@@ -244,6 +256,7 @@ describe('Voice agent', () => {
       },
     }));
     renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('voice-agent-sound-toggle'));
     const tone = await screen.findByTestId('voice-agent-tone');
     fireEvent.change(tone, { target: { value: 'Calm and sincere. [slow] when explaining.' } });
     expect(server.writes).toHaveLength(0);
@@ -258,6 +271,11 @@ describe('Voice agent', () => {
   it('Refresh asks every online host with the key to read the lists again', async () => {
     setup();
     const sent = fakeWs();
+    reportHost('d1', {
+      hostName: 'hetzner',
+      voiceKeys: { gemini: true, openai: false, groq: false },
+      voiceCatalog: { gemini: { at: 1, error: 'Gemini model list failed: HTTP 500' } },
+    });
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('voice-agent-model-refresh'));
     expect(sent).toContainEqual({
@@ -299,8 +317,7 @@ describe('Voice agent', () => {
     expect(await screen.findByTestId('voice-agent-model-status')).toHaveTextContent(
       "Could not read Gemini's models: hetzner: Gemini model list failed: HTTP 403",
     );
-    fireEvent.click(screen.getByTestId('voice-agent-provider-openai'));
-    // The write is not applied by the harness; switch the store to see OpenAI's state.
+    // The harness does not apply the write; switch the store to see OpenAI's state.
     usePreferencesStore.setState((s) => ({
       preferences: {
         ...s.preferences,
@@ -320,8 +337,11 @@ describe('Agents calling you and Calls', () => {
   it('Answer automatically is offered only while agents can call', async () => {
     const server = setup();
     renderSettings('/settings/voice');
+    // Folded away, saying only whether it is on.
+    expect(await screen.findByTestId('settings-agents-calling-summary')).toHaveTextContent('On');
+    fireEvent.click(screen.getByTestId('settings-agents-calling-toggle'));
     expect(await screen.findByTestId('agent-call-auto-answer-row')).toHaveTextContent(
-      'Pauses playback while the agent talks',
+      'Answer automatically in hands-free',
     );
     fireEvent.click(screen.getByTestId('agents-can-call'));
     await waitFor(() => expect(server.writes).toContainEqual({ agentsCanCall: false }));
@@ -347,26 +367,43 @@ describe('Agents calling you and Calls', () => {
 });
 
 describe('Call mode', () => {
-  it('Voice agent by default; Direct writes callMode', async () => {
+  it('Voice agent by default; the chat’s agent writes callMode direct', async () => {
     const server = setup();
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('call-mode-proxy')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('call-mode-proxy')).toHaveTextContent('Voice agent');
+    expect(screen.getByTestId('call-mode-direct')).toHaveTextContent('Chat’s agent');
     fireEvent.click(screen.getByTestId('call-mode-direct'));
     await waitFor(() => expect(server.writes).toContainEqual({ callMode: 'direct' }));
   });
+
+  it('with the chat’s agent there are no voice agent rows, and the speech steps show instead', async () => {
+    setup();
+    usePreferencesStore.setState((s) => ({
+      preferences: { ...s.preferences, callMode: 'direct' },
+    }));
+    renderSettings('/settings/voice');
+    await screen.findByTestId('call-mode');
+    expect(screen.queryByTestId('voice-agent-provider')).toBeNull();
+    expect(await screen.findByTestId('direct-unreported')).toBeInTheDocument();
+  });
 });
 
-describe('Voice devices answer with', () => {
-  it('shows the speech rows whichever way devices answer; Voice agent hands the device to the voice agent', async () => {
-    const server = setup();
+describe('Voice devices follow the call', () => {
+  it('a device has no way of answering of its own, and no speaking-aloud prompt', async () => {
+    setup();
     renderSettings('/settings/voice');
-    expect(await screen.findByTestId('voice-device-answer-direct')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(screen.getByTestId('tts-voice')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('voice-device-answer-agent'));
-    await waitFor(() => expect(server.writes).toHaveLength(1));
-    expect((server.writes[0]!.voiceConfig as { deviceAnswer: string }).deviceAnswer).toBe('agent');
+    fireEvent.click(await screen.findByTestId('voice-more-devices-open'));
+    expect(await screen.findByTestId('voice-device-add-open')).toBeInTheDocument();
+    expect(screen.queryByTestId('voice-device-answer')).toBeNull();
+    expect(screen.queryByTestId('prompt-voice-device')).toBeNull();
+    expect(screen.queryByText('Speaking aloud')).toBeNull();
+  });
+
+  it('the shared speech engine a direct answer reads aloud with is under Spoken alerts', async () => {
+    setup();
+    renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
+    expect(await screen.findByTestId('tts-voice')).toBeInTheDocument();
   });
 });

@@ -1090,6 +1090,8 @@ export const api = {
         issuedAt: number;
         status: 'online' | 'stale' | 'offline';
         lastHeartbeat: number | null;
+        /** When it last connected, to the hour; null until it has. */
+        lastSeenAt: number | null;
         isCurrent: boolean;
         /** What it last reported it can run for a direct call; absent: never reported (spec/05 § Speech engines). */
         speechEngines?: SpeechEngineReport;
@@ -1349,9 +1351,9 @@ export const api = {
     request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/deny`, { method: 'POST' }),
   // Settings → Add a voice device or a screen: a long-lived device token, shown once.
   addDevice: (kind: 'voice-device' | 'screen', label: string) =>
-    request<{ surfaceId: string; label: string; token: string }>('/api/devices', {
-      method: 'POST',
-      body: { kind, label },
+    request<{ surfaceId: string; label: string; token: string; serverUrl: string | null }>(
+      '/api/devices',
+      { method: 'POST', body: { kind, label } },
     }),
   surfacePairStart: () =>
     request<{ nonce: string; expiresAt: number; uri?: string }>('/api/auth/pair/start', {

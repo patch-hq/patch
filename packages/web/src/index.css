@@ -19678,3 +19678,52 @@ a.drop-target,
   display: flex;
   gap: 8px;
 }
+
+/* Voice settings: rows that open, state chips, the match cut-off stepper. */
+.vs-chev {
+  color: var(--ink-3);
+  flex: none;
+}
+.vs-more .set-row-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vs-kids .set-row .set-row-title {
+  padding-left: 14px;
+}
+.vs-chip {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  padding: 1px 9px;
+}
+.vs-chip.on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.vs-chip.wait {
+  color: var(--ink-2);
+}
+.vs-score {
+  font-variant-numeric: tabular-nums;
+  color: var(--danger);
+}
+.vs-score.ok {
+  color: var(--accent);
+}
+.set-label-close {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  text-transform: inherit;
+  letter-spacing: inherit;
+}
+.set-label-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

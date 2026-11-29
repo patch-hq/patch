@@ -1,11 +1,8 @@
-// Settings → Chats → Models for small jobs, and Settings → Dictation → Hosts
-// transcribe with: the shared `smallJobModels` and `speechBackend`.
+// Settings → Chats → Models for small jobs: the shared `smallJobModels`.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatsPage } from '../routes/settings/ChatsPage.js';
-import { DictationPage } from '../routes/settings/DictationPage.js';
 import { useUiStore } from '../stores/uiStore.js';
 import * as write from '../routes/settings/sharedWrite.js';
 import { loadShared } from './sharedHelpers.js';
@@ -55,23 +52,5 @@ describe('Settings → Chats → Models for small jobs', () => {
     loadShared({ settings: { smallJobModels: ['m1'] } });
     fireEvent.blur(chats());
     expect(spy).not.toHaveBeenCalled();
-  });
-});
-
-describe('Settings → Dictation → Hosts transcribe with', () => {
-  it('marks the saved engine and writes the one chosen', () => {
-    const spy = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
-    loadShared({ settings: { speechBackend: 'groq' } });
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <DictationPage />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    const group = screen.getByTestId('host-speech-backend');
-    expect(group.querySelectorAll('button').length).toBe(6);
-    fireEvent.click(screen.getByText('Parakeet'));
-    expect(spy).toHaveBeenCalledWith('speech engine', { speechBackend: 'parakeet' });
   });
 });

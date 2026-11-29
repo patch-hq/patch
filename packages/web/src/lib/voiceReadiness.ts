@@ -15,11 +15,11 @@ import { appNavigate } from './appNavigate.js';
  * is asked, since an alert can come from any of them. Null: ready.
  */
 export function voiceGap(feature: VoiceFeature, hostId?: string): VoiceGap | null {
-  const { voiceConfig, voiceAgent } = usePreferencesStore.getState().preferences;
+  const { voiceConfig, voiceAgent, callMode } = usePreferencesStore.getState().preferences;
   const hosts = Object.values(usePresenceStore.getState().hosts)
     .filter((h) => (hostId === undefined ? h.online : h.hostId === hostId))
     .flatMap((h) => (h.host?.voiceKeys ? [h.host] : []));
-  return firstGap(feature, { config: voiceConfig, agent: voiceAgent }, hosts);
+  return firstGap(feature, { config: voiceConfig, agent: voiceAgent, callMode }, hosts);
 }
 
 /** The invitation: what is missing, and a button that opens the fix. */
