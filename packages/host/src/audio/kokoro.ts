@@ -227,6 +227,8 @@ class RealKokoroBackend implements KokoroBackend {
   private readonly opts: CreateKokoroOptions;
   private readonly port: number;
   private proc?: ChildProcess;
+  /** Rejects the in-flight syntheses when the sidecar process dies (with why). */
+  private readonly deathListeners = new Set<(err: Error) => void>();
   private ready = false;
   private client?: PersistentWsClient;
   /** Set to true when the host owns (spawned) the sidecar process. */
@@ -299,13 +301,25 @@ class RealKokoroBackend implements KokoroBackend {
       );
       this.ready = false;
       this.proc = undefined;
+      this.failActive(
+        new Error(
+          `Kokoro sidecar exited (code ${code ?? 'none'}${signal ? `, signal ${signal}` : ''}): ` +
+            (lastErr.trim().slice(-600) || 'no output'),
+        ),
+      );
     });
     proc.on('error', (err) => {
       this.opts.logger.error({ err: err.message }, 'kokoro sidecar spawn error');
       this.ready = false;
+      this.proc = undefined;
+      this.failActive(new Error(`Kokoro sidecar could not start (${err.message})`));
     });
     this.proc = proc;
     this.ready = true;
+  }
+
+  private failActive(err: Error): void {
+    for (const fail of [...this.deathListeners]) fail(err);
   }
 
   async synthesize(text: string, voice?: string): Promise<KokoroSynthesis> {
@@ -314,6 +328,9 @@ class RealKokoroBackend implements KokoroBackend {
     const requestId = `k-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     let cancelled = false;
     let done = false;
+    // Why the synthesis failed, thrown from the iterator so the caller reports
+    // the real reason rather than an empty stream.
+    let failure: Error | undefined;
     const queue: KokoroChunk[] = [];
     let waiter: ((c: KokoroChunk | null) => void) | undefined;
     let first = true;
@@ -352,7 +369,8 @@ class RealKokoroBackend implements KokoroBackend {
           }
         },
         onJson: (msg: unknown): boolean | { done: true; value: unknown } => {
-          const m = msg as { end?: unknown };
+          const m = msg as { end?: unknown; error?: unknown };
+          if (typeof m.error === 'string') failure = new Error(`Kokoro: ${m.error}`);
           if (m.end === true) {
             done = true;
             if (waiter) {
@@ -368,14 +386,23 @@ class RealKokoroBackend implements KokoroBackend {
     });
     // Detach the promise so a request error (sidecar drop) surfaces via
     // the iterator rather than as an unhandled rejection.
-    requestPromise.catch((err: Error) => {
-      this.opts.logger.warn({ err: err.message }, 'kokoro: request failed mid-stream');
+    const fail = (err: Error): void => {
+      this.opts.logger.warn({ err: err.message }, 'kokoro: synthesis failed');
+      failure ??= err;
       done = true;
       if (waiter) {
         waiter(null);
         waiter = undefined;
       }
-    });
+    };
+    requestPromise.catch(fail);
+    // A sidecar that dies never answers, and the wire would wait on it for the
+    // whole request timeout: its exit ends the synthesis with the reason.
+    this.deathListeners.add(fail);
+    void requestPromise.then(
+      () => this.deathListeners.delete(fail),
+      () => this.deathListeners.delete(fail),
+    );
 
     const sendCancel = (): void => {
       // Out-of-band: side-channel a cancel frame on the persistent wire so
@@ -403,11 +430,17 @@ class RealKokoroBackend implements KokoroBackend {
           yield head;
           continue;
         }
-        if (done) return;
+        if (done) {
+          if (failure) throw failure;
+          return;
+        }
         const next = await new Promise<KokoroChunk | null>((resolve) => {
           waiter = resolve;
         });
-        if (next === null) return;
+        if (next === null) {
+          if (failure) throw failure;
+          return;
+        }
         yield next;
       }
     }

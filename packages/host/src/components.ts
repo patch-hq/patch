@@ -21,6 +21,7 @@
 // host restart cannot silently promote unverified bytes to `installed`.
 
 import { createHash } from 'node:crypto';
+import { HOST_KOKORO_VOICES } from '@patch/wire/direct-call';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
@@ -126,17 +127,17 @@ export const COMPONENT_SPECS: readonly ComponentSpec[] = [
         url: `${HF}/hexgrad/Kokoro-82M/resolve/main/kokoro-v1_0.pth`,
         bytes: 327_212_226,
       },
-      // The voice pack. Kokoro's weights are the model; a voice is what it
-      // speaks WITH, and `patch_kokoro_sidecar` refuses to start without the one
-      // it is configured for (NO SILENT FALLBACK, sidecar.py). Leaving it out
-      // made "installed" mean a component that died on first start with
-      // "KOKORO_MODEL_PATH missing voices/ directory". One voice, the default —
-      // the other 53 are a menu nobody has asked for yet, at 0.5 MB each.
-      {
-        name: 'voices/af_heart.pt',
-        url: `${HF}/hexgrad/Kokoro-82M/resolve/main/voices/af_heart.pt`,
-        bytes: 523_425,
-      },
+      // The voice packs. Kokoro's weights are the model; a voice is what it
+      // speaks WITH, and `patch_kokoro_sidecar` refuses a voice it has no pack
+      // for (NO SILENT FALLBACK, sidecar.py). Every voice a surface offers
+      // (HOST_KOKORO_VOICES) is installed with the model, so a voice a person
+      // can pick is always one the host can speak. Sizes are estimates; the real
+      // size and digest are resolved from the upstream at install.
+      ...HOST_KOKORO_VOICES.map((voice) => ({
+        name: `voices/${voice}.pt`,
+        url: `${HF}/hexgrad/Kokoro-82M/resolve/main/voices/${voice}.pt`,
+        bytes: 523_500,
+      })),
     ],
   },
   {
@@ -370,6 +371,17 @@ export class ComponentManager {
       return {
         state: 'failed',
         error: `install record says installed but ${spec.sentinel} is missing from disk`,
+      };
+    }
+    // Every file the catalogue lists must have been verified at install. A
+    // component installed before a file joined the list (a new voice pack) is
+    // not whole, and must say so rather than fail later on the missing file.
+    const recorded = record.files ?? {};
+    const missing = spec.files.filter((f) => recorded[f.name] === undefined);
+    if (missing.length > 0) {
+      return {
+        state: 'failed',
+        error: `${spec.label} is missing ${missing.map((f) => f.name).join(', ')} — install it again`,
       };
     }
     // Weights are half a voice component. The record is written once, at

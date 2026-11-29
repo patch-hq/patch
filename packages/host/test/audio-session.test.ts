@@ -1016,7 +1016,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     expect(session.getState()).toBe('listening');
   });
 
-  test('an error mid-Kokoro-stream is logged (voice-session: speak failed) and the session still recovers', async () => {
+  test('an error mid-Kokoro-stream is logged, reaches the surface with its reason, and the session still recovers', async () => {
     const spyLogger = pino({ level: 'silent' });
     const errorSpy = vi.spyOn(spyLogger, 'error');
     const throwingStreamKokoro: KokoroBackend = {
@@ -1031,11 +1031,12 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
       },
     };
     const vad = new ScriptedVad(['utterance_start', 'utterance_end']);
+    const streamAudio: AudioEvent[] = [];
     const deps = depsForTest({
       whisper: mockWhisper('hi'),
       kokoro: throwingStreamKokoro,
       vad,
-      capturedAudio: [],
+      capturedAudio: streamAudio,
       binaryFrames: [],
       reply: 'ok',
     });
@@ -1047,7 +1048,14 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     await session.waitForSpeakDone();
     expect(errorSpy).toHaveBeenCalledWith(
       expect.objectContaining({ err: 'stream broke' }),
-      'voice-session: speak failed',
+      'kokoro synthesis failed',
+    );
+    expect(streamAudio).toContainEqual(
+      expect.objectContaining({
+        type: 'audio.error',
+        code: 'kokoro_unavailable',
+        message: 'stream broke',
+      }),
     );
     // Despite the mid-stream throw, `finally` still ran: tts_end fired and the
     // state machine recovered to 'listening' (asserted via the state getter —
