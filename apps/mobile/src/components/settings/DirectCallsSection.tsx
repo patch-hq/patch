@@ -94,9 +94,7 @@ function listSubtitle(
   testID: string,
 ): { subtitle?: React.ReactElement } {
   const provider = listProviderOf(step, engine);
-  return provider
-    ? { subtitle: <ListStatus provider={provider} testID={testID} /> }
-    : {};
+  return provider ? { subtitle: <ListStatus provider={provider} testID={testID} /> } : {};
 }
 
 /** Read the cloud engine's list again, on every host holding its key. */

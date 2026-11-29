@@ -81,7 +81,7 @@ describe('voiceConfigOrNull', () => {
   });
   it('null until loaded; the boot read; then a Settings load wins', async () => {
     expect(voiceConfigOrNull()).toBeNull();
-    const boot = cfg({ deviceAnswer: 'agent' });
+    const boot = cfg({ speechToText: 'parakeet' });
     const agent = { ...DEFAULT_VOICE_AGENT, provider: 'elevenlabs' as const };
     settingsMock.mockResolvedValueOnce({
       preferences: { addressWord: 'patch', voiceConfig: boot, voiceAgent: agent },
