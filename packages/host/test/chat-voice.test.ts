@@ -286,7 +286,7 @@ describe('chat voice glue', () => {
     // The answer says when the request was sent and when it was answered.
     expect(pushed[0]!.text.startsWith(DEFAULT_VOICE_RELAY_HANDOFF_ANSWER)).toBe(true);
     expect(pushed[0]!.text).toMatch(
-      /\n\nRequest: Add milk\n\nSent: \d\d:\d\d, [^\n]+\n\nAnswered: \d\d:\d\d, [^\n]+\n\nagent says hi$/,
+      /\n\nRequest: Add milk\n\nSent: \d\d:\d\d [A-Z]+, [^\n]+\n\nAnswered: \d\d:\d\d [A-Z]+, [^\n]+\n\nagent says hi$/,
     );
     // The row records it: waiting, working, then answered with the agent's message.
     const row = messages(events).find((m) => m.content.endsWith('Add milk'))!;
@@ -337,7 +337,7 @@ describe('chat voice glue', () => {
     const done = glue.link.checkStatus('sess-1', chatId);
     expect(done).toContain('"Find the receipt": answered');
     expect(done).toContain("The chat's agent now: idle.");
-    expect(done).toMatch(/Its last message \(\d\d:\d\d, [^)]+\): agent says hi/);
+    expect(done).toMatch(/Its last message \(\d\d:\d\d [A-Z]+, [^)]+\): agent says hi/);
   });
 
   it('a hand-off that cannot run is failed loudly: pushed to the call and recorded on its row', async () => {
