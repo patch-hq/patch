@@ -249,6 +249,19 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     // Drop any scheduled-but-not-yet-played audio by resetting the play head.
     playHead = audioCtx.currentTime;
   }
+  // How long the audio already scheduled still has to play. The host sends a
+  // synthesised utterance faster than real time (Kokoro hands over the whole
+  // sentence at once), so `tts_end` arrives while the speech is still playing.
+  const unplayedMs = (): number => Math.max(0, (playHead - audioCtx.currentTime) * 1000);
+  // A `tts_end` that arrived early waits here until its speech has been heard.
+  let pendingEnd: { timer: ReturnType<typeof setTimeout>; fire: () => void } | undefined;
+  function flushPendingEnd(): void {
+    if (!pendingEnd) return;
+    const { timer, fire } = pendingEnd;
+    pendingEnd = undefined;
+    clearTimeout(timer);
+    fire();
+  }
 
   // Mic → PCM16 16 kHz binary frames + level metering for the waveform.
   const downsample = createPcm16Downsampler(audioCtx.sampleRate);
@@ -277,6 +290,8 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   function cleanup(): void {
     if (closed) return;
     closed = true;
+    if (pendingEnd) clearTimeout(pendingEnd.timer);
+    pendingEnd = undefined;
     release();
     try {
       processor?.disconnect();
@@ -286,7 +301,12 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
       /* best-effort */
     }
     if (stream) for (const t of stream.getTracks()) t.stop();
-    void audioCtx.close().catch(() => {});
+    // Closing the context drops whatever it has not yet played: let the speech
+    // already scheduled finish first.
+    const closeCtx = (): void => void audioCtx.close().catch(() => {});
+    const wait = unplayedMs();
+    if (wait > 0) setTimeout(closeCtx, wait);
+    else closeCtx();
   }
 
   ws.addEventListener('message', (evt: MessageEvent) => {
@@ -316,6 +336,17 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     // judges this device by what it hears (spec/07 § A dropped call comes back).
     if (frame.type === 'audio.heartbeat' && ws.readyState === WS.OPEN) {
       ws.send(JSON.stringify(heartbeatEcho(frame)));
+    }
+    // A new utterance or a barge-in closes the previous one first, so the
+    // surface sees every end, in order.
+    if (frame.type === 'audio.tts_chunk' || frame.type === 'audio.barge_in') flushPendingEnd();
+    if (frame.type === 'audio.tts_end' && frame.bargedIn !== true && unplayedMs() > 0) {
+      flushPendingEnd();
+      pendingEnd = {
+        timer: setTimeout(flushPendingEnd, unplayedMs()),
+        fire: () => dispatchFrame(frame, callbacks, stopTts),
+      };
+      return;
     }
     dispatchFrame(frame, callbacks, stopTts);
   });

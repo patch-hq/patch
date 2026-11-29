@@ -33,6 +33,10 @@ export const SPEAK_TIMEOUT_MS = 60_000;
 
 let _ws: WebSocket | null = null;
 let _timer: ReturnType<typeof setTimeout> | null = null;
+/** Waiting for the queued speech to be heard before this interrupt closes. */
+let _endTimer: ReturnType<typeof setTimeout> | null = null;
+/** 24 kHz mono PCM16: the bytes the sink plays each millisecond. */
+const TTS_BYTES_PER_MS = 48;
 /** Which interrupt owns the audio. A replaced one's late events must not end its successor. */
 let _gen = 0;
 /** The interrupt that owns the socket, so whoever closes it can say why. */
@@ -59,6 +63,8 @@ async function teardown(reason: string): Promise<void> {
   recordClose(reason);
   if (_timer) clearTimeout(_timer);
   _timer = null;
+  if (_endTimer) clearTimeout(_endTimer);
+  _endTimer = null;
   const ws = _ws;
   _ws = null;
   if (ws) {
@@ -142,12 +148,19 @@ export function speakInterrupt(callId: string, chatId: string, message: string):
       _ws = ws;
       _current = { log, sessionId: tok.sessionId };
       ws.binaryType = 'arraybuffer';
+      // The host sends a synthesised utterance faster than real time, so
+      // `tts_end` arrives while most of it is still queued on the phone. Closing
+      // then would cut the message off after its first words: the interrupt ends
+      // when the speech sent so far would have finished playing.
+      let playEnd = 0;
+      let ended = false;
       ws.onmessage = (evt: WebSocketMessageEvent): void => {
         const data = evt.data as unknown;
         if (typeof data !== 'string') {
           if (data instanceof ArrayBuffer) {
             const usable = data.byteLength - (data.byteLength % 2);
             log.mark('first_audio');
+            playEnd = Math.max(Date.now(), playEnd) + usable / TTS_BYTES_PER_MS;
             writeTtsPcm(usable === data.byteLength ? data : data.slice(0, usable));
             log.mark('playback_start');
           }
@@ -161,8 +174,14 @@ export function speakInterrupt(callId: string, chatId: string, message: string):
         }
         answerHeartbeat(ws, frame);
         if (frame.type === 'audio.tts_end') {
-          log.mark('playback_end');
-          finish('spoken');
+          ended = true;
+          const done = (): void => {
+            log.mark('playback_end');
+            finish('spoken');
+          };
+          const wait = playEnd - Date.now();
+          if (wait < 1) done();
+          else _endTimer = setTimeout(done, wait);
         } else if (frame.type === 'audio.error') {
           useUiStore.getState().pushInvitation(frame.message);
           finish(`error: ${frame.message}`);
@@ -185,7 +204,10 @@ export function speakInterrupt(callId: string, chatId: string, message: string):
         log.mark('open');
       };
       // The socket is already gone: nothing can be sent, but it is on the console.
-      ws.onclose = (): void => finish('closed by the host');
+      // A close after `tts_end` is not news: the speech is still playing out.
+      ws.onclose = (): void => {
+        if (!ended) finish('closed by the host');
+      };
       _timer = setTimeout(() => finish('timeout'), SPEAK_TIMEOUT_MS);
     } catch (e) {
       log.mark('closed', `could not open: ${(e as Error).message}`);

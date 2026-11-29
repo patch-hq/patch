@@ -378,6 +378,64 @@ describe('audioSession', () => {
     expect(onTtsEnd).toHaveBeenLastCalledWith(false);
   });
 
+  it('tts_end waits for the scheduled speech to be heard, then fires once', async () => {
+    try {
+      const onTtsEnd = vi.fn();
+      const { ws } = await open(noopCallbacks({ onTtsEnd }));
+      vi.useFakeTimers();
+      const ctx = FakeAudioContext.instances.at(-1) as FakeAudioContext;
+      // Three seconds of speech arrives at once, then tts_end straight after.
+      ws.emit('message', { data: new Int16Array(72_000).buffer });
+      ws.emit('message', { data: JSON.stringify({ type: 'audio.tts_end', sessionId: 'sess-9' }) });
+      expect(onTtsEnd).not.toHaveBeenCalled();
+      ctx.currentTime = 2.9;
+      vi.advanceTimersByTime(2_900);
+      expect(onTtsEnd).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(200);
+      expect(onTtsEnd).toHaveBeenCalledOnce();
+      expect(onTtsEnd).toHaveBeenCalledWith(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a new utterance closes the previous one first, so no end is lost or reordered', async () => {
+    try {
+      const order: string[] = [];
+      const { ws } = await open(
+        noopCallbacks({
+          onTtsStart: () => order.push('start'),
+          onTtsEnd: () => order.push('end'),
+        }),
+      );
+      vi.useFakeTimers();
+      ws.emit('message', { data: new Int16Array(72_000).buffer });
+      ws.emit('message', { data: JSON.stringify({ type: 'audio.tts_end', sessionId: 'sess-9' }) });
+      ws.emit('message', {
+        data: JSON.stringify({ type: 'audio.tts_chunk', sessionId: 'sess-9', samples: 10 }),
+      });
+      expect(order).toEqual(['end', 'start']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closing the session lets scheduled speech finish before the audio context closes', async () => {
+    try {
+      const { session, ws } = await open(noopCallbacks());
+      vi.useFakeTimers();
+      const ctx = FakeAudioContext.instances.at(-1) as FakeAudioContext;
+      const close = vi.spyOn(ctx, 'close');
+      ws.emit('message', { data: new Int16Array(72_000).buffer });
+      session.end('spoken');
+      expect(close).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(3_100);
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a binary message plays back as TTS PCM16 (no callback dispatch)', async () => {
     const onError = vi.fn();
     const { ws } = await open(noopCallbacks({ onError }));

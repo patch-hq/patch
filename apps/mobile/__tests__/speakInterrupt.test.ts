@@ -103,6 +103,30 @@ describe('speakInterrupt', () => {
     expect(live).toHaveLength(1);
   });
 
+  it('holds the interrupt open until the speech sent has played, even if the host closes first', async () => {
+    vi.useFakeTimers();
+    try {
+      speakInterrupt('call1', 'c1', 'hello');
+      await flush();
+      const ws = FakeWebSocket.last();
+      ws.emitOpen();
+      // Three seconds of speech arrives at once, then tts_end and the host's close.
+      ws.emitMessage(new Int16Array(72_000).buffer);
+      ws.emitMessage(JSON.stringify({ type: 'audio.tts_end', sessionId: 's1' }));
+      ws.emitClose();
+      await flush();
+      stopTtsMock.mockClear();
+      vi.advanceTimersByTime(2_900);
+      await flush();
+      expect(stopTtsMock).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(200);
+      await flush();
+      expect(stopTtsMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a finished interrupt does not stop the sink or audio mode of a call that has since started', async () => {
     speakInterrupt('call1', 'c1', 'x');
     await flush();
