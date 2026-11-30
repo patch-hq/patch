@@ -32,6 +32,7 @@
 // elsewhere does not stay on the phone until the bound pushes it out.
 
 import { store } from './credential';
+import { CHAT_WINDOW } from './chatWindow';
 import { useUiStore } from '../stores/uiStore';
 
 const KEY_PREFIX = 'patch.transcript.v1.';
@@ -56,8 +57,12 @@ const CURSOR_PREFIX = 'patch.transcript.cursor.v1.';
 const TAIL_PREFIX = 'patch.transcript.tail.v1.';
 /** Tail length at which it is folded into the blob. */
 export const TAIL_COMPACT_AT = 250;
-/** Most recent events kept per chat — well past a tall screen's worth. */
-export const MAX_CACHED_EVENTS = 3000;
+/**
+ * Most recent events kept per chat: twice what the chat screen holds in memory
+ * (`CHAT_WINDOW`). Every rewrite of a blob parses and re-serialises it on the JS
+ * thread, so its size is the cost of each compaction.
+ */
+export const MAX_CACHED_EVENTS = 2 * CHAT_WINDOW;
 /**
  * How many chats' transcripts to keep, least-recently-opened dropped first.
  * Every chat in the roster is meant to read offline (spec/12 § Offline
