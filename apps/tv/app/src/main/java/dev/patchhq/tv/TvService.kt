@@ -29,9 +29,12 @@ class TvService : Service() {
     private lateinit var power: PowerManager
     private lateinit var overlay: LockOverlay
     private var connection: Connection? = null
+    private var connectedWith: Pair<String, String>? = null
     private var online = false
     private var lastActive: Boolean? = null
+    /** The page last brought to the front; null until the first screen frame has been seen. */
     private var lastFocus: String? = null
+    private var seenScreen = false
 
     override fun onCreate() {
         super.onCreate()
@@ -73,14 +76,17 @@ class TvService : Service() {
         super.onDestroy()
     }
 
+    /** Connect with what is set up; an existing connection to the same server and token is left alone. */
     private fun connect() {
-        connection?.stop()
         val server = prefs.server
         val token = prefs.token
         if (server == null || token == null) {
             say("Not set up: run the Patch TV setup steps.")
             return
         }
+        if (connectedWith == server to token && connection != null) return
+        connection?.stop()
+        connectedWith = server to token
         connection = Connection(server, token, Prefs.deviceIdOf(token), ::onFrame, ::onState).also { it.start() }
     }
 
@@ -107,7 +113,9 @@ class TvService : Service() {
                 lastScreen = frame.toString()
                 push(frame)
                 val focus = if (frame.isNull("focus")) null else frame.getString("focus")
-                if (focus != null && focus != lastFocus && !lockShown) bringToFront()
+                // The first frame after connecting only says what is already there; a page is brought forward when it changes.
+                if (seenScreen && focus != null && focus != lastFocus && !lockShown) bringToFront()
+                seenScreen = true
                 lastFocus = focus
             }
             "timers" -> {

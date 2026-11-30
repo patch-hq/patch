@@ -143,7 +143,8 @@ export class TvService {
     const w = this.waiting.get(requestId);
     if (!w) return false;
     this.waiting.delete(requestId);
-    w(r);
+    // Only the answer: the frame's own `type` must not reach the reply to the host.
+    w({ ok: r.ok, message: r.message });
     return true;
   }
 

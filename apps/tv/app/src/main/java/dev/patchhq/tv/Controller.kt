@@ -104,13 +104,20 @@ class Controller(private val context: Context) {
     private fun label(pkg: String): String =
         runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
 
-    /** Every app the remote can start, by its name. */
+    /** Every app the remote can start, by its name: one query for the launcher entries, not one per app. */
     private fun launchable(): List<Pair<String, Intent>> =
-        pm.getInstalledApplications(0).mapNotNull { info ->
-            val intent = pm.getLeanbackLaunchIntentForPackage(info.packageName) ?: pm.getLaunchIntentForPackage(info.packageName)
-            if (intent == null || info.packageName == context.packageName) null
-            else pm.getApplicationLabel(info).toString() to intent
-        }
+        listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
+            .flatMap { category ->
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), 0)
+            }
+            .filter { it.activityInfo.packageName != context.packageName }
+            .distinctBy { it.activityInfo.packageName }
+            .map { r ->
+                val intent = pm.getLeanbackLaunchIntentForPackage(r.activityInfo.packageName)
+                    ?: pm.getLaunchIntentForPackage(r.activityInfo.packageName)
+                    ?: Intent(Intent.ACTION_MAIN).setClassName(r.activityInfo.packageName, r.activityInfo.name)
+                r.loadLabel(pm).toString() to intent
+            }
 
     /** The app on screen, from usage access: the latest app that came forward and has not gone back. */
     fun foregroundPackage(): String? {

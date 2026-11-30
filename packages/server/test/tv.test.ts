@@ -116,6 +116,7 @@ describe('TvService', () => {
     const svc = make();
     answerWith(svc, 'Opened YouTube.');
     const out = await ask(svc, { action: 'tv_open', target: 'YouTube' });
+    // Exactly an outcome: no stray `type` from the TV's frame to overwrite the reply's.
     expect(out).toEqual({ ok: true, message: 'Opened YouTube.' });
     expect(sent.at(-1)).toMatchObject({ type: 'tv_command', action: 'open', target: 'YouTube' });
   });

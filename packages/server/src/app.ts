@@ -1524,27 +1524,34 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     async (req, reply) => {
       const name = req.params.name;
       const isApk = /^patch[A-Za-z0-9._-]*\.apk$/.test(name);
-      const isSidecar = name === 'android-latest.json';
+      const isSidecar = name === 'android-latest.json' || name === 'tv-latest.json';
       if (!isApk && !isSidecar) {
         return reply.code(404).send({ error: 'not found' });
       }
       // The generic `patch.apk` is an alias for the latest release, resolved via
       // the sidecar — never a file on disk (a stray one went stale at 0.1.3).
       let fileName = name;
-      if (name === 'patch.apk') {
+      // `patch-tv.apk` is the same for the TV app, via tv-latest.json.
+      const aliasSidecar =
+        name === 'patch.apk'
+          ? 'android-latest.json'
+          : name === 'patch-tv.apk'
+            ? 'tv-latest.json'
+            : null;
+      if (aliasSidecar !== null) {
         try {
-          const sidecar = JSON.parse(
-            readFileSync(join(downloadsDir, 'android-latest.json'), 'utf8'),
-          ) as { file?: unknown };
+          const sidecar = JSON.parse(readFileSync(join(downloadsDir, aliasSidecar), 'utf8')) as {
+            file?: unknown;
+          };
           if (
             typeof sidecar.file !== 'string' ||
             !/^patch[A-Za-z0-9._-]*\.apk$/.test(sidecar.file)
           ) {
-            throw new Error('android-latest.json has no valid "file"');
+            throw new Error(`${aliasSidecar} has no valid "file"`);
           }
           fileName = sidecar.file;
         } catch (err) {
-          req.log.warn({ err }, 'patch.apk alias: cannot resolve latest release');
+          req.log.warn({ err }, `${name} alias: cannot resolve latest release`);
           return reply.code(404).send({ error: 'no such APK published' });
         }
       }

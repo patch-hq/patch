@@ -155,6 +155,31 @@ A card is `text` (120 characters), an optional `detail` (a short line under it, 
 
 **On Android.** The Patch app can make a device a screen: Settings → Devices → Screens → Use this device as a screen adds it as a screen, keeps its token and from then on opens full-screen onto the display page in a WebView (the device stays awake; Back asks before leaving; the app's own timer bar is not shown). It needs the direct route to the server, since a WebView cannot use a relay. On a computer the same page opens in a browser or a window from Settings → Devices → Screens.
 
+## TV
+
+A TV running Google TV or Android TV is a device like a screen: same registry, same control WSS, same revocation, surface kind `tv`. It is also a screen, so everything under Screens and Glance cards works on it (a page shown on it fills it, a ringing timer rings on it) and `list_screens` lists it. What makes it a TV is the **Patch TV app** (`apps/tv`, a native Android TV app, package `dev.patchhq.tv`), which holds the control socket in a foreground service so the TV is reachable while another app is on screen, runs commands, and keeps the bedtime.
+
+**Display.** The app draws the display page (`/app/screen.html`) in a WebView. The page opens no socket there: the app hands it each `screen` and `timers` frame and takes the page's own frames (a closed tab, a stopped timer) back, so the TV has one connection. A page or a ringing timer brings the app to the front; the first frame after connecting only says what is already there.
+
+**Tools.** One group, TV (Voice and Agent switches, `07-voice-app.md` § Voice tools): `tv_status` (the app on screen, playing or paused, the title when known), `tv_open` (an app by name, or a link; a YouTube link opens straight in the YouTube app), `tv_control` (play, pause, seek in seconds, volume 0 to 100, standby, wake), `tv_show` (a note drawn large, or a page; it is a Screens page, taken off with `remove_from_screen`) and `tv_limits` (read or change the bedtime). On an agent's server they are `patch_tv_status`, `patch_tv_open`, `patch_tv_control`, `patch_tv_show` and `patch_tv_limits`. They travel as `tv_*` actions of the same `screens.request`; the server sends the TV a `tv_command` and answers with the TV's `tv_result`, a sentence, or a refusal that says why (the TV is offline, no app has that name, nothing is playing that can be controlled).
+
+**Bedtime.** The controls are for one person at night and nothing else: no daily limit, no per-app limit. Bedtime is a start (default 22:00) and an end (default the account's quiet hours end), read in the account's time zone, held by the server (`tv.json`, atomic) and sent to the TV (`tv_config`, with the PIN as a salted PBKDF2 hash, never the PIN) on connect and after each change. The TV keeps it itself from the last config, so it holds with no network: at the start, with the TV on, it goes to standby; if it is woken until the end, a full-screen lock asks for the PIN. A night is named for the evening it began, so 02:00 belongs to the night that began at 22:00 the day before. Five wrong PINs lock the keypad for 30 seconds. The right PIN lifts the lock for that night and is told to the server (`tv_unlocked`), which keeps it. With no PIN set the lock says so and cannot be opened.
+
+**Patch obeys the lock.** During bedtime, unless the PIN was entered on the TV that night, `tv_open` and `tv_control` play and wake are refused with the reason ("It is bedtime on the TV (22:00 to 08:00), and the PIN has not been entered on the TV tonight, so I will not do that. Someone has to enter the PIN on the TV first."). Pause, standby, volume, status and showing a note are not.
+
+**What it needs, granted once over network ADB** (no factory reset, no device owner):
+
+- Usage access (`GET_USAGE_STATS`): to see which app is on screen for `tv_status`.
+- Display over other apps (`SYSTEM_ALERT_WINDOW`): to draw the lock over every app, and to bring a page or an alarm to the front.
+- An accessibility service (`LockAccessibility`): to swallow Back and the other keys while the lock is up and draw the lock again when another window takes the screen, and to put the TV to standby (the lock-screen action, the way an app that is not the device owner can).
+- Notification access (`MediaListener`, which is what "media session access" is called on Android): to read and control the playing app's media session (title, state, play, pause, seek).
+- Install unknown apps (`REQUEST_INSTALL_PACKAGES`): to update itself.
+- Ordinary permissions, nothing to grant: network, foreground service, run at boot, wake lock, and seeing the launchable apps (to open one by name).
+
+**Setting one up.** Settings → Devices → TV → Add TV (web, desktop and Android) names the TV and shows, once, the commands that install the app (named as its own installer), grant the permissions above and give it the server's address and its token (`tvSetupCommands`). The app is downloaded from `/api/download/patch-tv.apk`. On the TV, once: open Settings → System → About and press the build number seven times for developer options; then Developer options → turn on USB debugging or network debugging (whichever the TCL offers); note the TV's address from Settings → Network; accept the computer's key when the TV asks; run the commands from a computer on the same network. The PIN is set in the same section (4 to 8 digits, write-only), and so are the bedtime start and end.
+
+**Updates.** CI builds `patch-tv-<version>.apk` signed with the phone's release key, and `tv-latest.json` (`version`, `versionCode`, `file`), which the server mirrors and serves beside `android-latest.json`. The app checks at start and every six hours, downloads what has a higher `versionCode` and installs it; Android may ask once on the TV to approve (press Update), and the app restarts itself. The last result is kept in the app's status.
+
 ## Cross-refs
 
 - App-surface voice, the voice agent and direct calls: `07-voice-app.md`
