@@ -10,6 +10,7 @@
 
 import React from 'react';
 import { api } from '../api/rest';
+import { noteCrumb } from './stallWatchdog';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { usePresenceStore } from '../stores/presenceStore';
@@ -58,7 +59,10 @@ export function useSectionCounts(): SectionCounts {
     const unsubscribe = useChatStore.subscribe((state) => {
       if (state.chats === lastChats) return;
       lastChats = state.chats;
+      const t0 = Date.now();
       const next = lifecycleSignature(lastChats);
+      const took = Date.now() - t0;
+      if (took >= 20) noteCrumb(`section signature ${took}ms`);
       if (next === lastSignature) return;
       lastSignature = next;
       load();

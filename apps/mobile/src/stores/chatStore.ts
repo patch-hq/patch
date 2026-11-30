@@ -517,6 +517,9 @@ function decisionOf(ev: { approve: boolean; decision?: string }): 'approve' | 'd
   return ev.decision === 'deny' || ev.approve === false ? 'deny' : 'approve';
 }
 
+/** Where the last `applyEvents` spent its time: building the next state, then `set` (every subscriber runs inside it). */
+export let lastCommitTiming = { foldMs: 0, setMs: 0 };
+
 /** When each chat was last opened on this phone; persisted (lib/visitedChats.ts). */
 const visited: Record<string, number> = loadVisited();
 
@@ -811,6 +814,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   applyEvents(events) {
     if (events.length === 0) return;
+    const foldStart = Date.now();
     const state = get();
     const chats = { ...state.chats };
     const timelines = { ...state.timelines };
@@ -1783,6 +1787,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         saveVisited(visited);
       }
     }
+    const setStart = Date.now();
     set({
       chats,
       timelines,
@@ -1794,6 +1799,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       sideThreadPermissions,
       ...(historyMore !== null ? { historyMore } : {}),
     });
+    lastCommitTiming = { foldMs: setStart - foldStart, setMs: Date.now() - setStart };
   },
 
   resolvePermission(chatId, requestId, decision, answers, opts) {
