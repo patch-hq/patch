@@ -189,6 +189,7 @@ import {
   setClaudeEnsure,
   type SdkBackend,
 } from './sdkBackend.js';
+import { makeGoalDrafter } from './goalDraft.js';
 import { makeTitleGenerator } from './titleGen.js';
 import {
   AWS_SIGN_IN_EXPIRED,
@@ -5988,6 +5989,16 @@ async function startHost(
       sdkBackend: routedBackend,
       resolveOAuth: resolveModelOAuth,
       settings: () => ({ prompt: goalEvalPrompt, model: goalModel, stringency: goalStringency }),
+      logger,
+    }),
+    // spec/04 § Snooze — until done: a chat snoozed without a goal gets one
+    // written from the conversation, on its own provider like the title.
+    draftGoal: makeGoalDrafter({
+      sdkBackend,
+      runOnAccountWithCredit: runOnBackgroundAccount,
+      smallJobModels: () => smallJobModels,
+      codex: { sdkBackend: routedBackend, resolveOAuth: resolveModelOAuth },
+      endpoint: { sdkBackend: routedBackend, resolveOAuth: resolveModelOAuth },
       logger,
     }),
     // spec/14 § Tool runs: label each closed run of tool calls with what it was

@@ -696,6 +696,21 @@ export interface HostOptions {
    */
   goalWatchPollMs?: number;
   /**
+   * Writes the goal for a chat snoozed "until done" that has none
+   * (`goalDraft.ts`). Null when it cannot; the snooze is then refused. Optional
+   * so existing host tests never touch the SDK.
+   */
+  draftGoal?: (input: {
+    chatId: string;
+    transcript: string;
+    folder: string;
+    chatModel?: string;
+  }) => Promise<string | null>;
+  /** How long a goal-held snooze may sit stranded before it ends. Tests only. */
+  snoozeStrandedGraceMs?: number;
+  /** The longest an "until done" snooze lasts. Tests only. */
+  snoozeUntilDoneLimitMs?: number;
+  /**
    * Branch send-back summariser (spec/04 § Send back; `branchSendBackGen.ts`).
    * Same cheap-model shape as `summarizeToolRun`. THROWS on failure (NO
    * FALLBACK) — the caller records the attempt either way. Optional so
@@ -1397,6 +1412,10 @@ export const HISTORY_PAGE_HARD_CAP = 200;
 const MAX_SNOOZE_TIMEOUT_MS = 2_147_483_000;
 /** How often the wall-clock sweep checks for lapsed snoozes. */
 const SNOOZE_SWEEP_MS = 30_000;
+/** "Until done" (spec/04 § Snooze): how long a stranded goal waits before the chat comes back. */
+const SNOOZE_STRANDED_GRACE_MS = 2 * 60_000;
+/** "Until done": the longest a snooze held by a goal lasts, so a watch that never fires cannot hold a chat for ever. */
+const SNOOZE_UNTIL_DONE_LIMIT_MS = 24 * 60 * 60_000;
 /** A queued message waits this long behind an unreturned tool call before the turn is interrupted. */
 const QUEUED_STALL_MS = 180_000;
 /** How often queued messages are checked against {@link QUEUED_STALL_MS}. */
@@ -2585,6 +2604,12 @@ export class Daemon {
   private readonly rehideOnExpiry = new Set<string>();
   /** Per-chat snooze-expiry timers (spec/04 § Snooze). Re-armed on hydrate. */
   private readonly snoozeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** "Until done" time limit, per chat (spec/04 § Snooze). */
+  private readonly snoozeLimitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Fires when a goal-held snooze has had nothing that could wake the chat for the grace period. */
+  private readonly snoozeStrandedTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Chats whose goal is being judged right now. */
+  private readonly goalEvalsInFlight = new Set<string>();
   /**
    * Wall-clock backstop for snooze expiry. setTimeout counts monotonic time,
    * which pauses while the host sleeps, so a snooze armed over a
@@ -3352,6 +3377,10 @@ export class Daemon {
     });
     for (const t of this.snoozeTimers.values()) clearTimeout(t);
     this.snoozeTimers.clear();
+    for (const t of this.snoozeLimitTimers.values()) clearTimeout(t);
+    this.snoozeLimitTimers.clear();
+    for (const t of this.snoozeStrandedTimers.values()) clearTimeout(t);
+    this.snoozeStrandedTimers.clear();
     if (this.snoozeSweep !== null) clearInterval(this.snoozeSweep);
     this.snoozeSweep = null;
     if (this.liveTrimTimer !== null) clearInterval(this.liveTrimTimer);
@@ -3703,7 +3732,10 @@ export class Daemon {
       if (!state || state.snoozedUntil === null) continue;
       // An until-complete snooze is left exactly as it was: a restart is not a
       // reason to bring a chat back. It ends the normal way, when its work does.
-      if (state.snoozedUntil === SNOOZE_UNTIL_COMPLETE) continue;
+      if (state.snoozedUntil === SNOOZE_UNTIL_COMPLETE) {
+        this.armSnoozeLimit(m.chatId);
+        continue;
+      }
       if (state.snoozedUntil <= this.opts.now()) {
         this.wakeFromSnooze(m.chatId);
       } else this.armSnoozeTimer(m.chatId, state.snoozedUntil);
@@ -6904,6 +6936,11 @@ export class Daemon {
       if (!this.hasWorkToComplete(chatId) && !joinsBusySet) {
         throw new Error(`setSnoozed: ${chatId} has no running work to snooze until complete`);
       }
+      // "Until done" is held by a goal: one is written from the conversation
+      // when the chat has none, so there is something to judge the chat against.
+      if (state.goal === null && opts.waitForSet !== true && state.snoozedUntil !== snoozedUntil) {
+        await this.draftSnoozeGoal(chatId);
+      }
     }
     if (state.snoozedUntil === snoozedUntil) {
       this.emitState(chatId);
@@ -7010,10 +7047,18 @@ export class Daemon {
       (waiting && !this.snoozeWaitingAtStart.has(chatId)) ||
       (activity === 'errored' && !state.turnRetrying);
     if (needsPerson) {
-      this.wakeFromSnooze(chatId);
+      this.wakeFromSnooze(
+        chatId,
+        activity === 'errored'
+          ? 'it hit an error'
+          : activity === 'awaiting-permission'
+            ? 'it is waiting for your permission'
+            : 'it needs you',
+      );
       return;
     }
     const open = openSnoozeRecord(state.snoozeRecords);
+    if (open?.waitForSet !== true) this.watchForStrandedSnooze(chatId);
     if (open?.waitForSet === true) {
       // A project snooze: the whole set comes back together, once none of it has work.
       const members = this.waitingSetMembers(open.setId);
@@ -7023,6 +7068,108 @@ export class Daemon {
     }
     if (this.hasWorkToComplete(chatId)) return;
     this.wakeFromSnooze(chatId);
+  }
+
+  /**
+   * Nothing is left that could bring a goal-held chat back on its own: the goal
+   * is still open but no turn is running or queued, nothing is being judged, and
+   * no watch, wake, delegate or hold is pending. Coming back must not depend on
+   * the agent remembering to do anything (spec/04 § Snooze — until done).
+   */
+  private isStrandedForSnooze(chatId: string): boolean {
+    const state = this.chatState.get(chatId);
+    if (!state || state.goal === null) return false;
+    return (
+      this.aggregateActivity(chatId) === 'idle' &&
+      !this.pumping.has(chatId) &&
+      !this.failoverRerunPending.has(chatId) &&
+      !this.interruptedChats.has(chatId) &&
+      state.turnRetrying !== true &&
+      !this.goalEvalsInFlight.has(chatId) &&
+      !this.goalWatchPollTimers.has(chatId) &&
+      !this.goalHoldTimers.has(chatId) &&
+      this.watch.count(chatId) === 0 &&
+      this.wake.peek(chatId) === null &&
+      !this.hasRunningDelegates(chatId)
+    );
+  }
+
+  /** Arm (or cancel) the grace timer that ends a stranded goal-held snooze. */
+  private watchForStrandedSnooze(chatId: string): void {
+    if (this.chatState.get(chatId)?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
+    const stranded = this.isStrandedForSnooze(chatId);
+    const armed = this.snoozeStrandedTimers.get(chatId);
+    if (!stranded) {
+      if (armed !== undefined) {
+        clearTimeout(armed);
+        this.snoozeStrandedTimers.delete(chatId);
+      }
+      return;
+    }
+    if (armed !== undefined) return;
+    const timer = setTimeout(() => {
+      this.snoozeStrandedTimers.delete(chatId);
+      const cur = this.chatState.get(chatId);
+      if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || !this.isStrandedForSnooze(chatId)) return;
+      this.opts.logger.warn({ chatId }, 'snooze until done: nothing left to wake the chat');
+      this.wakeFromSnooze(chatId, 'nothing is left running and the goal is not met');
+    }, this.opts.snoozeStrandedGraceMs ?? SNOOZE_STRANDED_GRACE_MS);
+    timer.unref?.();
+    this.snoozeStrandedTimers.set(chatId, timer);
+  }
+
+  /** The time limit on an "until done" snooze, counted from when the snooze began. */
+  private armSnoozeLimit(chatId: string): void {
+    this.clearSnoozeLimit(chatId);
+    const state = this.chatState.get(chatId);
+    const open = state ? openSnoozeRecord(state.snoozeRecords) : null;
+    if (!open) return;
+    const limit = this.opts.snoozeUntilDoneLimitMs ?? SNOOZE_UNTIL_DONE_LIMIT_MS;
+    const delay = Math.max(0, open.startedAt + limit - this.opts.now());
+    const timer = setTimeout(
+      () => {
+        this.snoozeLimitTimers.delete(chatId);
+        const cur = this.chatState.get(chatId);
+        if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
+        if (this.opts.now() < open.startedAt + limit) {
+          this.armSnoozeLimit(chatId);
+          return;
+        }
+        this.opts.logger.warn({ chatId }, 'snooze until done: time limit reached');
+        this.wakeFromSnooze(chatId, 'it ran out of time before the goal was met');
+      },
+      Math.min(delay, MAX_SNOOZE_TIMEOUT_MS),
+    );
+    timer.unref?.();
+    this.snoozeLimitTimers.set(chatId, timer);
+  }
+
+  private clearSnoozeLimit(chatId: string): void {
+    const t = this.snoozeLimitTimers.get(chatId);
+    if (t !== undefined) clearTimeout(t);
+    this.snoozeLimitTimers.delete(chatId);
+    const s = this.snoozeStrandedTimers.get(chatId);
+    if (s !== undefined) clearTimeout(s);
+    this.snoozeStrandedTimers.delete(chatId);
+  }
+
+  /** Write a goal for a chat snoozed until done that has none, and set it (no turn is sent). */
+  private async draftSnoozeGoal(chatId: string): Promise<void> {
+    const state = this.chatState.get(chatId);
+    if (!state) throw new ChatNotFoundError(chatId);
+    const draft = this.opts.draftGoal;
+    // Optional so host tests never touch the SDK; the real host always sets it.
+    if (!draft) return;
+    const goal = await draft({
+      chatId,
+      transcript: renderGoalTranscript(state.lastMessages),
+      folder: state.folder,
+      ...(state.model ? { chatModel: state.model } : {}),
+    });
+    if (goal === null) {
+      throw new Error('setSnoozed: could not draft a goal from this chat, so it was not snoozed');
+    }
+    await this.setGoal(chatId, goal);
   }
 
   /** Chats snoozed until complete as part of one project snooze (same set id). */
@@ -7147,7 +7294,16 @@ export class Daemon {
       clearTimeout(existing);
       this.snoozeTimers.delete(chatId);
     }
-    if (snoozedUntil === null) return;
+    if (snoozedUntil === null) {
+      this.clearSnoozeLimit(chatId);
+      return;
+    }
+    if (snoozedUntil === SNOOZE_UNTIL_COMPLETE) {
+      // Not a wall-clock wake: the goal ends it, or the limit below.
+      this.armSnoozeLimit(chatId);
+      return;
+    }
+    this.clearSnoozeLimit(chatId);
     this.ensureSnoozeSweep();
     const delay = Math.max(0, snoozedUntil - this.opts.now());
     const timer = setTimeout(
@@ -7290,9 +7446,10 @@ export class Daemon {
   }
 
   /** End a snooze: clear the field in memory + on disk and re-emit chat.state. */
-  private wakeFromSnooze(chatId: string): void {
+  private wakeFromSnooze(chatId: string, notifyWhy?: string): void {
     const state = this.chatState.get(chatId);
     if (!state || state.snoozedUntil === null) return;
+    this.clearSnoozeLimit(chatId);
     const endedAt = Math.min(this.opts.now(), state.snoozedUntil);
     state.snoozedUntil = null;
     this.finishSnoozeRecord(chatId, endedAt, false);
@@ -7304,6 +7461,16 @@ export class Daemon {
     }));
     this.opts.logger.info({ chatId }, 'snooze elapsed: chat returned to the active list');
     this.emitState(chatId);
+    // Coming back from a goal-held snooze for a reason the user has not already
+    // been told (spec/04 § Snooze — until done). Sent after the state frame so
+    // the server no longer sees the chat as snoozed.
+    if (notifyWhy !== undefined) {
+      this.emit({
+        type: 'notify',
+        chatId,
+        message: `${state.name ?? 'A snoozed chat'} is back: ${notifyWhy}`,
+      });
+    }
   }
 
   /**
@@ -12681,6 +12848,7 @@ export class Daemon {
       (checkInEvery.unit === 'turns'
         ? state.goalCheckInTurnsSince + 1 >= checkInEvery.n
         : this.opts.now() - state.goalCheckInLastAt >= checkInEvery.n * 60_000);
+    this.goalEvalsInFlight.add(chatId);
     void (async () => {
       try {
         const result = await evaluator({
@@ -12713,6 +12881,10 @@ export class Daemon {
       } catch (err) {
         this.opts.logger.warn({ chatId, err }, 'goal evaluation failed');
         this.noteGoalEvalFailure(chatId, err instanceof Error ? err.message : String(err));
+      } finally {
+        this.goalEvalsInFlight.delete(chatId);
+        // A verdict that left the goal open and queued nothing leaves the chat stranded.
+        this.watchForStrandedSnooze(chatId);
       }
     })();
   }
@@ -14659,7 +14831,7 @@ export class Daemon {
           ...(updatedInput?.['answers'] !== undefined
             ? { answers: updatedInput['answers'] as Record<string, string> }
             : {}),
-       
+
           ...(ev.by === 'expiry' ? { by: 'expiry' as const } : {}),
         });
         const running = this.aborters.has(pendingChatId);

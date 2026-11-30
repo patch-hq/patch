@@ -27,7 +27,13 @@ function gated() {
   return { backend, release };
 }
 
-function setup(backend: SdkBackend, home?: string, evaluateGoal?: unknown) {
+function setup(
+  backend: SdkBackend,
+  home?: string,
+  evaluateGoal?: unknown,
+  extra: Record<string, unknown> = {},
+  emit: (e: unknown) => void = () => {},
+) {
   const h = home ?? mkdtempSync(join(tmpdir(), 'patch-snzc-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-snzc-f-')));
   mkdirSync(folder, { recursive: true });
@@ -38,11 +44,12 @@ function setup(backend: SdkBackend, home?: string, evaluateGoal?: unknown) {
     metaStore,
     sdkBackend: backend,
     oauthAccessToken: 'x',
-    emit: () => {},
+    emit: emit as never,
     logger: pino({ level: 'silent' }),
     now: () => T0,
     generateChatId: () => `chat-${++id}`,
     ...(evaluateGoal ? { evaluateGoal: evaluateGoal as never } : {}),
+    ...extra,
   });
   return { daemon, folder, metaStore, home: h };
 }
@@ -384,5 +391,111 @@ describe('Snooze until complete', () => {
     expect(daemon.chatState.get(agent)?.subagent?.outcome).toBe('done');
     expect(daemon.chatState.get(parent)?.snoozedUntil).toBe(null);
     daemon.shutdown();
+  });
+
+  describe('until done: held by a goal', () => {
+    it('drafts a goal for a chat that has none, and sets it without sending a turn', async () => {
+      const { backend } = gated();
+      const drafts: string[] = [];
+      const { daemon, folder } = setup(backend, undefined, undefined, {
+        draftGoal: async (i: { chatId: string }) => {
+          drafts.push(i.chatId);
+          return 'Get the quote and bring Tom the decision';
+        },
+      });
+      const id = await daemon.spawnChat({ folder });
+      daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      expect(drafts).toEqual([id]);
+      expect(daemon.chatState.get(id)?.goal).toBe('Get the quote and bring Tom the decision');
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+      daemon.shutdown();
+    });
+
+    it('keeps a goal the chat already has', async () => {
+      const { backend } = gated();
+      const { daemon, folder } = setup(backend, undefined, undefined, {
+        draftGoal: async () => {
+          throw new Error('must not draft');
+        },
+      });
+      const id = await daemon.spawnChat({ folder });
+      await daemon.setGoal(id, 'ship it');
+      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      expect(daemon.chatState.get(id)?.goal).toBe('ship it');
+      daemon.shutdown();
+    });
+
+    it('refuses the snooze when no goal can be drafted', async () => {
+      const { backend } = gated();
+      const { daemon, folder } = setup(backend, undefined, undefined, {
+        draftGoal: async () => null,
+      });
+      const id = await daemon.spawnChat({ folder });
+      daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      await expect(daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/draft a goal/);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
+      daemon.shutdown();
+    });
+
+    it('a watch finishing does not end it: the goal is still open', async () => {
+      const { backend } = gated();
+      const { daemon, folder } = setup(backend, undefined, undefined, {
+        draftGoal: async () => 'Get the quote',
+      });
+      const id = await daemon.spawnChat({ folder });
+      const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      daemon.stopWatch(id, rec.taskId);
+      await sleep(300);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+      daemon.shutdown();
+    });
+
+    it('comes back and notifies when nothing is left that could wake it', async () => {
+      const { backend } = gated();
+      const events: Array<{ type?: string; message?: string }> = [];
+      const { daemon, folder } = setup(
+        backend,
+        undefined,
+        undefined,
+        { draftGoal: async () => 'Get the quote', snoozeStrandedGraceMs: 150 },
+        (e) => events.push(e as never),
+      );
+      const id = await daemon.spawnChat({ folder });
+      const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      daemon.stopWatch(id, rec.taskId);
+      await sleep(600);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
+      expect(events.some((e) => e.type === 'notify' && /is back/.test(e.message ?? ''))).toBe(true);
+      daemon.shutdown();
+    });
+
+    it('comes back and notifies when the time limit is reached', async () => {
+      const { backend } = gated();
+      const t0 = Date.now();
+      const events: Array<{ type?: string; message?: string }> = [];
+      const { daemon, folder } = setup(
+        backend,
+        undefined,
+        undefined,
+        {
+          draftGoal: async () => 'Get the quote',
+          snoozeUntilDoneLimitMs: 100,
+          now: () => T0 + (Date.now() - t0),
+        },
+        (e) => events.push(e as never),
+      );
+      const id = await daemon.spawnChat({ folder });
+      daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      await sleep(400);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
+      expect(
+        events.some((e) => e.type === 'notify' && /ran out of time/.test(e.message ?? '')),
+      ).toBe(true);
+      daemon.shutdown();
+    });
   });
 });
