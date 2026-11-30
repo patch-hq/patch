@@ -72,7 +72,10 @@ describe('input presence', () => {
   });
 
   it('in the desktop app, reports input anywhere on the host', async () => {
-    (window as unknown as { patch: unknown }).patch = { getSystemIdleMs: async () => 4200.4 };
+    (window as unknown as { patch: unknown }).patch = {
+      deviceIdentity: { deviceId: 'd', deviceName: 'n' },
+      getSystemIdleMs: async () => 4200.4,
+    };
     __setLastPageInputAt(0);
     expect(await readInputReport(10 * 60_000)).toEqual({
       type: 'surface.input',
@@ -83,6 +86,7 @@ describe('input presence', () => {
 
   it('a shell that fails to say is an error, not the page answer in disguise', async () => {
     (window as unknown as { patch: unknown }).patch = {
+      deviceIdentity: { deviceId: 'd', deviceName: 'n' },
       getSystemIdleMs: async () => {
         throw new Error('ipc gone');
       },
@@ -96,7 +100,10 @@ describe('PatchWs input reports', () => {
     vi.useFakeTimers();
     FakeWS.instances = [];
     (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
-    (window as unknown as { patch: unknown }).patch = { getSystemIdleMs: async () => 3000 };
+    (window as unknown as { patch: unknown }).patch = {
+      deviceIdentity: { deviceId: 'd', deviceName: 'n' },
+      getSystemIdleMs: async () => 3000,
+    };
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -148,6 +155,7 @@ describe('away reports from the desktop shell', () => {
   it('carries away: locked or asleep from the host', async () => {
     for (const away of ['locked', 'asleep'] as const) {
       (window as unknown as { patch: unknown }).patch = {
+        deviceIdentity: { deviceId: 'd', deviceName: 'n' },
         getSystemPresence: async () => ({ idleMs: 1200, away }),
       };
       expect(await readInputReport()).toEqual({
@@ -161,6 +169,7 @@ describe('away reports from the desktop shell', () => {
 
   it("names the host on the host, so the server can tie 'asleep' to it", async () => {
     (window as unknown as { patch: unknown }).patch = {
+      deviceIdentity: { deviceId: 'd', deviceName: 'n' },
       getSystemPresence: async () => ({ idleMs: 10, away: 'asleep' }),
       localHost: { status: async () => ({ installed: true, hostId: 'mac-1' }) },
     };
@@ -175,6 +184,7 @@ describe('away reports from the desktop shell', () => {
 
   it('leaves away out when the host is in use', async () => {
     (window as unknown as { patch: unknown }).patch = {
+      deviceIdentity: { deviceId: 'd', deviceName: 'n' },
       getSystemPresence: async () => ({ idleMs: 50 }),
     };
     expect(await readInputReport()).toEqual({ type: 'surface.input', idleMs: 50, scope: 'system' });
@@ -185,6 +195,7 @@ describe('away reports from the desktop shell', () => {
     let fire: () => void = () => undefined;
     const unsubscribe = vi.fn();
     (window as unknown as { patch: unknown }).patch = {
+      deviceIdentity: { deviceId: 'd', deviceName: 'n' },
       getSystemPresence: async () => ({ idleMs: 0, ...(away ? { away } : {}) }),
       onSystemAwayChange: (cb: () => void) => {
         fire = cb;
@@ -260,7 +271,10 @@ describe('browser idle detection', () => {
   it('is offered only where the browser has it, never in the desktop app', async () => {
     expect(idleDetectionSupported()).toBe(true);
     expect(await idleDetectionState()).toBe('granted');
-    (window as unknown as { patch: unknown }).patch = { getSystemPresence: async () => ({}) };
+    (window as unknown as { patch: unknown }).patch = {
+      deviceIdentity: { deviceId: 'd', deviceName: 'n' },
+      getSystemPresence: async () => ({}),
+    };
     expect(idleDetectionSupported()).toBe(false);
     expect(await idleDetectionState()).toBe('unsupported');
     delete (window as unknown as { patch?: unknown }).patch;
