@@ -251,6 +251,8 @@ describe('audio server — a hosted call to the Manager', () => {
           sendToChat: (req) => glue.link.sendToChat(req),
         },
         getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+        getVideoSharpness: () => 'low',
+        getCallCostLimits: () => ({ warnUsd: 1 }),
         submitUserTurn: async ({ chatId, message }) => {
           agentTurns.push({ chatId, message });
           return 'the chat agent answered';

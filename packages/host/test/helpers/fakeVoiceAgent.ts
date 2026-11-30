@@ -15,6 +15,8 @@ export function fakeVoiceAgent(): Pick<
   | 'voiceAgentLink'
   | 'voiceToolbox'
   | 'getVoiceInstructions'
+  | 'getVideoSharpness'
+  | 'getCallCostLimits'
 > {
   return {
     geminiApiKey: 'g-key',
@@ -36,5 +38,7 @@ export function fakeVoiceAgent(): Pick<
     voiceAgentLink: fakeVoiceAgentLink().link,
     voiceToolbox: emptyToolbox(),
     getVoiceInstructions: () => 'Be the voice of this chat.',
+    getVideoSharpness: () => 'low',
+    getCallCostLimits: () => ({ warnUsd: 1 }),
   };
 }

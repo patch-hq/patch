@@ -237,7 +237,14 @@ describe('voice ledger', () => {
         engine: {
           backend: 'gemini',
           model: 'x',
-          tokens: { textIn: 100, audioIn: 400, cachedIn: 50, textOut: 20, audioOut: 300 },
+          tokens: {
+            textIn: 100,
+            audioIn: 400,
+            imageIn: 0,
+            cachedIn: 50,
+            textOut: 20,
+            audioOut: 300,
+          },
           stt: null,
         },
       }),
@@ -481,7 +488,14 @@ describe('a Local voice agent call (cascade)', () => {
   const engine: EngineCosting = {
     backend: 'cascade',
     model: 'gpt-6-luna',
-    tokens: { textIn: 600_000, audioIn: 0, cachedIn: 400_000, textOut: 100_000, audioOut: 0 },
+    tokens: {
+      textIn: 600_000,
+      audioIn: 0,
+      imageIn: 0,
+      cachedIn: 400_000,
+      textOut: 100_000,
+      audioOut: 0,
+    },
     stt: { requests: 3, audioSeconds: 12, billedSeconds: 30 },
     sttModel: 'whisper-large-v3-turbo',
     tts: { backend: 'openai', characters: 400, audioSeconds: 60 },

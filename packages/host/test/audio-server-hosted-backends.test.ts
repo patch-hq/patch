@@ -216,6 +216,8 @@ describe('audio server — hosted backends on every app surface', () => {
       voiceAgentLink: fakeVoiceAgentLink().link,
       voiceToolbox: emptyToolbox(),
       getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+      getVideoSharpness: () => 'low',
+      getCallCostLimits: () => ({ warnUsd: 1 }),
       host: '127.0.0.1',
       port: 0,
       logger,
@@ -357,7 +359,7 @@ describe('audio server — hosted backends on every app surface', () => {
     expect(ended[0]!.engine).toEqual({
       backend: 'gemini',
       model: DEFAULT_GEMINI_LIVE_MODEL,
-      tokens: { textIn: 0, audioIn: 120, cachedIn: 0, textOut: 0, audioOut: 40 },
+      tokens: { textIn: 0, audioIn: 120, imageIn: 0, cachedIn: 0, textOut: 0, audioOut: 40 },
       stt: null,
     });
     expect(ended[0]!.endedAt).toBeGreaterThanOrEqual(ended[0]!.startedAt);
@@ -414,6 +416,7 @@ describe('audio server — hosted backends on every app surface', () => {
     expect(ended[0]!.engine.tokens).toEqual({
       textIn: 0,
       audioIn: 150,
+      imageIn: 0,
       cachedIn: 0,
       textOut: 0,
       audioOut: 50,

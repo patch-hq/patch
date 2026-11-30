@@ -54,6 +54,7 @@ import {
   type AudioSurfaceKind,
   type LiveCallCost,
   type SpeechToTextEngine,
+  type VideoSharpness,
   type VoiceBackend,
   type VoiceConfig,
 } from '@patch/wire/audio';
@@ -88,7 +89,13 @@ import {
   type ElevenLabsFetch,
 } from './elevenlabs-agent.js';
 import type { ElevenLabsAgentRegistry } from './elevenlabs-registry.js';
-import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
+import { takesVideo, type VoiceSessionLike, type VoiceTimeline } from './voice-session-like.js';
+import {
+  costLimitMessage,
+  startCostGuard,
+  type CostGuard,
+  type CostLimits,
+} from './call-cost-guard.js';
 import { liveCallCost, mergeEngineCostings, type EngineCosting } from './voiceCost.js';
 import type { CallCarry } from './voiceAgentCall.js';
 import { verifyVoiceToken, VoiceTokenError, type VoiceTokenClaims } from './token-verifier.js';
@@ -280,6 +287,10 @@ export interface AudioServerOptions {
   voiceAgentLink?: VoiceAgentLink;
   /** spec/07 § Voice instructions — the account's voice instructions, read at each call's start. */
   getVoiceInstructions?: () => string;
+  /** spec/07 § Video on a call — how sharp a call's frames are (`videoSharpness`), read at each call's start. */
+  getVideoSharpness?: () => VideoSharpness;
+  /** spec/07 § Spend guards — the warning and shut-off amounts, read on every check so a change reaches a running call. */
+  getCallCostLimits?: () => CostLimits;
   /**
    * spec/07 § A call to the Manager — the tools a hosted voice is given on a
    * call to the Manager chat, in place of handing off to the Manager's agent.
@@ -533,6 +544,8 @@ interface ActiveSession {
   deviceId?: string;
   /** An app call's heartbeat (spec/07 § A dropped call comes back). */
   heartbeat?: CallHeartbeat;
+  /** The call's spend guards (spec/07 § Spend guards); they outlive a dropped line, as the provider's meter does. */
+  costGuard?: CostGuard;
   /** Call-log entries the surface sent on this session, for its closing log. */
   callLog?: AudioCallLogEvent['entries'];
 }
@@ -629,6 +642,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   const finish = (active: ActiveSession, reason: string): void => {
     if (active.held !== undefined) clearTimeout(active.held.timer);
     active.heartbeat?.stop();
+    active.costGuard?.stop();
     if (surfaceIndex.get(active.surfaceId) === active.id) surfaceIndex.delete(active.surfaceId);
     announceCall(active, false);
     void active.session.close(reason).catch(() => undefined);
@@ -1276,19 +1290,26 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           link: VoiceAgentLink;
           toolbox: VoiceToolbox;
           instructions: string;
+          videoSharpness: VideoSharpness;
           tone?: string;
           voice?: string;
           soundConfig: Record<string, unknown>;
         } => {
-          if (!opts.voiceAgentLink || !opts.getVoiceInstructions || !opts.voiceToolbox) {
+          if (
+            !opts.voiceAgentLink ||
+            !opts.getVoiceInstructions ||
+            !opts.getVideoSharpness ||
+            !opts.voiceToolbox
+          ) {
             throw new Error(
-              'audio server: a voice agent call needs voiceAgentLink, voiceToolbox and getVoiceInstructions',
+              'audio server: a voice agent call needs voiceAgentLink, voiceToolbox, getVoiceInstructions and getVideoSharpness',
             );
           }
           return {
             link: opts.voiceAgentLink,
             toolbox: opts.voiceToolbox,
             instructions: opts.getVoiceInstructions(),
+            videoSharpness: opts.getVideoSharpness(),
             ...(tone !== undefined ? { tone } : {}),
             ...(setupVoice(agent) !== undefined ? { voice: setupVoice(agent)! } : {}),
             soundConfig: soundConfig(
@@ -1626,6 +1647,31 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           );
         }
         if (voiceSurface === 'call') {
+          const guarded = sessions.get(start.sessionId) as ActiveSession;
+          if (!opts.getCallCostLimits) {
+            throw new Error('audio server: a call needs getCallCostLimits');
+          }
+          guarded.costGuard = startCostGuard({
+            cost: () => runningCost(guarded),
+            limits: opts.getCallCostLimits,
+            warn: (w) =>
+              sendAudioFn({ type: 'audio.cost_warning', sessionId: start.sessionId, ...w }),
+            say: (text) => guarded.session.pushMessage(text),
+            stop: (usd, limitUsd) => {
+              const message = costLimitMessage(limitUsd);
+              log.warn(
+                { sessionId: start.sessionId, usd, limitUsd },
+                'audio: the call reached its cost limit, ending it',
+              );
+              sendAudioFn({
+                type: 'audio.error',
+                code: 'voice_cost_limit',
+                message,
+                sessionId: start.sessionId,
+              });
+              onFatal(message);
+            },
+          });
           // A surface dialling a call with no `resumes` has put its dropped one
           // down (spec/07 § A dropped call comes back: a line never opens a new
           // session by itself, so this is the user's own dial). The call this
@@ -1681,6 +1727,32 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         case 'audio.pcm16':
           pendingBinaryMeta = { samples: parsed.samples };
           break;
+        case 'audio.video_frame': {
+          if (parsed.sessionId !== urlSessionId) {
+            rejectConn(ws, 'invalid_frame', 'video frame sessionId mismatch with this session');
+            return;
+          }
+          const target = current();
+          if (target !== undefined && takesVideo(target)) target.onVideoFrame(parsed);
+          else
+            send(ws, {
+              type: 'audio.error',
+              code: 'video_unsupported',
+              message:
+                'This voice agent cannot take video. Pick Gemini or an OpenAI model that takes images in Settings → Voice calls.',
+              sessionId: urlSessionId,
+            });
+          break;
+        }
+        case 'audio.video_state': {
+          if (parsed.sessionId !== urlSessionId) {
+            rejectConn(ws, 'invalid_frame', 'video state sessionId mismatch with this session');
+            return;
+          }
+          const target = current();
+          if (target !== undefined && takesVideo(target)) target.onVideoState(parsed.on);
+          break;
+        }
         case 'audio.speak': {
           // spec/07 § Speaking with no session open — an `auto-notify` interrupt
           // on a surface that is not in a conversation. No chat turn, no reply

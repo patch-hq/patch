@@ -31,7 +31,8 @@ function callCredits(c: CallCosting): number {
 
 function callTokens(c: CallCosting): number {
   const t = c.tokens;
-  return t ? t.textIn + t.audioIn + t.cachedIn + t.textOut + t.audioOut : 0;
+  // Entries written before calls carried video have no `imageIn`.
+  return t ? t.textIn + t.audioIn + (t.imageIn ?? 0) + t.cachedIn + t.textOut + t.audioOut : 0;
 }
 
 export interface VoiceLedger {

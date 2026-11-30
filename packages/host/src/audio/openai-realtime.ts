@@ -56,7 +56,12 @@ import { Keepalive } from './keepalive.js';
 import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
-import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/audio';
+import type {
+  AudioEvent,
+  AudioSessionMode,
+  AudioVideoFrameEvent,
+  VoiceHandoff,
+} from '@patch/wire/audio';
 import { DEFAULT_CALL_VOICE, mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
 import { identifyVoice, type VoiceProfile } from '@patch/wire';
 import {
@@ -80,7 +85,7 @@ import {
   type SessionInit,
   type SessionState,
 } from './session.js';
-import type { VoiceSessionLike } from './voice-session-like.js';
+import type { VideoSession, VoiceSessionLike } from './voice-session-like.js';
 import {
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
@@ -162,8 +167,9 @@ interface RealtimeUsage {
   input_token_details?: {
     text_tokens?: number;
     audio_tokens?: number;
+    image_tokens?: number;
     cached_tokens?: number;
-    cached_tokens_details?: { text_tokens?: number; audio_tokens?: number };
+    cached_tokens_details?: { text_tokens?: number; audio_tokens?: number; image_tokens?: number };
   };
   output_token_details?: { text_tokens?: number; audio_tokens?: number };
 }
@@ -177,10 +183,12 @@ export function realtimeUsageTokens(u: RealtimeUsage): EngineTokens {
   const i = u.input_token_details ?? {};
   const cached = i.cached_tokens ?? 0;
   const cachedText = i.cached_tokens_details?.text_tokens ?? 0;
-  const cachedAudio = i.cached_tokens_details?.audio_tokens ?? cached - cachedText;
+  const cachedImage = i.cached_tokens_details?.image_tokens ?? 0;
+  const cachedAudio = i.cached_tokens_details?.audio_tokens ?? cached - cachedText - cachedImage;
   return {
     textIn: (i.text_tokens ?? 0) - cachedText,
     audioIn: (i.audio_tokens ?? 0) - cachedAudio,
+    imageIn: (i.image_tokens ?? 0) - cachedImage,
     cachedIn: cached,
     textOut: u.output_token_details?.text_tokens ?? 0,
     audioOut: u.output_token_details?.audio_tokens ?? 0,
@@ -227,7 +235,7 @@ export function upsample16kTo24k(pcm: Int16Array): Int16Array {
   return out;
 }
 
-export class OpenAIRealtimeSession implements VoiceSessionLike {
+export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
   private readonly init: SessionInit;
   private readonly deps: OpenAIRealtimeDeps;
   private state: SessionState = 'connecting';
@@ -260,6 +268,9 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
    * settled before their words are written, so those are written whole.
    */
   private turnByItem = new Map<string, VoiceTurnWriter>();
+  /** The conversation item holding the latest video frame, and a counter for the next one's id. */
+  private videoItemId?: string;
+  private videoSeq = 0;
   // Per-response bookkeeping, reset on every response.done.
   private responseHadAudio = false;
   private responseHadToolCall = false;
@@ -609,6 +620,45 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
       return;
     }
     this.sendJson({ type: 'input_audio_buffer.append', audio: b64 });
+  }
+
+  /**
+   * One camera or screen frame, added to the conversation as a picture. Only
+   * the latest is kept: the one before it is deleted, so the picture the model
+   * is billed for each turn is always a single frame (spec/07 § Video on a call).
+   */
+  onVideoFrame(frame: AudioVideoFrameEvent): void {
+    if (this.closed || this.fatal || !this.setupDone) return;
+    this.videoSeq += 1;
+    const id = `video_frame_${this.videoSeq}`;
+    this.sendJson({
+      type: 'conversation.item.create',
+      item: {
+        id,
+        type: 'message',
+        role: 'user',
+        content: [
+          { type: 'input_image', image_url: `data:${frame.mimeType};base64,${frame.data}` },
+        ],
+      },
+    });
+    this.dropVideoFrame();
+    this.videoItemId = id;
+  }
+
+  /** The camera or share stopped: the last picture goes, so the voice does not think it can still see. */
+  onVideoState(on: boolean): void {
+    this.deps.logger.info(
+      { sessionId: this.init.sessionId },
+      on ? 'openai-realtime: video on' : 'openai-realtime: video off',
+    );
+    if (!on) this.dropVideoFrame();
+  }
+
+  private dropVideoFrame(): void {
+    if (this.videoItemId === undefined) return;
+    this.sendJson({ type: 'conversation.item.delete', item_id: this.videoItemId });
+    this.videoItemId = undefined;
   }
 
   private onWsMessage(data: Buffer | string): void {

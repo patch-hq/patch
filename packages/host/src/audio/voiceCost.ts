@@ -19,6 +19,8 @@ import { ELEVENLABS_LIVE_MODEL } from './elevenlabs.js';
 export interface EngineTokens {
   textIn: number;
   audioIn: number;
+  /** Camera or screen frames sent into the call. */
+  imageIn: number;
   cachedIn: number;
   textOut: number;
   audioOut: number;
@@ -27,6 +29,7 @@ export interface EngineTokens {
 export const ZERO_TOKENS: EngineTokens = {
   textIn: 0,
   audioIn: 0,
+  imageIn: 0,
   cachedIn: 0,
   textOut: 0,
   audioOut: 0,
@@ -36,6 +39,7 @@ export function addTokens(a: EngineTokens, b: EngineTokens): EngineTokens {
   return {
     textIn: a.textIn + b.textIn,
     audioIn: a.audioIn + b.audioIn,
+    imageIn: a.imageIn + b.imageIn,
     cachedIn: a.cachedIn + b.cachedIn,
     textOut: a.textOut + b.textOut,
     audioOut: a.audioOut + b.audioOut,
@@ -50,6 +54,7 @@ for (const m of LOCAL_MODELS) {
   TOKEN_PRICES[m.id] = {
     textIn: m.usdPerMTok.input,
     audioIn: 0,
+    imageIn: 0,
     cachedIn: m.usdPerMTok.cachedInput,
     textOut: m.usdPerMTok.output,
     audioOut: 0,
@@ -73,6 +78,7 @@ export function engineCostUsd(model: string, tokens: EngineTokens): number | nul
   return (
     (tokens.textIn * p.textIn +
       tokens.audioIn * p.audioIn +
+      tokens.imageIn * ('imageIn' in p ? p.imageIn : 0) +
       tokens.cachedIn * p.cachedIn +
       tokens.textOut * p.textOut +
       tokens.audioOut * p.audioOut) /
@@ -462,7 +468,7 @@ export function callSummaryLine(c: CallCosting, owed = 0): string {
     parts.push(c.engineUsd !== null ? formatUsd(c.engineUsd) : 'cost unknown');
   }
   if (c.tokens) {
-    const tin = c.tokens.textIn + c.tokens.audioIn + c.tokens.cachedIn;
+    const tin = c.tokens.textIn + c.tokens.audioIn + c.tokens.imageIn + c.tokens.cachedIn;
     const tout = c.tokens.textOut + c.tokens.audioOut;
     // An engine that reports no tokens says nothing, not "0 tokens".
     if (tin + tout > 0) {

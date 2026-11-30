@@ -420,12 +420,14 @@ import {
   dictationEngineFor,
   type DictationEngine,
   type SpeechToTextEngine,
+  type VideoSharpness,
   type VoiceAgentSetting,
   type VoiceConfig,
   type VoiceKeys,
   type VoiceTones,
 } from '@patch/wire/audio';
 import { VoiceCatalogStore } from './audio/voiceCatalog.js';
+import type { CostLimits } from './audio/call-cost-guard.js';
 import type { FastifyInstance } from 'fastify';
 
 /**
@@ -1098,6 +1100,9 @@ async function startHost(
   let managerVoicePrompt: string = DEFAULT_SHARED_SETTINGS.managerVoicePrompt;
   /** spec/07 § Voice instructions — `host.settings` → `voiceInstructions`. */
   let voiceInstructions: string = DEFAULT_SHARED_SETTINGS.voiceInstructions;
+  /** spec/07 § Video on a call and § Spend guards — `host.settings` → `videoSharpness`, `callCostWarnUsd`, `callCostAutoStopUsd`. */
+  let videoSharpness: VideoSharpness = DEFAULT_SHARED_SETTINGS.videoSharpness;
+  let callCostLimits: CostLimits = { warnUsd: DEFAULT_SHARED_SETTINGS.callCostWarnUsd };
   /** spec/07 § Pushes — the four `voiceRelay*` settings, read for each push. */
   let voiceRelay = relayFrom(DEFAULT_SHARED_SETTINGS);
   /** spec/16 § Who is speaking — `host.settings` → `voiceProfiles`. */
@@ -2650,6 +2655,13 @@ async function startHost(
       voiceInstructions = shared.voiceInstructions;
       logger.info('voice instructions changed');
     }
+    videoSharpness = shared.videoSharpness;
+    callCostLimits = {
+      warnUsd: shared.callCostWarnUsd,
+      ...(shared.callCostAutoStopUsd !== undefined
+        ? { autoStopUsd: shared.callCostAutoStopUsd }
+        : {}),
+    };
     voiceRelay = relayFrom(shared);
     if (JSON.stringify(shared.voiceProfiles) !== JSON.stringify(voiceProfiles)) {
       voiceProfiles = shared.voiceProfiles;
@@ -7524,6 +7536,8 @@ async function startHost(
     // answers and the chat's start context, the same for every provider.
     voiceAgentLink: chatVoice.link,
     getVoiceInstructions: () => voiceInstructions,
+    getVideoSharpness: () => videoSharpness,
+    getCallCostLimits: () => callCostLimits,
     managerVoice,
     voiceToolbox,
     // spec/16 § Who is speaking — a device is heard by whoever is in the room.

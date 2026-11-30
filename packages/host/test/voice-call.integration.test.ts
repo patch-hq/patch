@@ -185,6 +185,8 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
       voiceAgentLink: glue.link,
       voiceToolbox: emptyToolbox(),
       getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+      getVideoSharpness: () => 'low',
+      getCallCostLimits: () => ({ warnUsd: 1 }),
       // Only the local tier runs a turn per utterance; a voice agent call never does.
       submitUserTurn: async () => {
         throw new Error('a voice agent call does not submit turns itself');

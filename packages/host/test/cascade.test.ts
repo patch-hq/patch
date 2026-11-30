@@ -179,7 +179,7 @@ async function speak(session: CascadeSession, loudFrames = 10): Promise<void> {
 const text = (s: string): ModelEvent => ({ type: 'text', delta: s });
 const usage = (textIn: number, textOut: number): ModelEvent => ({
   type: 'usage',
-  tokens: { textIn, audioIn: 0, cachedIn: 0, textOut, audioOut: 0 },
+  tokens: { textIn, audioIn: 0, imageIn: 0, cachedIn: 0, textOut, audioOut: 0 },
 });
 
 describe('CascadeSession — a turn', () => {

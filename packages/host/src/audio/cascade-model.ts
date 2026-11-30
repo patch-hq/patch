@@ -192,6 +192,7 @@ export function openAiChatModel(opts: OpenAiChatModelOptions): CascadeModel {
                 tokens: {
                   textIn: Math.max(0, (chunk.usage.prompt_tokens ?? 0) - cached),
                   audioIn: 0,
+                  imageIn: 0,
                   cachedIn: cached,
                   textOut: chunk.usage.completion_tokens ?? 0,
                   audioOut: 0,
@@ -387,6 +388,7 @@ export function anthropicChatModel(opts: AnthropicChatModelOptions): CascadeMode
           // Cache writes are billed above the input rate; counted as input here.
           textIn: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
           audioIn: 0,
+          imageIn: 0,
           cachedIn: cached,
           textOut: usage.output_tokens ?? 0,
           audioOut: 0,
