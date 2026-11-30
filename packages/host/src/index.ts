@@ -1506,12 +1506,9 @@ async function startHost(
     if (!entry) return undefined;
     const { session, week, overage } = entry.reading.windows;
     if (session === undefined && week === undefined && overage === undefined) return undefined;
-    const runsOut = accountUsage?.runOutAt(accountId) ?? {};
     return {
-      ...(session
-        ? { session: { ...session, ...(runsOut.session ? { runsOutAt: runsOut.session } : {}) } }
-        : {}),
-      ...(week ? { week: { ...week, ...(runsOut.week ? { runsOutAt: runsOut.week } : {}) } } : {}),
+      ...(session ? { session } : {}),
+      ...(week ? { week } : {}),
       ...(overage ? { overage } : {}),
       at: entry.reading.at,
     };

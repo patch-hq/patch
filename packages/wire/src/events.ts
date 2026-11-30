@@ -4161,7 +4161,6 @@ export const RateLimitWindow = z
      * (ms-epoch). Absent when there is no burn to extrapolate or the window
      * resets first.
      */
-    runsOutAt: z.number().optional(),
     /**
      * Why this window is refusing, in Anthropic's own words, when it says.
      * `org_level_disabled_until` on the overage window means extra usage is
