@@ -424,6 +424,43 @@ describe('app.ts — /api/download/:name (APK download)', () => {
     }
   });
 
+  it('patch-tv.apk serves the release named in tv-latest.json, and the sidecar itself is public', async () => {
+    writeFileSync(join(downloadsDir, 'patch-tv-1.2.3.apk'), 'tv bytes');
+    writeFileSync(
+      join(downloadsDir, 'tv-latest.json'),
+      JSON.stringify({ version: '1.2.3', versionCode: 10_200_003, file: 'patch-tv-1.2.3.apk' }),
+    );
+    const registry = Registry.load(dir);
+    const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
+    try {
+      const apk = await app.inject({ method: 'GET', url: '/api/download/patch-tv.apk' });
+      expect(apk.statusCode).toBe(200);
+      expect(apk.body).toBe('tv bytes');
+      expect(apk.headers['content-disposition']).toContain('patch-tv-1.2.3.apk');
+      const sidecar = await app.inject({ method: 'GET', url: '/api/download/tv-latest.json' });
+      expect(sidecar.statusCode).toBe(200);
+      expect(JSON.parse(sidecar.body).versionCode).toBe(10_200_003);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('patch-tv.apk 404s without its sidecar, and is not the phone app', async () => {
+    writeFileSync(
+      join(downloadsDir, 'android-latest.json'),
+      JSON.stringify({ file: 'patch-1.2.3.apk' }),
+    );
+    writeFileSync(join(downloadsDir, 'patch-1.2.3.apk'), 'phone bytes');
+    const registry = Registry.load(dir);
+    const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
+    try {
+      const res = await app.inject({ method: 'GET', url: '/api/download/patch-tv.apk' });
+      expect(res.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('patch.apk 404s without a sidecar even if a stale patch.apk exists', async () => {
     writeFileSync(join(downloadsDir, 'patch.apk'), 'stale');
     const registry = Registry.load(dir);

@@ -120,6 +120,8 @@ const PASS_THROUGH = [
   /^patch-(host|voice)-.+\.tar\.gz(\.sig)?$/,
   /^patch-.+\.apk$/,
   /^android-latest\.json$/,
+  // The TV app's sidecar: it names the APK (patch-tv-*.apk, above) the TV updates itself to.
+  /^tv-latest\.json$/,
   // The phone's signed update manifest. Only the manifest: the files it names
   // stay on the release, where the signed URLs point (spec/11 § Mobile updates).
   /^mobile-update\.json$/,
@@ -312,6 +314,7 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     const MANIFESTS = new Set([
       'host-latest.json',
       'android-latest.json',
+      'tv-latest.json',
       'mobile-update.json',
       'latest-mac.yml',
       'desktop-latest.json',

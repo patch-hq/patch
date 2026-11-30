@@ -149,7 +149,7 @@ class LockOverlay(private val context: Context, private val onPin: (String) -> B
                 grid.addView(this, GridLayout.LayoutParams().apply { width = 160; height = 120; setMargins(8, 8, 8, 8) })
             }
         }
-        column.addView(grid)
+        column.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         frame.addView(column, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         refresh()
         return frame

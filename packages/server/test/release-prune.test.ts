@@ -45,6 +45,16 @@ describe('pruneDownloads', () => {
     expect(logs.join()).toMatch(/removed/);
   });
 
+  it('prunes the TV apps old builds like any other, keeping what tv-latest.json names', () => {
+    for (const v of ['1.1.9', '1.1.10', '1.1.11', '1.1.12', '1.1.13']) touch(`patch-tv-${v}.apk`);
+    touch('tv-latest.json', JSON.stringify({ file: 'patch-tv-1.1.9.apk' }));
+    pruneDownloads(dir);
+    const left = readdirSync(dir);
+    expect(left).toContain('patch-tv-1.1.9.apk');
+    expect(left).toContain('patch-tv-1.1.13.apk');
+    expect(left).not.toContain('patch-tv-1.1.10.apk');
+  });
+
   it('does nothing when there are few versions', () => {
     touch('patch-1.0.1.apk');
     expect(pruneDownloads(dir)).toEqual([]);

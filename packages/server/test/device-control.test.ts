@@ -454,6 +454,13 @@ describe('voice device control on the server', () => {
     });
     const status = await tvAsk({ action: 'tv_status' });
     expect(status.message).toContain('YouTube is playing.');
+    // An open is answered with the TV's own sentence, as a screens.response like any other.
+    const opened = await tvAsk({ action: 'tv_open', target: 'YouTube' });
+    expect(opened).toMatchObject({
+      type: 'screens.response',
+      ok: true,
+      message: 'YouTube is playing.',
+    });
     // A result for a request nobody made is an error to the TV, not a no-op.
     tv.ws.send(JSON.stringify({ type: 'tv_result', requestId: 'nope', ok: true, message: 'x' }));
     await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'error'));

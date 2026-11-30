@@ -320,6 +320,79 @@ jobs:
             ${{ runner.temp }}/apk/*.apk
             ${{ runner.temp }}/apk/android-latest.json
 
+  # The Patch TV app (apps/tv), signed with the phone's release key. It carries
+  # its own version code and a `tv-latest.json` sidecar the TV reads to update
+  # itself, the way the phone reads android-latest.json.
+  tv:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK pieces the build needs
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-tv-${{ runner.os }}-${{ hashFiles('apps/tv/**/*.gradle.kts', 'apps/tv/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-tv-${{ runner.os }}-
+      - name: Release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.PATCH_ANDROID_KEYSTORE_B64 }}
+          CREDENTIALS_JSON: ${{ secrets.PATCH_ANDROID_CREDENTIALS_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$CREDENTIALS_JSON" ]; then
+            echo "PATCH_ANDROID_KEYSTORE_B64 and PATCH_ANDROID_CREDENTIALS_JSON must both be set" >&2
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$HOME/.patch-mobile-credentials"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.patch-mobile-credentials/patch-upload.keystore"
+          printf '%s' "$CREDENTIALS_JSON" > "$HOME/.patch-mobile-credentials/credentials.json"
+      - name: Build the TV APK
+        run: |
+          set -euo pipefail
+          read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
+          # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
+          for attempt in 1 2 3; do
+            if node scripts/build-tv-apk.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" --out "$RUNNER_TEMP/tv" | tee "$RUNNER_TEMP/tv.log"; then
+              break
+            fi
+            [ "$attempt" = 3 ] && exit 1
+            echo "tv build attempt $attempt failed" >&2
+            sleep $((attempt * 30))
+          done
+          APK=$(sed -n 's/^##apk //p' "$RUNNER_TEMP/tv.log" | tail -1)
+          test -f "$APK"
+          # Refuse anything that is not this app: a wrong id would install beside it.
+          PKG=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          if [ "$PKG" != "dev.patchhq.tv" ]; then
+            echo "built package is '$PKG', expected dev.patchhq.tv" >&2
+            exit 1
+          fi
+          rm -rf "$HOME/.patch-mobile-credentials"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/tv/*.apk
+            ${{ runner.temp }}/tv/tv-latest.json
+
   # The macOS host and the desktop app, signed with the Developer ID
   # certificate; the app is notarised. One job, because the app carries this
   # very host build inside it.
@@ -776,7 +849,7 @@ jobs:
   # release itself is proved before it merges.
   publish:
     if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main' && needs.tests.outputs.publish == 'true'
-    needs: [tests, server, host, mac, linux-desktop, android, mobile-update]
+    needs: [tests, server, host, mac, linux-desktop, android, tv, mobile-update]
     runs-on: ubuntu-latest
     steps:
       # Each artifact into its own folder, then only the release's own into
