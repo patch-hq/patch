@@ -240,6 +240,47 @@ describe('running delegates strip', () => {
     });
   }
 
+  function expand(r: ReturnType<typeof renderRN>): void {
+    actSync(() => {
+      findHost(r.root, byTestId('delegate-strip-chip')).props.onPress();
+    });
+  }
+
+  it('is collapsed to a count chip by default and expands on tap', () => {
+    const r = renderRN(<ChatDetailScreen />);
+    update('sub-1', 'draft the email', 'running', 1);
+    update('sub-2', 'build the design', 'running', 2);
+    expect(findAllHost(r.root, byTestId('delegate-strip-item'))).toHaveLength(0);
+    expect(hasText(findHost(r.root, byTestId('delegate-strip-chip')), '2 workers')).toBe(true);
+    expand(r);
+    expect(findAllHost(r.root, byTestId('delegate-strip-item'))).toHaveLength(2);
+    actSync(() => {
+      findHost(r.root, byTestId('delegate-strip-collapse')).props.onPress();
+    });
+    expect(findAllHost(r.root, byTestId('delegate-strip-item'))).toHaveLength(0);
+  });
+
+  it('hides a "running" subagent that has been silent for hours', () => {
+    const r = renderRN(<ChatDetailScreen />);
+    const now = Date.now();
+    actSync(() => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.delegate_update',
+        chatId: 'c1',
+        delegateId: 'dead-1',
+        label: 'long dead',
+        status: 'running',
+        runStartedAt: now - 900 * 3_600_000,
+        lastActivityAt: now - 800 * 3_600_000,
+        seq: 1,
+      });
+    });
+    expect(findAllHost(r.root, byTestId('delegate-strip'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('header-workers'))).toHaveLength(0);
+    update('sub-2', 'alive', 'running', 2);
+    expect(hasText(findHost(r.root, byTestId('delegate-strip-chip')), '1 worker')).toBe(true);
+  });
+
   it('shows how long ago a running subagent last did anything', () => {
     const r = renderRN(<ChatDetailScreen />);
     const now = Date.now();
@@ -255,6 +296,7 @@ describe('running delegates strip', () => {
         seq: 1,
       });
     });
+    expand(r);
     expect(
       hasText(findAllHost(r.root, byTestId('delegate-strip-activity'))[0]!, 'active 2:0'),
     ).toBe(true);
@@ -265,6 +307,7 @@ describe('running delegates strip', () => {
     expect(findAllHost(r.root, byTestId('delegate-strip'))).toHaveLength(0);
     update('sub-1', 'draft the email', 'running', 1);
     update('sub-2', 'build the design', 'running', 2);
+    expand(r);
     expect(findAllHost(r.root, byTestId('delegate-strip-item'))).toHaveLength(2);
     expect(
       hasText(findAllHost(r.root, byTestId('delegate-strip-item'))[0]!, 'draft the email'),
@@ -289,6 +332,7 @@ describe('running delegates strip', () => {
         seq: 1,
       });
     });
+    expand(r);
     expect(
       hasText(findAllHost(r.root, byTestId('delegate-strip-time'))[0]!, 'out of credit until'),
     ).toBe(true);
@@ -313,6 +357,7 @@ describe('running delegates strip', () => {
   it('opens the read-only transcript from the strip', async () => {
     const r = renderRN(<ChatDetailScreen />);
     update('sub-1', 'draft the email', 'running', 1);
+    expand(r);
     await actAsync(async () => {
       findHost(r.root, byTestId('delegate-strip-open')).props.onPress();
       await flush();

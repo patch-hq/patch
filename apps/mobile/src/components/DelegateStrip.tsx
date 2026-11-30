@@ -6,6 +6,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useChatStore, type DelegateUpdateInfo } from '../stores/chatStore';
+import { isLiveDelegate } from '../lib/delegateStatus';
 import { formatElapsed } from '../lib/callStatus';
 import { DelegateTranscript } from './DelegateTranscript';
 import { space, typography, useTheme } from '../lib/theme';
@@ -17,9 +18,8 @@ export function DelegateStrip({ chatId }: { chatId: string }): React.ReactElemen
   const updates = useChatStore((s) => s.delegateUpdates[chatId] ?? NO_DELEGATES);
   const [openId, setOpenId] = React.useState<string | null>(null);
   const [now, setNow] = React.useState(() => Date.now());
-  const running = Object.entries(updates).filter(
-    ([, d]) => d.status === 'running' || d.status === 'awaiting-permission',
-  );
+  const [expanded, setExpanded] = React.useState(false);
+  const running = Object.entries(updates).filter(([, d]) => isLiveDelegate(d, now));
   const any = running.length > 0;
   React.useEffect(() => {
     if (!any) return;
@@ -27,6 +27,30 @@ export function DelegateStrip({ chatId }: { chatId: string }): React.ReactElemen
     return () => clearInterval(t);
   }, [any]);
   if (!any) return null;
+  if (!expanded) {
+    return (
+      <View
+        testID="delegate-strip"
+        style={{
+          paddingHorizontal: space.md,
+          paddingVertical: space.xs,
+          borderTopWidth: 1,
+          borderColor: colors.lineSoft,
+          flexDirection: 'row',
+        }}
+      >
+        <Pressable
+          testID="delegate-strip-chip"
+          onPress={() => setExpanded(true)}
+          accessibilityLabel={`${running.length} running ${running.length === 1 ? 'worker' : 'workers'} — tap to expand`}
+        >
+          <Text style={{ ...typography.meta, color: colors.ink2 }}>
+            {running.length} {running.length === 1 ? 'worker' : 'workers'}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
   return (
     <View
       testID="delegate-strip"
@@ -37,6 +61,15 @@ export function DelegateStrip({ chatId }: { chatId: string }): React.ReactElemen
         borderColor: colors.lineSoft,
       }}
     >
+      <Pressable
+        testID="delegate-strip-collapse"
+        onPress={() => setExpanded(false)}
+        accessibilityLabel="Collapse workers"
+      >
+        <Text style={{ ...typography.meta, color: colors.ink3 }}>
+          {running.length} {running.length === 1 ? 'worker' : 'workers'} · hide
+        </Text>
+      </Pressable>
       {running.map(([id, d]) => (
         <View key={id} testID="delegate-strip-item">
           <Pressable
