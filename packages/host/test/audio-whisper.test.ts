@@ -24,6 +24,7 @@ vi.mock('../src/audio/sidecarGuard.js', () => ({
   reclaimPort: vi.fn(async () => undefined),
   killOnHostExit: vi.fn(),
   tailOutput: () => () => '',
+  waitForSidecar: vi.fn(async () => undefined),
 }));
 
 const logger = pino({ level: 'silent' });

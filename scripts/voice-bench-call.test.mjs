@@ -65,8 +65,18 @@ test('a call against a host that decodes strictly goes live, streams mic, and en
       if (isBinary) return void seen.binary++;
       const ev = decodeAudio(d.toString()); // throws on a frame the host would reject
       seen.text.push(ev.type);
-      if (ev.type === 'audio.session_start')
+      if (ev.type === 'audio.session_start') {
         ws.send(encodeAudio({ type: 'audio.state', sessionId: ev.sessionId, state: 'listening' }));
+        // The host's heartbeat carries the call's running cost; the call line must take it.
+        ws.send(
+          encodeAudio({
+            type: 'audio.heartbeat',
+            sessionId: ev.sessionId,
+            n: 0,
+            cost: { usd: 0.01, estimate: true },
+          }),
+        );
+      }
     });
   });
   await new Promise((r) => http.listen(0, r));
