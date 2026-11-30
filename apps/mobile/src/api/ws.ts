@@ -27,7 +27,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
-import { useChatStore } from '../stores/chatStore';
+import { lastCommitTiming, useChatStore } from '../stores/chatStore';
 import { noteCrumb } from '../lib/stallWatchdog';
 import { heldChatIds, heldCursor, saveEvents, saveResolution } from '../lib/transcriptCache';
 import { useFolderStore } from '../stores/folderStore';
@@ -1229,7 +1229,10 @@ export class PatchWs {
     useChatStore.getState().applyEvents(batch);
     // A stall report names what ran last: say so when a commit was the slow part.
     const took = Date.now() - began;
-    if (took >= 100) noteCrumb(`store commit ${batch.length} events ${took}ms`);
+    if (took >= 100)
+      noteCrumb(
+        `store commit ${batch.length} events ${took}ms (fold ${lastCommitTiming.foldMs} set ${lastCommitTiming.setMs})`,
+      );
     // Keep what was just drawn, so reopening this chat — or coming back after
     // Android has killed the app — paints from the phone instead of asking
     // the host for all of it again (spec/15 § Instant open). Only the durable
