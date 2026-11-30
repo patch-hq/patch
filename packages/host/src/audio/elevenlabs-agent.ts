@@ -408,7 +408,6 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
               // Empty: the agent waits for the user to speak first. An agent's call opens
               // with its reason as the call's first push (VoiceAgentCall), as on every provider.
               first_message: '',
-              language: 'en',
               prompt: { prompt: storedPrompt, llm: this.deps.llm, tool_ids: toolIds },
             },
             conversation: {

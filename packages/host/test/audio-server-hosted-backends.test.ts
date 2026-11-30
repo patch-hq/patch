@@ -799,14 +799,14 @@ describe('audio server — hosted backends on every app surface', () => {
       expect(cc.tts).toMatchObject({
         voice_id: 'v-rachel',
         model_id: 'eleven_v3_conversational',
-        stability: 0.7,
-        similarity_boost: 0.8,
-        speed: 0.95,
-        expressive_mode: true,
         agent_output_audio_format: 'pcm_24000',
         suggested_audio_tags: [{ tag: 'whispers' }, { tag: 'laughs' }],
       });
       expect(cc.turn).toEqual({ turn_eagerness: 'eager' });
+      // Controls the user left alone are the provider's own defaults: nothing is sent.
+      for (const k of ['stability', 'similarity_boost', 'speed', 'expressive_mode'])
+        expect(cc.tts).not.toHaveProperty(k);
+      expect(cc.agent).not.toHaveProperty('language');
       expect(gemini).toHaveLength(0);
       expect(openai).toHaveLength(0);
       surface.ws.close();
