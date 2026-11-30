@@ -155,6 +155,29 @@ describe('Snooze until complete', () => {
     daemon.shutdown();
   });
 
+  it('a watch ending brings back a chat the user hid, without the agent', async () => {
+    const { backend } = gated();
+    const { daemon, folder } = setup(backend);
+    const id = await daemon.spawnChat({ folder });
+    await daemon.setHidden(id, true, { byUser: true });
+    const rec = daemon.startWatch(id, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
+    expect(rec.taskId).toBeTruthy();
+    await sleep(6000);
+    expect(daemon.chatState.get(id)?.hidden).toBe(false);
+    daemon.shutdown();
+  }, 20_000);
+
+  it('a watch ending leaves a job-hidden chat hidden', async () => {
+    const { backend } = gated();
+    const { daemon, folder } = setup(backend);
+    const id = await daemon.spawnChat({ folder });
+    await daemon.setHidden(id, true);
+    daemon.startWatch(id, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
+    await sleep(6000);
+    expect(daemon.chatState.get(id)?.hidden).toBe(true);
+    daemon.shutdown();
+  }, 20_000);
+
   it('the goal-blocked question is cleared when the goal runs again', async () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
