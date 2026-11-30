@@ -65,6 +65,7 @@ import {
 import { AgentMessageCard, useChatName } from '../components/AgentMessageCard.js';
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
+import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import type { WireEvent } from '@patch/wire';
 import type { Job, JobTrigger } from '@patch/wire/jobs';
 import { describeTrigger } from '../lib/jobDescribe.js';
@@ -2652,6 +2653,7 @@ export function ChatRoute({
                   </div>
                 ) : null}
                 {renderEntries(queuedFrom, timeline.length)}
+                <ModelSwitchRule chatId={chatId} />
                 <ContinuationDivider row={row} edge="end" />
                 {/* The limit notice belongs HERE, under the last message, not
                     in the banner stack above the transcript. It is about the
