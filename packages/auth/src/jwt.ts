@@ -27,6 +27,7 @@ export const SURFACE_KINDS = [
   'mobile',
   'voice-device',
   'screen',
+  'tv',
 ] as const;
 export type SurfaceKind = (typeof SURFACE_KINDS)[number];
 
@@ -35,7 +36,7 @@ export type SurfaceKind = (typeof SURFACE_KINDS)[number];
  * credential (a voice device, a screen). Their credentials carry no `exp`;
  * revoking the device ends them. Every other kind must expire.
  */
-export const DEVICE_SURFACE_KINDS = ['voice-device', 'screen'] as const;
+export const DEVICE_SURFACE_KINDS = ['voice-device', 'screen', 'tv'] as const;
 export type DeviceSurfaceKind = (typeof DEVICE_SURFACE_KINDS)[number];
 
 export function isDeviceSurfaceKind(kind: SurfaceKind): kind is DeviceSurfaceKind {

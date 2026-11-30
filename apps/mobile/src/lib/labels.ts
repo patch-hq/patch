@@ -37,6 +37,7 @@ const DEVICE_KIND_NAMES: Record<string, string> = {
   web: 'Web',
   'voice-device': 'Voice device',
   screen: 'Screen',
+  tv: 'TV',
   cli: 'Terminal',
 };
 

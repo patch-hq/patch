@@ -225,6 +225,24 @@ describe('screen tools', () => {
     expect(deps.screens).not.toHaveBeenCalled();
   });
 
+  test('TV tools pass the same tv_* request the agent tools send', async () => {
+    const { deps, tools } = makeHost();
+    await tools.quick('tv_status', {});
+    await tools.quick('tv_open', { tv: 'Lounge', target: 'YouTube' });
+    await tools.quick('tv_control', { command: 'Seek', value: '90' });
+    await tools.quick('tv_show', { note: 'Dinner', title: 'Note' });
+    await tools.quick('tv_limits', { start: '21:30', end: '' });
+    await expect(tools.quick('tv_control', { command: 'dance' })).rejects.toThrow(/one of/);
+    const asked = (deps.screens as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
+    expect(asked).toEqual([
+      { action: 'tv_status' },
+      { action: 'tv_open', screen: 'Lounge', target: 'YouTube' },
+      { action: 'tv_control', command: 'seek', value: 90 },
+      { action: 'tv_show', note: 'Dinner', title: 'Note' },
+      { action: 'tv_limits', bedtimeStart: '21:30' },
+    ]);
+  });
+
   test('the Manager instruction names the screen tools', () => {
     const text = managerHostedInstruction();
     for (const name of [
@@ -235,6 +253,11 @@ describe('screen tools', () => {
       'show_card',
       'list_cards',
       'dismiss_card',
+      'tv_status',
+      'tv_open',
+      'tv_control',
+      'tv_show',
+      'tv_limits',
     ]) {
       expect(text).toContain(name);
     }

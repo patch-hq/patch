@@ -25,7 +25,7 @@ import {
   type RevocationStoreInterface,
   type UserKeypair,
 } from '@patch/auth';
-import type { SurfaceKind } from '@patch/auth';
+import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
 import { ManagerHomeError } from './manager-home-error.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 
@@ -384,7 +384,7 @@ export class Registry implements RevocationStoreInterface {
     const kept = new Map<string, number>();
     this.state.surfaces.forEach((s, i) => {
       if (s.revoked === true || s.deviceId !== undefined) return;
-      if (s.surfaceKind === 'voice-device' || s.surfaceKind === 'screen') return;
+      if (isDeviceSurfaceKind(s.surfaceKind)) return;
       const key = `${s.surfaceKind}\u0000${s.label}`;
       const at = kept.get(key);
       if (at === undefined) {

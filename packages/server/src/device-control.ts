@@ -32,6 +32,10 @@ import type { ChatRegistry } from './chat-registry.js';
 import { mintVoiceToken } from './voice/token.js';
 import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
+import type { TvService } from './tv.js';
+
+/** A TV is a screen too: it is shown the same pages, cards and timers. */
+const isScreenKind = (kind: DeviceSurfaceKind): boolean => kind === 'screen' || kind === 'tv';
 
 export const DEVICE_CONTROL_PATH = '/device/control';
 
@@ -44,7 +48,7 @@ export const DEFAULT_FOLLOWUP_MS = 5000;
 const AddDeviceBody = z
   .object({
     label: z.string().trim().min(1).max(60),
-    kind: z.enum(['voice-device', 'screen']),
+    kind: z.enum(['voice-device', 'screen', 'tv']),
   })
   .strict();
 
@@ -82,6 +86,8 @@ export interface DeviceControlDeps {
   timers?: { list: () => Timer[]; stop: (timerId: string) => boolean };
   /** What each screen shows (spec/16 § Screens): sent to a screen on connect and after each change. */
   screens?: ScreenService;
+  /** The TV's bedtime, PIN and commands (spec/16 § TV). */
+  tv?: TvService;
   /** Test seam: credential verifier. */
   verifyCredential?: typeof verifySurfaceCredential;
 }
@@ -129,6 +135,8 @@ export interface DeviceControlHandle {
   syncScreen(screenId: string): void;
   /** Tell every connected screen what it now shows (the glance cards changed). */
   syncScreens(): void;
+  /** Send a frame to one connected device; false when it is not connected. */
+  sendTo(deviceId: string, frame: DeviceControlOutbound): boolean;
   /** Close a device's connection (after its token is revoked). */
   disconnect(deviceId: string): void;
 }
@@ -159,7 +167,7 @@ export function registerDeviceControlRoute(
     timers: timers
       .filter(
         (t) =>
-          live.get(deviceId)?.presence.kind === 'screen' ||
+          isScreenKind(live.get(deviceId)?.presence.kind ?? 'voice-device') ||
           t.state !== 'ringing' ||
           t.deviceId === deviceId ||
           t.deviceId === undefined ||
@@ -187,7 +195,7 @@ export function registerDeviceControlRoute(
   };
 
   const syncScreens = (): void => {
-    for (const [id, e] of live) if (e.presence.kind === 'screen') syncScreen(id);
+    for (const [id, e] of live) if (isScreenKind(e.presence.kind)) syncScreen(id);
   };
 
   /**
@@ -349,7 +357,18 @@ export function registerDeviceControlRoute(
                   'device-control: device online',
                 );
                 if (deps.timers) send(socket, timersFor(deviceId, deps.timers.list()));
-                if (kind === 'screen') syncScreen(deviceId);
+                if (isScreenKind(kind)) syncScreen(deviceId);
+                if (kind === 'tv' && deps.tv) {
+                  try {
+                    send(socket, deps.tv.configFrame());
+                  } catch (err) {
+                    // Say so on the TV rather than leave it with no bedtime.
+                    send(socket, {
+                      type: 'error',
+                      message: err instanceof Error ? err.message : String(err),
+                    });
+                  }
+                }
                 return;
               }
               case 'mute_changed': {
@@ -358,7 +377,7 @@ export function registerDeviceControlRoute(
                 return;
               }
               case 'wake_detected': {
-                if (kind === 'screen') {
+                if (isScreenKind(kind)) {
                   send(socket, { type: 'error', message: 'a screen has no wake word' });
                   return;
                 }
@@ -386,14 +405,26 @@ export function registerDeviceControlRoute(
                 }
                 return;
               case 'screen_dismissed':
-                if (kind !== 'screen' || !deps.screens?.dismiss(deviceId, frame.pageId)) {
+                if (!isScreenKind(kind) || !deps.screens?.dismiss(deviceId, frame.pageId)) {
                   send(socket, { type: 'error', message: `no page ${frame.pageId}` });
                 }
                 return;
               case 'card_dismissed':
-                if (kind !== 'screen' || !deps.screens?.dismissCard(frame.cardId)) {
+                if (!isScreenKind(kind) || !deps.screens?.dismissCard(frame.cardId)) {
                   send(socket, { type: 'error', message: `no card ${frame.cardId}` });
                 }
+                return;
+              case 'tv_result':
+                if (kind !== 'tv' || !deps.tv?.result(frame.requestId, frame)) {
+                  send(socket, { type: 'error', message: `no TV request ${frame.requestId}` });
+                }
+                return;
+              case 'tv_unlocked':
+                if (kind !== 'tv' || !deps.tv) {
+                  send(socket, { type: 'error', message: 'only a TV is locked' });
+                  return;
+                }
+                deps.tv.unlocked(frame.night);
                 return;
               case 'ring_accepted':
               case 'ring_dismissed':
@@ -441,7 +472,7 @@ export function registerDeviceControlRoute(
     if (!parsed.success) {
       return reply.code(400).send({
         error: 'invalid_input',
-        message: 'label is required (1-60 characters), and kind is voice-device or screen',
+        message: 'label is required (1-60 characters), and kind is voice-device, screen or tv',
       });
     }
     const key = deps.registry.getAccountPrivateKey();
@@ -502,6 +533,12 @@ export function registerDeviceControlRoute(
     syncTimers,
     syncScreen,
     syncScreens,
+    sendTo: (deviceId, frame) => {
+      const e = live.get(deviceId);
+      if (!e || e.socket.readyState !== WebSocket.OPEN) return false;
+      send(e.socket, frame);
+      return true;
+    },
     disconnect: (deviceId: string): void => {
       const entry = live.get(deviceId);
       if (entry) entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');

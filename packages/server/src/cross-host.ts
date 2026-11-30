@@ -51,6 +51,7 @@ import { chatHistory, peekChat } from './agent-reads.js';
 import { replyFromRecord } from './reply-from-record.js';
 import type { TimerService } from './timers.js';
 import type { ScreenService } from './screens.js';
+import type { TvService } from './tv.js';
 
 /** Surface id used for server-originated frames on the host link. */
 const BRIDGE_SURFACE_ID = 'cross-host-bridge';
@@ -66,6 +67,8 @@ export interface CrossHostBridgeDeps {
   timers?: TimerService;
   /** What each screen shows; a host's screen tools act on these. */
   screens?: ScreenService;
+  /** The TV's tools (`tv_*` actions of a screens request). */
+  tv?: TvService;
 }
 
 /**
@@ -76,7 +79,7 @@ export interface CrossHostBridgeDeps {
 const RELAY_ROUTE_TTL_MS = 60_000;
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
-  const { logger, hostLink, chatRegistry, registry, activity, chatLogStore, timers, screens } =
+  const { logger, hostLink, chatRegistry, registry, activity, chatLogStore, timers, screens, tv } =
     deps;
 
   /**
@@ -364,14 +367,27 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
 
     if (event.type === 'screens.request') {
       if (fromHostId === null) return;
-      const outcome = screens
-        ? screens.handle(event)
-        : { ok: false, message: 'Screens are not available on this server.' };
-      hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
-        type: 'screens.response',
-        requestId: event.requestId,
-        ...outcome,
-      });
+      const caller = fromHostId;
+      const reply = (outcome: { ok: boolean; message: string }): void =>
+        hostLink.sendTo(caller, BRIDGE_SURFACE_ID, {
+          type: 'screens.response',
+          requestId: event.requestId,
+          ...outcome,
+        });
+      if (event.action.startsWith('tv_')) {
+        // The TV answers over the network, so this reply comes later.
+        void (
+          tv
+            ? tv.handle(event)
+            : Promise.resolve({ ok: false, message: 'The TV is not available on this server.' })
+        ).then(reply);
+      } else {
+        reply(
+          screens
+            ? screens.handle(event)
+            : { ok: false, message: 'Screens are not available on this server.' },
+        );
+      }
       return;
     }
 

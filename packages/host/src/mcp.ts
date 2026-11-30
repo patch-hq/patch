@@ -680,6 +680,81 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     async (args) => screenCall({ action: 'dismiss_card', ...args }),
   );
 
+  // ---- the TV (patch_tv_*) ----
+  // The TV is a screen that can also be driven: what is on, open an app, play
+  // and pause, a note, and its bedtime. Bedtime refusals come back as the reason.
+  const TV_WHICH =
+    'Which TV: its name or id (from patch_list_screens). Empty when there is only one.';
+  server.registerTool(
+    'patch_tv_status',
+    {
+      description:
+        'What is on the TV: the app, playing or paused, and the title when known. Read-only.',
+      inputSchema: { tv: z.string().optional().describe(TV_WHICH) },
+    },
+    async ({ tv }) => screenCall({ action: 'tv_status', ...(tv ? { screen: tv } : {}) }),
+  );
+  server.registerTool(
+    'patch_tv_open',
+    {
+      description:
+        "Open an app on the TV by name, or a link (YouTube links open straight to the video). Refused during the TV's bedtime unless the PIN has been entered on the TV that night.",
+      inputSchema: {
+        tv: z.string().optional().describe(TV_WHICH),
+        target: z.string().describe('An app name, or a link.'),
+      },
+    },
+    async ({ tv, target }) =>
+      screenCall({ action: 'tv_open', target, ...(tv ? { screen: tv } : {}) }),
+  );
+  server.registerTool(
+    'patch_tv_control',
+    {
+      description:
+        "Control the TV: play, pause, seek (seconds from the start), volume (0 to 100), standby, wake. Play and wake are refused during the TV's bedtime unless the PIN has been entered on the TV that night.",
+      inputSchema: {
+        tv: z.string().optional().describe(TV_WHICH),
+        command: z.enum(['play', 'pause', 'seek', 'volume', 'standby', 'wake']),
+        value: z.number().optional().describe('Seconds for seek; 0 to 100 for volume.'),
+      },
+    },
+    async ({ tv, command, value }) =>
+      screenCall({
+        action: 'tv_control',
+        command,
+        ...(value !== undefined ? { value } : {}),
+        ...(tv ? { screen: tv } : {}),
+      }),
+  );
+  server.registerTool(
+    'patch_tv_show',
+    {
+      description:
+        "Put a note (`note`) or a page (`html`, as patch_show_on_screen) on the TV's screen, filling it. It is a screen page: remove it with patch_remove_from_screen.",
+      inputSchema: {
+        tv: z.string().optional().describe(TV_WHICH),
+        title: z.string().optional().describe("The page's tab name."),
+        note: z.string().optional().describe('The words to show, large.'),
+        html: z.string().optional().describe('A complete HTML page, instead of a note.'),
+        fullscreen: z.boolean().optional().describe('Default true on the TV.'),
+      },
+    },
+    async ({ tv, ...rest }) =>
+      screenCall({ action: 'tv_show', ...rest, ...(tv ? { screen: tv } : {}) }),
+  );
+  server.registerTool(
+    'patch_tv_limits',
+    {
+      description:
+        "Read the TV's bedtime, or change it with bedtimeStart and/or bedtimeEnd (HH:MM, the account's time zone). At bedtime the TV goes to standby and a woken TV asks for a PIN.",
+      inputSchema: {
+        bedtimeStart: z.string().optional(),
+        bedtimeEnd: z.string().optional(),
+      },
+    },
+    async (args) => screenCall({ action: 'tv_limits', ...args }),
+  );
+
   // ---- patch_wake_status --------------------------------------------------
   server.registerTool(
     'patch_wake_status',

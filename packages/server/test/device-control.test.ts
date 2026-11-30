@@ -3,7 +3,7 @@
 // Manager's chat, and that session's audio WSS is routed to the chat's own host.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -63,8 +63,10 @@ describe('voice device control on the server', () => {
   const hello = (ws: WebSocket, deviceId: string): void =>
     ws.send(JSON.stringify({ type: 'hello', deviceId, fwVersion: '0.1.0', muted: false }));
 
-  async function start(opts: { managerChat: boolean }): Promise<void> {
+  async function start(opts: { managerChat: boolean; timezone?: string }): Promise<void> {
     dir = mkdtempSync(join(tmpdir(), 'patch-device-control-'));
+    if (opts.timezone)
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ timezone: opts.timezone }));
     user = generateUserKeypair();
     registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
@@ -382,6 +384,106 @@ describe('voice device control on the server', () => {
     await screen.log.waitFor(() => screen.log.frames.some((f) => f.type === 'error'));
     expect(screen.log.frames.some((f) => f.type === 'session_start')).toBe(false);
     screen.ws.close();
+    speaker.ws.close();
+  });
+
+  // --- the TV (spec/16 § TV) ---------------------------------------------------
+
+  async function addTv(label: string): Promise<{
+    surfaceId: string;
+    ws: WebSocket;
+    log: Log;
+  }> {
+    const admin = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-admin',
+      surfaceKind: 'web',
+      label: 'browser',
+    });
+    const res = await fetch(`${url.replace('ws://', 'http://')}/api/devices`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${admin}` },
+      body: JSON.stringify({ label, kind: 'tv' }),
+    });
+    expect(res.status).toBe(200);
+    const { surfaceId, token } = (await res.json()) as { surfaceId: string; token: string };
+    const ws = new WebSocket(`${url}/device/control`, ['patch.device', token]);
+    const log = new Log(ws);
+    await new Promise<void>((r) => ws.once('open', () => r()));
+    hello(ws, surfaceId);
+    return { surfaceId, ws, log };
+  }
+
+  const tvAsk = async (req: Record<string, unknown>): Promise<{ ok: boolean; message: string }> => {
+    const requestId = `tv-${Math.random()}`;
+    hostLink.emit({ type: 'screens.request', requestId, ...req } as unknown as WireEvent);
+    const found = (): { ok: boolean; message: string } | undefined =>
+      hostLink.sent.find(
+        (x) =>
+          x.event.type === 'screens.response' &&
+          (x.event as unknown as { requestId: string }).requestId === requestId,
+      )?.event as unknown as { ok: boolean; message: string } | undefined;
+    for (let i = 0; i < 300 && !found(); i++) await new Promise((r) => setTimeout(r, 10));
+    return found()!;
+  };
+
+  it('a TV is a screen that is also given its bedtime and commands, and answers them', async () => {
+    await start({ managerChat: true, timezone: 'Europe/London' });
+    const tv = await addTv('Lounge');
+    await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
+    expect(tv.log.frames.find((f) => f.type === 'tv_config')).toMatchObject({
+      bedtimeStart: '22:00',
+      timeZone: 'Europe/London',
+      pin: null,
+    });
+    // It is also a screen: it is told its pages and takes tv_show.
+    await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'screen'));
+    // The TV answers a command.
+    tv.ws.on('message', (d: Buffer) => {
+      const f = JSON.parse(d.toString('utf8')) as { type: string; requestId: string };
+      if (f.type === 'tv_command') {
+        tv.ws.send(
+          JSON.stringify({
+            type: 'tv_result',
+            requestId: f.requestId,
+            ok: true,
+            message: 'YouTube is playing.',
+          }),
+        );
+      }
+    });
+    const status = await tvAsk({ action: 'tv_status' });
+    expect(status.message).toContain('YouTube is playing.');
+    // A result for a request nobody made is an error to the TV, not a no-op.
+    tv.ws.send(JSON.stringify({ type: 'tv_result', requestId: 'nope', ok: true, message: 'x' }));
+    await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'error'));
+    tv.ws.close();
+  });
+
+  it('entering the PIN on the TV is told to the server, which tells the TV the night', async () => {
+    await start({ managerChat: true, timezone: 'Europe/London' });
+    const tv = await addTv('Lounge');
+    await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
+    tv.ws.send(JSON.stringify({ type: 'tv_unlocked', night: '2026-12-01' }));
+    await tv.log.waitFor(
+      () =>
+        tv.log.frames.filter((f) => f.type === 'tv_config').at(-1)?.unlockedNight === '2026-12-01',
+    );
+    tv.ws.close();
+  });
+
+  it('a voice device cannot send a TV frame, and with no time zone the TV is told so', async () => {
+    await start({ managerChat: true });
+    const tv = await addTv('Lounge');
+    await tv.log.waitFor(() =>
+      tv.log.frames.some((f) => f.type === 'error' && String(f.message).includes('time zone')),
+    );
+    tv.ws.close();
+    const speaker = connect(await deviceJwt('spk-1'));
+    await new Promise<void>((r) => speaker.ws.once('open', () => r()));
+    hello(speaker.ws, 'spk-1');
+    speaker.ws.send(JSON.stringify({ type: 'tv_unlocked', night: '2026-12-01' }));
+    await speaker.log.waitFor(() => speaker.log.frames.some((f) => f.type === 'error'));
     speaker.ws.close();
   });
 

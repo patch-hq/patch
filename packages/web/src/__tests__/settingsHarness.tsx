@@ -112,6 +112,17 @@ export function makeFetch(overrides: Record<string, unknown> = {}, handler?: Han
     if (u.includes('/api/usage-report')) return json({ samples: [], chats: [] });
     if (u.includes('/api/models')) return json({ models: [] });
     if (u.includes('/api/secrets')) return json({ secrets: [] });
+    if (u.includes('/api/tv') && (init?.method ?? 'GET') === 'GET') {
+      return json({
+        bedtimeStart: '22:00',
+        bedtimeEnd: '08:00',
+        bedtimeEndIsDefault: true,
+        pinSet: false,
+        lockedReason: null,
+        problem: null,
+        tvs: [],
+      });
+    }
     if (u.includes('/api/devices')) {
       return json({ surfaceId: 'vd-new', label: 'Kitchen', token: 'DEVICE-TOKEN-xyz' });
     }

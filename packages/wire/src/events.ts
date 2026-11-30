@@ -2643,7 +2643,7 @@ export type StdioMcpServerConfig = Extract<McpServerConfig, { command: string }>
 export type HttpMcpServerConfig = Extract<McpServerConfig, { url: string }>;
 
 /** The groups of Patch's own tools a user can switch off, for the voice and for every chat's agent (Settings → Tools). */
-export const ToolGroup = z.enum(['chats', 'timers', 'screens', 'tasks']);
+export const ToolGroup = z.enum(['chats', 'timers', 'screens', 'tv', 'tasks']);
 export type ToolGroup = z.infer<typeof ToolGroup>;
 
 /** One tool a server offers right now, as Settings lists it. */
@@ -3643,9 +3643,33 @@ export const ScreensRequestEvent = z
   .object({
     type: z.literal('screens.request'),
     requestId: z.string().min(1),
-    action: z.enum(['list', 'show', 'update', 'remove', 'show_card', 'list_cards', 'dismiss_card']),
-    /** Which screen, by name or id. Empty picks the only one. */
+    action: z.enum([
+      'list',
+      'show',
+      'update',
+      'remove',
+      'show_card',
+      'list_cards',
+      'dismiss_card',
+      'tv_status',
+      'tv_open',
+      'tv_control',
+      'tv_show',
+      'tv_limits',
+    ]),
+    /** Which screen, by name or id. Empty picks the only one. For the `tv_*` actions: which TV. */
     screen: z.string().optional(),
+    /** `tv_open`: an app by name, or a link. */
+    target: z.string().optional(),
+    /** `tv_control`: what to do. */
+    command: z.enum(['play', 'pause', 'seek', 'volume', 'standby', 'wake']).optional(),
+    /** `tv_control`: seconds from the start for `seek`; 0 to 100 for `volume`. */
+    value: z.number().optional(),
+    /** `tv_limits`: the new bedtime, as `HH:MM`. Neither: read it. */
+    bedtimeStart: z.string().optional(),
+    bedtimeEnd: z.string().optional(),
+    /** `tv_show`: a note, drawn as a plain page (give this or `html`). */
+    note: z.string().optional(),
     /** `update` / `remove`: which page, by id or title. Empty picks the only one on that screen. */
     page: z.string().optional(),
     /** `show`: the tab's name. `update`: rename it to this. */

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Patch TV</string>
+    <string name="accessibility_description">Keeps the bedtime lock in place and puts the TV on standby at bedtime.</string>
+</resources>

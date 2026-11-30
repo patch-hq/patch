@@ -148,6 +148,11 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_show_on_screen',
         'patch_update_screen',
         'patch_update_timer',
+        'patch_tv_control',
+        'patch_tv_limits',
+        'patch_tv_open',
+        'patch_tv_show',
+        'patch_tv_status',
         'patch_wake_status',
         'patch_doc_comment',
         'patch_end_call',
@@ -984,6 +989,23 @@ describe('screen tools — full MCP round-trip through the shared screens reques
       content: { text: string }[];
       isError?: boolean;
     };
+
+  it('the TV tools pass the same tv_* request the voice sends', async () => {
+    asked.length = 0;
+    await call('patch_tv_status', {});
+    await call('patch_tv_open', { target: 'https://youtu.be/abc' });
+    await call('patch_tv_control', { command: 'seek', value: 90, tv: 'Lounge' });
+    await call('patch_tv_show', { note: 'Dinner' });
+    await call('patch_tv_limits', { bedtimeStart: '21:30' });
+    expect(asked).toEqual([
+      { action: 'tv_status' },
+      { action: 'tv_open', target: 'https://youtu.be/abc' },
+      { action: 'tv_control', command: 'seek', value: 90, screen: 'Lounge' },
+      { action: 'tv_show', note: 'Dinner' },
+      { action: 'tv_limits', bedtimeStart: '21:30' },
+    ]);
+    asked.length = 0; // the next test reads the list from empty
+  });
 
   it('list, show, update and remove pass the same request the voice sends', async () => {
     await call('patch_show_on_screen', {

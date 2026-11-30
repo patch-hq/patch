@@ -450,6 +450,25 @@ export const api = {
       method: 'POST',
       body: { kind: 'screen', label },
     }),
+  /** Settings → Devices → TV (spec/16 § TV). */
+  addTv: (label: string) =>
+    request<{ surfaceId: string; label: string; token: string }>('/api/devices', {
+      method: 'POST',
+      body: { kind: 'tv', label },
+    }),
+  tv: () =>
+    request<{
+      bedtimeStart: string;
+      bedtimeEnd: string;
+      bedtimeEndIsDefault: boolean;
+      pinSet: boolean;
+      lockedReason: string | null;
+      problem: string | null;
+      tvs: { id: string; label: string; online: boolean }[];
+    }>('/api/tv'),
+  setTvBedtime: (start: string, end: string | null) =>
+    request<{ ok: true }>('/api/tv/bedtime', { method: 'PUT', body: { start, end } }),
+  setTvPin: (pin: string) => request<{ ok: true }>('/api/tv/pin', { method: 'PUT', body: { pin } }),
   getNotifications: () => request<NotificationsResponse>('/api/notifications'),
   markNotificationsRead: (target: { ids: string[] } | { all: true }) =>
     request<NotificationsResponse>('/api/notifications/read', { method: 'POST', body: target }),
