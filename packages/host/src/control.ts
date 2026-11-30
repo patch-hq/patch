@@ -3998,7 +3998,11 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         // bytes to decode — an HTML document at that URL is a broken image
         // icon, whatever markup it wraps around a data URI.
         const imageBytes = readFileSync(resolved.absPath);
-        raw = { contentType: resolved.mime, base64: imageBytes.toString('base64') };
+        raw = {
+          contentType: resolved.mime,
+          base64: imageBytes.toString('base64'),
+          filename: basename(resolved.relPath),
+        };
         // The ack carries the picture's real size so the chat can reserve its
         // box before the <img> loads. Without it the transcript reflows as
         // each image lands, which is half of what "it scrolls through the
@@ -4017,6 +4021,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         raw = {
           contentType: resolved.mime,
           base64: readFileSync(resolved.absPath).toString('base64'),
+          filename: basename(resolved.relPath),
         };
       } else if (kind === 'video') {
         if (stat.size > MAX_VIEW_VIDEO_BYTES) {
@@ -4029,6 +4034,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         raw = {
           contentType: resolved.mime,
           base64: readFileSync(resolved.absPath).toString('base64'),
+          filename: basename(resolved.relPath),
         };
         fileBytes = stat.size;
       } else if (kind === 'file') {

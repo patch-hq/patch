@@ -387,6 +387,33 @@ describe('artifacts', () => {
     }
   });
 
+  it('serves a named image or PDF inline under its own name', async () => {
+    const { built, hostLink } = await makeApp();
+    try {
+      for (const [id, contentType, filename] of [
+        ['a1ab0a', 'image/png', 'shot.png'],
+        ['a1ab0b', 'application/pdf', 'brief.pdf'],
+      ] as const) {
+        const res = await publish(
+          hostLink,
+          publishRequest({
+            artifactId: id,
+            html: undefined,
+            requestId: `r-${id}`,
+            path: `out/${filename}`,
+            raw: { contentType, base64: Buffer.from('x').toString('base64'), filename },
+          }),
+        );
+        const get = await built.app.inject({ method: 'GET', url: res.url! });
+        const disposition = String(get.headers['content-disposition']);
+        expect(disposition).toMatch(/^inline;/);
+        expect(disposition).toContain(`filename="${filename}"`);
+      }
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('sends no content-disposition for a raw publish without a filename', async () => {
     const { built, hostLink } = await makeApp();
     try {

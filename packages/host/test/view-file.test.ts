@@ -124,6 +124,7 @@ describe('POST /internal/view_file (view_file)', () => {
       expect(published[0]!.raw).toEqual({
         contentType: 'image/png',
         base64: PNG_1X1.toString('base64'),
+        filename: 'shot.png',
       });
 
       // Unlike patch_artifact, no card is stamped into the stream.
@@ -159,6 +160,7 @@ describe('POST /internal/view_file (view_file)', () => {
       expect(published[0]!.raw).toEqual({
         contentType: 'application/pdf',
         base64: PDF_MINIMAL.toString('base64'),
+        filename: 'invoice.pdf',
       });
       expect(events.find((e) => e.type === 'chat.artifact')).toBeUndefined();
     } finally {
@@ -187,6 +189,7 @@ describe('POST /internal/view_file (view_file)', () => {
       expect(published[0]!.raw).toEqual({
         contentType: 'audio/mpeg',
         base64: mp3.toString('base64'),
+        filename: 'clip.mp3',
       });
 
       const wav = await app.inject({
@@ -225,6 +228,7 @@ describe('POST /internal/view_file (view_file)', () => {
       expect(published[0]!.raw).toEqual({
         contentType: 'video/mp4',
         base64: mp4.toString('base64'),
+        filename: 'clip.mp4',
       });
       expect(events.find((e) => e.type === 'chat.artifact')).toBeUndefined();
     } finally {
