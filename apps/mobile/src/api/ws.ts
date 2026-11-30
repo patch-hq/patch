@@ -1131,6 +1131,8 @@ export class PatchWs {
       // screen, or already in the store, goes to the store as well.
       const shown =
         store.activeChatId === event.chatId || (store.timelines[event.chatId]?.length ?? 0) > 0;
+      // The reader asked for older entries: the window widens to hold them.
+      if (ask?.kind === 'before') store.growWindow(event.chatId, event.entries.length);
       if (shown || ask !== undefined) {
         for (const inner of event.entries) this.dispatch(inner as WireEvent);
       } else {
@@ -1222,7 +1224,11 @@ export class PatchWs {
     if (this.storeQueue.length === 0) return;
     const batch = this.storeQueue;
     this.storeQueue = [];
+    const began = Date.now();
     useChatStore.getState().applyEvents(batch);
+    // A stall report names what ran last: say so when a commit was the slow part.
+    const took = Date.now() - began;
+    if (took >= 100) noteCrumb(`store commit ${batch.length} events ${took}ms`);
     // Keep what was just drawn, so reopening this chat — or coming back after
     // Android has killed the app — paints from the phone instead of asking
     // the host for all of it again (spec/15 § Instant open). Only the durable
