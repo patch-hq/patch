@@ -21,6 +21,7 @@ import {
   HOST_OUTBOX_EVENT_TYPES,
   isOutboxEvent,
   signInQuestion,
+  VoiceEndCallRequestEvent,
   type ChatInputEvent,
   type NotifyEvent,
   type HealthzResponse,
@@ -2047,6 +2048,24 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // moves by itself, so the user chooses the new home first (spec/06 § Changing
   // home). Chats that ran on it are left as they are: their history is the
   // account's, not the host's.
+  // A closing page ends its call (spec/07 § Ending a call): the browser lets a
+  // `keepalive` request outlive the page, which a socket frame does not. The same
+  // request the surface would have sent on its socket, recorded the same way.
+  app.post('/api/voice/end', async (req, reply) => {
+    let auth;
+    try {
+      auth = await requireAuth(req, registry);
+    } catch (e) {
+      return reply
+        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
+        .send({ error: (e as Error).message });
+    }
+    const body = VoiceEndCallRequestEvent.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+    wsHub.recordCallEnd(auth.surfaceId, body.data);
+    return reply.code(200).send({ ok: true });
+  });
+
   app.delete<{ Params: { hostId: string } }>('/api/hosts/:hostId', async (req, reply) => {
     let auth;
     try {

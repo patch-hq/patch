@@ -16,6 +16,8 @@ import {
   voiceCatalogView,
   backendSetupLine,
   toneFor,
+  setupVoice,
+  voiceChoices,
   LOCAL_MODELS,
   localModelChoices,
   engineSetupLine,
@@ -456,6 +458,7 @@ function HostedAgentRows({
   const view = useVoiceCatalog(provider);
   const entry = view.state === 'ready' ? view.entry : undefined;
   const setup = agent.setups[provider];
+  const voice = setupVoice(agent);
   const writeSetup = (next: typeof setup): void =>
     void patchShared('Voice agent', {
       voiceAgent: { ...agent, setups: { ...agent.setups, [provider]: next } },
@@ -470,7 +473,7 @@ function HostedAgentRows({
   );
   const customSound =
     Object.keys(setup.sound).length > 0 ||
-    toneFor(preferences.voiceTones, provider, setup.voice) !== undefined;
+    toneFor(preferences.voiceTones, provider, voice) !== undefined;
   const modelTitle = provider === 'elevenlabs' ? 'Model behind the voice' : 'Model';
   return (
     <>
@@ -526,16 +529,16 @@ function HostedAgentRows({
       {setup.model === undefined ? null : (
         <Row title="Voice" testID="voice-agent-voice-row" stack>
           <CatalogPicker
-            items={entry?.voices}
-            value={setup.voice}
-            placeholder="Choose a voice"
+            items={entry?.voices && voiceChoices(provider, entry.voices)}
+            value={voice}
+            placeholder={provider === 'elevenlabs' ? "Agent's own voice" : 'Choose a voice'}
             disabled={entry === undefined}
             testID="voice-agent-voice"
             onSelect={(voice) => writeSetup({ ...setup, voice })}
           />
         </Row>
       )}
-      {setup.model === undefined || setup.voice === undefined ? null : (
+      {setup.model === undefined || voice === undefined ? null : (
         <Disclosure
           title="How it sounds"
           summary={customSound ? 'Custom' : 'Default'}
@@ -544,7 +547,7 @@ function HostedAgentRows({
           <SoundControls
             engine={VOICE_AGENT_ENGINES[provider]}
             stored={setup.sound}
-            voice={setup.voice}
+            voice={voice}
             tones={preferences.voiceTones}
             catalog={entry}
             disabled={false}

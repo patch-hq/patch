@@ -57,7 +57,7 @@ import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
 import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/audio';
-import { mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
+import { DEFAULT_CALL_VOICE, mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
 import { identifyVoice, type VoiceProfile } from '@patch/wire';
 import {
   HANDOFF_REFUSED,
@@ -100,7 +100,6 @@ import {
 
 /** Input transcription model the Realtime session uses to show the user's words. */
 export const DEFAULT_OPENAI_REALTIME_TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
-export const DEFAULT_OPENAI_REALTIME_VOICE = 'marin';
 
 function realtimeUrl(model: string): string {
   return `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`;
@@ -496,7 +495,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
         },
         output: {
           format: { type: 'audio/pcm', rate: 24000 },
-          voice: this.deps.voice ?? DEFAULT_OPENAI_REALTIME_VOICE,
+          voice: this.deps.voice ?? DEFAULT_CALL_VOICE.openai!,
         },
       },
     };
@@ -1171,8 +1170,9 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     });
   }
 
-  async close(): Promise<void> {
+  async close(reason: string): Promise<void> {
     if (this.closed) return;
+    this.deps.logger.info({ sessionId: this.init.sessionId, reason }, 'openai-realtime: closing');
     this.releaseHeldReply();
     this.reply?.flush();
     this.lastReply?.flush();

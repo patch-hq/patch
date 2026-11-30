@@ -328,6 +328,10 @@ A user's `chat.input` is either delivered or reported as failed. There are two h
 - Chats with no turn owed come back idle and stay there — a reboot does not wake a chat that was already finished.
 - A turn that was mid-tool-call loses that tool call; the provider's session holds everything up to it.
 
+### Requests for unknown chats
+
+The server answers 404 `chat not found` for a chat id it has never registered. Its chat index is persisted, so a registered chat is known whether or not its host has reconnected; `host_offline` is only for a known chat whose host is away.
+
 ### Events for unknown chats
 
 - A `chat.state` or `chat.error` for a chat absent from both the chat index the surface holds and its own optimistic rows is ignored. State and errors update a chat; they never create one.

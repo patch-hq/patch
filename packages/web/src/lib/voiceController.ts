@@ -14,7 +14,7 @@ import { openAudioSession, type AudioSessionDeps } from './audioSession.js';
 import type { AudioSessionMode } from '@patch/wire/audio';
 import { startDictationPreview, type DictationPreview } from './dictationPreview.js';
 import { startRecording, type VoiceRecording, type VoiceRecorderDeps } from './voiceRecorder.js';
-import { api } from '../api/rest.js';
+import { api, endCallOnPageClose } from '../api/rest.js';
 import { useVoiceStore, type VoiceNoteGesture } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { ensureVoiceReady } from './voiceReadiness.js';
@@ -446,8 +446,16 @@ function watchCallEnvironment(l: CallLine): void {
   const onDevices = (): void => l.audioStopped('output_device_changed', 'audio devices changed');
   const media = (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
   media?.addEventListener?.('devicechange', onDevices);
+  // Closing the tab or window is a deliberate hang-up, like End; only a lost
+  // network is held for the line to come back.
+  const onPageHide = (): void => {
+    const chatId = useVoiceStore.getState().call?.chatId;
+    if (chatId !== undefined && l.sessionId !== null) endCallOnPageClose(chatId, l.sessionId);
+  };
+  window.addEventListener('pagehide', onPageHide);
   unwatchEnvironment = () => {
     media?.removeEventListener?.('devicechange', onDevices);
+    window.removeEventListener('pagehide', onPageHide);
   };
 }
 

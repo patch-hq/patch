@@ -109,6 +109,32 @@ async function open(
 const beats = (frames: AudioEvent[]): Extract<AudioEvent, { type: 'audio.heartbeat' }>[] =>
   frames.filter((f) => f.type === 'audio.heartbeat');
 
+describe('why a call ended', () => {
+  test('the user ending the call is logged as ended, and the agent hanging up as ended_by_agent', async () => {
+    const { port, logs } = await start();
+    const user = await open(port, 'voice-call');
+    await wait(50);
+    server!.endSessionNow('s1');
+    await wait(60);
+    expect(logs.find((l) => l.msg === 'audio: session ended')).toMatchObject({
+      sessionId: 's1',
+      reason: 'ended',
+    });
+    user.ws.close();
+  });
+
+  test('a surface that finishes its own session says so', async () => {
+    const { port, logs } = await start();
+    const { ws } = await open(port, 'voice-call');
+    await wait(50);
+    hangUp(ws);
+    await wait(60);
+    expect(logs.find((l) => l.msg === 'audio: session ended')?.reason).toEqual(
+      expect.stringMatching(/^(surface_finished|ended|line_lost|connection_closed)$/),
+    );
+  });
+});
+
 describe('call heartbeat', () => {
   test('an app call hears a numbered heartbeat, and the echo comes back as the round trip', async () => {
     const { port, logs } = await start();
@@ -187,9 +213,9 @@ describe('call heartbeat', () => {
 });
 
 describe('startCallHeartbeat', () => {
-  test('carries what the call has cost on every beat, and nothing while none is known', () => {
-    const frames: Array<{ cost?: { usd: number; estimate: boolean } }> = [];
-    let known: { usd: number; estimate: boolean } | null = null;
+  test('carries what the call has cost on every beat, "unknown" included', () => {
+    const frames: Array<{ cost?: { usd: number | null; estimate: boolean } }> = [];
+    let known: { usd: number | null; estimate: boolean } = { usd: null, estimate: false };
     const hb = startCallHeartbeat(
       's',
       (f) => frames.push(f),
@@ -199,7 +225,7 @@ describe('startCallHeartbeat', () => {
     );
     known = { usd: 0.02, estimate: true };
     hb.stop();
-    expect(frames[0]).not.toHaveProperty('cost');
+    expect(frames[0]?.cost).toEqual({ usd: null, estimate: false });
     const again: typeof frames = [];
     const hb2 = startCallHeartbeat(
       's',

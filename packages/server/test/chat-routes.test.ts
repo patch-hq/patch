@@ -108,9 +108,9 @@ describe('chat REST routes', () => {
     }
   });
 
-  // 2026-09-29: right after a server redeploy the mirror was empty and every
-  // chat on a not-yet-reconnected host answered chat_not_found.
-  it('an unknown chat on a host that has not reported since the restart is 503, not 404', async () => {
+  // A chat the server never registered is 404 whether or not every host has reported
+  // (the registry is persisted, so a registered chat survives a restart).
+  it('an unknown chat is 404 even before the host has reported, offline or not', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     hostLink.setHostId(null);
@@ -123,20 +123,10 @@ describe('chat REST routes', () => {
           headers: { authorization: `Bearer ${jwt}` },
         });
       const offline = await get();
-      expect(offline.statusCode).toBe(503);
-      expect(offline.json()).toMatchObject({
-        error: 'host_offline',
-        hosts: [{ hostId: 'd1', online: false }],
-      });
-      expect(offline.json().message).toContain('offline');
+      expect(offline.statusCode).toBe(404);
+      expect(offline.json().error).toContain('chat not found');
 
       hostLink.setHostId('d1');
-      const reconnecting = await get();
-      expect(reconnecting.statusCode).toBe(503);
-      expect(reconnecting.json().error).toBe('host_reconnecting');
-
-      // The host's burst ends with folders.list: now a miss is a real miss.
-      hostLink.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
       expect((await get()).statusCode).toBe(404);
     } finally {
       await built.app.close();

@@ -491,11 +491,32 @@ export function hostedAgent(
     : { provider: agent.provider, setup: agent.setups[agent.provider] };
 }
 
-/** The voice a provider's setup speaks in: its own, or for Local the text to speech engine's. */
+/**
+ * The voice a call speaks in when the setup names none, for the providers whose
+ * voice is chosen by name. Named here so the host sends it and Settings shows it:
+ * the voice in use is always one that can be read. ElevenLabs has none: with no
+ * voice chosen the agent speaks in the voice it is configured with.
+ */
+export const DEFAULT_CALL_VOICE: Readonly<Partial<Record<VoiceAgentProvider, string>>> = {
+  gemini: 'Puck',
+  openai: 'marin',
+};
+
+/** The voice a provider's setup speaks in: its own or the provider's default; for Local the text to speech engine's. */
 export function setupVoice(agent: VoiceAgentSetting): string | undefined {
   return agent.provider === 'local'
     ? agent.setups.local.tts.voice
-    : agent.setups[agent.provider].voice;
+    : (agent.setups[agent.provider].voice ?? DEFAULT_CALL_VOICE[agent.provider]);
+}
+
+/** A provider's voices as Settings lists them, the default one marked. */
+export function voiceChoices<T extends { id: string; label: string }>(
+  provider: VoiceAgentProvider,
+  items: T[],
+): T[] {
+  return items.map((i) =>
+    i.id === DEFAULT_CALL_VOICE[provider] ? { ...i, label: `${i.label} (default)` } : i,
+  );
 }
 
 /** Tone texts by voice, `<engine>:<voice id>` → raw text (`voiceTones`). */

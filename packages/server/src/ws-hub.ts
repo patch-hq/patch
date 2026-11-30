@@ -580,15 +580,27 @@ export class WsHub {
     conn: ConnectedSurface,
     event: Extract<WireEvent, { type: 'voice.end_call_request' }>,
   ): void {
-    for (const [hostId, calls] of this.liveCalls) {
-      if (!calls.delete(event.sessionId)) continue;
-      this.endedCalls.set(event.sessionId, hostId);
-      this.deps.hostLink.sendTo(hostId, conn.surfaceId, event);
-      this.sendToAll(this.voiceCallsSnapshot());
-    }
+    this.recordCallEnd(conn.surfaceId, event);
     conn.socket.send(
       encode({ type: 'voice.call_ended', requestId: event.requestId, sessionId: event.sessionId }),
     );
+  }
+
+  /**
+   * Record a call's end and tell its host to end the session at once. The same
+   * for a surface's socket frame and for a closing page's keepalive request
+   * (`POST /api/voice/end`), which has no socket to answer on.
+   */
+  recordCallEnd(
+    surfaceId: string,
+    event: Extract<WireEvent, { type: 'voice.end_call_request' }>,
+  ): void {
+    for (const [hostId, calls] of this.liveCalls) {
+      if (!calls.delete(event.sessionId)) continue;
+      this.endedCalls.set(event.sessionId, hostId);
+      this.deps.hostLink.sendTo(hostId, surfaceId, event);
+      this.sendToAll(this.voiceCallsSnapshot());
+    }
   }
 
   /** Forget a host's calls and tell every surface, if it held any. */

@@ -227,10 +227,12 @@ describe('Voice agent', () => {
     ]);
     // A good list says nothing about itself.
     expect(screen.queryByTestId('voice-agent-model-status')).toBeNull();
-    // The default setup has a model but no Gemini voice: Voice shows, How it sounds does not.
-    expect(screen.getByTestId('voice-agent-voice')).toBeInTheDocument();
-    expect(screen.queryByTestId('voice-agent-sound')).toBeNull();
-    fireEvent.change(screen.getByTestId('voice-agent-voice'), { target: { value: 'Kore' } });
+    // The default setup names no Gemini voice, so the voice in use is the default one, shown by name.
+    const voice = screen.getByTestId('voice-agent-voice') as HTMLSelectElement;
+    expect(voice.value).toBe('Puck');
+    expect(voice.selectedOptions[0]!.textContent).toBe('Puck (default)');
+    expect(screen.queryByText('Choose a voice')).toBeNull();
+    fireEvent.change(voice, { target: { value: 'Kore' } });
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(agentWrite(server.writes[0]!).setups.gemini!.voice).toBe('Kore');
     expect(await screen.findByTestId('voice-agent-sound')).toHaveTextContent('How it sounds');

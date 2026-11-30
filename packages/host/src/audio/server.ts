@@ -479,7 +479,7 @@ export interface AudioServerHandle {
 }
 
 /** What a call has cost so far across every provider session it has run (spec/07 § Call cost). */
-function runningCost(active: ActiveSession): LiveCallCost | null {
+function runningCost(active: ActiveSession): LiveCallCost {
   return liveCallCost(
     mergeEngineCostings([...active.priorEngines, active.session.engineCosting()]),
   );
@@ -602,8 +602,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   // pending pushes, and ends only when the window runs out, or on purpose.
   const resumeWindowMs = opts.resumeWindowMs ?? CALL_RESUME_WINDOW_MS;
   // Connections closed on purpose (the user ending the call, the agent, a
-  // transfer, an error already reported): their close is not a drop.
-  const closedHere = new WeakSet<WebSocket>();
+  // transfer, an error already reported), with why: their close is not a drop,
+  // and the reason is what the session's end is logged with.
+  const closedHere = new Map<WebSocket, string>();
   // Sessions that ended here (hung up, moved, window run out): a redial naming
   // one is answered with the end of the call. A session id this host has never
   // heard of is a call this host lost by restarting, which is put on a new one.
@@ -615,21 +616,22 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   /** End `active` on purpose: close its connection, or finish it at once if it is held. */
   const endHere = (active: ActiveSession, code: number, reason?: string): void => {
     const socket = active.link.socket;
-    closedHere.add(socket);
+    const why = reason ?? 'closed';
+    closedHere.set(socket, why);
     if (active.held !== undefined) {
-      finish(active);
+      finish(active, why);
       return;
     }
     if (socket.readyState === socket.OPEN) socket.close(code, reason);
   };
 
   /** The session is over: announce it, close the provider session, record what it did. */
-  const finish = (active: ActiveSession): void => {
+  const finish = (active: ActiveSession, reason: string): void => {
     if (active.held !== undefined) clearTimeout(active.held.timer);
     active.heartbeat?.stop();
     if (surfaceIndex.get(active.surfaceId) === active.id) surfaceIndex.delete(active.surfaceId);
     announceCall(active, false);
-    void active.session.close().catch(() => undefined);
+    void active.session.close(reason).catch(() => undefined);
     if (active.deviceId !== undefined) {
       opts.onDeviceSession?.(active.deviceId, false);
     }
@@ -665,7 +667,10 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     // with nothing between them describes every possible failure equally;
     // these numbers say which one it was — no mic audio at all, audio but
     // no end-of-utterance, or a turn that ran and produced nothing.
-    log.info({ sessionId: active.id, active: sessions.size, ...stats }, 'audio: session ended');
+    log.info(
+      { sessionId: active.id, reason, active: sessions.size, ...stats },
+      'audio: session ended',
+    );
   };
 
   /** The device's line went quiet: keep the session, and end it if the window runs out. */
@@ -678,7 +683,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         { sessionId: active.id, windowMs: resumeWindowMs },
         'audio: the call was not resumed in time, ending it',
       );
-      finish(active);
+      finish(active, 'line_lost');
     }, resumeWindowMs);
     timer.unref();
     active.held = { since: Date.now(), timer };
@@ -804,7 +809,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
 
   function rejectConn(ws: WebSocket, code: AudioErrorCode, message: string): void {
     send(ws, { type: 'audio.error', code, message });
-    closedHere.add(ws);
+    closedHere.set(ws, `rejected: ${code}`);
     // Explicit close code + reason (E1-d4) so the close frame itself, not just
     // the preceding audio.error event, says why. WS reason is capped at 123
     // bytes by the protocol.
@@ -1039,7 +1044,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             const old = prior.link.socket;
             prior.link.socket = ws;
             if (old !== ws) {
-              closedHere.add(old);
+              closedHere.set(old, 'replaced_by_resume');
               old.terminate();
             }
             session = prior.session;
@@ -1191,7 +1196,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           const entry = sessions.get(start.sessionId);
           if (entry !== undefined) endHere(entry, CLOSE_BAD_FRAME, closeReason(message));
           else if (link.socket.readyState === link.socket.OPEN) {
-            closedHere.add(link.socket);
+            closedHere.set(link.socket, closeReason(message));
             link.socket.close(CLOSE_BAD_FRAME, closeReason(message));
           }
         };
@@ -1460,7 +1465,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               );
             }
             const prior = entry.session;
-            const closing = prior.close();
+            const closing = prior.close('provider_session_limit');
             entry.priorEngines.push(prior.engineCosting());
             closing.catch((err: Error) => {
               log.warn(
@@ -1636,7 +1641,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               },
               'audio: this device dialled a new call, ending the one it left held',
             );
-            finish(other);
+            finish(other, 'replaced_by_new_dial');
           }
           // spec/07 § A call can move between devices — a takeover ends this
           // chat's call on every other surface first, so the announcements
@@ -1728,11 +1733,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
                 log.warn({ err: err.message }, 'audio: voice-note finalize error');
               })
               .finally(() => {
-                closedHere.add(ws);
+                closedHere.set(ws, 'surface_finished');
                 ws.close();
               });
           } else {
-            closedHere.add(ws);
+            closedHere.set(ws, 'surface_finished');
             ws.close();
           }
           break;
@@ -1810,7 +1815,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         hold(active);
         return;
       }
-      finish(active);
+      finish(active, closedHere.get(ws) ?? 'connection_closed');
     });
 
     ws.on('error', (err: Error) => {
@@ -1951,7 +1956,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     async close(): Promise<void> {
       for (const [, active] of sessions) {
         if (active.held !== undefined) clearTimeout(active.held.timer);
-        closedHere.add(active.link.socket);
+        closedHere.set(active.link.socket, 'host_shutdown');
         try {
           active.link.socket.close();
         } catch {

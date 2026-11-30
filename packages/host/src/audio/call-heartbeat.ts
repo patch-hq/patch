@@ -34,7 +34,7 @@ export function startCallHeartbeat(
   intervalMs: number = HEARTBEAT_INTERVAL_MS,
   now: () => number = Date.now,
   /** What the call has cost so far, sent on every beat (spec/07 § Call cost); a session that is not a call has none. */
-  cost?: () => LiveCallCost | null,
+  cost?: () => LiveCallCost,
 ): CallHeartbeat {
   let seq = 0;
   let echoed = 0;
@@ -46,13 +46,13 @@ export function startCallHeartbeat(
   const beat = (): void => {
     sentAt.set(seq, now());
     if (sentAt.size > PENDING_ECHOES) sentAt.delete(seq - PENDING_ECHOES);
-    const running = cost?.() ?? null;
+    const running = cost?.();
     send({
       type: 'audio.heartbeat',
       sessionId,
       n: seq,
       ...(lastRtt !== undefined ? { rttMs: lastRtt } : {}),
-      ...(running !== null ? { cost: running } : {}),
+      ...(running !== undefined ? { cost: running } : {}),
     });
     seq += 1;
   };

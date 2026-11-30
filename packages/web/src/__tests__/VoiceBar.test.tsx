@@ -63,6 +63,12 @@ describe('voice bar', () => {
     expect(screen.getByTestId('voice-bar-cost').textContent).toBe('≈ $0.12');
   });
 
+  it('says "cost unknown" when the host has no price for the model', () => {
+    open('call', { cost: { usd: null, estimate: false } });
+    render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-cost').textContent).toBe('cost unknown');
+  });
+
   it('shows no cost until the host has said one', () => {
     open('call');
     render(<VoiceBar />);

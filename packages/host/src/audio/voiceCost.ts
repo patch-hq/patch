@@ -1,8 +1,8 @@
 // spec/07 § Call cost — what one sustained voice session used and what it cost.
 // ElevenLabs agent calls are not priced here: their real charge is read from ElevenLabs.
 //
-// Prices are a fixed table per model, in US dollars per million tokens, as
-// published by each provider (checked 2026-10-04). A model that is not in the
+// Call models are priced from wire's VOICE_MODEL_PRICES, the Local agent's text
+// models from LOCAL_MODELS (US dollars per million tokens, as published). A model that is not in the
 // table is costed as `null` — "price unknown" — never guessed (NO FALLBACK).
 
 import {
@@ -11,7 +11,7 @@ import {
   type DirectTtsEngine,
 } from '@patch/wire/direct-call';
 import type { DirectCallUsage } from '@patch/wire';
-import { formatUsd, LOCAL_MODELS, type LiveCallCost } from '@patch/wire/audio';
+import { formatUsd, LOCAL_MODELS, voiceModelPrice, type LiveCallCost } from '@patch/wire/audio';
 import type { TtsBackendId } from '@patch/wire';
 import { ELEVENLABS_LIVE_MODEL } from './elevenlabs.js';
 
@@ -42,42 +42,8 @@ export function addTokens(a: EngineTokens, b: EngineTokens): EngineTokens {
   };
 }
 
-interface TokenPrices {
-  textIn: number;
-  audioIn: number;
-  cachedIn: number;
-  textOut: number;
-  audioOut: number;
-}
-
-/** USD per 1M tokens. Keyed by the model id with any `models/` prefix removed. */
-const TOKEN_PRICES: Record<string, TokenPrices> = {
-  // ai.google.dev pricing — Live API, native audio.
-  'gemini-2.5-flash-native-audio-preview-12-2025': {
-    textIn: 0.5,
-    audioIn: 3,
-    cachedIn: 0.5,
-    textOut: 2,
-    audioOut: 12,
-  },
-  'gemini-3.8-live-extended-thinking': {
-    textIn: 0.75,
-    audioIn: 3,
-    cachedIn: 0.75,
-    textOut: 4.5,
-    audioOut: 12,
-  },
-  // developers.openai.com/api/docs/models — cached input priced at the audio
-  // cached rate, the dearer of the two cached rates.
-  'gpt-realtime-2.1': { textIn: 4, audioIn: 32, cachedIn: 0.4, textOut: 24, audioOut: 64 },
-  'gpt-realtime-2.1-mini': {
-    textIn: 0.6,
-    audioIn: 10,
-    cachedIn: 0.3,
-    textOut: 2.4,
-    audioOut: 20,
-  },
-};
+/** USD per 1M tokens for the Local agent's text models (wire LOCAL_MODELS); call models are priced in wire's VOICE_MODEL_PRICES. */
+const TOKEN_PRICES: Record<string, EngineTokens> = {};
 
 // The Local voice agent's text models (wire LOCAL_MODELS): text only, no audio tokens.
 for (const m of LOCAL_MODELS) {
@@ -102,7 +68,7 @@ const modelKey = (model: string): string => model.replace(/^models\//, '');
 
 /** Dollar cost of `tokens` on `model`, or `null` when the model's price is unknown. */
 export function engineCostUsd(model: string, tokens: EngineTokens): number | null {
-  const p = TOKEN_PRICES[modelKey(model)];
+  const p = voiceModelPrice(model) ?? TOKEN_PRICES[modelKey(model)];
   if (!p) return null;
   return (
     (tokens.textIn * p.textIn +
@@ -434,6 +400,8 @@ export function costCall(args: {
 const ENGINE_NAMES: Record<string, string> = {
   scribe_v2: 'ElevenLabs Scribe',
   'gemini-2.5-flash-native-audio-preview-12-2025': 'Gemini Flash',
+  'gemini-3.1-flash-live-preview': 'Gemini 3.1 Flash',
+  'gemini-3.8-live': 'Gemini 3.8',
   'gemini-3.8-live-extended-thinking': 'Gemini Thinking',
   'gpt-realtime-2.1': 'OpenAI',
   'gpt-realtime-2.1-mini': 'OpenAI mini',
@@ -491,7 +459,7 @@ export function callSummaryLine(c: CallCosting, owed = 0): string {
   if (c.backend === 'elevenlabs') {
     parts.push(...realChargeParts(c.real));
   } else {
-    if (c.engineUsd !== null) parts.push(formatUsd(c.engineUsd));
+    parts.push(c.engineUsd !== null ? formatUsd(c.engineUsd) : 'cost unknown');
   }
   if (c.tokens) {
     const tin = c.tokens.textIn + c.tokens.audioIn + c.tokens.cachedIn;
@@ -576,19 +544,16 @@ export const ELEVENLABS_AGENT_USD_PER_MINUTE = 0.08;
 /**
  * What a running call has cost so far, from what its provider sessions have
  * reported (spec/07 § Call cost), priced from the same tables as the call's
- * line. `null` when nothing is known: a model not in the table, or an engine
+ * line. `usd: null` when the price is not known: a model not in the table, or an engine
  * whose usage is not priced. A figure that leaves out a charge the provider
  * only reports at the end (ElevenLabs' LLM credits) is marked an estimate.
  */
-export function liveCallCost(engine: EngineCosting): LiveCallCost | null {
+export function liveCallCost(engine: EngineCosting): LiveCallCost {
   if (engine.backend === 'elevenlabs') {
     const minutes = (engine.agentSeconds ?? 0) / 60;
     return { usd: minutes * ELEVENLABS_AGENT_USD_PER_MINUTE, estimate: true };
   }
-  if (engine.backend === 'cascade') {
-    const usd = cascadeUsd(engine);
-    return usd === null ? null : { usd, estimate: false };
-  }
+  if (engine.backend === 'cascade') return { usd: cascadeUsd(engine), estimate: false };
   const usd =
     engine.backend === 'local'
       ? engine.stt
@@ -597,5 +562,5 @@ export function liveCallCost(engine: EngineCosting): LiveCallCost | null {
       : engine.tokens
         ? engineCostUsd(engine.model, engine.tokens)
         : 0;
-  return usd === null ? null : { usd, estimate: false };
+  return { usd, estimate: false };
 }
