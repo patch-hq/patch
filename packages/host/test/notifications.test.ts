@@ -289,6 +289,32 @@ describe('UDS /internal/notify', () => {
     }
   });
 
+  it('an urgent notify ends the snooze, and says the chat is no longer snoozed', async () => {
+    const { daemon, jobs, folder, upstream } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    await daemon.setSnoozed(chatId, Date.now() + 3_600_000);
+    const app = await buildControl({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs,
+      emitWire: (e) => upstream.push(e),
+    });
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/internal/notify',
+        headers: AUTH,
+        payload: { message: 'disk full', priority: 'urgent', callerChatId: chatId },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ ok: true });
+      expect(daemon.chatState.get(chatId)?.snoozedUntil).toBeNull();
+      expect(upstream.some((e) => e.type === 'notify' && e.chatId === chatId)).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('returns 404 for unknown caller', async () => {
     const { daemon, jobs } = setup();
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
