@@ -58,6 +58,23 @@ describe('setChatPreferredAccount', () => {
     expect(metaStore.read(chatId)?.preferredAccountId).toBeUndefined();
   });
 
+  it('lifts a limit pause that parked no turn, so its reset notice stops', async () => {
+    const { daemon, events, folder } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    const internals = daemon as unknown as {
+      limitBlocks: Map<string, unknown>;
+      rateLimitTimers: Map<string, unknown>;
+    };
+    internals.limitBlocks.set(chatId, {
+      scope: 'unknown',
+      resetsAt: 1_700_000_000_000 + 3_600_000,
+    });
+    daemon.setChatPreferredAccount(chatId, 'a2');
+    expect(internals.limitBlocks.has(chatId)).toBe(false);
+    expect(internals.rateLimitTimers.has(chatId)).toBe(false);
+    expect(events.some((e) => e.type === 'chat.state')).toBe(true);
+  });
+
   it('refuses a chat it does not hold', () => {
     const { daemon } = setup();
     expect(() => daemon.setChatPreferredAccount('nope', 'a1')).toThrow();
