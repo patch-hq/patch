@@ -266,7 +266,7 @@ describe('Voice agent', () => {
     expect(select).toHaveTextContent('models/gone (no longer offered)');
   });
 
-  it('ElevenLabs shows its own controls in order, with the calm defaults', async () => {
+  it('ElevenLabs shows its own controls in order, with ElevenLabs defaults', async () => {
     setup();
     usePreferencesStore.setState((s) => ({
       preferences: {
@@ -301,11 +301,11 @@ describe('Voice agent', () => {
       'Reply eagerness',
       'Pause when quiet for',
     ]);
-    expect(screen.getByTestId('voice-agent-stability-value')).toHaveTextContent('0.7');
-    expect(screen.getByTestId('voice-agent-speed-value')).toHaveTextContent('0.95×');
+    expect(screen.getByTestId('voice-agent-stability-value')).toHaveTextContent('0.5');
+    expect(screen.getByTestId('voice-agent-speed-value')).toHaveTextContent('1×');
     expect(screen.getByTestId('voice-agent-stability-row')).toHaveTextContent('Expressive');
     expect(screen.getByTestId('voice-agent-stability-row')).toHaveTextContent('Steady');
-    expect(screen.getByTestId('voice-agent-eagerness-patient')).toHaveAttribute(
+    expect(screen.getByTestId('voice-agent-eagerness-normal')).toHaveAttribute(
       'aria-pressed',
       'true',
     );

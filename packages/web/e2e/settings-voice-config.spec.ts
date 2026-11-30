@@ -97,7 +97,7 @@ test.describe('Settings — Voice calls', () => {
     await expect(page.getByTestId('voice-agent-stability')).toHaveCount(0);
   });
 
-  test('ElevenLabs shows its own controls with calm defaults; OpenAI only tone and speed', async ({
+  test('ElevenLabs shows its own controls with ElevenLabs defaults; OpenAI only tone and speed', async ({
     page,
   }) => {
     await reportHost(page, CATALOG);
@@ -105,11 +105,11 @@ test.describe('Settings — Voice calls', () => {
     await expectChosen(page, 'voice-agent-provider', 'ElevenLabs');
     await page.getByTestId('voice-agent-voice').selectOption('v-rachel');
     await page.getByTestId('voice-agent-sound-toggle').click();
-    await expect(page.getByTestId('voice-agent-stability-value')).toHaveText('0.7');
-    await expect(page.getByTestId('voice-agent-speed-value')).toHaveText('0.95×');
+    await expect(page.getByTestId('voice-agent-stability-value')).toHaveText('0.5');
+    await expect(page.getByTestId('voice-agent-speed-value')).toHaveText('1×');
     await expect(page.getByTestId('voice-agent-stability-row')).toContainText('Expressive');
     await expect(page.getByTestId('voice-agent-stability-row')).toContainText('Steady');
-    await expectChosen(page, 'voice-agent-eagerness', 'Patient');
+    await expectChosen(page, 'voice-agent-eagerness', 'Normal');
     await page.getByTestId('voice-agent-provider-openai').click();
     await expectChosen(page, 'voice-agent-provider', 'OpenAI');
     await expect(page.getByTestId('voice-agent-speed-value')).toHaveText('1×');
