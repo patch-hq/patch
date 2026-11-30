@@ -35,6 +35,8 @@ import {
   type VoiceCatalogEntry,
   type VoiceCatalogView,
   type VoiceEngine,
+  VIDEO_SHARPNESS,
+  VideoSharpness,
 } from '@patch/wire/audio';
 import {
   PAUSE_WHEN_QUIET_CHOICES,
@@ -735,6 +737,7 @@ export function CallSection(): React.ReactElement {
             {data.preferences.callMode === 'proxy' ? (
               <VoiceAgentRows preferences={data.preferences} />
             ) : null}
+            <VideoAndSpendRows preferences={data.preferences} />
             <Row title="Pause when quiet for" testID="pause-when-quiet-row" stack>
               <Chips
                 options={QUIET_OPTIONS}
@@ -753,5 +756,97 @@ export function CallSection(): React.ReactElement {
         )}
       </WithSettings>
     </SettingsSection>
+  );
+}
+
+/** A dollar amount field: commits a positive number when it loses focus. */
+function UsdField({
+  value,
+  testID,
+  label,
+  onCommit,
+}: {
+  value: number;
+  testID: string;
+  label: string;
+  onCommit: (next: number) => void;
+}): React.ReactElement {
+  const [draft, setDraft] = React.useState(String(value));
+  React.useEffect(() => setDraft(String(value)), [value]);
+  return (
+    <Field
+      testID={testID}
+      accessibilityLabel={label}
+      value={draft}
+      onChangeText={setDraft}
+      keyboardType="decimal-pad"
+      style={{ width: 88, textAlign: 'center' }}
+      onBlur={() => {
+        const next = Number(draft.trim());
+        if (next === value) return;
+        if (!Number.isFinite(next) || next <= 0) {
+          useUiStore.getState().pushError(`${label} must be more than $0.`);
+          setDraft(String(value));
+          return;
+        }
+        onCommit(next);
+      }}
+    />
+  );
+}
+
+/** How sharp a video call's frames are, and what a call may cost before it warns or ends (spec/07 § Video on a call, § Spend guards). */
+function VideoAndSpendRows({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
+  return (
+    <>
+      <Row title="Video sharpness" testID="video-sharpness-row" stack>
+        <Chips
+          options={VideoSharpness.options}
+          selected={preferences.videoSharpness}
+          labelOf={(o) => VIDEO_SHARPNESS[o].label}
+          testIDPrefix="video-sharpness"
+          labelPrefix="Video sharpness"
+          onSelect={(o) => void patchShared('Video sharpness', { videoSharpness: o })}
+        />
+      </Row>
+      <Row
+        title="Warn when a call costs"
+        testID="call-cost-warn-row"
+        right={
+          <UsdField
+            value={preferences.callCostWarnUsd}
+            testID="call-cost-warn"
+            label="Warn when a call costs"
+            onCommit={(next) => void patchShared('Call cost warning', { callCostWarnUsd: next })}
+          />
+        }
+      />
+      <ToggleRow
+        label="End a call at a cost"
+        value={preferences.callCostAutoStop}
+        testID="call-cost-stop"
+        onChange={(on) => void patchShared('Call cost limit', { callCostAutoStop: on })}
+      />
+      {preferences.callCostAutoStop ? (
+        <Row
+          title="End the call at"
+          testID="call-cost-stop-usd-row"
+          right={
+            <UsdField
+              value={preferences.callCostAutoStopUsd}
+              testID="call-cost-stop-usd"
+              label="End the call at"
+              onCommit={(next) =>
+                void patchShared('Call cost limit', { callCostAutoStopUsd: next })
+              }
+            />
+          }
+        />
+      ) : null}
+    </>
   );
 }

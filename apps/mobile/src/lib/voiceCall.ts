@@ -47,6 +47,8 @@ import {
   type AudioEvent,
   type AudioHeartbeatEvent,
   type AudioSessionMode,
+  type AudioVideoFrameEvent,
+  type AudioVideoStateEvent,
   type LiveCallCost,
 } from '@patch/wire/audio';
 import { CallLine, type CallLinePhase } from '@patch/wire/call-line';
@@ -168,6 +170,18 @@ function sendFrame(frame: unknown): boolean {
     (e: unknown) => console.log(`[patch-voice] call frame send failed: ${String(e)}`),
   );
   return true;
+}
+
+/**
+ * A frame of video, or the camera starting or stopping, up the open call
+ * (spec/07 § Video on a call). False when no session is open to take it.
+ */
+export function sendVideoFrame(
+  frame: Omit<AudioVideoFrameEvent, 'sessionId'> | Omit<AudioVideoStateEvent, 'sessionId'>,
+): boolean {
+  const sessionId = useVoiceStore.getState().activeSession?.sessionId ?? '';
+  if (sessionId === '') return false;
+  return sendFrame({ ...frame, sessionId });
 }
 
 function sendOn(attempt: number, frame: AudioHeartbeatEvent | AudioCallLogEvent): boolean {
@@ -491,6 +505,9 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
     case 'audio.heartbeat':
       line.heartbeat(attempt, frame);
       break;
+    case 'audio.cost_warning':
+      useVoiceStore.getState().setCallCostWarning(frame);
+      break;
     case 'audio.state':
       // Daemon-driven turn phase (spec/15 § Voice states) — drives the call
       // bar's LISTENING → TRANSCRIBING → THINKING → SPEAKING indicator. The
@@ -766,6 +783,8 @@ export function pauseVoiceCall(reason: PauseReason = 'button'): void {
   });
   closeCall();
   void pauseDirectCall();
+  // The camera goes with the line: a paused call sends nothing.
+  store.setCallVideo(null);
   store.setCallPaused(reason);
   store.setCallReconnecting(false);
   store.setCallUnaddressed(null);

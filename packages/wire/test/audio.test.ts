@@ -6,6 +6,7 @@ import {
   decodeAudio,
   encodeAudio,
   validateDeviceIdCoupling,
+  MAX_VIDEO_FRAME_BASE64,
   DEFAULT_VOICE_CONFIG,
   DictationSetting,
   dictationEngineFor,
@@ -82,6 +83,21 @@ const FIXTURES: { [K in AudioEventType]: Extract<AudioEvent, { type: K }> } = {
   'audio.chat_switched': { type: 'audio.chat_switched', sessionId: 'sess1', chatId: 'chat2' },
   'audio.passed_to_agent': { type: 'audio.passed_to_agent', sessionId: 'sess1' },
   'audio.call_switched': { type: 'audio.call_switched', sessionId: 'sess1' },
+  'audio.video_frame': {
+    type: 'audio.video_frame',
+    sessionId: 'sess1',
+    source: 'camera',
+    mimeType: 'image/jpeg',
+    data: 'QUJD',
+  },
+  'audio.video_state': { type: 'audio.video_state', sessionId: 'sess1', on: true },
+  'audio.cost_warning': {
+    type: 'audio.cost_warning',
+    sessionId: 'sess1',
+    usd: 1.02,
+    passedUsd: 1,
+    endsAtUsd: 5,
+  },
 };
 
 describe('@patch/wire/audio codec', () => {
@@ -116,6 +132,15 @@ describe('@patch/wire/audio codec', () => {
     expect(() => decodeAudio(JSON.stringify(big))).toThrow();
     const odd = { type: 'audio.call_log', sessionId: 's', entries: [{ ...entry, kind: 'mood' }] };
     expect(() => decodeAudio(JSON.stringify(odd))).toThrow();
+  });
+
+  test('a video frame over the size limit is refused, and only JPEG is taken', () => {
+    const frame = FIXTURES['audio.video_frame'] as Record<string, unknown>;
+    expect(() =>
+      decodeAudio(JSON.stringify({ ...frame, data: 'a'.repeat(MAX_VIDEO_FRAME_BASE64 + 1) })),
+    ).toThrow();
+    expect(() => decodeAudio(JSON.stringify({ ...frame, mimeType: 'image/png' }))).toThrow();
+    expect(() => decodeAudio(JSON.stringify({ ...frame, data: '' }))).toThrow();
   });
 
   test('rejects audio.error with unknown code', () => {
