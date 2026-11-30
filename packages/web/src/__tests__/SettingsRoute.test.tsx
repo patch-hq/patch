@@ -1207,6 +1207,81 @@ describe('Settings → Dictation and Voice', () => {
     });
   });
 
+  describe('TV', () => {
+    const tvState = {
+      bedtimeStart: '22:00',
+      bedtimeEnd: '08:00',
+      bedtimeEndIsDefault: true,
+      pinSet: false,
+      lockedReason: null,
+      problem: null,
+      tvs: [{ id: 'tv-1', label: 'Lounge', online: true }],
+    };
+    const tvHandler = (puts: Array<[string, unknown]>) => (url: string, init?: RequestInit) => {
+      if (!url.includes('/api/tv')) return null;
+      if ((init?.method ?? 'GET') === 'GET') return json(tvState);
+      puts.push([url, JSON.parse(String(init!.body))]);
+      return json({ ok: true });
+    };
+
+    it('shows each TV with its status, the bedtime and whether a PIN is set', async () => {
+      vi.stubGlobal('fetch', makeFetch({}, tvHandler([])));
+      renderSettings('/settings/devices');
+      await waitFor(() => expect(screen.getByTestId('tv-tv-1')).toHaveTextContent('Lounge'));
+      expect(screen.getByTestId('tv-tv-1')).toHaveTextContent('Online');
+      expect(screen.getByTestId('tv-bedtime-start')).toHaveValue('22:00');
+      expect(screen.getByTestId('tv-bedtime-end')).toHaveValue('08:00');
+      expect(screen.getByTestId('settings-tv')).toHaveTextContent('Not set');
+      expect(screen.getByTestId('tv-status')).toHaveTextContent('Not locked.');
+    });
+
+    it('changes the bedtime start, keeping the end on the quiet hours default', async () => {
+      const puts: Array<[string, unknown]> = [];
+      vi.stubGlobal('fetch', makeFetch({}, tvHandler(puts)));
+      renderSettings('/settings/devices');
+      await screen.findByTestId('tv-bedtime-start');
+      fireEvent.change(screen.getByTestId('tv-bedtime-start'), { target: { value: '21:30' } });
+      await waitFor(() => expect(puts).toHaveLength(1));
+      expect(puts[0]![0]).toContain('/api/tv/bedtime');
+      expect(puts[0]![1]).toEqual({ start: '21:30', end: null });
+    });
+
+    it('sets a PIN of digits only, and never shows it back', async () => {
+      const puts: Array<[string, unknown]> = [];
+      vi.stubGlobal('fetch', makeFetch({}, tvHandler(puts)));
+      renderSettings('/settings/devices');
+      await screen.findByTestId('tv-pin');
+      expect(screen.getByTestId('tv-pin-save')).toBeDisabled();
+      fireEvent.change(screen.getByTestId('tv-pin'), { target: { value: '24a68' } });
+      expect(screen.getByTestId('tv-pin')).toHaveValue('2468');
+      fireEvent.click(screen.getByTestId('tv-pin-save'));
+      await waitFor(() => expect(puts).toHaveLength(1));
+      expect(puts[0]).toEqual([expect.stringContaining('/api/tv/pin'), { pin: '2468' }]);
+      await waitFor(() => expect(screen.getByTestId('tv-pin')).toHaveValue(''));
+    });
+
+    it('adds a TV and shows the commands that set it up, token once', async () => {
+      const fetchMock = makeFetch({}, tvHandler([]));
+      vi.stubGlobal('fetch', fetchMock);
+      renderSettings('/settings/devices');
+      fireEvent.click(await screen.findByTestId('tv-add-open'));
+      fireEvent.change(screen.getByTestId('tv-label'), { target: { value: 'Lounge' } });
+      fireEvent.click(screen.getByTestId('tv-add-submit'));
+      const commands = await screen.findByTestId('tv-setup-commands');
+      expect(commands).toHaveTextContent('install -r -i dev.patchhq.tv');
+      expect(commands).toHaveTextContent('--es token');
+      expect(commands).toHaveTextContent('DEVICE-TOKEN-xyz');
+      const created = fetchMock.mock.calls.find(
+        (c) => String(c[0]).includes('/api/devices') && (c[1] as RequestInit).method === 'POST',
+      )!;
+      expect(JSON.parse(String((created[1] as RequestInit).body))).toEqual({
+        kind: 'tv',
+        label: 'Lounge',
+      });
+      expect(screen.getByTestId('settings-linked')).not.toHaveTextContent('Lounge');
+    });
+  });
+
   describe('Voice devices', () => {
     const withVoiceDevice = {
       devices: [

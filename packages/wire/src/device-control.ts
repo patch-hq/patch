@@ -23,6 +23,36 @@ export function screenAddress(origin: string, token: string): string {
   return `${origin.replace(/\/$/, '')}/app/screen.html#token=${encodeURIComponent(token)}`;
 }
 
+/** The Patch TV app's package, and what it needs granted once over network ADB (spec/16 § TV). */
+export const TV_PACKAGE = 'dev.patchhq.tv';
+
+/**
+ * The shell lines that install the Patch TV app on a TV that has network
+ * debugging on and give it its permissions and its token. `tvAddress` is the
+ * TV's `ip:port` as the TV shows it; `apkPath` is the downloaded APK.
+ */
+export function tvSetupCommands(o: {
+  tvAddress: string;
+  apkPath: string;
+  server: string;
+  token: string;
+}): string[] {
+  const sh = (cmd: string): string => `adb -s ${o.tvAddress} shell ${cmd}`;
+  const svc = (name: string): string => `${TV_PACKAGE}/${TV_PACKAGE}.${name}`;
+  return [
+    `adb connect ${o.tvAddress}`,
+    // The installer is the app itself, so it can update itself later without a prompt.
+    `adb -s ${o.tvAddress} install -r -i ${TV_PACKAGE} ${o.apkPath}`,
+    sh(`appops set ${TV_PACKAGE} GET_USAGE_STATS allow`),
+    sh(`appops set ${TV_PACKAGE} SYSTEM_ALERT_WINDOW allow`),
+    sh(`appops set ${TV_PACKAGE} REQUEST_INSTALL_PACKAGES allow`),
+    sh(`cmd notification allow_listener ${svc('MediaListener')}`),
+    sh(`settings put secure enabled_accessibility_services ${svc('LockAccessibility')}`),
+    sh('settings put secure accessibility_enabled 1'),
+    sh(`am start -n ${svc('SetupActivity')} --es server '${o.server}' --es token '${o.token}'`),
+  ];
+}
+
 // --- device → host -------------------------------------------------------
 
 /** First frame after the control WSS upgrade. */
@@ -87,7 +117,26 @@ export const DeviceCardDismissedFrame = z
   .strict();
 export type DeviceCardDismissedFrame = z.infer<typeof DeviceCardDismissedFrame>;
 
+/** The TV's answer to a `tv_command`: a sentence for the agent or the voice to say. */
+export const DeviceTvResultFrame = z
+  .object({
+    type: z.literal('tv_result'),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    message: z.string(),
+  })
+  .strict();
+export type DeviceTvResultFrame = z.infer<typeof DeviceTvResultFrame>;
+
+/** The PIN was entered on the TV: Patch may act on it for the rest of this night. */
+export const DeviceTvUnlockedFrame = z
+  .object({ type: z.literal('tv_unlocked'), night: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })
+  .strict();
+export type DeviceTvUnlockedFrame = z.infer<typeof DeviceTvUnlockedFrame>;
+
 export const DeviceControlInbound = z.discriminatedUnion('type', [
+  DeviceTvResultFrame,
+  DeviceTvUnlockedFrame,
   DeviceCardDismissedFrame,
   DeviceScreenDismissedFrame,
   DeviceTimerStoppedFrame,
@@ -210,7 +259,42 @@ export const DeviceScreenFrame = z
   .strict();
 export type DeviceScreenFrame = z.infer<typeof DeviceScreenFrame>;
 
+/** What a TV needs to keep its own bedtime, sent on connect and after each change. */
+export const DeviceTvConfigFrame = z
+  .object({
+    type: z.literal('tv_config'),
+    /** `HH:MM` in `timeZone`. */
+    bedtimeStart: z.string(),
+    bedtimeEnd: z.string(),
+    /** An IANA zone. */
+    timeZone: z.string().min(1),
+    /** The PIN, as a salted hash the TV checks locally. Null: none set, so no lock can be asked for. */
+    pin: z
+      .object({ salt: z.string().min(1), hash: z.string().min(1) })
+      .strict()
+      .nullable(),
+    /** The night (`YYYY-MM-DD`) the PIN was last entered on, or null. */
+    unlockedNight: z.string().nullable(),
+  })
+  .strict();
+export type DeviceTvConfigFrame = z.infer<typeof DeviceTvConfigFrame>;
+
+/** Something for the TV to do; it answers with a `tv_result` carrying the same id. */
+export const DeviceTvCommandFrame = z
+  .object({
+    type: z.literal('tv_command'),
+    requestId: z.string().min(1),
+    action: z.enum(['status', 'open', 'control']),
+    target: z.string().optional(),
+    command: z.enum(['play', 'pause', 'seek', 'volume', 'standby', 'wake']).optional(),
+    value: z.number().optional(),
+  })
+  .strict();
+export type DeviceTvCommandFrame = z.infer<typeof DeviceTvCommandFrame>;
+
 export const DeviceControlOutbound = z.discriminatedUnion('type', [
+  DeviceTvConfigFrame,
+  DeviceTvCommandFrame,
   DeviceScreenFrame,
   DeviceTimersFrame,
   DeviceSessionStartFrame,

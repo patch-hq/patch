@@ -28,6 +28,25 @@ const CLOSE_UNAUTHORISED = 4401;
 const CLOSE_REPLACED = 4409;
 const RING_CIRCUMFERENCE = 276.5;
 
+// --- the TV app's bridge ---------------------------------------------------
+// On a TV the Patch TV app holds the connection (a foreground service, so it
+// stays up while another app is on screen) and this page is only its display:
+// the app hands frames to `window.patchFrame` and takes the page's own frames
+// (a closed tab, a stopped timer) from `PatchTv.send`.
+
+interface NativeBridge {
+  send(frameJson: string): void;
+  token(): string;
+}
+declare global {
+  interface Window {
+    PatchTv?: NativeBridge;
+    patchFrame?: (frameJson: string) => void;
+    patchStatus?: (text: string) => void;
+  }
+}
+const native = window.PatchTv;
+
 // --- the token -----------------------------------------------------------
 
 /** The screen's token: from the address it was opened with (then stored), else the stored one. */
@@ -139,6 +158,10 @@ let socket: WebSocket | null = null;
 let token = '';
 
 function send(frame: DeviceControlInbound): void {
+  if (native) {
+    native.send(JSON.stringify(frame));
+    return;
+  }
   if (!socket || socket.readyState !== WebSocket.OPEN) {
     showStatus('Not connected');
     return;
@@ -451,6 +474,30 @@ function render(): void {
   syncBubbles(view.kind === 'page' || view.kind === 'idle' ? view.bubbles : [], now);
 }
 
+/** Draw what the server sent: the pages and cards, the timers, or an error to show. */
+function applyFrame(frame: DeviceControlOutbound): void {
+  switch (frame.type) {
+    case 'screen': {
+      state.pages = frame.pages;
+      state.active = pickActive(frame.pages, frame.focus, state.focus, state.active);
+      state.focus = frame.focus;
+      state.cards = frame.cards;
+      break;
+    }
+    case 'timers': {
+      state.skewMs = frame.serverNow - Date.now();
+      state.timers = frame.timers;
+      break;
+    }
+    case 'error':
+      showStatus(frame.message);
+      break;
+    default:
+      showStatus(`Unexpected ${frame.type} from the server`);
+  }
+  render();
+}
+
 // --- connection ------------------------------------------------------------
 
 function connect(deviceId: string): void {
@@ -462,27 +509,7 @@ function connect(deviceId: string): void {
     send({ type: 'hello', deviceId, fwVersion: __PATCH_VERSION__, muted: false });
   });
   ws.addEventListener('message', (m: MessageEvent<string>) => {
-    const frame = DeviceControlOutbound.parse(JSON.parse(m.data));
-    switch (frame.type) {
-      case 'screen': {
-        state.pages = frame.pages;
-        state.active = pickActive(frame.pages, frame.focus, state.focus, state.active);
-        state.focus = frame.focus;
-        state.cards = frame.cards;
-        break;
-      }
-      case 'timers': {
-        state.skewMs = frame.serverNow - Date.now();
-        state.timers = frame.timers;
-        break;
-      }
-      case 'error':
-        showStatus(frame.message);
-        break;
-      default:
-        showStatus(`Unexpected ${frame.type} from the server`);
-    }
-    render();
+    applyFrame(DeviceControlOutbound.parse(JSON.parse(m.data)));
   });
   ws.addEventListener('close', (e) => {
     if (e.code === CLOSE_UNAUTHORISED) {
@@ -504,8 +531,14 @@ function setup(message: string): void {
   document.body.replaceChildren(el('div', 'setup', message));
 }
 
-const stored = readToken();
-if (stored === null) {
+const stored = native ? native.token() : readToken();
+if (native) {
+  token = stored ?? '';
+  window.patchFrame = (raw) => applyFrame(DeviceControlOutbound.parse(JSON.parse(raw)));
+  window.patchStatus = (text) => showStatus(text, text !== '');
+  render();
+  setInterval(render, 250);
+} else if (stored === null) {
   setup('This screen is not set up. Add it in Patch settings.');
 } else {
   token = stored;

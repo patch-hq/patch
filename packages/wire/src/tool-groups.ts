@@ -80,6 +80,20 @@ export const TOOL_GROUPS: readonly ToolGroupInfo[] = [
     ],
   },
   {
+    id: 'tv',
+    label: 'TV',
+    description:
+      'See what is on the TV, open an app, play and pause, put a note on it, and read or change its bedtime',
+    tools: ['tv_status', 'tv_open', 'tv_control', 'tv_show', 'tv_limits'],
+    agentTools: [
+      'patch_tv_status',
+      'patch_tv_open',
+      'patch_tv_control',
+      'patch_tv_show',
+      'patch_tv_limits',
+    ],
+  },
+  {
     id: 'tasks',
     label: 'Tasks and calendar',
     description: 'Add and tick off tasks, read and add calendar events',

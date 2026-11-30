@@ -151,6 +151,13 @@ export class ScreenService {
         return this.listCards();
       case 'dismiss_card':
         return this.removeCard(req);
+      case 'tv_status':
+      case 'tv_open':
+      case 'tv_control':
+      case 'tv_show':
+      case 'tv_limits':
+        // The TV's own tools: TvService answers these, not the screens.
+        return refuse(`${req.action} is a TV action.`);
     }
   }
 

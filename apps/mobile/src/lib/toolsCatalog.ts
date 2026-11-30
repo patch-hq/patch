@@ -268,6 +268,43 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'card?: string',
   },
   {
+    name: patchToolId('patch_tv_status'),
+    label: 'patch_tv_status',
+    category: 'patch',
+    description: 'Reads what is on the TV: the app, playing or paused, and the title when known.',
+    params: 'tv?: string',
+  },
+  {
+    name: patchToolId('patch_tv_open'),
+    label: 'patch_tv_open',
+    category: 'patch',
+    description:
+      'Opens an app on the TV by name, or a link, unless it is bedtime and the PIN has not been entered.',
+    params: 'tv?: string, target: string',
+  },
+  {
+    name: patchToolId('patch_tv_control'),
+    label: 'patch_tv_control',
+    category: 'patch',
+    description: 'Plays, pauses, seeks, sets the volume, puts the TV on standby or wakes it.',
+    params:
+      "tv?: string, command: 'play' | 'pause' | 'seek' | 'volume' | 'standby' | 'wake', value?: number",
+  },
+  {
+    name: patchToolId('patch_tv_show'),
+    label: 'patch_tv_show',
+    category: 'patch',
+    description: 'Puts a note or an HTML page on the TV screen.',
+    params: 'tv?: string, title?: string, note?: string, html?: string, fullscreen?: boolean',
+  },
+  {
+    name: patchToolId('patch_tv_limits'),
+    label: 'patch_tv_limits',
+    category: 'patch',
+    description: "Reads the TV's bedtime, or changes when it starts and ends.",
+    params: 'bedtimeStart?: string, bedtimeEnd?: string',
+  },
+  {
     name: patchToolId('patch_wake_me'),
     label: 'patch_wake_me',
     category: 'patch',

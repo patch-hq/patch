@@ -75,6 +75,8 @@ import { registerCrossHostBridge } from './cross-host.js';
 import type { Timer } from '@patch/wire';
 import { TimerService } from './timers.js';
 import { ScreenService } from './screens.js';
+import { TvService } from './tv.js';
+import { registerTvRoutes } from './tv-routes.js';
 import { registerTimerRoutes } from './timer-routes.js';
 import { registerCardRoutes } from './card-routes.js';
 import { registerChatRoutes } from './chat-routes.js';
@@ -1294,7 +1296,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     screens: () =>
       registry
         .listSurfaces()
-        .filter((s) => s.surfaceKind === 'screen' && !registry.isRevoked(s.surfaceId))
+        .filter(
+          (s) =>
+            (s.surfaceKind === 'screen' || s.surfaceKind === 'tv') &&
+            !registry.isRevoked(s.surfaceId),
+        )
         .map((s) => ({ id: s.surfaceId, label: s.label })),
     isOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
     onChanged: (id) => deviceControl?.syncScreen(id),
@@ -1305,6 +1311,29 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     ...(opts.nowMs ? { now: opts.nowMs } : {}),
   });
   registerCardRoutes(app, { registry, screens });
+  // The TV (spec/16 § TV): bedtime, PIN, and the commands sent to it.
+  const tvs = (): { id: string; label: string }[] =>
+    registry
+      .listSurfaces()
+      .filter((s) => s.surfaceKind === 'tv' && !registry.isRevoked(s.surfaceId))
+      .map((s) => ({ id: s.surfaceId, label: s.label }));
+  const tv = new TvService({
+    logger: log.child({ component: 'tv' }),
+    timeZone: () => accountZone(accountSettings?.current() ?? DEFAULT_SETTINGS),
+    quietHoursEnd: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).quietHoursEnd,
+    ...(timersDataDir ? { file: join(timersDataDir, 'tv.json') } : {}),
+    tvs,
+    isOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
+    send: (id, frame) => deviceControl?.sendTo(id, frame) ?? false,
+    screens,
+    ...(opts.nowMs ? { now: opts.nowMs } : {}),
+  });
+  registerTvRoutes(app, {
+    registry,
+    tv,
+    tvs,
+    isOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
+  });
   app.addHook('onClose', async () => {
     timers.close();
     screens.close();
@@ -1313,6 +1342,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'cross-host' }),
     timers,
     screens,
+    tv,
     hostLink,
     chatRegistry,
     registry,
@@ -2635,6 +2665,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       logger: log.child({ component: 'device-control' }),
       timers,
       screens,
+      tv,
       queueSpeech: (sessionId, text) => {
         pendingDeviceSpeech.set(sessionId, text);
         // A device that never joins must not leave its text behind.

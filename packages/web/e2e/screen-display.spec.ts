@@ -268,3 +268,31 @@ test('glance cards sit under the idle clock, show in a strip under a page, and a
   await expect(page.locator('.idle .card')).toHaveCount(0);
   await expect(page.locator('.idle .cards')).toBeHidden();
 });
+
+test('inside the TV app the page opens no socket: the app hands it frames and takes its own', async ({
+  page,
+}) => {
+  const sockets: string[] = [];
+  page.on('websocket', (ws) => ws.url().includes('/device/control') && sockets.push(ws.url()));
+  await page.addInitScript((t) => {
+    const w = window as unknown as { PatchTv: object; sentToApp: string[] };
+    w.sentToApp = [];
+    w.PatchTv = { send: (j: string) => w.sentToApp.push(j), token: () => t };
+  }, TOKEN);
+  await page.goto(PAGE);
+  await page.evaluate(
+    (f) => (window as unknown as { patchFrame: (j: string) => void }).patchFrame(f),
+    JSON.stringify({
+      type: 'screen',
+      pages: [pageOf('p1', 'Note', '<h1>Dinner</h1>')],
+      focus: 'p1',
+      cards: [],
+    }),
+  );
+  await expect(page.locator('.tab.on')).toContainText('Note');
+  await page.locator('.tab', { hasText: 'Note' }).getByRole('button', { name: '×' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { sentToApp: string[] }).sentToApp))
+    .toEqual([JSON.stringify({ type: 'screen_dismissed', pageId: 'p1' })]);
+  expect(sockets).toEqual([]);
+});

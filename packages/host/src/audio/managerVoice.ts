@@ -63,6 +63,11 @@ export const REMOVE_FROM_SCREEN_TOOL_NAME = 'remove_from_screen';
 export const SHOW_CARD_TOOL_NAME = 'show_card';
 export const LIST_CARDS_TOOL_NAME = 'list_cards';
 export const DISMISS_CARD_TOOL_NAME = 'dismiss_card';
+export const TV_STATUS_TOOL_NAME = 'tv_status';
+export const TV_OPEN_TOOL_NAME = 'tv_open';
+export const TV_CONTROL_TOOL_NAME = 'tv_control';
+export const TV_SHOW_TOOL_NAME = 'tv_show';
+export const TV_LIMITS_TOOL_NAME = 'tv_limits';
 
 export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
   {
@@ -269,6 +274,67 @@ export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
     schema: stringParamsSchema({ card: "The card's text or id; empty when only one." }, []),
   },
   {
+    name: TV_STATUS_TOOL_NAME,
+    description:
+      'Say what is on the TV: which app, playing or paused, and the title when it is known. ' +
+      'Answers at once. It changes nothing.',
+    schema: stringParamsSchema({ tv: "The TV's name; empty when there is only one." }, []),
+  },
+  {
+    name: TV_OPEN_TOOL_NAME,
+    description:
+      'Open an app on the TV by its name, or a link (a YouTube link opens straight to the video). ' +
+      'At bedtime it is refused until the PIN has been entered on the TV: say the reason it gives.',
+    schema: stringParamsSchema(
+      {
+        tv: "The TV's name; empty when there is only one.",
+        target: 'The app name, or a link.',
+      },
+      ['target'],
+    ),
+  },
+  {
+    name: TV_CONTROL_TOOL_NAME,
+    description:
+      'Control the TV: play, pause, seek, volume, standby or wake. At bedtime play and wake are ' +
+      'refused until the PIN has been entered on the TV: say the reason it gives.',
+    schema: stringParamsSchema(
+      {
+        tv: "The TV's name; empty when there is only one.",
+        command: 'One of play, pause, seek, volume, standby, wake.',
+        value:
+          'For seek, the number of seconds from the start; for volume, 0 to 100; otherwise empty.',
+      },
+      ['command'],
+    ),
+  },
+  {
+    name: TV_SHOW_TOOL_NAME,
+    description:
+      'Put a note on the TV screen, drawn large. Answers at once. Use the screen tools for a full page.',
+    schema: stringParamsSchema(
+      {
+        tv: "The TV's name; empty when there is only one.",
+        note: 'The words to show.',
+        title: 'A short name for it; otherwise empty.',
+      },
+      ['note'],
+    ),
+  },
+  {
+    name: TV_LIMITS_TOOL_NAME,
+    description:
+      "Read the TV's bedtime, or change it. At bedtime the TV goes to standby and asks for a PIN " +
+      'when woken. Give a start and/or an end as HH:MM to change it; empty to just read it.',
+    schema: stringParamsSchema(
+      {
+        start: 'Bedtime start as HH:MM, 24 hour; otherwise empty.',
+        end: 'Bedtime end as HH:MM, 24 hour; otherwise empty.',
+      },
+      [],
+    ),
+  },
+  {
     name: ASK_AGENT_TOOL_NAME,
     description:
       "Hand real work to the Manager's own agent: research, changes to code or files, anything that " +
@@ -330,7 +396,7 @@ export const MANAGER_TOOLS_RULE =
   `sets a new one. To put something on a screen call ${SHOW_ON_SCREEN_TOOL_NAME}, to change it ` +
   `${UPDATE_SCREEN_TOOL_NAME}, to take it off ${REMOVE_FROM_SCREEN_TOOL_NAME}, and to see the ` +
   `screens ${LIST_SCREENS_TOOL_NAME}; for a short note on the idle screens call ` +
-  `${SHOW_CARD_TOOL_NAME}, to see them ${LIST_CARDS_TOOL_NAME}, to take one down ${DISMISS_CARD_TOOL_NAME}. A request to log, add or remind is one of these ` +
+  `${SHOW_CARD_TOOL_NAME}, to see them ${LIST_CARDS_TOOL_NAME}, to take one down ${DISMISS_CARD_TOOL_NAME}. For the TV: ${TV_STATUS_TOOL_NAME} says what is on, ${TV_OPEN_TOOL_NAME} opens an app or link, ${TV_CONTROL_TOOL_NAME} plays, pauses, seeks, sets the volume, puts it on standby or wakes it, ${TV_SHOW_TOOL_NAME} puts a note on it and ${TV_LIMITS_TOOL_NAME} reads or changes its bedtime. A request to log, add or remind is one of these ` +
   `— never go looking for a chat for it. The call started with every open chat listed; to find a chat call ${FIND_CHATS_TOOL_NAME}, and for a fresh or longer list call ${LIST_OPEN_CHATS_TOOL_NAME}; to say how ` +
   `one is getting on call ${CHAT_STATUS_TOOL_NAME}; to tell or ask an existing chat something call ` +
   `${SEND_TO_CHAT_TOOL_NAME} with the chat and the message, phrased for that chat. Only when the ` +
@@ -411,6 +477,50 @@ function seconds(args: Record<string, string>, key: string): number | undefined 
   const n = Number(raw);
   if (!Number.isFinite(n)) throw new ChatLookupError(`"${raw}" is not a number of seconds.`);
   return n;
+}
+
+const TV_COMMANDS = ['play', 'pause', 'seek', 'volume', 'standby', 'wake'] as const;
+
+function tvRequest(name: string, args: Record<string, string>): ScreenRequest {
+  const screen = (args['tv'] ?? '').trim();
+  const target = screen !== '' ? { screen } : {};
+  if (name === TV_STATUS_TOOL_NAME) return { action: 'tv_status', ...target };
+  if (name === TV_OPEN_TOOL_NAME) {
+    return { action: 'tv_open', ...target, target: (args['target'] ?? '').trim() };
+  }
+  if (name === TV_SHOW_TOOL_NAME) {
+    const title = (args['title'] ?? '').trim();
+    return {
+      action: 'tv_show',
+      ...target,
+      note: (args['note'] ?? '').trim(),
+      ...(title !== '' ? { title } : {}),
+    };
+  }
+  if (name === TV_LIMITS_TOOL_NAME) {
+    const start = (args['start'] ?? '').trim();
+    const end = (args['end'] ?? '').trim();
+    return {
+      action: 'tv_limits',
+      ...(start !== '' ? { bedtimeStart: start } : {}),
+      ...(end !== '' ? { bedtimeEnd: end } : {}),
+    };
+  }
+  const command = (args['command'] ?? '').trim().toLowerCase();
+  if (!(TV_COMMANDS as readonly string[]).includes(command)) {
+    throw new ChatLookupError(`The command is one of ${TV_COMMANDS.join(', ')}.`);
+  }
+  const raw = (args['value'] ?? '').trim();
+  const value = raw === '' ? undefined : Number(raw);
+  if (value !== undefined && !Number.isFinite(value)) {
+    throw new ChatLookupError(`"${raw}" is not a number.`);
+  }
+  return {
+    action: 'tv_control',
+    ...target,
+    command: command as (typeof TV_COMMANDS)[number],
+    ...(value !== undefined ? { value } : {}),
+  };
 }
 
 function screenRequest(name: string, args: Record<string, string>): ScreenRequest {
@@ -652,6 +762,15 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
         name === DISMISS_CARD_TOOL_NAME
       ) {
         return deps.screens(screenRequest(name, args));
+      }
+      if (
+        name === TV_STATUS_TOOL_NAME ||
+        name === TV_OPEN_TOOL_NAME ||
+        name === TV_CONTROL_TOOL_NAME ||
+        name === TV_SHOW_TOOL_NAME ||
+        name === TV_LIMITS_TOOL_NAME
+      ) {
+        return deps.screens(tvRequest(name, args));
       }
       if (name === ASK_AGENT_TOOL_NAME) {
         const request = need('request');

@@ -9,6 +9,7 @@ import { AddDevice } from '../../components/AddDevice.js';
 import { LinkDeviceQr } from '../../components/LinkDeviceQr.js';
 import { Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
 import { failed } from '../../lib/errorCopy.js';
+import { TvGroup } from './TvGroup.js';
 
 export type LinkedDevice = Awaited<ReturnType<typeof api.settings>>['devices'][number];
 
@@ -63,6 +64,7 @@ const KIND_LABEL: Record<string, string> = {
   terminal: 'Terminal',
   'voice-device': 'Voice device',
   screen: 'Screen',
+  tv: 'TV',
 };
 
 export function DeviceRow({
@@ -107,7 +109,10 @@ export function DevicesPage(): JSX.Element {
   const { devices, pushCount, revoke } = useDevices();
   const [linking, setLinking] = useState(false);
   const linked =
-    devices?.filter((d) => d.surfaceKind !== 'voice-device' && d.surfaceKind !== 'screen') ?? null;
+    devices?.filter(
+      (d) =>
+        d.surfaceKind !== 'voice-device' && d.surfaceKind !== 'screen' && d.surfaceKind !== 'tv',
+    ) ?? null;
 
   return (
     <SettingsPage
@@ -159,6 +164,7 @@ export function DevicesPage(): JSX.Element {
         )}
       </Group>
       <ScreensGroup />
+      <TvGroup />
     </SettingsPage>
   );
 }

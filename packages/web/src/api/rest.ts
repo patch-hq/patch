@@ -1372,11 +1372,25 @@ export const api = {
   signInDeny: (id: string) =>
     request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/deny`, { method: 'POST' }),
   // Settings → Add a voice device or a screen: a long-lived device token, shown once.
-  addDevice: (kind: 'voice-device' | 'screen', label: string) =>
+  addDevice: (kind: 'voice-device' | 'screen' | 'tv', label: string) =>
     request<{ surfaceId: string; label: string; token: string; serverUrl: string | null }>(
       '/api/devices',
       { method: 'POST', body: { kind, label } },
     ),
+  // Settings → Devices → TV (spec/16 § TV): the bedtime and PIN the TV keeps.
+  tv: () =>
+    request<{
+      bedtimeStart: string;
+      bedtimeEnd: string;
+      bedtimeEndIsDefault: boolean;
+      pinSet: boolean;
+      lockedReason: string | null;
+      problem: string | null;
+      tvs: { id: string; label: string; online: boolean }[];
+    }>('/api/tv'),
+  setTvBedtime: (start: string, end: string | null) =>
+    request<{ ok: true }>('/api/tv/bedtime', { method: 'PUT', body: { start, end } }),
+  setTvPin: (pin: string) => request<{ ok: true }>('/api/tv/pin', { method: 'PUT', body: { pin } }),
   surfacePairStart: () =>
     request<{ nonce: string; expiresAt: number; uri?: string }>('/api/auth/pair/start', {
       method: 'POST',
