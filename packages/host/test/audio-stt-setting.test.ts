@@ -118,6 +118,8 @@ describe('audio server — speech to text setting on a host-speech conversation'
       voiceAgentLink: fakeVoiceAgentLink().link,
       voiceToolbox: emptyToolbox(),
       getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+      getVideoSharpness: () => 'low',
+      getCallCostLimits: () => ({ warnUsd: 1 }),
       host: '127.0.0.1',
       port: 0,
       logger,

@@ -87,7 +87,10 @@ describe('anthropicChatModel', () => {
     );
     expect(events).toEqual([
       { type: 'text', delta: 'Hello' },
-      { type: 'usage', tokens: { textIn: 50, audioIn: 0, cachedIn: 10, textOut: 3, audioOut: 0 } },
+      {
+        type: 'usage',
+        tokens: { textIn: 50, audioIn: 0, imageIn: 0, cachedIn: 10, textOut: 3, audioOut: 0 },
+      },
     ]);
   });
 

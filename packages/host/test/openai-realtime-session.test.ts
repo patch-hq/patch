@@ -821,7 +821,7 @@ describe('one conversation with the chat', () => {
     expect(session.engineCosting()).toEqual({
       backend: 'openai',
       model: 'gpt-realtime-2.1-mini',
-      tokens: { textIn: 110, audioIn: 170, cachedIn: 50, textOut: 0, audioOut: 35 },
+      tokens: { textIn: 110, audioIn: 170, imageIn: 0, cachedIn: 50, textOut: 0, audioOut: 35 },
       stt: null,
     });
   });
@@ -1248,5 +1248,87 @@ describe('OpenAIRealtimeSession — a call nobody is speaking into', () => {
       expect(onSessionEnded).toHaveBeenCalledTimes(ended ? 1 : 0);
       expect(onFatal).toHaveBeenCalledTimes(ended ? 0 : 1);
     }
+  });
+});
+
+describe('OpenAIRealtimeSession — video', () => {
+  const frame = (data: string) =>
+    ({
+      type: 'audio.video_frame',
+      sessionId: 'sess-1',
+      source: 'camera',
+      mimeType: 'image/jpeg',
+      data,
+    }) as const;
+  const items = (ws: FakeOpenAIWs) =>
+    ws.ofType('conversation.item.create').filter((e) => {
+      const item = e['item'] as { id?: string } | undefined;
+      return item?.id?.startsWith('video_frame_');
+    });
+
+  test('adds a frame as an input image item', async () => {
+    const { deps, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    session.onVideoFrame(frame('QUJD'));
+    expect(items(ws)).toHaveLength(1);
+    expect(items(ws)[0]!['item']).toMatchObject({
+      type: 'message',
+      role: 'user',
+      content: [{ type: 'input_image', image_url: 'data:image/jpeg;base64,QUJD' }],
+    });
+    await session.close();
+  });
+
+  test('keeps one frame in the conversation: each new frame deletes the one before', async () => {
+    const { deps, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    session.onVideoFrame(frame('QQ=='));
+    session.onVideoFrame(frame('Qg=='));
+    session.onVideoFrame(frame('Qw=='));
+    const created = items(ws).map((e) => (e['item'] as { id: string }).id);
+    expect(created).toHaveLength(3);
+    expect(new Set(created).size).toBe(3);
+    expect(ws.ofType('conversation.item.delete').map((e) => e['item_id'])).toEqual([
+      created[0],
+      created[1],
+    ]);
+    await session.close();
+  });
+
+  test('stopping the video deletes the last frame, and a second stop deletes nothing', async () => {
+    const { deps, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    session.onVideoFrame(frame('QQ=='));
+    const id = (items(ws)[0]!['item'] as { id: string }).id;
+    session.onVideoState(false);
+    session.onVideoState(false);
+    expect(ws.ofType('conversation.item.delete').map((e) => e['item_id'])).toEqual([id]);
+    await session.close();
+  });
+
+  test('prices the image tokens a response reports, apart from text', async () => {
+    const { deps, last } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend({
+      type: 'response.done',
+      response: {
+        status: 'completed',
+        usage: {
+          input_tokens: 1300,
+          input_token_details: { text_tokens: 300, audio_tokens: 100, image_tokens: 900 },
+          output_token_details: { text_tokens: 0, audio_tokens: 10 },
+        },
+      },
+    });
+    expect(session.engineCosting().tokens).toMatchObject({
+      textIn: 300,
+      audioIn: 100,
+      imageIn: 900,
+    });
+    await session.close();
   });
 });

@@ -11,7 +11,7 @@
 // `implements VoiceSessionLike` so a signature drift is caught at compile
 // time rather than only at the call site in server.ts.
 
-import type { AudioSessionMode } from '@patch/wire/audio';
+import type { AudioSessionMode, AudioVideoFrameEvent } from '@patch/wire/audio';
 import type { SessionState } from './session.js';
 import type { EngineCosting } from './voiceCost.js';
 
@@ -83,4 +83,20 @@ export interface VoiceSessionLike {
    * has to say waits for the line, so no answer is said to nobody.
    */
   setLine(up: boolean): void;
+}
+
+/**
+ * What a session that takes video adds (spec/07 § Video on a call): the voice
+ * agents on a provider that accepts pictures. Dictation, the Local agent and
+ * ElevenLabs are not video sessions: a frame sent to one is refused, loudly.
+ */
+export interface VideoSession {
+  /** One captured frame, handed to the provider as it came. Never kept. */
+  onVideoFrame(frame: AudioVideoFrameEvent): void;
+  /** The camera or share started or stopped; on stop the provider's copy of the picture goes. */
+  onVideoState(on: boolean): void;
+}
+
+export function takesVideo(s: VoiceSessionLike): s is VoiceSessionLike & VideoSession {
+  return 'onVideoFrame' in s && 'onVideoState' in s;
 }

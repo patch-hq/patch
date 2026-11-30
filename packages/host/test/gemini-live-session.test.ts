@@ -123,6 +123,7 @@ function makeDeps(overrides: Partial<GeminiLiveDeps> = {}): {
     toolbox: emptyToolbox(),
     instructions: DEFAULT_VOICE_INSTRUCTIONS,
     apiKey: 'test-key',
+    videoSharpness: 'low',
     wsCtor,
     timeline,
     onSessionEnded: vi.fn(),
@@ -1041,7 +1042,7 @@ describe('GeminiLiveSession — one conversation with the chat', () => {
     expect(session.engineCosting()).toEqual({
       backend: 'gemini',
       model: DEFAULT_GEMINI_LIVE_MODEL,
-      tokens: { textIn: 110, audioIn: 300, cachedIn: 0, textOut: 0, audioOut: 70 },
+      tokens: { textIn: 110, audioIn: 300, imageIn: 0, cachedIn: 0, textOut: 0, audioOut: 70 },
       stt: null,
     });
   });
@@ -1435,5 +1436,77 @@ describe('GeminiLiveSession — a call nobody is speaking into', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('GeminiLiveSession — video', () => {
+  const frame = {
+    type: 'audio.video_frame',
+    sessionId: 'sess-1',
+    source: 'camera',
+    mimeType: 'image/jpeg',
+    data: 'QUJD',
+  } as const;
+
+  test('passes a frame to Gemini as a realtimeInput video blob, untouched', async () => {
+    const { deps, lastWs } = makeDeps();
+    const session = new GeminiLiveSession(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    session.onVideoFrame(frame);
+    expect(ws.sentJson().at(-1)).toEqual({
+      realtimeInput: { video: { data: 'QUJD', mimeType: 'image/jpeg' } },
+    });
+    await session.close();
+  });
+
+  test('asks Gemini for the media resolution the sharpness names', async () => {
+    for (const [sharpness, resolution] of [
+      ['low', 'MEDIA_RESOLUTION_LOW'],
+      ['high', 'MEDIA_RESOLUTION_HIGH'],
+    ] as const) {
+      const { deps, lastWs } = makeDeps({ videoSharpness: sharpness });
+      const session = new GeminiLiveSession(makeInit(), deps);
+      const ws = await openSession(session, lastWs);
+      const [first] = ws.sentJson() as [
+        { setup: { generationConfig: { mediaResolution: string } } },
+      ];
+      expect(first.setup.generationConfig.mediaResolution).toBe(resolution);
+      await session.close();
+    }
+  });
+
+  test('a frame before setup is done, or after close, is not sent', async () => {
+    const { deps, lastWs } = makeDeps();
+    const session = new GeminiLiveSession(makeInit(), deps);
+    session.onSessionStart();
+    await vi.waitFor(() => expect(lastWs.current).toBeDefined());
+    const ws = lastWs.current!;
+    session.onVideoFrame(frame);
+    expect(ws.sent.some((m) => m.includes('"video"'))).toBe(false);
+    ws.emit('open');
+    await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThan(0));
+    ws.serverSend({ setupComplete: {} });
+    await session.close();
+    const sent = ws.sent.length;
+    session.onVideoFrame(frame);
+    expect(ws.sent.length).toBe(sent);
+  });
+
+  test('prices the picture tokens Gemini reports for video', async () => {
+    const { deps, lastWs } = makeDeps({ model: 'models/gemini-3.8-live' });
+    const session = new GeminiLiveSession(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    ws.serverSend({
+      serverContent: { turnComplete: true },
+      usageMetadata: {
+        promptTokenCount: 1000,
+        promptTokensDetails: [
+          { modality: 'AUDIO', tokenCount: 200 },
+          { modality: 'VIDEO', tokenCount: 800 },
+        ],
+      },
+    });
+    expect(session.engineCosting().tokens?.imageIn).toBe(800);
+    await session.close();
   });
 });

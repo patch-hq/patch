@@ -20,6 +20,7 @@ import {
 } from './voiceEngines.js';
 import type { ProviderKeyId } from './provider-keys.js';
 import { LimitedProvider } from './providerLimit.js';
+import { MAX_VIDEO_FRAME_BASE64, VideoSource } from './voiceVideo.js';
 import { DEFAULT_SPEECH_TO_TEXT, type SpeechToTextEngine } from './speechToTextEngine.js';
 
 // --- session lifecycle -----------------------------------------------------
@@ -443,6 +444,7 @@ export const VOICE_SURFACE_LABEL: Record<VoiceSurface, string> = {
 export type VoiceKeys = Partial<Record<ProviderKeyId, boolean>>;
 
 export * from './voiceReadiness.js';
+export * from './voiceVideo.js';
 
 /**
  * Surface → host control frame; FIRST frame after WS upgrade.
@@ -776,6 +778,56 @@ export const AudioCallSwitchedEvent = z
   .strict();
 export type AudioCallSwitchedEvent = z.infer<typeof AudioCallSwitchedEvent>;
 
+// --- video (spec/07 § Video on a call) ---------------------------------------
+
+/**
+ * Surface -> host: one captured frame, already downscaled to a JPEG. The host
+ * hands it to the provider as it is: no decoding, no analysis, nothing kept.
+ */
+export const AudioVideoFrameEvent = z
+  .object({
+    type: z.literal('audio.video_frame'),
+    sessionId: z.string().min(1),
+    source: VideoSource,
+    mimeType: z.literal('image/jpeg'),
+    /** The JPEG, base64. */
+    data: z.string().min(1).max(MAX_VIDEO_FRAME_BASE64),
+  })
+  .strict();
+export type AudioVideoFrameEvent = z.infer<typeof AudioVideoFrameEvent>;
+
+/**
+ * Surface -> host: the camera or the share started or stopped. The host clears
+ * what the provider still holds of the picture when it stops, so the voice
+ * never believes it can still see.
+ */
+export const AudioVideoStateEvent = z
+  .object({
+    type: z.literal('audio.video_state'),
+    sessionId: z.string().min(1),
+    on: z.boolean(),
+  })
+  .strict();
+export type AudioVideoStateEvent = z.infer<typeof AudioVideoStateEvent>;
+
+/**
+ * Host -> surface: the call's cost passed a multiple of the warning setting
+ * (`callCostWarnUsd`). The call bar shows it; the call goes on.
+ */
+export const AudioCostWarningEvent = z
+  .object({
+    type: z.literal('audio.cost_warning'),
+    sessionId: z.string().min(1),
+    /** What the call has cost. */
+    usd: z.number().nonnegative(),
+    /** Set when the cost passed a multiple of the warning amount: that multiple, in US dollars. */
+    passedUsd: z.number().positive().optional(),
+    /** Set when the voice has said the call is about to end: the cost it ends at, in US dollars. */
+    endsAtUsd: z.number().positive().optional(),
+  })
+  .strict();
+export type AudioCostWarningEvent = z.infer<typeof AudioCostWarningEvent>;
+
 export const AudioErrorCode = z.enum([
   'auth_failed',
   'token_expired',
@@ -875,6 +927,10 @@ export const AudioErrorCode = z.enum([
    * say which provider and when it comes back, where the provider says.
    */
   'voice_provider_limit',
+  /** The call reached the cost the account set to end calls at (`callCostAutoStopUsd`). Ends the call; `message` is the whole sentence. */
+  'voice_cost_limit',
+  /** A video frame reached a call whose voice agent takes no video. The surface should not have offered it; the call carries on without it. */
+  'video_unsupported',
 ]);
 export type AudioErrorCode = z.infer<typeof AudioErrorCode>;
 
@@ -887,6 +943,7 @@ export const AUDIO_NOTICE_CODES: ReadonlySet<AudioErrorCode> = new Set([
   'voice_tool_failed',
   'voice_mcp_unavailable',
   'mic_silent',
+  'video_unsupported',
 ]);
 
 /**
@@ -898,6 +955,8 @@ export const AUDIO_WHOLE_SENTENCE_CODES: ReadonlySet<AudioErrorCode> = new Set([
   'voice_key_missing',
   'mic_silent',
   'voice_provider_limit',
+  'voice_cost_limit',
+  'video_unsupported',
 ]);
 
 export const AudioErrorEvent = z
@@ -1187,6 +1246,9 @@ export const AudioEvent = z.discriminatedUnion('type', [
   AudioChatSwitchedEvent,
   AudioPassedToAgentEvent,
   AudioCallSwitchedEvent,
+  AudioVideoFrameEvent,
+  AudioVideoStateEvent,
+  AudioCostWarningEvent,
 ]);
 export type AudioEvent = z.infer<typeof AudioEvent>;
 export type AudioEventType = AudioEvent['type'];
@@ -1210,6 +1272,9 @@ export const AUDIO_EVENT_SCHEMAS = {
   'audio.chat_switched': AudioChatSwitchedEvent,
   'audio.passed_to_agent': AudioPassedToAgentEvent,
   'audio.call_switched': AudioCallSwitchedEvent,
+  'audio.video_frame': AudioVideoFrameEvent,
+  'audio.video_state': AudioVideoStateEvent,
+  'audio.cost_warning': AudioCostWarningEvent,
 } as const satisfies Record<AudioEventType, z.ZodTypeAny>;
 
 export function encodeAudio(event: AudioEvent): string {

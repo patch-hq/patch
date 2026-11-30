@@ -22,6 +22,9 @@ import {
   VoiceAgentSetting,
   VoiceCatalog,
   VoiceTones,
+  VideoSharpness,
+  DEFAULT_VIDEO_SHARPNESS,
+  DEFAULT_CALL_COST_WARN_USD,
 } from './audio.js';
 import { DEFAULT_SWEEP_PROMPT } from './sweep-prompt.js';
 import { DEFAULT_MANAGER_PROMPT } from './manager-prompt.js';
@@ -2933,6 +2936,12 @@ export const SharedSettings = z
     voiceRelayUnprompted: z.string().min(1),
     /** How the voice relays a request or message that failed. */
     voiceRelayFailure: z.string().min(1),
+    /** How sharp the frames of a video call are: low, or high enough to read text (spec/07 § Video on a call). */
+    videoSharpness: VideoSharpness,
+    /** A call's cost passes this many US dollars and the call bar warns, and again at every multiple (spec/07 § Spend guards). */
+    callCostWarnUsd: z.number().positive(),
+    /** Absent: calls are never ended for cost. Set: the call ends when its cost reaches this many US dollars. */
+    callCostAutoStopUsd: z.number().positive().optional(),
     /** People recognised by voice on a voice device (spec/16 § Who is speaking). */
     voiceProfiles: z.array(VoiceProfile).max(VOICE_PROFILES_MAX),
     /** What the voice is told about someone it does not recognise, and about a guest whose profile has no prompt. */
@@ -3187,6 +3196,8 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   voiceRelayChatReply: DEFAULT_VOICE_RELAY_CHAT_REPLY,
   voiceRelayUnprompted: DEFAULT_VOICE_RELAY_UNPROMPTED,
   voiceRelayFailure: DEFAULT_VOICE_RELAY_FAILURE,
+  videoSharpness: DEFAULT_VIDEO_SHARPNESS,
+  callCostWarnUsd: DEFAULT_CALL_COST_WARN_USD,
   voiceProfiles: [],
   voiceGuestPrompt: DEFAULT_VOICE_GUEST_PROMPT,
   voiceMatchThreshold: VOICE_MATCH_THRESHOLD,

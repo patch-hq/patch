@@ -68,13 +68,25 @@ import { Keepalive } from './keepalive.js';
 import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
-import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/audio';
+import type {
+  AudioEvent,
+  AudioSessionMode,
+  AudioVideoFrameEvent,
+  SharpnessSpec,
+  VideoSharpness,
+  VoiceHandoff,
+} from '@patch/wire/audio';
 import type { Vad } from './vad.js';
 import type { WhisperBackend } from './whisper.js';
 import { AddressGate } from './address-gate.js';
-import { mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
+import { mergeConfig, modeRequiresAddress, VIDEO_SHARPNESS } from '@patch/wire/audio';
 import type { SessionInit, SessionState } from './session.js';
-import type { VoiceSessionLike, VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
+import type {
+  VideoSession,
+  VoiceSessionLike,
+  VoiceTimeline,
+  VoiceTurnWriter,
+} from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
 import { GEMINI_CONTEXT_COMPRESSION } from './voiceContext.js';
@@ -131,6 +143,8 @@ export interface GeminiLiveDeps {
   tone?: string;
   /** How it sounds, as `setup` fields (`soundConfig` of the Gemini engine description). */
   soundConfig?: Record<string, unknown>;
+  /** How sharp the call's video frames are (`videoSharpness`); sets Gemini's `mediaResolution`. */
+  videoSharpness: VideoSharpness;
   /** GEMINI_API_KEY. Required — the caller must have already refused to construct this class without one (NO FALLBACK). */
   apiKey: string;
   /** Defaults to {@link DEFAULT_GEMINI_LIVE_MODEL}. */
@@ -177,6 +191,7 @@ interface GeminiSetupMessage {
       responseModalities: ['AUDIO'];
       speechConfig?: { voiceConfig: { prebuiltVoiceConfig: { voiceName: string } } };
       enableAffectiveDialog?: boolean;
+      mediaResolution: SharpnessSpec['geminiResolution'];
     };
     systemInstruction: { parts: [{ text: string }] };
     tools?: [{ functionDeclarations: GeminiFunctionDeclaration[] }];
@@ -231,6 +246,7 @@ export function geminiUsageTokens(u: GeminiUsageMetadata): EngineTokens {
   return {
     textIn: by(u.promptTokensDetails, 'TEXT'),
     audioIn: by(u.promptTokensDetails, 'AUDIO'),
+    imageIn: by(u.promptTokensDetails, 'IMAGE') + by(u.promptTokensDetails, 'VIDEO'),
     cachedIn: u.cachedContentTokenCount ?? 0,
     textOut: by(u.responseTokensDetails, 'TEXT'),
     audioOut: by(u.responseTokensDetails, 'AUDIO'),
@@ -261,12 +277,14 @@ function buildSetupMessage(
   manualActivity: boolean,
   voiceName: string | undefined,
   sound: Record<string, unknown>,
+  sharpness: VideoSharpness,
 ): GeminiSetupMessage {
   const message: GeminiSetupMessage = {
     setup: {
       model,
       generationConfig: {
         responseModalities: ['AUDIO'],
+        mediaResolution: VIDEO_SHARPNESS[sharpness].geminiResolution,
         ...(voiceName !== undefined
           ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } }
           : {}),
@@ -293,7 +311,7 @@ function buildSetupMessage(
  * A hosted Gemini Live session standing in for `VoiceSession` on the native
  * tier. See the module doc above for what is and isn't implemented.
  */
-export class GeminiLiveSession implements VoiceSessionLike {
+export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
   private readonly init: SessionInit;
   private readonly deps: GeminiLiveDeps;
   private state: SessionState = 'connecting';
@@ -618,6 +636,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
           this.gate !== undefined,
           this.deps.voice,
           this.deps.soundConfig ?? {},
+          this.deps.videoSharpness,
         ),
       ),
     );
@@ -694,6 +713,32 @@ export class GeminiLiveSession implements VoiceSessionLike {
       return;
     }
     this.sendAudioChunk(b64);
+  }
+
+  /**
+   * One camera or screen frame, passed to Gemini as it came: its video input is
+   * a stream of stills (spec/07 § Video on a call). A frame that arrives before
+   * the session is set up is dropped, and the next one a second later follows.
+   */
+  onVideoFrame(frame: AudioVideoFrameEvent): void {
+    if (this.closed || !this.setupDone || !this.ws) return;
+    try {
+      this.ws.send(
+        JSON.stringify({
+          realtimeInput: { video: { data: frame.data, mimeType: frame.mimeType } },
+        }),
+      );
+    } catch (err) {
+      this.deps.logger.warn(
+        { sessionId: this.init.sessionId, err: (err as Error).message },
+        'gemini-live: video send failed',
+      );
+    }
+  }
+
+  /** The camera or share started or stopped; Gemini needs nothing, the log keeps it. */
+  onVideoState(on: boolean): void {
+    this.log(on ? 'video on' : 'video off');
   }
 
   /** One line of the call's log: what happened, how long into the call, and the state around it. */
