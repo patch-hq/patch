@@ -70,7 +70,7 @@ patch accounts acp order <agent> <accountId>...       # one agent's accounts, fi
 patch accounts acp strategy <strategy>                # how a turn picks among each agent's accounts
 patch accounts acp remove <agent> <accountId>
 patch keys                                # provider keys: source and last four
-patch keys set <keyId> [--host H to adopt from its environment]
+patch keys set <keyId> <value>
 patch keys revoke <keyId>                 # confirmed
 
 patch chats list                          # list active chats

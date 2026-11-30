@@ -54,7 +54,7 @@ export function isAcpBackendRow(id: string): boolean {
  * An ACP agent's row (spec/02 § Provider adapters). Its sign-in is its provider
  * key or the agent's own login on the host, which the host learns by asking
  * the agent, so the row says what the host reported. There is no sign-in
- * button: the key is added under Settings → Providers.
+ * button: the key is added under Settings → Connected services.
  */
 export function acpBackendStatus(b: { state: string; error?: string | undefined }): {
   text: string;
@@ -62,7 +62,7 @@ export function acpBackendStatus(b: { state: string; error?: string | undefined 
   details?: string;
 } {
   if (b.state === 'logged-out')
-    return { text: 'Not signed in · add its key under Settings → Providers', needsSignIn: false };
+    return { text: 'Not signed in · add its key under Settings → Connected services', needsSignIn: false };
   if (b.state === 'failed')
     return {
       text: 'Not working on this machine',

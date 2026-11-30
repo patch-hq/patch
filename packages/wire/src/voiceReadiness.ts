@@ -88,7 +88,7 @@ export interface VoiceGap {
   message: string;
   /** The refusal code a host gives a session that needs this. */
   code: 'voice_key_missing' | 'whisper_unavailable' | 'tts_unavailable' | 'device_not_ready';
-  /** The Settings label for the fix, e.g. `Settings → Providers`. */
+  /** The Settings label for the fix, e.g. `Settings → Connected services`. */
   where: string;
   fix: SetupTarget | null;
   /** The other engines that would work, for a gap in a choice the person can switch. */

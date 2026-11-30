@@ -1008,7 +1008,9 @@ export function registerSettingsCommands(program: Command): void {
       });
     });
 
-  const keys = program.command('keys').description('Provider keys shared by every host');
+  const keys = program
+    .command('keys')
+    .description('The account’s provider keys, used by every host');
 
   keys
     .command('list', { isDefault: true })
@@ -1028,26 +1030,19 @@ export function registerSettingsCommands(program: Command): void {
     });
 
   keys
-    .command('set <keyId> [value]')
-    .description(
-      "Set a key for every host; with --host and no value, adopt that host's environment key",
-    )
-    .option('--host <h>', 'host name or hostId prefix to adopt from')
+    .command('set <keyId> <value>')
+    .description('Set the account key: every host uses it')
     .option('--json', 'JSON output')
-    .action(
-      async (keyId: string, value: string | undefined, opts: CommonOpts & { host?: string }) => {
-        await run(opts, async () => {
-          const t = server(opts);
-          const path = `/api/providers/keys/${encodeURIComponent(keyId)}`;
-          const res =
-            value !== undefined
-              ? await t.put<unknown>(path, { value })
-              : await t.post<unknown>(`${path}/adopt`, { hostId: await onlineHost(opts) });
-          if (opts.json) emitJson(res);
-          else emitText(`${keyId}: set`);
-        });
-      },
-    );
+    .action(async (keyId: string, value: string, opts: CommonOpts) => {
+      await run(opts, async () => {
+        const res = await server(opts).put<unknown>(
+          `/api/providers/keys/${encodeURIComponent(keyId)}`,
+          { value },
+        );
+        if (opts.json) emitJson(res);
+        else emitText(`${keyId}: set`);
+      });
+    });
 
   keys
     .command('revoke <keyId>')

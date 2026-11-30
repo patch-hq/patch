@@ -325,11 +325,11 @@ export const PROVIDERS = [
     // not have, so it is not offered across the board.
     permissionModes: ['default', 'acceptEdits', 'bypassPermissions'],
     backendId: 'acp',
-    // Its credential is a provider key (Settings → Providers) or the agent's
+    // Its credential is a provider key (Settings → Connected services) or the agent's
     // own sign-in, not an account list.
     accountsKey: null,
     accountKinds: null,
-    // Its key is a shared provider key (Settings → Providers), not a per-host sign-in.
+    // Its key is a shared provider key (Settings → Connected services), not a per-host sign-in.
     hostSignIn: null,
     aliases: [],
     supportsEffort: false,

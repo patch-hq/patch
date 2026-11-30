@@ -2,7 +2,7 @@
 //
 // Every ACP agent runs through the one `acp` provider. An agent is DATA, not
 // code: the command that starts it speaking ACP on stdio, a label, which of
-// the shared provider keys (Settings → Providers) it reads from which
+// the shared provider keys (Settings → Connected services) it reads from which
 // environment variable, and the variable an ACP account's API key is passed in
 // (Settings → AI accounts; spec/10 § Backend credentials). Patch ships the
 // entries below; an account adds more, or replaces one by id, through the

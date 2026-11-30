@@ -44,7 +44,7 @@ describe('ACP agent configuration', () => {
     expect(isAcpBackendRow('acp:gemini')).toBe(true);
     expect(isAcpBackendRow('codex')).toBe(false);
     expect(acpBackendStatus({ state: 'present' })).toEqual({ text: 'Ready', needsSignIn: false });
-    expect(acpBackendStatus({ state: 'logged-out' }).text).toMatch(/Settings → Providers/);
+    expect(acpBackendStatus({ state: 'logged-out' }).text).toMatch(/Settings → Connected services/);
     expect(acpBackendStatus({ state: 'failed', error: 'boom' })).toEqual({
       text: 'Not working on this machine',
       needsSignIn: false,
