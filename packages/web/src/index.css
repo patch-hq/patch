@@ -5860,6 +5860,27 @@ button.view-file-download {
   display: flex;
   gap: 8px;
 }
+.permission-reason {
+  display: flex;
+  gap: 8px;
+}
+.permission-reason input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+}
+.permission-reason button {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
 .permission-buttons button {
   background: transparent;
   color: var(--ink);

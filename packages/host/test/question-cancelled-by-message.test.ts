@@ -186,6 +186,24 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     expect(result).not.toBe(questionExpiredMessage(60));
   });
 
+  it("hands the AGENT the user's own reason when a deny carries one", async () => {
+    const { daemon, events, folder } = setup();
+    await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    await tick();
+    const { requestId } = permissionRequest(events);
+
+    daemon.submitPermissionResponse({
+      requestId,
+      decision: 'deny',
+      userReason: 'use the staging db instead',
+    });
+    await tick();
+
+    expect(toolResult(events, 'AskUserQuestion')).toBe(
+      'The user denied this and said: use the staging db instead',
+    );
+  });
+
   it('cancels EVERY question outstanding on the chat, not just the first', async () => {
     // A turn whose subagents each asked can have more than one open at once, and
     // leaving any of them pending wedges the turn just as thoroughly as leaving

@@ -4688,6 +4688,12 @@ export const ChatPermissionResponseEvent = z
      */
     editedNewString: z.string().nullable().optional(),
     /**
+     * Surface→host, `decision === 'deny'` only: the user's own words on why
+     * they refused. The host hands it to the agent as the tool's deny message
+     * so it can act on it. Absent → the generic denial.
+     */
+    reason: z.string().optional(),
+    /**
      * Host→surface echo ONLY (spec/14 § Main chat panel — Question
      * prompts): the `{[questionText]: selectedOptionLabel}` this
      * `AskUserQuestion` was actually resolved with, decoded from

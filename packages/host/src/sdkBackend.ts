@@ -1711,8 +1711,8 @@ function denyForDocMode(
  * carries the host's own `denyMessage` where it has one — an expired
  * question is not a refusal, and saying so is the difference between the agent
  * re-asking and the agent acting on a decision nobody made. Otherwise the
- * message is fixed: the wire protocol carries no user-supplied deny reason
- * (spec/03 `chat.permission_response`) for this to forward.
+ * message is fixed unless the user typed a reason, which arrives as `denyMessage`
+ * (spec/03 `chat.permission_response` `reason`).
  *
  * Also where `Bash`'s native `run_in_background` is refused outright,
  * BEFORE `onPermissionRequest` is even asked — this is a fixed host policy

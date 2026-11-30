@@ -1625,6 +1625,8 @@ describe('ChatRoute regression', () => {
     renderChat('c-perm-key-deny', ws);
     const card = screen.getByTestId('permission');
     fireEvent.keyDown(card, { key: '3' });
+    // 3 opens the reason box; the deny itself is the confirm.
+    fireEvent.click(screen.getByTestId('permission-deny-confirm'));
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('deny');
   });
 
@@ -1698,15 +1700,40 @@ describe('ChatRoute regression', () => {
     renderChat('c-perm-single-deny', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
-    const buttons = screen.getByTestId('permission').querySelectorAll('button');
-    const denyBtn = buttons[buttons.length - 1];
-    fireEvent.click(denyBtn!);
+    fireEvent.click(screen.getByTestId('permission-deny'));
+    fireEvent.click(screen.getByTestId('permission-deny-confirm'));
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('deny');
     expect(send).toHaveBeenCalledWith({
       type: 'chat.permission_response',
       chatId: 'c-perm-single-deny',
       requestId: 'req-sd',
       approve: false,
+    });
+  });
+
+  it('sends the typed reason with a deny', () => {
+    const send = vi.fn();
+    seedChat('c-perm-reason', [
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-rs', at: 0 },
+    ]);
+    renderChat('c-perm-reason', { send, requestHistory() {} } as unknown as Parameters<
+      typeof ChatRoute
+    >[0]['ws']);
+    fireEvent.click(screen.getByTestId('permission-deny'));
+    // Typing digits in the box must not fire the 1/2/3 chords.
+    fireEvent.change(screen.getByTestId('permission-reason-input'), {
+      target: { value: 'use 3 files not 1' },
+    });
+    fireEvent.keyDown(screen.getByTestId('permission-reason-input'), { key: '1' });
+    expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBeNull();
+    fireEvent.click(screen.getByTestId('permission-deny-confirm'));
+    expect(send).toHaveBeenCalledWith({
+      type: 'chat.permission_response',
+      chatId: 'c-perm-reason',
+      requestId: 'req-rs',
+      approve: false,
+      decision: 'deny',
+      reason: 'use 3 files not 1',
     });
   });
 
