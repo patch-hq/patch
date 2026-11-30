@@ -154,6 +154,7 @@ async function openGemini(
     link,
     toolbox: emptyToolbox(),
     instructions: DEFAULT_VOICE_INSTRUCTIONS,
+    videoSharpness: 'low',
     apiKey: 'k',
     videoSharpness: 'low',
     timeline: timeline(),
