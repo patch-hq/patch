@@ -36,7 +36,7 @@ export const LOOK_BACK_TOOL_NAME = 'look_back';
 export const SWITCH_CHAT_TOOL_NAME = 'switch_chat';
 export const END_CALL_TOOL_NAME = 'end_call';
 export const FIND_CHATS_TOOL_NAME = 'find_chats';
-import { LIST_OPEN_CHATS_TOOL_NAME } from './chatLookup.js';
+import { LIST_OPEN_CHATS_TOOL_NAME, type FindScope } from './chatLookup.js';
 export { LIST_OPEN_CHATS_TOOL_NAME };
 export const CHAT_STATUS_TOOL_NAME = 'chat_status';
 export const SEND_TO_CHAT_TOOL_NAME = 'send_to_chat';
@@ -79,14 +79,16 @@ export const SWITCH_CHAT_DESCRIPTION =
   'their chat. If the name fits no chat or several, the result says so: ask the user which.';
 
 export const FIND_CHATS_DESCRIPTION =
-  "List the user's chats, or find the ones matching a few words of a name or folder. Answers at " +
-  "once with each chat's name, id, whether it is working, and when it was last active. Archived " +
-  'chats are included and marked archived; a message to one brings it back. An empty query ' +
-  'lists the open chats, newest activity first, the first page of what list_open_chats gives.';
+  "Find the user's chats by a few words of a name or folder. Answers at once, grouped under " +
+  'headings: active chats first, then snoozed, hidden and archived, each line saying which it is, ' +
+  'whether the chat is working and when it was last active. The default scope is active chats ' +
+  'only; when none match but snoozed, hidden or archived ones do, the answer says so. Use scope ' +
+  'all to include snoozed, hidden and archived chats; a message to an archived chat brings it ' +
+  'back. An empty query lists the open chats, active ones first. Never read an id aloud.';
 
 export const LIST_OPEN_CHATS_DESCRIPTION =
-  'List the open chats (not archived; hidden and snoozed ones are marked), newest activity ' +
-  'first, a page at a time, each with its name, id, whether it is working and when it was last ' +
+  'List the open chats (not archived), active ones first, then snoozed and hidden ones, each ' +
+  'line saying which it is, newest activity first within each, a page at a time, with whether it is working and when it was last ' +
   'active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true) and job chats (jobs true).';
 
 export const CHAT_STATUS_DESCRIPTION =
@@ -202,7 +204,11 @@ export function voiceAgentTools(opts: {
     stringTool(
       FIND_CHATS_TOOL_NAME,
       FIND_CHATS_DESCRIPTION,
-      { query: 'A few words of the chat name or folder; empty to list the open chats.' },
+      {
+        query: 'A few words of the chat name or folder; empty to list the open chats.',
+        scope:
+          'active (the default, or empty) or all, to include snoozed, hidden and archived chats.',
+      },
       [],
     ),
     stringTool(
@@ -311,7 +317,7 @@ export interface VoiceAgentLink {
     req: { server: string; tool: string; args: Record<string, unknown> },
   ): (outcome: { result: string; isError: boolean }) => void;
   /** Find chats of the account by a few words of name or folder (chatLookup.ts). */
-  findChats(chatId: string, query: string): Promise<string>;
+  findChats(chatId: string, query: string, scope?: FindScope): Promise<string>;
   /** A page of every open chat, newest activity first. */
   listOpenChats(
     chatId: string,

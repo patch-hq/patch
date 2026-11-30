@@ -339,7 +339,7 @@ describe('Gemini Live on a Manager call', () => {
     expect(byId['f1'].result).toContain('Garden planning');
     expect(byId['f2'].result).toContain('drafting');
     // The shared lookup, on the call's own chat (the Manager's).
-    expect(link.findChats).toHaveBeenCalledWith(MANAGER_CHAT_ID, 'garden');
+    expect(link.findChats).toHaveBeenCalledWith(MANAGER_CHAT_ID, 'garden', 'active');
     expect(link.chatStatus).toHaveBeenCalledWith(MANAGER_CHAT_ID, 'garden');
   });
 

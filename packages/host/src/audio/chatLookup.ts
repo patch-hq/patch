@@ -2,7 +2,7 @@
 // and the chat's agent). One implementation for every call, on every provider:
 // the listing and the reads come from the Patch server, so a chat on another
 // host is found and read like one on this host, and hidden, snoozed and
-// archived chats are included and labelled.
+// archived chats are included, grouped after the active ones and labelled.
 
 import { stripVoiceTag } from '../chatRunner.js';
 import { spokenTime } from '@patch/wire';
@@ -39,6 +39,9 @@ export interface ChatEntry {
 
 export const LIST_LIMIT = 8;
 
+/** What find_chats searches: the active chats, or every chat. */
+export type FindScope = 'active' | 'all';
+
 /** Chats in one page of the open-chats list, when the caller names no size. */
 export const OPEN_CHATS_PAGE = 40;
 /** The most chats one page may hold. */
@@ -46,13 +49,36 @@ export const OPEN_CHATS_MAX_PAGE = 200;
 /** The most characters the open-chats roster in a start context may take (cost and latency at every call start); the rest is counted, never dropped silently. */
 export const ROSTER_MAX_CHARS = 4_000;
 
-/** Newest activity first, whatever else a list is sorted on. */
-export function newestFirst<T extends object>(chats: readonly T[]): T[] {
+/** Where a chat is kept: what a voice says about it and where it ranks. */
+export type Shelf = 'active' | 'snoozed' | 'hidden' | 'archived';
+
+/** Shelves in the order a list shows them: active chats first. */
+export const SHELVES: readonly Shelf[] = ['active', 'snoozed', 'hidden', 'archived'];
+
+/** The fields of a chat that say where it is kept. */
+interface ShelfFields {
+  status?: unknown;
+  hidden?: unknown;
+  snoozed?: unknown;
+}
+
+export function shelfOf(c: object): Shelf {
+  const f = c as ShelfFields;
+  if (f.status === 'archived') return 'archived';
+  if (f.hidden === true) return 'hidden';
+  if (f.snoozed === true) return 'snoozed';
+  return 'active';
+}
+
+/** Active chats, then snoozed, hidden, archived; newest activity first within each. The one order every chat list uses. */
+export function rankChats<T extends object>(chats: readonly T[]): T[] {
   const at = (c: T): number => {
     const v = (c as { lastUpdated?: unknown }).lastUpdated;
     return typeof v === 'number' ? v : 0;
   };
-  return [...chats].sort((a, b) => at(b) - at(a));
+  return [...chats].sort(
+    (a, b) => SHELVES.indexOf(shelfOf(a)) - SHELVES.indexOf(shelfOf(b)) || at(b) - at(a),
+  );
 }
 
 /** Narrow the open chats: `hidden` and `jobs` each keep only the true ones, only the false ones, or (omitted) both. */
@@ -72,16 +98,16 @@ export function filterOpen<T extends object>(chats: readonly T[], f: OpenFilter)
 
 /**
  * One page of the open chats (not archived, not deleted; hidden and snoozed
- * included), newest activity first. The one paging every surface of the list
+ * included), ranked by {@link rankChats}, each carrying its `state`. The one paging every surface of the list
  * shares: the Patch tool, the voice tool and an empty find_chats.
  */
 export function pageOpenChats<T extends object>(
   chats: readonly T[],
   offset: number,
   limit: number,
-): { total: number; offset: number; chats: T[]; nextOffset?: number } {
-  const sorted = newestFirst(chats);
-  const page = sorted.slice(offset, offset + limit);
+): { total: number; offset: number; chats: Array<T & { state: Shelf }>; nextOffset?: number } {
+  const sorted = rankChats(chats);
+  const page = sorted.slice(offset, offset + limit).map((c) => ({ ...c, state: shelfOf(c) }));
   const next = offset + page.length;
   return {
     total: sorted.length,
@@ -135,17 +161,9 @@ export function nameableChats(all: ChatEntry[]): ChatEntry[] {
   return all.filter((c) => c.chatId !== MANAGER_CHAT_ID && c.status !== 'deleted');
 }
 
-/** Where a chat is kept, for the voice to say: nothing for an active chat. */
-export function shelf(c: ChatEntry): 'archived' | 'hidden' | 'snoozed' | null {
-  if (c.status === 'archived') return 'archived';
-  if (c.hidden) return 'hidden';
-  if (c.snoozed) return 'snoozed';
-  return null;
-}
-
 /** Of several chats a name fits, the one that is active, when only one is. */
 function onlyCurrent(matches: ChatEntry[]): ChatEntry | undefined {
-  const current = matches.filter((c) => shelf(c) === null);
+  const current = matches.filter((c) => shelfOf(c) === 'active');
   return current.length === 1 ? current[0] : undefined;
 }
 
@@ -183,7 +201,7 @@ export function resolveChat(listing: ChatEntry[], chat: string): ChatEntry {
   throw new ChatLookupError(
     `Several chats match "${wanted}": ${partial
       .slice(0, LIST_LIMIT)
-      .map((c) => `"${displayName(c)}"${shelf(c) ? ` (${shelf(c)})` : ''}`)
+      .map((c) => `"${displayName(c)}"${shelfOf(c) !== 'active' ? ` (${shelfOf(c)})` : ''}`)
       .join(', ')}. Ask the user which one.`,
   );
 }
@@ -226,41 +244,59 @@ function chatDetail(chatState: unknown): ChatDetail {
   };
 }
 
-/** One chat on one line: its name, where it stands (hidden/snoozed say so) and when it was last active. Never an id: the voice reads this aloud. */
+/** One chat on one line: its name, then in brackets where it is kept (active, snoozed, hidden, archived), what it is doing and when it was last active. Never an id: the voice reads this aloud. */
 export function chatLine(c: ChatEntry, now: number): string {
-  const kept = shelf(c);
-  const parts = kept === 'archived' ? [kept] : [statusWords(c.chatStatus)];
-  if (kept === 'hidden' || kept === 'snoozed') parts.push(kept);
+  const kept = shelfOf(c);
+  const parts: string[] = [kept];
+  if (kept !== 'archived') parts.push(statusWords(c.chatStatus));
   if (c.lastUpdated !== undefined)
     parts.push(`last active ${spokenTime(c.lastUpdated, now, accountTimeZone())}`);
-  return `"${displayName(c)}" — ${parts.join(', ')}`;
+  return `"${displayName(c)}" (${parts.join(', ')})`;
+}
+
+const SHELF_HEADINGS: Record<Shelf, string> = {
+  active: 'Active chats:',
+  snoozed: 'Snoozed chats:',
+  hidden: 'Hidden chats:',
+  archived: 'Archived chats:',
+};
+
+/** Ids for calling a tool back, in a block of their own that the voice is told never to say. */
+function idBlock(chats: readonly ChatEntry[]): string[] {
+  return chats.length === 0
+    ? []
+    : [
+        'Ids for calling a tool back, never to be said aloud:',
+        ...chats.map((c) => `${displayName(c)} = ${c.chatId}`),
+      ];
 }
 
 /**
- * The one place a voice-facing list of chats is formatted: a line per chat by
- * name, then the ids in a separate block the tools can be called back with
- * (`chat` takes a name or an id). The voice is told not to say them.
+ * The one place a voice-facing list of chats is formatted: the chats in the
+ * order given, grouped under a plain heading per shelf (active, snoozed,
+ * hidden, archived) with a line per chat by name, then the ids in a separate
+ * block the tools can be called back with (`chat` takes a name or an id).
  */
 export function chatListText(
   chats: readonly ChatEntry[],
   now: number,
   trailer: readonly string[] = [],
 ): string {
-  const lines = chats.map((c) => chatLine(c, now));
-  const refs =
-    chats.length === 0
+  const groups = SHELVES.flatMap((shelf) => {
+    const members = chats.filter((c) => shelfOf(c) === shelf);
+    return members.length === 0
       ? []
-      : [
-          'Ids for calling a tool back, never to be said aloud:',
-          ...chats.map((c) => `${displayName(c)} = ${c.chatId}`),
-        ];
-  return [...lines, ...refs, ...trailer].join('\n');
+      : [SHELF_HEADINGS[shelf], ...members.map((c) => chatLine(c, now))];
+  });
+  return [...groups, ...idBlock(chats), ...trailer].join('\n');
 }
 
-/** How many open chats are hidden, and how many of those a job started. */
-function hiddenCounts(open: readonly ChatEntry[]): { hidden: number; jobs: number } {
-  const hidden = filterOpen(open, { hidden: true });
-  return { hidden: hidden.length, jobs: filterOpen(hidden, { jobs: true }).length };
+/** "3 hidden and 1 archived", for the shelves chats sit on. */
+function shelfCounts(chats: readonly ChatEntry[]): string {
+  return SHELVES.flatMap((shelf) => {
+    const n = chats.filter((c) => shelfOf(c) === shelf).length;
+    return n === 0 ? [] : [`${n} ${shelf}`];
+  }).join(' and ');
 }
 
 /**
@@ -275,9 +311,9 @@ export function openChatsRoster(
   maxChars: number = ROSTER_MAX_CHARS,
 ): string {
   const all = nameableChats([...open]);
-  const active = newestFirst(all.filter((c) => shelf(c) === null));
-  const snoozed = all.filter((c) => shelf(c) === 'snoozed').length;
-  const hidden = all.filter((c) => shelf(c) === 'hidden').length;
+  const active = rankChats(all.filter((c) => shelfOf(c) === 'active'));
+  const snoozed = all.filter((c) => shelfOf(c) === 'snoozed').length;
+  const hidden = all.filter((c) => shelfOf(c) === 'hidden').length;
   const head = `ACTIVE CHATS (${active.length}), newest activity first:`;
   const foot = `Also ${snoozed} snoozed and ${hidden} hidden chats. Use ${LIST_OPEN_CHATS_TOOL_NAME} or ${FIND_CHATS_TOOL_NAME} to look them up.`;
   const shown: ChatEntry[] = [];
@@ -290,7 +326,9 @@ export function openChatsRoster(
   }
   const more = active.length - shown.length;
   const trailer = more > 0 ? [`${more} more active chats: use ${LIST_OPEN_CHATS_TOOL_NAME}`] : [];
-  return [head, chatListText(shown, now, trailer), foot].join('\n');
+  return [head, ...shown.map((c) => chatLine(c, now)), ...idBlock(shown), ...trailer, foot].join(
+    '\n',
+  );
 }
 
 /** A page of the open chats for a voice: lines, then how to get the next page. */
@@ -311,7 +349,7 @@ export function openChatsPageText(
   ];
   const paging =
     page.nextOffset !== undefined
-      ? `Open chats ${page.offset + 1}-${to} of ${page.total}, newest first. For more call ${LIST_OPEN_CHATS_TOOL_NAME} with ${[...args, `offset ${page.nextOffset}`].join(', ')}.`
+      ? `Open chats ${page.offset + 1}-${to} of ${page.total}, active chats first, then snoozed, hidden and archived. For more call ${LIST_OPEN_CHATS_TOOL_NAME} with ${[...args, `offset ${page.nextOffset}`].join(', ')}.`
       : `Open chats ${page.offset + 1}-${to} of ${page.total}: that is all of them.`;
   return chatListText(page.chats, now, [paging]);
 }
@@ -327,7 +365,8 @@ export interface ChatLookupDeps {
 }
 
 export interface ChatLookup {
-  findChats(query: string, callerChatId: string): Promise<string>;
+  /** Chats matching a few words; `scope` `active` (default) leaves out snoozed, hidden and archived chats but says when they match, `all` includes them. */
+  findChats(query: string, callerChatId: string, scope?: FindScope): Promise<string>;
   /** A page of the open chats, newest activity first. */
   listOpenChats(
     callerChatId: string,
@@ -366,29 +405,49 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       return openChatsRoster(await deps.listOpenChats(callerChatId), now());
     },
 
-    async findChats(query, callerChatId) {
+    async findChats(query, callerChatId, scope = 'active') {
+      const wantedShelf = (c: ChatEntry): boolean => scope === 'all' || shelfOf(c) === 'active';
       if (words(query).length === 0) {
-        // The chats the user can see first; the hidden ones are paged with list_open_chats.
+        // The open chats, ranked; the default scope leaves the others to a count.
         const open = nameableChats(await deps.listOpenChats(callerChatId));
-        const visible = openChatsPageText(open, 0, OPEN_CHATS_PAGE, now(), { hidden: false });
-        const { hidden, jobs } = hiddenCounts(open);
-        return hidden === 0
-          ? visible
-          : `${visible}\nAlso ${hidden} hidden open chats (${jobs} of them job chats): call ${LIST_OPEN_CHATS_TOOL_NAME} with hidden true to page them.`;
+        const others = open.filter((c) => !wantedShelf(c));
+        const list = openChatsPageText(open.filter(wantedShelf), 0, OPEN_CHATS_PAGE, now());
+        return others.length === 0
+          ? list
+          : `${list}\nAlso ${shelfCounts(others)} open chats: call ${FIND_CHATS_TOOL_NAME} with scope all, or ${LIST_OPEN_CHATS_TOOL_NAME} to page them.`;
       }
-      const all = nameableChats(await deps.listChats(callerChatId));
       const terms = words(query);
-      const scored = all
+      const scored = nameableChats(await deps.listChats(callerChatId))
         .map((c) => {
           const hay = words(`${displayName(c)} ${c.folder}`);
           return { c, score: terms.filter((t) => hay.some((w) => w.startsWith(t))).length };
         })
-        .filter((x) => terms.length === 0 || x.score > 0)
-        .sort((a, b) => b.score - a.score || (b.c.lastUpdated ?? 0) - (a.c.lastUpdated ?? 0));
+        .filter((x) => x.score > 0);
+      const rank = (xs: typeof scored): ChatEntry[] =>
+        xs
+          .sort(
+            (a, b) =>
+              SHELVES.indexOf(shelfOf(a.c)) - SHELVES.indexOf(shelfOf(b.c)) ||
+              b.score - a.score ||
+              (b.c.lastUpdated ?? 0) - (a.c.lastUpdated ?? 0),
+          )
+          .slice(0, LIST_LIMIT)
+          .map((x) => x.c);
       if (scored.length === 0) return `No chat matches "${query}".`;
+      const shown = scored.filter((x) => wantedShelf(x.c));
+      const others = scored.map((x) => x.c).filter((c) => !wantedShelf(c));
+      if (shown.length === 0) {
+        const verb = others.length === 1 ? 'one does' : 'ones do';
+        return `No active chats match; ${shelfCounts(others)} ${verb}:\n${chatListText(rank(scored), now())}`;
+      }
       return chatListText(
-        scored.slice(0, LIST_LIMIT).map((x) => x.c),
+        rank(shown),
         now(),
+        others.length > 0
+          ? [
+              `Also ${shelfCounts(others)} chats match: call ${FIND_CHATS_TOOL_NAME} with scope all.`,
+            ]
+          : [],
       );
     },
 
