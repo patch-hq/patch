@@ -110,7 +110,7 @@ export function AccountControl({
       testId={testId}
       ariaLabel="Account"
       icon={<UserRound size={18} aria-hidden />}
-      {...(changeLabel === undefined ? { triggerLabel: onNow ?? 'Account' } : {})}
+      {...(changeLabel === undefined ? { triggerLabel: onNow ?? 'Automatic' } : {})}
       // No native tooltip: one already showing when the list opens draws over it,
       // and the Automatic option already names the account in use.
       pending={pending !== undefined}
