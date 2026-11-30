@@ -4707,6 +4707,12 @@ export const ChatPermissionResponseEvent = z
      * option blank.
      */
     answers: z.record(z.string(), z.string()).optional(),
+    /**
+     * Host→surface echo ONLY: `expiry` when nobody answered and the request's
+     * window ran out. Lets the server tell a turn that went on without the
+     * user from one they steered, so it does not ring "finished" for it.
+     */
+    by: z.literal('expiry').optional(),
   })
   .strict();
 export type ChatPermissionResponseEvent = z.infer<typeof ChatPermissionResponseEvent>;

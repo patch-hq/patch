@@ -72,6 +72,11 @@ export class ChatCompletionNotifier {
    * arrive on a machine turn or on no turn at all (a goal being met).
    */
   private readonly owed = new Set<string>();
+  /**
+   * Chats whose question or approval expired unanswered. Nobody is waiting on
+   * the turn that carries on without them, so its finish does not ring.
+   */
+  private readonly expired = new Set<string>();
 
   constructor(deps: ChatCompletionNotifierDeps) {
     this.deps = deps;
@@ -92,6 +97,10 @@ export class ChatCompletionNotifier {
 
   /** Observe the chat stream and notify on each completed or failed turn. */
   observe(event: WireEvent): void {
+    if (event.type === 'chat.permission_response') {
+      if (event.by === 'expiry' && event.chatId !== undefined) this.expired.add(event.chatId);
+      return;
+    }
     // `activity` is the server's own reading, put on by the registry's gate.
     if (event.type !== 'chat.state' || event.activity === undefined) return;
     const chatId = event.chatId;
@@ -124,6 +133,13 @@ export class ChatCompletionNotifier {
     // sends one, and reading that as `user` keeps the behaviour it already had
     // instead of silencing it.
     if (edge && event.turnOrigin !== 'machine') this.owed.add(chatId);
+
+    // The user never answered, so the turn that carried on without them is not
+    // news they are waiting on.
+    if (this.expired.delete(chatId)) {
+      this.owed.delete(chatId);
+      return;
+    }
 
     // spec/09 § A turn the user stopped. A chat the user interrupted did not
     // finish, and saying it did is simply false — they pressed stop, so they

@@ -192,6 +192,36 @@ describe('ChatCompletionNotifier', () => {
       expect(routed).toEqual([]);
     });
 
+    test('a turn that carried on after an expired question does not ring', () => {
+      seedRunning('c1');
+      feed({
+        type: 'chat.permission_response',
+        chatId: 'c1',
+        requestId: 'r1',
+        approve: false,
+        decision: 'deny',
+        by: 'expiry',
+      } as WireEvent);
+      feed(state('c1', { activity: 'idle' }));
+      expect(routed).toEqual([]);
+    });
+
+    test('the silence after an expiry covers one turn, the next rings', () => {
+      seedRunning('c1');
+      feed({
+        type: 'chat.permission_response',
+        chatId: 'c1',
+        requestId: 'r1',
+        approve: false,
+        decision: 'deny',
+        by: 'expiry',
+      } as WireEvent);
+      feed(state('c1', { activity: 'idle' }));
+      feed(state('c1', { activity: 'running' }));
+      feed(state('c1', { activity: 'idle' }));
+      expect(channels()).toEqual(['desktop', 'push']);
+    });
+
     test('a turn that really finished still rings it', () => {
       seedRunning('c1');
       feed(state('c1', { activity: 'idle', turnStopped: false }));
