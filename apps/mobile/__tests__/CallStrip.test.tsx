@@ -255,3 +255,16 @@ describe('a direct call on the strip', () => {
     expect(queryHost(r.root, byTestId('call-mute'))).not.toBeNull();
   });
 });
+
+describe('call strip — video and spend warnings', () => {
+  it('words the spend warning, and when the call ends by itself', async () => {
+    const { costWarningText } = await import('../src/components/CallStrip');
+    expect(costWarningText({ usd: 1.02, passedUsd: 1 })).toBe('This call has passed $1.00.');
+    expect(costWarningText({ usd: 1.9, passedUsd: 1, endsAtUsd: 2 })).toBe(
+      'This call has passed $1.00. The call ends by itself at $2.00.',
+    );
+    expect(costWarningText({ usd: 1.9, endsAtUsd: 2 })).toBe(
+      'This call has cost $1.90. The call ends by itself at $2.00.',
+    );
+  });
+});

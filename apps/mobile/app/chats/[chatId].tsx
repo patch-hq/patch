@@ -38,6 +38,7 @@ import {
   ChevronLeft,
   Search,
   Phone,
+  Video,
   CircleAlert,
   MessageSquare,
   FileText,
@@ -182,6 +183,7 @@ import { draftLinkedChat, linkedChatError } from '../../src/lib/linkedChat';
 import { ContinuationDivider } from '../../src/components/ContinuationDivider';
 import { fixed, fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 import { startCall, startVoiceCall } from '../../src/lib/voiceCall';
+import { startVideoCall } from '../../src/lib/callVideo';
 import { getWs } from '../../src/api/ws';
 import { ASK_USER_QUESTION, isQuestionRowCoveredByCard } from '../../src/lib/askUserQuestion';
 import { goHome } from '../../src/lib/goBack';
@@ -1272,18 +1274,31 @@ function ChatDetailBody(): React.ReactElement {
             <Phone size={20} color={colors.ink} />
           </Pressable>
         ) : null}
+        {experimental && !readOnlyMirror ? (
+          <Pressable
+            testID="chat-video-call"
+            onPress={() => void startVideoCall(chatId)}
+            style={{ padding: space.sm }}
+            accessibilityRole="button"
+            accessibilityLabel="Start video call"
+          >
+            <Video size={20} color={colors.ink} />
+          </Pressable>
+        ) : null}
         {/* Long-press the call button: Call, Hands-free, Voice settings. */}
         <AnchoredMenu
           visible={callMenuOpen}
           onDismiss={() => setCallMenuOpen(false)}
           items={[
             { id: 'call', label: 'Call', testID: 'call-menu-call' },
+            { id: 'video', label: 'Video call', testID: 'call-menu-video' },
             { id: 'hands-free', label: 'Hands-free', testID: 'call-menu-hands-free' },
             { id: 'voice-settings', label: 'Voice settings', testID: 'call-menu-settings' },
           ]}
           onSelect={(id) => {
             setCallMenuOpen(false);
             if (id === 'call') void startCall(chatId);
+            else if (id === 'video') void startVideoCall(chatId);
             else if (id === 'hands-free') startVoiceCall(chatId, 'hands-free');
             else router.push('/settings/voice' as Href);
           }}

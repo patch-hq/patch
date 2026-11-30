@@ -21,7 +21,7 @@ export const PERMISSION_EXPLAINERS: Record<PermissionKind, { title: string; body
   },
   camera: {
     title: 'Camera access',
-    body: 'Patch needs the camera to take a photo to attach to a message, or to scan a pairing QR code.',
+    body: 'Patch needs the camera to take a photo to attach to a message, scan a pairing QR code, or show the voice agent what you see on a video call.',
   },
   photos: {
     title: 'Photo library access',

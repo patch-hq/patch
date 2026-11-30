@@ -13,7 +13,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { MicOff, Pause, PhoneOff, Play } from 'lucide-react-native';
+import { MicOff, Pause, PhoneOff, Play, SwitchCamera, Video, VideoOff } from 'lucide-react-native';
 import { useVoiceStore } from '../stores/voiceStore';
 import { useMicLevelStore } from '../stores/micLevelStore';
 import {
@@ -26,7 +26,10 @@ import {
 import { callModeLabel, formatElapsed, handsFreeHint } from '../lib/callStatus';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { ConnectingLabel, useNow } from './CallParts';
-import { formatCallCost } from '@patch/wire/audio';
+import { formatCallCost, formatUsd } from '@patch/wire/audio';
+import { CallCamera } from './CallCamera';
+import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
+import { useUiStore } from '../stores/uiStore';
 import { agentWorkingLabel } from '@patch/wire/direct-call';
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 
@@ -99,6 +102,8 @@ export function CallStrip(): React.ReactElement | null {
   const addressWord = useVoiceStore((s) => s.callAddressWord);
   const paused = useVoiceStore((s) => s.callPaused) !== null;
   const direct = useVoiceStore((s) => s.callDirect);
+  const video = useVoiceStore((s) => s.callVideo);
+  const warning = useVoiceStore((s) => s.callCostWarning);
   const now = useNow(session !== null && connectedAt !== null);
 
   if (!session) return null;
@@ -248,6 +253,52 @@ export function CallStrip(): React.ReactElement | null {
               <MicOff size={16} color={fixed.stripOn} />
             </Pressable>
             <Pressable
+              testID="call-camera-toggle"
+              onPress={() => {
+                const support = callVideoSupport();
+                if (!support.supported) useUiStore.getState().pushError(support.reason);
+                else if (video !== null) stopCallVideo();
+                else void startCallCamera();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={video !== null ? 'Turn camera off' : 'Turn camera on'}
+              accessibilityState={{ selected: video !== null }}
+              hitSlop={6}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: video !== null ? fixed.stripOn : fixed.stripButton,
+              }}
+            >
+              {video !== null ? (
+                <Video size={16} color={fixed.stripGround} />
+              ) : (
+                <VideoOff size={16} color={fixed.stripOn} />
+              )}
+            </Pressable>
+            {video !== null ? (
+              <Pressable
+                testID="call-camera-flip"
+                onPress={flipCallCamera}
+                accessibilityRole="button"
+                accessibilityLabel="Switch camera"
+                hitSlop={6}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 16,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: fixed.stripButton,
+                }}
+              >
+                <SwitchCamera size={16} color={fixed.stripOn} />
+              </Pressable>
+            ) : null}
+            <Pressable
               testID="call-pause"
               onPress={() => {
                 pauseVoiceCall();
@@ -293,6 +344,12 @@ export function CallStrip(): React.ReactElement | null {
           {error}
         </Text>
       ) : null}
+      {!paused && !failed ? <CallCamera /> : null}
+      {warning !== null && !failed ? (
+        <Text testID="call-cost-warning" style={{ color: fixed.stripText, fontSize: textMin }}>
+          {costWarningText(warning)}
+        </Text>
+      ) : null}
       {note !== null ? (
         <Text
           testID={
@@ -312,4 +369,19 @@ export function CallStrip(): React.ReactElement | null {
       ) : null}
     </View>
   );
+}
+
+/** The spend warning in a sentence (spec/07 § Spend guards): the amount passed, and when the call is about to end. */
+export function costWarningText(w: {
+  usd: number;
+  passedUsd?: number;
+  endsAtUsd?: number;
+}): string {
+  const passed =
+    w.passedUsd === undefined
+      ? `This call has cost ${formatUsd(w.usd)}.`
+      : `This call has passed ${formatUsd(w.passedUsd)}.`;
+  return w.endsAtUsd === undefined
+    ? passed
+    : `${passed} The call ends by itself at ${formatUsd(w.endsAtUsd)}.`;
 }

@@ -131,6 +131,10 @@ interface VoiceState {
   callDirect: DirectCallBarState | null;
   /** What the call has cost so far, as the host last said; null until it has (spec/07 § Call cost). */
   callCost: LiveCallCost | null;
+  /** The camera that is on (spec/07 § Video on a call); null while video is off, which is how every call starts. */
+  callVideo: { facing: 'front' | 'back' } | null;
+  /** The last spend warning the host raised (spec/07 § Spend guards). */
+  callCostWarning: { usd: number; passedUsd?: number; endsAtUsd?: number } | null;
 
   setIncoming(call: IncomingCall | null): void;
   /** Apply a `voice.call` event: add on active, remove on end. */
@@ -140,6 +144,8 @@ interface VoiceState {
   setActive(session: ActiveVoiceSession | null): void;
   setCallReconnecting(on: boolean): void;
   setCallCost(cost: LiveCallCost): void;
+  setCallVideo(video: { facing: 'front' | 'back' } | null): void;
+  setCallCostWarning(w: { usd: number; passedUsd?: number; endsAtUsd?: number }): void;
   /**
    * The open session got its real id and audio URL: swap them in WITHOUT
    * resetting what the user has done since the bar came up (mute, phase).
@@ -184,6 +190,8 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callPaused: null,
   callDirect: null,
   callCost: null,
+  callVideo: null,
+  callCostWarning: null,
   setIncoming(call) {
     set({ incomingCall: call });
   },
@@ -210,11 +218,27 @@ export const useVoiceStore = create<VoiceState>((set) => ({
       callPaused: null,
       callDirect: null,
       callCost: null,
+      callVideo: null,
+      callCostWarning: null,
     });
   },
   setCallReconnecting(on) {
     set((st) => ({
       callReconnectingSince: on ? (st.callReconnectingSince ?? Date.now()) : null,
+    }));
+  },
+  setCallVideo(video) {
+    set({ callVideo: video });
+  },
+  setCallCostWarning(w) {
+    set((st) => ({
+      // The shut-off notice stays once given; a later multiple does not wipe it.
+      callCostWarning: {
+        ...w,
+        ...(w.endsAtUsd === undefined && st.callCostWarning?.endsAtUsd !== undefined
+          ? { endsAtUsd: st.callCostWarning.endsAtUsd }
+          : {}),
+      },
     }));
   },
   setCallCost(cost) {
