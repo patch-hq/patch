@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { discoverClaudeMcpServers } from '../src/claudeConfigMcp.js';
+import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from '../src/claudeConfigMcp.js';
 
 function makeHome(): string {
   return mkdtempSync(join(tmpdir(), 'claude-config-mcp-test-'));
@@ -139,11 +139,11 @@ describe('discoverClaudeMcpServers', () => {
     expect(discoverClaudeMcpServers(folder, home)).toEqual([]);
   });
 
-  it('drops a "patch"-named entry and one shaped without a command', () => {
+  it('drops a "patch"-named entry and an SSE one', () => {
     const home = makeHome();
     writeSettings(home, {
       patch: { command: 'should-be-ignored', args: [], env: {} },
-      remote: { url: 'https://example.com/mcp' },
+      remote: { type: 'sse', url: 'https://example.com/sse' },
     });
     expect(discoverClaudeMcpServers('/wherever', home)).toEqual([]);
   });
@@ -154,5 +154,30 @@ describe('discoverClaudeMcpServers', () => {
     writeFileSync(join(home, '.claude', 'settings.json'), '{ not json');
     writeFileSync(join(home, '.claude.json'), '{ also not json');
     expect(discoverClaudeMcpServers('/wherever', home)).toEqual([]);
+  });
+});
+
+describe('remote entries', () => {
+  it('loads a header-less http entry and reports the ones it cannot load', () => {
+    const home = makeHome();
+    writeSettings(home, {
+      granola: { type: 'http', url: 'https://mcp.granola.ai/mcp' },
+      withheaders: { type: 'http', url: 'https://x.example/mcp', headers: { Authorization: 'x' } },
+      legacy: { type: 'sse', url: 'https://x.example/sse' },
+    });
+    expect(discoverClaudeMcpServers('/f', home)).toEqual([
+      {
+        name: 'granola',
+        url: 'https://mcp.granola.ai/mcp',
+        enabled: true,
+        voice: true,
+        voiceOff: [],
+      },
+    ]);
+    expect(
+      unsupportedClaudeMcpEntries('/f', home)
+        .map((u) => u.name)
+        .sort(),
+    ).toEqual(['legacy', 'withheaders']);
   });
 });

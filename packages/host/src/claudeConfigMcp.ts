@@ -19,8 +19,13 @@
 //      host is not one Claude's own process would run either, so Patch
 //      doesn't run it unattended.
 //
-// Only stdio servers (a `command` to spawn) are representable — remote/SSE
-// entries are skipped, since `McpServerConfig` (spec/03) has no URL shape.
+// Representable: stdio servers (a `command` to spawn) and Streamable HTTP
+// servers (`type: "http"` + `url`, no headers — a header would be a credential
+// `McpServerConfig` has no place for; a bearer token goes in Settings → MCP
+// with a Secret instead). Anything else (SSE, headers, no command or url) is
+// not loaded and is reported by `unsupportedClaudeMcpEntries`, never dropped
+// silently. OAuth sign-in is not run by Patch: an OAuth-only server loads and
+// then fails to connect, loudly, rather than being hidden.
 // Any read that fails (file missing, malformed JSON, wrong shape) contributes
 // nothing rather than throwing: a chat must be able to start with a Claude
 // config that's absent, empty, or briefly being rewritten by another process.
@@ -31,6 +36,9 @@ import { join } from 'node:path';
 import type { McpServerConfig } from '@patch/wire';
 
 type RawServerEntry = {
+  type?: unknown;
+  url?: unknown;
+  headers?: unknown;
   command?: unknown;
   args?: unknown;
   env?: unknown;
@@ -51,11 +59,33 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** Why Patch cannot load a remote-shaped entry; undefined when it can, or when it is stdio. */
+function unsupportedReason(entry: RawServerEntry): string | undefined {
+  if (typeof entry.command === 'string' && entry.command.length > 0) return undefined;
+  if (typeof entry.url !== 'string') return 'no command or url';
+  if (entry.type === 'sse') return 'SSE transport is not supported (use Streamable HTTP)';
+  if (entry.type !== undefined && entry.type !== 'http')
+    return `unknown type "${String(entry.type)}"`;
+  try {
+    new URL(entry.url);
+  } catch {
+    return 'url is not valid';
+  }
+  if (isRecord(entry.headers) && Object.keys(entry.headers).length > 0) {
+    return 'sends custom headers; add it in Settings → MCP with a Secret token instead';
+  }
+  return undefined;
+}
+
 /** Normalise one `claude`-shaped entry, or drop it if it isn't a stdio server. */
 function toMcpServerConfig(name: string, raw: unknown): McpServerConfig | undefined {
   if (!NAME_RE.test(name) || name === 'patch') return undefined;
   if (!isRecord(raw)) return undefined;
   const entry = raw as RawServerEntry;
+  if (unsupportedReason(entry) !== undefined) return undefined;
+  if (typeof entry.url === 'string') {
+    return { name, url: entry.url, enabled: true, voice: true, voiceOff: [] };
+  }
   if (typeof entry.command !== 'string' || entry.command.length === 0) return undefined;
   const args = Array.isArray(entry.args) ? entry.args.filter((a) => typeof a === 'string') : [];
   const env = isRecord(entry.env)
@@ -119,4 +149,29 @@ export function discoverClaudeMcpServers(
   }
 
   return [...merged.values()];
+}
+
+/** Entries Claude's config names that Patch cannot load, with the reason — for the host to report. */
+export function unsupportedClaudeMcpEntries(
+  folder: string,
+  home: string = homedir(),
+): { name: string; reason: string }[] {
+  const out = new Map<string, string>();
+  const scan = (mcpServers: unknown): void => {
+    if (!isRecord(mcpServers)) return;
+    for (const [name, raw] of Object.entries(mcpServers)) {
+      if (!NAME_RE.test(name) || name === 'patch') continue;
+      const reason = isRecord(raw) ? unsupportedReason(raw as RawServerEntry) : 'not an object';
+      if (reason !== undefined) out.set(name, reason);
+    }
+  };
+  const settings = readJsonFile(join(home, '.claude', 'settings.json'));
+  scan(isRecord(settings) ? settings.mcpServers : undefined);
+  const cj = readJsonFile(join(home, '.claude.json'));
+  const cjo = isRecord(cj) ? cj : undefined;
+  scan(cjo?.mcpServers);
+  const projects = isRecord(cjo?.projects) ? cjo.projects : undefined;
+  const project = isRecord(projects) ? projects[folder] : undefined;
+  scan(isRecord(project) ? project.mcpServers : undefined);
+  return [...out].map(([name, reason]) => ({ name, reason }));
 }

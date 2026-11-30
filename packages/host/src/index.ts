@@ -22,7 +22,7 @@ import { setAccountTimeZone } from './accountTime.js';
 import { createSleepWatch } from './sleepWatch.js';
 import { CodexBackend } from './codexBackend.js';
 import { CodexSessions } from './codexSessions.js';
-import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
+import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
 import { ModelEndpointRegistry } from './modelEndpoints.js';
 // Entry point for the patch-daemon process.
 //
@@ -5862,7 +5862,12 @@ async function startHost(
     sessionStoreRoot: config.claudeProjectsRoot,
     // The user's own MCP servers for a folder, from Claude Code's config,
     // shared into every chat's turns whatever its provider.
-    discoverMcpServers: discoverClaudeMcpServers,
+    discoverMcpServers: (folder) => {
+      for (const u of unsupportedClaudeMcpEntries(folder)) {
+        logger.warn({ server: u.name, reason: u.reason }, 'Claude MCP entry not loaded by Patch');
+      }
+      return discoverClaudeMcpServers(folder);
+    },
     secrets: (key) => secretsStore.get(key),
     sessionProbe: (() => {
       const probes: Record<ProviderId, SessionProbe> = {
