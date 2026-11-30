@@ -1384,6 +1384,7 @@ export function ChatRoute({
       approve: boolean,
       answers?: Record<string, string>,
       sessionAllow?: boolean,
+      reason?: string,
     ): void => {
       if (!ws) {
         pushError('not connected');
@@ -1418,7 +1419,14 @@ export function ChatRoute({
                   // tool (sdkBackend `buildCanUseTool`), same as mobile's option 2.
                   decision: 'approve_with_session_allow',
                 }
-              : { type: 'chat.permission_response', chatId, requestId, approve },
+              : {
+                  type: 'chat.permission_response',
+                  chatId,
+                  requestId,
+                  approve,
+                  // A deny may carry the user's own words; the host tells the agent.
+                  ...(!approve && reason ? { decision: 'deny' as const, reason } : {}),
+                },
           (event) => ws.send(event),
         );
         // Optimistically clear the pause locally so the badge + waiting-pill
@@ -2865,6 +2873,7 @@ const TimelineEntry = memo(function TimelineEntry({
     approve: boolean,
     answers?: Record<string, string>,
     sessionAllow?: boolean,
+    reason?: string,
   ): void;
   onApproveAll(): void;
   /** spec/14 § Question prompts — the user's `AskUserQuestion` selections. */
@@ -6742,6 +6751,7 @@ function PermissionCard({
     approve: boolean,
     answers?: Record<string, string>,
     sessionAllow?: boolean,
+    reason?: string,
   ): void;
   onApproveAll(): void;
 }): JSX.Element {
@@ -6782,8 +6792,12 @@ function PermissionCard({
       cardRef.current?.focus();
     }
   }, [resolved, entry.requestId]);
+  const [denying, setDenying] = useState(false);
+  const [denyReason, setDenyReason] = useState('');
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
     if (!entry.requestId || resolved) return;
+    // Typing a reason must not fire the 1/2/3/s shortcuts.
+    if (e.target instanceof HTMLInputElement) return;
     if (e.key === '1') {
       e.preventDefault();
       onPermission(entry.requestId, true);
@@ -6796,7 +6810,7 @@ function PermissionCard({
     }
     if (e.key === '3') {
       e.preventDefault();
-      onPermission(entry.requestId, false);
+      setDenying(true);
       return;
     }
     if (e.key === 's' && offerSessionAllow && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -6829,7 +6843,39 @@ function PermissionCard({
           {permissionCommand(entry.toolArgs)}
         </pre>
       ) : null}
-      {entry.requestId && !resolved ? (
+      {entry.requestId && !resolved && denying ? (
+        <form
+          className="permission-reason"
+          data-testid="permission-reason-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (entry.requestId)
+              onPermission(entry.requestId, false, undefined, undefined, denyReason.trim());
+          }}
+        >
+          <input
+            type="text"
+            autoFocus
+            data-testid="permission-reason-input"
+            placeholder="Tell Claude why (optional)"
+            value={denyReason}
+            onChange={(e) => setDenyReason(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setDenying(false);
+              }
+            }}
+          />
+          <button type="submit" data-testid="permission-deny-confirm">
+            Deny
+          </button>
+          <button type="button" onClick={() => setDenying(false)}>
+            Cancel
+          </button>
+        </form>
+      ) : null}
+      {entry.requestId && !resolved && !denying ? (
         <div className="permission-buttons">
           <button
             type="button"
@@ -6862,10 +6908,7 @@ function PermissionCard({
               <span className="kbd-hint">s</span>
             </button>
           ) : null}
-          <button
-            type="button"
-            onClick={() => entry.requestId && onPermission(entry.requestId, false)}
-          >
+          <button type="button" data-testid="permission-deny" onClick={() => setDenying(true)}>
             Deny <span className="kbd-hint">3</span>
           </button>
           {showBypassEscape ? (

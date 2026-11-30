@@ -2439,6 +2439,18 @@ describe('codec', () => {
     expect(decoded).toEqual(event);
   });
 
+  test('chat.permission_response round-trips a deny with a reason', () => {
+    const event: WireEvent = {
+      type: 'chat.permission_response',
+      chatId: 'c1',
+      requestId: 'req-reason',
+      approve: false,
+      decision: 'deny',
+      reason: 'use the staging db instead',
+    };
+    expect(decode(encode(event))).toEqual(event);
+  });
+
   // spec/14 § Main chat panel — Question prompts: the host's echo of an
   // AskUserQuestion resolution carries what was actually picked, so a
   // surface that did not originate the resolution can still show it.

@@ -14484,6 +14484,8 @@ export class Daemon {
      * the agent is told the question expired rather than that it was refused.
      */
     denyMessage?: string;
+    /** Off the wire (`reason`): the user's own words on a `deny`, told to the agent. */
+    userReason?: string;
     /** Daemon-internal only: who decided, for the history log. Absent → the user. */
     by?: PermissionDecisionBy;
   }): void {
@@ -14583,6 +14585,9 @@ export class Daemon {
         // being relabelled a plain cancel.
         const denyMessage =
           ev.denyMessage ??
+          (ev.decision === 'deny' && ev.userReason !== undefined
+            ? `The user denied this and said: ${ev.userReason}`
+            : undefined) ??
           (ev.decision === 'deny' && pendingEv.request.tool === ASK_USER_QUESTION
             ? QUESTION_CANCELLED_MESSAGE
             : undefined);

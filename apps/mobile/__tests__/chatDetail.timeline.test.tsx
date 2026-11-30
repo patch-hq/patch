@@ -1030,7 +1030,10 @@ describe('permission request', () => {
     const denyBtn = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
       hasText(p, '3. No'),
     )!;
-    denyBtn.props.onPress();
+    actSync(() => denyBtn.props.onPress());
+    // Deny opens the reason box first; nothing is sent until it is confirmed.
+    expect(sendMock).not.toHaveBeenCalled();
+    actSync(() => findHost(r.root, byTestId('permission-deny-confirm'))!.props.onPress());
     expect(sendMock).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'chat.permission_response',
@@ -1039,6 +1042,29 @@ describe('permission request', () => {
         approve: false,
         decision: 'deny',
       }),
+    );
+    expect(sendMock.mock.calls[0]![0]).not.toHaveProperty('reason');
+  });
+
+  it('deny sends the typed reason', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.permission_request',
+      chatId: 'c1',
+      seq: 1,
+      requestId: 'r1',
+      request: { tool: 'Bash', description: 'rm', args: {} },
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    const denyBtn = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
+      hasText(p, '3. No'),
+    )!;
+    actSync(() => denyBtn.props.onPress());
+    actSync(() =>
+      findHost(r.root, byTestId('permission-reason-input'))!.props.onChangeText('  not that dir '),
+    );
+    actSync(() => findHost(r.root, byTestId('permission-deny-confirm'))!.props.onPress());
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.objectContaining({ approve: false, decision: 'deny', reason: 'not that dir' }),
     );
   });
 
@@ -1213,6 +1239,7 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
       hasText(p, '3. No'),
     )!;
     actSync(() => deny.props.onPress());
+    actSync(() => findHost(r.root, byTestId('permission-deny-confirm'))!.props.onPress());
     expect(hasText(r.root, 'Denied')).toBe(true);
     expect(optionsOn(r.root)).toBe(0);
   });

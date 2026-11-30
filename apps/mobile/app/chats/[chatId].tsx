@@ -23,6 +23,7 @@ import {
   Platform,
   Pressable,
   Text,
+  TextInput,
   View,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -1603,6 +1604,151 @@ function ChatDetailBody(): React.ReactElement {
           </Pressable>
         </Pressable>
       </Modal>
+    </View>
+  );
+}
+
+// The Yes / session-allow / No options of a pending permission card. Its own
+// component because Deny opens a reason box, which needs state.
+function PermissionOptions({
+  chatId,
+  entry,
+}: {
+  chatId: string;
+  entry: ChatEventEntry;
+}): React.JSX.Element {
+  const colors = useTheme();
+  const [denying, setDenying] = React.useState(false);
+  const [denyReason, setDenyReason] = React.useState('');
+  return (
+    <View style={{ flexDirection: 'column', marginTop: space.sm }}>
+      {denying ? (
+        <View style={{ gap: space.sm }}>
+          <TextInput
+            testID="permission-reason-input"
+            autoFocus
+            multiline
+            value={denyReason}
+            onChangeText={setDenyReason}
+            placeholder="Tell Claude why (optional)"
+            placeholderTextColor={colors.ink3}
+            style={{
+              color: colors.ink,
+              borderWidth: 1,
+              borderColor: colors.divider,
+              borderRadius: radii.md,
+              padding: space.md,
+              backgroundColor: colors.paperRaised,
+            }}
+          />
+          <Pressable
+            testID="permission-deny-confirm"
+            onPress={() => {
+              if (!entry.requestId) return;
+              const reason = denyReason.trim();
+              permissionDeliveryTracker.send({
+                type: 'chat.permission_response',
+                chatId,
+                requestId: entry.requestId,
+                approve: false,
+                decision: 'deny',
+                ...(reason ? { reason } : {}),
+              });
+              useChatStore.getState().resolvePermission(chatId, entry.requestId, 'deny');
+            }}
+            style={{
+              backgroundColor: colors.paperRaised,
+              borderWidth: 1,
+              borderColor: colors.divider,
+              padding: space.md,
+              borderRadius: radii.md,
+            }}
+          >
+            <Text style={{ ...typography.label, color: colors.ink }}>Deny</Text>
+          </Pressable>
+          <Pressable testID="permission-deny-cancel" onPress={() => setDenying(false)}>
+            <Text style={{ ...typography.label, color: colors.ink2 }}>Cancel</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {(
+        [
+          { key: 'approve', label: 'Yes', approve: true, decision: 'approve' },
+          {
+            key: 'approve_session',
+            // Text mirrors Claude Code's exact option 2 wording (spec/15
+            // § Chat detail). `approve_with_session_allow` tells the
+            // host to add an `updatedPermissions` rule to the SDK's own
+            // session (sdkBackend.ts `buildCanUseTool`), so `tool`
+            // itself stops asking for the rest of the session rather
+            // than just this one call.
+            label: `Yes, allow all ${entry.tool ?? 'tools'} during this session`,
+            approve: true,
+            decision: 'approve_with_session_allow',
+          },
+          {
+            key: 'deny',
+            label: 'No, tell Claude what to do differently',
+            approve: false,
+            decision: 'deny',
+          },
+        ] as const
+      )
+        // Under bypass every call is already allowed; a card here is a
+        // safety check (e.g. a delete) which a session rule does not
+        // silence, so "allow all <tool>" would promise too much.
+        .filter(
+          (opt) =>
+            !denying &&
+            (opt.key !== 'approve_session' ||
+              useChatStore.getState().chats[chatId]?.permissionMode !== 'bypassPermissions'),
+        )
+        .map((opt, i) => (
+          <Pressable
+            key={opt.key}
+            testID={`permission-option-${opt.key}`}
+            onPress={() => {
+              if (!entry.requestId) return;
+              if (opt.key === 'deny') {
+                setDenying(true);
+                return;
+              }
+              permissionDeliveryTracker.send({
+                type: 'chat.permission_response',
+                chatId,
+                requestId: entry.requestId,
+                approve: opt.approve,
+                decision: opt.decision,
+              });
+              // Answer the card here rather than waiting for the host's
+              // echo: the round trip is over the network, and until it lands
+              // the options are still tappable. Local resolve only tracks
+              // approve/deny for display, so session-allow still resolves
+              // as a plain approve here.
+              useChatStore
+                .getState()
+                .resolvePermission(chatId, entry.requestId, opt.approve ? 'approve' : 'deny');
+            }}
+            style={{
+              backgroundColor: opt.approve ? colors.leaf : colors.paperRaised,
+              borderWidth: 1,
+              borderColor: opt.approve ? colors.leaf : colors.divider,
+              paddingVertical: space.md,
+              paddingHorizontal: space.md,
+              borderRadius: radii.md,
+              marginTop: space.sm,
+            }}
+          >
+            <Text
+              style={{
+                ...typography.label,
+                color: opt.approve ? colors.onAccent : colors.ink,
+              }}
+            >
+              {`${i + 1}. ${opt.label}`}
+            </Text>
+          </Pressable>
+        ))}
     </View>
   );
 }
@@ -3639,80 +3785,7 @@ const TimelineItem = React.memo(function TimelineItem({
         {resolved ? (
           <PermissionOutcome chatId={chatId} entry={entry} resolved={resolved} />
         ) : (
-          <View style={{ flexDirection: 'column', marginTop: space.sm }}>
-            {(
-              [
-                { key: 'approve', label: 'Yes', approve: true, decision: 'approve' },
-                {
-                  key: 'approve_session',
-                  // Text mirrors Claude Code's exact option 2 wording (spec/15
-                  // § Chat detail). `approve_with_session_allow` tells the
-                  // host to add an `updatedPermissions` rule to the SDK's own
-                  // session (sdkBackend.ts `buildCanUseTool`), so `tool`
-                  // itself stops asking for the rest of the session rather
-                  // than just this one call.
-                  label: `Yes, allow all ${entry.tool ?? 'tools'} during this session`,
-                  approve: true,
-                  decision: 'approve_with_session_allow',
-                },
-                {
-                  key: 'deny',
-                  label: 'No, tell Claude what to do differently',
-                  approve: false,
-                  decision: 'deny',
-                },
-              ] as const
-            )
-              // Under bypass every call is already allowed; a card here is a
-              // safety check (e.g. a delete) which a session rule does not
-              // silence, so "allow all <tool>" would promise too much.
-              .filter(
-                (opt) =>
-                  opt.key !== 'approve_session' ||
-                  useChatStore.getState().chats[chatId]?.permissionMode !== 'bypassPermissions',
-              )
-              .map((opt, i) => (
-                <Pressable
-                  key={opt.key}
-                  onPress={() => {
-                    if (!entry.requestId) return;
-                    permissionDeliveryTracker.send({
-                      type: 'chat.permission_response',
-                      chatId,
-                      requestId: entry.requestId,
-                      approve: opt.approve,
-                      decision: opt.decision,
-                    });
-                    // Answer the card here rather than waiting for the host's
-                    // echo: the round trip is over the network, and until it lands
-                    // the options are still tappable. Local resolve only tracks
-                    // approve/deny for display, so session-allow still resolves
-                    // as a plain approve here.
-                    useChatStore
-                      .getState()
-                      .resolvePermission(chatId, entry.requestId, opt.approve ? 'approve' : 'deny');
-                  }}
-                  style={{
-                    backgroundColor: opt.approve ? colors.leaf : colors.paperRaised,
-                    borderWidth: 1,
-                    borderColor: opt.approve ? colors.leaf : colors.divider,
-                    paddingVertical: space.md,
-                    paddingHorizontal: space.md,
-                    borderRadius: radii.md,
-                    marginTop: space.sm,
-                  }}
-                >
-                  <Text
-                    style={{
-                      ...typography.label,
-                      color: opt.approve ? colors.onAccent : colors.ink,
-                    }}
-                  >
-                    {`${i + 1}. ${opt.label}`}
-                  </Text>
-                </Pressable>
-              ))}
-          </View>
+          <PermissionOptions chatId={chatId} entry={entry} />
         )}
       </View>
     );

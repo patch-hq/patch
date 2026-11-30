@@ -9370,6 +9370,9 @@ export async function handleServerEvent(
           ...(event.editedNewString !== undefined && event.editedNewString !== null
             ? { editedNewString: event.editedNewString }
             : {}),
+          ...(event.reason !== undefined && event.reason.trim() !== ''
+            ? { userReason: event.reason.trim() }
+            : {}),
         });
         return;
       }
