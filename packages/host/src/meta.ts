@@ -459,6 +459,8 @@ export const ChatMeta = z
      * permission block, or Show. Absent ⇒ not hidden.
      */
     hidden: z.boolean().optional(),
+    /** Hidden by a person (not a job's startHidden): a finished watch brings it back. */
+    hiddenByUser: z.boolean().optional(),
     /**
      * Legacy, no longer read or written: "Hide until complete" was removed. Kept
      * only so a meta.json written by an older host still parses (the schema is strict).

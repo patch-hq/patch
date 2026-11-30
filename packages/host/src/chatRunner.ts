@@ -4899,6 +4899,14 @@ export class Daemon {
       this.hydratedFromDisk.add(chatId);
       this.stampMissingPermissionMode(chatId);
     }
+    // A chat the user hid to wait for this event comes back when it happens,
+    // whether or not the agent remembers to say so (spec/04 § Hidden).
+    if (
+      this.chatState.get(chatId)?.hidden &&
+      this.opts.metaStore.read(chatId)?.hiddenByUser === true
+    ) {
+      await this.setHidden(chatId, false);
+    }
     await this.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
   }
 
@@ -6323,7 +6331,7 @@ export class Daemon {
    * chat is stopped, and hidden is a state of running (NO FALLBACK: the caller
    * is told, not quietly given something else).
    */
-  async setHidden(chatId: string, hidden: boolean): Promise<void> {
+  async setHidden(chatId: string, hidden: boolean, opts: { byUser?: boolean } = {}): Promise<void> {
     const state = this.chatState.get(chatId);
     if (!state) throw new ChatNotFoundError(chatId);
     if (hidden && isReservedSpecialThread(chatId)) {
@@ -6352,6 +6360,7 @@ export class Daemon {
     this.opts.metaStore.update(chatId, (m) => ({
       ...m,
       hidden,
+      hiddenByUser: hidden && opts.byUser === true ? true : undefined,
       updatedAt: m.updatedAt,
     }));
     this.emitState(chatId);
