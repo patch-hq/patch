@@ -12,7 +12,12 @@
 // surface voice modules import this file.
 
 import { z } from 'zod';
-import type { VoiceAgentSetting } from './voiceEngines.js';
+import {
+  LOCAL_MODELS,
+  LocalModelProvider,
+  type LocalModel,
+  type VoiceAgentSetting,
+} from './voiceEngines.js';
 import type { ProviderKeyId } from './provider-keys.js';
 import { LimitedProvider } from './providerLimit.js';
 import { DEFAULT_SPEECH_TO_TEXT, type SpeechToTextEngine } from './speechToTextEngine.js';
@@ -236,15 +241,17 @@ export * from './speechToTextEngine.js';
 
 /**
  * The providers a host reads lists from for Settings → Voice calls: the voice
- * agent providers, and Groq, whose speech to text a direct call can use.
+ * agent providers, Groq (speech to text for a direct call) and Anthropic, which
+ * the Local voice agent's text models come from.
  */
-export const CatalogProvider = z.enum(['gemini', 'openai', 'elevenlabs', 'groq']);
+export const CatalogProvider = z.enum(['gemini', 'openai', 'elevenlabs', 'groq', 'anthropic']);
 export type CatalogProvider = z.infer<typeof CatalogProvider>;
 export const CATALOG_PROVIDER_LABEL: Record<CatalogProvider, string> = {
   gemini: 'Gemini',
   openai: 'OpenAI',
   elevenlabs: 'ElevenLabs',
   groq: 'Groq',
+  anthropic: 'Anthropic',
 };
 
 /**
@@ -266,6 +273,8 @@ export const VoiceCatalogEntry = z.object({
   speechVoices: z.array(CatalogItem).optional(),
   /** Speech to text models (Groq, ElevenLabs). */
   transcriptionModels: z.array(CatalogItem).optional(),
+  /** The provider's text models the Local voice agent offers: its own list narrowed to `LOCAL_MODELS` (OpenAI, Gemini, Anthropic, Groq). */
+  localModels: z.array(CatalogItem).optional(),
   error: z.string().optional(),
   /** Epoch ms of the read. */
   at: z.number().int().nonnegative(),
@@ -276,6 +285,7 @@ export const VoiceCatalog = z.object({
   openai: VoiceCatalogEntry.optional(),
   elevenlabs: VoiceCatalogEntry.optional(),
   groq: VoiceCatalogEntry.optional(),
+  anthropic: VoiceCatalogEntry.optional(),
 });
 export type VoiceCatalog = z.infer<typeof VoiceCatalog>;
 
@@ -315,6 +325,37 @@ export function voiceCatalogView(
   if (failed) return { state: 'failed', message: `${failed.h.hostName}: ${failed.entry.error}` };
   if (accountKeys[provider] === true) return { state: 'loading' };
   return { state: 'no-key' };
+}
+
+/**
+ * The models Settings offers the Local voice agent: for each provider the
+ * account holds a key for, the models that provider's own list returned (kept to
+ * `LOCAL_MODELS`). A provider whose list is loading or failed contributes no
+ * model and says why in `notes`. The model already chosen stays listed, so a
+ * revoked key or a retired model shows as the choice that needs attention, never
+ * as a silent switch.
+ */
+export function localModelChoices(
+  hosts: ReadonlyArray<CatalogHost>,
+  accountKeys: VoiceKeys,
+  chosen: { provider: LocalModelProvider; id: string },
+): { models: LocalModel[]; notes: string[] } {
+  const models: LocalModel[] = [];
+  const notes: string[] = [];
+  for (const provider of LocalModelProvider.options) {
+    if (accountKeys[provider] !== true) continue;
+    const view = voiceCatalogView(provider, hosts, accountKeys);
+    const name = CATALOG_PROVIDER_LABEL[provider];
+    if (view.state === 'failed') notes.push(`Could not read ${name}'s models: ${view.message}`);
+    else if (view.state === 'loading') notes.push(`Loading ${name}'s models…`);
+    else if (view.state === 'ready') {
+      const listed = new Set((view.entry.localModels ?? []).map((m) => m.id));
+      models.push(...LOCAL_MODELS.filter((m) => m.provider === provider && listed.has(m.id)));
+    }
+  }
+  const current = LOCAL_MODELS.find((m) => m.provider === chosen.provider && m.id === chosen.id);
+  if (current !== undefined && !models.includes(current)) models.push(current);
+  return { models, notes };
 }
 
 /** What a voice session is (spec/07): dictation, a voice device, a call in either mode, or a spoken alert. */

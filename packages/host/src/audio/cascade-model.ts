@@ -217,6 +217,8 @@ export function openAiChatModel(opts: OpenAiChatModelOptions): CascadeModel {
 
 export interface AnthropicChatModelOptions {
   model: string;
+  /** Claude 5.5 thinks by default; `low` effort keeps a spoken turn quick (`LOCAL_MODELS`). */
+  reasoningEffort?: 'none' | 'low' | undefined;
   apiKey: KeySource;
   /** Test seam. */
   fetchImpl?: typeof fetch;
@@ -312,6 +314,7 @@ export function anthropicChatModel(opts: AnthropicChatModelOptions): CascadeMode
           model: opts.model,
           max_tokens: ANTHROPIC_MAX_TOKENS,
           stream: true,
+          ...(opts.reasoningEffort === 'low' ? { output_config: { effort: 'low' } } : {}),
           // The system prompt and tools are the same every round of a call: cached.
           system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
           messages,
@@ -409,8 +412,8 @@ export function chatModel(opts: {
   apiKey: KeySource;
   fetchImpl?: typeof fetch;
 }): CascadeModel {
-  const { provider, reasoningEffort, ...rest } = opts;
+  const { provider, ...rest } = opts;
   return provider === 'anthropic'
     ? anthropicChatModel(rest)
-    : openAiChatModel({ provider, reasoningEffort, ...rest });
+    : openAiChatModel({ provider, ...rest });
 }

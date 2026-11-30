@@ -42,7 +42,9 @@ import {
   toneFor,
   setupVoice,
   hostedAgent,
+  localAgent,
   localModelOf,
+  type CatalogProvider,
   type LocalModelProvider,
   type VoiceAgentSetting,
   type VoiceCatalogEntry,
@@ -194,9 +196,7 @@ export interface AudioServerOptions {
    * This host's latest read of a provider's models and voices (voiceCatalog.ts).
    * A stored choice the read no longer lists is refused at session start.
    */
-  getVoiceCatalog?: (
-    provider: Exclude<VoiceAgentSetting['provider'], 'local'>,
-  ) => VoiceCatalogEntry | undefined;
+  getVoiceCatalog?: (provider: CatalogProvider) => VoiceCatalogEntry | undefined;
   /** Each device's own dictation engine, by surface id (`deviceDictation`), read per session. */
   getDeviceDictation?: () => Record<string, DictationEngine> | undefined;
   /**
@@ -1297,12 +1297,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // naming it, never swapped (spec/07 § The voice agent). Checked once
         // the key is known to be here, so a missing key is what is reported.
         const refuseChoice = (): boolean => {
-          const refusal = voiceAgentChoiceRefusal(
-            agent,
-            hostedAgent(agent) === null
-              ? undefined
-              : opts.getVoiceCatalog?.(hostedAgent(agent)!.provider),
-          );
+          const listed = localAgent(agent)?.model.provider ?? hostedAgent(agent)!.provider;
+          const refusal = voiceAgentChoiceRefusal(agent, opts.getVoiceCatalog?.(listed));
           if (refusal === null) return false;
           rejectConn(ws, `${agent.provider}_unavailable`, refusal);
           return true;

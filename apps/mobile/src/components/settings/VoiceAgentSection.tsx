@@ -17,7 +17,7 @@ import {
   backendSetupLine,
   toneFor,
   LOCAL_MODELS,
-  availableLocalModels,
+  localModelChoices,
   engineSetupLine,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
@@ -560,6 +560,7 @@ function HostedAgentRows({
 /** The Local voice agent (spec/07 § The voice agent): what hears, what thinks and what speaks. */
 function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
   const hosts = usePresenceStore((s) => s.hosts);
+  const colors = useTheme();
   const agent = preferences.voiceAgent;
   const local = agent.setups.local;
   const write = (next: LocalSetup): void =>
@@ -575,7 +576,15 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
       : undefined;
   const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
   const keys = useAccountKeys();
-  const models = keys === null ? LOCAL_MODELS : availableLocalModels(keys, local.model);
+  const { models, notes } = localModelChoices(
+    Object.values(hosts).flatMap((h) =>
+      h.host
+        ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
+        : [],
+    ),
+    keys ?? {},
+    local.model,
+  );
   const modelKeyGap =
     keys === null
       ? null
@@ -597,8 +606,21 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
         title="Answers with"
         testID="voice-local-model-row"
         subtitle={
-          modelKeyGap === null ? undefined : (
-            <SetupLine text={modelKeyGap} testID="voice-local-model-key" />
+          modelKeyGap === null && notes.length === 0 ? undefined : (
+            <>
+              {modelKeyGap === null ? null : (
+                <SetupLine text={modelKeyGap} testID="voice-local-model-key" />
+              )}
+              {notes.map((note) => (
+                <Text
+                  key={note}
+                  testID="voice-local-model-status"
+                  style={{ ...typography.meta, color: colors.red }}
+                >
+                  {note}
+                </Text>
+              ))}
+            </>
           )
         }
         stack
