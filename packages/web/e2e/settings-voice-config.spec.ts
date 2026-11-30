@@ -84,7 +84,11 @@ test.describe('Settings — Voice calls', () => {
     await expect(page.getByTestId('voice-agent-model').locator('option')).toHaveText([
       'Gemini 2.5 Flash Native Audio',
     ]);
-    await expect(page.getByTestId('voice-agent-sound')).toHaveCount(0);
+    // The voice in use is shown by name, the provider default marked, so How it sounds is there at once.
+    await expect(page.getByTestId('voice-agent-voice').locator('option:checked')).toHaveText(
+      'Puck (default)',
+    );
+    await expect(page.getByTestId('voice-agent-sound')).toBeVisible();
     await page.getByTestId('voice-agent-voice').selectOption('Kore');
     await expect(page.getByTestId('voice-agent-sound')).toBeVisible();
     // How it sounds is folded until opened.
