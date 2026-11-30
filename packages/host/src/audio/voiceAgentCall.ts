@@ -61,8 +61,6 @@ import type { McpVoiceSet, VoiceToolbox } from './voiceTools.js';
 
 /** The `mcp__<server>__` a voice's own tools carry in the chat, so their box reads "Voice". */
 const VOICE_SERVER = 'voice';
-/** The tool name of the "What it was told" entry. */
-export const TOLD_TOOL_NAME = 'what_it_was_told';
 
 /** What a provider session does for its call. */
 export interface VoiceAgentEngine {
@@ -145,8 +143,6 @@ export class VoiceAgentCall {
   private declared = '';
   /** Patch's own tools' argument schemas, by name, for refusing arguments they do not take. */
   private ownSchemas = new Map<string, ToolSchema>();
-  /** The tools last declared to the provider: what `told` lists. */
-  private toolList: DeclaredTool[] = [];
   private stopWatching: (() => void) | undefined;
 
   constructor(opts: VoiceAgentCallOptions) {
@@ -205,7 +201,6 @@ export class VoiceAgentCall {
     // Patch's own schemas are ours: one that cannot be declared is a bug and fails loudly.
     const declared: DeclaredTool[] = own.map((t) => declare(opts.provider, t));
     this.ownSchemas = new Map(own.map((t) => [t.name, t.schema]));
-    this.toolList = declared;
     const leftOut = new Map<string, string[]>();
     for (const t of mcp.specs) {
       try {
@@ -303,22 +298,6 @@ export class VoiceAgentCall {
     // An agent's call: the reason it rang ends the start context, and is what the voice opens with.
     if (this.opts.callReason === undefined) return context.text;
     return `${context.text}\nThe chat's agent called the user: ${this.opts.callReason.trim()}`;
-  }
-
-  /**
-   * Write what this provider session was told into the chat, as one collapsed
-   * entry after `Call started` (spec/07 § Voice tools in the chat): its
-   * instructions (which end with the start context) and the tools it was given.
-   * Every engine calls it once its session is configured.
-   */
-  told(instructions: string): void {
-    const tools = this.toolList.map((t) => `- ${t.name}: ${t.description}`).join('\n');
-    const done = this.opts.link.recordToolCall(this.chat, {
-      server: VOICE_SERVER,
-      tool: TOLD_TOOL_NAME,
-      args: {},
-    });
-    done({ result: `Instructions\n${instructions}\n\nTools\n${tools}`, isError: false });
   }
 
   /** The provider session is set up: from here context and pushes can be sent. */

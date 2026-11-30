@@ -258,7 +258,7 @@ describe('CascadeSession — tools and hand-offs', () => {
     },
   ];
 
-  test('a tool the voice runs lands in the chat with its result, after what it was told', async () => {
+  test('a tool the voice runs lands in the chat with its result', async () => {
     const lookup: Round = [
       { type: 'tool_calls', calls: [{ id: 'c1', name: 'look_back', args: '{"query":"dentist"}' }] },
     ];
@@ -266,9 +266,6 @@ describe('CascadeSession — tools and hand-offs', () => {
     await open(s);
     await speak(s.session);
     await vi.waitFor(() => expect(s.tts.said).toEqual(['Tuesday.']));
-    expect(
-      s.calls.find((c) => c.startsWith('tool-result:voice__what_it_was_told:ok:Instructions')),
-    ).toBeDefined();
     expect(s.calls).toContain('tool:chat-1:voice__look_back:{"query":"dentist"}');
     expect(s.calls).toContain(
       'tool-result:voice__look_back:ok:found in chat-1: dentist on Tuesday',
