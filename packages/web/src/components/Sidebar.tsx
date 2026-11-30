@@ -1348,7 +1348,7 @@ function BottomNav(): JSX.Element {
     if (e.metaKey || e.ctrlKey) return;
     if (window.innerWidth >= SIDEBAR_AUTO_COLLAPSE_WIDTH) return;
     const row = (e.target as HTMLElement).closest('.nav-row');
-    if (row === null || row.matches('[data-testid="nav-getting-started"]')) return;
+    if (row === null) return;
     if (row.closest('.sidebar-window') !== null) return;
     useUiStore.getState().setSidebarCollapsed(true);
   };
@@ -1412,16 +1412,6 @@ function BottomNav(): JSX.Element {
           >
             Settings
           </OpenableLink>
-          <button
-            type="button"
-            className="nav-row nav-row-icon"
-            data-testid="nav-getting-started"
-            aria-label="Getting started guide"
-            title="Getting started guide"
-            onClick={() => useUiStore.getState().setGuideOpen(true)}
-          >
-            ?
-          </button>
         </div>
       </nav>
     </>
