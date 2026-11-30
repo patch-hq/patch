@@ -70,7 +70,7 @@ test.describe('Settings — Voice calls', () => {
     await expect(page.getByTestId('settings-calls')).toBeVisible();
   });
 
-  test('four providers, Local first; each choice appears once the one before is made', async ({
+  test('four providers, Local first; the model, then the voice and how it sounds', async ({
     page,
   }) => {
     await expect(page.getByTestId('voice-agent-provider').locator('button')).toHaveText([
@@ -84,7 +84,9 @@ test.describe('Settings — Voice calls', () => {
     await expect(page.getByTestId('voice-agent-model').locator('option')).toHaveText([
       'Gemini 2.5 Flash Native Audio',
     ]);
-    await expect(page.getByTestId('voice-agent-sound')).toHaveCount(0);
+    // The voice in use is the provider's own until one is chosen, so how it sounds
+    // is offered as soon as there is a model.
+    await expect(page.getByTestId('voice-agent-sound')).toBeVisible();
     await page.getByTestId('voice-agent-voice').selectOption('Kore');
     await expect(page.getByTestId('voice-agent-sound')).toBeVisible();
     // How it sounds is folded until opened.
