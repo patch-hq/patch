@@ -105,26 +105,6 @@ describe('chatStore reducer', () => {
     expect(tl[0]?.jobTrigger).toBeUndefined();
   });
 
-  it('voice call echo: a persisted turn arriving BEFORE the client transcript-final echo is not duplicated ({dedupeAgainstPersisted: true})', () => {
-    const s = useChatStore.getState();
-    // The host's own turn-persist + broadcast can win the race against the
-    // audio WSS's onTranscriptFinal callback that drives this echo — the
-    // host mints its own localId, so there's nothing here to reconcile by
-    // localId, only content.
-    s.applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'user',
-      content: '[voice • web] what time is it',
-      seq: 3,
-    });
-    s.addLocalMessage('c1', 'what time is it', 'lid-voice-1', undefined, undefined, {
-      dedupeAgainstPersisted: true,
-    });
-    const tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl.filter((e) => e.role === 'user')).toHaveLength(1);
-  });
-
   it("marks words said in a call, the user's and the voice's, and strips the host tag", () => {
     const s = useChatStore.getState();
     s.applyEvent({
@@ -204,40 +184,7 @@ describe('chatStore reducer', () => {
     expect(tl.map((e) => e.seq)).toEqual([1, 2]);
   });
 
-  it("your spoken words are marked whichever arrives first: the live echo or the host's tagged copy", () => {
-    const s = useChatStore.getState();
-    // The echo first, then the host's persisted copy folds into it.
-    s.addLocalMessage('c1', 'what time is it', 'lid-1', undefined, undefined, {
-      dedupeAgainstPersisted: true,
-    });
-    expect(useChatStore.getState().timelines['c1']?.[0]?.voice).toBe(true);
-    s.applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'user',
-      content: '[voice • web] what time is it',
-      seq: 5,
-      localId: 'lid-1',
-    });
-    const tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl.filter((e) => e.role === 'user')).toHaveLength(1);
-    expect(tl[0]).toMatchObject({ content: 'what time is it', seq: 5, voice: true });
-    // An ordinary typed message folded the same way is not marked.
-    s.addLocalMessage('c1', 'typed', 'lid-2');
-    s.applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'user',
-      content: 'typed',
-      seq: 6,
-      localId: 'lid-2',
-    });
-    expect(
-      useChatStore.getState().timelines['c1']?.find((e) => e.seq === 6)?.voice,
-    ).toBeUndefined();
-  });
-
-  it('a typed repeat send with content matching an earlier persisted message is NOT deduped (no dedupeAgainstPersisted)', () => {
+  it('a typed repeat send with content matching an earlier persisted message is NOT deduped', () => {
     const s = useChatStore.getState();
     s.applyEvent({
       type: 'chat.message',
@@ -246,8 +193,7 @@ describe('chatStore reducer', () => {
       content: 'ok',
       seq: 1,
     });
-    // The composer never passes dedupeAgainstPersisted — a genuine repeat
-    // send of identical text must still render as its own message.
+    // A genuine repeat send of identical text must still render as its own message.
     s.addLocalMessage('c1', 'ok', 'lid-repeat');
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl.filter((e) => e.role === 'user')).toHaveLength(2);

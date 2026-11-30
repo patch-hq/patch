@@ -901,21 +901,13 @@ describe('voiceController', () => {
     expect(useVoiceStore.getState().call?.speaker).toBe('YOU');
   });
 
-  it('onTranscriptFinal echoes a non-empty trimmed turn into the chat timeline', async () => {
+  it('onTranscriptFinal writes nothing into the chat: the host’s own message is the transcript', async () => {
     await startVoiceCall('c1');
+    const before = (useChatStore.getState().timelines['c1'] ?? []).length;
     lastCallbacks?.onTranscriptFinal('  hello there  ', true);
     expect(useVoiceStore.getState().call?.transcript).toBe('');
     expect(useVoiceStore.getState().call?.lastLine).toBe('  hello there  ');
-    const tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl.some((e) => 'content' in e && e.content === 'hello there')).toBe(true);
-  });
-
-  it('onTranscriptFinal does not echo an empty/whitespace-only turn', async () => {
-    await startVoiceCall('c1');
-    const before = (useChatStore.getState().timelines['c1'] ?? []).length;
-    lastCallbacks?.onTranscriptFinal('   ', true);
-    const after = (useChatStore.getState().timelines['c1'] ?? []).length;
-    expect(after).toBe(before);
+    expect((useChatStore.getState().timelines['c1'] ?? []).length).toBe(before);
   });
 
   it('onTtsStart labels the speaker from the target chat name', async () => {
@@ -943,7 +935,7 @@ describe('voiceController', () => {
     expect(() => lastCallbacks?.onClose()).not.toThrow();
   });
 
-  it('onTranscriptFinal/onTtsStart resolve the target chat from the closure when the call has already ended (race)', async () => {
+  it('onTranscriptFinal/onTtsStart after the call has ended (race) do not throw', async () => {
     await startVoiceCall('c1');
     const cb = lastCallbacks!;
     endVoiceCall();
@@ -952,8 +944,6 @@ describe('voiceController', () => {
       cb.onTranscriptFinal('late text', true);
       cb.onTtsStart();
     }).not.toThrow();
-    const tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl.some((e) => 'content' in e && e.content === 'late text')).toBe(true);
   });
 
   // ========================= D3 error mapping =============================

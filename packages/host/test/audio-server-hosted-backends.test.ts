@@ -211,8 +211,7 @@ describe('audio server — hosted backends on every app surface', () => {
     const cfg: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...voiceConfig };
     const handle = await startAudioServer({
       makeTimeline: () => ({
-        userSaid() {},
-        beginReply: () => ({ set() {}, finish() {} }),
+        beginTurn: () => ({ set() {}, finish() {} }),
       }),
       voiceAgentLink: fakeVoiceAgentLink().link,
       voiceToolbox: emptyToolbox(),
@@ -307,8 +306,7 @@ describe('audio server — hosted backends on every app surface', () => {
     const s = await start({}, undefined, {
       ...on('gemini'),
       makeTimeline: () => ({
-        userSaid: (chatId, text) => log.push(`user:${chatId}:${text}`),
-        beginReply: (chatId) => {
+        beginTurn: (chatId, role) => {
           let text = '';
           let logged = '';
           return {
@@ -318,7 +316,7 @@ describe('audio server — hosted backends on every app surface', () => {
             finish: () => {
               if (text === logged) return;
               logged = text;
-              log.push(`reply:${chatId}:${text}`);
+              log.push(`${role === 'user' ? 'user' : 'reply'}:${chatId}:${text.trim()}`);
             },
           };
         },
@@ -496,7 +494,7 @@ describe('audio server — hosted backends on every app surface', () => {
         let n = 0;
         return () => {
           if (++n > 1) throw new Error('no timeline for the second session');
-          return { userSaid() {}, beginReply: () => ({ set() {}, finish() {} }) };
+          return { beginTurn: () => ({ set() {}, finish() {} }) };
         };
       })(),
     });

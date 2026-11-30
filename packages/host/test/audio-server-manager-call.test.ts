@@ -240,8 +240,7 @@ describe('audio server — a hosted call to the Manager', () => {
         tts: createKokoro({ backend: 'mock', logger }),
         makeVad: () => new SilentVad(),
         makeTimeline: () => ({
-          userSaid() {},
-          beginReply: () => ({ set() {}, finish() {} }),
+          beginTurn: () => ({ set() {}, finish() {} }),
         }),
         voiceToolbox: emptyToolbox(),
         voiceAgentLink: {

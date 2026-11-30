@@ -71,7 +71,6 @@ import { describeTrigger } from '../lib/jobDescribe.js';
 import { isLocalIdSettled, useChatStore } from '../stores/chatStore.js';
 import { loadTranscript, dropTranscript, setBranch, trimCache } from '../lib/transcriptCache.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
 import { ChatHeader } from '../components/ChatHeader.js';
 import { useGroupDrawsHeaderFor } from '../lib/groupHeaderContext.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -2639,7 +2638,6 @@ export function ChatRoute({
                     {renderEntries(Math.min(windowStart, queuedFrom), queuedFrom)}
                   </>
                 )}
-                <VoiceLiveBubble chatId={chatId} />
                 {showThinking ? (
                   <div
                     className="msg msg-assistant thinking"
@@ -6537,27 +6535,6 @@ function CallMark(): JSX.Element {
     <span className="msg-voice-mark" data-testid="msg-voice" title="Said in a call">
       <Phone size={14} strokeWidth={1.5} aria-label="said in a call" />
     </span>
-  );
-}
-
-/**
- * spec/07 § Latency — the words being spoken on a call, as the user's own
- * bubble at the end of the call's chat, in italics while they are a live
- * guess. Gone the moment the transcript is final; the persisted message takes
- * its place.
- */
-function VoiceLiveBubble({ chatId }: { chatId: string }): JSX.Element | null {
-  const words = useVoiceStore((s) =>
-    s.call !== null && s.call.chatId === chatId ? s.call.transcript : '',
-  );
-  if (words === '') return null;
-  return (
-    <div className="msg msg-user voice-live" data-testid="voice-live-bubble" aria-live="polite">
-      <div className="msg-voice-row">
-        <CallMark />
-        <div className="content">{words}</div>
-      </div>
-    </div>
   );
 }
 

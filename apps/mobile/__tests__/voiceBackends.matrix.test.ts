@@ -119,7 +119,6 @@ beforeEach(() => {
     callMuted: false,
     callError: null,
     callPhase: 'connecting',
-    callTranscriptPartial: '',
     callMode: 'call',
     callEngine: null,
   });

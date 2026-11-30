@@ -37,19 +37,12 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { setActiveWs } from '../api/ws.js';
 import {
-  __setAudioOpenerForTests,
   __setRecorderFactoryForTests,
   startVoiceNote,
   sendVoiceNote,
-  startVoiceCall,
 } from '../lib/voiceController.js';
 import { api } from '../api/rest.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
-import type {
-  AudioSession,
-  AudioSessionCallbacks,
-  OpenAudioSessionOpts,
-} from '../lib/audioSession.js';
 import type { ChatRow } from '../stores/types.js';
 
 // EditorRail lazy-loads @monaco-editor/react only when the diff editor mounts
@@ -120,28 +113,6 @@ function sentInputs(fake: FakeWs): Array<{ chatId: string; message: string; loca
     message: string;
     localId: string;
   }>;
-}
-
-// ---------------------------------------------------------------------------
-// Fake audio-session opener (voice). Captures the callbacks voiceController
-// wires up so a test can drive onTranscriptFinal exactly as the host's STT
-// would — WITHOUT a real WSS / getUserMedia / the host audio plane.
-// ---------------------------------------------------------------------------
-let audioCallbacks: AudioSessionCallbacks | null = null;
-function fakeOpener(opts: OpenAudioSessionOpts): Promise<AudioSession> {
-  audioCallbacks = opts.callbacks;
-  return Promise.resolve({
-    sessionId: 'sess-int',
-    chatId: opts.chatId,
-    setMuted: () => {},
-    setSessionMode: () => {},
-    speak: () => {},
-    sendPcm: () => {},
-    finishDictation: () => {},
-    isMuted: () => false,
-    send: () => true,
-    end: () => {},
-  });
 }
 
 function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
@@ -279,8 +250,6 @@ beforeEach(() => {
   document.head.innerHTML = '<link rel="icon" href="/app/favicon.svg" />';
   FakeWs.instances = [];
   (globalThis as unknown as { WebSocket: typeof FakeWs }).WebSocket = FakeWs;
-  audioCallbacks = null;
-  __setAudioOpenerForTests(fakeOpener);
   __setRecorderFactoryForTests(async () => stubRecording());
   voiceNoteSpy = vi
     .spyOn(api, 'voiceNote')
@@ -307,7 +276,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  __setAudioOpenerForTests(null);
   __setRecorderFactoryForTests(null);
   voiceNoteSpy.mockRestore();
   deliveryTracker.reset();
@@ -409,23 +377,28 @@ describe('integration: voice-note full loop (the bug)', () => {
 });
 
 // ===========================================================================
-// Scenario 3 — a VOICE CALL turn: the spoken YOU line renders in the transcript.
-// Regression guard for the path that already works (voiceController startVoiceCall
-// → onTranscriptFinal → addLocalMessage).
+// Scenario 3 — a VOICE CALL turn: the host writes the spoken YOU line into the
+// chat as it streams, and the transcript shows it as an ordinary bubble that
+// grows in place.
 // ===========================================================================
 describe('integration: voice-call turn renders the spoken line', () => {
-  it('echoes the spoken YOU line into the transcript', async () => {
-    await mountApp('/chats/c1', [makeRow('c1')]);
-
-    await act(async () => {
-      await startVoiceCall('c1');
-    });
-    expect(audioCallbacks).not.toBeNull();
-    act(() => {
-      audioCallbacks!.onTranscriptFinal('what is the weather today', true);
-    });
-
+  it('shows the host’s spoken YOU line as one bubble that grows', async () => {
+    const { fake } = await mountApp('/chats/c1', [makeRow('c1')]);
+    const said = (content: string) =>
+      act(() => {
+        fake.receive({
+          type: 'chat.message',
+          chatId: 'c1',
+          seq: 0,
+          role: 'user',
+          content: `[voice • web] ${content}`,
+        } as WireEvent);
+      });
+    said('what is the');
+    await waitFor(() => expect(bubbleTexts()).toContain('what is the'));
+    said('what is the weather today');
     await waitFor(() => expect(bubbleTexts()).toContain('what is the weather today'));
+    expect(bubbleTexts().filter((t) => t.includes('what is the'))).toHaveLength(1);
     const userMsg = bubbles().find((b) => b.classList.contains('msg-user'));
     expect(userMsg?.textContent).toContain('what is the weather today');
   });

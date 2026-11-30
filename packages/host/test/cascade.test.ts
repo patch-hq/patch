@@ -110,16 +110,21 @@ function fakeStt(texts: string[]): WhisperBackend {
 
 class Timeline {
   log: string[] = [];
-  userSaid(chatId: string, text: string): void {
-    this.log.push(`user:${text}`);
-  }
-  beginReply(): { set(text: string): void; finish(): void } {
+  /** Every text a turn was set to, as `role:text`: what the chat showed as it grew. */
+  writes: string[] = [];
+  beginTurn(
+    _chatId: string,
+    role: 'user' | 'assistant',
+  ): { set(text: string): void; finish(): void } {
     let text = '';
     let done = '';
     return {
-      set: (t) => (text = t),
+      set: (t) => {
+        this.writes.push(`${role}:${t.trim()}`);
+        text = t;
+      },
       finish: () => {
-        if (text !== done) this.log.push(`reply:${text.trim()}`);
+        if (text !== done) this.log.push(`${role === 'user' ? 'user' : 'reply'}:${text.trim()}`);
         done = text;
       },
     };
@@ -202,6 +207,31 @@ describe('CascadeSession — a turn', () => {
     expect(s.model.requests[0]!.toolNames).toEqual(
       expect.arrayContaining(['pass_to_agent', 'check_status', 'send_to_chat', 'end_call']),
     );
+  });
+
+  test('the user’s words are in the chat while they are still speaking, then settle on the final reading', async () => {
+    let live: (t: string) => void = () => undefined;
+    const stt = {
+      ...fakeStt(['what time is it']),
+      openLiveStream: (onText: (t: string) => void) => {
+        live = onText;
+        return { push: () => undefined, close: () => undefined };
+      },
+    } as unknown as WhisperBackend;
+    const s = setup([[text('Half past two.'), usage(900, 12)]], { stt });
+    await open(s);
+    for (let i = 0; i < 10; i++) await s.session.onMicFrame(loud());
+    live('what time');
+    live('what time is');
+    expect(s.timeline.writes).toEqual(['user:what time', 'user:what time is']);
+    expect(s.timeline.log).toEqual([]);
+    for (let i = 0; i < 20; i++) await s.session.onMicFrame(quiet());
+    await vi.waitFor(() => expect(s.timeline.log[0]).toBe('user:what time is it'));
+    expect(s.timeline.writes.slice(0, 3)).toEqual([
+      'user:what time',
+      'user:what time is',
+      'user:what time is it',
+    ]);
   });
 
   test('starts speaking on the first sentence while the model is still writing', async () => {

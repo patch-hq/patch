@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 
 // spec/07 § 2. Voice call, § Latency, § The fast voice and the chat's agent,
 // § Call cost — a call is the chat it was started on, spoken. Real browser,
-// real CSS, dev harness (no backend): the user's words appear as THEIR bubble
-// in the chat while they speak, the call control shows the call is on, the
+// real CSS, dev harness (no backend): spoken turns are ordinary bubbles in
+// the chat that grow in place, the call control shows the call is on, the
 // bar says what the line is doing without repeating the words, and on the
 // desktop shell it clears the window controls.
 
@@ -13,7 +13,6 @@ const CALL = `/app/dev-harness.html?chat=${CHAT}&voice=call`;
 type VoiceStoreHandle = {
   getState(): {
     setCallTranscript(t: string): void;
-    setCallChat(id: string): void;
     setCallPhase(p: string): void;
   };
 };
@@ -55,33 +54,51 @@ test.describe('a call is the chat, spoken', () => {
     await expect(page.getByTestId('voice-bar')).toHaveCount(0);
   });
 
-  test("the words being spoken appear at once as the user's own bubble, in italics", async ({
+  test('a spoken turn is an ordinary bubble that grows in place as the words stream', async ({
     page,
   }) => {
     await page.goto(CALL);
-    await voice(page, 'setCallTranscript', 'add milk to');
-    const bubble = page.getByTestId('voice-live-bubble');
-    await expect(bubble).toBeVisible();
-    await expect(bubble).toHaveText('add milk to');
-    // It is a user bubble — the same green box as a typed message.
-    await expect(bubble).toHaveClass(/msg-user/);
+    const spoken = (content: string, role: 'user' | 'assistant', seq: number) =>
+      emit(page, {
+        type: 'chat.message',
+        chatId: CHAT,
+        role,
+        content: `[voice • web] ${content}`,
+        seq,
+        createdAt: 1_000,
+      });
+    await spoken('add milk to', 'user', 9101);
+    const stream = page.getByTestId('chat-stream');
+    const bubble = stream.locator('.msg-user.voice');
+    await expect(bubble).toHaveCount(1);
+    await expect(bubble.locator('.content')).toHaveText('add milk to');
+    // Tag stripped, the small phone mark kept, typed-message typography (no italics).
+    await expect(bubble.getByTestId('msg-voice')).toHaveCount(1);
     const style = await bubble.locator('.content').evaluate((el) => getComputedStyle(el).fontStyle);
-    expect(style).toBe('italic');
-    // Inside the chat, as its last entry.
-    const inStream = await bubble.evaluate((el) => !!el.closest('[data-testid="chat-stream"]'));
-    expect(inStream).toBe(true);
-    // The bar shows the words in flight on its second line, as the phone does.
-    await expect(page.getByTestId('voice-bar-note')).toContainText('You: ');
+    expect(style).toBe('normal');
 
-    // Final: the live bubble goes, the transcript is no longer a preview.
-    await voice(page, 'setCallTranscript', '');
-    await expect(bubble).toHaveCount(0);
+    // More words arrive for the same message: the same bubble grows, none is added.
+    await spoken('add milk to the shopping list', 'user', 9101);
+    await expect(bubble).toHaveCount(1);
+    await expect(bubble.locator('.content')).toHaveText('add milk to the shopping list');
+
+    // The voice's reply is its own bubble beneath, grown the same way.
+    await spoken('Adding', 'assistant', 9102);
+    await spoken('Adding it now.', 'assistant', 9102);
+    const reply = stream.locator('.msg-assistant.voice');
+    await expect(reply).toHaveCount(1);
+    await expect(reply.locator('.content')).toHaveText('Adding it now.');
+
+    // The bar says what the line is doing and carries no captions.
+    await expect(page.getByTestId('voice-bar-note')).toHaveCount(0);
+    // No surface-local live bubble exists any more.
+    await expect(page.getByTestId('voice-live-bubble')).toHaveCount(0);
   });
 
-  test("the live bubble belongs to the call's chat only", async ({ page }) => {
+  test('the bar shows no words while the user speaks', async ({ page }) => {
     await page.goto(CALL);
-    await voice(page, 'setCallChat', 'some-other-chat');
-    await voice(page, 'setCallTranscript', 'hello');
+    await voice(page, 'setCallTranscript', 'add milk to');
+    await expect(page.getByTestId('voice-bar')).not.toContainText('add milk');
     await expect(page.getByTestId('voice-live-bubble')).toHaveCount(0);
   });
 

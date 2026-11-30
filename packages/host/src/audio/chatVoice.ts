@@ -71,8 +71,8 @@ export function voiceLocalId(source: VoiceTurnSource): string {
   return `voice-${suffix}-${Date.now()}-${randomUUID().slice(0, 8)}`;
 }
 
-/** How often a reply being spoken is rewritten into the chat as it grows. */
-const VOICE_REPLY_WRITE_MS = 250;
+/** How often a turn being spoken, the user's or the voice's, is rewritten into the chat as it grows. */
+const VOICE_TURN_WRITE_MS = 300;
 
 /** Where a hand-off stands, as recorded in the chat (spec/14 § Hand-off rows). */
 export type VoiceHandoffRecord = Omit<ChatVoiceHandoffEvent, 'type' | 'seq' | 'branchId'>;
@@ -809,17 +809,8 @@ export function createChatVoice(deps: {
         }
       };
       return {
-        userSaid(chatId, text) {
-          // Silence and noise transcribe as '' or '…': not something the user said.
-          if (!/[\p{L}\p{N}]/u.test(text)) return;
-          guard('the spoken words', chatId, () =>
-            asVoice(() =>
-              daemon.recordVoiceMessage({ chatId, role: 'user', content: `${tag}${text}` }),
-            ),
-          );
-        },
-        beginReply(chatId) {
-          // The reply is one message at its seq from its first word: the first
+        beginTurn(chatId, role) {
+          // A turn is one message at its seq from its first words: the first
           // text writes it, every later text updates that same message. Updates
           // are spaced out so a provider streaming word by word does not write
           // a log line per word; `finish` writes the last one.
@@ -832,27 +823,18 @@ export function createChatVoice(deps: {
             timer = undefined;
             const said = latest.trim();
             if (said === '' || said === written) return;
+            // Silence and noise transcribe as '' or '…': not something said.
+            if (seq === undefined && !/[\p{L}\p{N}]/u.test(said)) return;
             written = said;
-            // Tagged like the user's words, so every surface can mark it as spoken.
+            // Tagged, so every surface can mark it as spoken.
             const content = `${tag}${said}`;
-            guard('the spoken reply', chatId, () =>
+            guard('the spoken words', chatId, () =>
               asVoice(() => {
                 if (seq === undefined) {
                   at = now();
-                  seq = daemon.recordVoiceMessage({
-                    chatId,
-                    role: 'assistant',
-                    content,
-                    createdAt: at,
-                  });
+                  seq = daemon.recordVoiceMessage({ chatId, role, content, createdAt: at });
                 } else {
-                  daemon.updateVoiceMessage({
-                    chatId,
-                    role: 'assistant',
-                    seq,
-                    content,
-                    createdAt: at,
-                  });
+                  daemon.updateVoiceMessage({ chatId, role, seq, content, createdAt: at });
                 }
               }),
             );
@@ -861,7 +843,7 @@ export function createChatVoice(deps: {
             set(text) {
               latest = text;
               if (seq === undefined) write();
-              else timer ??= setTimeout(write, VOICE_REPLY_WRITE_MS);
+              else timer ??= setTimeout(write, VOICE_TURN_WRITE_MS);
             },
             finish() {
               if (timer) clearTimeout(timer);

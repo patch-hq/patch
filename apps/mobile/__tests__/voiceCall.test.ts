@@ -89,7 +89,6 @@ beforeEach(() => {
     callMuted: false,
     callError: null,
     callPhase: 'connecting',
-    callTranscriptPartial: null as unknown as string,
   });
   useUiStore.setState({ errors: [] });
 });
@@ -502,23 +501,20 @@ describe('audio WS message dispatch', () => {
     expect(useVoiceStore.getState().callPhase).toBe('thinking');
   });
 
-  it('audio.transcript_partial sets phase=transcribing + the partial text', async () => {
+  it('audio.transcript_partial sets phase=transcribing (the words themselves reach the chat from the host)', async () => {
     const sock = await openCall();
     sock.emitMessage(
       JSON.stringify({ type: 'audio.transcript_partial', sessionId: 'sess-1', text: 'hel' }),
     );
     expect(useVoiceStore.getState().callPhase).toBe('transcribing');
-    expect(useVoiceStore.getState().callTranscriptPartial).toBe('hel');
   });
 
-  it('audio.transcript_final sets phase=thinking + clears the partial', async () => {
+  it('audio.transcript_final sets phase=thinking', async () => {
     const sock = await openCall();
-    useVoiceStore.getState().setCallTranscriptPartial('hel');
     sock.emitMessage(
       JSON.stringify({ type: 'audio.transcript_final', sessionId: 'sess-1', text: 'hello' }),
     );
     expect(useVoiceStore.getState().callPhase).toBe('thinking');
-    expect(useVoiceStore.getState().callTranscriptPartial).toBe('');
   });
 
   it('audio.tts_end (no bargedIn) sets phase=listening', async () => {

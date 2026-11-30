@@ -137,7 +137,7 @@ The voice agent and the chat's agent are separate models, so neither inherits th
 
 Open the chat in text later and the whole conversation, including the parts the voice agent handled alone, is there, and the chat's agent knows about them.
 
-Words said in a call read differently from typed ones. On web, the user's spoken words, the voice agent's replies and a direct call's read-aloud replies are drawn in italics with a filled round call badge, level with the first line, leading the text, on the message's own side. Web and mobile draw all of this the same way.
+Words said in a call are ordinary messages — the user's on their side, the voice's on its own, in the same typography as typed ones, not italic — marked only by a small outline call icon in the gutter beside the message. Web and mobile draw all of this the same way.
 
 ### Call cost
 
@@ -243,7 +243,7 @@ On a host-speech conversation or a direct call, time-to-first-audio for a reply 
 
 A voice agent call has no separate speech stage to warm — the provider's session is already speech-to-speech — so the voice agent answers at its own speed, and a hand-off never delays it.
 
-The user's words appear in the chat timeline as they speak, on every kind of call. On web and desktop that is an in-progress user message at the end of the call's chat, its text the live partial transcript in italics; on mobile it is the call bar docked above that chat's composer (`15-design-mobile.md` § Voice states). It becomes an ordinary user message when the transcript is final, and is replaced by the persisted message when that arrives, with the `[voice • …]` tag stripped for display. An utterance a hands-free session discarded is removed from the timeline rather than kept. The reply streams into the timeline beneath it like any agent reply.
+Every spoken turn, the user's and the voice's, appears in the chat as soon as its first words arrive and grows in place as the transcript streams, on every kind of call and every engine. One mechanism does it for all of them: the host writes the turn into the chat as one message when its first words arrive (`chat.message` at its own seq, tagged `[voice • …]`) and rewrites that same message at that seq as more words come, at most every 300 ms, and once more when the turn ends. Every surface — web, desktop, Android, any other device following the chat — therefore sees the same live text from the chat's own record; no surface keeps a caption or an echo of its own, and the call bar and the phone's call strip carry no words. The provider's transcript is the source: Gemini and OpenAI stream the user's words as they are transcribed, Local streams its speech-to-text's live words, and ElevenLabs gives the user's words once, whole, so that turn lands whole. In `hands-free` a turn opens in the chat only once its words so far are addressed (§ Session modes), so speech meant for someone else in the room is never written; on a call that recognises speakers, who spoke is settled first and the user's words are written whole. An interruption cuts the voice's message in place with `…`. The reply streams into the chat beneath the user's words like any agent reply.
 
 ### Live transcript
 

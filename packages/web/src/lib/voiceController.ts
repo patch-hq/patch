@@ -526,8 +526,6 @@ async function openCallSession(
           s.setCallLine('YOU', t);
         },
         onTranscriptFinal: (t, addressed) => {
-          // Not gated on the session being current: words the host already
-          // committed land in the chat even if the call was paused or ended.
           if (current()) heardSomething();
           const s = useVoiceStore.getState();
           s.setCallTranscript('');
@@ -541,24 +539,6 @@ async function openCallSession(
           l.turn('transcript');
           s.setCallUnaddressed(null);
           s.setCallLine('YOU', t);
-          // Echo the spoken turn into the chat timeline — a call has no composer
-          // to render it optimistically, so without this the user never sees
-          // what they said. Reuses the typed-input path (addLocalMessage), so it
-          // reconciles with the persisted copy on replay by content + localId.
-          const text = t.trim();
-          if (text) {
-            const target = s.call?.chatId ?? chatId;
-            const localId = `voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-            const store = useChatStore.getState();
-            store.addLocalMessage(target, text, localId, undefined, undefined, {
-              dedupeAgainstPersisted: true,
-            });
-            // The spoken turn is already committed to the host, and this echo is
-            // not deliveryTracker-managed (no live user `chat.message` will clear
-            // it), so retire the optimistic "Sending…" mark immediately — otherwise
-            // it sticks forever next to a completed reply (same fix as the note path).
-            store.clearDelivery(target, localId);
-          }
         },
         onState: (st, sessionId) => {
           // The host's first turn state is it acknowledging the session.

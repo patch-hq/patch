@@ -129,8 +129,7 @@ describe('audio server — voice config matrix selection', () => {
     const voiceConfig: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...opts.voiceConfig };
     const handle = await startAudioServer({
       makeTimeline: () => ({
-        userSaid() {},
-        beginReply: () => ({ set() {}, finish() {} }),
+        beginTurn: () => ({ set() {}, finish() {} }),
       }),
       voiceAgentLink: fakeVoiceAgentLink().link,
       voiceToolbox: emptyToolbox(),

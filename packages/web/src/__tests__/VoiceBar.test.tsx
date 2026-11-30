@@ -146,7 +146,7 @@ describe('voice bar', () => {
     open('hands-free', { transcript: 'patch what is agent two' });
     render(<VoiceBar />);
     expect(state()).toBe('hearing');
-    expect(note()).toBe('You: patch what is agent two');
+    expect(screen.getByTestId('voice-bar')).not.toHaveTextContent('what is agent two');
   });
 
   it('shows a dropped utterance as heard-not-sent, then returns to waiting', () => {
