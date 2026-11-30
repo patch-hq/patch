@@ -97,15 +97,13 @@ describe('call modes', () => {
     expect(useChatStore.getState().timelines['c1'] ?? []).toHaveLength(0);
   });
 
-  it('an addressed utterance clears the heard line and lands in the chat', async () => {
+  it('an addressed utterance clears the heard line; the chat gets it from the host stream, not a local echo', async () => {
     await startVoiceCall('c1', 'hands-free');
     lastCallbacks?.onTranscriptFinal('not for you', false);
     lastCallbacks?.onTranscriptFinal('patch what is agent two doing', true);
     expect(useVoiceStore.getState().call?.unaddressed).toBeNull();
-    const timeline = useChatStore.getState().timelines['c1'] ?? [];
-    expect(
-      timeline.some((e) => 'content' in e && e.content === 'patch what is agent two doing'),
-    ).toBe(true);
+    // The host streams the spoken turn into the chat; the call no longer echoes it locally.
+    expect(useChatStore.getState().timelines['c1'] ?? []).toHaveLength(0);
   });
 
   it('clears the call state when the audio socket closes because the call moved device', async () => {
