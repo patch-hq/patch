@@ -78,6 +78,26 @@ describe('deriveAccountState (spec/10 § Account states)', () => {
     ).toEqual({ state: 'ready' });
   });
 
+  it('a later reading showing credit lifts a limit that stated a reset', () => {
+    const refusal = { kind: 'limit' as const, until: NOW + 100, message: 'limit', at: NOW };
+    expect(deriveAccountState({ hasCredential: true, refusal }, NOW + 1)).toEqual({
+      state: 'limited',
+      until: NOW + 100,
+    });
+    expect(
+      deriveAccountState(
+        { hasCredential: true, refusal, usage: { at: NOW - 1, session: win() } },
+        NOW + 2,
+      ),
+    ).toEqual({ state: 'limited', until: NOW + 100 });
+    expect(
+      deriveAccountState(
+        { hasCredential: true, refusal, usage: { at: NOW + 1, session: win() } },
+        NOW + 2,
+      ),
+    ).toEqual({ state: 'ready' });
+  });
+
   it('a stated reset that has passed no longer limits', () => {
     const refusal = { kind: 'limit' as const, until: NOW - 1, message: 'limit', at: NOW - 100 };
     expect(deriveAccountState({ hasCredential: true, refusal }, NOW)).toEqual({ state: 'ready' });

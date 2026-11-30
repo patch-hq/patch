@@ -37,7 +37,7 @@ Each account has exactly one state, derived from the provider's own signals as t
 
 - Ready.
 - Near limit — usable, with a pool past its provider's warning level or estimated to run out soon.
-- Limited until a reset time — a temporary limit with the reset the provider stated. A pool at 98% or more of a still-future reset counts as limited (readings round; Claude has refused at 99%). A limit that states no reset is limited until a usage reading shows credit.
+- Limited until a reset time — a temporary limit with the reset the provider stated. A pool at 98% or more of a still-future reset counts as limited (readings round; Claude has refused at 99%). A limit is lifted by a usage reading taken after the refusal that shows credit, whether or not the refusal stated a reset; a limit that states no reset otherwise lasts until such a reading.
 - Out — billing or credit that needs the user (no plan, a balance at zero, a spend cap the user must raise).
 - Signed out — the credential is absent, expired or refused, including a token revoked while its stored expiry says otherwise.
 - Broken — anything else the provider reports wrong with the account, shown in the provider's words.
