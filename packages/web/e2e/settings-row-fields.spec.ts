@@ -26,8 +26,10 @@ const FIELDS = [
 async function openPage(page: Page, name: string): Promise<void> {
   await page.goto(settingsUrl(name));
   await expect(page.locator('.set-page')).toBeVisible();
-  // The speech voices are the ones a host reports it can read out (host.ttsVoices).
+  // The speech voices are the ones a host reports it can read out (host.ttsVoices),
+  // and the select sits in the "Spoken alerts" disclosure under More.
   if (name === 'voice') {
+    await page.getByTestId('settings-spoken-speech-toggle').click();
     await reportHost(page, {
       ttsVoices: {
         kokoro: {
