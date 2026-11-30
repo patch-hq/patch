@@ -40,6 +40,15 @@ vi.mock('../src/api/rest', () => ({
     revoke: vi.fn(),
     surfacePairStart: vi.fn(),
     addVoiceDevice: vi.fn(),
+    tv: vi.fn().mockResolvedValue({
+      bedtimeStart: '22:00',
+      bedtimeEnd: '08:00',
+      bedtimeEndIsDefault: true,
+      pinSet: false,
+      lockedReason: null,
+      problem: null,
+      tvs: [],
+    }),
   },
 }));
 

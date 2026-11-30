@@ -714,7 +714,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         "Control the TV: play, pause, seek (seconds from the start), volume (0 to 100), standby, wake. Play and wake are refused during the TV's bedtime unless the PIN has been entered on the TV that night.",
       inputSchema: {
         tv: z.string().optional().describe(TV_WHICH),
-        command: z.enum(['play', 'pause', 'seek', 'volume', 'standby', 'wake']),
+        command: z
+          .enum(['play', 'pause', 'seek', 'volume', 'standby', 'wake'])
+          .describe('What to do. seek and volume need a value.'),
         value: z.number().optional().describe('Seconds for seek; 0 to 100 for volume.'),
       },
     },
