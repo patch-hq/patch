@@ -6876,6 +6876,13 @@ export const PatchSendToEvent = z
      * revealing — see the handler's own note.
      */
     revealTarget: z.boolean().optional(),
+    /**
+     * The caller is a person speaking (a voice call), not an agent mid-turn: a
+     * target whose host is offline is not refused but held by the server and
+     * delivered when the host reconnects (spec/12 § Host-offline UX). Absent: an
+     * offline host is an error, as an agent's `patch_send_to` has it.
+     */
+    holdIfOffline: z.boolean().optional(),
   })
   .strict();
 export type PatchSendToEvent = z.infer<typeof PatchSendToEvent>;
@@ -6894,6 +6901,11 @@ export const PatchSendToResponseEvent = z
     sourceChatId: z.string().min(1),
     targetChatId: z.string().min(1),
     ok: z.boolean(),
+    /** Present when the target's host was offline and the message is held for it (`holdIfOffline`). */
+    held: z
+      .object({ hostName: z.string().min(1) })
+      .strict()
+      .optional(),
     error: z
       .object({
         code: ChatErrorCode,

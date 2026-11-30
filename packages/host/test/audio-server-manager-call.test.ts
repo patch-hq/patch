@@ -218,6 +218,7 @@ describe('audio server — a hosted call to the Manager', () => {
       lookup,
       deliver: async (req) => {
         delivered.push(req);
+        return {};
       },
       // Stands in for the server's record: the reply to the delivered message, by its id.
       awaitReply: ({ chatId, localId }) =>

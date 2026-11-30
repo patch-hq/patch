@@ -47,6 +47,11 @@ export const HANDOFF_RECEIVED = 'received';
 /** What send_to_chat answers, at once: the chat took it now, or it waits for the chat's current turn. */
 export const SENT_TO_CHAT = 'sent';
 export const QUEUED_FOR_CHAT = 'queued behind the current turn';
+/** What send_to_chat answers when the chat's host is offline: held by the server, delivered on reconnect. */
+export const heldForChat = (name: string, host: string): string =>
+  `held: the computer "${host}" that "${name}" lives on is offline, so the message is saved and ` +
+  'will be delivered when it comes back. Tell the user exactly that. No reply will arrive until ' +
+  'then. You cannot see why it is offline.';
 
 export const PASS_TO_AGENT_DESCRIPTION =
   "Pass a request to the chat's agent, which has the user's files, data and tools and can do " +
@@ -93,7 +98,8 @@ export const CHAT_STATUS_DESCRIPTION =
 export const SEND_TO_CHAT_DESCRIPTION =
   'Send a message to another chat, by its name or id, to tell or ask it something. Its agent ' +
   'receives it as if the user had typed it and works on it. It always goes: it answers "sent" at once, or ' +
-  '"queued behind the current turn" when that chat is busy and will take it next, in order. Say ' +
+  '"queued behind the current turn" when that chat is busy and will take it next, in order, or "held" ' +
+  "when the chat's computer is offline and the message will be delivered when it returns. Say " +
   'in a few words of your own that it has gone, then carry on. When that chat has replied, the ' +
   `reply arrives as a message naming the chat: tell the user the gist in a sentence or two, ` +
   'not the whole text. If the reply is only a receipt (the chat saying it has passed the request ' +
@@ -272,7 +278,8 @@ export type SwitchOutcome =
   | { ok: false; message: string };
 
 export type SendToChatOutcome =
-  | { ok: true; name: string; queued: boolean; reply: Promise<string> }
+  | { ok: true; name: string; queued: boolean; reply: Promise<string>; heldFor?: undefined }
+  | { ok: true; name: string; queued: false; heldFor: string }
   | { ok: false; message: string };
 
 /** What a provider session asks of the host to run the voice agent's tools. */
