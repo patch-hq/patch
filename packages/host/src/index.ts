@@ -1100,7 +1100,7 @@ async function startHost(
   let managerVoicePrompt: string = DEFAULT_SHARED_SETTINGS.managerVoicePrompt;
   /** spec/07 § Voice instructions — `host.settings` → `voiceInstructions`. */
   let voiceInstructions: string = DEFAULT_SHARED_SETTINGS.voiceInstructions;
-  /** spec/07 § Video on a call and § Spend guards — `host.settings` → `videoSharpness`, `callCostWarnUsd`, `callCostAutoStopUsd`. */
+  /** spec/07 § Video on a call and § Spend guards — `host.settings` → `videoSharpness`, `callCostWarnUsd`, `callCostAutoStop`, `callCostAutoStopUsd`. */
   let videoSharpness: VideoSharpness = DEFAULT_SHARED_SETTINGS.videoSharpness;
   let callCostLimits: CostLimits = { warnUsd: DEFAULT_SHARED_SETTINGS.callCostWarnUsd };
   /** spec/07 § Pushes — the four `voiceRelay*` settings, read for each push. */
@@ -2658,9 +2658,7 @@ async function startHost(
     videoSharpness = shared.videoSharpness;
     callCostLimits = {
       warnUsd: shared.callCostWarnUsd,
-      ...(shared.callCostAutoStopUsd !== undefined
-        ? { autoStopUsd: shared.callCostAutoStopUsd }
-        : {}),
+      ...(shared.callCostAutoStop ? { autoStopUsd: shared.callCostAutoStopUsd } : {}),
     };
     voiceRelay = relayFrom(shared);
     if (JSON.stringify(shared.voiceProfiles) !== JSON.stringify(voiceProfiles)) {

@@ -30,6 +30,8 @@ function base(mode: AudioSessionMode) {
     reconnecting: false,
     paused: null as PauseReason | null,
     cost: null as LiveCallCost | null,
+    video: null as import('../stores/voiceStore.js').CallVideo | null,
+    costWarning: null as import('../stores/voiceStore.js').CostWarning | null,
     direct: null as import('../stores/voiceStore.js').DirectCallBarState | null,
   };
 }
@@ -265,5 +267,66 @@ describe('voice bar', () => {
     );
     expect(l.state).toBe('hearing');
     expect(l.text).toBe('Hearing you');
+  });
+});
+
+describe('voice bar — video and spend warnings', () => {
+  beforeEach(() => {
+    useVoiceStore.setState({ call: null });
+    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: true });
+  });
+  afterEach(() => cleanup());
+
+  it('offers the camera, off, on a call', () => {
+    open('call');
+    render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-camera').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByTestId('voice-bar-video')).toBeNull();
+  });
+
+  it('a camera that is on says so, with a preview', () => {
+    open('call', {
+      video: { source: 'camera', facing: 'user', stream: {} as MediaStream },
+    });
+    render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-video-chip').textContent).toBe('Camera on');
+    expect(screen.getByTestId('voice-bar-preview')).toBeTruthy();
+  });
+
+  it('a share says Sharing', () => {
+    open('call', { video: { source: 'screen', facing: 'user', stream: {} as MediaStream } });
+    render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-video-chip').textContent).toBe('Sharing');
+  });
+
+  it('a voice agent that takes no video says why when the camera is pressed', () => {
+    const agent = structuredClone(DEFAULT_PREFERENCES.voiceAgent);
+    agent.provider = 'elevenlabs';
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_PREFERENCES, voiceAgent: agent },
+      loaded: true,
+    });
+    open('call');
+    render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-camera').getAttribute('title')).toMatch(/speech only/);
+  });
+
+  it('shows the spend warning and, once given, when the call ends by itself', () => {
+    open('call', { costWarning: { usd: 1.02, passedUsd: 1 } });
+    const { rerender } = render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-cost-warning').textContent).toBe(
+      'This call has passed $1.00.',
+    );
+    open('call', { costWarning: { usd: 1.9, passedUsd: 1, endsAtUsd: 2 } });
+    rerender(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-cost-warning').textContent).toBe(
+      'This call has passed $1.00. The call ends by itself at $2.00.',
+    );
+  });
+
+  it('shows no warning before the host raises one', () => {
+    open('call');
+    render(<VoiceBar />);
+    expect(screen.queryByTestId('voice-bar-cost-warning')).toBeNull();
   });
 });

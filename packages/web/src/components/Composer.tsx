@@ -57,6 +57,7 @@ import {
   Paperclip,
   PenLine,
   Phone,
+  Video,
   FileText,
   Pencil,
   AudioLines,
@@ -1844,7 +1845,7 @@ export const Composer = forwardRef(function Composer(
   // A call from the composer's Call control or its menu: the account's call
   // mode decides how it is answered (`startCall`); hands-free is its own
   // voice agent session.
-  async function handleCall(kind: 'call' | 'hands-free' = 'call'): Promise<void> {
+  async function handleCall(kind: 'call' | 'hands-free' | 'video' = 'call'): Promise<void> {
     // spec/07 § 2. Voice call — the control shows the call is on, and ends it.
     if (onCall) {
       endVoiceCall();
@@ -1856,8 +1857,13 @@ export const Composer = forwardRef(function Composer(
       onStartCall();
       return;
     }
+    // A video call is a voice agent call that opens with the camera on (spec/07 § Video on a call).
     const start = (id: string): Promise<void> =>
-      kind === 'call' ? startCall(id) : startVoiceCall(id, kind);
+      kind === 'call'
+        ? startCall(id)
+        : kind === 'video'
+          ? startVoiceCall(id, 'call', undefined, { video: 'camera' })
+          : startVoiceCall(id, kind);
     if (resolveChatId) {
       const target = await resolveChatId();
       if (target !== null) void start(target);
@@ -1995,6 +2001,12 @@ export const Composer = forwardRef(function Composer(
       label: 'Call',
       icon: <Phone size={14} aria-hidden />,
       run: () => void handleCall('call'),
+    },
+    {
+      id: 'video-call',
+      label: 'Video call',
+      icon: <Video size={14} aria-hidden />,
+      run: () => void handleCall('video'),
     },
     {
       id: 'hands-free',
@@ -3075,6 +3087,21 @@ export const Composer = forwardRef(function Composer(
                   disabled={voiceDisabled && !onCall}
                 >
                   <Phone size={ICON_SIZE} aria-hidden />
+                </button>
+              ) : null}
+              {experimental && !onCall ? (
+                <button
+                  type="button"
+                  className="call-btn"
+                  data-testid="video-call-btn"
+                  aria-label="video call"
+                  title={
+                    voiceDisabled ? 'Voice unavailable while the host is offline' : 'Video call'
+                  }
+                  onClick={() => void handleCall('video')}
+                  disabled={voiceDisabled}
+                >
+                  <Video size={ICON_SIZE} aria-hidden />
                 </button>
               ) : null}
               {/* Meeting (meeting mode) — this chat listens to a meeting and keeps

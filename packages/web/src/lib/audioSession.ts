@@ -23,6 +23,9 @@ import {
   type AudioSessionRole,
   type AudioSessionMode,
   type AudioSessionStateName,
+  type AudioVideoFrameEvent,
+  type AudioVideoStateEvent,
+  type AudioCostWarningEvent,
 } from '@patch/wire/audio';
 import { api } from '../api/rest.js';
 import { loadCredential, decodeSurfaceClaims } from './credential.js';
@@ -70,6 +73,8 @@ export interface AudioSessionCallbacks {
   onPassedToAgent?(): void;
   /** A provider's session limit ended its session and the call went on in a new one. */
   onCallSwitched?(): void;
+  /** The call's cost passed a multiple of the warning amount, or the shut-off is near (spec/07 § Spend guards). */
+  onCostWarning?(frame: AudioCostWarningEvent): void;
   /** The voice agent moved the call to another chat (spec/07 § A call stays on its chat). */
   onChatSwitched?(chatId: string): void;
   /** WSS closed (clean or otherwise), with the close reason when one was given. */
@@ -141,7 +146,9 @@ export interface AudioSession {
   /** True while muted. */
   isMuted(): boolean;
   /** Send a line frame (a call log); false when the socket is not open. */
-  send(frame: AudioHeartbeatEvent | AudioCallLogEvent): boolean;
+  send(
+    frame: AudioHeartbeatEvent | AudioCallLogEvent | AudioVideoFrameEvent | AudioVideoStateEvent,
+  ): boolean;
   /** Tear the session down: send session_end (unless `lost` or `ended`), stop mic, close WSS. */
   end(reason?: string): void;
 }
@@ -480,6 +487,9 @@ function dispatchFrame(frame: AudioEvent, cb: AudioSessionCallbacks, stopTts: ()
       return;
     case 'audio.call_switched':
       cb.onCallSwitched?.();
+      return;
+    case 'audio.cost_warning':
+      cb.onCostWarning?.(frame);
       return;
     case 'audio.chat_switched':
       cb.onChatSwitched?.(frame.chatId);

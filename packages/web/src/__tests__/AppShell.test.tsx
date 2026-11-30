@@ -419,6 +419,8 @@ describe('AppShell', () => {
         reconnecting: false,
         paused: null,
         cost: null,
+        video: null,
+        costWarning: null,
         direct: null,
       },
     });
@@ -476,6 +478,8 @@ describe('AppShell', () => {
         reconnecting: false,
         paused: null,
         cost: null,
+        video: null,
+        costWarning: null,
         direct: null,
       },
     });

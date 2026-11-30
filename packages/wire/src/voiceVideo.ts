@@ -84,6 +84,9 @@ export function videoSupport(agent: VoiceAgentSetting): VideoSupport {
 /** Where a call's cost warning first shows, in US dollars (`callCostWarnUsd`). */
 export const DEFAULT_CALL_COST_WARN_USD = 1;
 
+/** Where an automatic shut-off ends a call when it is turned on, in US dollars. */
+export const DEFAULT_CALL_COST_AUTO_STOP_USD = 5;
+
 /** The heads-up the voice gives before an automatic shut-off, ahead of the call ending. */
 export const AUTO_STOP_HEADS_UP_MS = 60_000;
 

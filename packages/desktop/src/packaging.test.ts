@@ -53,3 +53,9 @@ test('the disk image opens as the install window: Patch, an Applications shortcu
   assert.deepEqual(pngSize(join(root, 'build', 'background.png')), [width, height]);
   assert.deepEqual(pngSize(join(root, 'build', 'background@2x.png')), [width * 2, height * 2]);
 });
+
+test('the app may use the camera for video calls: the entitlement and the reason macOS shows', () => {
+  const entitlements = readFileSync(join(root, 'build', 'entitlements.mac.plist'), 'utf8');
+  assert.match(entitlements, /com\.apple\.security\.device\.camera<\/key>\s*<true\/>/);
+  assert.match(yml, /NSCameraUsageDescription: .+/);
+});

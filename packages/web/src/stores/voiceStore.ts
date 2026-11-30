@@ -16,7 +16,12 @@
 
 import { create } from 'zustand';
 import type { AudioSession } from '../lib/audioSession.js';
-import type { AudioSessionMode, AudioSessionStateName, LiveCallCost } from '@patch/wire/audio';
+import type {
+  AudioSessionMode,
+  AudioSessionStateName,
+  LiveCallCost,
+  VideoSource,
+} from '@patch/wire/audio';
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 
 /** A direct call's own half of the bar (spec/07 § Direct calls). */
@@ -110,6 +115,27 @@ export interface VoiceCallState {
   direct: DirectCallBarState | null;
   /** What the call has cost so far, as the host last said; null until it has said (spec/07 § Call cost). */
   cost: LiveCallCost | null;
+  /** The camera or share that is on (spec/07 § Video on a call); null while video is off, which is how every call starts. */
+  video: CallVideo | null;
+  /** The last spend warning the host raised (spec/07 § Spend guards), shown on the bar. */
+  costWarning: CostWarning | null;
+}
+
+/** Video that is on: what is being sent, and the stream the self-preview shows. */
+export interface CallVideo {
+  source: VideoSource;
+  /** Which camera, for a camera source. */
+  facing: 'user' | 'environment';
+  stream: MediaStream;
+}
+
+/** A spend warning on the call bar. */
+export interface CostWarning {
+  usd: number;
+  /** The warning amount's multiple the cost passed, if it passed one. */
+  passedUsd?: number;
+  /** The cost the call is about to end at, once the voice has said so. */
+  endsAtUsd?: number;
 }
 
 /** Why a call paused: the button, the headphones coming out, or the silence timeout. */
@@ -186,6 +212,8 @@ interface VoiceState {
   setCallPhase(phase: AudioSessionStateName): void;
   setCallReconnecting(reconnecting: boolean): void;
   setCallCost(cost: LiveCallCost): void;
+  setCallVideo(video: CallVideo | null): void;
+  setCostWarning(warning: CostWarning): void;
   /** Focus-follow: route subsequent utterances to a different chat mid-call. */
   setCallChat(chatId: string): void;
   setCallMuted(muted: boolean): void;
@@ -273,6 +301,8 @@ export const useVoiceStore = create<VoiceState>((set) => ({
         reconnecting: false,
         paused: null,
         cost: direct ? { usd: 0, estimate: false } : null,
+        video: null,
+        costWarning: null,
         direct: direct
           ? {
               setup: direct.setup,
@@ -303,6 +333,25 @@ export const useVoiceStore = create<VoiceState>((set) => ({
     set((s) =>
       s.call && (s.call.cost?.usd !== cost.usd || s.call.cost.estimate !== cost.estimate)
         ? { call: { ...s.call, cost } }
+        : {},
+    );
+  },
+  setCallVideo(video) {
+    set((s) => (s.call ? { call: { ...s.call, video } } : {}));
+  },
+  setCostWarning(warning) {
+    set((s) =>
+      s.call
+        ? {
+            call: {
+              ...s.call,
+              // The shut-off notice stays once given; a later multiple does not wipe it.
+              costWarning: {
+                ...warning,
+                endsAtUsd: warning.endsAtUsd ?? s.call.costWarning?.endsAtUsd,
+              },
+            },
+          }
         : {},
     );
   },

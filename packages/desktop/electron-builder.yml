@@ -74,6 +74,7 @@ mac:
   # The system-audio permission prompt's wording (Meeting mode hears the call).
   extendInfo:
     NSAudioCaptureUsageDescription: Patch hears your meetings' audio so it can take notes.
+    NSCameraUsageDescription: Patch shows your camera to the voice agent when you turn it on during a video call.
 # The disk image the website hands a new Mac user opens as the usual install
 # window: Patch beside an Applications shortcut, an arrow and one line saying to
 # drag it across. build/background.png and its @2x are combined into one
