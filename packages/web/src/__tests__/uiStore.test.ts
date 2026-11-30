@@ -511,3 +511,21 @@ describe('uiStore lifecycle toggles', () => {
     expect(useUiStore.getState().automationsOpen).toBe(false);
   });
 });
+
+describe('uiStore openFileInBrowser — docx', () => {
+  it('converts a .docx and opens the resulting .md instead of the raw file', async () => {
+    vi.resetModules();
+    const { api } = await import('../api/rest.js');
+    const { useUiStore } = await import('../stores/uiStore.js');
+    const { useLayoutStore } = await import('../stores/layoutStore.js');
+    const convert = vi
+      .spyOn(api, 'convertDocx')
+      .mockResolvedValue({ mdPath: 'notes.md', warnings: [], reused: false });
+    const open = vi.fn();
+    useLayoutStore.setState({ openTab: open } as never);
+    useUiStore.getState().openFileInBrowser({ chatId: 'c1', path: 'notes.docx' } as never);
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    expect(convert).toHaveBeenCalledWith('c1', 'notes.docx');
+    expect(open.mock.calls[0]?.[0]).toEqual({ kind: 'file', chatId: 'c1', path: 'notes.md' });
+  });
+});

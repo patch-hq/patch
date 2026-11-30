@@ -27,6 +27,7 @@ import {
   agentDiffPlan,
   headDiffPlan,
   isPreviewableBinary,
+  isOpaqueBinary,
   isMarkdownPath,
   editorOptionsFor,
   inferLanguage,
@@ -171,6 +172,8 @@ function PlainFileEditor({
   onSave: (path: string, content: string) => void;
 }): JSX.Element {
   const previewKind = isPreviewableBinary(name);
+  const opaque = previewKind === null && isOpaqueBinary(name);
+  const isText = previewKind === null && !opaque;
   const queryClient = useQueryClient();
 
   const {
@@ -180,17 +183,17 @@ function PlainFileEditor({
   } = useQuery({
     queryKey: ['file-content', chatId, path],
     queryFn: async () => api.getFileContent(chatId, path),
-    enabled: previewKind === null,
+    enabled: isText,
   });
   const { data: headContent, error: headContentError } = useQuery({
     queryKey: ['file-content-head', chatId, path],
     queryFn: async () => api.getFileContentAtHead(chatId, path),
-    enabled: previewKind === null,
+    enabled: isText,
   });
   const { data: rawBlob, error: rawBlobError } = useQuery({
     queryKey: ['file-raw', chatId, path],
     queryFn: async () => api.getFileRawBlob(chatId, path),
-    enabled: previewKind !== null,
+    enabled: !isText,
   });
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -231,7 +234,7 @@ function PlainFileEditor({
   // suggestions, threads and history for this open `.md` file — gated the
   // same way the plain-vs-rich choice below is (a doc view means nothing for
   // a file that isn't `.md`).
-  const docEnabled = isMarkdownPath(name) && previewKind === null;
+  const docEnabled = isMarkdownPath(name) && isText;
   const { view: docView, dispatch: docDispatch } = useDocView(chatId, path, docEnabled);
 
   // Document editor (spec/14 § Document editor, step 3 of 3): a `.docx`'s
@@ -407,7 +410,7 @@ function PlainFileEditor({
             {name}
           </span>
         </span>
-        {previewKind === null ? (
+        {isText ? (
           <>
             <button
               type="button"
@@ -527,7 +530,24 @@ function PlainFileEditor({
           </>
         ) : null}
       </div>
-      {previewKind !== null ? (
+      {opaque ? (
+        <div className="browse-binary-preview" data-testid="browse-opaque-binary">
+          {previewFailed ? (
+            <div className="browse-content-error" data-testid="browse-content-error" role="alert">
+              <span className="browse-content-error-path">{path}</span>
+              <span className="browse-content-error-msg">{(rawBlobError as Error).message}</span>
+            </div>
+          ) : previewUrl ? (
+            <a href={previewUrl} download={name} data-testid="browse-opaque-download">
+              Download {name}
+            </a>
+          ) : (
+            <div className="browse-content-loading" data-testid="browse-content-loading">
+              <BrowseSkeleton rows={8} testId="browse-content-skeleton" />
+            </div>
+          )}
+        </div>
+      ) : previewKind !== null ? (
         <div className="browse-binary-preview" data-testid="browse-binary-preview">
           {previewFailed ? (
             <div className="browse-content-error" data-testid="browse-content-error" role="alert">
