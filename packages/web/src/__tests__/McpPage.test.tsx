@@ -551,7 +551,7 @@ describe('Settings → MCP: Claude config and OAuth sign-in', () => {
               status: 200,
               headers: { 'content-type': 'application/json' },
             })
-          : undefined,
+          : null,
       ),
     );
     reportServers([REMOTE, PLAYWRIGHT]);
