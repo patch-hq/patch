@@ -9007,6 +9007,24 @@ export class Daemon {
     });
   }
 
+  /**
+   * spec/04 § Goals — a user stop holds the goal until the next turn starts,
+   * whether or not a turn was running: a stop landing while the judge is
+   * thinking, or while a watch poll is armed, must not be followed by a
+   * `[goal: not met]` resubmit that restarts the chat.
+   */
+  private pauseGoalForStop(chatId: string): void {
+    const state = this.chatState.get(chatId);
+    if (!state || state.goal === null || !state.goalProgress) return;
+    state.goalProgress = { ...state.goalProgress, pausedByStop: true };
+    const timer = this.goalWatchPollTimers.get(chatId);
+    if (timer) {
+      clearTimeout(timer);
+      this.goalWatchPollTimers.delete(chatId);
+      state.goalEvalAwaitingWatches = false;
+    }
+  }
+
   async stopChat(chatId: string): Promise<void> {
     // spec/06 § Cross-chat tools — "archiving or stopping the parent stops
     // its subagents". Unconditional, before the early return below: a parent
@@ -9015,6 +9033,7 @@ export class Daemon {
     // Started, not awaited, and stopped in parallel: Stop must abort THIS
     // chat's turn at once, not wait for each subagent to wind down first.
     const delegatesStopped = this.stopDelegatesOf(chatId);
+    this.pauseGoalForStop(chatId);
     const ac = this.aborters.get(chatId);
     if (!ac) {
       // Idle already. Say so again: the server may still believe this chat is
@@ -12872,6 +12891,7 @@ export class Daemon {
     if (isReservedSpecialThread(chatId)) return;
     const state = this.chatState.get(chatId);
     if (!state || state.goal === null) return;
+    if (state.goalProgress?.pausedByStop) return;
     if (state.status !== 'active') {
       this.opts.logger.warn(
         { chatId, status: state.status },
@@ -13147,6 +13167,9 @@ export class Daemon {
       );
       return;
     }
+    // The user stopped the chat while the judge was thinking: drop the verdict
+    // so no resubmit restarts it. Judged again once a turn starts and settles.
+    if (state.goalProgress?.pausedByStop) return;
     if (result === null) {
       this.opts.logger.warn({ chatId }, 'goal evaluation produced nothing; trying again next turn');
       this.noteGoalEvalFailure(chatId, 'the judge gave no answer');

@@ -706,6 +706,32 @@ describe('goal paused by a user stop', () => {
     );
   });
 
+  it('drops a not_met verdict that lands after the user stopped an idle chat', async () => {
+    let releaseVerdict!: (v: GoalVerdict) => void;
+    const verdict = new Promise<GoalVerdict>((r) => (releaseVerdict = r));
+    const evaluateGoal: EvaluateGoal = () => verdict;
+    const backend: SdkBackend = {
+      async *run() {
+        yield { type: 'result', sessionId: 'sess' };
+        yield { type: 'assistant', content: 'ok', sessionId: 'sess' };
+      },
+    };
+    const { daemon, folder, events } = setup(evaluateGoal, { backend });
+    const chatId = await daemon.spawnChat({ folder });
+    await tick();
+    await daemon.setGoal(chatId, 'Get the test suite green');
+    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await tick(80);
+    // The turn is over and the judge is still thinking: the user presses Stop.
+    await daemon.stopChat(chatId);
+    expect(daemon.chatState.get(chatId)?.goalProgress?.pausedByStop).toBe(true);
+    releaseVerdict({ verdict: 'not_met', reason: 'Tests are still red' });
+    await tick(80);
+    const resubmit = events.find((e) => e.type === 'chat.message' && 'goalTrigger' in e);
+    expect(resubmit).toBeUndefined();
+    expect(daemon.isTurnRunning(chatId)).toBe(false);
+  });
+
   it('un-pauses when the next turn starts', async () => {
     let n = 0;
     const backend: SdkBackend = {
