@@ -9,6 +9,9 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -49,6 +52,9 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
   }
 
   private var record: AudioRecord? = null
+  private var echo: AcousticEchoCanceler? = null
+  private var noise: NoiseSuppressor? = null
+  private var gain: AutomaticGainControl? = null
   @Volatile private var running = false
   private var thread: Thread? = null
   private var focusRequest: AudioFocusRequest? = null
@@ -107,9 +113,10 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
     // doesn't overrun and drop samples.
     val rec =
       AudioRecord(
-        // VOICE_COMMUNICATION engages the platform's echo cancel and noise
-        // suppression — spec/07 § Barge-in relies on each surface cancelling its own echo.
-        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+        // MIC applies no processing of its own. VOICE_COMMUNICATION forces noise
+        // suppression and gain control on, which the model must not have done for it;
+        // echo cancel is attached explicitly below (spec/07 § Barge-in).
+        MediaRecorder.AudioSource.MIC,
         SAMPLE_RATE,
         AudioFormat.CHANNEL_IN_MONO,
         AudioFormat.ENCODING_PCM_16BIT,
@@ -121,6 +128,19 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
         "AudioRecord failed to initialise (mic permission denied or device in use)"
       )
     }
+    // The model hears the real room: echo cancel on (it must not hear its own voice),
+    // noise suppression and automatic gain off. No echo canceller is a loud failure.
+    if (!AcousticEchoCanceler.isAvailable()) {
+      rec.release()
+      throw IllegalStateException("this device has no acoustic echo canceller")
+    }
+    echo = AcousticEchoCanceler.create(rec.audioSessionId)?.also { it.enabled = true }
+    if (echo?.enabled != true) {
+      rec.release()
+      throw IllegalStateException("the acoustic echo canceller could not be turned on")
+    }
+    noise = NoiseSuppressor.create(rec.audioSessionId)?.also { it.enabled = false }
+    gain = AutomaticGainControl.create(rec.audioSessionId)?.also { it.enabled = false }
     try {
       record = rec
       running = true
@@ -131,7 +151,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
       stop()
       throw e
     }
-    Log.i(TAG, "mic: AudioRecord started (16kHz mono PCM16, VOICE_COMMUNICATION)")
+    Log.i(TAG, "mic: AudioRecord started (16kHz mono PCM16, MIC, echo cancel on, noise suppression and gain off)")
     val t = Thread({ readLoop(rec) }, "patch-voice-mic")
     t.start()
     thread = t
@@ -185,6 +205,12 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
     }
     record?.release()
     record = null
+    echo?.release()
+    noise?.release()
+    gain?.release()
+    echo = null
+    noise = null
+    gain = null
     abandonFocus()
     unwatchDevices()
   }

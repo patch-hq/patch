@@ -107,6 +107,16 @@ export interface OpenAudioSessionOpts {
   deps?: AudioSessionDeps;
 }
 
+/**
+ * The model hears the real room: echo cancellation on (it must not hear its own
+ * voice), noise suppression and automatic gain off. All three are explicit.
+ */
+export const VOICE_CALL_MIC: MediaTrackConstraints = {
+  echoCancellation: true,
+  noiseSuppression: false,
+  autoGainControl: false,
+};
+
 export interface AudioSessionDeps {
   WebSocketImpl?: typeof WebSocket;
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
@@ -198,7 +208,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   const release = withMic || !silent ? holdAudio() : () => {};
   let stream: MediaStream | null;
   try {
-    stream = withMic ? await getMedia({ audio: true }) : null;
+    stream = withMic ? await getMedia({ audio: VOICE_CALL_MIC }) : null;
   } catch (e) {
     release();
     throw e;

@@ -185,6 +185,31 @@ describe('audioSession', () => {
     return { session: await p, ws };
   }
 
+  it('opens the mic with echo cancellation on and noise suppression and gain control off', async () => {
+    const seen: MediaStreamConstraints[] = [];
+    const p = openAudioSession({
+      chatId: 'c1',
+      role: 'voice-note',
+      callbacks: noopCallbacks(),
+      deps: {
+        WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+        getUserMedia: async (c) => (seen.push(c), fakeStream()),
+        AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
+        resolveAudioUrl: (path) => `ws://daemon${path}`,
+      },
+    });
+    for (let i = 0; i < 50 && FakeWebSocket.instances.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    FakeWebSocket.instances[0]!.open();
+    await p;
+    expect(seen[0]!.audio).toEqual({
+      echoCancellation: true,
+      noiseSuppression: false,
+      autoGainControl: false,
+    });
+  });
+
   it('mints a token then sends a well-formed audio.session_start as the first frame', async () => {
     const { ws } = await open(noopCallbacks());
     expect(ws.url).toBe('ws://daemon/audio/sess-9');
