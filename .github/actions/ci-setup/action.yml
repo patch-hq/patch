@@ -57,7 +57,10 @@ runs:
           if curl -4 -fsS --max-time 60 -o /tmp/apt-Packages.gz "${m}dists/${codename}/main/binary-amd64/Packages.gz"; then
             deb=$(zcat /tmp/apt-Packages.gz | awk '/^Filename: /{print $2; exit}' || true)
           fi
-          if [ -n "$deb" ] && curl -4 -fsS --max-time 20 -o /dev/null "${m}${deb}"; then mirror=$m; break; fi
+          # Playwright's fonts live in universe, so a mirror must serve that index too
+          # (2026-11-30: azure passed the main probe, then "Unable to locate package fonts-unifont").
+          if [ -n "$deb" ] && curl -4 -fsS --max-time 20 -o /dev/null "${m}${deb}" \
+            && curl -4 -fsS --max-time 60 -o /dev/null "${m}dists/${codename}/universe/binary-amd64/Packages.gz"; then mirror=$m; break; fi
           echo "::warning::apt mirror unreachable: $m"
         done
         [ -n "$mirror" ] || { echo "::error::no apt mirror reachable"; exit 1; }
@@ -69,6 +72,8 @@ runs:
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAcquire::ForceIPv4 "true";\n' \
           | sudo tee /etc/apt/apt.conf.d/99ci-mirror >/dev/null
         grep -rhE '^(URIs|deb) ' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null || true
+        # Refresh the index from the new mirror; a failure here is the failure.
+        sudo apt-get update -qq
     # Three attempts, matching the Xvfb install below.
     - name: Install Chromium and its system packages
       if: inputs.system-deps == 'true'
