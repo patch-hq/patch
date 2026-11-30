@@ -1926,7 +1926,9 @@ export const Composer = forwardRef(function Composer(
   // (the input is disabled then).
   const wasRunningRef = useRef(running);
   useEffect(() => {
-    if (wasRunningRef.current && !running && !offline) {
+    // Never pulls focus out of another field or dialog: with several chats
+    // running, one finishing must not yank the cursor from where the user is typing.
+    if (wasRunningRef.current && !running && !offline && !focusIsClaimed()) {
       inputRef.current?.focus();
     }
     wasRunningRef.current = running;
