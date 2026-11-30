@@ -7476,9 +7476,10 @@ export class Daemon {
     // (spec/04 § Lifecycle), and a message landing in the chat — the user's,
     // a job's, another agent's `patch_send_to` — is exactly what starts it
     // again. It comes back to where it was: `hidden` survives archiving, so a
-    // hidden job's chat returns to Hidden, and a person's message does not
-    // bring it into the list either — only Unhide does (spec/04 § Hidden). `setArchived`/`setHidden` emit the state
-    // themselves, so this doesn't need its own emit.
+    // hidden job's chat returns to Hidden — unless the message is a person's
+    // or another agent's, which bring it into the list (spec/04 § Hidden).
+    // `setArchived`/`setHidden` emit the state themselves, so this doesn't
+    // need its own emit.
     if (state.status === 'archived') {
       await this.setArchived(req.chatId, false);
     }
@@ -7489,7 +7490,7 @@ export class Daemon {
       req.message = `[Patch: this chat was archived, which stopped: ${archiveStopped.join(', ')}. No results will arrive from these; restart them if still needed.]\n\n${req.message}`;
     }
     if (req.fromUser === true) this.rehideOnExpiry.delete(req.chatId);
-    if (req.fromAgent === true && state.hidden) {
+    if ((req.fromAgent === true || req.fromUser === true) && state.hidden) {
       await this.setHidden(req.chatId, false);
     }
     // A person writing to a chat that came back is the first interaction with
