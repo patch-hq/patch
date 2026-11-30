@@ -11972,9 +11972,9 @@ export class Daemon {
           this.opts.hostOutOfCredit?.(chatId) === true;
         // spec/10 § Limits: a turn pauses only when no account it may use has
         // credit. Which accounts it may use is the route's business — every
-        // account for an Automatic chat, its own for a locked one unless the
-        // limit behaviour is `other_account` (`resumeOnAnyAccount`) — so the
-        // walk below is the same for all three behaviours.
+        // account for an Automatic chat, its own for a locked one, whatever the
+        // limit behaviour (only the user's per-turn "another account" moves a
+        // lock) — so the walk below is the same for all three behaviours.
         if (
           harnessTraitsForModel(state.model).turnRetrySafe(err) &&
           this.accountOutOfCredit(chatId, limit) &&

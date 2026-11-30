@@ -924,9 +924,8 @@ async function startHost(
   const acpRoute = (preferred?: string): AcpRoute => ({
     strategy: acpStrategy,
     ...(preferred !== undefined ? { preferred } : {}),
-    // A chat locked to one account runs elsewhere while it is refused only
-    // when the user chose to continue on another account (spec/10 § Limits).
-    resumeOnAnyAccount: limitBehaviour === 'other_account',
+    // A lock is absolute: the shared limit behaviour never moves a locked chat
+    // (spec/10 § Limits).
   });
   const acpRegistry = new AcpRegistry({
     providerKey: (id) => providerKeys.get(id),
@@ -5234,9 +5233,10 @@ async function startHost(
         ? { preferredHeldElsewhere: true }
         : {}),
       ...(sessionAccountId !== undefined ? { sessionAccount: sessionAccountId } : {}),
-      // A chat locked to one account may run elsewhere while it is spent only
-      // when the user chose to continue on another account.
-      resumeOnAnyAccount: limitBehaviour === 'other_account' || anyAccount === true,
+      // A lock is absolute: the shared limit behaviour never moves a locked
+      // chat. Only the user's own "continue on another account" for this turn
+      // (`anyAccount`) sets it aside.
+      resumeOnAnyAccount: anyAccount === true,
       weekResetsAt: (id) => accountUsage?.get(id)?.reading.windows.week?.resetsAt,
       utilization: (id) => {
         const w = accountUsage?.get(id)?.reading.windows;

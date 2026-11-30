@@ -610,7 +610,18 @@ describe('AccountRotation — strategies (spec/10 § Backend credentials — acc
     expect(r.startTurn([A, B, C], { strategy: 'priority' })).toBe('a');
   });
 
-  it('with auto-resume on, a spent lock is walked past to the account that has credit', () => {
+  it('a spent lock is never walked past unless the turn asks to leave it, whatever the strategy', () => {
+    const r = new AccountRotation();
+    r.markExhausted('c', 'spent');
+    for (const strategy of ['priority', 'round-robin', 'soonest-reset', 'least-used'] as const) {
+      const route = { strategy, preferred: 'c' } as const;
+      expect(ids(r.order([A, B, C], route))).toEqual(['c']);
+      expect(r.usableAccount([A, B, C], route)).toBeUndefined();
+      expect(r.startTurn([A, B, C], route)).toBeUndefined();
+    }
+  });
+
+  it('when the turn asks to leave the lock, a spent lock is walked past to the account that has credit', () => {
     const r = new AccountRotation();
     r.markExhausted('c', 'spent');
     const route = { strategy: 'priority', preferred: 'c', resumeOnAnyAccount: true } as const;
