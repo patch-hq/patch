@@ -1576,6 +1576,37 @@ export function isMarkdownPath(filename: string): boolean {
   return inferLanguage(filename) === 'markdown';
 }
 
+/**
+ * Files that are neither text nor something the app can render (Office
+ * documents, spreadsheets, slides, archives). Monaco would draw their bytes as
+ * garbage, so a file tab shows a download card for them instead.
+ */
+export function isOpaqueBinary(filename: string): boolean {
+  const lower = filename.toLowerCase();
+  const EXTS = [
+    '.docx',
+    '.doc',
+    '.xls',
+    '.xlsx',
+    '.ppt',
+    '.pptx',
+    '.odt',
+    '.ods',
+    '.odp',
+    '.zip',
+    '.gz',
+    '.tgz',
+    '.7z',
+    '.rar',
+    '.epub',
+    '.mp3',
+    '.mp4',
+    '.mov',
+    '.wav',
+  ];
+  return EXTS.some((ext) => lower.endsWith(ext));
+}
+
 /** Document editor (spec/14 § Document editor, step 3 of 3): which files trigger the open-time .docx -> .md conversion. */
 export function isDocxPath(filename: string): boolean {
   return filename.toLowerCase().endsWith('.docx');

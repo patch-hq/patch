@@ -29,6 +29,7 @@ import {
 } from '../lib/keymap.js';
 import { loadDictateChord, saveDictateChord, type DictateChord } from '../lib/dictateChord.js';
 import type { SettingsPageId } from '../routes/settings/pages.js';
+import { api, isHostOffline } from '../api/rest.js';
 import { useLayoutStore, type OpenTabOptions } from './layoutStore.js';
 
 // Column widths persist per-user across reloads (spec/14 ## Layout: "State
@@ -1403,6 +1404,21 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ fileDiff: null });
   },
   openFileInBrowser(r, opts) {
+    // A `.docx` is never drawn raw: convert it and open the resulting `.md`
+    // (spec/14 § Document editor), as the file browser does.
+    if (r.path.toLowerCase().endsWith('.docx')) {
+      void api
+        .convertDocx(r.chatId, r.path)
+        .then((c) =>
+          useLayoutStore
+            .getState()
+            .openTab({ kind: 'file', chatId: r.chatId, path: c.mdPath }, opts),
+        )
+        .catch((err: unknown) => {
+          if (!isHostOffline(err)) get().pushError((err as Error).message);
+        });
+      return;
+    }
     // spec/14 § Panes and tabs: a file tab, not the old docked rail.
     useLayoutStore.getState().openTab({ kind: 'file', chatId: r.chatId, path: r.path }, opts);
   },

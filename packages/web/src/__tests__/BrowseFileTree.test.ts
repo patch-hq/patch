@@ -14,6 +14,7 @@ import {
   buildFileTree,
   filterFileTree,
   isPreviewableBinary,
+  isOpaqueBinary,
   breadcrumbSegments,
 } from '../components/EditorRail.js';
 import type { TreeNode } from '../components/EditorRail.js';
@@ -176,5 +177,16 @@ describe('isPreviewableBinary', () => {
     expect(isPreviewableBinary('no-extension')).toBeNull();
     // Contains "png" but does not END with it — not a real match.
     expect(isPreviewableBinary('pngfile.txt')).toBeNull();
+  });
+});
+
+describe('isOpaqueBinary', () => {
+  it('flags Office and archive files, case-insensitively, but not text', () => {
+    for (const f of ['a.xlsx', 'A.PPTX', 'b.doc', 'c.zip', 'd.docx']) {
+      expect(isOpaqueBinary(f)).toBe(true);
+    }
+    for (const f of ['a.ts', 'a.md', 'a.csv', 'xlsx.txt']) {
+      expect(isOpaqueBinary(f)).toBe(false);
+    }
   });
 });
