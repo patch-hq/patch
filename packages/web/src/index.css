@@ -3942,7 +3942,7 @@ button.nav-row {
   border-radius: 18px;
   gap: 4px;
   padding: 0 9px;
-  font-size: 12px;
+  font-size: var(--text-min);
   display: flex;
   align-items: center;
   justify-content: center;
