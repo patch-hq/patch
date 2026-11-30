@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('expo-updates', () => ({ updateId: 'u1' }));
 
+import * as RN from './stubs/react-native';
 import { store } from '../src/lib/credential';
 import { beginSession, clearExitLog, readExitLog } from '../src/lib/exitLog';
 import { registerOverlay, setWatchdogRoute, startStallWatchdog } from '../src/lib/stallWatchdog';
@@ -11,6 +12,7 @@ import { registerOverlay, setWatchdogRoute, startStallWatchdog } from '../src/li
 const report = vi.fn();
 
 beforeEach(() => {
+  RN.AppState.currentState = 'active';
   report.mockReset();
   vi.useFakeTimers();
   store().delete('patch.exitSession.v1');
@@ -66,5 +68,49 @@ describe('stall watchdog', () => {
     expect(report.mock.calls[0]?.[0]).toContain('JS thread blocked for 12');
     expect(report.mock.calls[0]?.[0]).toContain('/settings');
     expect(readExitLog().filter((e) => e.kind === 'stall')).toHaveLength(2);
+  });
+
+  it('does not count time spent in the background when the app returns', () => {
+    const stop = startStallWatchdog(report);
+    vi.advanceTimersByTime(500);
+    RN.__emitAppStateChange('background');
+    // Android freezes the app: the clock runs 30 min, no timer fires
+    vi.setSystemTime(Date.now() + 30 * 60_000);
+    RN.__emitAppStateChange('active');
+    vi.advanceTimersByTime(500);
+    stop();
+    expect(report).not.toHaveBeenCalled();
+    expect(readExitLog().filter((e) => e.kind === 'stall')).toHaveLength(0);
+  });
+
+  it('does not count a tick that runs before the active event arrives', () => {
+    const stop = startStallWatchdog(report);
+    vi.advanceTimersByTime(500);
+    RN.__emitAppStateChange('background');
+    vi.setSystemTime(Date.now() + 30 * 60_000);
+    vi.advanceTimersByTime(500);
+    RN.__emitAppStateChange('active');
+    vi.advanceTimersByTime(500);
+    stop();
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('still catches a 15s block after returning to the foreground, and says how long the app had been active', () => {
+    const stop = startStallWatchdog(report);
+    RN.__emitAppStateChange('background');
+    RN.__emitAppStateChange('active');
+    vi.advanceTimersByTime(20_000);
+    vi.setSystemTime(Date.now() + 15_000);
+    vi.advanceTimersByTime(500);
+    stop();
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report.mock.calls[0]?.[0]).toContain('JS thread blocked for 15');
+    expect(report.mock.calls[0]?.[0]).toContain('after 20.0s active');
+  });
+
+  it('stops listening to AppState on teardown', () => {
+    const stop = startStallWatchdog(report);
+    stop();
+    expect(RN.AppState._listeners.get('change')?.size ?? 0).toBe(0);
   });
 });

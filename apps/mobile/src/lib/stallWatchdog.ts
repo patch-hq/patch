@@ -57,21 +57,38 @@ export function describeContext(): string {
   ].join('; ');
 }
 
-/** Start ticking. Returns a teardown. */
+/**
+ * Start ticking. Returns a teardown.
+ *
+ * Only a gap that lies entirely inside one foreground period counts. Android
+ * freezes a backgrounded app's timers, so the first tick after a return would
+ * otherwise measure the whole time away. Every AppState change resets the
+ * baseline, and a tick while not active only moves it forward.
+ */
 export function startStallWatchdog(onLongStall: (detail: string, at: number) => void): () => void {
-  let last = Date.now();
+  let active = AppState.currentState === 'active';
+  let activeSince = Date.now();
+  let last = activeSince;
   let saved = '';
+  const sub = AppState.addEventListener('change', (state) => {
+    const now = Date.now();
+    active = state === 'active';
+    activeSince = now;
+    last = now;
+  });
   const timer = setInterval(() => {
     const now = Date.now();
     const gap = now - last;
     last = now;
     const context = describeContext();
-    if (AppState.currentState === 'active' && gap - TICK_MS >= STALL_MS) {
+    if (active && gap - TICK_MS >= STALL_MS) {
       const blocked = gap - TICK_MS;
-      const detail = `JS thread blocked for ${(blocked / 1000).toFixed(1)}s; ${context}`.slice(
-        0,
-        600,
-      );
+      const activeFor = Math.max(0, now - activeSince - gap);
+      const detail =
+        `JS thread blocked for ${(blocked / 1000).toFixed(1)}s after ${(activeFor / 1000).toFixed(1)}s active; ${context}`.slice(
+          0,
+          600,
+        );
       logExit('stall', detail, now);
       if (blocked >= REPORT_STALL_MS) onLongStall(detail, now);
     }
@@ -80,5 +97,8 @@ export function startStallWatchdog(onLongStall: (detail: string, at: number) => 
       noteContext(context);
     }
   }, TICK_MS);
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    sub.remove();
+  };
 }
