@@ -169,6 +169,17 @@ test('pickHost: a name matches ignoring case, and an exact name wins over a fold
   assert.equal(pickHost(both, 'netcup'), 'd-ghi');
 });
 
+test('pickHost: a hostId prefix matches ignoring case, and an ambiguous prefix still errors', async () => {
+  const { pickHost } = await import('../src/commands/hosts.js');
+  const hosts = [
+    { hostId: '01KABCDEF', hostName: 'a', online: true },
+    { hostId: '01KXYZ123', hostName: 'b', online: true },
+  ];
+  assert.equal(pickHost(hosts, '01kabc'), '01KABCDEF');
+  assert.equal(pickHost(hosts, '01kAbC'), '01KABCDEF');
+  assert.throws(() => pickHost(hosts, '01k'), /ambiguous/);
+});
+
 test('withHost: a remote call carries its machine id in the body, a local one does not', async () => {
   const { withHost } = await import('../src/commands/hosts.js');
   assert.deepEqual(withHost({}, 'd-abc'), { hostId: 'd-abc' });
