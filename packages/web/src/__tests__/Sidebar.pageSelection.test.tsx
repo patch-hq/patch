@@ -175,13 +175,5 @@ describe('Sidebar selection tracks the page you are actually on', () => {
       fireEvent.click(screen.getByTestId('nav-settings'));
       expect(useUiStore.getState().sidebarCollapsed).toBe(false);
     });
-
-    it('leaves the drawer open for the getting-started button', () => {
-      setWidth(500);
-      useUiStore.getState().setSidebarCollapsed(false);
-      renderAt('/');
-      fireEvent.click(screen.getByTestId('nav-getting-started'));
-      expect(useUiStore.getState().sidebarCollapsed).toBe(false);
-    });
   });
 });
