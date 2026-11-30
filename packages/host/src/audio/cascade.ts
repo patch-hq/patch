@@ -285,6 +285,8 @@ export class CascadeSession implements VoiceSessionLike {
 
   onSessionStart(): void {
     if (this.state !== 'connecting') return;
+    // A cold speech-to-text engine loads while the call opens, not in the user's first silence.
+    void this.d.stt.warm?.().catch((err: Error) => this.stageFailed('whisper_unavailable', err));
     void this.connect().catch((err: Error) => {
       this.log('failed to start', { err: err.message });
       this.die('local_unavailable', `Local voice could not start: ${err.message}`, err);

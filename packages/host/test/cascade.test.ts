@@ -362,6 +362,23 @@ describe('CascadeSession — failures, cost and End', () => {
     await vi.waitFor(() => expect(s.tts.said).toEqual(['Back again.']));
   });
 
+  test('warms the speech to text engine when the call opens, and a cold engine that cannot start is reported at once', async () => {
+    const stt = fakeStt([]) as WhisperBackend & { warm: ReturnType<typeof vi.fn> };
+    stt.warm = vi.fn(async () => {
+      throw new Error('the sidecar exited before it was ready');
+    });
+    const s = setup([], { stt });
+    await open(s);
+    expect(stt.warm).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(s.events.find((e) => e.type === 'audio.error')).toMatchObject({
+        code: 'whisper_unavailable',
+        message: 'the sidecar exited before it was ready',
+      }),
+    );
+    expect(s.session.getState()).toBe('listening');
+  });
+
   test('a speech to text failure is reported as whisper_unavailable', async () => {
     const stt = fakeStt([]);
     (stt.transcribe as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stt down'));

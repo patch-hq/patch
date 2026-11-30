@@ -143,6 +143,12 @@ export interface WhisperBackend {
    */
   readonly supportsLivePartials: boolean;
   /**
+   * Get ready to read speech before the first word: start what has to start and load the
+   * model. Rejects, saying why, when this engine cannot run, so a call finds out when it
+   * opens rather than at the user's first sentence. Left out by engines with nothing to start.
+   */
+  warm?(): Promise<void>;
+  /**
    * New audio (16 kHz samples) between two live passes, when the backend can
    * afford to look more often than the session's default second. Unmetered
    * on-host backends set it; a rationed one leaves it out.
@@ -201,6 +207,8 @@ export interface CreateWhisperOptions {
   /** `elevenlabs` is built by index.ts (elevenlabs-stt.ts imports this file). */
   backend: Exclude<WhisperBackendKind, 'elevenlabs'>;
   logger: Logger;
+  /** The loopback port a spawned sidecar listens on; tests give it their own so a host's sidecar on the default one cannot answer. */
+  localSidecarPort?: number;
   /**
    * The account's Groq key (only required when backend === 'groq'). Read per request, so
    * a key changed in Settings → Connected services applies to the next one.
@@ -549,7 +557,7 @@ export class LocalWhisperBackend implements WhisperBackend {
    */
   readonly supportsLivePartials = true;
   private readonly opts: CreateWhisperOptions;
-  private readonly port = DEFAULT_WHISPER_PORT;
+  private readonly port: number;
   private readonly spawnsOwn: boolean;
   private client?: PersistentWsClient;
   private proc?: ChildProcess;
@@ -565,6 +573,7 @@ export class LocalWhisperBackend implements WhisperBackend {
   }
   constructor(opts: CreateWhisperOptions) {
     this.opts = opts;
+    this.port = opts.localSidecarPort ?? DEFAULT_WHISPER_PORT;
     this.spawnsOwn = !opts.localSidecarUrl || opts.localSidecarUrl.length === 0;
   }
   private resolvedUrl(): string {
@@ -651,6 +660,10 @@ export class LocalWhisperBackend implements WhisperBackend {
     if (this.client) return this.client;
     this.client = new PersistentWsClient({ url: this.resolvedUrl(), logger: this.opts.logger });
     return this.client;
+  }
+  async warm(): Promise<void> {
+    // Half a second of silence makes the sidecar load its model now; its answer is not wanted.
+    await this.transcribe(new Int16Array(8000));
   }
   async transcribe(pcm: Int16Array, opts?: TranscribeOptions): Promise<string> {
     await this.ensureProcess();
