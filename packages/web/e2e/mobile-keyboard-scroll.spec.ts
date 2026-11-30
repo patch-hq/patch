@@ -50,7 +50,16 @@ test.describe('the soft keyboard opening (a container resize)', () => {
     await expect
       .poll(async () => stream.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
       .toBeGreaterThan(200);
-    const before = await stream.evaluate((el) => el.scrollTop);
+    // The last wheel step can still be settling: read the position once it holds.
+    let before = await stream.evaluate((el) => el.scrollTop);
+    await expect
+      .poll(async () => {
+        const now = await stream.evaluate((el) => el.scrollTop);
+        const held = now === before;
+        before = now;
+        return held;
+      })
+      .toBe(true);
 
     await shrinkViewportForKeyboard(page);
     // Give the ResizeObserver a moment to fire.
