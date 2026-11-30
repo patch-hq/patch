@@ -17324,8 +17324,19 @@ export class Daemon {
         }
       }
     }
-    // A chat waiting out its old account's limit has a new account to try.
-    if (this.creditParked(chatId)) this.resumeRateLimitedNow(chatId);
+    // A chat waiting out its old account's limit has a new account to try. Any
+    // trace of the pause counts, not only a parked turn: a limit that parked
+    // nothing still has a block and a reset timer, and left standing they kept
+    // announcing "resumes automatically at 20:00" for a chat already running on
+    // the new account.
+    if (
+      this.creditParked(chatId) ||
+      this.limitBlocks.has(chatId) ||
+      this.rateLimitTimers.has(chatId) ||
+      this.rateLimitPendingTurns.has(chatId)
+    ) {
+      this.resumeRateLimitedNow(chatId);
+    }
   }
 
   /**
