@@ -204,7 +204,7 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
           </button>
           <LimitMenu
             kind="account"
-            label="Change account"
+            label="Continue on another account"
             control={controls.account}
             main={controls.main === 'account'}
             choose={chooseAccount}
@@ -240,6 +240,7 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
             </span>
           )}
           <label className="limit-auto">
+            <span>Always, when a limit is hit:</span>
             <select
               aria-label="When a limit is hit"
               value={behaviour}

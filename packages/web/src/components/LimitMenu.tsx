@@ -1,4 +1,4 @@
-// The "Change account" / "Change provider" control shared by the usage-limit
+// The "Continue on another account" / "Change provider" control shared by the usage-limit
 // card and the out-of-usage banner: a button that opens a menu of what the
 // chat can move to, or sits disabled with the reason on hover.
 

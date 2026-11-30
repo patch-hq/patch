@@ -140,9 +140,11 @@ describe('ChatRoute — the limit bubble', () => {
     expect(screen.queryByTestId('rate-limit-change-model')).toBeNull();
     expect(screen.queryByTestId('rate-limit-retry')).toBeNull();
     // The card's own words — not the limit-behaviour choice, whose options name
-    // another account as one of the things the user can pick.
+    // another account as one of the things the user can pick, nor the
+    // "Continue on another account" button.
     const words = screen.getByTestId('rate-limit-bar').cloneNode(true) as HTMLElement;
     words.querySelector('[data-testid="rate-limit-behaviour"]')?.remove();
+    words.querySelector('[data-testid="rate-limit-change-account"]')?.remove();
     expect(words.textContent).not.toMatch(/other accounts?/i);
   });
 
