@@ -14,15 +14,16 @@
 //     [--budget 5]                            stop before total spend passes this (USD)
 //     [--max-call 0.25]                       the most one call can cost (USD): a run stops before
 //                                             a call that could take the total past the budget
-//     [--credential ~/.patch/credential.jwt]  a surface credential for the account
+//     [--credential ~/.patch/credential.jwt]  a surface credential for the account, labelled `test-...`
 //     [--folder <dir>]                        folder for the throwaway chat (default: a new temp dir)
 //     [--out results.json]                    write the raw results here
 //
 // Each call is one session of three spoken turns: a short question, a follow-up
 // question, and a request to hand off to the chat. The speech is synthesised
-// with macOS `say`, so it runs on a Mac. The account's voice agent provider is
-// switched for each run and put back as found when the run ends, however it
-// ends. Calls are made in a hidden throwaway chat that is archived afterwards.
+// with macOS `say`, so it runs on a Mac. The account's settings are only read,
+// never written: each call asks the server for a voice agent setup of its own
+// (a per-session override that only a credential labelled `test-...` may
+// request), so a bench that is killed leaves nothing to put back. Calls are made in a hidden throwaway chat that is archived afterwards.
 // Calls bill the account's real provider keys: that is the point.
 
 import { spawnSync } from 'node:child_process';
@@ -31,7 +32,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { dialCall } from './voice-bench-call.mjs';
+import { dialCall, mintBody } from './voice-bench-call.mjs';
 import {
   callUsd,
   contextPerTurn,
@@ -157,7 +158,7 @@ async function sendFrame(call, frame) {
 }
 
 /** One call: dial it through the shared call line, run each turn, hang up. Returns what it measured. */
-async function placeCall(chatId, clips) {
+async function placeCall(chatId, clips, agent) {
   let firstAudioAt = null;
   let replyBytes = 0;
   let ended = false;
@@ -171,7 +172,7 @@ async function placeCall(chatId, clips) {
     mint: () =>
       api('/api/voice/token', {
         method: 'POST',
-        body: JSON.stringify({ chatId, role: 'voice-call', surfaceKind: 'desktop' }),
+        body: JSON.stringify(mintBody({ chatId, agent })),
       }),
     onAudio: (bytes) => {
       if (firstAudioAt === null) {
@@ -258,13 +259,13 @@ const tmp = mkdtempSync(join(tmpdir(), 'voice-bench-'));
 const folder = arg('folder', tmp);
 const original = (await api('/api/settings')).preferences.voiceAgent;
 if (!original)
-  throw new Error('the account has no voice agent setup to restore; set one in Settings first');
+  throw new Error('the account has no voice agent setup to start from; set one in Settings first');
 let chatId = null;
 const results = { date: new Date().toISOString(), server: SERVER, providers: {} };
 let spent = 0;
 let failed = false;
 
-// Leaves the account as found: the provider put back, the chat archived, the clips gone.
+// Leaves nothing behind: the chat archived, the clips gone. The account is never written.
 // Each step is tried whatever the others do, and a step that fails says so loudly.
 let cleaned = false;
 async function cleanup() {
@@ -273,8 +274,6 @@ async function cleanup() {
   results.spentUsd = spent;
   const steps = {
     'write results': () => OUT && writeFileSync(OUT, JSON.stringify(results, null, 2)),
-    'restore the voice agent setting': () =>
-      api('/api/settings', { method: 'PATCH', body: JSON.stringify({ voiceAgent: original }) }),
     'archive the throwaway chat': () => chatId && patch('chats', 'archive', chatId),
     'remove the clips': () => rmSync(tmp, { recursive: true, force: true }),
   };
@@ -330,11 +329,7 @@ try {
       model = original.setups[provider]?.model;
       if (!model) throw new Error(`${provider} has no model chosen in Settings → Voice calls`);
     }
-    await api('/api/settings', {
-      method: 'PATCH',
-      body: JSON.stringify({ voiceAgent: { ...original, provider, setups } }),
-    });
-    await sleep(2000); // the host picks the change up from the settings snapshot
+    const agent = { ...original, provider, setups };
     const calls = [];
     // Recorded as it goes, so a run that stops part-way still writes what it measured.
     const record = (results.providers[provider] = { model, calls });
@@ -347,7 +342,7 @@ try {
       const call = { n: i + 1, turns: [], context: [] };
       try {
         const before = callLines(chatId).length;
-        const placed = await placeCall(chatId, clips[i]);
+        const placed = await placeCall(chatId, clips[i], agent);
         call.turns = placed.turns;
         call.line = await awaitCallLine(chatId, before);
         call.context = contextPerTurn(

@@ -1137,7 +1137,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             ? opts.resolveSpeechToText(voiceConfig.speechToText)
             : opts.whisper;
         // spec/07 § The voice agent — one setup for every voice agent call.
-        const agent = opts.getVoiceAgent?.() ?? DEFAULT_VOICE_AGENT;
+        const agent = claims.agent ?? opts.getVoiceAgent?.() ?? DEFAULT_VOICE_AGENT;
         const tones = opts.getVoiceTones?.() ?? {};
         // The chosen provider's model, voice, tone and sound, read the same way
         // for every provider from its engine description; each session merges

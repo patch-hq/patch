@@ -7,7 +7,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { dialCall, micFrame, sessionStartFrame, MIC_FRAME_SAMPLES } from './voice-bench-call.mjs';
+import { readFileSync } from 'node:fs';
+import {
+  dialCall,
+  mintBody,
+  micFrame,
+  sessionStartFrame,
+  MIC_FRAME_SAMPLES,
+} from './voice-bench-call.mjs';
 import { decodeAudio, encodeAudio } from '../packages/wire/dist/audio.js';
 
 const { WebSocket, WebSocketServer } = createRequire(new URL('../packages/host/', import.meta.url))(
@@ -86,4 +93,16 @@ test('a call against a host that decodes strictly goes live, streams mic, and en
     wss.close();
     http.close();
   }
+});
+
+test('a bench call carries its own voice agent setup in the token request', () => {
+  const agent = { provider: 'local', setups: {} };
+  assert.deepEqual(mintBody({ chatId: 'c1', agent }).agent, agent);
+  assert.throws(() => mintBody({ chatId: 'c1' }), /voice agent setup/);
+});
+
+test('the bench never writes the account settings', () => {
+  const src = readFileSync(new URL('./voice-bench.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /\/api\/settings['"`][^)]*PATCH/s);
+  assert.doesNotMatch(src, /method: 'PATCH'/);
 });

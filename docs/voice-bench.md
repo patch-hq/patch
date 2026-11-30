@@ -25,10 +25,12 @@ rather than its next run. Like a surface, it ends the call through the server.
 
 Calls are made in one hidden throwaway chat in a temporary folder. Afterwards the
 chat is archived and the folder deleted, and the folder is a system scratch
-path, which Patch keeps out of Recent projects. The
-account's voice agent provider is switched for each run and put back as found,
-including on Ctrl-C. A run stops before a call that could take the total past
-`--budget`.
+path, which Patch keeps out of Recent projects. The account's settings are
+only read, never written: each call asks the server for the voice agent setup it
+runs (a per-session override signed into the call's voice token, which the
+server only gives a credential labelled `test-...`), so a bench that is killed
+leaves nothing to put back and never changes how anyone else's calls run. A run
+stops before a call that could take the total past `--budget`.
 
 ## Running it
 
@@ -43,7 +45,8 @@ node scripts/voice-bench.mjs --server <server url> --host <host name> \
 
 - `--host` is the host that runs the chat; its log is read for context sizes.
 - `--credential` is a surface credential for the account, issued on the server
-  with `patch-server credential --label voice-bench --out <file>`. Keep it out of
+  with `patch-server credential --label test-voice-bench --out <file>` (the
+  `test-` label is what lets its calls carry their own setup). Keep it out of
   the repo and revoke it afterwards (`POST /api/auth/revoke`).
 - `--max-call` is the most one call can cost; a run stops before a call that
   could take the total past `--budget`. Set it near the provider's real price.
@@ -52,9 +55,7 @@ node scripts/voice-bench.mjs --server <server url> --host <host name> \
   (for example `openai:gpt-6-luna`), `--local-tts` and `--local-voice` set its
   choices for the run; any left out is the account's own Local setup. Pick engines
   the call line can price (Groq or on-host speech to text; a Scribe call has no
-  price and the run stops on it), so the cost is real. Switching the provider is
-  the account's setting for the length of the run, so point `--server` at a test
-  stack, not an account someone is using.
+  price and the run stops on it), so the cost is real.
 - `--trace` prints every event of every call, for working out a failure.
 
 It prints the table below, and `--out` keeps every call's raw numbers.
