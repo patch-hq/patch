@@ -1,7 +1,7 @@
 # Voice provider benchmark
 
 `scripts/voice-bench.mjs` places short scripted calls against each voice agent
-provider (Gemini, OpenAI, ElevenLabs) through Patch's own host audio path, and
+provider (Gemini, OpenAI, ElevenLabs, Local) through Patch's own host audio path, and
 records for every call:
 
 - time from the end of the caller's speech to the first audio back;
@@ -67,7 +67,8 @@ permission); the script then prices credits at the Starter plan's $5 for 30,000.
 ## Results
 
 Gemini and OpenAI: 28 November 2026, Patch server 1.1.2256. ElevenLabs:
-29 November 2026, release 1.1.2279. One Mac host, ten calls of three turns per
+29 November 2026, release 1.1.2279. Local: 30 November 2026, release 1.1.2380,
+on the Mac host (five calls). One Mac host, ten calls of three turns per
 provider, speech by macOS `say`. The tool list the voice carried was the
 account's own, so the start context includes it.
 
@@ -76,6 +77,7 @@ account's own, so the start context includes it.
 | Gemini     | models/gemini-2.5-flash-native-audio-preview-12-2025 | 10/10    | 4.2 s               | 5.5 s            | $0.030        | 17,773                         | +637                                |
 | OpenAI     | gpt-realtime-2.1-mini                                | 9/10     | 1.5 s               | 1.8 s            | $0.028        | 9,523                          | +433                                |
 | ElevenLabs | claude-sonnet-5-5 (agent default speech model)       | 9/10     | 1.5 s               | 5.8 s            | $0.086        | not reported                   | not reported                        |
+| Local      | gpt-6-luna (Whisper on the host → OpenAI speech)     | 5/5      | 6.6 s               | 8.8 s            | $0.002        | 4,880                          | +170                                |
 
 Notes:
 
@@ -95,3 +97,17 @@ Notes:
   of 9,500 to 17,800.
 - First audio on the hand-off turn is the voice's spoken acknowledgement, not the
   chat's answer.
+- Local is the host's own Whisper (on its CPU) reading the speech, `gpt-6-luna`
+  answering, and OpenAI text to speech saying it; no ElevenLabs credits are used.
+  It is about four times slower to first audio than OpenAI's realtime model and
+  about a twelfth of the price per call ($0.002 against $0.028), because a
+  realtime provider bills the audio and Local bills only the text model and the
+  speech it makes.
+- Most of Local's first audio is Whisper: 2.4 to 2.8 s to read each sentence,
+  then about 3 s for the text model and the first speech. The first sentence of
+  the first call took 24.6 s because the sidecar was cold (28 s to first audio);
+  a Local call now warms the engine as it opens.
+- A Local call whose engine cannot run fails when it opens, or at the first
+  sentence, with the reason (for example a missing OpenAI voice, which needs
+  `--local-voice marin`, or a Whisper sidecar that cannot start); it never waits
+  in silence.
