@@ -14650,6 +14650,8 @@ export class Daemon {
           ...(updatedInput?.['answers'] !== undefined
             ? { answers: updatedInput['answers'] as Record<string, string> }
             : {}),
+       
+          ...(ev.by === 'expiry' ? { by: 'expiry' as const } : {}),
         });
         const running = this.aborters.has(pendingChatId);
         this.chatState.setActivity(pendingChatId, running ? 'running' : 'idle');
@@ -14763,6 +14765,7 @@ export class Daemon {
         ev.decision === 'approve_with_edits' ||
         ev.decision === 'approve_with_session_allow',
       decision: ev.decision,
+      ...(ev.by === 'expiry' ? { by: 'expiry' as const } : {}),
     });
     this.chatState.setActivity(pending.chatId, stillRunning ? 'running' : 'idle');
     this.emitState(pending.chatId);
