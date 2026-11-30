@@ -3821,6 +3821,13 @@ button.nav-row {
      which is what made the page read as cramped. Deeper at the foot than the
      head because the composer sits right below it. */
   padding: 32px 32px 40px;
+  /* The scroll box ends where the composer's own 14px top padding begins, so a
+     message scrolling past was cut off hard with a dead band between the cut
+     and the input. Run the box down under that transparent padding (the
+     composer paints above it) so text scrolls right up to the input, and
+     add the same 14px back to the padding so the resting gap is unchanged. */
+  margin-bottom: -14px;
+  padding-bottom: 54px;
   display: flex;
   flex-direction: column;
   /* The reading measure, and the panel space left over either side of it
