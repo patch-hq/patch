@@ -46,6 +46,19 @@ import type { AudioEvent } from '@patch/wire/audio';
 
 const logger = pino({ level: 'silent' });
 
+/** The call wrote "What it was told", and the find_chats call with what the voice received. */
+function expectToolInChat(calls: string[]): void {
+  expect(calls).toContain(`tool:${MANAGER_CHAT_ID}:voice__what_it_was_told:{}`);
+  const told = calls.find((c) => c.startsWith('tool-result:voice__what_it_was_told:ok:'))!;
+  expect(told).toContain('Instructions\n');
+  expect(told).toContain('Tools\n');
+  expect(told).toContain('- find_chats: ');
+  expect(calls).toContain(`tool:${MANAGER_CHAT_ID}:voice__find_chats:{"query":"garden"}`);
+  expect(calls).toContain(
+    'tool-result:voice__find_chats:ok:"Garden planning" (id c-garden) — working',
+  );
+}
+
 const init = (overrides: Partial<SessionInit> = {}): SessionInit => ({
   sessionId: 'sess-m',
   accountId: 'acct',
@@ -88,7 +101,7 @@ function fakeManager() {
 /** A link whose send is answered once, and whose reply the test releases. */
 function fakeSend(opts: { reply?: string; miss?: string; fails?: Error } = {}) {
   let release!: (reply: string) => void;
-  const { link, passed } = fakeVoiceAgentLink({
+  const { link, passed, calls } = fakeVoiceAgentLink({
     sendToChat: async () => {
       if (opts.fails) throw opts.fails;
       if (opts.miss) return { ok: false, message: opts.miss };
@@ -100,7 +113,7 @@ function fakeSend(opts: { reply?: string; miss?: string; fails?: Error } = {}) {
       };
     },
   });
-  return { link, passed, release: (r: string) => release(r) };
+  return { link, passed, calls, release: (r: string) => release(r) };
 }
 
 // ---------------------------------------------------------------------------
@@ -335,6 +348,19 @@ describe('Gemini Live on a Manager call', () => {
     expect(link.chatStatus).toHaveBeenCalledWith(MANAGER_CHAT_ID, 'garden');
   });
 
+  test('every tool call lands in the chat with its result, and the call writes what it was told', async () => {
+    const { manager } = fakeManager();
+    const fake = fakeVoiceAgentLink();
+    const { ws } = await openGemini(manager, MANAGER_CHAT_ID, fake.link);
+    ws.serverSend({
+      toolCall: {
+        functionCalls: [{ id: 'f1', name: FIND_CHATS_TOOL_NAME, args: { query: 'garden' } }],
+      },
+    });
+    await vi.waitFor(() => expect(ws.toolResponses()).toHaveLength(1));
+    expectToolInChat(fake.calls);
+  });
+
   test('claiming a send that never happened is corrected with the Manager wording', async () => {
     const { manager } = fakeManager();
     const { ws } = await openGemini(manager);
@@ -400,6 +426,20 @@ async function openOpenAI(manager: ManagerVoiceTools, given?: VoiceAgentLink) {
 }
 
 describe('OpenAI Realtime on a Manager call', () => {
+  test('every tool call lands in the chat with its result, and the call writes what it was told', async () => {
+    const { manager } = fakeManager();
+    const fake = fakeVoiceAgentLink();
+    const { ws } = await openOpenAI(manager, fake.link);
+    ws.serverSend({
+      type: 'response.function_call_arguments.done',
+      name: FIND_CHATS_TOOL_NAME,
+      call_id: 'o9',
+      arguments: JSON.stringify({ query: 'garden' }),
+    });
+    await vi.waitFor(() => expect(ws.ofType('conversation.item.create')).toHaveLength(1));
+    expectToolInChat(fake.calls);
+  });
+
   test('declares the manager tools, and send_to_chat answers sent at once', async () => {
     const { manager } = fakeManager();
     const { link, passed } = fakeSend();
@@ -473,7 +513,8 @@ class FakeElevenWs extends EventEmitter {
 describe('ElevenLabs Agents on a Manager call', () => {
   test('provisions the manager tools, and send_to_chat answers sent at once', async () => {
     const { manager } = fakeManager();
-    const sendLink = fakeSend().link;
+    const fakeLink = fakeSend();
+    const sendLink = fakeLink.link;
     const rest: Array<{ path: string; body: any }> = [];
     let n = 0;
     const fetchImpl = vi.fn(async (url: string, req: RequestInit) => {
@@ -552,6 +593,12 @@ describe('ElevenLabs Agents on a Manager call', () => {
     expect(result['tool_call_id']).toBe('e1');
     expect(result['is_error']).toBe(false);
     expect(result['result']).toBe('sent');
+    // The call and its result are in the chat, after "What it was told".
+    expect(fakeLink.calls).toContain(`tool:${MANAGER_CHAT_ID}:voice__what_it_was_told:{}`);
+    expect(fakeLink.calls).toContain(
+      `tool:${MANAGER_CHAT_ID}:voice__send_to_chat:{"chat":"garden","message":"use ferns"}`,
+    );
+    expect(fakeLink.calls).toContain('tool-result:voice__send_to_chat:ok:sent');
     expect(sendLink.sendToChat).toHaveBeenCalledWith({
       sessionId: expect.any(String),
       chatId: MANAGER_CHAT_ID,

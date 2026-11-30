@@ -672,6 +672,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
     const gated = this.gateQueue;
     this.gateQueue = [];
     for (const f of gated) this.sendRawFrame(f);
+    this.call.told(instructions);
     this.call.attach({
       addContext: (text) =>
         this.sendFrame(

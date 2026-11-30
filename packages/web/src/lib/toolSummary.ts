@@ -148,6 +148,8 @@ function toolCallPhrase(
     const label = str(args, 'title') ?? str(args, 'prompt');
     return label ? clip(label, MAX_DESCRIPTION) : say('Started an agent', 'Starting an agent');
   }
+  // A voice call's opening entry (spec/07 § Voice tools in the chat): its title, not a verb.
+  if (tool === 'mcp__voice__what_it_was_told') return 'What it was told';
   if (/^(mcp__patch__)?patch_send_to$/.test(tool)) {
     const id = str(args, 'chatId');
     const name = id ? chatName?.(id) : undefined;

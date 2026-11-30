@@ -59,6 +59,11 @@ import { spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { McpVoiceSet, VoiceToolbox } from './voiceTools.js';
 
+/** The `mcp__<server>__` a voice's own tools carry in the chat, so their box reads "Voice". */
+const VOICE_SERVER = 'voice';
+/** The tool name of the "What it was told" entry. */
+export const TOLD_TOOL_NAME = 'what_it_was_told';
+
 /** What a provider session does for its call. */
 export interface VoiceAgentEngine {
   /** Add `text` to the voice agent's conversation without asking it to speak. */
@@ -140,6 +145,8 @@ export class VoiceAgentCall {
   private declared = '';
   /** Patch's own tools' argument schemas, by name, for refusing arguments they do not take. */
   private ownSchemas = new Map<string, ToolSchema>();
+  /** The tools last declared to the provider: what `told` lists. */
+  private toolList: DeclaredTool[] = [];
   private stopWatching: (() => void) | undefined;
 
   constructor(opts: VoiceAgentCallOptions) {
@@ -198,6 +205,7 @@ export class VoiceAgentCall {
     // Patch's own schemas are ours: one that cannot be declared is a bug and fails loudly.
     const declared: DeclaredTool[] = own.map((t) => declare(opts.provider, t));
     this.ownSchemas = new Map(own.map((t) => [t.name, t.schema]));
+    this.toolList = declared;
     const leftOut = new Map<string, string[]>();
     for (const t of mcp.specs) {
       try {
@@ -297,6 +305,22 @@ export class VoiceAgentCall {
     return `${context.text}\nThe chat's agent called the user: ${this.opts.callReason.trim()}`;
   }
 
+  /**
+   * Write what this provider session was told into the chat, as one collapsed
+   * entry after `Call started` (spec/07 § Voice tools in the chat): its
+   * instructions (which end with the start context) and the tools it was given.
+   * Every engine calls it once its session is configured.
+   */
+  told(instructions: string): void {
+    const tools = this.toolList.map((t) => `- ${t.name}: ${t.description}`).join('\n');
+    const done = this.opts.link.recordToolCall(this.chat, {
+      server: VOICE_SERVER,
+      tool: TOLD_TOOL_NAME,
+      args: {},
+    });
+    done({ result: `Instructions\n${instructions}\n\nTools\n${tools}`, isError: false });
+  }
+
   /** The provider session is set up: from here context and pushes can be sent. */
   attach(engine: VoiceAgentEngine): void {
     this.engine = engine;
@@ -394,96 +418,27 @@ export class VoiceAgentCall {
    * bar; nothing is answered as if it had worked.
    */
   async runTool(name: string, args: Record<string, unknown>): Promise<string> {
-    const arg = (k: string): string => (typeof args[k] === 'string' ? (args[k] as string) : '');
     const { link, sessionId } = this.opts;
     this.log('tool', { tool: name, args });
+    let done: ((outcome: { result: string; isError: boolean }) => void) | undefined;
     try {
       const schema = this.ownSchemas.get(name);
       if (schema) refuseUnknownArgs(name, schema, args);
-      switch (name) {
-        case PASS_TO_AGENT_TOOL_NAME: {
-          link.passToAgent({
-            sessionId,
-            chatId: this.chat,
-            request: arg('request'),
-            source: this.opts.source,
-          });
-          this.handoffOpened();
-          // The device plays the passed to agent sound (spec/07 § Call sounds).
-          this.opts.sendAudio({ type: 'audio.passed_to_agent', sessionId });
-          return HANDOFF_RECEIVED;
-        }
-        case CHECK_STATUS_TOOL_NAME:
-          return link.checkStatus(sessionId, this.chat);
-        case LOOK_BACK_TOOL_NAME:
-          return link.lookBack(this.chat, arg('query'));
-        case FIND_CHATS_TOOL_NAME:
-          return await link.findChats(this.chat, arg('query'));
-        case LIST_OPEN_CHATS_TOOL_NAME: {
-          const raw = arg('offset').trim();
-          const offset = raw === '' ? 0 : Number(raw);
-          if (!Number.isInteger(offset) || offset < 0) {
-            return `offset must be a whole number from 0, not "${raw}".`;
-          }
-          const flag = (k: string): boolean | undefined | Error => {
-            const v = arg(k).trim().toLowerCase();
-            if (v === '') return undefined;
-            if (v === 'true' || v === 'false') return v === 'true';
-            return new Error(`${k} must be true, false or empty, not "${v}".`);
-          };
-          const hidden = flag('hidden');
-          const jobs = flag('jobs');
-          if (hidden instanceof Error) return hidden.message;
-          if (jobs instanceof Error) return jobs.message;
-          return await link.listOpenChats(this.chat, offset, {
-            ...(hidden !== undefined ? { hidden } : {}),
-            ...(jobs !== undefined ? { jobs } : {}),
-          });
-        }
-        case CHAT_STATUS_TOOL_NAME:
-          return await link.chatStatus(this.chat, arg('chat'));
-        case SEND_TO_CHAT_TOOL_NAME: {
-          const message = arg('message');
-          const sent = await link.sendToChat({
-            sessionId,
-            chatId: this.chat,
-            chat: arg('chat'),
-            message,
-          });
-          if (!sent.ok) return sent.message;
-          if (sent.heldFor !== undefined) return heldForChat(sent.name, sent.heldFor);
-          this.handoffOpened();
-          this.opts.sendAudio({ type: 'audio.passed_to_agent', sessionId });
-          this.followChatReply(sent.name, message, sent.reply);
-          return sent.queued ? QUEUED_FOR_CHAT : SENT_TO_CHAT;
-        }
-        case SWITCH_CHAT_TOOL_NAME: {
-          const outcome = await link.switchChat(sessionId, this.chat, arg('chat'));
-          if (!outcome.ok) return outcome.message;
-          this.chat = outcome.chatId;
-          this.followCatchUp(outcome.context, outcome.chatId, outcome.name);
-          return switchedMessage(outcome.name, outcome.context.text);
-        }
-        case END_CALL_TOOL_NAME:
-          await this.untilGoodbyeHeard();
-          link.endCall(sessionId);
-          return 'The call has ended.';
-        default: {
-          const mcp = this.mcp?.resolve(name);
-          if (!mcp) throw new Error(`there is no tool called ${name} on this call`);
-          const done = link.recordToolCall(this.chat, { ...mcp, args });
-          try {
-            const result = await this.opts.toolbox.call(mcp.server, mcp.tool, args);
-            done({ result, isError: false });
-            return result;
-          } catch (err) {
-            done({ result: (err as Error).message, isError: true });
-            throw err;
-          }
-        }
+      // Every tool the voice runs shows in the chat as a tool box with what it
+      // received (spec/07 § Voice tools in the chat). A hand-off has its own row.
+      if (name !== PASS_TO_AGENT_TOOL_NAME) {
+        const mcp = this.mcp?.resolve(name);
+        done = link.recordToolCall(
+          this.chat,
+          mcp ? { ...mcp, args } : { server: VOICE_SERVER, tool: name, args },
+        );
       }
+      const result = await this.dispatch(name, args);
+      done?.({ result, isError: false });
+      return result;
     } catch (err) {
       const reason = (err as Error).message;
+      done?.({ result: reason, isError: true });
       this.opts.logger.error({ sessionId, tool: name, err: reason }, 'voice: a tool failed');
       this.opts.sendAudio({
         type: 'audio.error',
@@ -494,6 +449,85 @@ export class VoiceAgentCall {
       return name === PASS_TO_AGENT_TOOL_NAME
         ? `Not passed on: ${reason}. Tell the user it was not passed on.`
         : `That failed: ${reason}`;
+    }
+  }
+
+  private async dispatch(name: string, args: Record<string, unknown>): Promise<string> {
+    const arg = (k: string): string => (typeof args[k] === 'string' ? (args[k] as string) : '');
+    const { link, sessionId } = this.opts;
+    switch (name) {
+      case PASS_TO_AGENT_TOOL_NAME: {
+        link.passToAgent({
+          sessionId,
+          chatId: this.chat,
+          request: arg('request'),
+          source: this.opts.source,
+        });
+        this.handoffOpened();
+        // The device plays the passed to agent sound (spec/07 § Call sounds).
+        this.opts.sendAudio({ type: 'audio.passed_to_agent', sessionId });
+        return HANDOFF_RECEIVED;
+      }
+      case CHECK_STATUS_TOOL_NAME:
+        return link.checkStatus(sessionId, this.chat);
+      case LOOK_BACK_TOOL_NAME:
+        return link.lookBack(this.chat, arg('query'));
+      case FIND_CHATS_TOOL_NAME:
+        return await link.findChats(this.chat, arg('query'));
+      case LIST_OPEN_CHATS_TOOL_NAME: {
+        const raw = arg('offset').trim();
+        const offset = raw === '' ? 0 : Number(raw);
+        if (!Number.isInteger(offset) || offset < 0) {
+          return `offset must be a whole number from 0, not "${raw}".`;
+        }
+        const flag = (k: string): boolean | undefined | Error => {
+          const v = arg(k).trim().toLowerCase();
+          if (v === '') return undefined;
+          if (v === 'true' || v === 'false') return v === 'true';
+          return new Error(`${k} must be true, false or empty, not "${v}".`);
+        };
+        const hidden = flag('hidden');
+        const jobs = flag('jobs');
+        if (hidden instanceof Error) return hidden.message;
+        if (jobs instanceof Error) return jobs.message;
+        return await link.listOpenChats(this.chat, offset, {
+          ...(hidden !== undefined ? { hidden } : {}),
+          ...(jobs !== undefined ? { jobs } : {}),
+        });
+      }
+      case CHAT_STATUS_TOOL_NAME:
+        return await link.chatStatus(this.chat, arg('chat'));
+      case SEND_TO_CHAT_TOOL_NAME: {
+        const message = arg('message');
+        const sent = await link.sendToChat({
+          sessionId,
+          chatId: this.chat,
+          chat: arg('chat'),
+          message,
+        });
+        if (!sent.ok) return sent.message;
+        if (sent.heldFor !== undefined) return heldForChat(sent.name, sent.heldFor);
+        this.handoffOpened();
+        this.opts.sendAudio({ type: 'audio.passed_to_agent', sessionId });
+        this.followChatReply(sent.name, message, sent.reply);
+        return sent.queued ? QUEUED_FOR_CHAT : SENT_TO_CHAT;
+      }
+      case SWITCH_CHAT_TOOL_NAME: {
+        const outcome = await link.switchChat(sessionId, this.chat, arg('chat'));
+        if (!outcome.ok) return outcome.message;
+        this.chat = outcome.chatId;
+        this.followCatchUp(outcome.context, outcome.chatId, outcome.name);
+        return switchedMessage(outcome.name, outcome.context.text);
+      }
+      case END_CALL_TOOL_NAME:
+        await this.untilGoodbyeHeard();
+        link.endCall(sessionId);
+        return 'The call has ended.';
+      default: {
+        const mcp = this.mcp?.resolve(name);
+        if (!mcp) throw new Error(`there is no tool called ${name} on this call`);
+        return await this.opts.toolbox.call(mcp.server, mcp.tool, args);
+      }
     }
   }
 

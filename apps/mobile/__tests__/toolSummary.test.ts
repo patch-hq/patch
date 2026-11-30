@@ -5,6 +5,7 @@
 // on both.
 
 import { describe, it, expect } from 'vitest';
+import { toolSource } from '@patch/wire';
 import {
   toolCallSummary,
   toolRunNarrative,
@@ -450,5 +451,11 @@ describe('toolCallSummary — tense', () => {
     expect(toolCallSummary('Read', args, undefined, true)).toBe('Read poll.ts');
     expect(toolCallSummary('Edit', args, undefined, true)).toBe('Edited poll.ts');
     expect(toolCallSummary('mcp__todoist__add_task', {}, undefined, true)).toBe('Used add task');
+  });
+  it("names a voice call's opening entry, and shows its own tools by name", () => {
+    expect(toolCallSummary('mcp__voice__what_it_was_told', {}, undefined, true)).toBe(
+      'What it was told',
+    );
+    expect(toolSource('mcp__voice__find_chats')).toBe('Voice');
   });
 });
