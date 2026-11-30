@@ -18,11 +18,7 @@ import {
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
 } from '../src/audio/voiceAgent.js';
-import {
-  GeminiLiveSession,
-  MANAGER_FALSE_CLAIM_CORRECTION,
-  type GeminiLiveDeps,
-} from '../src/audio/gemini-live.js';
+import { GeminiLiveSession, type GeminiLiveDeps } from '../src/audio/gemini-live.js';
 import {
   OpenAIRealtimeSession,
   type OpenAIRealtimeDeps,
@@ -351,17 +347,6 @@ describe('Gemini Live on a Manager call', () => {
     });
     await vi.waitFor(() => expect(ws.toolResponses()).toHaveLength(1));
     expectToolInChat(fake.calls);
-  });
-
-  test('claiming a send that never happened is corrected with the Manager wording', async () => {
-    const { manager } = fakeManager();
-    const { ws } = await openGemini(manager);
-    ws.serverSend({ serverContent: { inputTranscription: { text: 'tell garden to use ferns' } } });
-    ws.serverSend({ serverContent: { outputTranscription: { text: "I've sent that to them." } } });
-    ws.serverSend({ serverContent: { turnComplete: true } });
-    await vi.waitFor(() => expect(ws.clientTurns()).toContain(MANAGER_FALSE_CLAIM_CORRECTION), {
-      timeout: 2000,
-    });
   });
 });
 

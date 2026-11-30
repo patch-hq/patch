@@ -1065,24 +1065,17 @@ describe('GeminiLiveSession — waiting on a hand-off', () => {
   const answer = (session: GeminiLiveSession, text: string): void =>
     session.pushMessage(`Answer from the chat's agent: ${text}`, { handoffSettled: true });
 
-  test('one acknowledgement is spoken; the model talking on its own after that is dropped', async () => {
+  test('the model talking on its own while a hand-off runs is played: the host drops none of it', async () => {
     const { deps, lastWs, binaryFrames } = makeDeps();
     const session = new GeminiLiveSession(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: 'list the files' } } });
     ws.serverSend(dispatchCall);
-    ws.serverSend(speech()); // "one sec"
-    ws.serverSend({ serverContent: { turnComplete: true } });
-    ws.serverSend(speech()); // "I've passed that on" — the one acknowledgement
-    ws.serverSend({ serverContent: { turnComplete: true } });
-    await vi.waitFor(() => expect(binaryFrames.length).toBe(2));
-
-    ws.serverSend(speech()); // "still working on it"
-    ws.serverSend({ serverContent: { turnComplete: true } });
-    ws.serverSend(speech()); // "waiting"
-    ws.serverSend({ serverContent: { turnComplete: true } });
-    expect(binaryFrames.length).toBe(2);
-    // The voice carries on: the line is open for the user.
+    for (let i = 0; i < 4; i++) {
+      ws.serverSend(speech());
+      ws.serverSend({ serverContent: { turnComplete: true } });
+    }
+    await vi.waitFor(() => expect(binaryFrames.length).toBe(4));
     expect(session.getState()).toBe('listening');
   });
 
@@ -1206,77 +1199,6 @@ describe('GeminiLiveSession — hand-off mode', () => {
       'end_call',
       'switch_chat',
     ]);
-  });
-});
-
-describe('GeminiLiveSession — false hand-off claims', () => {
-  const say = (ws: FakeGeminiWs, user: string | null, model: string): void => {
-    if (user) ws.serverSend({ serverContent: { inputTranscription: { text: user } } });
-    ws.serverSend({ serverContent: { outputTranscription: { text: model } } });
-    ws.serverSend({ serverContent: { turnComplete: true } });
-  };
-  const corrections = (ws: FakeGeminiWs): string[] =>
-    clientTurns(ws).filter((t) => /did not call pass_to_agent/.test(t));
-
-  test('claims "passed that on" without calling the tool: the model is told to send it now', async () => {
-    const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
-    const ws = await openSession(session, lastWs);
-    say(ws, 'look in on my other chats', "I've passed that on.");
-    await vi.waitFor(() => expect(corrections(ws)).toHaveLength(1));
-  });
-
-  test('claiming again after the correction is an audible error, not a loop', async () => {
-    const { deps, lastWs, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
-    const ws = await openSession(session, lastWs);
-    say(ws, 'look in on my other chats', "I've passed that on.");
-    await vi.waitFor(() => expect(corrections(ws)).toHaveLength(1));
-    say(ws, null, 'The agent is still working on it. The results will arrive shortly.');
-    await vi.waitFor(() =>
-      expect(audioEvents.some((e) => e.type === 'audio.error' && /not sent/i.test(e.message))).toBe(
-        true,
-      ),
-    );
-    expect(corrections(ws)).toHaveLength(1);
-  });
-
-  test('a turn that really dispatched is left alone', async () => {
-    const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
-    const ws = await openSession(session, lastWs);
-    ws.serverSend({ serverContent: { inputTranscription: { text: 'add milk' } } });
-    ws.serverSend({
-      toolCall: {
-        functionCalls: [{ id: 'c1', name: PASS_TO_AGENT_TOOL_NAME, args: { request: 'milk' } }],
-      },
-    });
-    say(ws, null, "I've passed that on.");
-    await new Promise((r) => setTimeout(r, 20));
-    expect(corrections(ws)).toHaveLength(0);
-  });
-
-  test('a dispatch call that lands just after the claiming turn completes is not called unsent', async () => {
-    const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
-    const ws = await openSession(session, lastWs);
-    say(ws, 'check my train times today', "I've passed that on.");
-    ws.serverSend({
-      toolCall: {
-        functionCalls: [{ id: 'c1', name: PASS_TO_AGENT_TOOL_NAME, args: { request: 'trains' } }],
-      },
-    });
-    await new Promise((r) => setTimeout(r, 700));
-    expect(corrections(ws)).toHaveLength(0);
-  });
-
-  test('ordinary speech is left alone', async () => {
-    const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
-    const ws = await openSession(session, lastWs);
-    say(ws, 'what is two plus two', 'Four.');
-    await new Promise((r) => setTimeout(r, 20));
-    expect(corrections(ws)).toHaveLength(0);
   });
 });
 

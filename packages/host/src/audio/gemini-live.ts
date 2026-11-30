@@ -244,34 +244,6 @@ export function geminiUsageTokens(u: GeminiUsageMetadata): EngineTokens {
  */
 export const END_OF_SPEECH_SILENCE_MS = 1800;
 
-/**
- * Speech that says work has been handed to, or done by, the agent. Used only to
- * catch the model narrating a hand-off it never made (see GeminiLiveSession.endTurn).
- */
-const HANDOFF_CLAIM =
-  /\b(passed (that|it|this|them|the request)? ?on|pass(ed|ing) (that|it|this) (on|to)|dispatched|(sent|forwarded|handed) (that|it|this|the request|your request)\b|(asked|checking with|check(ing)? in with) (the|your) agent|agent is (still )?(working|on it|looking|checking)|results? (will|should) (arrive|come|be with)|(i've|i have|i) (just )?(added|booked|noted|set up|sent|looked in|checked))\b/i;
-
-/** True when the voice's words claim a hand-off or an action. */
-export function claimsHandoff(text: string): boolean {
-  return HANDOFF_CLAIM.test(text);
-}
-
-/** How long a spoken claim waits for its tool call before it counts as false. */
-const FALSE_CLAIM_GRACE_MS = 400;
-
-/** The same correction on a Manager call, where sending is `send_to_chat`. */
-export const MANAGER_FALSE_CLAIM_CORRECTION =
-  `[System] You just said you had sent, asked or told a chat something, but you did not call ` +
-  `${SEND_TO_CHAT_TOOL_NAME}, so nothing was sent. Tell the user in a few words that it had not ` +
-  `actually been sent, then call ${SEND_TO_CHAT_TOOL_NAME} now with the chat and the message the ` +
-  'user asked for.';
-
-export const FALSE_CLAIM_CORRECTION =
-  `[System] You just said you had passed something on or done it, but you did not call ` +
-  `${PASS_TO_AGENT_TOOL_NAME}, so nothing was sent and nothing has happened. Tell the user in a ` +
-  `few words that it had not actually been sent, then call ${PASS_TO_AGENT_TOOL_NAME} now with ` +
-  "the user's real request from the conversation.";
-
 /** A NON_BLOCKING declaration for one of the voice's tools. */
 function geminiTool(t: DeclaredTool): GeminiFunctionDeclaration {
   return {
@@ -365,20 +337,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
   private lastReply?: SpokenReply;
   /** The call's chat, tools and pushes (spec/07 § The voice agent and the chat's agent). */
   private readonly call: VoiceAgentCall;
-  /** Pass-to-agent calls received so far: a claim is checked against whether one arrived since. */
-  private dispatchCount = 0;
-  /** The turn that carried a dispatch call is still open: its speech is the acknowledgement. */
-  private dispatchTurnOpen = false;
-  /** Turns of unprompted speech still allowed: one acknowledgement per dispatch. */
-  private unpromptedBudget = 0;
-  private turnUnpromptedOutput = false;
-  /** A dispatch has been made since the user last spoke: hand-off talk is true. */
-  private dispatchCovers = false;
-  /** The model was already told off for a false claim since the user last spoke. */
-  private correctionSent = false;
-  /** What the filler guard threw away this turn, for the log. */
-  private droppedText = '';
-  private droppedChunks = 0;
   // --- the log (what the model and the host did, in order, on this call) ---
   private readonly startedAt = Date.now();
   private turnStartedAt = 0;
@@ -835,8 +793,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
     if (heard) {
       if (!this.turnHadInput) {
         this.log('user speaking');
-        this.dispatchCovers = false;
-        this.correctionSent = false;
         if (this.lastReply?.playing()) this.bargeIn();
       }
       this.inputTranscriptBuf += heard;
@@ -867,28 +823,9 @@ export class GeminiLiveSession implements VoiceSessionLike {
       this.log('model speaking', {
         prompted: this.turnHadInput,
         relaying: this.relaying,
-        dispatchTurn: this.dispatchTurnOpen,
       });
     }
     if (outText) this.turnModelText += outText;
-    if (
-      (hasAudio || outText) &&
-      this.call.openHandoffs() > 0 &&
-      !this.turnHadInput &&
-      !this.relaying
-    ) {
-      // The model is talking on its own while the agent works. One acknowledgement per
-      // hand-off is wanted; more is the "still working on it" loop, which no prompt has
-      // stopped. Replies to what the user says are never touched.
-      if (this.dispatchTurnOpen || this.unpromptedBudget > 0) {
-        this.turnUnpromptedOutput = true;
-      } else {
-        this.droppedChunks += 1;
-        if (outText) this.droppedText += outText;
-        if (sc.turnComplete) this.endTurn();
-        return;
-      }
-    }
     // The model has started answering, so the utterance is finished: it goes
     // into the chat ahead of the reply.
     if (hasAudio || outText) this.commitUserWords();
@@ -932,7 +869,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
 
   /** The model finished a turn: close it out for the chat, the surface and the usage count. */
   private endTurn(): void {
-    const wasRelaying = this.relaying;
     this.turnSeq += 1;
     this.log('turn', {
       seq: this.turnSeq,
@@ -942,21 +878,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
       speakingMs: this.turnStartedAt === 0 ? 0 : Date.now() - this.turnStartedAt,
       prompted: this.turnHadInput,
       relaying: this.relaying,
-      dispatchTurn: this.dispatchTurnOpen,
-      unprompted: this.turnUnpromptedOutput,
-      droppedChunks: this.droppedChunks,
-      droppedText: this.droppedText.trim(),
     });
-    if (this.droppedChunks > 0) {
-      this.deps.logger.warn(
-        { sessionId: this.init.sessionId, text: this.droppedText.trim() },
-        'gemini-live: dropped the model talking on its own while a hand-off ran',
-      );
-    }
-    // The acknowledgement budget: the turn that carried the dispatch is free; the next
-    // unprompted turn that spoke uses up the one allowed for each hand-off.
-    if (this.dispatchTurnOpen) this.dispatchTurnOpen = false;
-    else if (this.turnUnpromptedOutput && this.unpromptedBudget > 0) this.unpromptedBudget -= 1;
     this.commitUserWords();
     if (this.turnHadInput) this.turns += 1;
     this.finishReply();
@@ -1020,7 +942,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
       });
     }
     this.deps.sendAudio({ type: 'audio.tts_end', sessionId: this.init.sessionId });
-    if (!wasRelaying) this.guardFalseClaim(this.turnModelText);
     this.inputTranscriptBuf = '';
     this.turnHadInput = false;
     this.turnHadAudioOut = false;
@@ -1030,81 +951,9 @@ export class GeminiLiveSession implements VoiceSessionLike {
     this.turnStartedAt = 0;
     this.turnModelText = '';
     this.turnAudioChunks = 0;
-    this.turnUnpromptedOutput = false;
     this.turnHadToolCall = false;
-    this.droppedText = '';
-    this.droppedChunks = 0;
-    // Every hand-off answered: no acknowledgement is owed any more.
-    if (this.call.openHandoffs() === 0) {
-      this.unpromptedBudget = 0;
-      this.dispatchTurnOpen = false;
-    }
     this.setState('listening');
     this.call.flush();
-  }
-
-  /**
-   * The model said it passed something on or did it, with no dispatch behind the words.
-   * The audio has already been spoken, so the lie can't be unsaid: tell the model to
-   * own up and send the request now. A second false claim since the user last spoke is
-   * not retried — it is an error the surface shows.
-   */
-  private guardFalseClaim(spoken: string): void {
-    if (!claimsHandoff(spoken)) return;
-    // The call can reach us just after the turn that spoke the words completes: give it a
-    // moment before deciding the hand-off was never made.
-    const dispatchesBefore = this.dispatchCount;
-    setTimeout(() => {
-      if (this.closed || this.dispatchCount !== dispatchesBefore) return;
-      this.checkFalseClaim(spoken);
-    }, FALSE_CLAIM_GRACE_MS);
-  }
-
-  private checkFalseClaim(spoken: string): void {
-    if (
-      ((this.deps.handoff ?? 'auto') === 'never' && !this.deps.manager) ||
-      this.dispatchCovers ||
-      this.call.openHandoffs() > 0 ||
-      this.call.pendingPushes() > 0 ||
-      this.turnInterrupted ||
-      !claimsHandoff(spoken)
-    ) {
-      return;
-    }
-    if (this.correctionSent) {
-      const message = 'the voice claimed a hand-off that was not sent';
-      this.deps.logger.error({ sessionId: this.init.sessionId, spoken }, `gemini-live: ${message}`);
-      this.deps.sendAudio({
-        type: 'audio.error',
-        code: 'gemini_unavailable',
-        message: `${message}: not sent, say it again`,
-        sessionId: this.init.sessionId,
-      });
-      return;
-    }
-    this.correctionSent = true;
-    this.deps.logger.warn(
-      { sessionId: this.init.sessionId, spoken },
-      'gemini-live: the model claimed a hand-off without calling dispatch_to_patch',
-    );
-    this.sendFrame(
-      {
-        clientContent: {
-          turns: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: this.deps.manager ? MANAGER_FALSE_CLAIM_CORRECTION : FALSE_CLAIM_CORRECTION,
-                },
-              ],
-            },
-          ],
-          turnComplete: true,
-        },
-      },
-      'correction: claimed a hand-off that was not made',
-    );
   }
 
   /** Settle the finished utterance in the chat, once, and tell the surface it is final. */
@@ -1212,10 +1061,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
       // The chat reads in order: what the user said, what the voice said, then the hand-off.
       this.commitUserWords();
       this.finishReply();
-      this.dispatchCount += 1;
-      this.dispatchCovers = true;
-      this.dispatchTurnOpen = true;
-      this.unpromptedBudget += 1;
     }
     const result = await this.call.runTool(call.name, call.args ?? {});
     if (this.closed || !this.ws) return;
