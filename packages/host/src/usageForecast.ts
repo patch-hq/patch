@@ -68,7 +68,7 @@ export interface PoolForecast {
 
 /**
  * Closer to the limit, look more often. The 5-hour pool is also tiered on its
- * figure; the week is judged on its run-out alone, because it sits high for days
+ * figure; the week is judged on its run-out, plus a medium tier from 90%, because it sits high for days
  * and probing every few minutes for that whole time would buy nothing.
  */
 export function probeIntervalMs(pools: readonly PoolForecast[], now: number): number {
@@ -82,7 +82,7 @@ export function probeIntervalMs(pools: readonly PoolForecast[], now: number): nu
       interval = Math.min(interval, PROBE_FAST_MS);
     } else if (
       until <= 9 * HORIZON_UNIT_MS ||
-      used >= 0.75 ||
+      (used >= 0.75 && p.scope === 'session') ||
       (used >= 0.9 && p.scope === 'week')
     ) {
       interval = Math.min(interval, PROBE_MEDIUM_MS);
