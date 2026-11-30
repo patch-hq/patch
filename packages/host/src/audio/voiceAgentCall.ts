@@ -451,8 +451,13 @@ export class VoiceAgentCall {
         return link.checkStatus(sessionId, this.chat);
       case LOOK_BACK_TOOL_NAME:
         return link.lookBack(this.chat, arg('query'));
-      case FIND_CHATS_TOOL_NAME:
-        return await link.findChats(this.chat, arg('query'));
+      case FIND_CHATS_TOOL_NAME: {
+        const scope = arg('scope').trim().toLowerCase();
+        if (scope !== '' && scope !== 'active' && scope !== 'all') {
+          return `scope must be active or all, not "${scope}".`;
+        }
+        return await link.findChats(this.chat, arg('query'), scope === 'all' ? 'all' : 'active');
+      }
       case LIST_OPEN_CHATS_TOOL_NAME: {
         const raw = arg('offset').trim();
         const offset = raw === '' ? 0 : Number(raw);

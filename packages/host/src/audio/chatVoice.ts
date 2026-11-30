@@ -601,8 +601,8 @@ export function createChatVoice(deps: {
       });
       return (outcome) => daemon.recordVoiceToolResult({ chatId, callId, tool, ...outcome });
     },
-    findChats(chatId, query) {
-      return deps.lookup.findChats(query, chatId);
+    findChats(chatId, query, scope) {
+      return deps.lookup.findChats(query, chatId, scope);
     },
     listOpenChats(chatId, offset, filter) {
       return deps.lookup.listOpenChats(chatId, offset, undefined, filter);

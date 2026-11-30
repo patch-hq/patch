@@ -129,10 +129,11 @@ describe('find_chats', () => {
     const out = await tools.findChats('', CALLER);
     expect(out).not.toContain(MANAGER_CHAT_ID);
     const lines = out.split('\n');
-    expect(lines[0]).toContain('Bus timetable import');
-    expect(out).toContain('"Garden planning" — working, last active 01:41 UTC, 5 min ago');
+    expect(lines[0]).toBe('Active chats:');
+    expect(lines[1]).toContain('Bus timetable import');
+    expect(out).toContain('"Garden planning" (active, working, last active 01:41 UTC, 5 min ago)');
     expect(out).toContain(
-      '"Bus watcher" — idle, last active Saturday 8 September 23:46 UTC, 2 h ago',
+      '"Bus watcher" (active, idle, last active Saturday 8 September 23:46 UTC, 2 h ago)',
     );
   });
 
@@ -147,18 +148,98 @@ describe('find_chats', () => {
   test('archived chats are found too, and say they are archived', async () => {
     const { tools } = makeLookup();
     expect(await tools.findChats('old', CALLER)).toBe(
-      '"Old thing" — archived\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
+      'No active chats match; 1 archived one does:\nArchived chats:\n"Old thing" (archived)\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
+    );
+    expect(await tools.findChats('old', CALLER, 'all')).toBe(
+      'Archived chats:\n"Old thing" (archived)\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
     );
   });
 
   test('hidden and snoozed chats are found too, and say so', async () => {
     const { tools } = makeLookup();
-    expect(await tools.findChats('invoices', CALLER)).toContain(
-      '"Quarterly invoices" — idle, hidden, last active 00:46 UTC, 1 h ago',
+    expect(await tools.findChats('invoices', CALLER, 'all')).toContain(
+      '"Quarterly invoices" (hidden, idle, last active 00:46 UTC, 1 h ago)',
     );
-    expect(await tools.findChats('passport', CALLER)).toContain(
-      '"Passport renewal" — idle, snoozed, last active 00:46 UTC, 1 h ago',
+    expect(await tools.findChats('passport', CALLER, 'all')).toContain(
+      '"Passport renewal" (snoozed, idle, last active 00:46 UTC, 1 h ago)',
     );
+  });
+
+  describe('a query matching active and hidden chats', () => {
+    const twoShelves: ChatEntry[] = [
+      {
+        chatId: 'h-old',
+        name: 'Crow Lane contact',
+        folder: '/p/crow',
+        status: 'active',
+        hidden: true,
+        snoozed: false,
+        job: false,
+        chatStatus: 'idle',
+        lastUpdated: NOW - 2 * 86_400_000,
+      },
+      {
+        chatId: 'a-new',
+        name: 'Crow Lane survey',
+        folder: '/p/crow-survey',
+        status: 'active',
+        hidden: false,
+        snoozed: false,
+        job: false,
+        chatStatus: 'idle',
+        lastUpdated: NOW - 10 * 86_400_000,
+      },
+      {
+        chatId: 'a-newer',
+        name: 'Crow Lane leaflets',
+        folder: '/p/crow-leaflets',
+        status: 'active',
+        hidden: false,
+        snoozed: false,
+        job: false,
+        chatStatus: 'running',
+        lastUpdated: NOW - 3 * 86_400_000,
+      },
+    ];
+    const lookup = (): ReturnType<typeof makeLookup>['tools'] =>
+      makeLookup(
+        async () => twoShelves,
+        async () => twoShelves,
+      ).tools;
+
+    test('scope all lists the active ones first and labels the hidden one', async () => {
+      const out = await lookup().findChats('crow lane', CALLER, 'all');
+      const lines = out.split('\n');
+      expect(lines.slice(0, 5)).toEqual([
+        'Active chats:',
+        expect.stringContaining('"Crow Lane leaflets" (active, working'),
+        expect.stringContaining('"Crow Lane survey" (active, idle'),
+        'Hidden chats:',
+        expect.stringMatching(/^"Crow Lane contact" \(hidden, idle, last active .*2 days ago\)$/),
+      ]);
+    });
+
+    test('the default scope leaves the hidden one out and mentions it', async () => {
+      const out = await lookup().findChats('crow lane', CALLER);
+      expect(out).not.toContain('"Crow Lane contact"');
+      expect(out).not.toContain('Hidden chats:');
+      expect(out).toContain('Also 1 hidden chats match: call find_chats with scope all.');
+    });
+
+    test('when only hidden chats match, the default scope says none are active and lists them', async () => {
+      const out = await lookup().findChats('contact', CALLER);
+      expect(out.split('\n')[0]).toBe('No active chats match; 1 hidden one does:');
+      expect(out).toContain('"Crow Lane contact" (hidden');
+    });
+
+    test('an empty query ranks active first and counts the rest by default', async () => {
+      const out = await lookup().findChats('', CALLER);
+      expect(out).not.toContain('Crow Lane contact"');
+      expect(out).toContain('Also 1 hidden open chats: call find_chats with scope all');
+      expect(await lookup().findChats('', CALLER, 'all')).toMatch(
+        /Active chats:[\s\S]*Hidden chats:\n"Crow Lane contact"/,
+      );
+    });
   });
 
   test('no list a voice reads carries an id in its lines; ids sit in a separate block', async () => {
@@ -255,10 +336,10 @@ describe('open chats', () => {
     const out = await tools.findChats('', CALLER);
     expect(out).toContain('"Chat 0"');
     expect(out).not.toContain('Black Friday');
-    expect(out).toContain('Open chats 1-40 of 50, newest first');
-    expect(out).toContain('list_open_chats with hidden false, offset 40');
+    expect(out).toContain('Open chats 1-40 of 49, active chats first');
+    expect(out).toContain('offset 40');
     expect(out).toContain(
-      'Also 7000 hidden open chats (5250 of them job chats): call list_open_chats with hidden true',
+      'Also 1 snoozed and 7000 hidden open chats: call find_chats with scope all, or list_open_chats to page them.',
     );
   });
 
@@ -345,7 +426,7 @@ describe('chat_status', () => {
 
   test('an exact name wins over a partial match', async () => {
     const { tools } = makeLookup();
-    expect(await tools.chatStatus('Bus watcher', CALLER)).toContain('"Bus watcher" — idle');
+    expect(await tools.chatStatus('Bus watcher', CALLER)).toContain('"Bus watcher" (active, idle');
   });
 
   test('no match is a lookup error', async () => {
