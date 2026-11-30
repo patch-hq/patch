@@ -411,8 +411,8 @@ describe('chat voice glue', () => {
       { chatId: 'c-old', name: 'Laptop notes', folder: '/y', status: 'archived' },
     );
     const found = await glue.link.findChats('c-here', 'laptop', 'all');
-    expect(found).toContain('"Laptop work" (active, working)');
-    expect(found).toContain('"Laptop notes" (archived)');
+    expect(found).toContain('"Laptop work" (x, active, working)');
+    expect(found).toContain('"Laptop notes" (y, archived)');
     expect(found).not.toContain('Shopping');
     const status = await glue.link.chatStatus('c-here', 'laptop work');
     expect(peekChat).toHaveBeenCalledWith('c-away', 'c-here');
@@ -496,7 +496,12 @@ describe('chat voice glue', () => {
     const { daemon, events, folder, glue, listing, deliver, holdTurns, releaseTurns } = setup();
     const caller = await daemon.spawnChat({ folder });
     const target = await daemon.spawnChat({ folder });
-    listing.push({ chatId: target, name: 'Delivery Monitor Setup', status: 'active' } as ChatEntry);
+    listing.push({
+      chatId: target,
+      name: 'Delivery Monitor Setup',
+      folder,
+      status: 'active',
+    } as ChatEntry);
     deliver.mockImplementation(async (req) => {
       await daemon.submitInput({
         chatId: req.chatId,
