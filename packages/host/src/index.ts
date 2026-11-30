@@ -2058,8 +2058,10 @@ async function startHost(
       });
     },
   });
-  // Boot: say now what this host cannot run (needs the components above).
-  logVoiceGaps();
+  // What this host cannot run is said once the account's settings and keys have
+  // arrived (the first snapshot): before that it knows neither, and would blame a
+  // key the account holds.
+  let voiceGapsLogged = false;
 
   // Whether the server link is authed (used by RemoteJobsStore to gate RPC).
   let linkOnline = false;
@@ -3059,6 +3061,10 @@ async function startHost(
       warmModelCatalog('first sync');
     }
     logger.info({ version: snapshot.version, errors }, 'shared settings: snapshot applied');
+    if (!voiceGapsLogged) {
+      voiceGapsLogged = true;
+      logVoiceGaps();
+    }
     return errors.length ? errors.join('; ') : undefined;
   };
 

@@ -4489,6 +4489,39 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
   // local — and no DEEPGRAM_* / OPENAI_* key in the host's environment. That must NOT stop the host (every chat on the
   // host would go down over one voice setting): it boots, says so in the log,
   // reports the missing keys on daemon.host, and refuses only that surface.
+  it('does not blame a key the account holds: nothing is said at boot, before the account’s settings and keys arrive', async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const logStream = {
+      write(chunk: string): void {
+        for (const line of chunk.split('\n')) {
+          if (line.trim()) lines.push(JSON.parse(line) as Record<string, unknown>);
+        }
+      },
+    };
+    const boot = await bootMain({}, { logStream });
+    try {
+      await boot.fakeServer.waitForAuthed();
+      // Boot, with no snapshot yet: the host knows neither the setup nor the keys.
+      expect(lines.filter((l) => l['need'] !== undefined)).toEqual([]);
+      boot.fakeServer.send({
+        type: 'settings.snapshot',
+        hostId: 'd1',
+        version: 1,
+        settings: DEFAULT_SHARED_SETTINGS,
+        secrets: { claude: [], codex: [], providerKeys: { gemini: 'test-gemini-key-0000' } },
+      } as unknown as WireEvent);
+      await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === 1);
+      // The default voice agent is Gemini and the account holds its key: no gap to log.
+      expect(
+        lines.filter(
+          (l) => (l['need'] as { provider?: string } | undefined)?.provider === 'gemini',
+        ),
+      ).toEqual([]);
+    } finally {
+      await boot.cleanup();
+    }
+  });
+
   it('boots, logs each surface whose account key is missing, refuses the session', async () => {
     const lines: Array<Record<string, unknown>> = [];
     const logStream = {
