@@ -17,7 +17,7 @@
 // half-updated: everything is downloaded and checked in a staging directory
 // first, then moved into place, manifests last.
 
-import { pruneDownloads } from './release-prune.js';
+import { MANIFEST, pruneDownloads } from './release-prune.js';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -48,19 +48,7 @@ export interface MirrorState {
   tag: string;
   version: string;
   mirroredAt: string;
-  /** The `MIRROR_FORMAT` that mirrored it; absent before formats were recorded. */
-  format?: number;
 }
-
-/**
- * Bump whenever the mirror starts copying something it did not before. A
- * release is mirrored by the server that was running when it appeared — the
- * OLD code — and that server then installs the release carrying the new code,
- * which would otherwise see the tag as done and never fetch the new files
- * (mobile-update.json was missed exactly this way). A record from an older
- * format is mirrored again.
- */
-export const MIRROR_FORMAT = 2;
 
 /** Host manifest as build-host writes it; only what the merge needs is typed. */
 interface HostManifest {
@@ -72,6 +60,9 @@ interface HostManifest {
 }
 
 const STATE_FILE = 'release-mirror.json';
+
+/** Manifests clients poll; moved into place after the files they name. */
+const isManifest = (n: string) => n === 'host-latest.json' || MANIFEST.test(n);
 
 /** The release a channel follows, or null when it has none. Pure. */
 export function selectRelease(releases: Release[], channel: Channel): Release | null {
@@ -115,25 +106,6 @@ export function parseChecksum(text: string): string {
   return hex;
 }
 
-/** Files copied into the downloads folder as they are, when the release has them. */
-const PASS_THROUGH = [
-  /^patch-(host|voice)-.+\.tar\.gz(\.sig)?$/,
-  /^patch-.+\.apk$/,
-  /^android-latest\.json$/,
-  // The TV app's sidecar: it names the APK (patch-tv-*.apk, above) the TV updates itself to.
-  /^tv-latest\.json$/,
-  // The phone's signed update manifest. Only the manifest: the files it names
-  // stay on the release, where the signed URLs point (spec/11 § Mobile updates).
-  /^mobile-update\.json$/,
-  /^latest-mac\.yml$/,
-  /^.+\.zip(\.blockmap)?$/,
-  /^desktop-latest\.json$/,
-  // The Linux desktop app's feed: electron-updater reads latest-linux.yml and
-  // replaces the AppImage it names.
-  /^latest-linux\.yml$/,
-  /^Patch-.+\.AppImage$/,
-  /^desktop-linux-latest\.json$/,
-];
 /**
  * A stable release's fixed-name copies for the website (scripts/promote.mjs).
  * No client asks a server for them, and each is a full duplicate of a file that
@@ -145,8 +117,49 @@ export const STABLE_ALIAS_ASSETS = new Set([
   'Patch-linux-x86_64.AppImage',
   'Patch-android.apk',
 ]);
-const SERVER_RELEASE = ['patch-server.tar.gz', 'patch-server.tar.gz.sha256', 'install.sh'];
+const SERVER_RELEASE = /^(patch-server\.tar\.gz(\.sha256)?|install\.sh)$/;
 const HOST_MANIFEST = /^host-latest-.+\.json$/;
+// What a release carries that this server does not serve: the server's own
+// versioned tarball (SERVER_RELEASE holds the fixed-name one) and the files the
+// phone's signed manifest names, which stay on the release where its signed
+// URLs point (spec/11 § Mobile updates).
+const NOT_SERVED = [/^patch-server-.+\.tar\.gz$/, /^mobile-update-.+/];
+
+export interface MirrorPlan {
+  /** Into `server-release/`; the tarball is checked against its checksum. */
+  serverRelease: string[];
+  /** Per-target host manifests, merged into one `host-latest.json`. */
+  hostManifests: string[];
+  /** Copied into the downloads folder as published. */
+  files: string[];
+}
+
+/**
+ * Everything the mirror takes from a release, derived from the release's own
+ * asset names: whatever the release publishes is served unless it is named
+ * above as not to be. A new artifact or manifest kind is mirrored by being
+ * published; it is not listed anywhere here.
+ */
+export function planMirror(assetNames: string[]): MirrorPlan {
+  const rest = assetNames.filter((n) => !STABLE_ALIAS_ASSETS.has(n));
+  return {
+    serverRelease: rest.filter((n) => SERVER_RELEASE.test(n)),
+    hostManifests: rest.filter((n) => HOST_MANIFEST.test(n)),
+    files: rest.filter(
+      (n) =>
+        !SERVER_RELEASE.test(n) && !HOST_MANIFEST.test(n) && !NOT_SERVED.some((re) => re.test(n)),
+    ),
+  };
+}
+
+/** True when everything the plan serves is already in the downloads folder. */
+function isServed(dir: string, plan: MirrorPlan): boolean {
+  return (
+    plan.files.every((n) => existsSync(join(dir, n))) &&
+    plan.serverRelease.every((n) => existsSync(join(dir, 'server-release', n))) &&
+    (plan.hostManifests.length === 0 || existsSync(join(dir, 'host-latest.json')))
+  );
+}
 
 export interface MirrorOptions {
   repo: string;
@@ -245,9 +258,11 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     return null;
   }
   const served = readMirrorState(opts.downloadsDir, log);
-  if (served?.tag === release.tag_name && (served.format ?? 1) >= MIRROR_FORMAT) return null;
-
   const assets = new Map(release.assets.map((a) => [a.name, a]));
+  const plan = planMirror([...assets.keys()]);
+  // Done only when everything this code would serve from the release is in the
+  // folder. A release mirrored by older code that served less is mirrored again.
+  if (served?.tag === release.tag_name && isServed(opts.downloadsDir, plan)) return null;
   const fetchAsset = async (name: string): Promise<Buffer> => {
     const a = assets.get(name);
     if (!a) throw new Error(`release ${release.tag_name} has no ${name}`);
@@ -260,11 +275,10 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
 
   try {
     // The server release: the tarball must match the checksum published beside it.
-    for (const name of SERVER_RELEASE) {
-      if (!assets.has(name)) continue;
+    for (const name of plan.serverRelease) {
       writeFileSync(join(staging, 'server-release', name), await fetchAsset(name));
     }
-    if (assets.has('patch-server.tar.gz')) {
+    if (plan.serverRelease.includes('patch-server.tar.gz')) {
       const want = parseChecksum(
         readFileSync(join(staging, 'server-release', 'patch-server.tar.gz.sha256'), 'utf8'),
       );
@@ -276,14 +290,12 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     // Everything else is copied as published. Hosts verify their own artifacts
     // against the signing key they trust, so this server adds no trust of its own.
     const names = [...assets.keys()];
-    const passThrough = (n: string) =>
-      !STABLE_ALIAS_ASSETS.has(n) && PASS_THROUGH.some((re) => re.test(n));
-    for (const name of names.filter(passThrough)) {
+    for (const name of plan.files) {
       writeFileSync(join(staging, name), await fetchAsset(name));
     }
 
     // Host manifests are merged last, once everything they name has arrived.
-    const manifestNames = names.filter((n) => HOST_MANIFEST.test(n));
+    const manifestNames = plan.hostManifests;
     let version = release.tag_name;
     if (manifestNames.length > 0) {
       const merged = mergeHostManifests(
@@ -311,20 +323,10 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
       mkdirSync(join(to, '..'), { recursive: true });
       renameSync(from, to);
     };
-    const MANIFESTS = new Set([
-      'host-latest.json',
-      'android-latest.json',
-      'tv-latest.json',
-      'mobile-update.json',
-      'latest-mac.yml',
-      'desktop-latest.json',
-      'latest-linux.yml',
-      'desktop-linux-latest.json',
-    ]);
     const staged = readdirSync(staging).filter((n) => n !== 'server-release');
-    for (const n of staged.filter((n) => !MANIFESTS.has(n)))
+    for (const n of staged.filter((n) => !isManifest(n)))
       move(join(staging, n), join(opts.downloadsDir, n));
-    for (const n of staged.filter((n) => MANIFESTS.has(n)))
+    for (const n of staged.filter((n) => isManifest(n)))
       move(join(staging, n), join(opts.downloadsDir, n));
     for (const n of readdirSync(join(staging, 'server-release'))) {
       move(join(staging, 'server-release', n), join(opts.downloadsDir, 'server-release', n));
@@ -333,7 +335,6 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
       tag: release.tag_name,
       version,
       mirroredAt: new Date().toISOString(),
-      format: MIRROR_FORMAT,
     };
     // Temp + rename, so a crash mid-write cannot leave a truncated record.
     const stateFile = join(opts.downloadsDir, STATE_FILE);

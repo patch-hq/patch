@@ -10,7 +10,7 @@ export const KEEP_VERSIONS = 3;
 
 // `<name>-<x.y.z>...`: Patch-1.1.1552.dmg, patch-host-1.1.1558-linux-x64.tar.gz, patch-1.1.1552.apk, patch-tv-1.1.1552.apk.
 const VERSIONED = /^(?:patch|Patch)(?:-host|-tv)?-(\d+)\.(\d+)\.(\d+)(?=[-.])/;
-const MANIFEST = /(?:-latest\.json|^latest[\w-]*\.yml|^mobile-update\.json)$/;
+export const MANIFEST = /(?:-latest\.json|^latest[\w-]*\.yml|^mobile-update\.json)$/;
 
 function versionOf(name: string): [number, number, number] | null {
   const m = VERSIONED.exec(name);

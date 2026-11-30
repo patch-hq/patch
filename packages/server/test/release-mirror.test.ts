@@ -9,9 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readAvailableRelease } from '../src/release-mirror.js';
 import {
-  MIRROR_FORMAT,
   mergeHostManifests,
   mirrorOnce,
+  planMirror,
   parseChecksum,
   readMirrorState,
   selectRelease,
@@ -195,18 +195,18 @@ describe('mirrorOnce', () => {
   });
 
   it('mirrors a served release again when it was mirrored by code that copied less', async () => {
-    const files = { ...GOOD(), 'mobile-update.json': '{"runtimeVersion":"0.1.6"}' };
+    // The TV's sidecar, as dev-1.1.2373 lost it: its tag was recorded as done by
+    // a server that did not yet serve tv-latest.json.
+    const files = {
+      ...GOOD(),
+      'patch-tv-1.2.3.apk': 'TVAPK',
+      'tv-latest.json': '{"file":"patch-tv-1.2.3.apk"}',
+    };
     const { fetchImpl } = github(files);
     await mirrorOnce(opts(fetchImpl));
-    // As an older server left it: same tag, no format, and without the new file.
-    writeFileSync(
-      join(dir, 'release-mirror.json'),
-      JSON.stringify({ tag: 'v1.2.3', version: '1.2.3', mirroredAt: '2026-10-01T00:00:00Z' }),
-    );
-    rmSync(join(dir, 'mobile-update.json'));
+    rmSync(join(dir, 'tv-latest.json'));
     expect(await mirrorOnce(opts(fetchImpl))).toBe('v1.2.3');
-    expect(existsSync(join(dir, 'mobile-update.json'))).toBe(true);
-    expect(readMirrorState(dir)?.format).toBe(MIRROR_FORMAT);
+    expect(readFileSync(join(dir, 'tv-latest.json'), 'utf8')).toContain('patch-tv-1.2.3.apk');
     expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
   });
 
@@ -319,5 +319,59 @@ describe('startReleaseMirror', () => {
     await new Promise((r) => setTimeout(r, 70));
     stop();
     expect(calls).toBeGreaterThan(0);
+  });
+});
+
+describe('planMirror against the release workflow', () => {
+  // Every file name the workflow can publish: the fixed names written into
+  // upload-artifact paths and release steps, and the wildcard ones with a
+  // sample filled in. Directory-wide uploads (`out/*`) are covered by the
+  // manifest names the workflow writes into them.
+  const workflow = readFileSync(
+    join(import.meta.dirname, '../../../.github/workflows/release.yml'),
+    'utf8',
+  );
+  const published = new Set<string>();
+  for (const m of workflow.matchAll(
+    /^\s+(?:\$\{\{ runner\.temp \}\}\/\w[\w-]*|dist\/\w+)\/([^\s*/]*\*?[^\s/]*)\s*$/gm,
+  )) {
+    if (m[1] && m[1] !== '*') published.add(m[1].replace('*', '1.2.3-linux-x64'));
+  }
+  // Manifests the build scripts write are named in the scripts, not the workflow.
+  const scripts = ['build-mobile-update.mjs', 'build-tv-apk.mjs']
+    .map((f) => readFileSync(join(import.meta.dirname, '../../../scripts', f), 'utf8'))
+    .join('\n');
+  for (const m of `${workflow}\n${scripts}`.matchAll(
+    /\b(?:[\w-]+-latest(?:-[\w-]+)?\.json|latest(?:-[\w]+)?\.yml|mobile-update\.json)\b/g,
+  )) {
+    published.add(m[0]);
+  }
+
+  it('finds what the workflow publishes', () => {
+    for (const n of [
+      'tv-latest.json',
+      'android-latest.json',
+      'mobile-update.json',
+      'latest-mac.yml',
+    ])
+      expect(published, n).toContain(n);
+  });
+
+  it('mirrors every manifest and artifact the workflow publishes', () => {
+    const plan = planMirror([...published]);
+    const mirrored = new Set([...plan.files, ...plan.serverRelease, ...plan.hostManifests]);
+    const left = [...published].filter((n) => !mirrored.has(n));
+    // Only the server's own versioned tarball is deliberately left on the release.
+    expect(left.filter((n) => !/^patch-server-.+\.tar\.gz$/.test(n))).toEqual([]);
+  });
+
+  it('mirrors a kind it has never heard of, and leaves what is deliberately not served', () => {
+    const plan = planMirror([
+      'brand-new-latest.json',
+      'Patch-android.apk',
+      'mobile-update-0123.bundle',
+      'patch-server-1.2.3.tar.gz',
+    ]);
+    expect(plan.files).toEqual(['brand-new-latest.json']);
   });
 });
