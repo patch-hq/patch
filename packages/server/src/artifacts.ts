@@ -373,9 +373,13 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
         // RFC 5987 form carries any unicode/quote safely; the plain `filename`
         // is the ASCII-only fallback older clients read.
         const ascii = meta.filename.replace(/[^\x20-\x7e]|["\\]/g, '_');
+        // Media the chat shows in place (picture, PDF, audio, video) stays
+        // inline so the frame still renders; the name is what Save As and a
+        // directly opened tab offer. Anything else is a download.
+        const inline = /^(image|audio|video)\/|^application\/pdf$/.test(meta.contentType);
         reply.header(
           'content-disposition',
-          `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(meta.filename)}`,
+          `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(meta.filename)}`,
         );
       }
       // `?w=` — a display-size copy of a still image (see image-thumb.ts).

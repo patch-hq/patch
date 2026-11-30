@@ -5894,8 +5894,7 @@ function ViewFileCard({ view, chatId }: { view: ViewFileView; chatId: string }):
   const openPathBridge = bridge?.openPath;
   const [localHostId, setLocalHostId] = useState<string | null>(null);
   useEffect(() => {
-    if (view.kind !== 'file' || localHostBridge === undefined || openPathBridge === undefined)
-      return;
+    if (localHostBridge === undefined || openPathBridge === undefined) return;
     let live = true;
     localHostBridge.status().then(
       (st) => {
@@ -5906,15 +5905,39 @@ function ViewFileCard({ view, chatId }: { view: ViewFileView; chatId: string }):
     return () => {
       live = false;
     };
-  }, [view.kind, localHostBridge, openPathBridge]);
+  }, [localHostBridge, openPathBridge]);
+  // Open file / open folder act on the disk the file was written to, so they
+  // are offered only when this Mac's own host owns the chat.
+  const canOpen =
+    view.absPath !== undefined &&
+    openPathBridge !== undefined &&
+    localHostId !== null &&
+    localHostId === chatHostId;
+  const open = (mode: 'file' | 'folder'): void => {
+    setOpenError(null);
+    (openPathBridge as NonNullable<typeof openPathBridge>)(view.absPath as string, mode).catch(
+      (err: unknown) => setOpenError(err instanceof Error ? err.message : String(err)),
+    );
+  };
+  const revealButton = canOpen ? (
+    <button
+      type="button"
+      className="view-file-download"
+      data-testid="view-file-open-folder"
+      aria-label={`Open folder containing ${view.name}`}
+      title="Open folder"
+      onClick={() => open('folder')}
+    >
+      <FolderOpen size={14} aria-hidden />
+    </button>
+  ) : null;
+  const openErrorBox =
+    openError !== null ? (
+      <div className="view-file-error" data-testid="view-file-open-error" role="alert">
+        {openError}
+      </div>
+    ) : null;
   if (view.kind === 'file') {
-    // Open file / open folder act on the disk the file was written to, so they
-    // are offered only when this Mac's own host owns the chat.
-    const canOpen =
-      view.absPath !== undefined &&
-      openPathBridge !== undefined &&
-      localHostId !== null &&
-      localHostId === chatHostId;
     // A file inside the chat's folder opens in a Patch tab (files are served
     // relative to that folder); anything outside keeps the card alone.
     const root = chatFolder.replace(/\/+$/, '');
@@ -5922,12 +5945,6 @@ function ViewFileCard({ view, chatId }: { view: ViewFileView; chatId: string }):
       view.absPath !== undefined && root !== '' && view.absPath.startsWith(root + '/')
         ? view.absPath.slice(root.length + 1)
         : null;
-    const open = (mode: 'file' | 'folder'): void => {
-      setOpenError(null);
-      (openPathBridge as NonNullable<typeof openPathBridge>)(view.absPath as string, mode).catch(
-        (err: unknown) => setOpenError(err instanceof Error ? err.message : String(err)),
-      );
-    };
     return (
       <div className="view-file view-file-file" data-testid="view-file" data-kind="file">
         <div className={`view-file-bar${view.previewUrl ? ' has-preview' : ''}`}>
@@ -5971,16 +5988,7 @@ function ViewFileCard({ view, chatId }: { view: ViewFileView; chatId: string }):
               >
                 <ExternalLink size={14} aria-hidden />
               </button>
-              <button
-                type="button"
-                className="view-file-download"
-                data-testid="view-file-open-folder"
-                aria-label={`Open folder containing ${view.name}`}
-                title="Open folder"
-                onClick={() => open('folder')}
-              >
-                <FolderOpen size={14} aria-hidden />
-              </button>
+              {revealButton}
             </>
           ) : null}
           <a
@@ -5994,11 +6002,7 @@ function ViewFileCard({ view, chatId }: { view: ViewFileView; chatId: string }):
             <Download size={14} aria-hidden />
           </a>
         </div>
-        {openError !== null ? (
-          <div className="view-file-error" data-testid="view-file-open-error" role="alert">
-            {openError}
-          </div>
-        ) : null}
+        {openErrorBox}
         {view.previewError !== undefined ? (
           <div className="view-file-error" data-testid="view-file-preview-error" role="alert">
             No preview: {view.previewError}
@@ -6033,6 +6037,7 @@ function ViewFileCard({ view, chatId }: { view: ViewFileView; chatId: string }):
       <div className="view-file view-file-audio" data-testid="view-file" data-kind="audio">
         <div className="view-file-bar">
           <span className="view-file-name">{view.name}</span>
+          {revealButton}
           <a
             className="view-file-download"
             href={view.url}
@@ -6044,6 +6049,7 @@ function ViewFileCard({ view, chatId }: { view: ViewFileView; chatId: string }):
             <Download size={14} aria-hidden />
           </a>
         </div>
+        {openErrorBox}
         <audio
           className="view-file-audio-player"
           data-testid="view-file-audio"
@@ -6079,6 +6085,7 @@ function ViewFileCard({ view, chatId }: { view: ViewFileView; chatId: string }):
         {isImage ? (
           <CopyImageButton url={view.url} className="view-file-download view-file-copy" />
         ) : null}
+        {revealButton}
         <a
           className="view-file-open"
           href={view.url}
@@ -6089,6 +6096,7 @@ function ViewFileCard({ view, chatId }: { view: ViewFileView; chatId: string }):
           <ExternalLink size={13} aria-hidden />
         </a>
       </div>
+      {openErrorBox}
       {isImage ? (
         <button
           type="button"

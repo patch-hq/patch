@@ -3252,6 +3252,26 @@ describe('ChatRoute regression', () => {
     }
   });
 
+  it('offers show-in-folder on an image preview too', async () => {
+    const openPath = vi.fn().mockResolvedValue(undefined);
+    (window as unknown as { patch: unknown }).patch = {
+      openPath,
+      localHost: { status: async () => ({ installed: true, hostId: 'd1' }) },
+    };
+    try {
+      seedFileCard('c-img-open', {
+        kind: 'image',
+        name: 'shot.png',
+        absPath: '/home/u/chat/shot.png',
+      });
+      renderChat('c-img-open');
+      fireEvent.click(await screen.findByTestId('view-file-open-folder'));
+      expect(openPath).toHaveBeenCalledWith('/home/u/chat/shot.png', 'folder');
+    } finally {
+      delete (window as unknown as { patch?: unknown }).patch;
+    }
+  });
+
   it('hides open buttons when the chat lives on another host', async () => {
     (window as unknown as { patch: unknown }).patch = {
       openPath: vi.fn(),
