@@ -43,13 +43,13 @@ describe('engine descriptions', () => {
     expect(keys('gemini')).toEqual(['Tone', 'Match my tone']);
   });
 
-  test('ElevenLabs defaults are calm: stability 0.7, speed 0.95, eagerness Patient', () => {
+  test("ElevenLabs shows the provider's own defaults: stability 0.5, speed 1, eagerness Normal", () => {
     expect(soundValues(VOICE_AGENT_ENGINES.elevenlabs, {})).toEqual({
       expressiveMode: true,
-      stability: 0.7,
+      stability: 0.5,
       similarity: 0.8,
-      speed: 0.95,
-      eagerness: 'patient',
+      speed: 1,
+      eagerness: 'normal',
     });
   });
 
@@ -88,16 +88,18 @@ describe('soundConfig: the provider fields a sound sets', () => {
       { speechModel: 'eleven_v3_conversational', eagerness: 'eager' },
       tone,
     );
+    // Only what the user set is sent; every other control is the provider's own default.
     expect(v3).toEqual({
       tts: {
         model_id: 'eleven_v3_conversational',
         suggested_audio_tags: [{ tag: 'slow' }, { tag: 'laughs' }],
-        expressive_mode: true,
-        stability: 0.7,
-        similarity_boost: 0.8,
-        speed: 0.95,
       },
       turn: { turn_eagerness: 'eager' },
+    });
+    expect(
+      soundConfig(VOICE_AGENT_ENGINES.elevenlabs, { stability: 0.9, speed: 1.1 }, undefined),
+    ).toEqual({
+      tts: { stability: 0.9, speed: 1.1 },
     });
     const flash = soundConfig(
       VOICE_AGENT_ENGINES.elevenlabs,
@@ -105,10 +107,8 @@ describe('soundConfig: the provider fields a sound sets', () => {
       tone,
     );
     expect(flash['tts']).not.toHaveProperty('suggested_audio_tags');
-    // No speech model chosen: ElevenLabs' default, no model_id sent and no tags.
-    expect(soundConfig(VOICE_AGENT_ENGINES.elevenlabs, {}, tone)['tts']).not.toHaveProperty(
-      'model_id',
-    );
+    // Nothing set: ElevenLabs' own defaults, so nothing is sent.
+    expect(soundConfig(VOICE_AGENT_ENGINES.elevenlabs, {}, tone)).toEqual({});
   });
 
   test('OpenAI: speed on the audio output', () => {

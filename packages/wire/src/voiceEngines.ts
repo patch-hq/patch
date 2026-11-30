@@ -88,6 +88,7 @@ export type VoiceAgentProvider = z.infer<typeof VoiceAgentProvider>;
  * `session` (`audio.output.speed`, 0.25–1.5), ElevenLabs Agents'
  * `conversation_config` (`tts.model_id`, `tts.suggested_audio_tags` as `{tag}`, `tts.expressive_mode`,
  * `tts.stability`, `tts.similarity_boost`, `tts.speed`, `turn.turn_eagerness`).
+ * Each control's `default` is the provider's own default, shown as such and never sent.
  */
 export const VOICE_AGENT_ENGINES: Record<VoiceAgentProvider, VoiceEngine> = {
   gemini: {
@@ -153,7 +154,7 @@ export const VOICE_AGENT_ENGINES: Record<VoiceAgentProvider, VoiceEngine> = {
         kind: 'slider',
         key: 'stability',
         label: 'Stability',
-        default: 0.7,
+        default: 0.5,
         min: 0,
         max: 1,
         step: 0.05,
@@ -175,7 +176,7 @@ export const VOICE_AGENT_ENGINES: Record<VoiceAgentProvider, VoiceEngine> = {
         kind: 'slider',
         key: 'speed',
         label: 'Speed',
-        default: 0.95,
+        default: 1,
         min: 0.7,
         max: 1.2,
         step: 0.05,
@@ -186,7 +187,7 @@ export const VOICE_AGENT_ENGINES: Record<VoiceAgentProvider, VoiceEngine> = {
         kind: 'choice',
         key: 'eagerness',
         label: 'Reply eagerness',
-        default: 'patient',
+        default: 'normal',
         options: [
           { id: 'patient', label: 'Patient' },
           { id: 'normal', label: 'Normal' },
@@ -259,9 +260,11 @@ function setPath(target: Record<string, unknown>, path: string, value: unknown):
 }
 
 /**
- * The provider config a sound sets: each control's value at its field, the
- * tone's tags where its engine takes them. The engine's session merges this
- * into its own config root (`mergeConfig`).
+ * The provider config a sound sets: each control the user has set, at its
+ * field, and the tone's tags where its engine takes them. A control left alone
+ * sends nothing, so the provider's own default applies; the `default` a control
+ * shows is that provider default. The engine's session merges this into its own
+ * config root (`mergeConfig`).
  */
 export function soundConfig(
   engine: VoiceEngine,
@@ -284,7 +287,7 @@ export function soundConfig(
         );
       continue;
     }
-    const v = values[c.key];
+    const v = stored[c.key];
     if (v === undefined || c.field === undefined) continue;
     if (c.kind === 'toggle' && c.onlyWhenOn && v !== true) continue;
     setPath(out, c.field, v);

@@ -495,7 +495,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
           format: { type: 'audio/pcm', rate: 24000 },
           transcription: {
             model: this.deps.transcribeModel ?? DEFAULT_OPENAI_REALTIME_TRANSCRIBE_MODEL,
-            language: 'en',
           },
           turn_detection: this.turnDetection(),
         },
