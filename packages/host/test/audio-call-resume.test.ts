@@ -266,6 +266,29 @@ describe('a dropped call is held and resumed', () => {
     ]);
   });
 
+  test('a second dial from a surface whose first call is still live ends the first before the new one opens', async () => {
+    await start();
+    const first = await dial('s1');
+    expect(geminis).toHaveLength(1);
+
+    // No `resumes`, and the first call's connection is up: still one call per surface.
+    const second = await dial('s2');
+    expect(server!.sessionById('s1')).toBeUndefined();
+    expect(server!.sessionById('s2')).toBeDefined();
+    expect(server!.activeCount()).toBe(1);
+    expect(ended).toEqual(['s1']);
+    await io(() => first.closed);
+    expect(first.closed).toBe(true);
+    expect(second.closed).toBe(false);
+    expect(geminis).toHaveLength(2);
+    // The first provider conversation was closed; the second is the only live one.
+    expect(announced.map((c) => [c.sessionId, c.active])).toEqual([
+      ['s1', true],
+      ['s1', false],
+      ['s2', true],
+    ]);
+  });
+
   test('the user ending the call ends it at once: it is not held', async () => {
     await start();
     const d = await dial('s1');
