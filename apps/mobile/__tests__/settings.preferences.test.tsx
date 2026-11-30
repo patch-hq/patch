@@ -400,7 +400,7 @@ describe('Voice calls: the voice agent', () => {
     });
   });
 
-  it('draws only the provider’s own controls, from its description, with the calm defaults', async () => {
+  it('draws only the provider’s own controls, from its description, with ElevenLabs defaults', async () => {
     withAgent({
       provider: 'elevenlabs',
       setups: {
@@ -428,10 +428,10 @@ describe('Voice calls: the voice agent', () => {
       ).not.toBeNull();
     }
     expect(queryHost(r.root, byTestId('voice-agent-matchTone'))).toBeNull();
-    expect(textOf(findHost(r.root, byTestId('voice-agent-stability-value')))).toBe('0.7');
-    expect(textOf(findHost(r.root, byTestId('voice-agent-speed-value')))).toBe('0.95×');
+    expect(textOf(findHost(r.root, byTestId('voice-agent-stability-value')))).toBe('0.5');
+    expect(textOf(findHost(r.root, byTestId('voice-agent-speed-value')))).toBe('1×');
     expect(
-      findHost(r.root, byTestId('voice-agent-eagerness-patient')).props.accessibilityState.selected,
+      findHost(r.root, byTestId('voice-agent-eagerness-normal')).props.accessibilityState.selected,
     ).toBe(true);
   });
 
