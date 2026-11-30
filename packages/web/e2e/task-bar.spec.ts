@@ -39,7 +39,9 @@ test.describe('task bar', () => {
     expect(bar).not.toBeNull();
     expect(stream).not.toBeNull();
     expect(composer).not.toBeNull();
-    expect(bar!.y).toBeGreaterThanOrEqual(stream!.y + stream!.height - 1);
+    // The transcript's box runs 14px down under the composer's transparent top
+    // padding (so text scrolls right up to the input); the bar sits over that.
+    expect(bar!.y).toBeGreaterThanOrEqual(stream!.y + stream!.height - 14 - 1);
     expect(bar!.y + bar!.height).toBeLessThanOrEqual(composer!.y + 1);
   });
 
