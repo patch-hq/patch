@@ -454,7 +454,7 @@ describe('Voice calls: the voice agent', () => {
     expect(api.setPreferences).toHaveBeenLastCalledWith({
       voiceAgent: expect.objectContaining({
         setups: expect.objectContaining({
-          elevenlabs: { model: 'claude-haiku-4-5', voice: 'v-rachel', sound: { stability: 0.75 } },
+          elevenlabs: { model: 'claude-haiku-4-5', voice: 'v-rachel', sound: { stability: 0.55 } },
         }),
       }),
     });
