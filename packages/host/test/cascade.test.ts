@@ -134,7 +134,7 @@ function setup(
   const events: AudioEvent[] = [];
   const binary: Int16Array[] = [];
   const timeline = new Timeline();
-  const { link, passed } = fakeVoiceAgentLink();
+  const { link, passed, calls } = fakeVoiceAgentLink();
   const model = new FakeModel(rounds);
   const tts = new FakeTts();
   const onFatal = vi.fn();
@@ -157,7 +157,7 @@ function setup(
     onFatal,
     ...over,
   });
-  return { session, events, binary, timeline, link, passed, model, tts, onFatal };
+  return { session, events, binary, timeline, link, passed, calls, model, tts, onFatal };
 }
 
 async function open(s: ReturnType<typeof setup>): Promise<void> {
@@ -257,6 +257,23 @@ describe('CascadeSession — tools and hand-offs', () => {
       calls: [{ id: 'c1', name: 'pass_to_agent', args: '{"request":"book a table"}' }],
     },
   ];
+
+  test('a tool the voice runs lands in the chat with its result, after what it was told', async () => {
+    const lookup: Round = [
+      { type: 'tool_calls', calls: [{ id: 'c1', name: 'look_back', args: '{"query":"dentist"}' }] },
+    ];
+    const s = setup([lookup, [text('Tuesday.')]], {}, ['when is the dentist']);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Tuesday.']));
+    expect(
+      s.calls.find((c) => c.startsWith('tool-result:voice__what_it_was_told:ok:Instructions')),
+    ).toBeDefined();
+    expect(s.calls).toContain('tool:chat-1:voice__look_back:{"query":"dentist"}');
+    expect(s.calls).toContain(
+      'tool-result:voice__look_back:ok:found in chat-1: dentist on Tuesday',
+    );
+  });
 
   test('passes a request to the chat’s agent, then speaks about it with the tool’s answer', async () => {
     const s = setup([handoff, [text('I have passed that on.')]], {}, ['book a table please']);

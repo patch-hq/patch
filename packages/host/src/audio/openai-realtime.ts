@@ -564,6 +564,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     // Load the speaker model now, so the first utterance does not wait for it.
     this.deps.device?.warm?.();
     for (const b64 of queued) this.sendJson({ type: 'input_audio_buffer.append', audio: b64 });
+    this.call.told(this.instructions());
     this.call.attach({
       addContext: (text) => this.sendJson(userText(text)),
       speakAbout: (text) => {

@@ -157,6 +157,12 @@ While the call runs, its bar shows the cost so far beside the length (`On call 0
 
 The summary lands in the chat as one quiet line when the session ends — `Call ended · 0:52 · Gemini Flash · $0.012`, at the moment the call ends, with nothing to wait for (§ Call lines). A call that went on past a provider's session limit (§ A provider's session limit) is one call: its line adds up every provider session it ran, and so does its ledger entry. The host keeps every session's costing on disk and reports this month's and all-time totals per host on `host.host.voiceUsage` — calls, tokens (Gemini and OpenAI, as the providers reported them) and ElevenLabs credits (as ElevenLabs charged them, plus speech at its per-character rate), and the ElevenLabs plan's credits used this period as last read. Settings → Voice calls → Usage shows them summed across every host, in those units rather than dollars.
 
+### Voice tools in the chat
+
+Everything the voice agent does and is given is in the chat. Each tool the voice runs (Patch's own and the MCP servers', on every engine and every surface) is written by the host into the chat's record as a tool call and its result (`chat.tool_call`, `chat.tool_result`), drawn as the one tool box (`14-design-web.md`): the tool in plain words, its source (`Voice` for Patch's own voice tools, the server's name for an MCP tool), the arguments, the result the voice received (collapsed, in full when opened) and the time. A tool that fails shows the failure as its result. A hand-off keeps its own row and is not repeated as a tool box.
+
+When a provider session is set up, the host also writes one collapsed entry, `What it was told`, straight after `Call started`: the instructions the voice was given (which end with the start context) and the list of tools with their descriptions. A call that moves to a new provider session writes it again for that session. It is one mechanism in the host's call (`VoiceAgentCall`), the same for Gemini, OpenAI, ElevenLabs and the local cascade.
+
 ### Call lines
 
 A call leaves quiet system lines in its chat, in the same style as the cost line, on every surface and kind of call (the voice agent, hands-free, a call to the Manager, a direct call):

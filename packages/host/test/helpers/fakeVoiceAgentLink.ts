@@ -85,7 +85,14 @@ export function fakeVoiceAgentLink(
           };
         }),
     ),
-    recordToolCall: vi.fn(() => () => undefined),
+    recordToolCall: vi.fn((chatId: string, req) => {
+      calls.push(`tool:${chatId}:${req.server}__${req.tool}:${JSON.stringify(req.args)}`);
+      return (outcome) => {
+        calls.push(
+          `tool-result:${req.server}__${req.tool}:${outcome.isError ? 'error' : 'ok'}:${outcome.result}`,
+        );
+      };
+    }),
     answerPermission: vi.fn((chatId: string, words: string) => {
       calls.push(`permission:${chatId}:${words}`);
       return false;

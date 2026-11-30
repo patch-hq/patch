@@ -4,6 +4,7 @@
 // collapsed run's summary, so it is tested once, here.
 
 import { describe, it, expect } from 'vitest';
+import { toolSource } from '@patch/wire';
 import { toolCallSummary, toolRunNarrative } from '../lib/toolSummary';
 
 // Todoist 9 Oct 2026: tool rows show "Bash" + the description in code font; the
@@ -275,5 +276,11 @@ describe('toolCallSummary — tense', () => {
     expect(toolCallSummary('Bash', { description: 'list open PRs' }, undefined, true)).toBe(
       'List open PRs',
     );
+  });
+  it("names a voice call's opening entry, and shows its own tools by name", () => {
+    expect(toolCallSummary('mcp__voice__what_it_was_told', {}, undefined, true)).toBe(
+      'What it was told',
+    );
+    expect(toolSource('mcp__voice__find_chats')).toBe('Voice');
   });
 });

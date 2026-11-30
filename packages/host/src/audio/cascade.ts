@@ -309,6 +309,7 @@ export class CascadeSession implements VoiceSessionLike {
     if (this.closed) return;
     this.ready = true;
     this.setState('listening');
+    this.call.told(this.system);
     this.call.attach({
       addContext: (text) => this.addHistory({ role: 'user', content: text }),
       speakAbout: (text) => {
