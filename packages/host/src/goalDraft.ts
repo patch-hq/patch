@@ -8,7 +8,7 @@ import { sdkCredential, type BedrockRun, type SdkBackend } from './sdkBackend.js
 import type { RunOnAccountWithCredit } from './accountFailover.js';
 import { runSmallJob } from './smallJobModels.js';
 import type { OAuthCheckResult } from './chatRunner.js';
-import { isEndpointModel, providerForModel } from '@patch/wire';
+import { isEndpointModel, providerForModel, type HarnessId } from '@patch/wire';
 import type { Logger } from 'pino';
 import { cutAt, stripWrappingQuotes } from './textClean.js';
 
@@ -103,14 +103,18 @@ export function makeGoalDrafter(
   opts: MakeGoalDrafterOptions,
 ): (input: DraftGoalInput) => Promise<string | null> {
   return async function draftGoal(input) {
-    const provider = providerForModel(input.chatModel);
+    // `null`: the provider's chats get no drafted goal (an ACP agent would run it as a turn of its own).
+    const ownByProvider: Record<
+      HarnessId,
+      { dep: typeof opts.codex; name: string } | undefined | null
+    > = {
+      claude: undefined,
+      codex: { dep: opts.codex, name: 'ChatGPT' },
+      acp: null,
+    };
     const own = isEndpointModel(input.chatModel)
       ? { dep: opts.endpoint, name: 'model endpoint' }
-      : provider === 'codex'
-        ? { dep: opts.codex, name: 'ChatGPT' }
-        : provider === 'acp'
-          ? null
-          : undefined;
+      : ownByProvider[providerForModel(input.chatModel)];
     if (own === null) return null;
     if (own) {
       const model = input.chatModel!;
