@@ -131,9 +131,11 @@ describe('find_chats', () => {
     const lines = out.split('\n');
     expect(lines[0]).toBe('Active chats:');
     expect(lines[1]).toContain('Bus timetable import');
-    expect(out).toContain('"Garden planning" (active, working, last active 01:41 UTC, 5 min ago)');
     expect(out).toContain(
-      '"Bus watcher" (active, idle, last active Saturday 8 September 23:46 UTC, 2 h ago)',
+      '"Garden planning" (garden, active, working, last active 01:41 UTC, 5 min ago)',
+    );
+    expect(out).toContain(
+      '"Bus watcher" (bus, active, idle, last active Saturday 8 September 23:46 UTC, 2 h ago)',
     );
   });
 
@@ -145,23 +147,61 @@ describe('find_chats', () => {
     expect(await tools.findChats('zebra', CALLER)).toBe('No chat matches "zebra".');
   });
 
+  test('a query naming a project finds its chats whatever their titles, active ones first, each line naming the project', async () => {
+    const bcyc = (id: string, name: string, extra: Partial<ChatEntry>): ChatEntry => ({
+      chatId: id,
+      name,
+      folder: '/home/u/projects/bcyc',
+      status: 'active',
+      hidden: false,
+      snoozed: false,
+      job: false,
+      chatStatus: 'idle',
+      lastUpdated: NOW - 3_600_000,
+      ...extra,
+    });
+    const chats: ChatEntry[] = [
+      bcyc('b-old', 'Briefing: older', { hidden: true }),
+      bcyc('b-run', 'Run consultation searches and todos', {}),
+      bcyc('b-brief', 'Briefing: council', { lastUpdated: NOW - 60_000 }),
+      {
+        ...CHATS[1]!,
+        chatId: 'c-bcyc-title',
+        name: 'bcyc leftovers',
+        folder: '/p/misc',
+        hidden: true,
+      },
+    ];
+    const { tools } = makeLookup(
+      async () => chats,
+      async () => chats,
+    );
+    const out = await tools.findChats('bcyc', CALLER, 'all');
+    const lines = out.split('\n').filter((l) => l.startsWith('"'));
+    expect(lines[0]).toContain('"Briefing: council" (bcyc, active');
+    expect(lines[1]).toContain('"Run consultation searches and todos" (bcyc, active');
+    expect(lines.slice(2).every((l) => !l.includes('(bcyc, active'))).toBe(true);
+    // The path above the project folder is not a project name.
+    expect(await tools.findChats('projects', CALLER, 'all')).toBe('No chat matches "projects".');
+  });
+
   test('archived chats are found too, and say they are archived', async () => {
     const { tools } = makeLookup();
     expect(await tools.findChats('old', CALLER)).toBe(
-      'No active chats match; 1 archived one does:\nArchived chats:\n"Old thing" (archived)\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
+      'No active chats match; 1 archived one does:\nArchived chats:\n"Old thing" (old, archived)\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
     );
     expect(await tools.findChats('old', CALLER, 'all')).toBe(
-      'Archived chats:\n"Old thing" (archived)\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
+      'Archived chats:\n"Old thing" (old, archived)\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
     );
   });
 
   test('hidden and snoozed chats are found too, and say so', async () => {
     const { tools } = makeLookup();
     expect(await tools.findChats('invoices', CALLER, 'all')).toContain(
-      '"Quarterly invoices" (hidden, idle, last active 00:46 UTC, 1 h ago)',
+      '"Quarterly invoices" (invoices, hidden, idle, last active 00:46 UTC, 1 h ago)',
     );
     expect(await tools.findChats('passport', CALLER, 'all')).toContain(
-      '"Passport renewal" (snoozed, idle, last active 00:46 UTC, 1 h ago)',
+      '"Passport renewal" (passport, snoozed, idle, last active 00:46 UTC, 1 h ago)',
     );
   });
 
@@ -212,10 +252,12 @@ describe('find_chats', () => {
       const lines = out.split('\n');
       expect(lines.slice(0, 5)).toEqual([
         'Active chats:',
-        expect.stringContaining('"Crow Lane leaflets" (active, working'),
-        expect.stringContaining('"Crow Lane survey" (active, idle'),
+        expect.stringContaining('"Crow Lane leaflets" (crow-leaflets, active, working'),
+        expect.stringContaining('"Crow Lane survey" (crow-survey, active, idle'),
         'Hidden chats:',
-        expect.stringMatching(/^"Crow Lane contact" \(hidden, idle, last active .*2 days ago\)$/),
+        expect.stringMatching(
+          /^"Crow Lane contact" \(crow, hidden, idle, last active .*2 days ago\)$/,
+        ),
       ]);
     });
 
@@ -229,7 +271,7 @@ describe('find_chats', () => {
     test('when only hidden chats match, the default scope says none are active and lists them', async () => {
       const out = await lookup().findChats('contact', CALLER);
       expect(out.split('\n')[0]).toBe('No active chats match; 1 hidden one does:');
-      expect(out).toContain('"Crow Lane contact" (hidden');
+      expect(out).toContain('"Crow Lane contact" (crow, hidden');
     });
 
     test('an empty query ranks active first and counts the rest by default', async () => {
@@ -426,7 +468,9 @@ describe('chat_status', () => {
 
   test('an exact name wins over a partial match', async () => {
     const { tools } = makeLookup();
-    expect(await tools.chatStatus('Bus watcher', CALLER)).toContain('"Bus watcher" (active, idle');
+    expect(await tools.chatStatus('Bus watcher', CALLER)).toContain(
+      '"Bus watcher" (bus, active, idle',
+    );
   });
 
   test('no match is a lookup error', async () => {
