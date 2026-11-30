@@ -44,7 +44,10 @@ Decide exactly one of:
   can give or do (a decision, a credential, access, a physical action), and says
   so. Name exactly what it needs. Not the same as asking permission for work the
   goal already covers: that is "not_met".
+- "waiting" — the agent is waiting on someone or something outside the chat
+  (a company, a service, a reply to an email), not on the user, and a
+  background task above is watching for it. Name who it is waiting on.
 - "impossible" — the goal cannot be satisfied by anyone; say why. Not the same
   as the agent being unwilling.
 If the goal names its own stopping point (e.g. "or stop after N turns") and
-that point has been reached, judge whichever of the five actually fits.`;
+that point has been reached, judge whichever of the six actually fits.`;

@@ -1578,6 +1578,12 @@ export const GoalProgress = z
      */
     waitingOnUser: z.boolean().optional(),
     /**
+     * True while the judge says the agent is waiting on an outside party (not the
+     * user): the goal is held and the user is asked for nothing. Absent from
+     * hosts predating the field.
+     */
+    waitingOnOthers: z.boolean().optional(),
+    /**
      * The evaluator's latest "is this on track?" read (spec/04 § Goals — check-in),
      * taken on the goal's own cadence. Absent before the first check-in or when the
      * goal has no cadence.

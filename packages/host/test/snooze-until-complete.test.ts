@@ -483,6 +483,34 @@ describe('Snooze until complete', () => {
         {
           draftGoal: async () => 'Get the quote',
           snoozeUntilDoneLimitMs: 100,
+          snoozeStrandedGraceMs: 10_000,
+          now: () => T0 + (Date.now() - t0),
+        },
+        (e) => events.push(e as never),
+      );
+      const id = await daemon.spawnChat({ folder });
+      const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      daemon.stopWatch(id, rec.taskId);
+      await sleep(400);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
+      expect(
+        events.some((e) => e.type === 'notify' && /ran out of time/.test(e.message ?? '')),
+      ).toBe(true);
+      daemon.shutdown();
+    });
+
+    it('stays snoozed past the time limit while a watch is listening for an outside party', async () => {
+      const { backend } = gated();
+      const t0 = Date.now();
+      const events: Array<{ type?: string; message?: string }> = [];
+      const { daemon, folder } = setup(
+        backend,
+        undefined,
+        undefined,
+        {
+          draftGoal: async () => 'Get the quote',
+          snoozeUntilDoneLimitMs: 100,
           now: () => T0 + (Date.now() - t0),
         },
         (e) => events.push(e as never),
@@ -491,10 +519,8 @@ describe('Snooze until complete', () => {
       daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
       await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
       await sleep(400);
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
-      expect(
-        events.some((e) => e.type === 'notify' && /ran out of time/.test(e.message ?? '')),
-      ).toBe(true);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+      expect(events.some((e) => e.type === 'notify')).toBe(false);
       daemon.shutdown();
     });
   });

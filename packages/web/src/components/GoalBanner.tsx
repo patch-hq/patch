@@ -94,6 +94,7 @@ export function GoalBanner({
   // is on hold whatever the goal progress says: never drawn as Working.
   const archived = row.status === 'archived';
   const waiting = !archived && progress?.waitingOnUser === true;
+  const waitingOthers = !archived && !waiting && progress?.waitingOnOthers === true;
   const paused = archived || progress?.pausedByStop === true || waiting;
   const meta = progress
     ? `${formatElapsed(now - progress.startedAt)} · ${progress.turnsEvaluated} check${progress.turnsEvaluated === 1 ? '' : 's'}${(row.goalQueue ?? []).length > 0 ? ` · ${(row.goalQueue ?? []).length} to follow` : ''}`
@@ -113,8 +114,13 @@ export function GoalBanner({
     );
 
   const sub =
-    paused || expanded ? (
+    paused || waitingOthers || expanded ? (
       <>
+        {waitingOthers && (
+          <div data-testid="goal-banner-waiting-note">
+            Waiting: {progress?.lastReason ?? 'on someone else'}. Nothing is needed from you.
+          </div>
+        )}
         {paused && (
           <div data-testid="goal-banner-paused-note">
             {archived
@@ -191,7 +197,7 @@ export function GoalBanner({
           onToggle={() => setExpanded((v) => !v)}
           label={expanded ? 'Hide goal details' : 'Show goal details'}
         >
-          {waiting ? 'Needs you' : paused ? 'Paused' : 'Working'}
+          {waiting ? 'Needs you' : paused ? 'Paused' : waitingOthers ? 'Waiting' : 'Working'}
         </StatusPill>
         <button
           type="button"

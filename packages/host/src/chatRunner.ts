@@ -684,7 +684,7 @@ export interface HostOptions {
     /** Second opinion on an "impossible" verdict (spec/04 § Goals — impossible). */
     reviewImpossible?: { reason: string };
   }) => Promise<{
-    verdict: 'met' | 'not_met' | 'refused' | 'blocked' | 'impossible';
+    verdict: 'met' | 'not_met' | 'refused' | 'blocked' | 'waiting' | 'impossible';
     reason: string;
     onTrack?: 'on_track' | 'off_track';
     onTrackReason?: string;
@@ -1416,6 +1416,8 @@ const SNOOZE_SWEEP_MS = 30_000;
 const SNOOZE_STRANDED_GRACE_MS = 2 * 60_000;
 /** "Until done": the longest a snooze held by a goal lasts, so a watch that never fires cannot hold a chat for ever. */
 const SNOOZE_UNTIL_DONE_LIMIT_MS = 24 * 60 * 60_000;
+/** How often a limit that was held off (waiting on an outside party) looks again. */
+const SNOOZE_LIMIT_RECHECK_MS = 60 * 60_000;
 /** A queued message waits this long behind an unreturned tool call before the turn is interrupted. */
 const QUEUED_STALL_MS = 180_000;
 /** How often queued messages are checked against {@link QUEUED_STALL_MS}. */
@@ -3737,7 +3739,7 @@ export class Daemon {
         continue;
       }
       if (state.snoozedUntil <= this.opts.now()) {
-        this.wakeFromSnooze(m.chatId);
+        this.lapseSnooze(m.chatId);
       } else this.armSnoozeTimer(m.chatId, state.snoozedUntil);
     }
     return { lastTurnOutcomeByChatId, lastTurnLocalIdByChatId };
@@ -6192,7 +6194,7 @@ export class Daemon {
   holdGoalForUser(chatId: string, resumeAt?: number): void {
     const state = this.chatState.get(chatId);
     if (!state || state.goal === null || !state.goalProgress) return;
-    state.goalProgress = { ...state.goalProgress, waitingOnUser: true };
+    state.goalProgress = { ...state.goalProgress, waitingOnUser: true, waitingOnOthers: false };
     this.cancelGoalHoldTimer(chatId);
     if (resumeAt !== undefined) {
       const delay = Math.max(0, resumeAt - this.opts.now());
@@ -7119,20 +7121,31 @@ export class Daemon {
   }
 
   /** The time limit on an "until done" snooze, counted from when the snooze began. */
-  private armSnoozeLimit(chatId: string): void {
+  private armSnoozeLimit(chatId: string, recheckInMs?: number): void {
     this.clearSnoozeLimit(chatId);
     const state = this.chatState.get(chatId);
     const open = state ? openSnoozeRecord(state.snoozeRecords) : null;
     if (!open) return;
     const limit = this.opts.snoozeUntilDoneLimitMs ?? SNOOZE_UNTIL_DONE_LIMIT_MS;
-    const delay = Math.max(0, open.startedAt + limit - this.opts.now());
+    const delay = recheckInMs ?? Math.max(0, open.startedAt + limit - this.opts.now());
     const timer = setTimeout(
       () => {
         this.snoozeLimitTimers.delete(chatId);
         const cur = this.chatState.get(chatId);
         if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
-        if (this.opts.now() < open.startedAt + limit) {
+        if (recheckInMs === undefined && this.opts.now() < open.startedAt + limit) {
           this.armSnoozeLimit(chatId);
+          return;
+        }
+        // Waiting on an outside party is not the agent running out of time: a
+        // running watch, wake or delegate (or the judge saying so) holds on.
+        if (
+          cur.goalProgress?.waitingOnOthers === true ||
+          this.watch.count(chatId) > 0 ||
+          this.wake.peek(chatId) !== null ||
+          this.hasRunningDelegates(chatId)
+        ) {
+          this.armSnoozeLimit(chatId, SNOOZE_LIMIT_RECHECK_MS);
           return;
         }
         this.opts.logger.warn({ chatId }, 'snooze until done: time limit reached');
@@ -7432,7 +7445,7 @@ export class Daemon {
           const t = this.snoozeTimers.get(chatId);
           if (t !== undefined) clearTimeout(t);
           this.snoozeTimers.delete(chatId);
-          this.wakeFromSnooze(chatId);
+          this.lapseSnooze(chatId);
         } else {
           live = true;
         }
@@ -7443,6 +7456,40 @@ export class Daemon {
       }
     }, SNOOZE_SWEEP_MS);
     this.snoozeSweep.unref?.();
+  }
+
+  /**
+   * A timed snooze reached its time. A chat whose goal is still being pursued
+   * does not come back on the clock: the snooze carries on as "until done" and
+   * ends the normal way (`wakeIfSnoozeComplete`) when the goal is met, is
+   * impossible, or needs the user. A goal waiting on the user ends it now.
+   */
+  private lapseSnooze(chatId: string): void {
+    const state = this.chatState.get(chatId);
+    if (!state || state.snoozedUntil === null) return;
+    const holdsForGoal =
+      state.snoozedUntil !== SNOOZE_UNTIL_COMPLETE &&
+      (state.goal ?? null) !== null &&
+      state.goalProgress?.waitingOnUser !== true &&
+      !this.isAskingQuestion(state);
+    if (!holdsForGoal) {
+      this.wakeFromSnooze(chatId);
+      return;
+    }
+    const open = openSnoozeRecord(state.snoozeRecords);
+    if (open) this.replaceLastSnoozeRecord(chatId, { ...open, until: SNOOZE_UNTIL_COMPLETE });
+    state.snoozedUntil = SNOOZE_UNTIL_COMPLETE;
+    this.bumpForSectionMove(state);
+    this.opts.metaStore.update(chatId, (m) => ({
+      ...m,
+      snoozedUntil: SNOOZE_UNTIL_COMPLETE,
+      snoozeRecords: state.snoozeRecords,
+      updatedAt: m.updatedAt,
+    }));
+    this.armSnoozeTimer(chatId, SNOOZE_UNTIL_COMPLETE);
+    this.armSnoozeLimit(chatId);
+    this.opts.logger.info({ chatId }, 'snooze time reached with a goal armed: held until done');
+    this.emitState(chatId);
   }
 
   /** End a snooze: clear the field in memory + on disk and re-emit chat.state. */
@@ -11238,7 +11285,11 @@ export class Daemon {
     this.clearInterrupted(chatId);
     this.chatState.setActivity(chatId, 'running');
     // A turn is starting, so a goal held by an earlier stop is live again.
-    if (state.goalProgress?.pausedByStop || state.goalProgress?.waitingOnUser) {
+    if (
+      state.goalProgress?.pausedByStop ||
+      state.goalProgress?.waitingOnUser ||
+      state.goalProgress?.waitingOnOthers
+    ) {
       // The goal's "waiting on you" question is answered once the goal runs
       // again, so the declared question it raised must not outlive the hold.
       if (state.goalProgress.waitingOnUser && state.declaredStatus?.kind === 'question') {
@@ -11251,7 +11302,12 @@ export class Daemon {
           updatedAt: m.updatedAt,
         }));
       }
-      state.goalProgress = { ...state.goalProgress, pausedByStop: false, waitingOnUser: false };
+      state.goalProgress = {
+        ...state.goalProgress,
+        pausedByStop: false,
+        waitingOnUser: false,
+        waitingOnOthers: false,
+      };
     }
     this.cancelGoalHoldTimer(chatId);
     this.emitState(chatId);
@@ -13038,7 +13094,7 @@ export class Daemon {
     condition: string,
     turnsEvaluated: number,
     result: {
-      verdict: 'met' | 'not_met' | 'refused' | 'blocked' | 'impossible';
+      verdict: 'met' | 'not_met' | 'refused' | 'blocked' | 'waiting' | 'impossible';
       reason: string;
       onTrack?: 'on_track' | 'off_track';
       onTrackReason?: string;
@@ -13068,7 +13124,10 @@ export class Daemon {
       turnsEvaluated,
       tokensSpent: progress?.tokensSpent ?? 0,
       lastVerdict:
-        result.verdict === 'not_met' || result.verdict === 'refused' || result.verdict === 'blocked'
+        result.verdict === 'not_met' ||
+        result.verdict === 'refused' ||
+        result.verdict === 'blocked' ||
+        result.verdict === 'waiting'
           ? 'not_met'
           : null,
       lastReason: result.reason,
@@ -13094,6 +13153,17 @@ export class Daemon {
           this.opts.logger.warn({ chatId, err }, 'goal check-in: declareStatus failed');
         });
       }
+    }
+
+    if (result.verdict === 'waiting') {
+      // The agent is waiting on an outside party, not the user. Hold the goal
+      // with no question, no notification and no nudge: it is judged again when
+      // the next turn settles. If nothing is left that could wake the chat, the
+      // stranded check says so.
+      state.goalRefusalStreak = 0;
+      state.goalProgress = { ...state.goalProgress, waitingOnOthers: true, waitingOnUser: false };
+      this.emitState(chatId);
+      return;
     }
 
     if (result.verdict === 'blocked') {
