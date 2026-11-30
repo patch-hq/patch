@@ -160,7 +160,12 @@ test.describe('the limit bubble', () => {
         }
       ).__preferencesStore.setState({
         shared: {
-          secrets: { claude: [mk('a1', 'work'), mk('a2', 'home')], codex: [mk('c1', 'codex')] },
+          secrets: {
+            claude: [mk('a1', 'work'), mk('a2', 'home')],
+            codex: [mk('c1', 'codex')],
+            // The composer reads which provider keys the account holds.
+            providerKeys: [],
+          },
         },
       });
     });
