@@ -473,6 +473,37 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       if (fromHostId === null || event.requestId === undefined) return;
       const requestId = event.requestId;
       const resolved = resolveTargetHost(event.targetChatId);
+      const owner = chatRegistry.get(event.targetChatId);
+      if (
+        !resolved.ok &&
+        event.holdIfOffline === true &&
+        owner &&
+        resolved.code === 'host_not_registered'
+      ) {
+        // A person's message (a voice call) to a chat on an offline host is
+        // held like any surface's, not refused (spec/12 § Host-offline UX).
+        const hostName = registry.hostName(owner.hostId) ?? owner.hostId;
+        logger.info(
+          { from: fromHostId, target: owner.hostId, targetChatId: event.targetChatId },
+          'holding patch.send_to for an offline host',
+        );
+        hostLink.sendTo(owner.hostId, BRIDGE_SURFACE_ID, {
+          type: 'chat.input',
+          chatId: event.targetChatId,
+          message: event.message,
+          localId: event.localId,
+          origin: 'machine',
+        });
+        hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
+          type: 'patch.send_to.response',
+          requestId,
+          sourceChatId: event.sourceChatId,
+          targetChatId: event.targetChatId,
+          ok: true,
+          held: { hostName },
+        });
+        return;
+      }
       if (!resolved.ok) {
         logger.warn(
           { from: fromHostId, target: event.targetChatId, code: resolved.code },

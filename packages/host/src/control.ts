@@ -313,7 +313,8 @@ export interface BuildOptions {
     voicePrefix?: string;
     /** A visible caller brings the recipient into view; hidden automation does not. */
     revealTarget: boolean;
-  }) => Promise<void>;
+    holdIfOffline?: boolean;
+  }) => Promise<{ hostName: string } | undefined>;
   /**
    * `patch_stop`'s cross-host sibling: resolves once the OWNING host has
    * stopped the chat, rejects with its real error otherwise.

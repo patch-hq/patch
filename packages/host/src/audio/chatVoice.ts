@@ -228,7 +228,9 @@ export function createChatVoice(deps: {
     chatId: string;
     message: string;
     localId: string;
-  }) => Promise<void>;
+    /** A person is speaking: a chat on an offline host holds the message instead of refusing it. */
+    holdIfOffline?: boolean;
+  }) => Promise<{ held?: { hostName: string } }>;
   /** The chat's reply to the message delivered as `localId`, read by the server from its record. */
   awaitReply: (req: { callerChatId: string; chatId: string; localId: string }) => Promise<string>;
   /** True when `chatId` lives on this host. */
@@ -627,7 +629,17 @@ export function createChatVoice(deps: {
       const activity = daemon.chatActivity(target.chatId);
       const queued = activity !== null && activity !== 'idle' && activity !== 'errored';
       const localId = `voice-send-${now()}-${randomUUID().slice(0, 8)}`;
-      await deps.deliver({ callerChatId: chatId, chatId: target.chatId, message, localId });
+      const delivery = await deps.deliver({
+        callerChatId: chatId,
+        chatId: target.chatId,
+        message,
+        localId,
+        holdIfOffline: true,
+      });
+      if (delivery.held) {
+        note(chatId, `-> "${name}" (host ${delivery.held.hostName} is offline; held): ${message}`);
+        return { ok: true, name, queued: false, heldFor: delivery.held.hostName };
+      }
       note(
         chatId,
         target.status === 'archived'

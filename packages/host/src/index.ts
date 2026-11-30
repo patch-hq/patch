@@ -2283,7 +2283,7 @@ async function startHost(
     onUnknownResponse: (requestId) =>
       logger.warn({ requestId }, 'patch.history.response for an unknown request; dropping'),
   });
-  const remoteSendTos = createRemoteRelayCoordinator<undefined>({
+  const remoteSendTos = createRemoteRelayCoordinator<{ hostName: string } | undefined>({
     emit: (event) => emit(event),
     idPrefix: 'rsend',
     onUnknownResponse: (requestId) =>
@@ -2412,22 +2412,22 @@ async function startHost(
     localId: string;
     voicePrefix?: string;
     revealTarget: boolean;
-  }): Promise<void> =>
-    remoteSendTos
-      .call(
-        (requestId) => ({
-          type: 'patch.send_to',
-          sourceChatId: req.sourceChatId,
-          targetChatId: req.targetChatId,
-          message: req.message,
-          localId: req.localId,
-          requestId,
-          revealTarget: req.revealTarget,
-          ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
-        }),
-        () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
-      )
-      .then(() => undefined);
+    holdIfOffline?: boolean;
+  }): Promise<{ hostName: string } | undefined> =>
+    remoteSendTos.call(
+      (requestId) => ({
+        type: 'patch.send_to',
+        sourceChatId: req.sourceChatId,
+        targetChatId: req.targetChatId,
+        message: req.message,
+        localId: req.localId,
+        requestId,
+        revealTarget: req.revealTarget,
+        ...(req.holdIfOffline === true ? { holdIfOffline: true } : {}),
+        ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
+      }),
+      () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
+    );
 
   const stopRemoteChat = (req: { sourceChatId: string; targetChatId: string }): Promise<void> =>
     remoteStops
@@ -4526,7 +4526,7 @@ async function startHost(
         return;
       }
       if (event.type === 'patch.send_to.response') {
-        remoteSendTos.resolve(event);
+        remoteSendTos.resolve({ ...event, result: event.held });
         return;
       }
       if (event.type === 'patch.reply.response') {

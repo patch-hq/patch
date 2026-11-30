@@ -93,8 +93,13 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
   // send_to_chat: delivery and the reply are the server-routed pair the host wires.
   const replies = new Map<string, { resolve: (s: string) => void; reject: (e: Error) => void }>();
   const deliver = vi.fn(
-    async (_req: { callerChatId: string; chatId: string; message: string; localId: string }) =>
-      undefined,
+    async (_req: {
+      callerChatId: string;
+      chatId: string;
+      message: string;
+      localId: string;
+      holdIfOffline?: boolean;
+    }): Promise<{ held?: { hostName: string } }> => ({}),
   );
   const awaitReply = vi.fn(
     ({ chatId }: { callerChatId: string; chatId: string; localId: string }) =>
@@ -455,19 +460,38 @@ describe('chat voice glue', () => {
     await expect(sent.reply).resolves.toBe('All pass.');
   });
 
+  it('send to chat: a chat on an offline host holds the message and no reply is awaited', async () => {
+    const { daemon, folder, glue, listing, deliver, awaitReply } = setup();
+    const chatA = await daemon.spawnChat({ folder });
+    listing.push(
+      { chatId: chatA, name: 'Shopping', folder, status: 'active' },
+      { chatId: 'c-away', name: 'Laptop work', folder: '/x', status: 'active' },
+    );
+    deliver.mockResolvedValueOnce({ held: { hostName: 'Studio Mac' } });
+    const sent = await glue.link.sendToChat({
+      chatId: chatA,
+      chat: 'laptop',
+      message: 'run tests',
+    });
+    expect(deliver.mock.calls[0]![0]).toMatchObject({ holdIfOffline: true });
+    expect(sent).toMatchObject({ ok: true, name: 'Laptop work', heldFor: 'Studio Mac' });
+    expect(awaitReply).not.toHaveBeenCalled();
+  });
+
   it('send to chat: a busy chat takes the message, queued behind its turn, and runs them in order', async () => {
     const { daemon, events, folder, glue, listing, deliver, holdTurns, releaseTurns } = setup();
     const caller = await daemon.spawnChat({ folder });
     const target = await daemon.spawnChat({ folder });
     listing.push({ chatId: target, name: 'Delivery Monitor Setup', status: 'active' } as ChatEntry);
-    deliver.mockImplementation((req) =>
-      daemon.submitInput({
+    deliver.mockImplementation(async (req) => {
+      await daemon.submitInput({
         chatId: req.chatId,
         message: req.message,
         localId: req.localId,
         origin: 'machine',
-      }),
-    );
+      });
+      return {};
+    });
     holdTurns();
     const first = await glue.link.sendToChat({
       chatId: caller,

@@ -24,7 +24,8 @@ export interface ChatDeliveryDeps {
     localId: string;
     voicePrefix?: string;
     revealTarget: boolean;
-  }) => Promise<void>;
+    holdIfOffline?: boolean;
+  }) => Promise<{ hostName: string } | undefined>;
   /** The audit record of a delivery made here. */
   emitWire?: (event: WireEvent) => void;
 }
@@ -38,9 +39,12 @@ export interface ChatDeliveryRequest {
   voicePrefix?: string;
   /** A visible caller brings the recipient into view; hidden automation does not. */
   revealTarget: boolean;
+  /** A person's message (a voice call): a chat on an offline host holds it rather than refusing. */
+  holdIfOffline?: boolean;
 }
 
-export type DeliverToChat = (req: ChatDeliveryRequest) => Promise<void>;
+/** `held` names the offline host the message waits for; absent: the chat has it. */
+export type DeliverToChat = (req: ChatDeliveryRequest) => Promise<{ held?: { hostName: string } }>;
 
 /**
  * Resolves once the chat has the message (queued or started), not when it has
@@ -70,15 +74,16 @@ export function createChatDelivery(deps: ChatDeliveryDeps): DeliverToChat {
       });
     } catch (err) {
       if (!(err instanceof ChatNotFoundError) || !deps.sendToRemoteChat) throw err;
-      await deps.sendToRemoteChat({
+      const held = await deps.sendToRemoteChat({
         sourceChatId: req.callerChatId,
         targetChatId: req.chatId,
         message: delivered,
         localId: req.localId,
         revealTarget: req.revealTarget,
+        ...(req.holdIfOffline === true ? { holdIfOffline: true } : {}),
         ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
       });
-      return;
+      return held ? { held } : {};
     }
     deps.emitWire?.({
       type: 'patch.send_to',
@@ -88,5 +93,6 @@ export function createChatDelivery(deps: ChatDeliveryDeps): DeliverToChat {
       localId: req.localId,
       revealTarget: req.revealTarget,
     });
+    return {};
   };
 }

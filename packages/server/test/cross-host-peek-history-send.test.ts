@@ -47,7 +47,10 @@ function harness(opts: { owners?: Record<string, string>; online?: string[] } = 
       return hostId ? { chatId, hostId } : undefined;
     },
   } as unknown as ChatRegistry;
-  const registry = { isRegisteredHost: () => true } as unknown as Registry;
+  const registry = {
+    isRegisteredHost: () => true,
+    hostName: (id: string) => (id === 'host-b' ? 'Studio Mac' : undefined),
+  } as unknown as Registry;
 
   const dispose = registerCrossHostBridge({ logger, hostLink, chatRegistry, registry });
   return {
@@ -146,6 +149,42 @@ describe('cross-host patch.send_to — relayed and acknowledged', () => {
     expect(resp?.event).toMatchObject({ ok: false, error: { code: 'chat_not_found' } });
     const chatError = h.sent.find((s) => s.event.type === 'chat.error');
     expect(chatError).toBeDefined();
+    h.dispose();
+  });
+});
+
+describe("cross-host patch.send_to — a person's message to an offline host", () => {
+  const frame = (extra: Record<string, unknown>) =>
+    ({
+      type: 'patch.send_to',
+      sourceChatId: 'chat-src',
+      targetChatId: 'chat-remote',
+      message: 'hi',
+      localId: 'voice-send-1',
+      requestId: 'req-9',
+      ...extra,
+    }) as WireEvent;
+
+  it('holds it for the host and tells the caller which host it waits for', () => {
+    const h = harness({ online: ['host-a'] });
+    h.feed(frame({ holdIfOffline: true }), 'host-a');
+    expect(h.sent[0]).toMatchObject({
+      hostId: 'host-b',
+      event: { type: 'chat.input', chatId: 'chat-remote', message: 'hi', localId: 'voice-send-1' },
+    });
+    expect(h.sent[1]).toMatchObject({
+      hostId: 'host-a',
+      event: { type: 'patch.send_to.response', ok: true, held: { hostName: 'Studio Mac' } },
+    });
+    h.dispose();
+  });
+
+  it("still refuses an agent's send to an offline host", () => {
+    const h = harness({ online: ['host-a'] });
+    h.feed(frame({}), 'host-a');
+    expect(h.sent.some((s) => s.event.type === 'chat.input')).toBe(false);
+    const resp = h.sent.find((s) => s.event.type === 'patch.send_to.response');
+    expect(resp?.event).toMatchObject({ ok: false, error: { code: 'host_not_registered' } });
     h.dispose();
   });
 });
