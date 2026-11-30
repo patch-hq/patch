@@ -106,6 +106,11 @@ export function loadOrCreateIdentity(): UserKeypair {
   return fresh;
 }
 
+/** This terminal's fixed identity and name, stated to the server on pairing and on every connect. */
+export function cliDevice(): { deviceId: string; deviceName: string } {
+  return { deviceId: loadOrCreateIdentity().publicKey, deviceName: 'patch-cli' };
+}
+
 /** Authoritative bearer token for HTTP/WS. NO FALLBACK — missing = throw. */
 export function bearerToken(): string {
   const path = credentialFilePath();

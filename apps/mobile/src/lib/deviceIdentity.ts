@@ -8,13 +8,13 @@ import * as Device from 'expo-device';
 
 export interface DeviceIdentity {
   deviceId: string;
-  label: string;
+  deviceName: string;
 }
 
 export function deviceIdentity(): DeviceIdentity {
   const deviceId = Application.getAndroidId();
   if (!deviceId) throw new Error('This phone did not give the app an id to identify it by.');
-  const label = Device.deviceName ?? Device.modelName;
-  if (!label) throw new Error('This phone did not report a name.');
-  return { deviceId, label };
+  const deviceName = Device.deviceName ?? Device.modelName;
+  if (!deviceName) throw new Error('This phone did not report a name.');
+  return { deviceId, deviceName };
 }

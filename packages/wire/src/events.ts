@@ -11115,6 +11115,15 @@ export const HelloEvent = z
      * recorded until it updates.
      */
     outbox: z.literal(true).optional(),
+    /**
+     * Who this surface is, stated on every connect (spec/10 § Surface linking):
+     * the device's fixed id and its own name ("Fairphone 4", the computer's
+     * name, "Chrome on Mac"). The server updates the surface's record in place
+     * and merges any other surface holding the same id. Every surface that is
+     * not a host or a piece of hardware sends both.
+     */
+    deviceId: z.string().min(1).max(128).optional(),
+    deviceName: z.string().min(1).max(80).optional(),
   })
   .strict();
 export type HelloEvent = z.infer<typeof HelloEvent>;

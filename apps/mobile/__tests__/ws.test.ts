@@ -102,6 +102,17 @@ describe('connect() / openOnce()', () => {
     expect(hello).toMatchObject({ type: 'hello', clientType: 'surface-mobile', auth: 'a.b.c' });
   });
 
+  it("the hello states this phone's device id and name", () => {
+    const ws = getWs();
+    ws.connect();
+    const sock = FakeWebSocket.last();
+    sock.emitOpen();
+    expect(JSON.parse(sock.sent[0] as string)).toMatchObject({
+      deviceId: 'android-app-scoped-id',
+      deviceName: 'Fairphone 4',
+    });
+  });
+
   it('the hello carries clientGitSha + clientBuiltAt when the build is stamped', () => {
     // A release build reports its provenance so the server/update panel can spot
     // a phone left behind (spec/11 § Version reporting). The default 'dev' build

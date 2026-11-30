@@ -12,6 +12,7 @@
 //
 // Per portfolio convention: no fallbacks. If the WS errors we surface it.
 
+import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { encode, decode, decodeCompat } from './codec.js';
 import {
@@ -31,6 +32,9 @@ export interface WireTestClientOptions {
   clientType?: ClientType;
   clientVersion?: string;
   auth?: string;
+  /** The device identity the hello states; a fresh one per client when not given, so two test clients are never one device. */
+  deviceId?: string;
+  deviceName?: string;
   // Connection timeout for the initial handshake; default 5s.
   connectTimeoutMs?: number;
   /**
@@ -68,6 +72,8 @@ export class WireTestClient {
       clientType: opts.clientType ?? 'surface-cli',
       clientVersion: opts.clientVersion ?? '0.0.0-test',
       ...(opts.auth !== undefined ? { auth: opts.auth } : {}),
+      deviceId: opts.deviceId ?? randomUUID(),
+      deviceName: opts.deviceName ?? 'Test client',
     };
   }
 

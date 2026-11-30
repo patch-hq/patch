@@ -141,6 +141,7 @@ export function registerAuthCommands(program: Command): void {
         }>('/api/auth/account', {
           clientType: 'surface-cli',
           devicePublicKey: kp.publicKey,
+          deviceId: kp.publicKey,
           label: opts.label,
         });
         const jwt = resp.credential;

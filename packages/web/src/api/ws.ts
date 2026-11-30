@@ -8,6 +8,7 @@
 //   - exposes `send(event)` for outbound (chat.input, chat.permission_response,
 //     chat.archive_request, chat.pin_request, chat.call_response, etc.)
 
+import { deviceIdentity } from '../lib/deviceIdentity.js';
 import {
   FEED_CATCH_UP_REQUEST_ID,
   FEED_LAST_SCREEN_REQUEST_ID,
@@ -668,6 +669,7 @@ export class PatchWs {
         clientGitSha: BUILD_INFO.gitSha,
         clientBuiltAt: BUILD_INFO.builtAt,
         ...(cred ? { auth: cred } : {}),
+        ...deviceIdentity(),
       };
       ws.send(JSON.stringify(hello));
       usePresenceStore.getState().setConnection('connected');

@@ -12,6 +12,7 @@
 // parameter neither caller needs. Same convention as `askUserQuestion.ts`'s
 // comment: deliberately duplicated rather than shared.
 
+import { deviceIdentity } from './deviceIdentity';
 import { loadCredential } from './credential';
 import { mobileBuildInfo } from './buildInfo';
 import { wsUrl } from '../config';
@@ -35,6 +36,7 @@ function buildHelloFrame(auth: string): Record<string, unknown> {
     ...(build.gitSha ? { clientGitSha: build.gitSha } : {}),
     ...(build.builtAt ? { clientBuiltAt: build.builtAt } : {}),
     auth,
+    ...deviceIdentity(),
   };
 }
 

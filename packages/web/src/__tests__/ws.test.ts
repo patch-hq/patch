@@ -109,6 +109,9 @@ describe('PatchWs connection lifecycle', () => {
     const hello = fake.sent.map((s) => JSON.parse(s)).find((e) => e.type === 'hello');
     expect(hello).toBeDefined();
     expect(hello.clientType).toBe('surface-web');
+    // Every connect states who this surface is (spec/10 § Surface linking).
+    expect(hello.deviceId).toEqual(expect.any(String));
+    expect(hello.deviceName).toEqual(expect.any(String));
     expect('auth' in hello).toBe(false); // no credential stored in this test
   });
 

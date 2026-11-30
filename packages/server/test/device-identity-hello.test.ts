@@ -1,0 +1,143 @@
+// A surface states its device identity every time it connects (spec/10 §
+// Surface linking): one that was paired before devices had an identity gets its
+// id and name from its next connect, and a second surface holding the same id
+// is merged into the one connecting.
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { WireTestClient } from '@patch/wire/test-client';
+import { buildAll } from '../src/app.js';
+import { Registry } from '../src/registry.js';
+import { InProcessHostLink } from '../src/host-link.js';
+
+describe('device identity on connect', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-device-hello-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function setup() {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(46));
+    const registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: user });
+    // Paired before devices had an identity: a generic label and no deviceId.
+    registry.upsertSurface({
+      surfaceId: 'phone-old',
+      surfaceKind: 'mobile',
+      label: 'mobile',
+      issuedAt: 1,
+    });
+    registry.upsertSurface({
+      surfaceId: 'phone-new',
+      surfaceKind: 'mobile',
+      label: 'Fairphone 4',
+      issuedAt: 2,
+      deviceId: 'android-1',
+    });
+    const built = await buildAll({ logger: false, registry, hostLink: new InProcessHostLink() });
+    await built.app.listen({ port: 0, host: '127.0.0.1' });
+    const port = (built.app.server.address() as AddressInfo).port;
+    const connect = async (
+      surfaceId: string,
+      identity: { deviceId?: string; deviceName?: string },
+    ): Promise<WireTestClient> => {
+      const auth = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId,
+        surfaceKind: 'mobile',
+        label: 'mobile',
+        now: Math.floor(Date.now() / 1000),
+      });
+      const client = new WireTestClient({ url: `ws://127.0.0.1:${port}/ws`, auth, ...identity });
+      return client;
+    };
+    return { app: built.app, registry, connect };
+  }
+
+  it('an existing surface without a device id connects with one and gets its name and id', async () => {
+    const h = await setup();
+    try {
+      const client = await h.connect('phone-old', { deviceId: 'android-2', deviceName: 'Pixel 8' });
+      await client.connect();
+      await client.waitFor('auth.ok');
+      expect(h.registry.getSurface('phone-old')).toMatchObject({
+        deviceId: 'android-2',
+        label: 'Pixel 8',
+      });
+      expect(h.registry.getSurface('phone-old')?.revoked).toBeUndefined();
+      await client.close();
+    } finally {
+      await h.app.close();
+    }
+  });
+
+  it('a second surface with the same device id is merged: the connecting one is kept, the other revoked', async () => {
+    const h = await setup();
+    try {
+      const client = await h.connect('phone-old', {
+        deviceId: 'android-1',
+        deviceName: 'Fairphone 4',
+      });
+      await client.connect();
+      await client.waitFor('auth.ok');
+      expect(h.registry.getSurface('phone-old')).toMatchObject({
+        deviceId: 'android-1',
+        label: 'Fairphone 4',
+      });
+      expect(h.registry.getSurface('phone-old')?.revoked).toBeUndefined();
+      expect(h.registry.getSurface('phone-new')?.revoked).toBe(true);
+      await client.close();
+    } finally {
+      await h.app.close();
+    }
+  });
+
+  it('a merged surface that is connected is sent away', async () => {
+    const h = await setup();
+    try {
+      const other = await h.connect('phone-new', {
+        deviceId: 'android-1',
+        deviceName: 'Fairphone 4',
+      });
+      await other.connect();
+      await other.waitFor('auth.ok');
+      const revoked = other.waitFor('auth.revoked');
+      const mine = await h.connect('phone-old', {
+        deviceId: 'android-1',
+        deviceName: 'Fairphone 4',
+      });
+      await mine.connect();
+      await mine.waitFor('auth.ok');
+      await revoked;
+      await mine.close();
+    } finally {
+      await h.app.close();
+    }
+  });
+
+  it('a hello with no device identity is refused', async () => {
+    const h = await setup();
+    try {
+      const client = await h.connect('phone-old', {});
+      // The test client invents an identity when none is given; strip it.
+      (client as unknown as { hello: Record<string, unknown> }).hello = {
+        ...(client as unknown as { hello: Record<string, unknown> }).hello,
+        deviceId: undefined,
+        deviceName: undefined,
+      };
+      const closed = new Promise<number>((r) => client.onClose((code) => r(code)));
+      await client.connect();
+      expect(await closed).toBe(4400);
+      expect(h.registry.getSurface('phone-old')?.deviceId).toBeUndefined();
+    } finally {
+      await h.app.close();
+    }
+  });
+});

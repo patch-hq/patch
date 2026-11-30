@@ -28,6 +28,8 @@ export interface PatchDesktopBridge {
    * no shell and no window chrome to compensate for.
    */
   overlayTitleBar?: boolean;
+  /** This computer's fixed id and name, or why the shell could not give them. */
+  deviceIdentity?: { deviceId: string; deviceName: string } | { error: string };
   /**
    * The real filesystem path of a File dropped onto the window — how a dropped
    * folder becomes a chat's working folder. Absent in a browser, which never

@@ -113,6 +113,7 @@ async function twoHosts() {
 
   const folder = mkdtempSync(join(tmpdir(), 'perm-remote-folder-'));
   cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+  registry.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'perm', issuedAt: 1 });
   const cred = await mintSurfaceCredential({
     userPrivateKey: kp.privateKey,
     surfaceId: 'srf-1',

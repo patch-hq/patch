@@ -6,6 +6,7 @@
 // and the account feed, spec/03); a host is never asked. NO FALLBACK on auth —
 // bad/missing JWT throws at hello-time.
 
+import { deviceIdentity } from '../lib/deviceIdentity';
 import { handlePhoneControl } from '../lib/phoneControl';
 import { createSpeechEngineReporter, type SpeechEngineReporter } from '@patch/wire/direct-call';
 import { currentSpeechEngines } from '../lib/directCall';
@@ -559,6 +560,7 @@ export class PatchWs {
         ...(build.gitSha ? { clientGitSha: build.gitSha } : {}),
         ...(build.builtAt ? { clientBuiltAt: build.builtAt } : {}),
         auth: cred,
+        ...deviceIdentity(),
       };
       ws.send(JSON.stringify(hello));
       usePresenceStore.getState().setConnection('connected');

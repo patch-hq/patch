@@ -3,6 +3,7 @@
 // the restart window), and on return the host's facts set the status —
 // Interrupted carrying a Continue that reaches the host.
 
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -119,7 +120,16 @@ describe('host restart statuses', () => {
     const ws = new WebSocket(`${url}/ws`);
     const log = new FrameLog(ws);
     await open(ws);
-    ws.send(encode({ type: 'hello', clientType: 'surface-web', clientVersion: '1', auth: jwt }));
+    ws.send(
+      encode({
+        type: 'hello',
+        clientType: 'surface-web',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
+        clientVersion: '1',
+        auth: jwt,
+      }),
+    );
     await log.until(() => log.has('auth.ok'), 'auth.ok');
     return { ws, log };
   }

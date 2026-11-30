@@ -60,7 +60,15 @@ interface NotificationSendPayload {
     | { kind: 'ignore' };
 }
 
+// This computer's fixed identity and name, stated by the page on every connect.
+// A failure is carried to the page (which fails loudly): a throw here would
+// take the whole bridge down.
+const deviceIdentity = ipcRenderer.sendSync('patch:device-identity') as
+  | { deviceId: string; deviceName: string }
+  | { error: string };
+
 contextBridge.exposeInMainWorld('patch', {
+  deviceIdentity,
   // The real path of a File the person dropped onto the window (a dropped
   // folder arrives as a File too). The renderer cannot read a path off a File
   // itself; only Electron's webUtils can. Synchronous so a drop handler can
