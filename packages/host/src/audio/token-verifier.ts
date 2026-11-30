@@ -11,6 +11,7 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { VoiceAgentSetting } from '@patch/wire/audio';
 
 /** Voice-token TTL — 5 minutes, matching the server's mint (spec/16). */
 export const VOICE_TOKEN_TTL_MS = 5 * 60_000;
@@ -24,6 +25,8 @@ export const VoiceTokenClaims = z
     chatId: z.string().min(1),
     exp: z.number().int().positive(),
     jti: z.string().min(1),
+    /** The voice agent setup this one session runs instead of the account's (test credentials only; minted by the server). */
+    agent: VoiceAgentSetting.optional(),
   })
   .strict();
 export type VoiceTokenClaims = z.infer<typeof VoiceTokenClaims>;

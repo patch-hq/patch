@@ -49,7 +49,7 @@ import {
 const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
 const logger = pino({ level: 'silent' });
 
-function mintToken(sessionId: string, surfaceId = 'surf'): string {
+function mintToken(sessionId: string, surfaceId = 'surf', agent?: VoiceAgentSetting): string {
   const obj = {
     accountId: 'a',
     surfaceId,
@@ -57,6 +57,7 @@ function mintToken(sessionId: string, surfaceId = 'surf'): string {
     chatId: 'c1',
     exp: Date.now() + 60_000,
     jti: `jti-${Math.random().toString(36).slice(2)}`,
+    ...(agent ? { agent } : {}),
   };
   const claimsB64 = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
   const sig = createHmac('sha256', SECRET).update(claimsB64).digest().toString('base64url');
@@ -75,6 +76,7 @@ async function openSurface(
   sessionId: string,
   role: AudioSessionRole,
   mode?: AudioSessionMode,
+  agent?: VoiceAgentSetting,
 ): Promise<Surface> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
   const events: AudioEvent[] = [];
@@ -97,7 +99,7 @@ async function openSurface(
       surfaceKind: 'mobile',
       chatId: 'c1',
       role,
-      token: mintToken(sessionId),
+      token: mintToken(sessionId, 'surf', agent),
       ...(mode ? { mode } : {}),
     }),
   );
@@ -812,6 +814,28 @@ describe('audio server — hosted backends on every app surface', () => {
       surface.ws.close();
     });
   }
+
+  test('a session whose token carries a voice agent setup runs that one, and the account setting is left as it is', async () => {
+    let account: VoiceAgentSetting = { ...DEFAULT_VOICE_AGENT, provider: 'gemini' };
+    const s = await start({}, undefined, { getVoiceAgent: () => account });
+    const surface = await openSurface(s.port, 'override', 'voice-call', 'call', {
+      ...DEFAULT_VOICE_AGENT,
+      provider: 'openai',
+    });
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    expect(openai).toHaveLength(1);
+    expect(gemini).toHaveLength(0);
+    expect(account.provider).toBe('gemini');
+    surface.ws.close();
+    // The next session, with no override, is on the account's provider.
+    const next = await openSurface(s.port, 'no-override', 'voice-call', 'call');
+    await until(() => expect(gemini).toHaveLength(1));
+    next.ws.close();
+  });
 
   test('a stored model the provider no longer lists is refused at the start, naming it', async () => {
     const s = await start({}, undefined, {

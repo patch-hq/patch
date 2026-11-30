@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createHmac } from 'node:crypto';
 import Fastify from 'fastify';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from '../src/host-link.js';
@@ -215,6 +216,53 @@ describe('POST /api/voice/token', () => {
     } finally {
       await built.app.close();
     }
+  });
+
+  describe('per-session voice agent override', () => {
+    const agent = {
+      ...DEFAULT_VOICE_AGENT,
+      provider: 'local' as const,
+    };
+    const mintWith = async (label: string) => {
+      const { built, registry } = await makeApp();
+      const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
+      registry.upsertSurface({
+        surfaceId: 'srf-t',
+        surfaceKind: 'web',
+        label,
+        issuedAt: 1,
+      });
+      const credential = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'srf-t',
+        surfaceKind: 'web',
+        label,
+      });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/token',
+        headers: { authorization: `Bearer ${credential}` },
+        payload: { chatId: 'c1', role: 'voice-call', surfaceKind: 'web', agent },
+      });
+      await built.app.close();
+      return res;
+    };
+
+    it('is signed into the token for a credential labelled for testing', async () => {
+      const res = await mintWith('test-voice-bench');
+      expect(res.statusCode).toBe(200);
+      const claims = verifyVoiceToken({
+        secret: SECRET,
+        token: (res.json() as { token: string }).token,
+      });
+      expect(claims.agent?.provider).toBe('local');
+    });
+
+    it('is refused for any other credential, and nothing is minted', async () => {
+      const res = await mintWith('browser');
+      expect(res.statusCode).toBe(403);
+      expect((res.json() as { error: string }).error).toBe('agent_override_needs_test_credential');
+    });
   });
 
   it('rejects a mint for an unknown chatId with 404 chat_not_found (E1-d1)', async () => {

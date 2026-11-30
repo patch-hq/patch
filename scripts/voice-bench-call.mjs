@@ -37,6 +37,16 @@ export function sessionStartFrame({ minted, claims, chatId }) {
   );
 }
 
+/**
+ * The token request for a bench call. `agent` is the voice agent setup this one
+ * session runs (the server signs it into the token for a `test-` credential),
+ * so a bench never changes the account's own setting.
+ */
+export function mintBody({ chatId, agent }) {
+  if (!agent) throw new Error('a bench call needs the voice agent setup it runs');
+  return { chatId, role: 'voice-call', surfaceKind: 'desktop', agent };
+}
+
 /** A mic frame is the raw PCM16 bytes, with no envelope (as the web client sends it). */
 export function micFrame(pcm) {
   if (pcm.length !== MIC_FRAME_SAMPLES)

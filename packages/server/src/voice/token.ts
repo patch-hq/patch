@@ -20,6 +20,14 @@ import type { Registry } from '../registry.js';
 import type { ChatRegistry } from '../chat-registry.js';
 import { z } from 'zod';
 import { AudioSessionRole, draftDictationHostId } from '@patch/wire/audio';
+import { VoiceAgentSetting } from '@patch/wire/audio';
+
+/**
+ * A credential whose label starts with this may ask for a voice agent setup of
+ * its own for one session (`agent` on the mint request). Test tooling such as
+ * the voice benchmark uses it so it never has to change the account's setting.
+ */
+export const TEST_CREDENTIAL_LABEL_PREFIX = 'test-';
 
 export const VOICE_TOKEN_TTL_MS = 5 * 60_000;
 
@@ -39,6 +47,11 @@ export const VoiceTokenClaims = z
     exp: z.number().int().positive(),
     /** Random 128-bit identifier — host enforces one-shot consumption. */
     jti: z.string().min(1),
+    /**
+     * The voice agent setup this one session runs instead of the account's
+     * (signed, so the host trusts it). Only minted for a test credential.
+     */
+    agent: VoiceAgentSetting.optional(),
   })
   .strict();
 export type VoiceTokenClaims = z.infer<typeof VoiceTokenClaims>;
@@ -67,6 +80,7 @@ export function mintVoiceToken(args: {
   nowMs?: number;
   jti?: string;
   ttlMs?: number;
+  agent?: VoiceAgentSetting;
 }): { token: string; claims: VoiceTokenClaims } {
   const now = args.nowMs ?? Date.now();
   const ttl = args.ttlMs ?? VOICE_TOKEN_TTL_MS;
@@ -78,6 +92,7 @@ export function mintVoiceToken(args: {
     chatId: args.chatId,
     exp: now + ttl,
     jti,
+    ...(args.agent ? { agent: args.agent } : {}),
   };
   const claimsJson = JSON.stringify(claims);
   const claimsB64 = b64url(Buffer.from(claimsJson, 'utf8'));
@@ -180,6 +195,7 @@ const MintRequestBody = z
     chatId: z.string().min(1),
     role: AudioSessionRole,
     surfaceKind: z.enum(['web', 'desktop', 'mobile', 'device']),
+    agent: VoiceAgentSetting.optional(),
   })
   .strict();
 
@@ -253,6 +269,13 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       );
       return reply.code(404).send({ error: 'chat_not_found' });
     }
+    if (parsed.data.agent && !claims.label.startsWith(TEST_CREDENTIAL_LABEL_PREFIX)) {
+      opts.logger.warn(
+        { surfaceId: identity.surfaceId },
+        'voice-token: agent override refused for a credential not labelled for testing',
+      );
+      return reply.code(403).send({ error: 'agent_override_needs_test_credential' });
+    }
     const sessionId = opts.sessionIdFactory
       ? opts.sessionIdFactory()
       : randomBytes(12).toString('hex');
@@ -263,6 +286,7 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       surfaceId: identity.surfaceId,
       sessionId,
       chatId: parsed.data.chatId,
+      ...(parsed.data.agent ? { agent: parsed.data.agent } : {}),
       nowMs: now,
       ...(opts.jtiFactory ? { jti: opts.jtiFactory() } : {}),
     });
