@@ -151,9 +151,14 @@ export function discoverClaudeMcpServers(
   return [...merged.values()];
 }
 
-/** Entries Claude's config names that Patch cannot load, with the reason — for the host to report. */
+/**
+ * Entries Claude's config names that Patch cannot load, with the reason — for
+ * the host to report. With a `folder`, the global entries plus that project's
+ * (what a chat there would see); without one, the global entries plus every
+ * project's, which is what Settings lists.
+ */
 export function unsupportedClaudeMcpEntries(
-  folder: string,
+  folder?: string,
   home: string = homedir(),
 ): { name: string; reason: string }[] {
   const out = new Map<string, string>();
@@ -171,7 +176,9 @@ export function unsupportedClaudeMcpEntries(
   const cjo = isRecord(cj) ? cj : undefined;
   scan(cjo?.mcpServers);
   const projects = isRecord(cjo?.projects) ? cjo.projects : undefined;
-  const project = isRecord(projects) ? projects[folder] : undefined;
-  scan(isRecord(project) ? project.mcpServers : undefined);
+  if (isRecord(projects)) {
+    const chosen = folder === undefined ? Object.values(projects) : [projects[folder]];
+    for (const project of chosen) scan(isRecord(project) ? project.mcpServers : undefined);
+  }
   return [...out].map(([name, reason]) => ({ name, reason }));
 }

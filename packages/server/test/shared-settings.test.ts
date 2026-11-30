@@ -32,7 +32,11 @@ import {
   DEFAULT_SWEEP_PROMPT,
   DEFAULT_WATCH_CHECK_IN_PROMPT,
 } from '@patch/wire';
-import { SettingsError, SharedSettingsService } from '../src/shared-settings.js';
+import {
+  SettingsError,
+  SharedSettingsService,
+  type SharedSettingsOptions,
+} from '../src/shared-settings.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from '../src/host-link.js';
@@ -68,7 +72,7 @@ describe('SharedSettingsService', () => {
   let sent: Array<{ hostId: string; event: WireEvent }>;
   let broadcasts: SettingsChangedEvent[];
   let online: string[];
-  const make = () =>
+  const make = (extra: Partial<SharedSettingsOptions> = {}) =>
     new SharedSettingsService({
       dataDir: dir,
       sendToHost: (hostId, event) => {
@@ -95,6 +99,7 @@ describe('SharedSettingsService', () => {
           ? { ok: true }
           : { ok: false, message: 'OpenAI refused the key (HTTP 401)' },
       adoptTimeoutMs: 200,
+      ...extra,
     });
   let service: SharedSettingsService;
 
@@ -489,6 +494,50 @@ describe('SharedSettingsService', () => {
     service.revokeEndpointKey('ollama');
     expect(service.secretsSummary().endpointKeys).toBeUndefined();
     expect(() => service.revokeEndpointKey('ollama')).toThrow(/No key is saved/);
+  });
+
+  it('shares an MCP sign-in with hosts, renews it near expiry and says when renewal fails', async () => {
+    const url = 'https://mcp.example.com/mcp';
+    const soon = Date.now() + 60_000;
+    const credential = {
+      authorizationServerUrl: 'https://auth.example.com',
+      clientId: 'c1',
+      accessToken: 'old-access',
+      refreshToken: 'r1',
+      expiresAt: soon,
+    };
+    let fail = false;
+    service = make({
+      renewMcpOAuth: async (c) => {
+        if (fail) throw new Error('refresh token revoked');
+        return { ...c, accessToken: 'new-access', expiresAt: Date.now() + 3_600_000 };
+      },
+    });
+    service.setMcpOAuth(url, credential);
+    expect(service.secretsSummary().mcpOAuth).toEqual([{ url, expiresAt: soon }]);
+    expect(JSON.stringify(service.secretsSummary())).not.toContain('old-access');
+
+    online = ['d1'];
+    service.hostOnline('d1');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(snapshots('d1').at(-1)!.event.secrets.mcpOAuth?.[url]?.accessToken).toBe('old-access');
+
+    await service.refreshCredentials();
+    expect(service.secretsSummary().mcpOAuth?.[0]?.error).toBeUndefined();
+    const renewed = snapshots('d1').at(-1)!.event.secrets.mcpOAuth?.[url];
+    expect(renewed?.accessToken).toBe('new-access');
+
+    // Not near expiry: left alone. Near expiry and refused: shown on the row, token kept.
+    service.setMcpOAuth(url, { ...credential, expiresAt: soon });
+    fail = true;
+    await service.refreshCredentials();
+    expect(service.secretsSummary().mcpOAuth).toEqual([
+      { url, expiresAt: soon, error: 'refresh token revoked' },
+    ]);
+
+    service.revokeMcpOAuth(url);
+    expect(service.secretsSummary().mcpOAuth).toBeUndefined();
+    expect(() => service.revokeMcpOAuth(url)).toThrow(/Not signed in/);
   });
 
   it('turns the retired local model URL into the endpoint its chats continue on', () => {

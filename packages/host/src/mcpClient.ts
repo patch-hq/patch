@@ -7,22 +7,44 @@
 // An HTTP server's token is never in the config: `tokenSecret` names an entry
 // of the host's Secrets store, read here at connect time. A named secret that
 // is not set is an error, never a connection without credentials.
+//
+// A server with no `tokenSecret` may instead be signed in to by OAuth
+// (Settings → MCP): the server holds the sign-in, renews it and shares it with
+// every host as `mcpOAuth`, keyed by URL. The host only reads the access token.
+// An expired one means the server could not renew it: that is an error here,
+// never a connection without credentials.
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import type { McpServerConfig } from '@patch/wire';
+import type { McpOAuthCredential, McpServerConfig } from '@patch/wire';
 
 /** Reads one entry of the host's Secrets store. */
 export type SecretLookup = (key: string) => string | undefined;
 
-/** The headers an HTTP server is sent: its bearer token, read from Secrets. */
+let oauthCredentials: Record<string, McpOAuthCredential> = {};
+
+/** Replace the OAuth sign-ins the server shared with this host, by server URL. */
+export function setMcpOAuthCredentials(credentials: Record<string, McpOAuthCredential>): void {
+  oauthCredentials = credentials;
+}
+
+/** The headers an HTTP server is sent: its bearer token from Secrets, else its shared OAuth sign-in. */
 export function mcpHttpHeaders(
   spec: Extract<McpServerConfig, { url: string }>,
   secrets: SecretLookup,
 ): Record<string, string> {
-  if (spec.tokenSecret === undefined) return {};
+  if (spec.tokenSecret === undefined) {
+    const shared = oauthCredentials[spec.url];
+    if (shared === undefined) return {};
+    if (shared.expiresAt !== undefined && shared.expiresAt <= Date.now()) {
+      throw new Error(
+        `MCP server "${spec.name}": its sign-in has expired and could not be renewed; sign in again (Settings → MCP)`,
+      );
+    }
+    return { Authorization: `Bearer ${shared.accessToken}` };
+  }
   const token = secrets(spec.tokenSecret);
   if (token === undefined || token === '') {
     throw new Error(
@@ -35,7 +57,13 @@ export function mcpHttpHeaders(
 /** Identifies one connection: the same key is the same server, so one client serves it. */
 export function mcpConnectionKey(spec: McpServerConfig): string {
   return 'url' in spec
-    ? JSON.stringify([spec.name, spec.url, spec.tokenSecret ?? null])
+    ? JSON.stringify([
+        spec.name,
+        spec.url,
+        spec.tokenSecret ?? null,
+        // A renewed sign-in is a new connection.
+        spec.tokenSecret === undefined ? (oauthCredentials[spec.url]?.accessToken ?? null) : null,
+      ])
     : JSON.stringify([spec.name, spec.command, spec.args, spec.env]);
 }
 

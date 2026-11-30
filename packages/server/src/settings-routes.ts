@@ -7,6 +7,7 @@
 // or re-pointing an Amazon Bedrock account, whose host checks the AWS profile
 // first (spec/10 § Signing in).
 
+import { realMcpOAuthOps, type McpOAuthOps, type McpOAuthPending } from './mcp-oauth.js';
 import type { AcpLogins, AcpLoginView } from './acp-logins.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -52,6 +53,8 @@ export interface SettingsRoutesDeps {
     exchange: typeof exchangeChatGPTDeviceCode;
   };
   now?: () => number;
+  /** The MCP OAuth network calls; tests stand in for the server's authorization server. */
+  mcpOAuth?: McpOAuthOps;
   /** ACP agents' own sign-ins on hosts (`acp-logins.ts`). */
   acpLogins?: AcpLogins;
 }
@@ -729,5 +732,119 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   app.delete(
     '/api/providers/endpoints/:endpointId/key',
     handle(undefined, (req) => shared.revokeEndpointKey(endpointOf(req))),
+  );
+
+  // ---- Signing in to a remote MCP server by OAuth (Settings → MCP) ----
+  // The browser comes back to this server's own callback, so the sign-in works
+  // from any surface; the result is one shared secret every host reads.
+  type McpSignIn = {
+    pending: McpOAuthPending;
+    at: number;
+    outcome: { status: 'waiting' } | { status: 'done' } | { status: 'failed'; message: string };
+  };
+  const mcpSignIns = new Map<string, McpSignIn>();
+  const mcpOps = deps.mcpOAuth ?? realMcpOAuthOps;
+  const MCP_SIGNIN_TTL_MS = 15 * 60_000;
+  const MCP_SIGNIN_MAX = 20;
+  const sweepMcp = (): void => {
+    for (const [id, v] of mcpSignIns) if (now() - v.at > MCP_SIGNIN_TTL_MS) mcpSignIns.delete(id);
+    while (mcpSignIns.size >= MCP_SIGNIN_MAX) mcpSignIns.delete(mcpSignIns.keys().next().value!);
+  };
+  const publicBase = (req: FastifyRequest): string =>
+    (process.env['PATCH_PUBLIC_URL'] ?? `${req.protocol}://${req.hostname}`).replace(/\/+$/, '');
+
+  app.post('/api/mcp-oauth/start', async (req, reply) => {
+    if (!(await authed(req, reply))) return reply;
+    const parsed = z
+      .object({ url: z.string().url() })
+      .strict()
+      .safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
+    }
+    sweepMcp();
+    const state = randomBytes(32).toString('base64url');
+    try {
+      const started = await mcpOps.begin(
+        parsed.data.url,
+        `${publicBase(req)}/api/mcp-oauth/callback`,
+        state,
+      );
+      mcpSignIns.set(state, {
+        pending: started.pending,
+        at: now(),
+        outcome: { status: 'waiting' },
+      });
+      return reply.code(200).send({ signInId: state, url: started.authorizationUrl });
+    } catch (e) {
+      return reply
+        .code(502)
+        .send({ error: 'mcp_oauth_unavailable', message: (e as Error).message });
+    }
+  });
+
+  app.get('/api/mcp-oauth/status/:signInId', async (req, reply) => {
+    if (!(await authed(req, reply))) return reply;
+    const id = (req.params as { signInId: string }).signInId;
+    const found = mcpSignIns.get(id);
+    if (!found || now() - found.at > MCP_SIGNIN_TTL_MS) {
+      mcpSignIns.delete(id);
+      return reply
+        .code(410)
+        .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
+    }
+    if (found.outcome.status !== 'waiting') mcpSignIns.delete(id);
+    return reply.code(200).send(found.outcome);
+  });
+
+  // The browser lands here from the server's sign-in page: no Patch login, so
+  // the only thing that lets a request in is the unguessable `state`.
+  app.get('/api/mcp-oauth/callback', async (req, reply) => {
+    const q = req.query as {
+      code?: string;
+      state?: string;
+      error?: string;
+      error_description?: string;
+    };
+    const page = (title: string, detail: string) =>
+      reply
+        .type('text/html')
+        .send(
+          `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font-family:system-ui;padding:2rem"><h1>${title}</h1><p>${detail}</p>`,
+        );
+    const found = q.state ? mcpSignIns.get(q.state) : undefined;
+    if (!found || now() - found.at > MCP_SIGNIN_TTL_MS) {
+      return reply
+        .code(410)
+        .type('text/html')
+        .send(
+          '<!doctype html><title>Expired</title><p>That sign-in has expired. Start it again in Patch.',
+        );
+    }
+    if (found.outcome.status !== 'waiting')
+      return page('Already finished', 'You can close this tab.');
+    if (q.error || !q.code) {
+      const message = q.error_description ?? q.error ?? 'no code came back';
+      found.outcome = { status: 'failed', message };
+      return page('Sign-in failed', message.replace(/[<>&]/g, ''));
+    }
+    try {
+      shared.setMcpOAuth(found.pending.serverUrl, await mcpOps.finish(found.pending, q.code));
+      found.outcome = { status: 'done' };
+      return page('Signed in', 'You can close this tab and go back to Patch.');
+    } catch (e) {
+      const message = e instanceof SettingsError ? e.message : (e as Error).message;
+      found.outcome = { status: 'failed', message };
+      return page('Sign-in failed', message.replace(/[<>&]/g, ''));
+    }
+  });
+
+  app.delete(
+    '/api/mcp-oauth',
+    handle(undefined, (req) => {
+      const url = (req.query as { url?: string }).url;
+      if (!url) throw new SettingsError(400, 'invalid_input', 'url is required');
+      shared.revokeMcpOAuth(url);
+    }),
   );
 }

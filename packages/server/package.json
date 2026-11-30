@@ -25,6 +25,7 @@
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/static": "^8.0.3",
     "@fastify/websocket": "^11.0.1",
+    "@modelcontextprotocol/sdk": "^1.0.4",
     "@patch/auth": "workspace:*",
     "@patch/relay": "workspace:*",
     "@patch/wire": "workspace:*",

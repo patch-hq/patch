@@ -180,4 +180,21 @@ describe('remote entries', () => {
         .sort(),
     ).toEqual(['legacy', 'withheaders']);
   });
+
+  it("lists every project's unsupported entries when no folder is given", () => {
+    const home = makeHome();
+    writeClaudeJson(home, {
+      mcpServers: { legacy: { type: 'sse', url: 'https://x.example/sse' } },
+      projects: {
+        '/a': { mcpServers: { noUrl: { type: 'http' } } },
+        '/b': { mcpServers: { fine: { command: 'npx' } } },
+      },
+    });
+    expect(
+      unsupportedClaudeMcpEntries(undefined, home)
+        .map((u) => u.name)
+        .sort(),
+    ).toEqual(['legacy', 'noUrl']);
+    expect(unsupportedClaudeMcpEntries('/b', home).map((u) => u.name)).toEqual(['legacy']);
+  });
 });

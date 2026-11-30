@@ -1240,6 +1240,18 @@ export const api = {
   /** One look at whether the code has been approved. */
   chatgptSignInStatus: (signInId: string) =>
     request<ChatGPTSignInStatus>(`/api/accounts/codex/signin/${encodeURIComponent(signInId)}`),
+  /** Start signing in to a remote MCP server by OAuth; the person finishes in their browser. */
+  mcpOAuthStart: (url: string) =>
+    request<{ signInId: string; url: string }>('/api/mcp-oauth/start', {
+      method: 'POST',
+      body: { url },
+    }),
+  mcpOAuthStatus: (signInId: string) =>
+    request<{ status: 'waiting' | 'done' } | { status: 'failed'; message: string }>(
+      `/api/mcp-oauth/status/${encodeURIComponent(signInId)}`,
+    ),
+  mcpOAuthSignOut: (url: string) =>
+    request<SharedState>(`/api/mcp-oauth?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
   chatgptSignInCancel: (signInId: string) =>
     request<{ ok: true }>(`/api/accounts/codex/signin/${encodeURIComponent(signInId)}`, {
       method: 'DELETE',

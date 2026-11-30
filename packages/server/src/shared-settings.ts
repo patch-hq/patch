@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { realMcpOAuthOps, type McpOAuthOps } from './mcp-oauth.js';
 import { hostSecrets, tokenExpiry, refreshOpenAI, refreshClaude } from './provider-refresh.js';
 // Shared settings (spec/01 § Settings).
 //
@@ -72,6 +73,7 @@ import {
   bedrockCapResetsAt,
   bedrockMonth,
   BEDROCK_SPEND_IDS_KEPT,
+  type McpOAuthCredential,
 } from '@patch/wire';
 import { generateWebBotAuthKey, parseWebBotAuthKey } from '@patch/wire/web-bot-auth';
 import { AccountStateTracker } from './account-states.js';
@@ -249,6 +251,8 @@ export interface SharedSettingsOptions {
   adoptTimeoutMs?: number;
   refreshOpenAI?: typeof refreshOpenAI;
   refreshClaude?: typeof refreshClaude;
+  /** Renews an MCP server's OAuth sign-in; tests stand in for its authorization server. */
+  renewMcpOAuth?: McpOAuthOps['renew'];
   logger?: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** The clock account states are derived against (tests). */
   now?: () => number;
@@ -645,6 +649,18 @@ export class SharedSettingsService {
             })),
           }
         : {}),
+      ...(this.secrets.mcpOAuth
+        ? {
+            mcpOAuth: Object.entries(this.secrets.mcpOAuth).map(([url, c]) => {
+              const error = this.mcpOAuthErrors.get(url);
+              return {
+                url,
+                ...(c.expiresAt !== undefined ? { expiresAt: c.expiresAt } : {}),
+                ...(error ? { error } : {}),
+              };
+            }),
+          }
+        : {}),
       ...(this.secrets.endpointKeys
         ? {
             endpointKeys: Object.entries(this.secrets.endpointKeys).map(([id, value]) => ({
@@ -856,8 +872,53 @@ export class SharedSettingsService {
     });
     return this.renewal;
   }
+  private readonly mcpOAuthErrors = new Map<string, string>();
+
+  /** Save the OAuth sign-in for an MCP server URL; every host reads it. */
+  setMcpOAuth(url: string, credential: McpOAuthCredential): void {
+    this.requireSecrets();
+    this.secrets.mcpOAuth = { ...this.secrets.mcpOAuth, [url]: credential };
+    this.mcpOAuthErrors.delete(url);
+    this.commit({ secrets: true });
+  }
+
+  revokeMcpOAuth(url: string): void {
+    this.requireSecrets();
+    if (!this.secrets.mcpOAuth?.[url]) {
+      throw new SettingsError(404, 'not_set', `Not signed in to ${url}`);
+    }
+    const { [url]: _gone, ...rest } = this.secrets.mcpOAuth;
+    void _gone;
+    if (Object.keys(rest).length === 0) delete this.secrets.mcpOAuth;
+    else this.secrets.mcpOAuth = rest;
+    this.mcpOAuthErrors.delete(url);
+    this.commit({ secrets: true });
+  }
+
+  /** Renew each MCP sign-in close to expiry; a failure is shown on its row, never silent. */
+  private async renewMcpOAuth(): Promise<void> {
+    for (const [url, before] of Object.entries(this.secrets.mcpOAuth ?? {})) {
+      if (before.expiresAt === undefined || before.expiresAt > Date.now() + 300_000) continue;
+      try {
+        const next = await (this.opts.renewMcpOAuth ?? realMcpOAuthOps.renew)(before);
+        if (this.secrets.mcpOAuth?.[url] !== before) continue;
+        this.secrets.mcpOAuth = { ...this.secrets.mcpOAuth, [url]: next };
+        this.mcpOAuthErrors.delete(url);
+        this.commit({ secrets: true });
+      } catch (error) {
+        const message = (error as Error).message;
+        if (this.mcpOAuthErrors.get(url) !== message) {
+          this.mcpOAuthErrors.set(url, message);
+          this.opts.logger?.warn({ url, err: message }, 'MCP sign-in renewal failed');
+          this.opts.broadcast(this.changedEvent());
+        }
+      }
+    }
+  }
+
   private async renewCredentials(): Promise<void> {
     if (!this.syncing) return;
+    await this.renewMcpOAuth();
     for (const account of [...this.secrets.claude, ...this.secrets.codex]) {
       try {
         if ('credential' in account) {
