@@ -11034,7 +11034,31 @@ export class Daemon {
       const activeBranch = this.opts.metaStore.read(chatId)?.activeBranchId;
       const writingTo = this.branchIdFor(chatId);
       const forkQueued = (this.turnQueues.get(chatId) ?? []).some((q) => q.fork !== undefined);
-      if (activeBranch !== undefined && activeBranch !== writingTo && !forkQueued) {
+      const meta = this.opts.metaStore.read(chatId);
+      const activeEntry = meta?.branches?.find((b) => b.branchId === activeBranch);
+      const writingEntry = meta?.branches?.find((b) => b.branchId === writingTo);
+      // A fork that was cut off before its turn ever ran leaves a phantom
+      // active track: no session, nothing queued to run on it. Nothing can ever
+      // land there, so abandon it and carry on on the track whose session this
+      // turn resumes — otherwise every later message is refused forever.
+      const phantom =
+        activeEntry !== undefined &&
+        (activeEntry.sessionId === undefined || activeEntry.sessionId.length === 0) &&
+        writingEntry?.sessionId !== undefined &&
+        writingEntry.sessionId.length > 0;
+      if (activeBranch !== undefined && activeBranch !== writingTo && !forkQueued && phantom) {
+        this.opts.logger.warn(
+          { chatId, abandoned: activeBranch, resumed: writingTo },
+          'active track is a fork that never ran; reactivating the track being resumed',
+        );
+        this.opts.metaStore.update(chatId, (m) => ({
+          ...m,
+          activeBranchId: writingTo,
+          updatedAt: this.opts.now(),
+        }));
+        this.emitBranches(chatId);
+        this.emitState(chatId);
+      } else if (activeBranch !== undefined && activeBranch !== writingTo && !forkQueued) {
         this.failPreflight(
           chatId,
           'sdk_error',

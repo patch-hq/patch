@@ -388,7 +388,7 @@ describe('spec/04 § Side threads — a side message extends the graph SIDEWAYS'
 });
 
 describe('spec/04 § Branching — active track and written track never disagree', () => {
-  it('a turn that would write to an inactive track fails loudly instead of writing there', async () => {
+  it('the phantom track of a never-run fork is abandoned, not a permanent refusal', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
@@ -420,13 +420,9 @@ describe('spec/04 § Branching — active track and written track never disagree
     events.length = 0;
     await daemon.sendInput({ chatId, message: 'second question', localId: 'l2' });
 
-    const err = events.find((e) => e.type === 'chat.error') as
-      | { error: { message: string } }
-      | undefined;
-    expect(err?.error.message).toContain('inactive track');
-    expect(userMessages(replay(daemon, chatId)).map((m) => m.content)).not.toContain(
-      'second question',
-    );
+    expect(events.find((e) => e.type === 'chat.error')).toBeUndefined();
+    expect(metaStore.read(chatId)!.activeBranchId).toBe(`${chatId}-b0`);
+    expect(userMessages(replay(daemon, chatId)).map((m) => m.content)).toContain('second question');
   });
 });
 
