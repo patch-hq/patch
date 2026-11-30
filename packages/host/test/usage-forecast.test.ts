@@ -77,8 +77,9 @@ describe('probeIntervalMs', () => {
     ).toBe(PROBE_FAST_MS);
   });
 
-  it('judges the week on its run-out, not its figure', () => {
+  it('judges the week on its run-out, and on its figure at the medium tier at most', () => {
     expect(probeIntervalMs([{ scope: 'week', utilization: 0.87 }], T0)).toBe(PROBE_SLOW_MS);
+    expect(probeIntervalMs([{ scope: 'week', utilization: 0.91 }], T0)).toBe(PROBE_MEDIUM_MS);
     expect(
       probeIntervalMs([{ scope: 'week', utilization: 0.87, runOutAt: T0 + 50 * MIN }], T0),
     ).toBe(PROBE_MEDIUM_MS);

@@ -83,16 +83,10 @@ describe('deriveAccountState (spec/10 § Account states)', () => {
     expect(deriveAccountState({ hasCredential: true, refusal }, NOW)).toEqual({ state: 'ready' });
   });
 
-  it('is near limit past the warning level or with a run-out estimate; overage alone is ready', () => {
+  it('is near limit past the warning level; overage alone is ready', () => {
     expect(
       deriveAccountState(
         { hasCredential: true, usage: { session: win({ status: 'allowed_warning' }) } },
-        NOW,
-      ),
-    ).toEqual({ state: 'near_limit' });
-    expect(
-      deriveAccountState(
-        { hasCredential: true, usage: { week: win({ runsOutAt: NOW + 10 }) } },
         NOW,
       ),
     ).toEqual({ state: 'near_limit' });

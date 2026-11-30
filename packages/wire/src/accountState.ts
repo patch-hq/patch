@@ -101,8 +101,7 @@ export function deriveAccountState(
       if (!w) continue;
       const warned =
         w.status === 'allowed_warning' || (w.utilization ?? 0) >= RATE_LIMIT_WARN_UTILIZATION;
-      if (warned || (w.runsOutAt !== undefined && w.runsOutAt > now))
-        return { state: 'near_limit' };
+      if (warned) return { state: 'near_limit' };
     }
   }
   return { state: 'ready' };

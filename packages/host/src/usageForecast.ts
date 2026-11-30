@@ -75,9 +75,16 @@ export function probeIntervalMs(pools: readonly PoolForecast[], now: number): nu
   let interval = PROBE_SLOW_MS;
   for (const p of pools) {
     const until = p.runOutAt === undefined ? Infinity : p.runOutAt - now;
-    const used = p.scope === 'session' ? (p.utilization ?? 0) : 0;
-    if (until <= 3 * HORIZON_UNIT_MS || used >= 0.9) interval = Math.min(interval, PROBE_FAST_MS);
-    else if (until <= 9 * HORIZON_UNIT_MS || used >= 0.75) {
+    const used = p.utilization ?? 0;
+    // The week is capped at the medium tier: it sits high for days, and the
+    // figure on screen must still not lag the provider's by more than minutes.
+    if (until <= 3 * HORIZON_UNIT_MS || (used >= 0.9 && p.scope === 'session')) {
+      interval = Math.min(interval, PROBE_FAST_MS);
+    } else if (
+      until <= 9 * HORIZON_UNIT_MS ||
+      used >= 0.75 ||
+      (used >= 0.9 && p.scope === 'week')
+    ) {
       interval = Math.min(interval, PROBE_MEDIUM_MS);
     }
   }
