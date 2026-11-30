@@ -85,10 +85,10 @@ export function deriveAccountState(
     return resetsAt !== undefined ? { state: 'limited', until: resetsAt } : { state: 'limited' };
   }
   if (refusal?.kind === 'limit') {
-    const stillRefused =
-      refusal.until !== undefined
-        ? refusal.until > now
-        : usage?.at === undefined || usage.at <= refusal.at;
+    // A reading taken after the refusal that shows no pool blocked is the
+    // provider's latest word: it lifts the refusal even when a reset was stated.
+    const readAfter = usage?.at !== undefined && usage.at > refusal.at;
+    const stillRefused = !readAfter && (refusal.until === undefined || refusal.until > now);
     if (stillRefused) {
       return refusal.until !== undefined
         ? { state: 'limited', until: refusal.until }
