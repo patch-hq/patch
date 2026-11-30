@@ -12,6 +12,9 @@
 //                                             (each defaults to the account's own Local setup)
 //     [--calls 10]                            calls per provider
 //     [--budget 5]                            stop before total spend passes this (USD)
+//     [--noise 20]                            the room's noise, as the peak of uniform noise in PCM16
+//                                             units (20 is a quiet room, ~ -65 dBFS; 1000 is a noisy one,
+//                                             ~ -35 dBFS), mixed into the speech and between words
 //     [--max-call 0.25]                       the most one call can cost (USD): a run stops before
 //                                             a call that could take the total past the budget
 //     [--credential ~/.patch/credential.jwt]  a surface credential for the account, labelled `test-...`
@@ -62,6 +65,7 @@ const LOCAL_STT = arg('local-stt');
 const LOCAL_MODEL = arg('local-model');
 const LOCAL_TTS = arg('local-tts');
 const LOCAL_VOICE = arg('local-voice');
+const NOISE_PEAK = Number(arg('noise', '20'));
 const BUDGET_USD = Number(arg('budget', '5'));
 const CRED = readFileSync(
   arg('credential', resolve(homedir(), '.patch/credential.jwt')),
@@ -144,11 +148,18 @@ function synth(dir, name, text) {
   throw new Error(`${wav}: no data chunk`);
 }
 
-/** A quiet room, about -65 dBFS: what an open mic hears between words, not digital zero. */
+/** What an open mic hears between words, not digital zero: uniform noise of peak `--noise`. */
 function roomNoise() {
   const f = new Int16Array(FRAME);
-  for (let i = 0; i < f.length; i++) f[i] = Math.round((Math.random() - 0.5) * 40);
+  for (let i = 0; i < f.length; i++) f[i] = Math.round((Math.random() - 0.5) * 2 * NOISE_PEAK);
   return f;
+}
+
+/** The same room under the speech. */
+function withRoom(clip) {
+  return Int16Array.from(clip, (v) =>
+    Math.max(-32768, Math.min(32767, v + Math.round((Math.random() - 0.5) * 2 * NOISE_PEAK))),
+  );
 }
 
 /** Send one mic frame and wait out its 30 ms, so audio goes up in real time. */
@@ -298,9 +309,9 @@ try {
   const clips = [];
   for (let i = 0; i < CALLS; i++) {
     clips.push([
-      synth(tmp, `q${i}`, QUESTIONS[i % QUESTIONS.length]),
-      synth(tmp, `f${i}`, FOLLOW_UPS[i % FOLLOW_UPS.length]),
-      synth(tmp, 'handoff', HANDOFF),
+      withRoom(synth(tmp, `q${i}`, QUESTIONS[i % QUESTIONS.length])),
+      withRoom(synth(tmp, `f${i}`, FOLLOW_UPS[i % FOLLOW_UPS.length])),
+      withRoom(synth(tmp, 'handoff', HANDOFF)),
     ]);
   }
   for (const provider of PROVIDERS) {
