@@ -971,7 +971,10 @@ describe('Settings → Dictation and Voice', () => {
       expect(screen.getByTestId('voice-usage-plan')).toHaveTextContent(
         '41,304 of 185,575 credits used',
       );
-      expect(screen.getByTestId('settings-voice')).not.toHaveTextContent('$');
+      // Only the usage rows: the spend-guard inputs elsewhere on the page legitimately carry a $.
+      for (const id of ['voice-usage-month', 'voice-usage-all', 'voice-usage-plan']) {
+        expect(screen.getByTestId(id)).not.toHaveTextContent('$');
+      }
     });
   });
 
