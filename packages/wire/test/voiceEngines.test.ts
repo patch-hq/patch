@@ -3,6 +3,9 @@
 
 import { describe, expect, test } from 'vitest';
 import {
+  DEFAULT_CALL_VOICE,
+  setupVoice,
+  voiceChoices,
   DEFAULT_VOICE_AGENT,
   VOICE_AGENT_ENGINES,
   VoiceAgentSetting,
@@ -134,6 +137,31 @@ describe('helpers', () => {
     expect(toneFor(tones, 'openai', 'cedar')).toBeUndefined();
     expect(toneFor(tones, 'gemini', 'marin')).toBeUndefined();
     expect(toneFor(tones, 'openai', undefined)).toBeUndefined();
+  });
+
+  test('setupVoice: the setup own voice, else the provider named default', () => {
+    const agent = (provider: 'gemini' | 'openai' | 'elevenlabs', voice?: string) =>
+      ({
+        ...DEFAULT_VOICE_AGENT,
+        provider,
+        setups: {
+          ...DEFAULT_VOICE_AGENT.setups,
+          [provider]: { ...DEFAULT_VOICE_AGENT.setups[provider], voice },
+        },
+      }) as VoiceAgentSetting;
+    expect(setupVoice(agent('gemini'))).toBe(DEFAULT_CALL_VOICE.gemini);
+    expect(setupVoice(agent('openai'))).toBe('marin');
+    expect(setupVoice(agent('gemini', 'Kore'))).toBe('Kore');
+    expect(setupVoice(agent('elevenlabs'))).toBeUndefined();
+  });
+
+  test('voiceChoices marks the default voice', () => {
+    const items = [
+      { id: 'Puck', label: 'Puck' },
+      { id: 'Kore', label: 'Kore' },
+    ];
+    expect(voiceChoices('gemini', items).map((i) => i.label)).toEqual(['Puck (default)', 'Kore']);
+    expect(voiceChoices('elevenlabs', items).map((i) => i.label)).toEqual(['Puck', 'Kore']);
   });
 
   test('mergeConfig merges objects key by key; extra wins', () => {

@@ -7,6 +7,7 @@ import {
   GEMINI_VOICES,
   OPENAI_TTS_VOICES,
   OPENAI_VOICES,
+  voiceModelPrice,
 } from '@patch/wire/audio';
 import {
   VoiceCatalogStore,
@@ -30,13 +31,57 @@ function fakeFetch(routes: Record<string, unknown>): CatalogFetch & { calls: str
   return fn;
 }
 
+describe('every call model Settings offers has a price', () => {
+  const pricedGemini = [
+    'gemini-2.5-flash-native-audio-preview-12-2025',
+    'gemini-3.1-flash-live-preview',
+    'gemini-3.8-live',
+    'gemini-3.8-live-extended-thinking',
+  ];
+  const pricedOpenai = [
+    'gpt-realtime-2.1',
+    'gpt-realtime-2.1-mini',
+    'gpt-realtime-2',
+    'gpt-realtime-1.5',
+    'gpt-realtime',
+    'gpt-realtime-mini',
+  ];
+
+  test('Gemini: a Live model with no price is not offered, the priced ones all are', async () => {
+    const fetchImpl = fakeFetch({
+      '/v1beta/models': {
+        models: [...pricedGemini, 'gemini-9-live-unpriced'].map((id) => ({
+          name: `models/${id}`,
+          supportedGenerationMethods: ['bidiGenerateContent'],
+        })),
+      },
+    });
+    const read = await readVoiceCatalog('gemini', 'k', { fetchImpl });
+    expect(read.models!.map((m) => m.id.replace(/^models\//, '')).sort()).toEqual(
+      [...pricedGemini].sort(),
+    );
+    for (const m of read.models!) expect(voiceModelPrice(m.id)).toBeDefined();
+  });
+
+  test('OpenAI: a Realtime model with no price is not offered, the priced ones all are', async () => {
+    const fetchImpl = fakeFetch({
+      '/v1/models': {
+        data: [...pricedOpenai, 'gpt-realtime-9-unpriced', 'gpt-4o'].map((id) => ({ id })),
+      },
+    });
+    const read = await readVoiceCatalog('openai', 'k', { fetchImpl });
+    expect(read.models!.map((m) => m.id).sort()).toEqual([...pricedOpenai].sort());
+    for (const m of read.models!) expect(voiceModelPrice(m.id)).toBeDefined();
+  });
+});
+
 describe('readVoiceCatalog', () => {
   test('Gemini: only Live models, every page, with the documented voices', async () => {
     const fetchImpl = fakeFetch({
       '/v1beta/models?pageSize=1000': {
         models: [
           {
-            name: 'models/gemini-live-b',
+            name: 'models/gemini-3.8-live-extended-thinking',
             displayName: 'Live B',
             supportedGenerationMethods: ['bidiGenerateContent'],
           },
@@ -47,7 +92,7 @@ describe('readVoiceCatalog', () => {
       '/v1beta/models?pageSize=1000&pageToken=p2': {
         models: [
           {
-            name: 'models/gemini-live-a',
+            name: 'models/gemini-3.8-live',
             displayName: 'Live A',
             supportedGenerationMethods: ['generateContent', 'bidiGenerateContent'],
           },
@@ -56,8 +101,8 @@ describe('readVoiceCatalog', () => {
     });
     const read = await readVoiceCatalog('gemini', 'g-key', { fetchImpl });
     expect(read.models).toEqual([
-      { id: 'models/gemini-live-a', label: 'Live A' },
-      { id: 'models/gemini-live-b', label: 'Live B' },
+      { id: 'models/gemini-3.8-live', label: 'Live A' },
+      { id: 'models/gemini-3.8-live-extended-thinking', label: 'Live B' },
     ]);
     expect(read.voices?.map((v) => v.id)).toEqual([...GEMINI_VOICES]);
     expect(fetchImpl.calls[0]).toContain('"x-goog-api-key":"g-key"');
@@ -74,9 +119,9 @@ describe('readVoiceCatalog', () => {
       fetchImpl: fakeFetch({
         '/v1beta/models?pageSize=1000': {
           models: [
-            live('gemini-live'),
-            live('gemini-live-translate'),
-            live('gemini-live-transcribe'),
+            live('gemini-3.8-live'),
+            live('gemini-3.8-live-translate'),
+            live('gemini-3.8-live-transcribe'),
             live('gemini-robotics-live'),
             live('genie-live'),
             live('gemini-old-live', { description: 'Deprecated: use gemini-live.' }),
@@ -84,7 +129,7 @@ describe('readVoiceCatalog', () => {
         },
       }),
     });
-    expect(gemini.models?.map((m) => m.id)).toEqual(['models/gemini-live']);
+    expect(gemini.models?.map((m) => m.id)).toEqual(['models/gemini-3.8-live']);
     const openai = await readVoiceCatalog('openai', 'o', {
       fetchImpl: fakeFetch({
         '/v1/models': {

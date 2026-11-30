@@ -32,6 +32,7 @@ describe('WS hub — live voice calls', () => {
   let registry: Registry;
   const user = generateUserKeypair(() => new Uint8Array(32).fill(91));
   let n = 0;
+  let lastJwt = '';
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-wshub-calls-'));
@@ -61,6 +62,7 @@ describe('WS hub — live voice calls', () => {
       surfaceKind: 'web',
       label: 'browser',
     });
+    lastJwt = jwt;
     const client = new WireTestClient({ url, auth: jwt });
     const greeting = client.waitFor('voice.calls');
     await client.connect();
@@ -165,6 +167,46 @@ describe('WS hub — live voice calls', () => {
       expect(hostLink.sent.filter((f) => f.event.type === 'voice.end_call_request')).toHaveLength(
         1,
       );
+      await client.close();
+    });
+
+    it('over HTTP, as a closing page sends it, is recorded and told to the host the same way', async () => {
+      hostLink.emit({ type: 'voice.call', ...CALL, active: true });
+      await settle();
+      const { client } = await connect();
+      const cleared = client.waitFor('voice.calls');
+      const res = await fetch(
+        `${url.replace('ws://', 'http://').replace('/ws', '')}/api/voice/end`,
+        {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${lastJwt}` },
+          body: JSON.stringify(END),
+        },
+      );
+      expect(res.status).toBe(200);
+      expect((await cleared).calls).toEqual([]);
+      expect(hostLink.sent.filter((f) => f.event.type === 'voice.end_call_request')).toEqual([
+        expect.objectContaining({ hostId: 'd1', event: expect.objectContaining(END) }),
+      ]);
+      await client.close();
+    });
+
+    it('over HTTP without a credential, or with a malformed body, is refused', async () => {
+      const base = url.replace('ws://', 'http://').replace('/ws', '');
+      const noAuth = await fetch(`${base}/api/voice/end`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(END),
+      });
+      expect(noAuth.status).toBe(401);
+      const { client } = await connect();
+      const bad = await fetch(`${base}/api/voice/end`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${lastJwt}` },
+        body: JSON.stringify({ type: 'voice.end_call_request' }),
+      });
+      expect(bad.status).toBe(400);
       await client.close();
     });
 

@@ -26,6 +26,7 @@ import {
   type VoiceAgentSetting,
   type VoiceCatalog,
   type VoiceCatalogEntry,
+  voiceModelPrice,
 } from '@patch/wire/audio';
 
 export type CatalogFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -60,12 +61,15 @@ const byLabel = (a: CatalogItem, b: CatalogItem): number => a.label.localeCompar
  * Whether a model can run a call: a Live or Realtime model that talks. The
  * providers' lists also hold models that only translate, only transcribe,
  * drive robots or Genie worlds, are Whisper-only, or are deprecated; none of
- * those can hold a conversation, so none is offered.
+ * those can hold a conversation, so none is offered. Nor is a call model with
+ * no entry in wire's price table (`VOICE_MODEL_PRICES`): a call is always priced.
  */
 const NOT_A_CALL_MODEL = /translat|transcri|robot|genie|whisper|deprecat/i;
 export function canRunACall(...described: (string | undefined)[]): boolean {
   return !described.some((d) => d !== undefined && NOT_A_CALL_MODEL.test(d));
 }
+const isPricedCallModel = (id: string, ...described: (string | undefined)[]): boolean =>
+  canRunACall(id, ...described) && voiceModelPrice(id) !== undefined;
 
 /**
  * The Local voice agent's models a provider's list holds: the wire table's
@@ -113,7 +117,7 @@ async function geminiModels(
         textIds.push(m.name.replace(/^models\//, ''));
       }
       if (!m.name || !m.supportedGenerationMethods?.includes('bidiGenerateContent')) continue;
-      if (!canRunACall(m.name, m.displayName, m.description)) continue;
+      if (!isPricedCallModel(m.name, m.displayName, m.description)) continue;
       out.push({ id: m.name, label: m.displayName || m.name.replace(/^models\//, '') });
     }
     pageToken = body.nextPageToken || undefined;
@@ -141,7 +145,7 @@ async function openaiModels(
       .map((id) => ({ id, label: id }))
       .sort(byLabel);
   return {
-    models: items((id) => /realtime/.test(id) && canRunACall(id)),
+    models: items((id) => /realtime/.test(id) && isPricedCallModel(id)),
     speechModels: items((id) => /tts/.test(id) && !/realtime/.test(id)),
     localModels: localModelsListed('openai', ids),
   };

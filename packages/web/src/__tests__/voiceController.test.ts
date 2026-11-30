@@ -731,6 +731,33 @@ describe('voiceController', () => {
     }
   });
 
+  it('closing the page ends the call at once through a keepalive request, not the 120 s hold', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      await startVoiceCall('c1');
+      lastCallbacks?.onState?.('listening', 'sess-1');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/api/voice/end');
+      expect(init.method).toBe('POST');
+      expect(init.keepalive).toBe(true);
+      expect(JSON.parse(init.body as string)).toEqual({
+        type: 'voice.end_call_request',
+        chatId: 'c1',
+        sessionId: 'sess-1',
+        requestId: 'end-sess-1',
+      });
+      endVoiceCall();
+      // Once the call is over, a page close is nobody's business.
+      window.dispatchEvent(new Event('pagehide'));
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("the browser's audio devices changing mid-call goes into the call log", async () => {
     const devices = new EventTarget();
     Object.defineProperty(navigator, 'mediaDevices', { value: devices, configurable: true });

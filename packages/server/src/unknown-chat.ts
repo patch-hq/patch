@@ -1,51 +1,15 @@
 // What to say about a chat the server's mirror does not hold.
 //
-// The mirror is in memory, so after a server restart it is empty until each
-// host reconnects and re-announces its chats. In that window "chat not found"
-// is a false answer — the chat exists, on a host that has not reported yet
-// (2026-09-29, right after a redeploy). The answer is 404 only once every
-// registered host has reported; until then it is 503 naming the hosts that
-// have not, and whether each is reconnecting or offline.
-
-import type { ChatRegistry } from './chat-registry.js';
-import type { HostLink } from './host-link.js';
-import type { Registry } from './registry.js';
-
-export interface UnknownChatDeps {
-  registry: Registry;
-  chatRegistry: ChatRegistry;
-  hostLink: HostLink;
-}
+// The mirror is persisted (`chat-index.jsonl`) and loaded at start, so a chat the
+// server ever registered is in it whether or not its host has reconnected yet.
+// A chat it does not hold is one it has never registered: always 404. A known
+// chat whose host is away is answered from the mirror's status (`host_offline`).
 
 export interface UnknownChatReply {
-  status: 404 | 503;
-  body: Record<string, unknown>;
+  status: 404;
+  body: { error: string };
 }
 
-export function unknownChatReply(deps: UnknownChatDeps, chatId: string): UnknownChatReply {
-  const pending = deps.registry
-    .registeredHostIds()
-    .filter((id) => !deps.chatRegistry.hasSynced(id))
-    .map((hostId) => ({
-      hostId,
-      hostName: deps.registry.hostName(hostId) ?? hostId,
-      online: deps.hostLink.isOnline(hostId),
-    }));
-  if (pending.length === 0) {
-    return { status: 404, body: { error: `chat not found: ${chatId}` } };
-  }
-  const offline = pending.every((h) => !h.online);
-  const hosts = pending
-    .map((h) => `${h.hostName} (${h.online ? 'reconnecting' : 'offline'})`)
-    .join(', ');
-  return {
-    status: 503,
-    body: {
-      error: offline ? 'host_offline' : 'host_reconnecting',
-      message:
-        `chat ${chatId} is not known yet: ${hosts} ${pending.length === 1 ? 'has' : 'have'} not ` +
-        'reported its chats since the server restarted. Try again once it is back.',
-      hosts: pending,
-    },
-  };
+export function unknownChatReply(chatId: string): UnknownChatReply {
+  return { status: 404, body: { error: `chat not found: ${chatId}` } };
 }

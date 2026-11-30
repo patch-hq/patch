@@ -56,7 +56,8 @@ export interface VoiceSessionLike {
   injectTranscript(text: string): Promise<void>;
   /** Synthesise + play `text` with no chat turn behind it. */
   speak(text: string): Promise<void>;
-  close(): Promise<void>;
+  /** `reason`: why the session ends (`ended`, `ended_by_agent`, `line_lost`, a provider error), for its closing log. */
+  close(reason: string): Promise<void>;
   stats(): {
     micFrames: number;
     micSeconds: number;

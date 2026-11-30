@@ -237,6 +237,7 @@ export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
 // What each engine offers is described once, in voiceEngines.ts, and that one
 // description drives Settings on every surface and the host's provider config.
 export * from './voiceEngines.js';
+export * from './voicePrices.js';
 export * from './speechToTextEngine.js';
 
 /**
@@ -942,7 +943,11 @@ export const CALL_SWITCHED_LINE = 'Switched to a new call';
  * reports its charge only then), so the figure is what is known, shown with "≈".
  */
 export const LiveCallCost = z
-  .object({ usd: z.number().nonnegative(), estimate: z.boolean() })
+  .object({
+    /** `null`: the model's price is not known, which the bar and lines say outright. */
+    usd: z.number().nonnegative().nullable(),
+    estimate: z.boolean(),
+  })
   .strict();
 export type LiveCallCost = z.infer<typeof LiveCallCost>;
 
@@ -960,6 +965,7 @@ export function formatUsd(usd: number): string {
 
 /** A call bar's running cost: `$0.02`, or `≈ $0.02` when it is an estimate. */
 export function formatCallCost(cost: LiveCallCost): string {
+  if (cost.usd === null) return 'cost unknown';
   return `${cost.estimate ? '≈ ' : ''}${formatUsd(cost.usd)}`;
 }
 
@@ -977,7 +983,7 @@ export const AudioHeartbeatEvent = z
     n: z.number().int().nonnegative(),
     /** Host → surface: the last round trip the host measured, in ms. */
     rttMs: z.number().nonnegative().optional(),
-    /** Host → surface: what the call has cost so far. Absent when nothing is known. */
+    /** Host → surface: what the call has cost so far (`usd: null` when the model's price is unknown). */
     cost: LiveCallCost.optional(),
   })
   .strict();

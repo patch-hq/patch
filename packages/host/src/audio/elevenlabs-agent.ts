@@ -882,8 +882,9 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     else this.die(message);
   }
 
-  async close(): Promise<void> {
+  async close(reason: string): Promise<void> {
     if (this.closed) return;
+    this.deps.logger.info({ sessionId: this.init.sessionId, reason }, 'elevenlabs-agent: closing');
     this.settleInterrupted(undefined);
     this.reply?.flush();
     this.lastReply?.flush();

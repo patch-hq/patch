@@ -1359,10 +1359,10 @@ export class GeminiLiveSession implements VoiceSessionLike {
     );
   }
 
-  async close(): Promise<void> {
+  async close(reason: string): Promise<void> {
     if (this.closed) return;
     this.call.close();
-    this.log('closing');
+    this.log('closing', { reason });
     this.reply?.flush();
     this.lastReply?.flush();
     this.closed = true;

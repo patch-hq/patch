@@ -381,12 +381,13 @@ describe('Voice calls: the voice agent', () => {
     expect(queryHost(r.root, byTestId('voice-local-model-anthropic:claude-haiku-5-5'))).toBeNull();
   });
 
-  it('lists the models a host read and reveals Voice, then How it sounds', async () => {
+  it('lists the models a host read, shows the default voice in use and lets another be picked', async () => {
     seedSettings();
     const r = renderRN(<VoicePage />);
     // A good list says nothing about itself.
     expect(queryHost(r.root, byTestId('voice-agent-model-status'))).toBeNull();
-    expect(queryHost(r.root, byTestId('voice-agent-sound'))).toBeNull();
+    // No voice is stored, so the default one is in use and its sound controls are there.
+    expect(queryHost(r.root, byTestId('voice-agent-sound'))).not.toBeNull();
     await pick(r, 'voice-agent-voice', 'Kore');
     expect(api.setPreferences).toHaveBeenLastCalledWith({
       voiceAgent: {

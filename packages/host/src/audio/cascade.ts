@@ -839,7 +839,7 @@ export class CascadeSession implements VoiceSessionLike {
     this.finishReply();
   }
 
-  async close(): Promise<void> {
+  async close(reason: string): Promise<void> {
     if (this.closed) return;
     this.closed = true;
     // End stops at once: no more audio, no more model, no more speech to text.
@@ -852,7 +852,7 @@ export class CascadeSession implements VoiceSessionLike {
     this.lastReply?.flush();
     await this.chain.catch(() => undefined);
     await this.vad.close().catch(() => undefined);
-    this.log('closing');
+    this.log('closing', { reason });
   }
 }
 

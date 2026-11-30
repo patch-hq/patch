@@ -18,7 +18,7 @@ import {
   ZERO_TOKENS,
   type EngineCosting,
 } from '../src/audio/voiceCost.js';
-import { formatUsd } from '@patch/wire/audio';
+import { formatCallCost, formatUsd } from '@patch/wire/audio';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 
 const base = {
@@ -85,7 +85,32 @@ describe('costing a call', () => {
       handoffs: 0,
     });
     expect(c.engineUsd).toBeNull();
-    expect(callSummaryLine(c)).not.toMatch(/unknown|\$/);
+    // Said outright, never silently left off.
+    expect(callSummaryLine(c)).toContain('cost unknown');
+    expect(callSummaryLine(c)).not.toContain('$');
+  });
+
+  it('prices Gemini 3.8 Live, so a short call ends with a cost line', () => {
+    const c = costCall({
+      ...base,
+      engine: {
+        ...gemini,
+        model: 'models/gemini-3.8-live',
+        tokens: { ...ZERO_TOKENS, audioIn: 1_000_000, textOut: 1_000_000, audioOut: 1_000_000 },
+      },
+      handoffs: 0,
+    });
+    expect(c.engineUsd).toBeCloseTo(3 + 4.5 + 12, 6);
+    expect(callSummaryLine(c)).toContain('Gemini 3.8 · $19.50');
+  });
+
+  it('the running cost says unknown for an unpriced model', () => {
+    expect(liveCallCost({ ...gemini, model: 'models/gemini-made-up' })).toEqual({
+      usd: null,
+      estimate: false,
+    });
+    expect(formatCallCost({ usd: null, estimate: false })).toBe('cost unknown');
+    expect(liveCallCost({ ...gemini, model: 'models/gemini-3.8-live' }).usd).not.toBeNull();
   });
 
   it('costs local STT at Groq rates with the 10s minimum per request', () => {
@@ -148,7 +173,9 @@ describe('a direct call', () => {
       tts: { engine: 'openai', model: 'tts-1', requests: 1, characters: 10 },
     });
     expect(c.engineUsd).toBeNull();
-    expect(callSummaryLine(c)).toBe('Call ended · 0:52 · ElevenLabs Scribe → OpenAI');
+    expect(callSummaryLine(c)).toBe(
+      'Call ended · 0:52 · ElevenLabs Scribe → OpenAI · cost unknown',
+    );
   });
 
   it('counts on the ledger: a call, its dollars, and ElevenLabs credits for its speech', () => {
@@ -411,7 +438,9 @@ describe('the running cost of a live call', () => {
   });
 
   it('has no figure for a model that is not in the price table', () => {
-    expect(liveCallCost({ backend: 'openai', model: 'gpt-unknown', tokens, stt: null })).toBeNull();
+    expect(
+      liveCallCost({ backend: 'openai', model: 'gpt-unknown', tokens, stt: null }).usd,
+    ).toBeNull();
   });
 
   it('prices a call on the local tier by its billed speech to text, and has none for an unpriced engine', () => {
@@ -419,7 +448,9 @@ describe('the running cost of a live call', () => {
     expect(
       liveCallCost({ backend: 'local', model: 'whisper-large-v3', tokens: null, stt })?.usd,
     ).toBeCloseTo(0.111, 9);
-    expect(liveCallCost({ backend: 'local', model: 'scribe_v2', tokens: null, stt })).toBeNull();
+    expect(
+      liveCallCost({ backend: 'local', model: 'scribe_v2', tokens: null, stt }).usd,
+    ).toBeNull();
   });
 
   it('marks ElevenLabs an estimate: the call minutes are known, the LLM charge only after the call', () => {
@@ -469,12 +500,12 @@ describe('a Local voice agent call (cascade)', () => {
       stt: null,
       tts: { backend: 'kokoro', characters: 400, audioSeconds: 60 },
     };
-    expect(liveCallCost(local)?.usd).toBeCloseTo(0.06 + 0.004 + 0.05, 6);
+    expect(liveCallCost(local).usd).toBeCloseTo(0.06 + 0.004 + 0.05, 6);
   });
 
   it('is unknown, never guessed, when a part has no price', () => {
-    expect(liveCallCost({ ...engine, model: 'some-new-model' })).toBeNull();
-    expect(liveCallCost({ ...engine, sttModel: 'scribe_v2' })).toBeNull();
+    expect(liveCallCost({ ...engine, model: 'some-new-model' }).usd).toBeNull();
+    expect(liveCallCost({ ...engine, sttModel: 'scribe_v2' }).usd).toBeNull();
   });
 
   it('names the engine on the call line with its model and price', () => {

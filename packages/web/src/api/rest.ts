@@ -183,6 +183,28 @@ const HOOK_CHECK_TIMEOUT_MS = 20_000;
 /** Whole-request ceiling for one attachment upload (body transfer + host store). */
 const ATTACHMENT_UPLOAD_TIMEOUT_MS = 60_000;
 
+/**
+ * End a call as the page closes (spec/07 § Ending a call). `keepalive` lets the
+ * request finish after the page is gone; the socket the end normally rides on
+ * is closed by then. The answer is not waited for: there is no page to show it.
+ */
+export function endCallOnPageClose(chatId: string, sessionId: string): void {
+  const cred = loadCredential();
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (cred) headers.authorization = `Bearer ${cred}`;
+  fetch('/api/voice/end', {
+    method: 'POST',
+    keepalive: true,
+    headers,
+    body: JSON.stringify({
+      type: 'voice.end_call_request',
+      chatId,
+      sessionId,
+      requestId: `end-${sessionId}`,
+    }),
+  }).catch((err: Error) => console.error('ending the call on page close failed', err));
+}
+
 async function request<T>(path: string, init: RequestInit2 = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const cred = loadCredential();

@@ -14,6 +14,8 @@ import {
   voiceCatalogView,
   backendSetupLine,
   toneFor,
+  setupVoice,
+  voiceChoices,
   engineSetupLine,
   LOCAL_MODELS,
   localModelChoices,
@@ -435,6 +437,7 @@ function HostedAgentRows({
   const view = useVoiceCatalog(provider);
   const entry = view.state === 'ready' ? view.entry : undefined;
   const setup = agent.setups[provider];
+  const voice = setupVoice(agent);
   const writeSetup = (next: typeof setup): void =>
     void patchShared('voice agent', {
       voiceAgent: { ...agent, setups: { ...agent.setups, [provider]: next } },
@@ -459,7 +462,7 @@ function HostedAgentRows({
       </>
     ) : undefined;
   const customSound =
-    Object.keys(setup.sound).length > 0 || toneFor(tones, provider, setup.voice) !== undefined;
+    Object.keys(setup.sound).length > 0 || toneFor(tones, provider, voice) !== undefined;
   return (
     <>
       {providerRow(keyLines)}
@@ -492,16 +495,16 @@ function HostedAgentRows({
         <Row title="Voice" testid="voice-agent-voice-row">
           <CatalogSelect
             label="Voice"
-            items={entry?.voices}
-            value={setup.voice}
-            placeholder="Choose a voice"
+            items={entry?.voices && voiceChoices(provider, entry.voices)}
+            value={voice}
+            placeholder={provider === 'elevenlabs' ? "Agent's own voice" : 'Choose a voice'}
             disabled={!loaded || entry === undefined}
             testid="voice-agent-voice"
             onChange={(voice) => writeSetup({ ...setup, voice })}
           />
         </Row>
       )}
-      {setup.model === undefined || setup.voice === undefined ? null : (
+      {setup.model === undefined || voice === undefined ? null : (
         <Disclosure
           title="How it sounds"
           summary={customSound ? 'Custom' : 'Default'}
@@ -510,7 +513,7 @@ function HostedAgentRows({
           <SoundControls
             engine={VOICE_AGENT_ENGINES[provider]}
             stored={setup.sound}
-            voice={setup.voice}
+            voice={voice}
             catalog={entry}
             disabled={!loaded}
             testid="voice-agent"

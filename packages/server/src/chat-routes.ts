@@ -226,10 +226,9 @@ export interface ChatRoutesDeps {
 }
 
 export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
-  // A chat the mirror does not hold: 404 only once every host has reported its
-  // chats since the server started, else 503 naming the host still to report.
+  // A chat the mirror does not hold was never registered: 404.
   const sendUnknownChat = (reply: FastifyReply, chatId: string): FastifyReply => {
-    const { status, body } = unknownChatReply(deps, chatId);
+    const { status, body } = unknownChatReply(chatId);
     return reply.code(status).send(body);
   };
   // chatId → pending POST waiter. Populated when POST /api/chats forwards a
