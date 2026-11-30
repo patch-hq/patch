@@ -14,6 +14,14 @@ export function OfflineBanner(): JSX.Element | null {
   const everConnected = usePresenceStore((s) => s.everConnected);
   const restarting = usePresenceStore((s) => s.restarting);
   const autoUpdate = usePreferencesStore((s) => s.preferences.autoUpdateHosts);
+  const updateNeeded = usePresenceStore((s) => s.updateNeeded);
+  if (updateNeeded !== null) {
+    return (
+      <div className="offline-banner" data-testid="update-needed-banner" role="alert">
+        <span>{updateNeeded === 'shell' ? 'Update Patch' : 'Update needed'}</span>
+      </div>
+    );
+  }
   if (connection === 'connected' || !everConnected) return null;
   return (
     <div className="offline-banner" data-testid="offline-banner" role="status">

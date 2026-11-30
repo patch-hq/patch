@@ -7,13 +7,15 @@ import { Pressable, Text } from 'react-native';
 import { installApk, useApkInstallStore } from '../lib/apkInstall';
 import { logPromptChange } from '../lib/updaterLog';
 import { usePublishedApkStore } from '../lib/publishedApk';
+import { usePresenceStore } from '../stores/presenceStore';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
 export function AppUpdateBanner(): React.ReactElement | null {
   const colors = useTheme();
   const apk = usePublishedApkStore((s) => s.apk);
   const install = useApkInstallStore((s) => s.state);
-  const needsInstall = !!apk?.needsInstall;
+  const updateNeeded = usePresenceStore((s) => s.updateNeeded);
+  const needsInstall = !!apk?.needsInstall || (updateNeeded !== null && !!apk);
   const busy = install.phase === 'downloading' || install.phase === 'installing';
   const text = !apk
     ? null
@@ -21,7 +23,9 @@ export function AppUpdateBanner(): React.ReactElement | null {
       ? `Downloading Patch ${apk.version}${install.fraction !== null ? ` · ${Math.round(install.fraction * 100)}%` : ''}`
       : install.phase === 'installing'
         ? `Installing Patch ${apk.version}`
-        : `Install Patch ${apk.version}`;
+        : updateNeeded !== null
+          ? 'Update needed'
+          : `Install Patch ${apk.version}`;
   // The log records the wording, not every download-percent tick.
   const shown = needsInstall && text !== null ? text.replace(/ · \d+%$/, '') : null;
   useEffect(() => logPromptChange('apk', shown), [shown]);

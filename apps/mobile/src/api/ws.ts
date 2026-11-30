@@ -20,6 +20,7 @@ import {
   FEED_CATCH_UP_REQUEST_ID,
   FEED_LAST_SCREEN_REQUEST_ID,
   CLOSE_AUTH_FAILED,
+  CLOSE_CLIENT_TOO_OLD,
   CLOSE_SERVER_RESTARTING,
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
@@ -50,6 +51,7 @@ import { callEnds } from '../lib/callEnds';
 import { mobileBuildInfo } from '../lib/buildInfo';
 import { refreshRoster } from '../lib/rosterRefresh';
 import { wsUrl } from '../config';
+import { updateTooOldClient } from '../lib/clientTooOld';
 
 /**
  * Say ONCE, per distinct thing, that we ignored something from a newer sender
@@ -636,6 +638,17 @@ export class PatchWs {
       if (ev?.code === CLOSE_AUTH_FAILED) {
         this.endUnauthenticated(
           ev.reason && ev.reason.length > 0 ? ev.reason : 'invalid credential',
+        );
+        return;
+      }
+      // The hello was refused as too old: update (OTA, else a new APK) rather
+      // than redial the same hello.
+      if (ev?.code === CLOSE_CLIENT_TOO_OLD) {
+        this.closed = true;
+        this.clearOutage();
+        usePresenceStore.getState().setConnection('offline');
+        void updateTooOldClient().catch((err: unknown) =>
+          useUiStore.getState().pushError(`update failed: ${(err as Error).message}`),
         );
         return;
       }

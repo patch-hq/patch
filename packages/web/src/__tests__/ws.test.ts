@@ -13,7 +13,7 @@ import {
   STORE_BATCH_MS,
   __resetWireMismatchReloadForTests,
 } from '../api/ws.js';
-import { RESTART_WINDOW_MS } from '@patch/wire';
+import { RESTART_WINDOW_MS, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -1798,5 +1798,62 @@ describe('PatchWs dispatch — patch.file_changed (spec/14 § File browser — l
 
     expect(useUiStore.getState().lastFileChanged['c1']).toMatchObject({ path: 'a.ts' });
     expect(useUiStore.getState().lastFileChanged['c2']).toMatchObject({ path: 'b.ts' });
+  });
+});
+
+describe('PatchWs — server refuses the hello as too old', () => {
+  let originalLocation: Location;
+  let reload: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    __resetWireMismatchReloadForTests();
+    usePresenceStore.getState().setUpdateNeeded(null);
+    originalLocation = window.location;
+    reload = vi.fn();
+    Object.defineProperty(window, 'location', {
+      value: { ...originalLocation, reload },
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, 'location', {
+      value: originalLocation,
+      configurable: true,
+      writable: true,
+    });
+    delete (window as unknown as { patch?: unknown }).patch;
+  });
+
+  it('reloads once for the current bundle and does not redial', async () => {
+    const { fake } = await connectAndOpen();
+    fake.close(CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(usePresenceStore.getState().updateNeeded).toBeNull();
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(60_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(FakeWS.instances).toHaveLength(1);
+  });
+
+  it('a refusal right after a reload does not reload again: it asks for an update', async () => {
+    const first = await connectAndOpen();
+    first.fake.close(CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+    const second = await connectAndOpen();
+    second.fake.close(CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(usePresenceStore.getState().updateNeeded).toBe('bundle');
+  });
+
+  it('a desktop shell too old to state its identity shows Update Patch without sending a hello', async () => {
+    (window as unknown as { patch: unknown }).patch = {};
+    const { fake } = await connectAndOpen();
+    expect(fake.sent).toHaveLength(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(usePresenceStore.getState().updateNeeded).toBe('shell');
   });
 });

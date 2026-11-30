@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -132,10 +133,33 @@ describe('device identity on connect', () => {
         deviceId: undefined,
         deviceName: undefined,
       };
-      const closed = new Promise<number>((r) => client.onClose((code) => r(code)));
+      const closed = new Promise<{ code: number; reason: string }>((r) =>
+        client.onClose((code, reason) => r({ code, reason })),
+      );
       await client.connect();
-      expect(await closed).toBe(4400);
+      expect(await closed).toEqual({ code: CLOSE_CLIENT_TOO_OLD, reason: CLIENT_TOO_OLD_REASON });
       expect(h.registry.getSurface('phone-old')?.deviceId).toBeUndefined();
+    } finally {
+      await h.app.close();
+    }
+  });
+
+  it('an old-bundle hello is refused, then the reloaded page hello is accepted', async () => {
+    const h = await setup();
+    try {
+      const old = await h.connect('phone-old', {});
+      (old as unknown as { hello: Record<string, unknown> }).hello = {
+        ...(old as unknown as { hello: Record<string, unknown> }).hello,
+        deviceId: undefined,
+        deviceName: undefined,
+      };
+      const refused = new Promise<number>((r) => old.onClose((code) => r(code)));
+      await old.connect();
+      expect(await refused).toBe(CLOSE_CLIENT_TOO_OLD);
+      const reloaded = await h.connect('phone-old', { deviceId: 'android-9', deviceName: 'Pixel' });
+      await reloaded.connect();
+      await reloaded.waitFor('auth.ok');
+      await reloaded.close();
     } finally {
       await h.app.close();
     }

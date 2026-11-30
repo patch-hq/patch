@@ -22,6 +22,8 @@ surface registry. SDK lifecycle, chat history, and chat_state live in
   - Auth failure → close 4401 (with an `auth.revoked` event)
   - Hello timeout → close 4408
   - Malformed frame → close 4400
+  - A hello this protocol no longer accepts (schema failure, no device identity) → close 4426
+    `client too old, update`; the client updates itself and does not redial
   - Subsequent frames are decoded with `@patch/wire` and routed to the
     host; daemon-emitted events are fanned out to subscribed surfaces.
 

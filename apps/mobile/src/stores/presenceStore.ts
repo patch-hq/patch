@@ -144,6 +144,9 @@ interface PresenceState {
    * redials during the restart overwrite.
    */
   restarting: { version: string | null; at: number } | null;
+  /** The server refused this client as too old and it could not update itself; what the person must update. */
+  updateNeeded: 'apk' | null;
+  setUpdateNeeded(u: 'apk' | null): void;
   setRestarting(r: { version: string | null; at: number } | null): void;
   /**
    * Hosts that were online when the server announced a restart into a new
@@ -236,6 +239,10 @@ export const usePresenceStore = create<PresenceState>((set, get) => ({
   failedAttempts: 0,
   lastClose: null,
   restarting: null,
+  updateNeeded: null,
+  setUpdateNeeded(u) {
+    set({ updateNeeded: u });
+  },
   hostsUpdating: {},
   accountId: null,
   surfaceId: null,

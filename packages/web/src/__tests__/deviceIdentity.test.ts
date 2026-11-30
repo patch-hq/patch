@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { deviceIdentity } from '../lib/deviceIdentity.js';
+import { deviceIdentity, ShellTooOldError } from '../lib/deviceIdentity.js';
 
 afterEach(() => {
   delete (window as unknown as { patch?: unknown }).patch;
@@ -25,5 +25,10 @@ describe('deviceIdentity', () => {
       deviceIdentity: { error: 'no machine id' },
     };
     expect(() => deviceIdentity()).toThrow(/no machine id/);
+  });
+
+  it('a desktop shell that cannot state an identity is too old', () => {
+    (window as unknown as { patch: unknown }).patch = {};
+    expect(() => deviceIdentity()).toThrow(ShellTooOldError);
   });
 });

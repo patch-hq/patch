@@ -8,12 +8,14 @@
 //   - exposes `send(event)` for outbound (chat.input, chat.permission_response,
 //     chat.archive_request, chat.pin_request, chat.call_response, etc.)
 
-import { deviceIdentity } from '../lib/deviceIdentity.js';
+import { deviceIdentity, ShellTooOldError } from '../lib/deviceIdentity.js';
+import { reloadForCurrentBundle, __resetReloadGuardForTests } from '../lib/clientTooOld.js';
 import {
   FEED_CATCH_UP_REQUEST_ID,
   FEED_LAST_SCREEN_REQUEST_ID,
   CLOSE_AUTH_FAILED,
   CLOSE_MALFORMED_FRAME,
+  CLOSE_CLIENT_TOO_OLD,
   CLOSE_SERVER_RESTARTING,
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
@@ -103,7 +105,11 @@ function reloadOnWireMismatch(detail: string, deps: { reload?: () => void } = {}
   }
   reloadingOnWireMismatch = true;
   console.error(`[patch] wire: ${detail} — reloading to pick up the current bundle`);
-  (deps.reload ?? ((): void => window.location.reload()))();
+  // A reload that already happened and did not fix it is not repeated.
+  if (reloadForCurrentBundle(Date.now(), sessionStorage, deps.reload) === 'loop-guard') {
+    console.error(`[patch] wire: ${detail} — a reload did not fix it`);
+    useWebUpdateStore.getState().setAvailable('wire-mismatch');
+  }
 }
 
 const REFUSED_FRAME_RELOAD_KEY = 'patch.refusedFrameReloadAt';
@@ -121,6 +127,7 @@ export function __resetWireMismatchReloadForTests(): void {
   reloadingOnWireMismatch = false;
   wireMismatchBannerStaged = false;
   sessionStorage.removeItem(REFUSED_FRAME_RELOAD_KEY);
+  __resetReloadGuardForTests();
 }
 import { BUILD_INFO } from '../lib/buildInfo.js';
 import { startSpeechEngineReports, type SpeechEngineReporter } from '../lib/direct/engineReport.js';
@@ -674,6 +681,14 @@ export class PatchWs {
       // Report the bundle THIS surface booted from (spec/11 § Version reporting),
       // so the server can tell a surface still running an old bundle from one
       // that's picked up the current deploy.
+      let identity;
+      try {
+        identity = deviceIdentity();
+      } catch (err) {
+        if (!(err instanceof ShellTooOldError)) throw err;
+        this.endClientTooOld('shell');
+        return;
+      }
       const hello: WireEvent = {
         type: 'hello',
         clientType: 'surface-web',
@@ -681,7 +696,7 @@ export class PatchWs {
         clientGitSha: BUILD_INFO.gitSha,
         clientBuiltAt: BUILD_INFO.builtAt,
         ...(cred ? { auth: cred } : {}),
-        ...deviceIdentity(),
+        ...identity,
       };
       ws.send(JSON.stringify(hello));
       usePresenceStore.getState().setConnection('connected');
@@ -777,6 +792,12 @@ export class PatchWs {
       if (close.code === CLOSE_MALFORMED_FRAME && !reloadedForRefusedFrameRecently()) {
         reloadOnWireMismatch(`server refused a frame: ${close.reason ?? ''}`);
       }
+      // The server refused the hello as too old: this page's bundle predates the
+      // protocol. Reload for the current one; do not redial the same hello.
+      if (close.code === CLOSE_CLIENT_TOO_OLD) {
+        this.endClientTooOld('bundle');
+        return;
+      }
       // No exit frame will come down a dead socket: end the shells here so
       // none of them keeps claiming to be live.
       useTerminalStore.getState().interrupt('connection lost, reconnecting');
@@ -840,6 +861,28 @@ export class PatchWs {
     this.stopRunningResync();
     usePresenceStore.getState().setConnection('offline');
     window.dispatchEvent(new CustomEvent('patch:credential-rejected', { detail: reason }));
+  }
+
+  /**
+   * This client cannot talk to the server as it is. TERMINAL like a refusal: stop
+   * dialling. A stale bundle reloads once to fetch the current one; a stale
+   * desktop shell, or a reload that did not help, shows the update state.
+   */
+  private endClientTooOld(what: 'bundle' | 'shell'): void {
+    this.closed = true;
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.stopHeartbeat();
+    this.stopInputReports();
+    this.stopRunningResync();
+    usePresenceStore.getState().setConnection('offline');
+    this.ws?.close();
+    if (what === 'bundle' && reloadForCurrentBundle() === 'reloading') return;
+    usePresenceStore
+      .getState()
+      .setUpdateNeeded(what === 'shell' || getDesktopBridge() ? 'shell' : 'bundle');
   }
 
   private scheduleReconnect(): void {

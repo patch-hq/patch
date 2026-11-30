@@ -1129,6 +1129,14 @@ describe('reconnect with backoff', () => {
     expect(usePresenceStore.getState().restarting).toBeNull();
   });
 
+  it('a hello refused as too old is not redialled: the app updates itself', () => {
+    connectAndOpen();
+    FakeWebSocket.last().emitClose(4426, 'client too old, update');
+    expect(usePresenceStore.getState().connection).toBe('offline');
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWebSocket.instances.length).toBe(1);
+  });
+
   it('an unplanned drop is not a restart and keeps the normal backoff', () => {
     connectAndOpen();
     FakeWebSocket.last().emitClose(1006, '');
