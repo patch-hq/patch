@@ -1,4 +1,5 @@
-// Address gate for the Gemini Live tier (spec/07 § Session modes).
+// Address gate for hands-free on the Gemini Live tier (spec/07 § Session
+// modes). A call does not use it: its mic goes straight to Gemini.
 //
 // Gemini Live answers whatever audio it is given and has no "transcribe but
 // don't answer" switch, so hands-free's address rule has to be decided BEFORE
@@ -7,9 +8,9 @@
 // in `realtimeInput`); this gate is what decides when.
 //
 // A local VAD cuts the mic into utterances. For each one:
-//   - the session does not require an address (call), or the utterance opens
-//     inside the follow-up window (Patch is speaking, or spoke <30s ago): it is
-//     addressed already, so it streams to Gemini live, with no added latency;
+//   - the utterance opens inside the follow-up window (Patch is speaking, or
+//     spoke <30s ago): it is addressed already, so it streams to Gemini live,
+//     with no added latency;
 //   - otherwise it is held, transcribed locally, and run through `isAddressed`.
 //     Addressed: the held audio is released to Gemini in one burst. Not
 //     addressed: it is reported as heard-but-not-sent and never leaves the host.
@@ -36,8 +37,6 @@ export interface AddressGateDeps {
   vad: Vad;
   transcriber: WhisperBackend;
   addressWord: () => string | undefined;
-  /** Whether the session currently only takes addressed utterances. */
-  requiresAddress: () => boolean;
   /** Ms since Patch last spoke; 0 while it is speaking; undefined if it has not. */
   msSinceSpoke: () => number | undefined;
   /**
@@ -87,7 +86,6 @@ export class AddressGate {
   }
 
   private alreadyAddressed(): boolean {
-    if (!this.d.requiresAddress()) return true;
     const since = this.d.msSinceSpoke();
     return since !== undefined && isAddressed('', '', since);
   }

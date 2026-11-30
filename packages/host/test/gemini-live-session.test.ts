@@ -11,6 +11,7 @@ import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import {
   GeminiLiveSession,
   DEFAULT_GEMINI_LIVE_MODEL,
+  END_OF_SPEECH_SILENCE_MS,
   type GeminiLiveDeps,
 } from '../src/audio/gemini-live.js';
 import { liveToolbox } from './helpers/liveToolbox.js';
@@ -484,8 +485,8 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
     );
   });
 
-  test('a <noise> turn is no input: nothing written to the chat and the model reply is dropped', async () => {
-    const { deps, lastWs, audioEvents, binaryFrames, timeline } = makeDeps();
+  test('a <noise> transcript is no user words, and what the model says to it is its own call, played', async () => {
+    const { deps, lastWs, audioEvents, binaryFrames } = makeDeps();
     const session = new GeminiLiveSession(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: '<noise>' } } });
@@ -494,18 +495,16 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
     ws.serverSend({
       serverContent: {
         modelTurn: { parts: [{ inlineData: { data: b64 } }] },
-        outputTranscription: { text: "I've added unbleached kitchen roll to your list." },
+        outputTranscription: { text: 'Sorry, I missed that.' },
       },
     });
     ws.serverSend({ serverContent: { turnComplete: true } });
     await vi.waitFor(() => expect(audioEvents.some((e) => e.type === 'audio.tts_end')).toBe(true));
-    expect(session.stats().turns).toBe(0);
     expect(audioEvents.some((e) => e.type === 'audio.transcript_final')).toBe(false);
     expect(
       audioEvents.some((e) => e.type === 'audio.transcript_partial' && e.text.includes('noise')),
     ).toBe(false);
-    expect(binaryFrames.length).toBe(0);
-    expect(timeline.log).toEqual([]);
+    expect(binaryFrames.length).toBe(1);
   });
 
   test('a lone "." transcript is no input: no partial, no chat message', async () => {
@@ -1334,13 +1333,31 @@ describe('GeminiLiveSession — hands-free address gate', () => {
     expect(realtime(ws)[0]).toEqual({ activityStart: {} });
   });
 
-  test('call: speech streams to Gemini whatever it says', async () => {
-    const { deps, lastWs } = makeDeps({ gate: gate('what is the weather') });
+  test('call: Gemini hears the raw stream and detects turns itself, with no activity frames from the host', async () => {
+    const { deps, lastWs } = makeDeps();
     const session = new GeminiLiveSession(makeInit({ mode: 'call' }), deps);
     const ws = await openSession(session, lastWs);
+    const [first] = ws.sentJson() as [
+      { setup: { realtimeInputConfig: { automaticActivityDetection: Record<string, unknown> } } },
+    ];
+    expect(first.setup.realtimeInputConfig.automaticActivityDetection).toEqual({
+      endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+      silenceDurationMs: END_OF_SPEECH_SILENCE_MS,
+    });
     await speak(session);
-    expect(realtime(ws)[0]).toEqual({ activityStart: {} });
-    expect(realtime(ws).at(-1)).toEqual({ activityEnd: {} });
+    const sent = realtime(ws);
+    expect(sent.length).toBe(95);
+    expect(sent.every((f) => 'audio' in f)).toBe(true);
+  });
+
+  test('switching between call and hands-free moves the call to a new session in the new mode', async () => {
+    const onSessionEnded = vi.fn();
+    const { deps, lastWs } = makeDeps({ onSessionEnded });
+    const session = new GeminiLiveSession(makeInit({ mode: 'call' }), deps);
+    await openSession(session, lastWs);
+    session.setMode('hands-free');
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    expect(session.getMode()).toBe('hands-free');
   });
 
   test('hands-free with no gate is refused loudly, not run as a plain call', async () => {
@@ -1419,11 +1436,23 @@ describe('GeminiLiveSession — a call nobody is speaking into', () => {
     expect(onFatal).toHaveBeenCalledTimes(1);
   });
 
-  test('with no mic audio for 10 minutes, a provider that drops idle sessions never does: silent keepalive frames flow, and they are not mic audio', async () => {
+  test('hands-free, where the gate sends nothing for 10 minutes, a provider that drops idle sessions never does: silent keepalive frames flow, and they are not mic audio', async () => {
     const onFatal = vi.fn();
     const onSessionEnded = vi.fn();
-    const { deps, lastWs } = makeDeps({ onFatal, onSessionEnded });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const { deps, lastWs } = makeDeps({
+      onFatal,
+      onSessionEnded,
+      gate: {
+        makeVad: () => new MockVad(),
+        transcriber: {
+          supportsLivePartials: false,
+          transcribe: async () => '',
+          transcribeClip: async () => '',
+          close: async () => {},
+        },
+      },
+    });
+    const session = new GeminiLiveSession(makeInit({ mode: 'hands-free' }), deps);
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     const ws = await openSession(session, lastWs);
     try {
@@ -1450,6 +1479,21 @@ describe('GeminiLiveSession — a call nobody is speaking into', () => {
       expect(onSessionEnded).not.toHaveBeenCalled();
       expect(onFatal).not.toHaveBeenCalled();
       expect(session.stats().micSeconds).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      await session.close();
+    }
+  });
+
+  test('a call sends no keepalive: the host adds nothing to the mic stream', async () => {
+    const { deps, lastWs } = makeDeps();
+    const session = new GeminiLiveSession(makeInit(), deps);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const ws = await openSession(session, lastWs);
+    try {
+      const sent = ws.sent.length;
+      vi.advanceTimersByTime(600_000);
+      expect(ws.sent.length).toBe(sent);
     } finally {
       vi.useRealTimers();
       await session.close();

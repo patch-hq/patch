@@ -22,11 +22,7 @@ function transcriber(text: string | Error): WhisperBackend {
   };
 }
 
-function rig(opts: {
-  text?: string | Error;
-  requiresAddress?: boolean;
-  msSinceSpoke?: number | undefined;
-}) {
+function rig(opts: { text?: string | Error; msSinceSpoke?: number | undefined }) {
   const out: string[] = [];
   const unaddressed: string[] = [];
   const errors: string[] = [];
@@ -34,7 +30,6 @@ function rig(opts: {
     vad: new MockVad(),
     transcriber: transcriber(opts.text ?? ''),
     addressWord: () => 'patch',
-    requiresAddress: () => opts.requiresAddress ?? true,
     msSinceSpoke: () => opts.msSinceSpoke,
     endSilenceMs: 1000,
     activityStart: () => out.push('start'),
@@ -85,14 +80,6 @@ describe('AddressGate', () => {
     expect(r.unaddressed).toEqual(['and another thing']);
   });
 
-  test('call: every utterance streams, nothing is transcribed', async () => {
-    const r = rig({ text: new Error('must not be asked'), requiresAddress: false });
-    await r.say();
-    expect(r.out[0]).toBe('start');
-    expect(r.out.at(-1)).toBe('end');
-    expect(r.errors).toEqual([]);
-  });
-
   test('hands-free: a transcription failure is reported, not guessed', async () => {
     const r = rig({ text: new Error('stt down') });
     await r.say();
@@ -114,7 +101,6 @@ describe('AddressGate', () => {
       vad: new MockVad(),
       transcriber: transcriber('Patch, hello'),
       addressWord: () => 'patch',
-      requiresAddress: () => true,
       msSinceSpoke: () => undefined,
       endSilenceMs: 1000,
       activityStart: () => {},
