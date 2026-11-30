@@ -136,6 +136,8 @@ export interface HostDescriptionInput {
   harnessBrowserToolsEnabled: boolean;
   /** The MCP servers this host adds to every chat, in order (Settings → MCP). */
   harnessMcpServers: McpServerConfig[];
+  /** Entries in Claude's own config this host cannot load, with why (Settings → MCP). */
+  unsupportedMcpEntries: { name: string; reason: string }[];
   /** Whether Patch's own tools server is wired into chats (Settings → MCP). Absent = host predates it. */
   patchMcpEnabled?: boolean | undefined;
   /** Patch's own voice tool groups switched off for the voice (Settings → MCP). */
@@ -226,6 +228,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     harnessMemoryEnabled: input.harnessMemoryEnabled,
     harnessBrowserToolsEnabled: input.harnessBrowserToolsEnabled,
     harnessMcpServers: input.harnessMcpServers,
+    unsupportedMcpEntries: input.unsupportedMcpEntries,
     ...(input.patchMcpEnabled !== undefined ? { patchMcpEnabled: input.patchMcpEnabled } : {}),
     voiceToolGroupsOff: input.voiceToolGroupsOff,
     agentToolGroupsOff: input.agentToolGroupsOff,

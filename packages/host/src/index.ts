@@ -22,6 +22,7 @@ import { setAccountTimeZone } from './accountTime.js';
 import { createSleepWatch } from './sleepWatch.js';
 import { CodexBackend } from './codexBackend.js';
 import { CodexSessions } from './codexSessions.js';
+import { setMcpOAuthCredentials } from './mcpClient.js';
 import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
 import { ModelEndpointRegistry } from './modelEndpoints.js';
 // Entry point for the patch-daemon process.
@@ -1728,6 +1729,7 @@ async function startHost(
       harnessMemoryEnabled,
       harnessBrowserToolsEnabled: browserToolsEnabledOf(harnessMcpServers),
       harnessMcpServers,
+      unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
       patchMcpEnabled,
       voiceToolGroupsOff,
       agentToolGroupsOff,
@@ -3029,6 +3031,9 @@ async function startHost(
     // Before the settings, which apply the endpoints the keys belong to.
     await part('model endpoint keys', () => {
       endpointKeys = snapshot.secrets.endpointKeys;
+    });
+    await part('MCP sign-ins', () => {
+      setMcpOAuthCredentials(snapshot.secrets.mcpOAuth ?? {});
     });
     await part('ACP accounts', () => {
       if (acpAccounts.apply(snapshot.secrets.acp ?? [])) onAcpChange();

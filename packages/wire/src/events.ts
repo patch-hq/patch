@@ -3340,6 +3340,26 @@ export const SharedAcpAccount = z
   .strict();
 export type SharedAcpAccount = z.infer<typeof SharedAcpAccount>;
 
+/**
+ * The OAuth sign-in Patch holds for one remote MCP server (Settings → MCP),
+ * keyed by the server's URL so every host that lists that URL shares it. The
+ * server runs the sign-in and renews the token; a host only reads
+ * `accessToken` and sends it as a bearer token.
+ */
+export const McpOAuthCredential = z
+  .object({
+    /** The server that issued the token, for renewing it. */
+    authorizationServerUrl: z.string().url(),
+    clientId: z.string().min(1),
+    clientSecret: z.string().min(1).optional(),
+    accessToken: z.string().min(1),
+    refreshToken: z.string().min(1).optional(),
+    /** Epoch ms the access token stops working; absent when the server stated none. */
+    expiresAt: z.number().optional(),
+  })
+  .strict();
+export type McpOAuthCredential = z.infer<typeof McpOAuthCredential>;
+
 /** Every host credential shared by the account, in order. Server-owned keys are never in this shape. */
 export const SharedSecrets = z
   .object({
@@ -3366,6 +3386,8 @@ export const SharedSecrets = z
      * snapshot without any is unchanged for an older host.
      */
     acp: z.array(SharedAcpAccount).optional(),
+    /** MCP servers signed in to by OAuth, by server URL. Absent when none is. */
+    mcpOAuth: z.record(z.string().url(), McpOAuthCredential).optional(),
   })
   .strict();
 export type SharedSecrets = z.infer<typeof SharedSecrets>;
@@ -3440,6 +3462,20 @@ export const SharedSecretsSummary = z
             id: z.string().min(1),
             /** Absent for a key too short for its last four to stay private. */
             last4: z.string().min(1).max(4).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    /** The MCP servers signed in to, by URL, never a token. */
+    mcpOAuth: z
+      .array(
+        z
+          .object({
+            url: z.string().url(),
+            /** Epoch ms the access token stops working, when stated. */
+            expiresAt: z.number().optional(),
+            /** The server renews the token itself; set when the last renewal failed. */
+            error: z.string().min(1).optional(),
           })
           .strict(),
       )
@@ -4105,6 +4141,14 @@ export const HostInfoEvent = z
      * it, and the surface should say so rather than show an empty list.
      */
     harnessMcpServers: McpServerList.optional(),
+    /**
+     * Entries in Claude's own config (`~/.claude.json`, `~/.claude/settings.json`)
+     * this host cannot load as MCP servers, with why (Settings → MCP). Stated
+     * unconditionally once supported; absent means the host predates it.
+     */
+    unsupportedMcpEntries: z
+      .array(z.object({ name: z.string().min(1), reason: z.string().min(1) }).strict())
+      .optional(),
     /**
      * Whether Patch's own tools server is wired into every chat on this host
      * (Settings → MCP). Stated unconditionally once supported; absent means

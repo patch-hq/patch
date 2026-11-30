@@ -250,6 +250,7 @@ export interface BuildOptions {
   exchangeClaudeCode?: typeof import('@patch/auth').exchangeClaudeSignInCode;
   listenForClaudeSignIn?: typeof import('@patch/auth').listenForClaudeSignIn;
   chatgptDevice?: import('./settings-routes.js').SettingsRoutesDeps['chatgptDevice'];
+  mcpOAuth?: import('./settings-routes.js').SettingsRoutesDeps['mcpOAuth'];
   /** Inject the OpenAI key check (tests). */
   validateOpenAIKey?: import('./shared-settings.js').ValidateOpenAIKey;
   /** Inject the HTTP client for provider-key checks (tests). */
@@ -2537,6 +2538,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       ...(opts.exchangeClaudeCode ? { exchangeClaudeCode: opts.exchangeClaudeCode } : {}),
       ...(opts.listenForClaudeSignIn ? { listenForClaudeSignIn: opts.listenForClaudeSignIn } : {}),
       ...(opts.chatgptDevice ? { chatgptDevice: opts.chatgptDevice } : {}),
+      ...(opts.mcpOAuth ? { mcpOAuth: opts.mcpOAuth } : {}),
       ...(opts.nowMs ? { now: opts.nowMs } : {}),
     });
 

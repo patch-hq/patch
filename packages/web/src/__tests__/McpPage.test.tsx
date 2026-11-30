@@ -11,6 +11,7 @@ import { screen, waitFor, fireEvent, act, within } from '@testing-library/react'
 import type { McpServerConfig } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
   envToLines,
   joinCommandLine,
@@ -498,5 +499,91 @@ describe('Settings → MCP: tools for the voice', () => {
       { type: 'host.settings', hostId: 'd1', agentToolGroupsOff: ['timers', 'chats'] },
     ]);
     expect(screen.queryByTestId('mcp-group-tasks-agent')).toBeNull();
+  });
+});
+
+describe('Settings → MCP: Claude config and OAuth sign-in', () => {
+  const REMOTE: McpServerConfig = {
+    name: 'granola',
+    url: 'https://mcp.example.com/mcp',
+    enabled: true,
+    voice: true,
+    voiceOff: [],
+  };
+
+  const setSignedIn = (mcpOAuth: { url: string; error?: string }[] | undefined): void => {
+    usePreferencesStore.setState({
+      shared: { secrets: { mcpOAuth } } as unknown as NonNullable<
+        ReturnType<typeof usePreferencesStore.getState>['shared']
+      >,
+    });
+  };
+
+  it('lists the entries in Claude’s config the host could not load, with why', async () => {
+    reportHost('d1', {
+      hostName: 'mac',
+      harnessMcpServers: [PLAYWRIGHT],
+      unsupportedMcpEntries: [{ name: 'legacy', reason: 'SSE transport is not supported' }],
+    });
+    await openPage();
+    const group = screen.getByTestId('mcp-claude-skipped');
+    expect(group).toHaveTextContent('legacy');
+    expect(group).toHaveTextContent('SSE transport is not supported');
+  });
+
+  it('shows no such list when nothing was skipped', async () => {
+    reportHost('d1', {
+      hostName: 'mac',
+      harnessMcpServers: [PLAYWRIGHT],
+      unsupportedMcpEntries: [],
+    });
+    await openPage();
+    expect(screen.queryByTestId('mcp-claude-skipped')).toBeNull();
+  });
+
+  it('offers sign-in for a remote server without a token secret, and opens the browser page', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.stubGlobal(
+      'fetch',
+      makeFetch({}, (u, init) =>
+        u.includes('/api/mcp-oauth/start') && init?.method === 'POST'
+          ? new Response(JSON.stringify({ signInId: 's1', url: 'https://auth.example.com/go' }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          : undefined,
+      ),
+    );
+    reportServers([REMOTE, PLAYWRIGHT]);
+    setSignedIn(undefined);
+    await openPage();
+    expect(
+      within(screen.getByTestId('mcp-server-playwright')).queryByTestId('mcp-signin'),
+    ).toBeNull();
+    fireEvent.click(within(screen.getByTestId('mcp-server-granola')).getByTestId('mcp-signin'));
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith('https://auth.example.com/go', '_blank', 'noopener'),
+    );
+    await waitFor(() => expect(screen.getByTestId('mcp-signin-waiting')).toBeInTheDocument());
+  });
+
+  it('shows a server as signed in, and a failed renewal as needing sign-in again', async () => {
+    reportServers([REMOTE]);
+    setSignedIn([{ url: REMOTE.url, ...({} as object) }]);
+    await openPage();
+    expect(screen.getByTestId('mcp-signin-state')).toHaveTextContent('Signed in');
+    expect(screen.getByTestId('mcp-signout')).toBeInTheDocument();
+    expect(screen.queryByTestId('mcp-signin')).toBeNull();
+    act(() => setSignedIn([{ url: REMOTE.url, error: 'refresh token revoked' }]));
+    await waitFor(() =>
+      expect(screen.getByTestId('mcp-signin-state')).toHaveTextContent('needs renewing'),
+    );
+    expect(screen.getByTestId('mcp-signin')).toHaveTextContent('Sign in again');
+  });
+
+  it('offers no sign-in for a server that has a token secret', async () => {
+    reportServers([{ ...REMOTE, tokenSecret: 'T' }]);
+    await openPage();
+    expect(screen.queryByTestId('mcp-signin')).toBeNull();
   });
 });
