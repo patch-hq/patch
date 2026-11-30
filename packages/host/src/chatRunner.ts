@@ -2197,6 +2197,14 @@ export class Daemon {
   /** Active AbortControllers for in-flight queries, keyed by chatId. */
   private readonly aborters = new Map<string, AbortController>();
   /**
+   * A declared `question` ("needs you") is NOT cleared by the user sending a
+   * message: the message may be a side remark. It is cleared when the turn that
+   * message started settles WITHOUT re-declaring. chatId -> the declared
+   * question pending when the user wrote (compared by identity, so a
+   * re-declare is never mistaken for it).
+   */
+  private readonly questionPendingAtUserTurn = new Map<string, object>();
+  /**
    * spec/04 ## Message queueing — per-chat FIFO of turns waiting behind the
    * in-flight turn (parity with Claude Code's type-ahead). Drained serially by
    * the pump in arrival order once the current turn finishes.
@@ -7224,6 +7232,23 @@ export class Daemon {
     });
   }
 
+  /** Settled turn after a user message: drop the question unless the agent re-declared it. */
+  private clearAnsweredQuestion(chatId: string): void {
+    const pending = this.questionPendingAtUserTurn.get(chatId);
+    if (pending === undefined) return;
+    this.questionPendingAtUserTurn.delete(chatId);
+    const state = this.chatState.get(chatId);
+    if (!state || state.declaredStatus !== pending) return;
+    state.declaredStatus = null;
+    state.statusSummary = null;
+    state.statusKind = null;
+    this.opts.metaStore.update(chatId, (m) => ({
+      ...m,
+      declaredStatus: null,
+      updatedAt: this.opts.now(),
+    }));
+  }
+
   private isAskingQuestion(s: ChatState): boolean {
     return s.declaredStatus !== null && s.statusKind === 'question';
   }
@@ -7765,7 +7790,13 @@ export class Daemon {
     // `patch_send_to` — is the chat carrying on by itself, and letting that
     // clear the mark is how "I need you to plug the drive in" would disappear
     // overnight without anybody reading it.
-    if (req.origin !== 'machine' && state.declaredStatus !== null) {
+    if (
+      req.origin !== 'machine' &&
+      state.declaredStatus !== null &&
+      state.declaredStatus.kind === 'question'
+    ) {
+      this.questionPendingAtUserTurn.set(req.chatId, state.declaredStatus);
+    } else if (req.origin !== 'machine' && state.declaredStatus !== null) {
       state.declaredStatus = null;
       this.opts.metaStore.update(req.chatId, (m) => ({
         ...m,
@@ -11720,6 +11751,7 @@ export class Daemon {
         // user sent anything into it they are waiting on it, whatever the last
         // turn happened to be (spec/09 § Whose turn it was).
         this.settleTurnOrigin(chatId);
+        this.clearAnsweredQuestion(chatId);
         // spec/09 § What the message says — stamp the turn's own closing words
         // onto the state BEFORE the settling frame goes out, so the frame the
         // server's doorbell fires on already carries them. This is the whole

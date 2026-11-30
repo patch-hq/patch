@@ -85,6 +85,13 @@ describe('a declared status survives what would erase a generated one', () => {
     expect(state?.statusKind).toBeNull();
   });
 
+  it('a question is cleared when the turn a user message started settles, not at accept time', async () => {
+    const { daemon, chatId } = await setup();
+    await daemon.declareStatus(chatId, 'question', 'sign the form');
+    await daemon.sendInput({ chatId, message: 'side remark', localId: 'u2' });
+    expect(daemon.chatState.get(chatId)?.declaredStatus).toBeNull();
+  });
+
   it('outranks the per-turn summariser, which cannot demote it to complete', async () => {
     // The real path: a turn settles, the generator reads the exchange and says
     // `complete`, and the host applies it. A declared status has to make that
