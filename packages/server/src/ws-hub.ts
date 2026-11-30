@@ -8,6 +8,7 @@
 //   - dedup `chat.input` on (chatId, localId)
 //
 // NO FALLBACKS: malformed frame → close(4400). Auth failure → close(4401).
+// A hello this protocol no longer accepts → close(4426, 'client too old, update').
 // Hello timeout → close(4408).
 
 import type { FastifyInstance } from 'fastify';
@@ -16,6 +17,8 @@ import type WebSocket from 'ws';
 import {
   CLOSE_AUTH_FAILED,
   CLOSE_MALFORMED_FRAME as CLOSE_BAD_FRAME,
+  CLOSE_CLIENT_TOO_OLD,
+  CLIENT_TOO_OLD_REASON,
   CLOSE_SERVER_RESTARTING,
   restartingReason,
 } from '@patch/wire';
@@ -316,7 +319,33 @@ export const HISTORY_PAGE_DEFAULT = 100;
 /** The most one page carries; a followed chat's catch-up comes in pages this size. */
 export const HISTORY_PAGE_MAX = 500;
 
+/** True when a raw first frame is JSON that says it is a hello (so a schema failure means an old client). */
+function isHelloShaped(raw: Buffer): boolean {
+  try {
+    return (JSON.parse(raw.toString('utf8')) as { type?: unknown }).type === 'hello';
+  } catch {
+    return false;
+  }
+}
+
+/** A refused-too-old client redials; the log hears of each surface once a minute, not every attempt. */
+const TOO_OLD_LOG_INTERVAL_MS = 60_000;
+
 export class WsHub {
+  private readonly tooOldLoggedAt = new Map<string, number>();
+
+  private logTooOld(
+    key: string,
+    log: { warn(obj: object, msg: string): void },
+    fields: Record<string, unknown>,
+  ): void {
+    const now = Date.now();
+    const last = this.tooOldLoggedAt.get(key);
+    if (last !== undefined && now - last < TOO_OLD_LOG_INTERVAL_MS) return;
+    this.tooOldLoggedAt.set(key, now);
+    log.warn(fields, 'hello rejected: client too old');
+  }
+
   /**
    * surfaceId → EVERY live socket authed as that surface.
    *
@@ -1099,6 +1128,13 @@ export class WsHub {
         event = decode(buf);
       } catch (err) {
         const reason = (err as Error).message;
+        // A first frame that claims to be a hello but fails the schema is a
+        // client older than the protocol: tell it to update, not that it is broken.
+        if (state === 'awaiting-hello' && isHelloShaped(buf)) {
+          this.logTooOld('unauthenticated', log, { why: reason });
+          closeOnce(CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+          return;
+        }
         log.warn({ err: reason }, 'ws decode error');
         // Name the offending field and value back to the sender before closing.
         // A frame refused with a bare close code is indistinguishable from an
@@ -1304,11 +1340,13 @@ export class WsHub {
     // before devices had an identity gets one here, by the same path as a new one.
     if (!isDeviceSurfaceKind(claims.surface_kind)) {
       if (hello.deviceId === undefined || hello.deviceName === undefined) {
-        log.warn(
-          { surfaceId: claims.surface_id, clientType: hello.clientType },
-          'hello rejected: no device identity',
-        );
-        serverClose(socket, CLOSE_BAD_FRAME, 'hello must carry deviceId and deviceName');
+        this.logTooOld(claims.surface_id, log, {
+          surfaceId: claims.surface_id,
+          clientType: hello.clientType,
+          clientVersion: hello.clientVersion,
+          why: 'no device identity',
+        });
+        serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
         return null;
       }
       for (const merged of this.deps.registry.recordDevice(

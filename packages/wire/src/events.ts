@@ -110,6 +110,15 @@ import {
 export const CLOSE_MALFORMED_FRAME = 4400;
 export const CLOSE_AUTH_FAILED = 4401;
 /**
+ * The hello this surface sent does not meet the current protocol: it is too old
+ * (a bundle or app that predates a required field). Every hello schema refusal
+ * closes with this code and CLIENT_TOO_OLD_REASON; the client updates itself
+ * (web/desktop reload for the current bundle, Android applies the OTA) and
+ * never redials the same hello.
+ */
+export const CLOSE_CLIENT_TOO_OLD = 4426;
+export const CLIENT_TOO_OLD_REASON = 'client too old, update';
+/**
  * The server is shutting down to restart (a deploy or self-update). Unlike
  * CLOSE_AUTH_FAILED this IS retryable: surfaces keep dialling, but tell the
  * person the server is updating rather than showing a bare "Reconnecting…".
