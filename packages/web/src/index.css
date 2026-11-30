@@ -4171,14 +4171,9 @@ button.nav-row {
   color: var(--ink-3);
   padding: 4px 0;
 }
-.msg-user.voice-live .content,
-.msg.voice .content {
-  font-style: italic;
-}
 /* Said in a call: an outline call icon in the gutter, outside the message. It
    hangs off the left edge of the bubble (user) or of the text (agent). */
 .msg.voice,
-.msg.voice-live,
 .msg.ho-msg {
   /* The gutter mark hangs outside the box; paint containment would clip it. */
   content-visibility: visible;

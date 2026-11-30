@@ -46,6 +46,23 @@ describe('chatStore — order is the seq', () => {
     ]);
   });
 
+  it('the user’s spoken words are one message that grows in place from their first words', () => {
+    say('user', 1, '[voice • web] what is');
+    say('assistant', 2, 'agent message');
+    say('user', 1, '[voice • web] what is a nebula');
+    expect(rows()).toEqual([
+      [1, 'what is a nebula'],
+      [2, 'agent message'],
+    ]);
+    expect(useChatStore.getState().timelines['c1']?.[0]?.voice).toBe(true);
+  });
+
+  it('a typed user message keeps its text when another arrives at its seq', () => {
+    say('user', 1, 'typed one');
+    say('user', 1, 'typed two');
+    expect(rows().map((r) => r[1])).toContain('typed one');
+  });
+
   it('paragraph breaks in a reply survive', () => {
     say('assistant', 2, '[voice • web] One.\n\nTwo.');
     expect(rows()).toEqual([[2, 'One.\n\nTwo.']]);

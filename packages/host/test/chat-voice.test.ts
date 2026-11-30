@@ -195,14 +195,21 @@ describe('chat voice glue', () => {
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
     const tl = glue.makeTimeline(init(chatId));
-    tl.userSaid(chatId, 'what is a nebula');
-    const reply = tl.beginReply(chatId);
+    const user = tl.beginTurn(chatId, 'user');
+    user.set('what is');
+    user.set('what is a nebula');
+    user.finish();
+    const reply = tl.beginTurn(chatId, 'assistant');
     reply.set('A cloud');
     reply.set('A cloud of gas.\n\nIt glows.');
     reply.finish();
 
     const said = messages(events).map((m) => [m.role, m.seq, m.content]);
-    expect(said[0]).toEqual(['user', expect.any(Number), '[voice • desktop] what is a nebula']);
+    // The user's words are one message from their first words too, grown in place.
+    const userMsgs = said.filter((m) => m[0] === 'user');
+    expect(new Set(userMsgs.map((m) => m[1])).size).toBe(1);
+    expect(userMsgs[0]![2]).toBe('[voice • desktop] what is');
+    expect(userMsgs.at(-1)![2]).toBe('[voice • desktop] what is a nebula');
     // One message from the first word, rewritten in place: same seq every time,
     // paragraph break kept.
     const replySeqs = new Set(said.filter((m) => m[0] === 'assistant').map((m) => m[1]));
@@ -228,7 +235,7 @@ describe('chat voice glue', () => {
     const { daemon, events, folder, glue } = setup();
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
-    glue.makeTimeline(init(chatId)).beginReply(chatId).finish();
+    glue.makeTimeline(init(chatId)).beginTurn(chatId, 'assistant').finish();
     expect(messages(events)).toEqual([]);
   });
 
@@ -254,7 +261,11 @@ describe('chat voice glue', () => {
 
   it('a write to a chat that does not exist is logged, never thrown into the provider socket', () => {
     const { glue } = setup();
-    expect(() => glue.makeTimeline(init('nope')).userSaid('nope', 'hi')).not.toThrow();
+    expect(() => {
+      const turn = glue.makeTimeline(init('nope')).beginTurn('nope', 'user');
+      turn.set('hi');
+      turn.finish();
+    }).not.toThrow();
   });
 
   it('a reply that ends a typed turn is pushed into the call; progress and the call’s own words are not', async () => {
@@ -263,7 +274,11 @@ describe('chat voice glue', () => {
     const { session, pushed } = fakeSession(chatId);
     open.push(session);
 
-    glue.makeTimeline(init(chatId)).userSaid(chatId, 'my own words');
+    {
+      const turn = glue.makeTimeline(init(chatId)).beginTurn(chatId, 'user');
+      turn.set('my own words');
+      turn.finish();
+    }
     await daemon.sendInput({ chatId, message: 'typed with progress', localId: randomUUID() });
 
     expect(pushed).toHaveLength(1);
@@ -717,7 +732,11 @@ describe('chat voice glue', () => {
     const { daemon, events, folder, glue } = setup();
     const chatId = await daemon.spawnChat({ folder });
     const tl = glue.makeTimeline(init(chatId));
-    for (const blank of ['', '   ', '…', '...', ' . ', '?']) tl.userSaid(chatId, blank);
+    for (const blank of ['', '   ', '…', '...', ' . ', '?']) {
+      const turn = tl.beginTurn(chatId, 'user');
+      turn.set(blank);
+      turn.finish();
+    }
     expect(messages(events)).toEqual([]);
   });
 

@@ -67,7 +67,7 @@ import type { WhisperBackend } from './whisper.js';
 import { AddressGate } from './address-gate.js';
 import { mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
 import type { SessionInit, SessionState } from './session.js';
-import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
+import type { VoiceSessionLike, VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
 import { GEMINI_CONTEXT_COMPRESSION } from './voiceContext.js';
@@ -351,6 +351,8 @@ export class GeminiLiveSession implements VoiceSessionLike {
   // --- the chat timeline (spec/07 § Keeping voice and text as one conversation) ---
   /** The current utterance has been written into the chat. */
   private userWritten = false;
+  /** The user's words this turn, in the chat from their first words and grown as they stream. */
+  private userTurn?: VoiceTurnWriter;
   /** The reply being spoken now, streaming into the chat. */
   private reply?: SpokenReply;
   /** The reply before it, over for Gemini and maybe still playing on the surface. */
@@ -839,8 +841,10 @@ export class GeminiLiveSession implements VoiceSessionLike {
       }
       this.inputTranscriptBuf += heard;
       this.turnHadInput = true;
-      // The words so far, live — the call bar shows them while the user talks.
+      // The words so far, live — in the chat as they are heard.
       if (this.state === 'listening') this.setState('transcribing');
+      this.userTurn ??= this.deps.timeline.beginTurn(this.call.chatId, 'user');
+      this.userTurn.set(this.inputTranscriptBuf);
       this.deps.sendAudio({
         type: 'audio.transcript_partial',
         sessionId: this.init.sessionId,
@@ -1029,6 +1033,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
     this.turnHadAudioOut = false;
     this.turnInterrupted = false;
     this.userWritten = false;
+    this.userTurn = undefined;
     this.turnStartedAt = 0;
     this.turnModelText = '';
     this.turnAudioChunks = 0;
@@ -1109,13 +1114,13 @@ export class GeminiLiveSession implements VoiceSessionLike {
     );
   }
 
-  /** Write the finished utterance into the chat, once, and tell the surface it is final. */
+  /** Settle the finished utterance in the chat, once, and tell the surface it is final. */
   private commitUserWords(): void {
     if (!this.turnHadInput || this.userWritten) return;
     this.userWritten = true;
     const text = this.inputTranscriptBuf.trim();
     if (text.length === 0) return;
-    this.deps.timeline.userSaid(this.call.chatId, text);
+    this.userTurn?.finish();
     this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.init.sessionId, text });
     // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
     this.deps.link.answerPermission(this.call.chatId, text);
@@ -1123,7 +1128,9 @@ export class GeminiLiveSession implements VoiceSessionLike {
 
   /** The reply being spoken now, begun on its first words or audio. */
   private spokenReply(): SpokenReply {
-    this.reply ??= new SpokenReply(() => this.deps.timeline.beginReply(this.call.chatId));
+    this.reply ??= new SpokenReply(() =>
+      this.deps.timeline.beginTurn(this.call.chatId, 'assistant'),
+    );
     return this.reply;
   }
 

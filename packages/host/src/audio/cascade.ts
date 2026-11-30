@@ -34,7 +34,7 @@ import type { TurnDetector } from './smartTurn.js';
 import { SMART_TURN_SAMPLE_RATE } from './smartTurn.js';
 import type { SessionInit, SessionState } from './session.js';
 import { DEFAULT_ADDRESS_WORD, isAddressed } from './session.js';
-import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
+import type { VoiceSessionLike, VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import {
   addTokens,
@@ -145,6 +145,8 @@ export class CascadeSession implements VoiceSessionLike {
   private utteranceMs = 0;
   private liveStream?: LiveTranscriptStream;
   private lastPartial = '';
+  /** The utterance being spoken, in the chat from its first words (once they are for Patch). */
+  private userTurn?: VoiceTurnWriter;
   /** The VAD has reported the end: we wait for Smart Turn (when present) to say the user has finished. */
   private pausedMs: number | null = null;
   private pauseChecking = false;
@@ -449,6 +451,8 @@ export class CascadeSession implements VoiceSessionLike {
     this.preroll = [];
     this.prerollMs = 0;
     this.lastPartial = '';
+    this.userTurn?.finish();
+    this.userTurn = undefined;
     if (this.phase === 'responding' || this.reply?.playing() || this.lastReply?.playing()) {
       this.bargeIn();
     }
@@ -464,6 +468,7 @@ export class CascadeSession implements VoiceSessionLike {
       (text) => {
         if (!this.inSpeech || text === this.lastPartial) return;
         this.lastPartial = text;
+        this.liveWords(text);
         this.d.sendAudio({
           type: 'audio.transcript_partial',
           sessionId: this.init.sessionId,
@@ -472,6 +477,27 @@ export class CascadeSession implements VoiceSessionLike {
       },
       (message) =>
         this.stageFailed('whisper_unavailable', new Error(`Live transcript failed: ${message}`)),
+    );
+  }
+
+  /** The words so far of the utterance, into the chat once they are for Patch. */
+  private liveWords(text: string): void {
+    if (this.userTurn === undefined) {
+      if (modeRequiresAddress(this.mode) && !this.addressed(text)) return;
+      this.userTurn = this.d.timeline.beginTurn(this.call.chatId, 'user');
+    }
+    this.userTurn.set(text);
+  }
+
+  private addressed(text: string): boolean {
+    return isAddressed(
+      text,
+      this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
+      this.state === 'speaking'
+        ? 0
+        : this.lastSpokeAt === undefined
+          ? undefined
+          : this.now() - this.lastSpokeAt,
     );
   }
 
@@ -521,15 +547,22 @@ export class CascadeSession implements VoiceSessionLike {
     this.utteranceEndedAt = this.now();
     this.firstAudioLogged = false;
     this.setState('transcribing');
-    await this.hear(pcm, seconds);
+    const turn = this.userTurn;
+    this.userTurn = undefined;
+    await this.hear(pcm, seconds, turn);
   }
 
-  private async hear(pcm: Int16Array, seconds: number): Promise<void> {
+  private async hear(
+    pcm: Int16Array,
+    seconds: number,
+    turn: VoiceTurnWriter | undefined,
+  ): Promise<void> {
     let text: string;
     const sttStart = this.now();
     try {
       text = (await this.d.stt.transcribe(pcm, { priority: 'final' })).trim();
     } catch (err) {
+      turn?.finish();
       this.stageFailed('whisper_unavailable', err);
       this.setState('listening');
       return;
@@ -545,26 +578,18 @@ export class CascadeSession implements VoiceSessionLike {
     });
     if (this.closed) return;
     if (text === '' || isNoiseTranscript(text)) {
+      turn?.finish();
       this.setState('listening');
       return;
     }
-    await this.userSaid(text);
+    await this.userSaid(text, turn);
   }
 
   /** A finished utterance of the user's. */
-  private async userSaid(text: string): Promise<void> {
-    if (
-      modeRequiresAddress(this.mode) &&
-      !isAddressed(
-        text,
-        this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
-        this.state === 'speaking'
-          ? 0
-          : this.lastSpokeAt === undefined
-            ? undefined
-            : this.now() - this.lastSpokeAt,
-      )
-    ) {
+  private async userSaid(text: string, turn?: VoiceTurnWriter): Promise<void> {
+    if (modeRequiresAddress(this.mode) && !this.addressed(text)) {
+      // Words that were addressed as they began and no longer are stay as they were heard.
+      turn?.finish();
       this.d.sendAudio({
         type: 'audio.transcript_final',
         sessionId: this.init.sessionId,
@@ -575,7 +600,9 @@ export class CascadeSession implements VoiceSessionLike {
       return;
     }
     this.turns += 1;
-    this.d.timeline.userSaid(this.call.chatId, text);
+    const written = turn ?? this.d.timeline.beginTurn(this.call.chatId, 'user');
+    written.set(text);
+    written.finish();
     this.d.sendAudio({ type: 'audio.transcript_final', sessionId: this.init.sessionId, text });
     // A spoken yes / no answers a waiting permission (spec/07 § Permission prompts during voice).
     this.d.link.answerPermission(this.call.chatId, text);
@@ -749,7 +776,10 @@ export class CascadeSession implements VoiceSessionLike {
   // --- speech ---------------------------------------------------------------
 
   private spokenReply(): SpokenReply {
-    this.reply ??= new SpokenReply(() => this.d.timeline.beginReply(this.call.chatId), this.now);
+    this.reply ??= new SpokenReply(
+      () => this.d.timeline.beginTurn(this.call.chatId, 'assistant'),
+      this.now,
+    );
     return this.reply;
   }
 

@@ -31,8 +31,7 @@ export function fakeVoiceAgent(): Pick<
       return ws;
     } as unknown as AudioServerOptions['geminiWsCtor'],
     makeTimeline: () => ({
-      userSaid() {},
-      beginReply: () => ({ set() {}, finish() {} }),
+      beginTurn: () => ({ set() {}, finish() {} }),
     }),
     voiceAgentLink: fakeVoiceAgentLink().link,
     voiceToolbox: emptyToolbox(),

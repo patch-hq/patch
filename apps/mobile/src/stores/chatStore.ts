@@ -1266,11 +1266,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
                     e.seq === event.seq &&
                     e.role === event.role &&
                     e.localId === undefined &&
-                    // A reply is the same message however its words have changed
-                    // (a spoken reply grows and is cut in place). A user turn is
-                    // the same text — or, for one this surface sent, the same
-                    // localId: a promoted echo keeps what was TYPED.
+                    // A reply is the same message however its words have changed,
+                    // and so are words spoken in a call (they grow and are cut in
+                    // place). A typed user turn is the same text — or, for one this
+                    // surface sent, the same localId: a promoted echo keeps what
+                    // was TYPED.
                     (event.role === 'assistant' ||
+                      (voice && !handoff) ||
                       e.content === text ||
                       (event.localId !== undefined &&
                         settledLocalIds.has(`${event.chatId}::${event.localId}`))),
@@ -1282,8 +1284,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
               const updated = ownTimeline(event.chatId);
               updated[held] = {
                 ...updated[held]!,
-                // A user's message keeps what was typed; a reply is as last written.
-                ...(event.role === 'assistant' ? { content: text } : {}),
+                // A typed message keeps what was typed; a reply, and words spoken
+                // in a call, are as last written.
+                ...(event.role === 'assistant' || (voice && !handoff) ? { content: text } : {}),
                 ...(voice ? { voice: true } : {}),
                 ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
               };

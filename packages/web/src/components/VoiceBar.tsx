@@ -224,14 +224,13 @@ function ConnectingLabel({ word }: { word: 'Connecting' | 'Lost contact' }): JSX
   );
 }
 
-/** The second line: words in flight, a dropped utterance, or the hands-free hint. */
+/** The second line: a dropped utterance, or the hands-free hint. */
 function callNote(
   call: { mode: AudioSessionMode; phase: string; transcript: string; unaddressed: string | null },
   state: Line['state'],
   word: string,
 ): string | null {
   if (state === 'connecting' || state === 'reconnecting' || state === 'paused') return null;
-  if (call.transcript !== '') return `You: ${call.transcript}`;
   if (call.unaddressed !== null) {
     return `Heard “${call.unaddressed}” — not addressed, so not sent`;
   }

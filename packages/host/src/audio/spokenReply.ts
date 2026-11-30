@@ -9,7 +9,7 @@
 // taken from how much of the audio had played, which runs in real time from
 // the reply's first audio chunk (`cut`).
 
-import type { VoiceReplyWriter } from './voice-session-like.js';
+import type { VoiceTurnWriter } from './voice-session-like.js';
 import { heardPart } from './voiceAgent.js';
 
 /** Audio from every voice agent provider reaches the surface as 24 kHz PCM. */
@@ -19,9 +19,9 @@ const SAMPLES_PER_MS = 24;
 const CUT_MARK = '…';
 
 export class SpokenReply {
-  private readonly begin: () => VoiceReplyWriter;
+  private readonly begin: () => VoiceTurnWriter;
   /** Begun on the reply's first words: audio alone writes nothing into the chat. */
-  private writer?: VoiceReplyWriter;
+  private writer?: VoiceTurnWriter;
   private readonly now: () => number;
   private words = '';
   private firstAudioAt = 0;
@@ -34,7 +34,7 @@ export class SpokenReply {
   /** Cut off before any of its text arrived: how much of its audio was heard. */
   private cutAt?: number;
 
-  constructor(begin: () => VoiceReplyWriter, now: () => number = Date.now) {
+  constructor(begin: () => VoiceTurnWriter, now: () => number = Date.now) {
     this.begin = begin;
     this.now = now;
   }

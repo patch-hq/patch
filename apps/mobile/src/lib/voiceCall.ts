@@ -508,9 +508,8 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       break;
     case 'audio.transcript_partial':
       heardSomething();
-      // Live interim STT — the call bar shows it as the trailing line of the
-      // running transcript until the committed turn lands over the main WS.
-      // The voice model streams faster than real time, so the host calls the
+      // The words themselves reach the chat from the host; here they only mean
+      // the user is speaking. The voice model streams faster than real time, so the host calls the
       // turn finished (tts_end → listening) while seconds of it are still
       // queued on the phone. The model then has nothing to interrupt and sends
       // no barge_in, so the user's words must stop the playback here. Not in
@@ -523,15 +522,13 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
         flushCallPlayback();
       }
       useVoiceStore.getState().setCallPhase('transcribing');
-      useVoiceStore.getState().setCallTranscriptPartial(frame.text);
       break;
     case 'audio.transcript_final':
       heardSomething();
-      // Final for this utterance; the committed user turn arrives as a normal
-      // chat.message, so drop the interim line. The host has moved to
+      // Final for this utterance; the committed user turn is the chat's own
+      // message. The host has moved to
       // 'thinking' (it emits audio.state), but set it here too so the UI
       // advances even if that frame is reordered or lost.
-      useVoiceStore.getState().setCallTranscriptPartial('');
       if (frame.addressed === false) {
         // Heard but not sent (spec/07 § Session modes): no turn is coming, so
         // the phase goes straight back to listening and the words are shown
@@ -771,7 +768,6 @@ export function pauseVoiceCall(reason: PauseReason = 'button'): void {
   void pauseDirectCall();
   store.setCallPaused(reason);
   store.setCallReconnecting(false);
-  store.setCallTranscriptPartial('');
   store.setCallUnaddressed(null);
   store.setError(null);
   console.log(`[patch-voice] call paused (${reason})`);

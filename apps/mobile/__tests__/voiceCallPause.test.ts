@@ -83,7 +83,6 @@ beforeEach(() => {
     callMuted: false,
     callError: null,
     callPhase: 'connecting',
-    callTranscriptPartial: null as unknown as string,
   });
   useUiStore.setState({ errors: [] });
 });

@@ -70,7 +70,7 @@ import {
   type DeviceVoiceDeps,
 } from './deviceVoice.js';
 import { MIN_VOICEPRINT_SECONDS } from './speakerId.js';
-import type { VoiceTimeline } from './voice-session-like.js';
+import type { VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
 import { OPENAI_TRUNCATION } from './voiceContext.js';
@@ -254,6 +254,12 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
   private lastSpokeAt?: number;
   private partialByItem = new Map<string, string>();
+  /**
+   * The user's words in the chat, one message per spoken item, from the first
+   * words that are addressed. Not on a speaker-recognising call: who spoke is
+   * settled before their words are written, so those are written whole.
+   */
+  private turnByItem = new Map<string, VoiceTurnWriter>();
   // Per-response bookkeeping, reset on every response.done.
   private responseHadAudio = false;
   private responseHadToolCall = false;
@@ -696,6 +702,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
         const text = (this.partialByItem.get(id) ?? '') + (ev.delta ?? '');
         this.partialByItem.set(id, text);
         if (this.state === 'listening') this.setState('transcribing');
+        this.liveWords(id, text);
         this.deps.sendAudio({
           type: 'audio.transcript_partial',
           sessionId: this.init.sessionId,
@@ -708,6 +715,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
         return;
       case 'conversation.item.input_audio_transcription.failed':
         this.partialByItem.delete(ev.item_id ?? '');
+        this.settleTurn(ev.item_id ?? '');
         this.reportError(
           `OpenAI Realtime could not transcribe what was said: ${ev.error?.message ?? 'unknown'}`,
         );
@@ -866,7 +874,9 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
 
   /** The reply being generated now, begun on its first words or audio. */
   private spokenReply(): SpokenReply {
-    this.reply ??= new SpokenReply(() => this.deps.timeline.beginReply(this.call.chatId));
+    this.reply ??= new SpokenReply(() =>
+      this.deps.timeline.beginTurn(this.call.chatId, 'assistant'),
+    );
     return this.reply;
   }
 
@@ -940,6 +950,32 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     this.call.push(text, opts);
   }
 
+  /** The words so far of a spoken item, into the chat once they are for Patch. */
+  private liveWords(itemId: string, text: string): void {
+    if (this.gate) return;
+    let turn = this.turnByItem.get(itemId);
+    if (turn === undefined) {
+      if (modeRequiresAddress(this.mode) && !this.isAddressedNow(text)) return;
+      turn = this.deps.timeline.beginTurn(this.call.chatId, 'user');
+      this.turnByItem.set(itemId, turn);
+    }
+    turn.set(text);
+  }
+
+  /** The words of an item that will not change any more. */
+  private settleTurn(itemId: string): void {
+    this.turnByItem.get(itemId)?.finish();
+    this.turnByItem.delete(itemId);
+  }
+
+  private isAddressedNow(text: string): boolean {
+    return isAddressed(
+      text,
+      this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
+      this.lastSpokeAt === undefined ? undefined : Date.now() - this.lastSpokeAt,
+    );
+  }
+
   private onTranscript(itemId: string, text: string): void {
     // Recognising speakers: who said it is settled before the words are
     // written. The reply waits for the same thing, so nothing reorders.
@@ -950,13 +986,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     }
     this.partialByItem.delete(itemId);
     const addressed =
-      !modeRequiresAddress(this.mode) ||
-      text.length === 0 ||
-      isAddressed(
-        text,
-        this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
-        this.lastSpokeAt === undefined ? undefined : Date.now() - this.lastSpokeAt,
-      );
+      !modeRequiresAddress(this.mode) || text.length === 0 || this.isAddressedNow(text);
     this.deps.sendAudio({
       type: 'audio.transcript_final',
       sessionId: this.init.sessionId,
@@ -964,12 +994,15 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
       ...(addressed ? {} : { addressed: false }),
     });
     if (text.length === 0) {
+      this.settleTurn(itemId);
       this.releaseHeldReply();
       if (this.state === 'transcribing') this.setState('listening');
       return;
     }
     if (!addressed) {
-      // Heard, not for us: never a turn, and never context either.
+      // Heard, not for us: never a turn, and never context either. Words that
+      // were addressed as they began and no longer are stay as they were heard.
+      this.settleTurn(itemId);
       this.heldReply = '';
       this.awaitingUserWords = false;
       this.sendJson({ type: 'conversation.item.delete', item_id: itemId });
@@ -985,10 +1018,11 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     } else if (this.tape) {
       this.wordsByItem.set(itemId, text);
     }
-    this.deps.timeline.userSaid(
-      this.call.chatId,
-      this.gate ? `${this.speaker?.name ?? 'Unrecognised voice'}: ${text}` : text,
-    );
+    const turn =
+      this.turnByItem.get(itemId) ?? this.deps.timeline.beginTurn(this.call.chatId, 'user');
+    this.turnByItem.delete(itemId);
+    turn.set(this.gate ? `${this.speaker?.name ?? 'Unrecognised voice'}: ${text}` : text);
+    turn.finish();
     // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
     this.deps.link.answerPermission(this.call.chatId, text);
     this.releaseHeldReply();

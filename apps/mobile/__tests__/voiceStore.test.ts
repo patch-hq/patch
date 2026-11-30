@@ -81,11 +81,6 @@ describe('voiceStore', () => {
     expect(useVoiceStore.getState().callMuted).toBe(false);
   });
 
-  it('setCallTranscriptPartial updates the interim STT line', () => {
-    useVoiceStore.getState().setCallTranscriptPartial('partial words');
-    expect(useVoiceStore.getState().callTranscriptPartial).toBe('partial words');
-  });
-
   it('startVoiceNote records the mode (hold vs tap)', () => {
     useVoiceStore.getState().startVoiceNote('c1', 'hold');
     expect(useVoiceStore.getState().voiceNoteMode).toBe('hold');

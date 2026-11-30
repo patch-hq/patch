@@ -66,10 +66,7 @@ const init = (overrides: Partial<SessionInit> = {}): SessionInit => ({
 
 const timeline = () => ({
   log: [] as string[],
-  userSaid(chatId: string, text: string) {
-    this.log.push(`user:${chatId}:${text}`);
-  },
-  beginReply(chatId: string) {
+  beginTurn(chatId: string, role: 'user' | 'assistant') {
     let text = '';
     let logged = '';
     return {
@@ -79,7 +76,7 @@ const timeline = () => ({
       finish: () => {
         if (text === logged) return;
         logged = text;
-        this.log.push(`reply:${chatId}:${text}`);
+        this.log.push(`${role === 'user' ? 'user' : 'reply'}:${chatId}:${text.trim()}`);
       },
     };
   },

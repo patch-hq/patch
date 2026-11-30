@@ -652,7 +652,10 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       return;
     }
     this.turns += 1;
-    this.deps.timeline.userSaid(this.call.chatId, text);
+    // ElevenLabs gives the user's words once, whole: that is when they reach the chat.
+    const turn = this.deps.timeline.beginTurn(this.call.chatId, 'user');
+    turn.set(text);
+    turn.finish();
     // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
     this.deps.link.answerPermission(this.call.chatId, text);
     this.setState('thinking');
@@ -672,7 +675,9 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   /** The reply being spoken now, begun on its first words or audio. */
   private spokenReply(): SpokenReply {
     this.settleInterrupted(undefined);
-    this.reply ??= new SpokenReply(() => this.deps.timeline.beginReply(this.call.chatId));
+    this.reply ??= new SpokenReply(() =>
+      this.deps.timeline.beginTurn(this.call.chatId, 'assistant'),
+    );
     return this.reply;
   }
 

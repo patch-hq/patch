@@ -89,7 +89,6 @@ export function CallStrip(): React.ReactElement | null {
   const router = useRouter();
   const session = useVoiceStore((s) => s.activeSession);
   const muted = useVoiceStore((s) => s.callMuted);
-  const partial = useVoiceStore((s) => s.callTranscriptPartial);
   const phase = useVoiceStore((s) => s.callPhase);
   const mode = useVoiceStore((s) => s.callMode);
   const unaddressed = useVoiceStore((s) => s.callUnaddressed);
@@ -118,11 +117,9 @@ export function CallStrip(): React.ReactElement | null {
       ? null
       : directFailure !== null
         ? directFailure
-        : partial.length > 0
-          ? `You: ${partial}`
-          : unaddressed !== null
-            ? `Heard “${unaddressed}” — not addressed, so not sent`
-            : hint;
+        : unaddressed !== null
+          ? `Heard “${unaddressed}” — not addressed, so not sent`
+          : hint;
 
   return (
     <View
@@ -301,11 +298,9 @@ export function CallStrip(): React.ReactElement | null {
           testID={
             directFailure !== null
               ? 'call-direct-failure'
-              : partial.length > 0
-                ? 'call-partial'
-                : unaddressed !== null
-                  ? 'call-unaddressed'
-                  : 'call-hint'
+              : unaddressed !== null
+                ? 'call-unaddressed'
+                : 'call-hint'
           }
           style={{
             color: directFailure !== null ? fixed.stripOn : fixed.stripText,

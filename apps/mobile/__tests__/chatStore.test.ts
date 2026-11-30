@@ -173,6 +173,21 @@ describe('mobile chatStore', () => {
     expect(tl?.[0]?.deliveryPending).toBe(false);
   });
 
+  it('the user’s spoken words are one message that grows in place as the host rewrites it', () => {
+    const store = useChatStore.getState();
+    const said = (seq: number, role: 'user' | 'assistant', content: string) =>
+      store.applyEvent({ type: 'chat.message', chatId: 'c1', seq, role, content });
+    said(4, 'user', '[voice • mobile] read me');
+    said(5, 'assistant', 'agent message');
+    said(4, 'user', '[voice • mobile] read me the news');
+    const tl = (useChatStore.getState().timelines['c1'] ?? []).filter((e) => e.kind === 'message');
+    expect(tl.map((e) => [e.seq, e.content])).toEqual([
+      [4, 'read me the news'],
+      [5, 'agent message'],
+    ]);
+    expect(tl[0]?.voice).toBe(true);
+  });
+
   it('reconciles a voice echo against the daemon-tagged persisted copy + marks it voice', () => {
     const store = useChatStore.getState();
     store.appendLocalUserMessage('c1', 'read me the news', 'L9');

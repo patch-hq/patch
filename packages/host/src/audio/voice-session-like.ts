@@ -21,17 +21,18 @@ import type { EngineCosting } from './voiceCost.js';
  * surface kind is already known to whoever built it).
  */
 export interface VoiceTimeline {
-  /** The user's finished utterance, as their message on `chatId`. */
-  userSaid(chatId: string, text: string): void;
-  /** Start the fast voice's reply on `chatId`, streamed as it is spoken. */
-  beginReply(chatId: string): VoiceReplyWriter;
+  /**
+   * One spoken turn on `chatId` — the user's or the voice's — as one message in
+   * the chat from its first words, grown in place as they stream.
+   */
+  beginTurn(chatId: string, role: 'user' | 'assistant'): VoiceTurnWriter;
 }
 
-export interface VoiceReplyWriter {
+export interface VoiceTurnWriter {
   /**
-   * The reply's whole text as it stands. The first call puts the reply into the
-   * chat as one message; every later call (more words, a cut, a provider's
-   * correction) changes that same message in place.
+   * The turn's whole text as it stands. The first call with words puts the turn
+   * into the chat as one message; every later call (more words, a cut, a
+   * provider's correction) changes that same message in place.
    */
   set(text: string): void;
   /** Nothing more will change: write the last text now. */

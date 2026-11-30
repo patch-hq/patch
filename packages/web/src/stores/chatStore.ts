@@ -430,7 +430,7 @@ interface ChatState {
     localId: string,
     folder?: string,
     attachments?: AttachmentRef[],
-    opts?: { dedupeAgainstPersisted?: boolean; localAttachments?: LocalAttachment[] },
+    opts?: { localAttachments?: LocalAttachment[] },
   ): void;
   /** Patch an outgoing turn (matched by `localId`) — upload progress, refs. */
   patchLocalMessage(chatId: string, localId: string, patch: Partial<ChatEventEntry>): void;
@@ -2350,11 +2350,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
                     e.kind === 'message' &&
                     e.seq === event.seq &&
                     e.role === event.role &&
-                    // A reply is the same message however its words have changed
-                    // (a spoken reply grows and is cut in place); a user turn
-                    // must also be the same text, as replayed history can carry
-                    // seqs that collide with a live one.
-                    (event.role === 'assistant' || e.content === content) &&
+                    // A reply is the same message however its words have changed,
+                    // and so are words spoken in a call (they grow and are cut in
+                    // place); a typed user turn must also be the same text, as
+                    // replayed history can carry seqs that collide with a live one.
+                    (event.role === 'assistant' || spoken || e.content === content) &&
                     e.localId === undefined &&
                     e.streaming !== true,
                 )
@@ -2365,8 +2365,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
               const updated = [...list];
               updated[held] = {
                 ...updated[held]!,
-                // A user's message keeps what was typed; a reply is as last written.
-                ...(event.role === 'assistant' ? { content } : {}),
+                // A typed message keeps what was typed; a reply, and words spoken
+                // in a call, are as last written.
+                ...(event.role === 'assistant' || spoken ? { content } : {}),
                 ...(spoken ? { voice: true } : {}),
                 ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
                 ...(event.attachments && event.attachments.length > 0
@@ -3173,29 +3174,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   addLocalMessage(chatId, content, localId, folder, attachments, opts) {
     const state = get();
-    if (opts?.dedupeAgainstPersisted) {
-      // Voice call echo only (`opts.dedupeAgainstPersisted`): this fires when
-      // the client's OWN transcript-final event lands, which races the
-      // host's persisted `chat.message` broadcast for the same spoken turn
-      // arriving over the main WS first (the host mints its own localId for
-      // the injected turn, unrelated to this client's one, so the reconcile
-      // match above has nothing to fold into and pushes it as a plain entry).
-      // Without this guard this call then adds an undeduped second copy. NOT
-      // applied to typed sends (the default/composer path): those always call
-      // this BEFORE the message reaches the server, so a same-content
-      // persisted entry found there is a genuinely distinct earlier message,
-      // not this race — suppressing it would silently drop a legitimate
-      // repeat send.
-      const existing = state.timelines[chatId];
-      const alreadyPersisted = existing?.some(
-        (e) =>
-          e.kind === 'message' &&
-          e.role === 'user' &&
-          e.content === content &&
-          e.localId === undefined,
-      );
-      if (alreadyPersisted) return;
-    }
     const list = state.timelines[chatId] ? [...state.timelines[chatId]] : [];
     const local = opts?.localAttachments ?? [];
     list.push({
@@ -3207,9 +3185,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       role: 'user',
       content,
       localId,
-      // The live echo of words said in a call (the only caller that dedupes against the
-      // persisted copy) is a spoken message from the first frame.
-      ...(opts?.dedupeAgainstPersisted ? { voice: true } : {}),
       // spec/12: every optimistic send starts delivery-pending until the surface
       // observes it take effect (ack / queued / running / reply / error). A
       // turn with local files to upload starts in the upload state instead:

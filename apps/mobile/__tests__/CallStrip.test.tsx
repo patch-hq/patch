@@ -50,7 +50,6 @@ function call(extra: Partial<ReturnType<typeof useVoiceStore.getState>> = {}): v
     callMuted: false,
     callError: null,
     callPhase: 'listening',
-    callTranscriptPartial: '',
     callMode: 'call',
     callUnaddressed: null,
     callConnectedAt: T0,
@@ -170,12 +169,10 @@ describe('CallStrip', () => {
     expect(queryHost(r.root, byTestId('call-connecting'))).toBeNull();
   });
 
-  it('shows the live words, then the unaddressed line only when there are none', () => {
-    call({ callMode: 'hands-free', callUnaddressed: 'old', callTranscriptPartial: 'patch hi' });
+  it('carries no live words: the call’s words are in the chat, the strip shows the unaddressed line', () => {
+    call({ callMode: 'hands-free', callUnaddressed: 'old' });
     const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-partial')))).toBe('You: patch hi');
-    expect(queryHost(r.root, byTestId('call-unaddressed'))).toBeNull();
-    actSync(() => useVoiceStore.setState({ callTranscriptPartial: '' }));
+    expect(queryHost(r.root, byTestId('call-partial'))).toBeNull();
     expect(textOf(findHost(r.root, byTestId('call-unaddressed')))).toContain('not addressed');
   });
 
@@ -196,7 +193,7 @@ describe('CallStrip', () => {
   });
 
   it('a failed call shows the reason and Retry, and End still works', () => {
-    call({ callError: 'Call dropped — the audio connection closed', callTranscriptPartial: 'x' });
+    call({ callError: 'Call dropped — the audio connection closed' });
     const r = renderRN(<CallStrip />);
     expect(textOf(findHost(r.root, byTestId('call-phase')))).toBe('Call problem');
     expect(textOf(findHost(r.root, byTestId('call-error')))).toContain('Call dropped');
@@ -215,7 +212,7 @@ describe('CallStrip', () => {
   });
 
   it('a paused call reads Paused with Resume and End, and nothing else', () => {
-    call({ callPaused: 'headphones', callTranscriptPartial: 'x' });
+    call({ callPaused: 'headphones' });
     const r = renderRN(<CallStrip />);
     expect(textOf(findHost(r.root, byTestId('call-paused')))).toBe('Paused');
     expect(queryHost(r.root, byTestId('call-wave'))).toBeNull();

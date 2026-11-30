@@ -113,8 +113,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
   ): Promise<number> {
     const handle = await startAudioServer({
       makeTimeline: () => ({
-        userSaid() {},
-        beginReply: () => ({ set() {}, finish() {} }),
+        beginTurn: () => ({ set() {}, finish() {} }),
       }),
       voiceAgentLink: fakeVoiceAgentLink().link,
       voiceToolbox: emptyToolbox(),

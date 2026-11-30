@@ -97,7 +97,6 @@ beforeEach(() => {
     callMuted: false,
     callError: null,
     callPhase: 'connecting',
-    callTranscriptPartial: '',
     callMode: 'call',
     callConnectedAt: null,
     callReconnectingSince: null,

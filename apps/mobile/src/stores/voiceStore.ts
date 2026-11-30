@@ -85,7 +85,6 @@ interface VoiceState {
   /** Live call phase driven by the host `audio.state` frames (+ tts_end → listening). */
   callPhase: CallPhase;
   /** Live (interim) STT transcript for the in-flight call utterance. */
-  callTranscriptPartial: string;
   /**
    * Mode of the open session (spec/07 § Session modes). `hands-free` is the
    * line left open for plastering a wall or a long drive: it never ends itself
@@ -154,7 +153,6 @@ interface VoiceState {
   setMuted(m: boolean): void;
   setError(msg: string | null): void;
   setCallPhase(p: CallPhase): void;
-  setCallTranscriptPartial(t: string): void;
   setCallMode(t: AudioSessionMode): void;
   setCallUnaddressed(t: string | null): void;
   setCallAddressWord(w: string | null): void;
@@ -177,7 +175,6 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callMuted: false,
   callError: null,
   callPhase: 'connecting',
-  callTranscriptPartial: '',
   callMode: 'call',
   callUnaddressed: null,
   callConnectedAt: null,
@@ -207,7 +204,6 @@ export const useVoiceStore = create<VoiceState>((set) => ({
       callMuted: false,
       callError: null,
       callPhase: 'connecting',
-      callTranscriptPartial: '',
       callUnaddressed: null,
       callConnectedAt: null,
       callReconnectingSince: null,
@@ -271,9 +267,6 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setMuted(m) {
     set({ callMuted: m });
-  },
-  setCallTranscriptPartial(t) {
-    set({ callTranscriptPartial: t });
   },
   setCallMode(t) {
     set({ callMode: t, callUnaddressed: null });

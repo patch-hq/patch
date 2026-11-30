@@ -64,22 +64,25 @@ function makeInit(overrides: Partial<SessionInit> = {}): SessionInit {
 /** Records what a session writes into the chat timeline, in order. */
 export class FakeTimeline {
   log: string[] = [];
-  userSaid(chatId: string, text: string): void {
-    this.log.push(`user:${chatId}:${text}`);
-  }
-  beginReply(chatId: string): { set(text: string): void; finish(): void } {
+  /** Every text a turn was set to, as `role:text`: what the chat showed as it grew. */
+  writes: string[] = [];
+  beginTurn(
+    chatId: string,
+    role: 'user' | 'assistant',
+  ): { set(text: string): void; finish(): void } {
     let text = '';
     let logged = '';
-    this.log.push(`begin:${chatId}`);
+    if (role === 'assistant') this.log.push(`begin:${chatId}`);
     return {
       set: (t: string) => {
-        this.log.push(`delta:${t.slice(text.length)}`);
+        if (role === 'assistant') this.log.push(`delta:${t.slice(text.length)}`);
+        this.writes.push(`${role}:${t.trim()}`);
         text = t;
       },
       finish: () => {
         if (text === logged) return;
         logged = text;
-        this.log.push(`reply:${chatId}:${text.trim()}`);
+        this.log.push(`${role === 'user' ? 'user' : 'reply'}:${chatId}:${text.trim()}`);
       },
     };
   }
@@ -462,6 +465,23 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
     expect(audioEvents.some((e) => e.type === 'audio.tts_end')).toBe(true);
     expect(session.getState()).toBe('listening');
     expect(session.stats().turns).toBe(1);
+  });
+
+  test('the user’s words are in the chat from their first words and grow as they stream', async () => {
+    const { deps, lastWs, timeline } = makeDeps();
+    const session = new GeminiLiveSession(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'what time ' } } });
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'is it' } } });
+    expect(timeline.writes).toEqual(['user:what time', 'user:what time is it']);
+    // Still being said: nothing is settled until the turn ends.
+    expect(timeline.log.filter((l) => l.startsWith('user:'))).toEqual([]);
+    ws.serverSend({ serverContent: { turnComplete: true } });
+    await vi.waitFor(() =>
+      expect(timeline.log.filter((l) => l.startsWith('user:'))).toEqual([
+        `user:${makeInit().chatId}:what time is it`,
+      ]),
+    );
   });
 
   test('a <noise> turn is no input: nothing written to the chat and the model reply is dropped', async () => {

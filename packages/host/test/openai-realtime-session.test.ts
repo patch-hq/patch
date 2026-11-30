@@ -269,7 +269,7 @@ describe('OpenAIRealtimeSession', () => {
   });
 
   test('a full turn: partial words, final transcript, audio out, tts_end, back to listening', async () => {
-    const { deps, last, events, binary } = makeDeps();
+    const { deps, last, events, binary, timeline } = makeDeps();
     const session = new OpenAIRealtimeSession(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({
@@ -299,6 +299,12 @@ describe('OpenAIRealtimeSession', () => {
         .filter((e) => e.type === 'audio.transcript_partial')
         .map((e) => (e as { text: string }).text),
     ).toEqual(['hello ', 'hello there']);
+    // The same words grow in the chat as one message, settled by the final.
+    expect(timeline.writes.filter((w) => w.startsWith('user:'))).toEqual([
+      'user:hello',
+      'user:hello there',
+      'user:hello there',
+    ]);
     expect(events).toContainEqual({
       type: 'audio.transcript_final',
       sessionId: 'sess-1',
@@ -519,6 +525,27 @@ describe('OpenAIRealtimeSession', () => {
       ]);
       expect(ws.ofType('response.create')).toHaveLength(0);
       expect(session.stats().turns).toBe(0);
+    });
+
+    test('hands-free: words reach the chat once they are addressed, not before', async () => {
+      const { deps, last, timeline } = makeDeps();
+      const session = new OpenAIRealtimeSession(
+        makeInit({ mode: 'hands-free', addressWord: 'patch' }),
+        deps,
+      );
+      const ws = await open(session, last);
+      const delta = (item_id: string, d: string) =>
+        ws.serverSend({
+          type: 'conversation.item.input_audio_transcription.delta',
+          item_id,
+          delta: d,
+        });
+      delta('room', 'pass me ');
+      delta('room', 'the trowel');
+      expect(timeline.writes).toEqual([]);
+      delta('i3', 'Patch, ');
+      delta('i3', 'what time');
+      expect(timeline.writes).toEqual(['user:Patch,', 'user:Patch, what time']);
     });
 
     test('an addressed utterance becomes a turn: we ask the provider to answer', async () => {
