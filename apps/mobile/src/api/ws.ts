@@ -28,6 +28,7 @@ import {
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
 import { useChatStore } from '../stores/chatStore';
+import { noteCrumb } from '../lib/stallWatchdog';
 import { heldChatIds, heldCursor, saveEvents, saveResolution } from '../lib/transcriptCache';
 import { useFolderStore } from '../stores/folderStore';
 import { useHostRefusalStore } from '../stores/hostRefusalStore';
