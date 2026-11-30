@@ -161,8 +161,6 @@ The summary lands in the chat as one quiet line when the session ends — `Call 
 
 Everything the voice agent does and is given is in the chat. Each tool the voice runs (Patch's own and the MCP servers', on every engine and every surface) is written by the host into the chat's record as a tool call and its result (`chat.tool_call`, `chat.tool_result`), drawn as the one tool box (`14-design-web.md`): the tool in plain words, its source (`Voice` for Patch's own voice tools, the server's name for an MCP tool), the arguments, the result the voice received (collapsed, in full when opened) and the time. A tool that fails shows the failure as its result. A hand-off keeps its own row and is not repeated as a tool box.
 
-When a provider session is set up, the host also writes one collapsed entry, `What it was told`, straight after `Call started`: the instructions the voice was given (which end with the start context) and the list of tools with their descriptions. A call that moves to a new provider session writes it again for that session. It is one mechanism in the host's call (`VoiceAgentCall`), the same for Gemini, OpenAI, ElevenLabs and the local cascade.
-
 ### Call lines
 
 A call leaves quiet system lines in its chat, in the same style as the cost line, on every surface and kind of call (the voice agent, hands-free, a call to the Manager, a direct call):

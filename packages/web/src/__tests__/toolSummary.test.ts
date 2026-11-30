@@ -277,10 +277,7 @@ describe('toolCallSummary — tense', () => {
       'List open PRs',
     );
   });
-  it("names a voice call's opening entry, and shows its own tools by name", () => {
-    expect(toolCallSummary('mcp__voice__what_it_was_told', {}, undefined, true)).toBe(
-      'What it was told',
-    );
+  it("shows a voice call's own tools under Voice", () => {
     expect(toolSource('mcp__voice__find_chats')).toBe('Voice');
   });
 });
