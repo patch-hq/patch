@@ -1,5 +1,6 @@
 // Integration tests for the WebSocket hub and surface auth gate.
 
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -128,6 +129,8 @@ describe('WS hub auth gate', () => {
         JSON.stringify({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '1.0.0',
           auth: jwt,
         }),
@@ -322,6 +325,8 @@ describe('WS hub auth gate', () => {
         JSON.stringify({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         }),
@@ -1340,6 +1345,8 @@ describe('WS hub relay', () => {
         JSON.stringify({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         }),
@@ -1460,6 +1467,8 @@ describe('WS hub relay', () => {
       JSON.stringify({
         type: 'hello',
         clientType: 'surface-web',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
         clientVersion: '1.0.0',
         auth: jwt,
       }),
@@ -1559,6 +1568,8 @@ describe('WS hub relay', () => {
         JSON.stringify({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         }),
@@ -2010,6 +2021,8 @@ describe('going-away notice carries the version (spec/12)', () => {
         JSON.stringify({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '1.0.0',
           auth: jwt,
         }),

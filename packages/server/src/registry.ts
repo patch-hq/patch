@@ -353,23 +353,34 @@ export class Registry implements RevocationStoreInterface {
     this.flush();
   }
 
+  /** The live row a device already has, by its fixed identity; revoked rows do not count. */
+  surfaceIdForDevice(deviceId: string): string | undefined {
+    return this.state.surfaces.find((s) => s.revoked !== true && s.deviceId === deviceId)
+      ?.surfaceId;
+  }
+
   /**
-   * The row a device already has, by its fixed identity; revoked rows do not
-   * count. A row made before devices had an identity (so none stored) and
-   * carrying this kind and name is the same device's: it is taken over.
+   * A surface states who it is (its fixed device id and its device name) every
+   * time it connects. The row is updated in place. Any other live row holding
+   * the same device id is the same device listed twice: the one connecting now
+   * is kept and the others are revoked. Returns the ids revoked.
    */
-  surfaceIdForDevice(
-    deviceId: string,
-    surfaceKind: SurfaceKind,
-    label: string,
-  ): string | undefined {
-    const live = this.state.surfaces.filter((s) => s.revoked !== true);
-    return (
-      live.find((s) => s.deviceId === deviceId) ??
-      live.find(
-        (s) => s.deviceId === undefined && s.surfaceKind === surfaceKind && s.label === label,
-      )
-    )?.surfaceId;
+  recordDevice(surfaceId: string, deviceId: string, name: string): string[] {
+    const idx = this.state.surfaces.findIndex((s) => s.surfaceId === surfaceId);
+    const surface = this.state.surfaces[idx];
+    if (surface === undefined)
+      throw new Error(`Registry.recordDevice: unknown surface ${surfaceId}`);
+    const merged: string[] = [];
+    this.state.surfaces.forEach((s, i) => {
+      if (s.surfaceId === surfaceId || s.revoked === true || s.deviceId !== deviceId) return;
+      this.state.surfaces[i] = { ...s, revoked: true };
+      merged.push(s.surfaceId);
+    });
+    if (surface.deviceId !== deviceId || surface.label !== name || merged.length > 0) {
+      this.state.surfaces[idx] = { ...surface, deviceId, label: name };
+      this.flush();
+    }
+    return merged;
   }
 
   /**

@@ -21,6 +21,7 @@
 //   - handleHello: no account bootstrapped / missing auth token in hello
 //   - host hello rejected when attachHost isn't wired (InProcessHostLink)
 
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -252,9 +253,23 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
         ws.once('error', rej);
       });
       const send = (obj: unknown): void => ws.send(JSON.stringify(obj));
-      send({ type: 'hello', clientType: 'surface-web', clientVersion: '0.0.0-test', auth: jwt });
+      send({
+        type: 'hello',
+        clientType: 'surface-web',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
+        clientVersion: '0.0.0-test',
+        auth: jwt,
+      });
       await new Promise((r) => setTimeout(r, 100));
-      send({ type: 'hello', clientType: 'surface-web', clientVersion: '0.0.0-test', auth: jwt });
+      send({
+        type: 'hello',
+        clientType: 'surface-web',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
+        clientVersion: '0.0.0-test',
+        auth: jwt,
+      });
       const code = await new Promise<number>((resolve) => {
         ws.once('close', (c: number) => resolve(c));
       });
@@ -287,6 +302,8 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
         JSON.stringify({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         }),
@@ -899,6 +916,8 @@ describe('WS hub — auth edge cases', () => {
         JSON.stringify({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: 'whatever',
         }),
@@ -931,7 +950,15 @@ describe('WS hub — auth edge cases', () => {
       });
       const frames: string[] = [];
       ws.on('message', (data: Buffer) => frames.push(data.toString('utf8')));
-      ws.send(JSON.stringify({ type: 'hello', clientType: 'surface-web', clientVersion: '0.0.0' }));
+      ws.send(
+        JSON.stringify({
+          type: 'hello',
+          clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
+          clientVersion: '0.0.0',
+        }),
+      );
       const code = await new Promise<number>((resolve) => {
         ws.once('close', (c: number) => resolve(c));
       });
@@ -998,6 +1025,8 @@ describe('WS hub — auth edge cases', () => {
         JSON.stringify({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: 'not-a-real-jwt-at-all',
         }),
@@ -1036,6 +1065,8 @@ describe('WS hub — auth edge cases', () => {
         JSON.stringify({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         }),

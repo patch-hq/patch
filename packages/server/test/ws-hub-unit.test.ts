@@ -15,6 +15,7 @@
 // minimal EventEmitter-based FakeSocket — the same technique test/daemon-
 // link.test.ts uses for InboundHostLink.
 
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -150,7 +151,11 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
           log: typeof silentLogger,
         ) => Promise<unknown>;
       }
-    ).handleHello(fs as unknown as WebSocket, { type: 'hello', auth: jwt }, silentLogger);
+    ).handleHello(
+      fs as unknown as WebSocket,
+      { type: 'hello', auth: jwt, deviceId: 'd1', deviceName: 'Test' },
+      silentLogger,
+    );
     expect(conn).not.toBeNull();
     expect(calls).toBeGreaterThan(0);
   });
@@ -197,6 +202,8 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
         encode({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         } satisfies WireEvent),
@@ -239,6 +246,8 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
         encode({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         } satisfies WireEvent),
@@ -286,6 +295,8 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
           encode({
             type: 'hello',
             clientType: 'surface-web',
+            deviceId: randomUUID(),
+            deviceName: 'Test',
             clientVersion: '0.0.0-test',
             auth: jwt,
           } satisfies WireEvent),
@@ -331,6 +342,8 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
         encode({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         } satisfies WireEvent),
@@ -501,6 +514,8 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
         encode({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         } satisfies WireEvent),
@@ -516,6 +531,8 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
         encode({
           type: 'hello',
           clientType: 'surface-web',
+          deviceId: randomUUID(),
+          deviceName: 'Test',
           clientVersion: '0.0.0-test',
           auth: jwt,
         } satisfies WireEvent),

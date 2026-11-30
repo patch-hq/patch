@@ -51,7 +51,7 @@ export default function Pair(): React.ReactElement {
       // leaves the device.
       const code = parsePairingUri(raw);
       const { publicKey: devicePublicKey } = getOrCreateDeviceKeypair();
-      const { deviceId, label } = deviceIdentity();
+      const { deviceId, deviceName } = deviceIdentity();
       // Aim at the server the code names for the pairing call itself, and put
       // the old aim back if it does not work out.
       const before = getRoute();
@@ -66,7 +66,7 @@ export default function Pair(): React.ReactElement {
           devicePublicKey,
           clientType: 'surface-mobile',
           deviceId,
-          label,
+          label: deviceName,
         });
         saveCredential(res.credential);
         // Updates come from this server from the next launch (updateSource.ts).

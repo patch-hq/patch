@@ -3,7 +3,7 @@
 import React from 'react';
 import { render } from 'ink';
 import { loadConfig } from '../config.js';
-import { bearerToken } from '../auth.js';
+import { bearerToken, cliDevice } from '../auth.js';
 import { PatchWsClient } from '../transport/ws.js';
 import { buildTransport } from '../transport/index.js';
 import { accountChatsPath } from '../commands/_common.js';
@@ -94,6 +94,7 @@ export async function launchTui(opts: LaunchOptions): Promise<void> {
     bearer,
     clientType: 'surface-cli',
     clientVersion: '0.0.0',
+    ...cliDevice(),
   });
   // Best-effort connect — surface errors to status strip via state listener.
   ws.connect().catch(() => {

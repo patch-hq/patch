@@ -6,6 +6,7 @@
 // Only the push transport is injected — there is no way to assert against
 // Expo's push API from a test.
 
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -165,7 +166,16 @@ describe('chat completion — real server, real desktop socket', () => {
       ws.once('open', () => resolve());
       ws.once('error', reject);
     });
-    ws.send(encode({ type: 'hello', clientType: 'surface-web', clientVersion: '1', auth: jwt }));
+    ws.send(
+      encode({
+        type: 'hello',
+        clientType: 'surface-web',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
+        clientVersion: '1',
+        auth: jwt,
+      }),
+    );
     await log.waitForCount('auth.ok', 1);
     if (idleMs !== null) {
       ws.send(encode({ type: 'surface.input', idleMs, scope: 'system' }));

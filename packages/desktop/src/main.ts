@@ -2285,6 +2285,15 @@ function setupAutoUpdater(): void {
     await localHostProcess().restart();
   });
   ipcMain.handle('patch:local-host:default-name', () => friendlyComputerName());
+  // The page states this computer's identity on every connect (spec/10 § Surface
+  // linking). Synchronous: the preload needs it before the page's first frame.
+  ipcMain.on('patch:device-identity', (e) => {
+    try {
+      e.returnValue = { deviceId: machineId(), deviceName: friendlyComputerName() };
+    } catch (err) {
+      e.returnValue = { error: (err as Error).message };
+    }
+  });
   ipcMain.handle('patch:local-host:install', (_e, payload: { code?: unknown; name?: unknown }) =>
     installLocalHost({
       serverUrl: serverOrigin(SERVER_URL),

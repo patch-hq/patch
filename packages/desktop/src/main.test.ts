@@ -524,6 +524,14 @@ test('preload.ts exposes the patch bridge via contextBridge', () => {
   assert.match(src, /patch:start-voice-note/);
 });
 
+test("the page is given this computer's id and name for its hello", () => {
+  const preload = readFileSync(join(here, 'preload.ts'), 'utf8');
+  const main = readFileSync(join(here, 'main.ts'), 'utf8');
+  assert.match(preload, /sendSync\(['"]patch:device-identity['"]\)/);
+  assert.match(main, /ipcMain\.on\(['"]patch:device-identity['"]/);
+  assert.match(main, /deviceId: machineId\(\), deviceName: friendlyComputerName\(\)/);
+});
+
 test('preload.ts exposes pathForFile through webUtils.getPathForFile', () => {
   const src = readFileSync(join(here, 'preload.ts'), 'utf8');
   assert.match(src, /pathForFile\(file: File\): string/);

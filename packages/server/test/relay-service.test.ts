@@ -2,6 +2,7 @@
 // relay, the real server on a real port, and a device that knows only what the
 // pairing code carries.
 
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -158,6 +159,8 @@ describe('a device with only a pairing code', () => {
       encode({
         type: 'hello',
         clientType: 'surface-mobile',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
         clientVersion: '1',
         auth: phoneCredential,
       }),

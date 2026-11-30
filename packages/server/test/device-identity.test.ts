@@ -142,21 +142,6 @@ describe('device identity', () => {
       await h.app.close();
     }
   });
-
-  it('a device already listed before it had an identity takes over its old entry', async () => {
-    const h = await setup();
-    try {
-      h.registry.upsertSurface({
-        surfaceId: 'old-phone',
-        surfaceKind: 'mobile',
-        label: 'Fairphone 4',
-        issuedAt: 5,
-      });
-      expect(await pair(h, 'android-1', 'Fairphone 4')).toBe('old-phone');
-    } finally {
-      await h.app.close();
-    }
-  });
 });
 
 describe('merging the rows made before devices had an identity', () => {

@@ -79,13 +79,15 @@ async function startStack(): Promise<Stack> {
   registry.bootstrapAccount({ keypair: kp });
   registry.setDaemonKey({ hostId: HOST_ID, publicKey: kp.publicKey, issuedAt: Date.now() });
 
-  const mintSurface = (surfaceId: string): Promise<string> =>
-    mintSurfaceCredential({
+  const mintSurface = (surfaceId: string): Promise<string> => {
+    registry.upsertSurface({ surfaceId, surfaceKind: 'web', label: 'td3', issuedAt: 1 });
+    return mintSurfaceCredential({
       userPrivateKey: kp.privateKey,
       surfaceId,
       surfaceKind: 'web',
       label: 'td3',
     });
+  };
   const daemonKey = await mintDaemonKey({
     userPrivateKey: kp.privateKey,
     hostId: HOST_ID,

@@ -10,6 +10,7 @@
 // This exercises the REAL socket-close path: a genuine host `ws` socket
 // authenticates, starts a turn, then its socket is dropped.
 
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -126,7 +127,16 @@ describe('a host gone silent mid-turn makes its chats Host offline', () => {
     const ws = new WebSocket(`${url}/ws`);
     const log = new FrameLog(ws);
     await waitOpen(ws);
-    ws.send(encode({ type: 'hello', clientType: 'surface-web', clientVersion: '1', auth: jwt }));
+    ws.send(
+      encode({
+        type: 'hello',
+        clientType: 'surface-web',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
+        clientVersion: '1',
+        auth: jwt,
+      }),
+    );
     await log.waitForCount('auth.ok', 1);
     return { ws, log };
   }

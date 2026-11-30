@@ -40,6 +40,7 @@ import {
   verifySurfaceCredential,
   verifyDaemonKey,
   CredentialExpiredError,
+  isDeviceSurfaceKind,
   type SurfaceKind as AuthSurfaceKind,
 } from '@patch/auth';
 import type { Registry } from './registry.js';
@@ -1297,6 +1298,27 @@ export class WsHub {
       socket.send(encode({ type: 'auth.revoked', reason: 'surface revoked' }));
       serverClose(socket, CLOSE_AUTH_FAILED, 'revoked');
       return null;
+    }
+
+    // Every surface states who it is each time it connects, so a device paired
+    // before devices had an identity gets one here, by the same path as a new one.
+    if (!isDeviceSurfaceKind(claims.surface_kind)) {
+      if (hello.deviceId === undefined || hello.deviceName === undefined) {
+        log.warn(
+          { surfaceId: claims.surface_id, clientType: hello.clientType },
+          'hello rejected: no device identity',
+        );
+        serverClose(socket, CLOSE_BAD_FRAME, 'hello must carry deviceId and deviceName');
+        return null;
+      }
+      for (const merged of this.deps.registry.recordDevice(
+        claims.surface_id,
+        hello.deviceId,
+        hello.deviceName,
+      )) {
+        log.info({ surfaceId: claims.surface_id, merged }, 'device listed twice: merged');
+        this.terminateSurface(merged, 'surface merged into the same device');
+      }
     }
 
     const conn: ConnectedSurface = {

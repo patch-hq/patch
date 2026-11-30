@@ -9,7 +9,7 @@ import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, fail, getTransport, parseLimit, run } from './_common.js';
 import { resolveHost } from './hosts.js';
 import { loadConfig } from '../config.js';
-import { bearerToken } from '../auth.js';
+import { bearerToken, cliDevice } from '../auth.js';
 import { PatchWsClient } from '../transport/ws.js';
 import { UdsClient } from '../transport/uds.js';
 
@@ -63,6 +63,7 @@ export function registerLogsCommands(program: Command): void {
             bearer,
             clientType: 'surface-cli',
             clientVersion: '0.0.0',
+            ...cliDevice(),
             noAutoReconnect: true,
           });
           const eventTypes = [

@@ -19,6 +19,9 @@ export interface PatchWsOptions {
   bearer: string | null;
   clientType?: ClientType;
   clientVersion?: string;
+  /** This terminal's fixed identity and name, stated on every connect. */
+  deviceId: string;
+  deviceName: string;
   /** Initial reconnect delay (ms). Doubles up to maxBackoffMs. */
   initialBackoffMs?: number;
   maxBackoffMs?: number;
@@ -172,6 +175,8 @@ export class PatchWsClient {
       ...(this.opts.bearer !== null && this.opts.bearer !== undefined
         ? { auth: this.opts.bearer }
         : {}),
+      deviceId: this.opts.deviceId,
+      deviceName: this.opts.deviceName,
       ...(this.opts.clientType ? { clientType: this.opts.clientType } : {}),
       ...(this.opts.clientVersion ? { clientVersion: this.opts.clientVersion } : {}),
     });

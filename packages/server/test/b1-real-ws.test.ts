@@ -16,6 +16,7 @@
 // Anti-cheat: auth is the real @patch/auth EdDSA-JWT mint/verify against the
 // real registered Ed25519 key — no dev bypass, no hardcoded accept.
 
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -175,7 +176,14 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     const surfaceLog = new FrameLog(surface);
     await waitOpen(surface);
     surface.send(
-      encode({ type: 'hello', clientType: 'surface-web', clientVersion: '1', auth: surfaceJwt }),
+      encode({
+        type: 'hello',
+        clientType: 'surface-web',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
+        clientVersion: '1',
+        auth: surfaceJwt,
+      }),
     );
     await surfaceLog.waitForCount('auth.ok', 1);
     // Greeting: host currently offline.
@@ -231,7 +239,14 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     await waitOpen(bad);
     const badClose = waitClose(bad);
     bad.send(
-      encode({ type: 'hello', clientType: 'surface-web', clientVersion: '1', auth: badJwt }),
+      encode({
+        type: 'hello',
+        clientType: 'surface-web',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
+        clientVersion: '1',
+        auth: badJwt,
+      }),
     );
     expect(await badClose).toBe(4401);
 
@@ -245,7 +260,14 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     const good = connect(harness.url);
     await waitOpen(good);
     good.send(
-      encode({ type: 'hello', clientType: 'surface-web', clientVersion: '1', auth: goodJwt }),
+      encode({
+        type: 'hello',
+        clientType: 'surface-web',
+        deviceId: randomUUID(),
+        deviceName: 'Test',
+        clientVersion: '1',
+        auth: goodJwt,
+      }),
     );
     const ok = await waitFrame(good, 'auth.ok');
     expect(ok.type).toBe('auth.ok');
