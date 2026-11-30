@@ -24,7 +24,6 @@ export interface ChatDeliveryDeps {
     localId: string;
     voicePrefix?: string;
     revealTarget: boolean;
-    holdIfOffline?: boolean;
   }) => Promise<{ hostName: string } | undefined>;
   /** The audit record of a delivery made here. */
   emitWire?: (event: WireEvent) => void;
@@ -39,8 +38,6 @@ export interface ChatDeliveryRequest {
   voicePrefix?: string;
   /** A visible caller brings the recipient into view; hidden automation does not. */
   revealTarget: boolean;
-  /** A person's message (a voice call): a chat on an offline host holds it rather than refusing. */
-  holdIfOffline?: boolean;
 }
 
 /** `held` names the offline host the message waits for; absent: the chat has it. */
@@ -80,7 +77,6 @@ export function createChatDelivery(deps: ChatDeliveryDeps): DeliverToChat {
         message: delivered,
         localId: req.localId,
         revealTarget: req.revealTarget,
-        ...(req.holdIfOffline === true ? { holdIfOffline: true } : {}),
         ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
       });
       return held ? { held } : {};

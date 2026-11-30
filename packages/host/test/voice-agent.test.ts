@@ -311,6 +311,23 @@ describe('VoiceAgentCall', () => {
     expect(call.openHandoffs()).toBe(2);
   });
 
+  test('send_to_chat to a chat on an offline computer answers queued, with no hand-off waiting', async () => {
+    const { link } = fakeVoiceAgentLink({
+      sendToChat: async () => ({
+        ok: true,
+        name: 'Fix execution steps',
+        queued: false,
+        offline: true,
+      }),
+    });
+    const { call, engine } = makeCall(link);
+    call.attach(engine);
+    expect(await call.runTool(SEND_TO_CHAT_TOOL_NAME, { chat: 'fix', message: 'go' })).toBe(
+      "queued: Fix execution steps's computer is offline; it will get this when it's back",
+    );
+    expect(call.openHandoffs()).toBe(0);
+  });
+
   test('a chat’s reply that lands after the call ended reaches the user, in plain words', async () => {
     let reply!: (text: string) => void;
     const { link, afterHangup } = fakeVoiceAgentLink({

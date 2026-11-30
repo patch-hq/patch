@@ -313,7 +313,6 @@ export interface BuildOptions {
     voicePrefix?: string;
     /** A visible caller brings the recipient into view; hidden automation does not. */
     revealTarget: boolean;
-    holdIfOffline?: boolean;
   }) => Promise<{ hostName: string } | undefined>;
   /**
    * `patch_stop`'s cross-host sibling: resolves once the OWNING host has
@@ -2237,7 +2236,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         targetActivity !== null && targetActivity !== 'idle' && targetActivity !== 'errored';
       // Accepted, not finished: the sender is inside its own turn and must not
       // wait out the target's.
-      await deliverToChat!({
+      const delivery = await deliverToChat!({
         callerChatId,
         chatId,
         message,
@@ -2259,7 +2258,13 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
             targetWasArchived: true,
             note: 'The target chat was archived. The message un-archived it and it is running again.',
           }
-        : { ok: true, queued };
+        : delivery.held
+          ? {
+              ok: true,
+              queued: true,
+              note: `The computer that chat ${chatId} lives on is offline. The message is held and the chat will get it, in order, when the computer is back.`,
+            }
+          : { ok: true, queued };
     } catch (err) {
       releaseClaim();
       const code =
