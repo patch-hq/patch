@@ -183,6 +183,7 @@ import { draftLinkedChat, linkedChatError } from '../../src/lib/linkedChat';
 import { ContinuationDivider } from '../../src/components/ContinuationDivider';
 import { fixed, fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 import { startCall, startVoiceCall } from '../../src/lib/voiceCall';
+import { useVoiceStore } from '../../src/stores/voiceStore';
 import { startVideoCall } from '../../src/lib/callVideo';
 import { getWs } from '../../src/api/ws';
 import { ASK_USER_QUESTION, isQuestionRowCoveredByCard } from '../../src/lib/askUserQuestion';
@@ -589,6 +590,13 @@ function ChatDetailBody(): React.ReactElement {
   // Mirrors `followRef` into React state so the floating "scroll to bottom"
   // button can react to it — the ref alone doesn't trigger a re-render.
   const [showScrollToBottom, setShowScrollToBottom] = React.useState(false);
+  // A call is on in this chat, from this phone or another surface (spec/15 §
+  // Chat detail scroll behaviour): its live turns are the point of the view.
+  const callOn = useVoiceStore(
+    (s) =>
+      s.activeSession?.chatId === chatId ||
+      Object.values(s.remoteCalls).some((c) => c.chatId === chatId),
+  );
   const [showToBeginning, setShowToBeginning] = React.useState(false);
   // True between the user putting a finger on the list and the resulting
   // momentum settling. Follow mode is turned off ONLY inside that window — a
@@ -787,6 +795,20 @@ function ChatDetailBody(): React.ReactElement {
     setShowScrollToBottom(false);
     scrollToNewest(false);
   }, [timeline, scrollToNewest]);
+
+  // A call starting in this chat re-pins to the newest message, like a send;
+  // follow mode then carries the live turns as they grow in place.
+  // Keyed on `callOn` alone: scrollToNewest changes with every new row, and
+  // re-running then would pull a user who has scrolled up back down.
+  const scrollToNewestRef = React.useRef(scrollToNewest);
+  scrollToNewestRef.current = scrollToNewest;
+  React.useEffect(() => {
+    if (!callOn) return;
+    repinnedForSendRef.current = true;
+    followRef.current = true;
+    setShowScrollToBottom(false);
+    scrollToNewestRef.current(false);
+  }, [callOn]);
 
   // Re-arms on every content-size change this open has not yet settled from —
   // see `SETTLE_DEBOUNCE_MS` above.
@@ -1506,9 +1528,12 @@ function ChatDetailBody(): React.ReactElement {
               position: 'absolute',
               right: space.md,
               bottom: space.xl * 2,
-              width: 40,
+              minWidth: 40,
               height: 40,
               borderRadius: 20,
+              paddingHorizontal: callOn ? 10 : 0,
+              flexDirection: 'row',
+              gap: 4,
               backgroundColor: colors.paperRaised,
               borderWidth: 1,
               borderColor: colors.divider,
@@ -1521,6 +1546,7 @@ function ChatDetailBody(): React.ReactElement {
             }}
           >
             <ChevronDown size={20} color={colors.ink} />
+            {callOn ? <Text style={{ color: colors.ink, fontSize: 12 }}>new</Text> : null}
           </Pressable>
         ) : null}
         {showToBeginning ? (

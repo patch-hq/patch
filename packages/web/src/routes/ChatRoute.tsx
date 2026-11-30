@@ -23,6 +23,7 @@ import { useMarkChatNotificationsRead } from '../stores/notificationsStore.js';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { OpenableButton, OpenableLink } from '../components/OpenableLink.js';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
+import { useVoiceStore } from '../stores/voiceStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
 import { classifyTurnFailure } from '../lib/turnFailure.js';
@@ -737,6 +738,12 @@ export function ChatRoute({
   const streamRef = useRef<HTMLElement>(null);
   // Mirrors `followRef` for the floating down arrow (spec/14 § Main chat panel).
   const [showScrollDown, setShowScrollDown] = useState(false);
+  // A call is on in this chat, from this surface or another (spec/14 § Main
+  // chat panel — Scroll position): its live turns are the point of the view.
+  const callOn = useVoiceStore(
+    (s) =>
+      s.call?.chatId === chatId || Object.values(s.remoteCalls).some((c) => c.chatId === chatId),
+  );
   // The up arrow above it: jump straight to the first message of a long chat.
   const [showScrollUp, setShowScrollUp] = useState(false);
   const railPoints = useMemo(() => railMarkers(timeline), [timeline]);
@@ -1156,6 +1163,19 @@ export function ChatRoute({
       if (followRef.current) scrollToBottom();
     });
   }, [timeline]);
+
+  // A call starting in this chat re-pins to the bottom, like a send: the spoken
+  // turns arrive below the fold otherwise. From then on follow mode carries them
+  // (the ResizeObserver, so a turn growing in place counts as well as a new one)
+  // until the user scrolls up.
+  useEffect(() => {
+    if (!callOn) return;
+    followRef.current = true;
+    jumpRef.current = null;
+    restoreAnchorRef.current = null;
+    setShowScrollDown(false);
+    requestAnimationFrame(() => scrollToBottom());
+  }, [callOn]);
 
   // Sending a message re-pins to the bottom (spec/14 § Main chat panel): even if
   // the user had scrolled up to read history, their new turn — and the reply
@@ -2725,6 +2745,7 @@ export function ChatRoute({
                     }}
                   >
                     <ChevronDown size={18} aria-hidden="true" />
+                    {callOn ? <span className="scroll-down-new">new</span> : null}
                   </button>
                 </div>
               ) : null}
