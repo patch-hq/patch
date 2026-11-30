@@ -15,7 +15,7 @@ import {
   voiceBackendFor,
   voiceCatalogView,
   LOCAL_MODELS,
-  availableLocalModels,
+  localModelChoices,
   localModelOf,
   setupVoice,
   hostedAgent,
@@ -296,23 +296,73 @@ describe('telling a Local voice agent from a hosted one', () => {
   });
 });
 
-describe('Local models by account key', () => {
-  const chosen = { provider: 'openai' as const, id: 'gpt-5.4-mini' };
-
-  test('offers the models of each provider the account holds a key for', () => {
-    const ids = (keys: Parameters<typeof availableLocalModels>[0]) =>
-      availableLocalModels(keys, chosen).map((m) => m.id);
-    expect(ids({ anthropic: true })).toEqual([
-      'gpt-5.4-mini',
-      'claude-haiku-4-5',
-      'claude-sonnet-4-5',
-    ]);
-    expect(ids({ groq: true, openai: true })).toContain('openai/gpt-oss-20b');
-    expect(ids({ groq: true, openai: true })).not.toContain('claude-haiku-4-5');
+describe('Local models from the providers’ own lists', () => {
+  const chosen = { provider: 'openai' as const, id: 'gpt-6-luna' };
+  const host = (voiceCatalog: Record<string, unknown>) => [
+    { hostName: 'h', online: true, voiceCatalog: voiceCatalog as never },
+  ];
+  const listing = (...ids: string[]) => ({
+    at: 1,
+    localModels: ids.map((id) => ({ id, label: id })),
   });
 
-  test('the chosen model stays listed when its key is gone', () => {
-    expect(availableLocalModels({}, chosen).map((m) => m.id)).toEqual(['gpt-5.4-mini']);
+  test('offers what each keyed provider’s list holds, from the one price table', () => {
+    const { models, notes } = localModelChoices(
+      host({
+        anthropic: listing('claude-haiku-5-5', 'claude-sonnet-5-5'),
+        groq: listing('openai/gpt-oss-20b'),
+        openai: listing('gpt-6-luna'),
+      }),
+      { anthropic: true, groq: true, openai: true },
+      chosen,
+    );
+    expect(models.map((m) => m.id)).toEqual([
+      'gpt-6-luna',
+      'claude-haiku-5-5',
+      'claude-sonnet-5-5',
+      'openai/gpt-oss-20b',
+    ]);
+    expect(notes).toEqual([]);
+  });
+
+  test('a provider with no key contributes nothing, even if a host read it', () => {
+    const { models } = localModelChoices(
+      host({ anthropic: listing('claude-haiku-5-5'), openai: listing('gpt-6-luna') }),
+      { openai: true },
+      chosen,
+    );
+    expect(models.map((m) => m.id)).toEqual(['gpt-6-luna']);
+  });
+
+  test('a list that is loading or failed says so and offers no model', () => {
+    const { models, notes } = localModelChoices(
+      host({ groq: { at: 1, error: 'Groq model list failed: HTTP 401' } }),
+      { anthropic: true, groq: true },
+      { provider: 'groq', id: 'openai/gpt-oss-20b' },
+    );
+    expect(notes).toEqual([
+      "Loading Anthropic's models…",
+      "Could not read Groq's models: h: Groq model list failed: HTTP 401",
+    ]);
+    expect(models.map((m) => m.id)).toEqual(['openai/gpt-oss-20b']);
+  });
+
+  test('the chosen model stays listed when its key is gone or the provider dropped it', () => {
+    expect(localModelChoices([], {}, chosen).models.map((m) => m.id)).toEqual(['gpt-6-luna']);
+    expect(
+      localModelChoices(host({ openai: listing() }), { openai: true }, chosen).models.map(
+        (m) => m.id,
+      ),
+    ).toEqual(['gpt-6-luna']);
+  });
+
+  test('a model the provider lists that has no price is not offered', () => {
+    const { models } = localModelChoices(
+      host({ openai: listing('gpt-9-unpriced') }),
+      { openai: true },
+      chosen,
+    );
+    expect(models.map((m) => m.id)).toEqual(['gpt-6-luna']);
   });
 
   test('every model has a price, so a call is never costed as unknown', () => {
@@ -324,5 +374,11 @@ describe('Local models by account key', () => {
     expect(new Set(LOCAL_MODELS.map((m) => m.provider))).toEqual(
       new Set(['openai', 'gemini', 'anthropic', 'groq']),
     );
+    expect(new Set(LOCAL_MODELS.map((m) => m.id)).size).toBe(LOCAL_MODELS.length);
+  });
+
+  test('the current Claude models are offered, not the 4.5 generation', () => {
+    const claude = LOCAL_MODELS.filter((m) => m.provider === 'anthropic').map((m) => m.id);
+    expect(claude).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
   });
 });

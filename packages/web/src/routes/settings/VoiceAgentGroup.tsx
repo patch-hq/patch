@@ -16,7 +16,7 @@ import {
   toneFor,
   engineSetupLine,
   LOCAL_MODELS,
-  availableLocalModels,
+  localModelChoices,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
   hostedAgent,
@@ -541,7 +541,15 @@ function LocalAgentRows(): JSX.Element {
       : undefined;
   const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
   const keys = useAccountKeys();
-  const models = keys === null ? LOCAL_MODELS : availableLocalModels(keys, local.model);
+  const { models, notes } = localModelChoices(
+    Object.values(hosts).flatMap((h) =>
+      h.host
+        ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
+        : [],
+    ),
+    keys ?? {},
+    local.model,
+  );
   const modelKeyGap =
     keys === null
       ? null
@@ -562,8 +570,21 @@ function LocalAgentRows(): JSX.Element {
       <Row
         title="Answers with"
         sub={
-          modelKeyGap === null ? undefined : (
-            <SetupLine text={modelKeyGap} testid="voice-local-model-key" />
+          modelKeyGap === null && notes.length === 0 ? undefined : (
+            <>
+              {modelKeyGap === null ? null : (
+                <SetupLine text={modelKeyGap} testid="voice-local-model-key" />
+              )}
+              {notes.map((note) => (
+                <span
+                  key={note}
+                  className="set-sub-line set-sub-error"
+                  data-testid="voice-local-model-status"
+                >
+                  {note}
+                </span>
+              ))}
+            </>
           )
         }
         testid="voice-local-model-row"

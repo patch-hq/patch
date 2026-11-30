@@ -49,7 +49,7 @@ node scripts/voice-bench.mjs --server <server url> --host <host name> \
   could take the total past `--budget`. Set it near the provider's real price.
 - `--providers local` runs the Local voice agent (the host's own speech to text,
   text model and text to speech). `--local-stt`, `--local-model <provider>:<id>`
-  (for example `openai:gpt-5.4-nano`), `--local-tts` and `--local-voice` set its
+  (for example `openai:gpt-6-luna`), `--local-tts` and `--local-voice` set its
   choices for the run; any left out is the account's own Local setup. Pick engines
   the call line can price (Groq or on-host speech to text; a Scribe call has no
   price and the run stops on it), so the cost is real. Switching the provider is

@@ -7,7 +7,7 @@
 //   node scripts/voice-bench.mjs --server https://patch.example --host <host name>
 //     [--providers gemini,openai,elevenlabs,local]  which providers, in order
 //     [--local-stt groq|whisper|parakeet|elevenlabs]  the Local voice agent's speech to text
-//     [--local-model <provider>:<id>]         its text model, e.g. openai:gpt-5.4-nano
+//     [--local-model <provider>:<id>]         its text model, e.g. openai:gpt-6-luna
 //     [--local-tts kokoro|openai|gemini|elevenlabs] [--local-voice <id>]  its text to speech
 //                                             (each defaults to the account's own Local setup)
 //     [--calls 10]                            calls per provider

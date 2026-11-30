@@ -71,7 +71,7 @@ describe('toAnthropicMessages', () => {
 
 describe('anthropicChatModel', () => {
   const model = (fetchImpl: typeof fetch, apiKey: string | undefined = 'sk-ant-test') =>
-    anthropicChatModel({ model: 'claude-haiku-4-5', apiKey, fetchImpl });
+    anthropicChatModel({ model: 'claude-haiku-5-5', apiKey, fetchImpl, reasoningEffort: 'low' });
 
   it('streams text, then usage', async () => {
     const events = await collect(
@@ -132,9 +132,28 @@ describe('anthropicChatModel', () => {
       }) as unknown as typeof fetch).stream(req([{ name: 'agenda' }])),
     );
     expect(sent!.headers['x-api-key']).toBe('sk-ant-test');
+    // Claude 5.5 thinks by default; a spoken turn asks for the quickest effort.
+    expect(sent!.body['output_config']).toEqual({ effort: 'low' });
     expect(sent!.body['tools']).toEqual([
       { name: 'agenda', description: 'd', input_schema: { type: 'object' } },
     ]);
+  });
+
+  it('sends no effort for a model that takes none', async () => {
+    let body: Record<string, unknown> | undefined;
+    await collect(
+      anthropicChatModel({
+        model: 'claude-x',
+        apiKey: 'sk-ant-test',
+        fetchImpl: (async (_url: string, init: RequestInit) => {
+          body = JSON.parse(init.body as string);
+          return sse([
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'x' } },
+          ]);
+        }) as unknown as typeof fetch,
+      }).stream(req()),
+    );
+    expect(body).not.toHaveProperty('output_config');
   });
 
   it('with no key, says the account has none and where to add it', async () => {

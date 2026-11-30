@@ -32,7 +32,17 @@ const CATALOG: VoiceCatalog = {
       { id: 'Puck', label: 'Puck' },
       { id: 'Kore', label: 'Kore' },
     ],
+    localModels: [{ id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' }],
   },
+  openai: { at: 1, localModels: [{ id: 'gpt-6-luna', label: 'GPT-6 Luna' }] },
+  anthropic: {
+    at: 1,
+    localModels: [
+      { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+    ],
+  },
+  groq: { at: 1, localModels: [{ id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Groq)' }] },
   elevenlabs: {
     at: 1,
     models: [{ id: 'claude-haiku-4-5', label: 'claude-haiku-4-5' }],
@@ -112,7 +122,7 @@ describe('Voice agent', () => {
     await waitFor(() => expect(server.writes).toHaveLength(2));
     expect(agentWrite(server.writes[1]!).setups.local).toMatchObject({
       stt: { engine: 'parakeet' },
-      model: { provider: 'openai', id: 'gpt-5.4-mini' },
+      model: { provider: 'openai', id: 'gpt-6-luna' },
       tts: { backend: 'kokoro' },
     });
     fireEvent.click(screen.getByTestId('voice-local-model-gemini:gemini-3.5-flash-lite'));
@@ -132,16 +142,16 @@ describe('Voice agent', () => {
       },
     }));
     renderSettings('/settings/voice');
-    expect(await screen.findByTestId('voice-local-model-anthropic:claude-haiku-4-5')).toBeVisible();
-    expect(screen.getByTestId('voice-local-model-anthropic:claude-sonnet-4-5')).toBeVisible();
+    expect(await screen.findByTestId('voice-local-model-anthropic:claude-haiku-5-5')).toBeVisible();
+    expect(screen.getByTestId('voice-local-model-anthropic:claude-sonnet-5-5')).toBeVisible();
     expect(screen.getByTestId('voice-local-model-groq:openai/gpt-oss-20b')).toBeVisible();
     // No Gemini key on the account: no Gemini model to pick.
     expect(screen.queryByTestId('voice-local-model-gemini:gemini-3.5-flash-lite')).toBeNull();
     expect(screen.queryByTestId('voice-local-model-key')).toBeNull();
-    fireEvent.click(screen.getByTestId('voice-local-model-anthropic:claude-haiku-4-5'));
+    fireEvent.click(screen.getByTestId('voice-local-model-anthropic:claude-haiku-5-5'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(agentWrite(server.writes[0]!).setups.local).toMatchObject({
-      model: { provider: 'anthropic', id: 'claude-haiku-4-5' },
+      model: { provider: 'anthropic', id: 'claude-haiku-5-5' },
     });
   });
 
@@ -156,8 +166,55 @@ describe('Voice agent', () => {
     }));
     renderSettings('/settings/voice');
     // The chosen OpenAI model stays listed, marked as needing its key.
-    expect(await screen.findByTestId('voice-local-model-openai:gpt-5.4-mini')).toBeVisible();
+    expect(await screen.findByTestId('voice-local-model-openai:gpt-6-luna')).toBeVisible();
     expect(screen.getByTestId('voice-local-model-key')).toHaveTextContent('Needs an OpenAI key.');
+  });
+
+  it('Local says why a provider’s models are missing, and offers none of that provider’s', async () => {
+    setup();
+    setAccountKeys({ openai: true, anthropic: true });
+    reportHost('d1', {
+      hostName: 'hetzner',
+      voiceKeys: { openai: true, anthropic: true },
+      voiceCatalog: {
+        ...CATALOG,
+        anthropic: { at: 2, error: 'Anthropic model list failed: HTTP 401' },
+      },
+    });
+    usePreferencesStore.setState((s) => ({
+      preferences: {
+        ...s.preferences,
+        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
+      },
+    }));
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('voice-local-model-status')).toHaveTextContent(
+      "Could not read Anthropic's models: hetzner: Anthropic model list failed: HTTP 401",
+    );
+    expect(screen.getByTestId('voice-local-model-openai:gpt-6-luna')).toBeVisible();
+    expect(screen.queryByTestId('voice-local-model-anthropic:claude-haiku-5-5')).toBeNull();
+  });
+
+  it('Local offers only what the provider’s own list holds', async () => {
+    setup();
+    setAccountKeys({ openai: true, anthropic: true });
+    reportHost('d1', {
+      hostName: 'hetzner',
+      voiceKeys: { openai: true, anthropic: true },
+      voiceCatalog: {
+        ...CATALOG,
+        anthropic: { at: 2, localModels: [{ id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }] },
+      },
+    });
+    usePreferencesStore.setState((s) => ({
+      preferences: {
+        ...s.preferences,
+        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
+      },
+    }));
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('voice-local-model-anthropic:claude-haiku-5-5')).toBeVisible();
+    expect(screen.queryByTestId('voice-local-model-anthropic:claude-sonnet-5-5')).toBeNull();
   });
 
   it('lists the models a host read, and reveals Voice then How it sounds', async () => {

@@ -1020,7 +1020,7 @@ describe('audio server — hosted backends on every app surface', () => {
           ...DEFAULT_VOICE_AGENT.setups,
           local: {
             stt: { engine: 'parakeet' },
-            model: { provider: 'openai', id: 'gpt-5.4-mini' },
+            model: { provider: 'openai', id: 'gpt-6-luna' },
             tts: { backend: 'kokoro' },
             sound: {},
             ...over,
@@ -1093,14 +1093,14 @@ describe('audio server — hosted backends on every app surface', () => {
       await until(() => expect(surface.events.map((e) => e.type)).toContain('audio.tts_end'));
       expect(surface.events.some((e) => e.type === 'audio.tts_chunk')).toBe(true);
       expect(requests[0]!.url).toBe('https://api.openai.com/v1/chat/completions');
-      expect(requests[0]!.body.model).toBe('gpt-5.4-mini');
+      expect(requests[0]!.body.model).toBe('gpt-6-luna');
 
       surface.ws.send(JSON.stringify({ type: 'audio.session_end' }));
       surface.ws.close();
       await until(() => expect(ended).toHaveLength(1));
       expect(ended[0]!.engine).toMatchObject({
         backend: 'cascade',
-        model: 'gpt-5.4-mini',
+        model: 'gpt-6-luna',
         tokens: { textIn: 600, cachedIn: 400, textOut: 20 },
         tts: { backend: 'kokoro' },
       });
@@ -1165,7 +1165,7 @@ describe('audio server — hosted backends on every app surface', () => {
         {},
         { anthropic: true },
         {
-          ...localSetup({ model: { provider: 'anthropic', id: 'claude-haiku-4-5' } }),
+          ...localSetup({ model: { provider: 'anthropic', id: 'claude-haiku-5-5' } }),
           makeVad: () => new MockVad(),
           resolveSpeechToText: () => fakeTranscriber('what is a nebula'),
           ttsFor: () => createKokoro({ backend: 'mock', logger }),
@@ -1206,13 +1206,17 @@ describe('audio server — hosted backends on every app surface', () => {
       const surface = await heard(s);
       expect(requests[0]!.url).toBe('https://api.anthropic.com/v1/messages');
       expect(requests[0]!.headers['x-api-key']).toBe('a-key');
-      expect(requests[0]!.body).toMatchObject({ model: 'claude-haiku-4-5', stream: true });
+      expect(requests[0]!.body).toMatchObject({
+        model: 'claude-haiku-5-5',
+        stream: true,
+        output_config: { effort: 'low' },
+      });
       surface.ws.send(JSON.stringify({ type: 'audio.session_end' }));
       surface.ws.close();
       await until(() => expect(ended).toHaveLength(1));
       expect(ended[0]!.engine).toMatchObject({
         backend: 'cascade',
-        model: 'claude-haiku-4-5',
+        model: 'claude-haiku-5-5',
         tokens: { textIn: 700, cachedIn: 300, textOut: 12 },
       });
     });
@@ -1222,7 +1226,7 @@ describe('audio server — hosted backends on every app surface', () => {
         {},
         { openai: true },
         localSetup({
-          model: { provider: 'anthropic', id: 'claude-haiku-4-5' },
+          model: { provider: 'anthropic', id: 'claude-haiku-5-5' },
         }),
       );
       const surface = await openSurface(s.port, 'l-nokey', 'voice-call', 'call');

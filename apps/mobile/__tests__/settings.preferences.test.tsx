@@ -213,7 +213,17 @@ const CATALOG: VoiceCatalog = {
       { id: 'Puck', label: 'Puck' },
       { id: 'Kore', label: 'Kore' },
     ],
+    localModels: [{ id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' }],
   },
+  openai: { at: 1, localModels: [{ id: 'gpt-6-luna', label: 'GPT-6 Luna' }] },
+  anthropic: {
+    at: 1,
+    localModels: [
+      { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+    ],
+  },
+  groq: { at: 1, localModels: [{ id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Groq)' }] },
   elevenlabs: {
     at: 1,
     models: [{ id: 'claude-haiku-4-5', label: 'claude-haiku-4-5' }],
@@ -295,7 +305,7 @@ describe('Voice calls: the voice agent', () => {
     }));
     const r = renderRN(<VoicePage />);
     expect(
-      queryHost(r.root, byTestId('voice-local-model-anthropic:claude-haiku-4-5')),
+      queryHost(r.root, byTestId('voice-local-model-anthropic:claude-haiku-5-5')),
     ).not.toBeNull();
     expect(queryHost(r.root, byTestId('voice-local-model-groq:openai/gpt-oss-20b'))).not.toBeNull();
     // No Gemini key on the account: no Gemini model to pick.
@@ -304,7 +314,7 @@ describe('Voice calls: the voice agent', () => {
     ).toBeNull();
     expect(queryHost(r.root, byTestId('voice-local-model-key'))).toBeNull();
     await actAsync(async () => {
-      findHost(r.root, byTestId('voice-local-model-anthropic:claude-haiku-4-5')).props.onPress();
+      findHost(r.root, byTestId('voice-local-model-anthropic:claude-haiku-5-5')).props.onPress();
       await flush();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({
@@ -315,7 +325,7 @@ describe('Voice calls: the voice agent', () => {
           ...DEFAULT_VOICE_AGENT.setups,
           local: {
             ...DEFAULT_VOICE_AGENT.setups.local,
-            model: { provider: 'anthropic', id: 'claude-haiku-4-5' },
+            model: { provider: 'anthropic', id: 'claude-haiku-5-5' },
           },
         },
       },
@@ -336,10 +346,39 @@ describe('Voice calls: the voice agent', () => {
     }));
     const r = renderRN(<VoicePage />);
     // The chosen OpenAI model stays listed, marked as needing its key.
-    expect(queryHost(r.root, byTestId('voice-local-model-openai:gpt-5.4-mini'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('voice-local-model-openai:gpt-6-luna'))).not.toBeNull();
     expect(textOf(findHost(r.root, byTestId('voice-local-model-key')))).toBe(
       'Needs an OpenAI key.',
     );
+  });
+
+  it('Local says why a provider’s models are missing, and offers none of that provider’s', () => {
+    setAccountKeys({ openai: true, anthropic: true });
+    reportHost('home', {
+      hostName: 'laptop',
+      runsManager: true,
+      voiceKeys: { openai: true, anthropic: true },
+      voiceCatalog: {
+        ...CATALOG,
+        anthropic: { at: 2, error: 'Anthropic model list failed: HTTP 401' },
+      },
+    });
+    seedSettings();
+    useSettingsStore.setState((st) => ({
+      data: {
+        ...st.data!,
+        preferences: {
+          ...st.data!.preferences,
+          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
+        },
+      },
+    }));
+    const r = renderRN(<VoicePage />);
+    expect(textOf(findHost(r.root, byTestId('voice-local-model-status')))).toBe(
+      "Could not read Anthropic's models: laptop: Anthropic model list failed: HTTP 401",
+    );
+    expect(queryHost(r.root, byTestId('voice-local-model-openai:gpt-6-luna'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('voice-local-model-anthropic:claude-haiku-5-5'))).toBeNull();
   });
 
   it('lists the models a host read and reveals Voice, then How it sounds', async () => {

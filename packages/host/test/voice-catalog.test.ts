@@ -177,6 +177,74 @@ describe('readVoiceCatalog', () => {
     expect(fetchImpl.calls[0]).toContain('"authorization":"Bearer q-key"');
   });
 
+  test('Local agent models: each provider’s own list, kept to the priced table and to what it still lists', async () => {
+    const openai = await readVoiceCatalog('openai', 'o', {
+      fetchImpl: fakeFetch({
+        '/v1/models': { data: [{ id: 'gpt-6-luna' }, { id: 'gpt-5.4-mini' }, { id: 'gpt-9-x' }] },
+      }),
+    });
+    expect(openai.localModels).toEqual([{ id: 'gpt-6-luna', label: 'GPT-6 Luna' }]);
+
+    const gemini = await readVoiceCatalog('gemini', 'g', {
+      fetchImpl: fakeFetch({
+        '/v1beta/models?pageSize=1000': {
+          models: [
+            {
+              name: 'models/gemini-3.5-flash-lite',
+              supportedGenerationMethods: ['generateContent'],
+            },
+            {
+              name: 'models/gemini-3.5-flash-lite-embed',
+              supportedGenerationMethods: ['embedContent'],
+            },
+          ],
+        },
+      }),
+    });
+    expect(gemini.localModels).toEqual([
+      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+    ]);
+
+    const groq = await readVoiceCatalog('groq', 'q', {
+      fetchImpl: fakeFetch({
+        '/openai/v1/models': {
+          data: [
+            { id: 'openai/gpt-oss-120b', active: true },
+            { id: 'openai/gpt-oss-20b', active: false },
+            { id: 'llama-3.3-70b-versatile', active: true },
+          ],
+        },
+      }),
+    });
+    expect(groq.localModels).toEqual([{ id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Groq)' }]);
+
+    const fetchImpl = fakeFetch({
+      '/v1/models?limit=1000': {
+        data: [{ id: 'claude-haiku-4-5' }, { id: 'claude-haiku-5-5' }],
+        has_more: true,
+        last_id: 'claude-haiku-5-5',
+      },
+      '/v1/models?limit=1000&after_id=claude-haiku-5-5': { data: [{ id: 'claude-sonnet-5-5' }] },
+    });
+    const anthropic = await readVoiceCatalog('anthropic', 'a-key', { fetchImpl });
+    expect(anthropic).toEqual({
+      localModels: [
+        { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+        { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+      ],
+    });
+    expect(fetchImpl.calls[0]).toContain('"x-api-key":"a-key"');
+    expect(fetchImpl.calls[0]).toContain('"anthropic-version"');
+  });
+
+  test('Anthropic: a failed read says why', async () => {
+    await expect(
+      readVoiceCatalog('anthropic', 'bad', {
+        fetchImpl: fakeFetch({ '/v1/models': new Response('invalid x-api-key', { status: 401 }) }),
+      }),
+    ).rejects.toThrow('Anthropic model list failed: HTTP 401 — invalid x-api-key');
+  });
+
   test('a failed read throws with the provider’s reason, never an empty list', async () => {
     const fetchImpl = fakeFetch({ '/v1/models': new Response('bad key', { status: 401 }) });
     await expect(readVoiceCatalog('openai', 'o-key', { fetchImpl })).rejects.toThrow(
@@ -202,6 +270,7 @@ describe('VoiceCatalogStore', () => {
       openai: {
         models: [{ id: 'gpt-realtime', label: 'gpt-realtime' }],
         speechModels: [],
+        localModels: [],
         voices: OPENAI_VOICES.map((v) => ({ id: v, label: v })),
         speechVoices: OPENAI_TTS_VOICES.map((v) => ({ id: v, label: v })),
         at: 42,
@@ -260,5 +329,41 @@ describe('voiceAgentChoiceRefusal', () => {
     );
     expect(voiceAgentChoiceRefusal(agent({ model: 'anything' }), undefined)).toBeNull();
     expect(voiceAgentChoiceRefusal(agent({ model: 'anything' }), { at: 1, error: 'x' })).toBeNull();
+  });
+
+  describe('a Local voice agent', () => {
+    const local = (id: string, provider: 'openai' | 'anthropic' = 'openai') => ({
+      ...DEFAULT_VOICE_AGENT,
+      provider: 'local' as const,
+      setups: {
+        ...DEFAULT_VOICE_AGENT.setups,
+        local: { ...DEFAULT_VOICE_AGENT.setups.local, model: { provider, id } },
+      },
+    });
+
+    test('a model the provider still lists opens', () => {
+      expect(
+        voiceAgentChoiceRefusal(local('gpt-6-luna'), {
+          at: 1,
+          localModels: [{ id: 'gpt-6-luna', label: 'x' }],
+        }),
+      ).toBeNull();
+    });
+
+    test('a model the provider no longer lists is refused, naming it', () => {
+      expect(
+        voiceAgentChoiceRefusal(local('claude-haiku-5-5', 'anthropic'), { at: 1, localModels: [] }),
+      ).toBe(
+        "The Local voice agent's model claude-haiku-5-5 is no longer offered by Anthropic. Choose another in Settings → Voice calls.",
+      );
+    });
+
+    test('a model Patch does not offer is refused; with no read on this host, the provider decides', () => {
+      expect(voiceAgentChoiceRefusal(local('gpt-5.4-mini'), undefined)).toMatch(
+        /gpt-5.4-mini is not one Patch offers for openai/,
+      );
+      expect(voiceAgentChoiceRefusal(local('gpt-6-luna'), undefined)).toBeNull();
+      expect(voiceAgentChoiceRefusal(local('gpt-6-luna'), { at: 1, error: 'x' })).toBeNull();
+    });
   });
 });

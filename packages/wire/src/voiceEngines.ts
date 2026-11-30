@@ -330,8 +330,12 @@ export type LocalModelProvider = z.infer<typeof LocalModelProvider>;
 
 /**
  * A fast, cheap text model with tool calling, and what it costs in US dollars per
- * million tokens (published prices, checked 2026-11-29). Chat model lists are
- * long and say nothing of speed or price, so these are the ones offered.
+ * million tokens. A provider's model list says nothing of speed, tool calling or
+ * price, so this table is the one place that names the models suited to a spoken
+ * front desk and maps each id to its price (spec/07 § The voice agent). What a
+ * host offers is the provider's own live list narrowed to these: a model the
+ * provider no longer lists is not offered, and one it lists that is not here
+ * has no price, so is not offered either (cost is never guessed).
  */
 export interface LocalModel {
   provider: LocalModelProvider;
@@ -344,26 +348,25 @@ export interface LocalModel {
   reasoningEffort?: 'none' | 'low';
   usdPerMTok: { input: number; cachedInput: number; output: number };
 }
+
+/**
+ * Prices are the providers' published standard rates, read 2026-11-30:
+ * - OpenAI: https://developers.openai.com/api/docs/pricing
+ * - Gemini: https://ai.google.dev/gemini-api/docs/pricing
+ * - Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (Haiku 5.5's
+ *   rate is for prompts up to 100,000 tokens; a call's prompt is far smaller)
+ * - Groq: https://console.groq.com/docs/models; cached input is the 50% discount of
+ *   https://console.groq.com/docs/prompt-caching (gpt-oss models only)
+ * Older generations with a current equivalent are not listed, nor is a model whose
+ * published price is "contact sales" (Groq's Llama).
+ */
 export const LOCAL_MODELS: readonly LocalModel[] = [
   {
     provider: 'openai',
-    id: 'gpt-5.4-nano',
-    label: 'GPT-5.4 nano',
+    id: 'gpt-6-luna',
+    label: 'GPT-6 Luna',
     reasoningEffort: 'none',
-    usdPerMTok: { input: 0.2, cachedInput: 0.02, output: 1.25 },
-  },
-  {
-    provider: 'openai',
-    id: 'gpt-5.4-mini',
-    label: 'GPT-5.4 mini',
-    reasoningEffort: 'none',
-    usdPerMTok: { input: 0.75, cachedInput: 0.075, output: 4.5 },
-  },
-  {
-    provider: 'openai',
-    id: 'gpt-4.1-mini',
-    label: 'GPT-4.1 mini',
-    usdPerMTok: { input: 0.4, cachedInput: 0.1, output: 1.6 },
+    usdPerMTok: { input: 0.1, cachedInput: 0.01, output: 0.5 },
   },
   {
     provider: 'gemini',
@@ -372,20 +375,22 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     reasoningEffort: 'none',
     usdPerMTok: { input: 0.3, cachedInput: 0.03, output: 2.5 },
   },
+  // Claude thinks by default; `low` effort keeps a spoken turn quick.
   {
     provider: 'anthropic',
-    id: 'claude-haiku-4-5',
-    label: 'Claude Haiku 4.5',
-    usdPerMTok: { input: 1, cachedInput: 0.1, output: 5 },
+    id: 'claude-haiku-5-5',
+    label: 'Claude Haiku 5.5',
+    reasoningEffort: 'low',
+    usdPerMTok: { input: 0.1, cachedInput: 0.01, output: 0.5 },
   },
   {
     provider: 'anthropic',
-    id: 'claude-sonnet-4-5',
-    label: 'Claude Sonnet 4.5',
-    usdPerMTok: { input: 3, cachedInput: 0.3, output: 15 },
+    id: 'claude-sonnet-5-5',
+    label: 'Claude Sonnet 5.5',
+    reasoningEffort: 'low',
+    usdPerMTok: { input: 2, cachedInput: 0.1, output: 10 },
   },
-  // Groq's hosted open models answer in a fraction of a second. Its cache discount
-  // is only on the gpt-oss models; Llama's cached input is billed as input.
+  // Groq's hosted open models answer in a fraction of a second.
   {
     provider: 'groq',
     id: 'openai/gpt-oss-20b',
@@ -400,28 +405,7 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     reasoningEffort: 'low',
     usdPerMTok: { input: 0.15, cachedInput: 0.075, output: 0.6 },
   },
-  {
-    provider: 'groq',
-    id: 'llama-3.3-70b-versatile',
-    label: 'Llama 3.3 70B (Groq)',
-    usdPerMTok: { input: 0.59, cachedInput: 0.59, output: 0.79 },
-  },
 ];
-
-/**
- * The models a Local voice agent offers: those of a provider the account holds a
- * key for. The model already chosen stays listed whatever the keys say, so a
- * revoked key shows its model as the one that needs it, never as a silent switch.
- */
-export function availableLocalModels(
-  accountKeys: Partial<Record<LocalModelProvider, boolean>>,
-  chosen: { provider: LocalModelProvider; id: string },
-): LocalModel[] {
-  return LOCAL_MODELS.filter(
-    (m) =>
-      accountKeys[m.provider] === true || (m.provider === chosen.provider && m.id === chosen.id),
-  );
-}
 
 /** The Local voice agent's own choices: what hears, what thinks and what speaks. */
 export const LocalSetup = z
@@ -483,7 +467,7 @@ export const DEFAULT_VOICE_AGENT: VoiceAgentSetting = {
     elevenlabs: { model: 'claude-haiku-4-5', sound: {} },
     local: {
       stt: { engine: 'groq' },
-      model: { provider: 'openai', id: 'gpt-5.4-mini' },
+      model: { provider: 'openai', id: 'gpt-6-luna' },
       tts: { backend: 'kokoro' },
       sound: {},
     },

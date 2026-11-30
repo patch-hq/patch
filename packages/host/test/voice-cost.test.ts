@@ -449,7 +449,7 @@ describe('the running cost of a live call', () => {
 describe('a Local voice agent call (cascade)', () => {
   const engine: EngineCosting = {
     backend: 'cascade',
-    model: 'gpt-5.4-nano',
+    model: 'gpt-6-luna',
     tokens: { textIn: 600_000, audioIn: 0, cachedIn: 400_000, textOut: 100_000, audioOut: 0 },
     stt: { requests: 3, audioSeconds: 12, billedSeconds: 30 },
     sttModel: 'whisper-large-v3-turbo',
@@ -457,7 +457,7 @@ describe('a Local voice agent call (cascade)', () => {
   };
 
   it('adds the text model, the billed speech to text and the speech made', () => {
-    const textModel = 0.6 * 0.2 + 0.4 * 0.02 + 0.1 * 1.25;
+    const textModel = 0.6 * 0.1 + 0.4 * 0.01 + 0.1 * 0.5;
     const stt = 30 * (0.04 / 3600);
     const tts = 0.015;
     expect(liveCallCost(engine)).toEqual({ usd: textModel + stt + tts, estimate: false });
@@ -469,7 +469,7 @@ describe('a Local voice agent call (cascade)', () => {
       stt: null,
       tts: { backend: 'kokoro', characters: 400, audioSeconds: 60 },
     };
-    expect(liveCallCost(local)?.usd).toBeCloseTo(0.12 + 0.008 + 0.125, 6);
+    expect(liveCallCost(local)?.usd).toBeCloseTo(0.06 + 0.004 + 0.05, 6);
   });
 
   it('is unknown, never guessed, when a part has no price', () => {
@@ -483,7 +483,7 @@ describe('a Local voice agent call (cascade)', () => {
       engine: { ...engine, stt: null, tts: { backend: 'kokoro', characters: 0, audioSeconds: 0 } },
       handoffs: 0,
     });
-    expect(callSummaryLine(c)).toMatch(/^Call ended · 0:52 · Local GPT-5\.4 nano · \$/);
+    expect(callSummaryLine(c)).toMatch(/^Call ended · 0:52 · Local GPT-6 Luna · \$/);
   });
 
   it('adds up across the provider sessions of one call', () => {

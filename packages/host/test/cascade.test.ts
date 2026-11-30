@@ -153,7 +153,7 @@ function setup(
     ttsBackend: 'kokoro',
     model,
     modelProvider: 'openai',
-    modelId: 'gpt-5.4-mini',
+    modelId: 'gpt-6-luna',
     onFatal,
     ...over,
   });
@@ -386,8 +386,9 @@ describe('CascadeSession — failures, cost and End', () => {
     expect(costing.backend).toBe('cascade');
     expect(costing.tokens).toMatchObject({ textIn: 1_000_000, textOut: 100_000 });
     expect(costing.tts).toMatchObject({ backend: 'kokoro', characters: 14 });
-    // gpt-5.4-mini: $0.75 in + $4.50 out per million; Kokoro and Parakeet cost nothing.
-    expect(liveCallCost(costing)).toEqual({ usd: 0.75 + 0.45, estimate: false });
+    // gpt-6-luna: $0.10 in + $0.50 out per million; Kokoro and Parakeet cost nothing.
+    expect(liveCallCost(costing)?.usd).toBeCloseTo(0.1 + 0.05, 9);
+    expect(liveCallCost(costing)?.estimate).toBe(false);
   });
 
   test('End stops the speech, the model and the mic at once', async () => {
