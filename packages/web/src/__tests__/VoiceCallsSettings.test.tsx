@@ -299,6 +299,9 @@ describe('Voice agent', () => {
       'Similarity',
       'Speed',
       'Reply eagerness',
+      'Video sharpness',
+      'Warn when a call costs',
+      'End a call at a cost',
       'Pause when quiet for',
     ]);
     expect(screen.getByTestId('voice-agent-stability-value')).toHaveTextContent('0.7');
