@@ -9,6 +9,7 @@ import { Cpu, UserRound } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useModelSwitchStore } from '../stores/modelSwitchStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { ModelPicker } from './ModelPicker.js';
 import { PopupSelect } from './PopupSelect.js';
@@ -201,12 +202,13 @@ export function ModelControl({
     if (pendingModel === null) return;
     const t = setTimeout(() => {
       setPendingModel(null);
+      useModelSwitchStore.getState().clear(row.chatId);
       pushError(
         `${hostLabel} did not switch the model — this chat is still on ${row.model ?? 'its previous model'}`,
       );
     }, MODEL_CONFIRM_TIMEOUT_MS);
     return () => clearTimeout(t);
-  }, [pendingModel, hostLabel, row.model, pushError]);
+  }, [pendingModel, hostLabel, row.model, row.chatId, pushError]);
 
   // spec/04 § Provider switches — a chat keeps one provider for its life.
   // Choosing another provider's model starts a new chat linked to this one: the
@@ -231,6 +233,10 @@ export function ModelControl({
 
   function sendModelChange(modelId: string): void {
     setPendingModel(modelId);
+    const userCount = (useChatStore.getState().timelines[row.chatId] ?? []).filter(
+      (e) => e.kind === 'message' && e.role === 'user',
+    ).length;
+    useModelSwitchStore.getState().choose(row.chatId, row.model, modelId, userCount);
     // Sent on the live socket, not REST: the acknowledgement is a broadcast
     // `chat.state`, which every surface holding this chat needs anyway.
     getActiveWs()?.send({ type: 'chat.model_request', chatId: row.chatId, model: modelId });
