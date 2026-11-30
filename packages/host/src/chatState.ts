@@ -77,6 +77,8 @@ export interface GoalProgress {
   pausedByStop?: boolean;
   /** The judge said the agent is blocked on the user: held until the user's next turn starts. */
   waitingOnUser?: boolean;
+  /** The judge said the agent is waiting on an outside party: stays snoozed, not reported as waiting on the user. */
+  waitingOnOthers?: boolean;
   /** The evaluator's latest on-track read (spec/04 § Goals — check-in). */
   lastCheckIn?: { at: number; status: 'on_track' | 'off_track'; reason: string } | null;
 }
