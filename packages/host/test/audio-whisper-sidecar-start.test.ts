@@ -20,6 +20,7 @@ const make = (uvPath: string) =>
     localModelPath: '/tmp',
     localSidecarCwd: '/tmp',
     uvPath,
+    localSidecarPort: 59018, // nothing listens here, whatever else runs on this machine
   });
 
 describe('LocalWhisperBackend — the sidecar cannot start', () => {
@@ -39,6 +40,12 @@ describe('LocalWhisperBackend — the sidecar cannot start', () => {
     await expect(w.transcribe(new Int16Array(1600))).rejects.toThrow(
       /exited before it was ready \(code 1\)/,
     );
+    await w.close();
+  });
+
+  test('warming a sidecar that cannot start rejects with the reason', async () => {
+    const w = make('/nonexistent/uv');
+    await expect(w.warm!()).rejects.toThrow(/could not start/);
     await w.close();
   });
 
