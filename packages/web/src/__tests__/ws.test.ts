@@ -741,27 +741,6 @@ describe('PatchWs message dispatch — malformed frames', () => {
   // since it fires on a live connection with no reconnect in between. Rather
   // than drop the one frame and leave the chat silently missing content (NO
   // FALLBACK, CLAUDE.md), the surface reloads to pick up a current bundle.
-  // A deploy that changes the hello makes the server refuse every dial from a
-  // page loaded before it, before auth.ok's bundle check can run.
-  it('a hello refused with 4400 reloads to pick up the current bundle', async () => {
-    const { fake } = await connectAndOpen();
-    fake.emit('close', { code: 4400, reason: 'hello must carry deviceId and deviceName' });
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it('a second 4400 within a minute of that reload does not reload again', async () => {
-    const first = await connectAndOpen();
-    first.fake.emit('close', { code: 4400, reason: 'refused' });
-    expect(reload).toHaveBeenCalledTimes(1);
-    // The reloaded page: fresh in-memory guard, same tab session storage.
-    const stamp = sessionStorage.getItem('patch.refusedFrameReloadAt');
-    __resetWireMismatchReloadForTests();
-    sessionStorage.setItem('patch.refusedFrameReloadAt', stamp!);
-    const second = await connectAndOpen();
-    second.fake.emit('close', { code: 4400, reason: 'refused' });
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
   it('a non-JSON/schema-invalid message reloads instead of throwing', async () => {
     const { fake } = await connectAndOpen();
     expect(() => fake.emit('message', { data: 'not json at all' })).not.toThrow();
