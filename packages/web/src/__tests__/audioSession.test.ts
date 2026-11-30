@@ -311,9 +311,10 @@ describe('audioSession', () => {
     expect(onError).toHaveBeenCalledWith('concurrency_cap: too many sessions');
   });
 
-  it('a silent microphone reaches onError as the plain sentence, with no code in front', async () => {
+  it('a silent microphone reaches onNotice as the plain sentence and is not an error', async () => {
     const onError = vi.fn();
-    const { ws } = await open(noopCallbacks({ onError }));
+    const onNotice = vi.fn();
+    const { ws } = await open(noopCallbacks({ onError, onNotice }));
     ws.emit('message', {
       data: JSON.stringify({
         type: 'audio.error',
@@ -321,7 +322,8 @@ describe('audioSession', () => {
         message: 'Your microphone is sending silence.',
       }),
     });
-    expect(onError).toHaveBeenCalledWith('Your microphone is sending silence.');
+    expect(onNotice).toHaveBeenCalledWith('Your microphone is sending silence.');
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it('end() sends audio.session_end and closes the socket', async () => {

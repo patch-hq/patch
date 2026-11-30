@@ -21,7 +21,6 @@ import { modeRequiresAddress } from '@patch/wire/audio';
 import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
 import { isStockHallucination } from './partial-filter.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
-import { MicLevelWatch, micSilentMessage } from './micLevel.js';
 import { GROQ_MIN_BILLED_SECONDS, type EngineCosting, type SttUsage } from './voiceCost.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 
@@ -399,21 +398,17 @@ export class VoiceSession implements VoiceSessionLike {
    * them, and every cause looks identical: no mic audio, no end-of-utterance,
    * no transcript, no reply. These four numbers separate them at a glance.
    */
-  private readonly micLevel = new MicLevelWatch();
-
   stats(): {
     micFrames: number;
     micSeconds: number;
     vadEvents: number;
     turns: number;
-    micPeakDbfs: number;
   } {
     return {
       micFrames: this.micFrames,
       micSeconds: Number((this.micSamples / 16000).toFixed(1)),
       vadEvents: this.vadEvents,
       turns: this.turns,
-      micPeakDbfs: this.micLevel.peakDbfs(),
     };
   }
 
@@ -503,19 +498,6 @@ export class VoiceSession implements VoiceSessionLike {
     // in between, which is indistinguishable from every other cause.
     this.micFrames += 1;
     this.micSamples += pcm.length;
-    // spec/07 — a mic sending only digital silence is a failure to report.
-    if (this.micLevel.feed(pcm)) {
-      this.deps.logger.error(
-        { sessionId: this.init.sessionId },
-        'voice: the microphone is sending only digital silence',
-      );
-      this.deps.sendAudio({
-        type: 'audio.error',
-        code: 'mic_silent',
-        message: micSilentMessage(this.init.surfaceKind),
-        sessionId: this.init.sessionId,
-      });
-    }
     if (this.micFrames === 1) {
       this.deps.logger.info(
         { sessionId: this.init.sessionId, samples: pcm.length },

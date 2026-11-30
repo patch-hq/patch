@@ -62,8 +62,6 @@ export interface VoiceSessionLike {
     micSeconds: number;
     vadEvents: number;
     turns: number;
-    /** Loudest sample received, dBFS; -Infinity for a silent mic. */
-    micPeakDbfs: number;
   };
   /** spec/07 § Call cost — what this session's engine used. */
   engineCosting(): EngineCosting;

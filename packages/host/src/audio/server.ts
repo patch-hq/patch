@@ -66,6 +66,7 @@ import { VoiceComponentMissingError } from '../voiceComponent.js';
 import { limitAudioError, type ProviderLimits } from './providerLimits.js';
 import { RECONNECT_BURST, RECONNECT_BURST_WINDOW_MS } from './providerClose.js';
 import { MockVad, type Vad } from './vad.js';
+import { MicLevelWatch, micSilentMessage } from './micLevel.js';
 import { startCallHeartbeat, type CallHeartbeat } from './call-heartbeat.js';
 import type { WhisperBackend } from './whisper.js';
 import type { TtsSpeaker } from './tts.js';
@@ -512,7 +513,16 @@ interface ActiveSession {
    */
   lastActivityAt: number;
   /** spec/07 § Call cost — set for call / hands-free sessions only. */
-  call?: { init: SessionInit; startedAt: number };
+  call?: {
+    init: SessionInit;
+    startedAt: number;
+    /**
+     * The check that the user's microphone works. It belongs to the call, not
+     * to a provider session, so a switch-over never re-arms it, and what it
+     * finds is a notice: silence never ends a call (spec/07 § Provider keys and failures).
+     */
+    mic: MicLevelWatch;
+  };
   /** True while this session's `onCallSession(active: true)` is outstanding. */
   callAnnounced?: boolean;
   surfaceId: string;
@@ -639,6 +649,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     }
     const stats = {
       ...active.session.stats(),
+      ...(active.call !== undefined ? { micPeakDbfs: active.call.mic.peakDbfs() } : {}),
       ...(active.heartbeat !== undefined ? { heartbeat: active.heartbeat.stats() } : {}),
       ...(active.callLog !== undefined ? { callLog: active.callLog } : {}),
     };
@@ -904,6 +915,18 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // still sends them, which is right: the phone is still with them.
         const live = sessions.get(key);
         if (live) live.lastActivityAt = Date.now();
+        if (live?.call?.mic.feed(pcm)) {
+          log.error(
+            { sessionId: live.id },
+            'voice: the microphone is sending only digital silence',
+          );
+          send(live.link.socket, {
+            type: 'audio.error',
+            code: 'mic_silent',
+            message: micSilentMessage(live.surfaceKind),
+            sessionId: live.id,
+          });
+        }
         void current()
           ?.onMicFrame(pcm)
           .catch((err: Error) => {
@@ -1575,7 +1598,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           id: start.sessionId,
           link,
           lastActivityAt: Date.now(),
-          ...(isAppCall ? { call: { init: sessionInit, startedAt: Date.now() } } : {}),
+          ...(isAppCall
+            ? { call: { init: sessionInit, startedAt: Date.now(), mic: new MicLevelWatch() } }
+            : {}),
           surfaceId: start.surfaceId,
           accountId: start.accountId,
           surfaceKind: start.surfaceKind,

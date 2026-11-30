@@ -572,9 +572,22 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       break;
     }
     case 'audio.error': {
-      // A failure the call carries on through (a catch-up, a voice tool): said, not fatal.
+      // A failure the call carries on through (a catch-up, a voice tool, a silent
+      // microphone): said, not fatal.
       if (AUDIO_NOTICE_CODES.has(frame.code)) {
         console.log(`[patch-voice] call notice ${frame.code}: ${frame.message}`);
+        if (frame.code === 'mic_silent') {
+          // Say what to do about it, once the permission is checked.
+          void describeMicSilent(frame.message, {
+            has: async () => (await Audio.getPermissionsAsync()).granted,
+            ask: () => ensurePermission('microphone'),
+          })
+            .then((t) => useUiStore.getState().pushError(`voice call: ${t}`))
+            .catch((e: unknown) =>
+              useUiStore.getState().pushError(`voice call: microphone check failed: ${String(e)}`),
+            );
+          break;
+        }
         useUiStore.getState().pushError(`voice call: ${frame.message}`);
         break;
       }
@@ -587,19 +600,6 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
         break;
       }
       // Every other error is one the host ends the call on.
-      if (frame.code === 'mic_silent') {
-        line.fail(attempt, frame.message);
-        // Say what to do about it, once the permission is checked.
-        void describeMicSilent(frame.message, {
-          has: async () => (await Audio.getPermissionsAsync()).granted,
-          ask: () => ensurePermission('microphone'),
-        })
-          .then((t) => useVoiceStore.getState().setError(t))
-          .catch((e: unknown) =>
-            useVoiceStore.getState().setError(`microphone check failed: ${String(e)}`),
-          );
-        break;
-      }
       line.fail(attempt, describeVoiceError(frame.code, frame.message));
       break;
     }

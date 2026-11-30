@@ -756,8 +756,8 @@ describe('the line under a call (heartbeat and call log)', () => {
   });
 });
 
-describe('errors the host ends the call on', () => {
-  it('a silent microphone fails the call with what to do about it, and is not redialled', async () => {
+describe('a silent microphone', () => {
+  it('is shown as a notice and the call carries on: not failed, not redialled', async () => {
     startVoiceCall('c1');
     await flush();
     const sock = FakeCallTransport.last();
@@ -767,13 +767,9 @@ describe('errors the host ends the call on', () => {
     sock.emitMessage(
       JSON.stringify({ type: 'audio.error', code: 'mic_silent', message: 'no audio for 5s' }),
     );
-    expect(useVoiceStore.getState().callError).toBe('no audio for 5s');
     await flush(40);
-    expect(useVoiceStore.getState().callError).not.toBeNull();
-    const before = FakeCallTransport.instances.length;
-    sock.emitClose(1011);
-    vi.advanceTimersByTime(CALL_RESUME_DELAYS_MS[0]!);
-    await flush();
-    expect(FakeCallTransport.instances.length).toBe(before);
+    expect(useVoiceStore.getState().callError).toBeNull();
+    expect(useVoiceStore.getState().activeSession).not.toBeNull();
+    expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
   });
 });

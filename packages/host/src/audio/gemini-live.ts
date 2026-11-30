@@ -69,7 +69,6 @@ import { mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
 import type { SessionInit, SessionState } from './session.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
-import { MicLevelWatch, micSilentMessage } from './micLevel.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
 import { GEMINI_CONTEXT_COMPRESSION } from './voiceContext.js';
 import {
@@ -522,14 +521,11 @@ export class GeminiLiveSession implements VoiceSessionLike {
     this.call.setChat(chatId);
   }
 
-  private readonly micLevel = new MicLevelWatch();
-
   stats(): {
     micFrames: number;
     micSeconds: number;
     vadEvents: number;
     turns: number;
-    micPeakDbfs: number;
   } {
     return {
       micFrames: this.micFrames,
@@ -538,7 +534,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
       // is no local event to count (unlike VoiceSession's Silero VAD).
       vadEvents: 0,
       turns: this.turns,
-      micPeakDbfs: this.micLevel.peakDbfs(),
     };
   }
 
@@ -721,19 +716,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
     if (this.closed) return;
     this.micFrames += 1;
     this.micSamples += pcm.length;
-    // spec/07 — a mic sending only digital silence is a failure to report.
-    if (this.micLevel.feed(pcm)) {
-      this.deps.logger.error(
-        { sessionId: this.init.sessionId },
-        'voice: the microphone is sending only digital silence',
-      );
-      this.deps.sendAudio({
-        type: 'audio.error',
-        code: 'mic_silent',
-        message: micSilentMessage(this.init.surfaceKind),
-        sessionId: this.init.sessionId,
-      });
-    }
     // Base64-encode SYNCHRONOUSLY, before any await — `pcm` is a caller-owned
     // view (server.ts: sometimes a zero-copy slice of a pooled WS receive
     // buffer) that must not be retained past this call (same contract
