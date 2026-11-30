@@ -88,7 +88,7 @@ import { answerSeqsOf } from '../../src/lib/voiceHandoff';
 import { toolLabel } from '../../src/lib/toolsCatalog';
 import { DelegateTranscript } from '../../src/components/DelegateTranscript';
 import { DelegateStrip } from '../../src/components/DelegateStrip';
-import { DELEGATE_STATUS_LABEL } from '../../src/lib/delegateStatus';
+import { DELEGATE_STATUS_LABEL, isLiveDelegate } from '../../src/lib/delegateStatus';
 import { usePresenceStore } from '../../src/stores/presenceStore';
 import { useExperimentalFeatures } from '../../src/stores/settingsStore';
 import { ReachSwitch } from '../../src/components/ReachSwitch';
@@ -1102,9 +1102,8 @@ function ChatDetailBody(): React.ReactElement {
   // spec/15 § Chat detail — header workers pill: running `patch_delegate` subagents.
   const runningWorkers = useChatStore(
     (s) =>
-      Object.values(s.delegateUpdates[chatId] ?? {}).filter(
-        (d) => d.status === 'running' || d.status === 'awaiting-permission',
-      ).length,
+      Object.values(s.delegateUpdates[chatId] ?? {}).filter((d) => isLiveDelegate(d, Date.now()))
+        .length,
   );
 
   // The chats either side of this one in the Chats tab's order, for the header's
