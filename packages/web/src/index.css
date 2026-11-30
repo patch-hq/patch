@@ -3937,9 +3937,12 @@ button.nav-row {
   position: absolute;
   right: 0;
   bottom: 12px;
-  width: 36px;
+  min-width: 36px;
   height: 36px;
-  border-radius: 50%;
+  border-radius: 18px;
+  gap: 4px;
+  padding: 0 9px;
+  font-size: 12px;
   display: flex;
   align-items: center;
   justify-content: center;

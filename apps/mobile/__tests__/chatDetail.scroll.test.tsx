@@ -47,6 +47,7 @@ import {
 import { useChatStore } from '../src/stores/chatStore';
 import { markDictatedSend } from '../src/lib/dictatedSends';
 import { usePresenceStore } from '../src/stores/presenceStore';
+import { useVoiceStore } from '../src/stores/voiceStore';
 import { useViewPositionStore } from '../src/stores/viewPositionStore';
 import { __emitKeyboardEvent, __flatListCalls, __resetFlatListCalls } from './stubs/react-native';
 import { __setLocalSearchParams } from './stubs/expo-router';
@@ -782,6 +783,48 @@ describe('onScroll — follow-mode tracking', () => {
         role: 'user',
         content: 'second',
         localId: 'L-b',
+      });
+    });
+    await flush();
+    expect(wasScrolledToNewest()).toBe(false);
+  });
+});
+
+describe('a call in this chat', () => {
+  it('re-pins to the newest message when a call starts, even after scrolling up, and labels the jump button', async () => {
+    seedChatWithMessages('scroll-call-1');
+    __setLocalSearchParams({ chatId: 'scroll-call-1' });
+    const r = render(<ChatDetailScreen />);
+    await flush();
+    const list = flatListNode(r.root);
+    userScrollTo(list, 300);
+    expect(queryHost(r.root, byTestId('scroll-to-bottom'))).not.toBeNull();
+    __flatListCalls.length = 0;
+    actSync(() => {
+      useVoiceStore.getState().setRemoteCalls([
+        {
+          sessionId: 's1',
+          surfaceId: 'x',
+          surfaceKind: 'web',
+          chatId: 'scroll-call-1',
+          startedAt: 1,
+        },
+      ]);
+    });
+    await flush();
+    expect(wasScrolledToNewest()).toBe(true);
+    expect(queryHost(r.root, byTestId('scroll-to-bottom'))).toBeNull();
+    // The user scrolls up mid-call: following stops, the button reads "new".
+    userScrollTo(list, 300);
+    expect(queryHost(r.root, byTestId('scroll-to-bottom'))).not.toBeNull();
+    __flatListCalls.length = 0;
+    actSync(() => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.message',
+        chatId: 'scroll-call-1',
+        seq: 99,
+        role: 'user',
+        content: 'live',
       });
     });
     await flush();
