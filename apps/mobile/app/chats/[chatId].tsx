@@ -1546,7 +1546,7 @@ function ChatDetailBody(): React.ReactElement {
             }}
           >
             <ChevronDown size={20} color={colors.ink} />
-            {callOn ? <Text style={{ color: colors.ink, fontSize: 12 }}>new</Text> : null}
+            {callOn ? <Text style={{ color: colors.ink, fontSize: textMin }}>new</Text> : null}
           </Pressable>
         ) : null}
         {showToBeginning ? (
