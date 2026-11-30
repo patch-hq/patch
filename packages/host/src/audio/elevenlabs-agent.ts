@@ -52,7 +52,6 @@ import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/aud
 import { mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
 import type { VoiceTimeline, VoiceSessionLike } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
-import { MicLevelWatch, micSilentMessage } from './micLevel.js';
 import { ZERO_TOKENS, type EngineCosting } from './voiceCost.js';
 import {
   DEFAULT_ADDRESS_WORD,
@@ -231,7 +230,6 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   private micFrames = 0;
   private micSamples = 0;
   private turns = 0;
-  private readonly micLevel = new MicLevelWatch();
 
   constructor(init: SessionInit, deps: ElevenLabsAgentDeps) {
     this.init = init;
@@ -288,14 +286,12 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     micSeconds: number;
     vadEvents: number;
     turns: number;
-    micPeakDbfs: number;
   } {
     return {
       micFrames: this.micFrames,
       micSeconds: Number((this.micSamples / 16000).toFixed(1)),
       vadEvents: 0,
       turns: this.turns,
-      micPeakDbfs: this.micLevel.peakDbfs(),
     };
   }
 
@@ -519,18 +515,6 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     if (this.closed || this.fatal) return;
     this.micFrames += 1;
     this.micSamples += pcm.length;
-    if (this.micLevel.feed(pcm)) {
-      this.deps.logger.error(
-        { sessionId: this.init.sessionId },
-        'voice: the microphone is sending only digital silence',
-      );
-      this.deps.sendAudio({
-        type: 'audio.error',
-        code: 'mic_silent',
-        message: micSilentMessage(this.init.surfaceKind),
-        sessionId: this.init.sessionId,
-      });
-    }
     if (pcm.length === 0) return;
     // Copy now — `pcm` may be a view onto a pooled buffer.
     const b = Buffer.from(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength));

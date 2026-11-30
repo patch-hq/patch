@@ -550,6 +550,56 @@ describe('audio server — hosted backends on every app surface', () => {
     surface.ws.close();
   });
 
+  // --- silence is indication only (spec/07 § Provider keys and failures) ---
+
+  const silentSecond = Buffer.alloc(32000);
+  const micSilentNotices = (events: AudioEvent[]) =>
+    events.filter((e) => e.type === 'audio.error' && e.code === 'mic_silent');
+
+  test('a silent microphone at the start of a call shows the notice once and keeps the call', async () => {
+    const s = await start({}, undefined, on('gemini'));
+    const surface = await openSurface(s.port, 'mic-g', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    for (let i = 0; i < 12; i++) surface.ws.send(silentSecond, { binary: true });
+    await until(() => expect(micSilentNotices(surface.events)).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(micSilentNotices(surface.events)).toHaveLength(1);
+    expect(gemini).toHaveLength(1);
+    expect(surface.ws.readyState).toBe(WebSocket.OPEN);
+    surface.ws.close();
+  });
+
+  test('a provider switch-over with digital-silence input keeps the call, and the check is not re-armed by the new session', async () => {
+    const s = await start({}, undefined, on('gemini'));
+    const surface = await openSurface(s.port, 'mic-sw', 'voice-call', 'call');
+    await until(() =>
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    for (let i = 0; i < 6; i++) surface.ws.send(silentSecond, { binary: true });
+    await until(() => expect(micSilentNotices(surface.events)).toHaveLength(1));
+    gemini[0]!.emit('close', 1008, Buffer.from('Requested entity was not found.'));
+    await until(() => expect(gemini).toHaveLength(2));
+    await until(() =>
+      expect(surface.events).toContainEqual({ type: 'audio.call_switched', sessionId: 'mic-sw' }),
+    );
+    // Well past the 5 s a fresh check would need on the new session.
+    for (let i = 0; i < 12; i++) surface.ws.send(silentSecond, { binary: true });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(micSilentNotices(surface.events)).toHaveLength(1);
+    expect(
+      surface.events.filter((e) => e.type === 'audio.error' && e.code !== 'mic_silent'),
+    ).toEqual([]);
+    expect(gemini).toHaveLength(2);
+    expect(surface.ws.readyState).toBe(WebSocket.OPEN);
+    surface.ws.close();
+  });
+
   test('Gemini closing 1008 "Requested entity was not found." with no goAway is carried on too', async () => {
     const s = await start({}, undefined, on('gemini'));
     const surface = await openSurface(s.port, 'gone-g2', 'voice-call', 'call');

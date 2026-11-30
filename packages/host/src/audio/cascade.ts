@@ -36,7 +36,6 @@ import type { SessionInit, SessionState } from './session.js';
 import { DEFAULT_ADDRESS_WORD, isAddressed } from './session.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
-import { MicLevelWatch, micSilentMessage } from './micLevel.js';
 import {
   addTokens,
   GROQ_MIN_BILLED_SECONDS,
@@ -137,7 +136,6 @@ export class CascadeSession implements VoiceSessionLike {
   private closed = false;
   private fatal = false;
   private lastSpokeAt?: number;
-  private readonly micLevel = new MicLevelWatch();
   // --- mic ---
   private chain: Promise<void> = Promise.resolve();
   private preroll: Int16Array[] = [];
@@ -228,7 +226,6 @@ export class CascadeSession implements VoiceSessionLike {
       micSeconds: Number((this.micSamples / 16000).toFixed(1)),
       vadEvents: this.vadEvents,
       turns: this.turns,
-      micPeakDbfs: this.micLevel.peakDbfs(),
     };
   }
   async finalizeNote(): Promise<boolean> {
@@ -396,18 +393,6 @@ export class CascadeSession implements VoiceSessionLike {
     if (this.closed) return;
     this.micFrames += 1;
     this.micSamples += pcm.length;
-    if (this.micLevel.feed(pcm)) {
-      this.d.logger.error(
-        { sessionId: this.init.sessionId },
-        'voice: the microphone is sending only digital silence',
-      );
-      this.d.sendAudio({
-        type: 'audio.error',
-        code: 'mic_silent',
-        message: micSilentMessage(this.init.surfaceKind),
-        sessionId: this.init.sessionId,
-      });
-    }
     // The frame is a caller-owned view: copy it before anything awaits.
     const copy = pcm.slice();
     this.chain = this.chain

@@ -743,7 +743,7 @@ export const AudioErrorCode = z.enum([
   'tts_unavailable',
   /**
    * The microphone has delivered nothing but digital silence for the first 5
-   * seconds of audio (spec/07). On macOS that is what an app without
+   * seconds of the call's audio (spec/07). A notice: silence never ends a call. On macOS that is what an app without
    * microphone permission is given instead of an error.
    */
   'mic_silent',
@@ -844,6 +844,7 @@ export const AUDIO_NOTICE_CODES: ReadonlySet<AudioErrorCode> = new Set([
   'catch_up_failed',
   'voice_tool_failed',
   'voice_mcp_unavailable',
+  'mic_silent',
 ]);
 
 /**

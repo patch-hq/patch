@@ -72,7 +72,6 @@ import {
 import { MIN_VOICEPRINT_SECONDS } from './speakerId.js';
 import type { VoiceTimeline } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
-import { MicLevelWatch, micSilentMessage } from './micLevel.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
 import { OPENAI_TRUNCATION } from './voiceContext.js';
 import {
@@ -363,14 +362,11 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     this.call.setChat(chatId);
   }
 
-  private readonly micLevel = new MicLevelWatch();
-
   stats(): {
     micFrames: number;
     micSeconds: number;
     vadEvents: number;
     turns: number;
-    micPeakDbfs: number;
   } {
     return {
       micFrames: this.micFrames,
@@ -378,7 +374,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
       // Server-side VAD — nothing local to count.
       vadEvents: 0,
       turns: this.turns,
-      micPeakDbfs: this.micLevel.peakDbfs(),
     };
   }
 
@@ -599,19 +594,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike {
     if (this.closed || this.fatal) return;
     this.micFrames += 1;
     this.micSamples += pcm.length;
-    // spec/07 — a mic sending only digital silence is a failure to report.
-    if (this.micLevel.feed(pcm)) {
-      this.deps.logger.error(
-        { sessionId: this.init.sessionId },
-        'voice: the microphone is sending only digital silence',
-      );
-      this.deps.sendAudio({
-        type: 'audio.error',
-        code: 'mic_silent',
-        message: micSilentMessage(this.init.surfaceKind),
-        sessionId: this.init.sessionId,
-      });
-    }
     if (pcm.length === 0) return;
     this.tape?.push(pcm);
     // Convert synchronously — `pcm` may be a view onto a pooled buffer.
