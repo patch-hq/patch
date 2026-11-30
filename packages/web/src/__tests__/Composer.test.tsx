@@ -282,6 +282,25 @@ describe('Composer', () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it('does not pull focus out of another field when a running turn finishes', () => {
+    const props = {
+      chatId: 'c1',
+      hostId: 'd1',
+      onSend: () => {},
+      onStartVoiceNote: () => {},
+      onStop: () => {},
+    };
+    const other = document.createElement('input');
+    document.body.appendChild(other);
+    const { rerender } = render(<Composer {...props} running={true} />);
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    other.focus();
+    rerender(<Composer {...props} running={false} />);
+    expect(document.activeElement).toBe(other);
+    expect(document.activeElement).not.toBe(input);
+    other.remove();
+  });
+
   // Guard: the "focus after responding" effect must not steal focus on the
   // false → true transition (a turn STARTING), nor while offline.
   it('does not focus the input when a turn starts (running false → true)', () => {
