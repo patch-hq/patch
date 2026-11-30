@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import {
+  endCallViaServer,
   dialCall,
   mintBody,
   micFrame,
@@ -99,6 +100,8 @@ test('a call against a host that decodes strictly goes live, streams mic, and en
     assert.equal(seen.binary, 1);
     assert.equal(seen.ended.sessionId, 's1');
     assert.equal(seen.ended.chatId, 'c1');
+    assert.match(seen.hello.deviceId, /^[0-9a-f-]{36}$/);
+    assert.equal(seen.hello.deviceName, 'Voice bench');
   } finally {
     wss.close();
     http.close();
@@ -115,4 +118,28 @@ test('the bench never writes the account settings', () => {
   const src = readFileSync(new URL('./voice-bench.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /\/api\/settings['"`][^)]*PATCH/s);
   assert.doesNotMatch(src, /method: 'PATCH'/);
+});
+
+test('a server that closes the channel fails the end at once, not after the 20 s wait', async () => {
+  const http = createServer();
+  const wss = new WebSocketServer({ server: http });
+  wss.on('connection', (ws) => ws.close(4401, 'refused'));
+  await new Promise((r) => http.listen(0, r));
+  try {
+    const started = Date.now();
+    await assert.rejects(
+      endCallViaServer({
+        WebSocket,
+        serverWsUrl: `ws://127.0.0.1:${http.address().port}/ws`,
+        cred: 'cred',
+        chatId: 'c1',
+        sessionId: 's1',
+      }),
+      /server closed the channel \(4401 refused\)/,
+    );
+    assert.ok(Date.now() - started < 5_000);
+  } finally {
+    wss.close();
+    http.close();
+  }
 });

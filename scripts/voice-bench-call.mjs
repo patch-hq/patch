@@ -8,6 +8,7 @@
 //
 // A benchmark never redials: a line that drops fails the call, loudly.
 
+import { randomUUID } from 'node:crypto';
 import {
   AUDIO_NOTICE_CODES,
   AudioSessionStartEvent,
@@ -17,6 +18,9 @@ import {
 } from '../packages/wire/dist/audio.js';
 import { CallLine } from '../packages/wire/dist/call-line.js';
 import { CallEndOutbox } from '../packages/wire/dist/call-end.js';
+
+/** Who the bench is on the server channel: stated on every connect (spec/10 § Surface linking). */
+const BENCH_DEVICE_ID = randomUUID();
 
 export const MIC_FRAME_SAMPLES = 480; // 30 ms of 16 kHz PCM16
 
@@ -177,10 +181,21 @@ export function endCallViaServer({ WebSocket, serverWsUrl, cred, chatId, session
           clientType: 'surface-cli',
           clientVersion: 'voice-bench',
           auth: cred,
+          deviceId: BENCH_DEVICE_ID,
+          deviceName: 'Voice bench',
         }),
       ),
     );
     sock.on('error', (e) => done(reject, e));
+    // A server that closes the channel (a refused hello, a drop) will never record the end.
+    sock.on('close', (code, reason) =>
+      done(
+        reject,
+        new Error(
+          `the server closed the channel (${code} ${reason.toString()}) before recording the end`,
+        ),
+      ),
+    );
     sock.on('message', (data) => {
       const ev = JSON.parse(data.toString());
       if (ev.type === 'auth.ok') outbox.end(chatId, sessionId);
