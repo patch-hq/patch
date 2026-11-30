@@ -130,35 +130,44 @@ describe('find_chats', () => {
     expect(out).not.toContain(MANAGER_CHAT_ID);
     const lines = out.split('\n');
     expect(lines[0]).toContain('Bus timetable import');
+    expect(out).toContain('"Garden planning" — working, last active 01:41 UTC, 5 min ago');
     expect(out).toContain(
-      '"Garden planning" (id c-garden) — working, last active 01:41 UTC, 5 min ago',
-    );
-    expect(out).toContain(
-      '"Bus watcher" (id c-bus) — idle, last active Saturday 8 September 23:46 UTC, 2 h ago',
+      '"Bus watcher" — idle, last active Saturday 8 September 23:46 UTC, 2 h ago',
     );
   });
 
   test('a query keeps the chats whose name or folder matches', async () => {
     const { tools } = makeLookup();
     const out = await tools.findChats('bus', CALLER);
-    expect(out.split('\n')).toHaveLength(2);
+    expect(out.split('\n').filter((l) => l.startsWith('"'))).toHaveLength(2);
     expect(out).not.toContain('Garden');
     expect(await tools.findChats('zebra', CALLER)).toBe('No chat matches "zebra".');
   });
 
   test('archived chats are found too, and say they are archived', async () => {
     const { tools } = makeLookup();
-    expect(await tools.findChats('old', CALLER)).toBe('"Old thing" (id c-old) — archived');
+    expect(await tools.findChats('old', CALLER)).toBe(
+      '"Old thing" — archived\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
+    );
   });
 
   test('hidden and snoozed chats are found too, and say so', async () => {
     const { tools } = makeLookup();
-    expect(await tools.findChats('invoices', CALLER)).toBe(
-      '"Quarterly invoices" (id c-hidden) — idle, hidden, last active 00:46 UTC, 1 h ago',
+    expect(await tools.findChats('invoices', CALLER)).toContain(
+      '"Quarterly invoices" — idle, hidden, last active 00:46 UTC, 1 h ago',
     );
-    expect(await tools.findChats('passport', CALLER)).toBe(
-      '"Passport renewal" (id c-snoozed) — idle, snoozed, last active 00:46 UTC, 1 h ago',
+    expect(await tools.findChats('passport', CALLER)).toContain(
+      '"Passport renewal" — idle, snoozed, last active 00:46 UTC, 1 h ago',
     );
+  });
+
+  test('no list a voice reads carries an id in its lines; ids sit in a separate block', async () => {
+    const { tools } = makeLookup();
+    for (const out of [await tools.findChats('', CALLER), await tools.findChats('bus', CALLER)]) {
+      const [lines, refs] = out.split('Ids for calling a tool back, never to be said aloud:');
+      expect(lines).not.toMatch(/c-[a-z]+/);
+      expect(refs).toContain('Bus watcher = c-bus');
+    }
   });
 
   test('a hidden chat resolves as a send/switch/status target', async () => {
@@ -336,7 +345,7 @@ describe('chat_status', () => {
 
   test('an exact name wins over a partial match', async () => {
     const { tools } = makeLookup();
-    expect(await tools.chatStatus('Bus watcher', CALLER)).toContain('(id c-bus)');
+    expect(await tools.chatStatus('Bus watcher', CALLER)).toContain('"Bus watcher" — idle');
   });
 
   test('no match is a lookup error', async () => {

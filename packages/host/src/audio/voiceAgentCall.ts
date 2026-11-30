@@ -37,7 +37,7 @@ import {
   LIST_OPEN_CHATS_TOOL_NAME,
   HANDOFF_RECEIVED,
   QUEUED_FOR_CHAT,
-  heldForChat,
+  queuedForOfflineChat,
   SENT_TO_CHAT,
   LOOK_BACK_TOOL_NAME,
   PASS_TO_AGENT_TOOL_NAME,
@@ -506,7 +506,7 @@ export class VoiceAgentCall {
           message,
         });
         if (!sent.ok) return sent.message;
-        if (sent.heldFor !== undefined) return heldForChat(sent.name, sent.heldFor);
+        if (sent.offline) return queuedForOfflineChat(sent.name);
         this.handoffOpened();
         this.opts.sendAudio({ type: 'audio.passed_to_agent', sessionId });
         this.followChatReply(sent.name, message, sent.reply);

@@ -2412,7 +2412,6 @@ async function startHost(
     localId: string;
     voicePrefix?: string;
     revealTarget: boolean;
-    holdIfOffline?: boolean;
   }): Promise<{ hostName: string } | undefined> =>
     remoteSendTos.call(
       (requestId) => ({
@@ -2423,7 +2422,6 @@ async function startHost(
         localId: req.localId,
         requestId,
         revealTarget: req.revealTarget,
-        ...(req.holdIfOffline === true ? { holdIfOffline: true } : {}),
         ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
       }),
       () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,

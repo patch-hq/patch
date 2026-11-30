@@ -226,14 +226,35 @@ function chatDetail(chatState: unknown): ChatDetail {
   };
 }
 
-/** One open chat on one line: name, id, where it stands (hidden/snoozed say so) and when it was last active. */
+/** One chat on one line: its name, where it stands (hidden/snoozed say so) and when it was last active. Never an id: the voice reads this aloud. */
 export function chatLine(c: ChatEntry, now: number): string {
   const kept = shelf(c);
   const parts = kept === 'archived' ? [kept] : [statusWords(c.chatStatus)];
   if (kept === 'hidden' || kept === 'snoozed') parts.push(kept);
   if (c.lastUpdated !== undefined)
     parts.push(`last active ${spokenTime(c.lastUpdated, now, accountTimeZone())}`);
-  return `"${displayName(c)}" (id ${c.chatId}) — ${parts.join(', ')}`;
+  return `"${displayName(c)}" — ${parts.join(', ')}`;
+}
+
+/**
+ * The one place a voice-facing list of chats is formatted: a line per chat by
+ * name, then the ids in a separate block the tools can be called back with
+ * (`chat` takes a name or an id). The voice is told not to say them.
+ */
+export function chatListText(
+  chats: readonly ChatEntry[],
+  now: number,
+  trailer: readonly string[] = [],
+): string {
+  const lines = chats.map((c) => chatLine(c, now));
+  const refs =
+    chats.length === 0
+      ? []
+      : [
+          'Ids for calling a tool back, never to be said aloud:',
+          ...chats.map((c) => `${displayName(c)} = ${c.chatId}`),
+        ];
+  return [...lines, ...refs, ...trailer].join('\n');
 }
 
 /** How many open chats are hidden, and how many of those a job started. */
@@ -259,17 +280,17 @@ export function openChatsRoster(
   const hidden = all.filter((c) => shelf(c) === 'hidden').length;
   const head = `ACTIVE CHATS (${active.length}), newest activity first:`;
   const foot = `Also ${snoozed} snoozed and ${hidden} hidden chats. Use ${LIST_OPEN_CHATS_TOOL_NAME} or ${FIND_CHATS_TOOL_NAME} to look them up.`;
-  const lines: string[] = [];
+  const shown: ChatEntry[] = [];
   let used = head.length + foot.length + 2;
   for (const c of active) {
-    const l = chatLine(c, now);
+    const l = chatLine(c, now) + `\n${displayName(c)} = ${c.chatId}`;
     if (used + l.length + 1 > maxChars) break;
-    lines.push(l);
+    shown.push(c);
     used += l.length + 1;
   }
-  const more = active.length - lines.length;
-  if (more > 0) lines.push(`${more} more active chats: use ${LIST_OPEN_CHATS_TOOL_NAME}`);
-  return [head, ...lines, foot].join('\n');
+  const more = active.length - shown.length;
+  const trailer = more > 0 ? [`${more} more active chats: use ${LIST_OPEN_CHATS_TOOL_NAME}`] : [];
+  return [head, chatListText(shown, now, trailer), foot].join('\n');
 }
 
 /** A page of the open chats for a voice: lines, then how to get the next page. */
@@ -283,18 +304,16 @@ export function openChatsPageText(
   const page = pageOpenChats(filterOpen(nameableChats([...open]), filter), offset, limit);
   if (page.total === 0) return 'No open chats match.';
   if (page.chats.length === 0) return `Only ${page.total} open chats: nothing at offset ${offset}.`;
-  const lines = page.chats.map((c) => chatLine(c, now));
   const to = page.offset + page.chats.length;
   const args = [
     ...(filter.hidden !== undefined ? [`hidden ${filter.hidden}`] : []),
     ...(filter.jobs !== undefined ? [`jobs ${filter.jobs}`] : []),
   ];
-  lines.push(
+  const paging =
     page.nextOffset !== undefined
       ? `Open chats ${page.offset + 1}-${to} of ${page.total}, newest first. For more call ${LIST_OPEN_CHATS_TOOL_NAME} with ${[...args, `offset ${page.nextOffset}`].join(', ')}.`
-      : `Open chats ${page.offset + 1}-${to} of ${page.total}: that is all of them.`,
-  );
-  return lines.join('\n');
+      : `Open chats ${page.offset + 1}-${to} of ${page.total}: that is all of them.`;
+  return chatListText(page.chats, now, [paging]);
 }
 
 export interface ChatLookupDeps {
@@ -367,10 +386,10 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
         .filter((x) => terms.length === 0 || x.score > 0)
         .sort((a, b) => b.score - a.score || (b.c.lastUpdated ?? 0) - (a.c.lastUpdated ?? 0));
       if (scored.length === 0) return `No chat matches "${query}".`;
-      return scored
-        .slice(0, LIST_LIMIT)
-        .map((x) => chatLine(x.c, now()))
-        .join('\n');
+      return chatListText(
+        scored.slice(0, LIST_LIMIT).map((x) => x.c),
+        now(),
+      );
     },
 
     async chatStatus(chat, callerChatId) {

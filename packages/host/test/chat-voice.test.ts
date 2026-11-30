@@ -396,8 +396,8 @@ describe('chat voice glue', () => {
       { chatId: 'c-old', name: 'Laptop notes', folder: '/y', status: 'archived' },
     );
     const found = await glue.link.findChats('c-here', 'laptop');
-    expect(found).toContain('"Laptop work" (id c-away) — working');
-    expect(found).toContain('"Laptop notes" (id c-old) — archived');
+    expect(found).toContain('"Laptop work" — working');
+    expect(found).toContain('"Laptop notes" — archived');
     expect(found).not.toContain('Shopping');
     const status = await glue.link.chatStatus('c-here', 'laptop work');
     expect(peekChat).toHaveBeenCalledWith('c-away', 'c-here');
@@ -473,8 +473,7 @@ describe('chat voice glue', () => {
       chat: 'laptop',
       message: 'run tests',
     });
-    expect(deliver.mock.calls[0]![0]).toMatchObject({ holdIfOffline: true });
-    expect(sent).toMatchObject({ ok: true, name: 'Laptop work', heldFor: 'Studio Mac' });
+    expect(sent).toMatchObject({ ok: true, name: 'Laptop work', offline: true });
     expect(awaitReply).not.toHaveBeenCalled();
   });
 

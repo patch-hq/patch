@@ -123,6 +123,13 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     if (!owner) {
       return { ok: false, code: 'chat_not_found', message: `no such chat: ${targetChatId}` };
     }
+    if (!registry.isRegisteredHost(owner.hostId)) {
+      return {
+        ok: false,
+        code: 'host_not_registered',
+        message: `the computer that owns chat ${targetChatId} was removed from this account, so it cannot be reached`,
+      };
+    }
     if (!hostLink.isOnline(owner.hostId)) {
       return {
         ok: false,
@@ -472,16 +479,11 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       // carries one, and that's the only case this server needs to act on.
       if (fromHostId === null || event.requestId === undefined) return;
       const requestId = event.requestId;
-      const resolved = resolveTargetHost(event.targetChatId);
       const owner = chatRegistry.get(event.targetChatId);
-      if (
-        !resolved.ok &&
-        event.holdIfOffline === true &&
-        owner &&
-        resolved.code === 'host_not_registered'
-      ) {
-        // A person's message (a voice call) to a chat on an offline host is
-        // held like any surface's, not refused (spec/12 § Host-offline UX).
+      if (owner && registry.isRegisteredHost(owner.hostId) && !hostLink.isOnline(owner.hostId)) {
+        // A message to a chat whose host is offline is accepted and held on
+        // disk, delivered in order when the host reconnects, exactly as a
+        // surface's is (spec/12 § Host-offline UX). It never refuses.
         const hostName = registry.hostName(owner.hostId) ?? owner.hostId;
         logger.info(
           { from: fromHostId, target: owner.hostId, targetChatId: event.targetChatId },
@@ -504,6 +506,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
         });
         return;
       }
+      const resolved = resolveTargetHost(event.targetChatId);
       if (!resolved.ok) {
         logger.warn(
           { from: fromHostId, target: event.targetChatId, code: resolved.code },

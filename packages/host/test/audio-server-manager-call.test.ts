@@ -291,7 +291,7 @@ describe('audio server — a hosted call to the Manager', () => {
       toolCall: { functionCalls: [{ id: 'f', name: FIND_CHATS_TOOL_NAME, args: { query: '' } }] },
     });
     await until(() => expect(g.responses()).toHaveLength(1));
-    expect(g.responses()[0]!['response'].result).toContain('"Garden planning" (id c-garden)');
+    expect(g.responses()[0]!['response'].result).toContain('Garden planning = c-garden');
 
     g.say({
       toolCall: {
