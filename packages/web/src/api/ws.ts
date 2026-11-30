@@ -13,6 +13,7 @@ import {
   FEED_CATCH_UP_REQUEST_ID,
   FEED_LAST_SCREEN_REQUEST_ID,
   CLOSE_AUTH_FAILED,
+  CLOSE_MALFORMED_FRAME,
   CLOSE_SERVER_RESTARTING,
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
@@ -105,10 +106,21 @@ function reloadOnWireMismatch(detail: string, deps: { reload?: () => void } = {}
   (deps.reload ?? ((): void => window.location.reload()))();
 }
 
+const REFUSED_FRAME_RELOAD_KEY = 'patch.refusedFrameReloadAt';
+const REFUSED_FRAME_RELOAD_GAP_MS = 60_000;
+/** True if this tab reloaded for a refused frame in the last minute; otherwise records one now. */
+function reloadedForRefusedFrameRecently(): boolean {
+  const last = Number(sessionStorage.getItem(REFUSED_FRAME_RELOAD_KEY) ?? 0);
+  if (Date.now() - last < REFUSED_FRAME_RELOAD_GAP_MS) return true;
+  sessionStorage.setItem(REFUSED_FRAME_RELOAD_KEY, String(Date.now()));
+  return false;
+}
+
 /** Test seam: clear reload-guard state between cases. */
 export function __resetWireMismatchReloadForTests(): void {
   reloadingOnWireMismatch = false;
   wireMismatchBannerStaged = false;
+  sessionStorage.removeItem(REFUSED_FRAME_RELOAD_KEY);
 }
 import { BUILD_INFO } from '../lib/buildInfo.js';
 import { startSpeechEngineReports, type SpeechEngineReporter } from '../lib/direct/engineReport.js';
@@ -756,6 +768,14 @@ export class PatchWs {
           close.reason && close.reason.length > 0 ? close.reason : 'invalid credential',
         );
         return;
+      }
+      // 4400 is the hub refusing a frame this bundle sent — after a deploy that
+      // changed the hello, every dial is refused before auth.ok, so the bundle
+      // check there never runs and the page retries for ever. Reload to pick up
+      // the current bundle, once per minute at most so a bundle the server still
+      // refuses keeps showing the reason rather than reloading in a loop.
+      if (close.code === CLOSE_MALFORMED_FRAME && !reloadedForRefusedFrameRecently()) {
+        reloadOnWireMismatch(`server refused a frame: ${close.reason ?? ''}`);
       }
       // No exit frame will come down a dead socket: end the shells here so
       // none of them keeps claiming to be live.
