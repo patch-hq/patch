@@ -151,6 +151,7 @@ async function openGemini(
     toolbox: emptyToolbox(),
     instructions: DEFAULT_VOICE_INSTRUCTIONS,
     apiKey: 'k',
+    videoSharpness: 'low',
     timeline: timeline(),
     wsCtor: function (this: unknown, url: string) {
       last.ws = new FakeGeminiWs(url);
