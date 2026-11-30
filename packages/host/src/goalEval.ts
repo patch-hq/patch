@@ -6,7 +6,7 @@
 // `refused` (the agent declined; another turn follows, until it has declined
 // too often), `blocked` (the agent says it cannot go on without the user; it
 // shares the refused streak, so the goal stops pushing after the same limit), `met` (the goal clears, the normal done notification rings), or
-// `impossible` (the goal clears, the chat needs the user). Modelled on
+// `waiting` (an outside party, not the user, has to act and a watch is running: the goal is held without bothering the user), `impossible` (the goal clears, the chat needs the user). Modelled on
 // `statusGen.ts`/`titleGen.ts`'s one-shot shape. One model judges every chat,
 // whichever provider the chat itself runs on: the judge reads a transcript, so
 // it has nothing to do with the chat's model, and it is chosen in Settings →
@@ -41,7 +41,7 @@ const GOAL_EVAL_INVESTIGATE_TIMEOUT_MS = 180_000;
 /** Hard cap on the returned reason — a safety bound only; the chat shows the whole reason. */
 const MAX_REASON_LEN = 2000;
 
-export type GoalVerdict = 'met' | 'not_met' | 'refused' | 'blocked' | 'impossible';
+export type GoalVerdict = 'met' | 'not_met' | 'refused' | 'blocked' | 'waiting' | 'impossible';
 
 export type GoalOnTrack = 'on_track' | 'off_track';
 
@@ -125,6 +125,7 @@ export function parseGoalVerdict(raw: string): GoalEvalResult | null {
     verdict !== 'not_met' &&
     verdict !== 'refused' &&
     verdict !== 'blocked' &&
+    verdict !== 'waiting' &&
     verdict !== 'impossible'
   )
     return null;
@@ -246,8 +247,8 @@ function buildPrompt(input: GoalEvalInput, instructions: string, level: GoalStri
       : []),
     'Reply with ONLY a JSON object of the shape ' +
       (input.checkIn
-        ? '{"verdict":"met"|"not_met"|"refused"|"blocked"|"impossible","reason":"...","onTrack":"on_track"|"off_track","onTrackReason":"..."}'
-        : '{"verdict":"met"|"not_met"|"refused"|"blocked"|"impossible","reason":"..."}') +
+        ? '{"verdict":"met"|"not_met"|"refused"|"blocked"|"waiting"|"impossible","reason":"...","onTrack":"on_track"|"off_track","onTrackReason":"..."}'
+        : '{"verdict":"met"|"not_met"|"refused"|"blocked"|"waiting"|"impossible","reason":"..."}') +
       '. No prose outside the JSON.',
   ].join('\n');
 }
