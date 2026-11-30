@@ -30,14 +30,21 @@
 // scope cut: its 16kHz-mic/48kHz-speaker resampling path is specific to
 // `VoiceSession`'s device branch, so `device` on `gemini` is refused at
 // connection time (`voice_config_not_implemented`) until that path is built.
+// A call hands the mic straight to Gemini: its own activity detection hears
+// the user start and stop, ends the turn after `END_OF_SPEECH_SILENCE_MS` and
+// interrupts its own reply. The host adds no gate, VAD, utterance cap or
+// keepalive on that path.
+//
 // Hands-free's address gating: Gemini Live has no "transcribe but don't answer"
 // switch (OpenAI Realtime's `create_response: false`, which openai-realtime.ts
-// uses), so the gate runs BEFORE the audio reaches it (address-gate.ts). When
-// the audio server wires a gate (`deps.gate`), Gemini's own activity detection
-// is switched off and a local VAD + transcriber decide which utterances are
-// sent as `activityStart` / audio / `activityEnd`; an unaddressed one never
-// leaves the host. Without a gate (tests) Gemini detects activity itself and
-// hands-free is refused at session start rather than pretended.
+// uses), so only there does the gate run BEFORE the audio reaches it
+// (address-gate.ts). When the audio server wires a gate (`deps.gate`, hands-free
+// only), Gemini's own activity detection is switched off and a local VAD +
+// transcriber decide which utterances are sent as `activityStart` / audio /
+// `activityEnd`; an unaddressed one never leaves the host. Detection is fixed
+// in the setup message, so a switch between call and hands-free moves the call
+// to a new session in the new mode (the same carry-over as a session limit).
+// Hands-free with no gate is refused at session start rather than pretended.
 //
 // One conversation with the chat (spec/07 § Keeping voice and text as one
 // conversation): the instructions end with the chat's start context, pushes
@@ -110,7 +117,7 @@ export interface GeminiLiveDeps {
   logger: Logger;
   /** What the call is told beyond the voice instructions, before the tone: speaking aloud, the speaker's prompt (spec/07 § Voice instructions). */
   extra?: string[];
-  /** Local VAD + transcriber that decide which utterances reach Gemini (address-gate.ts). */
+  /** Hands-free only: local VAD + transcriber that decide which utterances reach Gemini (address-gate.ts). */
   gate?: { makeVad: () => Vad; transcriber: WhisperBackend };
   sendAudio: (ev: AudioEvent) => void;
   sendBinary: (pcm: Int16Array) => void;
@@ -235,7 +242,7 @@ export function geminiUsageTokens(u: GeminiUsageMetadata): EngineTokens {
  * People pause on "uh/um" mid-sentence; the default (a few hundred ms) ends the
  * turn on every pause and the model answers the fragment.
  */
-const END_OF_SPEECH_SILENCE_MS = 1800;
+export const END_OF_SPEECH_SILENCE_MS = 1800;
 
 /**
  * Speech that says work has been handed to, or done by, the agent. Used only to
@@ -329,6 +336,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
   // Gemini closes a session after about two minutes with nothing from the client.
   // 20 ms of digital silence every beat is audio to it, bills about half an audio
   // token a beat (~60 tokens an idle hour), and is not speech, so it starts no turn.
+  // Only the hands-free gate leaves Gemini with nothing to hear; a call streams the mic.
   private readonly keepalive = new Keepalive(() => {
     if (this.setupDone) this.sendAudioChunk(SILENT_FRAME_B64);
   });
@@ -346,8 +354,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
   /** The user spoke over the model this turn: the reply it was cut off from is not lost. */
   private turnInterrupted = false;
   private inputTranscriptBuf = '';
-  /** The turn's only "input" was <noise>: whatever the model says to it is dropped. */
-  private turnNoiseOnly = false;
   // --- the chat timeline (spec/07 § Keeping voice and text as one conversation) ---
   /** The current utterance has been written into the chat. */
   private userWritten = false;
@@ -414,7 +420,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
         vad: deps.gate.makeVad(),
         transcriber: deps.gate.transcriber,
         addressWord: () => this.init.addressWord,
-        requiresAddress: () => modeRequiresAddress(this.mode),
         msSinceSpoke: () =>
           this.state === 'speaking'
             ? 0
@@ -485,12 +490,10 @@ export class GeminiLiveSession implements VoiceSessionLike {
   }
 
   /**
-   * spec/07 § Session modes — flip the open session's mode. NOTE: unlike
-   * `VoiceSession`, the native tier does not yet enforce hands-free's
-   * address-word gating (see module doc — Gemini decides turn boundaries and
-   * starts generating before we could know an utterance was unaddressed).
-   * With a gate wired (address-gate.ts) the mode is read live by it, so the
-   * flip applies to the next utterance.
+   * spec/07 § Session modes — flip the open session's mode. Gemini fixes its
+   * activity detection in the setup message, and hands-free needs it off (the
+   * gate) where a call needs it on, so the flip moves the call to a new
+   * session opened in the new mode.
    */
   setMode(next: AudioSessionMode): void {
     if (this.mode === next) return;
@@ -499,7 +502,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
       { sessionId: this.init.sessionId, mode: next },
       'gemini-live: mode changed',
     );
-    if (!this.gate && modeRequiresAddress(next)) this.refuseUngatedHandsFree();
+    if (modeRequiresAddress(next) !== (this.gate !== undefined)) this.sessionEnded();
   }
 
   /** Hands-free with no gate would answer everything; say so rather than pretend. */
@@ -654,7 +657,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
           this.getEngineModel(),
           tools,
           instructions,
-          this.deps.gate !== undefined,
+          this.gate !== undefined,
           this.deps.voice,
           this.deps.soundConfig ?? {},
         ),
@@ -666,7 +669,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
     if (this.fatal) return;
     if (this.closed) return;
     this.setupDone = true;
-    this.keepalive.start();
+    if (this.gate) this.keepalive.start();
     this.setState('listening');
     const queued = this.micQueue;
     this.micQueue = [];
@@ -829,10 +832,7 @@ export class GeminiLiveSession implements VoiceSessionLike {
       heardRaw !== undefined && (this.turnHadInput || /[\p{L}\p{N}]/u.test(heardRaw))
         ? heardRaw
         : '';
-    if (sc.inputTranscription?.text && heard.trim() === '' && !this.turnHadInput) {
-      this.turnNoiseOnly = true;
-    } else if (heard) {
-      this.turnNoiseOnly = false;
+    if (heard) {
       if (!this.turnHadInput) {
         this.log('user speaking');
         this.dispatchCovers = false;
@@ -869,12 +869,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
         relaying: this.relaying,
         dispatchTurn: this.dispatchTurnOpen,
       });
-    }
-    if (this.turnNoiseOnly && !this.turnHadInput && (hasAudio || outText)) {
-      this.droppedChunks += 1;
-      if (outText) this.droppedText += outText;
-      if (sc.turnComplete) this.endTurn();
-      return;
     }
     if (outText) this.turnModelText += outText;
     if (
@@ -1029,7 +1023,6 @@ export class GeminiLiveSession implements VoiceSessionLike {
     if (!wasRelaying) this.guardFalseClaim(this.turnModelText);
     this.inputTranscriptBuf = '';
     this.turnHadInput = false;
-    this.turnNoiseOnly = false;
     this.turnHadAudioOut = false;
     this.turnInterrupted = false;
     this.userWritten = false;
