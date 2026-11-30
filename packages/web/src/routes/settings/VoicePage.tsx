@@ -139,7 +139,6 @@ function VideoAndSpendRows(): JSX.Element {
         />
       </Row>
       <Row title="Warn when a call costs" testid="call-cost-warn-row">
-        <span className="set-unit">$</span>
         <PositiveNumberInput
           value={prefs.callCostWarnUsd}
           ariaLabel="Warn when a call costs (US dollars)"
@@ -147,6 +146,7 @@ function VideoAndSpendRows(): JSX.Element {
           disabled={!loaded}
           onCommit={(next) => void patchShared('call cost warning', { callCostWarnUsd: next })}
         />
+        <span className="set-unit">USD</span>
       </Row>
       <Row title="End a call at a cost" testid="call-cost-stop-row">
         <Toggle
@@ -158,7 +158,6 @@ function VideoAndSpendRows(): JSX.Element {
       </Row>
       {prefs.callCostAutoStop ? (
         <Row title="End the call at" testid="call-cost-stop-usd-row">
-          <span className="set-unit">$</span>
           <PositiveNumberInput
             value={prefs.callCostAutoStopUsd}
             ariaLabel="End the call at (US dollars)"
@@ -166,6 +165,7 @@ function VideoAndSpendRows(): JSX.Element {
             disabled={!loaded}
             onCommit={(next) => void patchShared('call cost limit', { callCostAutoStopUsd: next })}
           />
+          <span className="set-unit">USD</span>
         </Row>
       ) : null}
     </>

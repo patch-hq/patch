@@ -466,6 +466,38 @@ describe('Agents calling you and Calls', () => {
   });
 });
 
+describe('Video and spend guards', () => {
+  it('Video sharpness: Low by default, and writes the choice', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    await screen.findByTestId('video-sharpness');
+    expect(screen.getByTestId('video-sharpness-low')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('video-sharpness-high')).toHaveTextContent('High, text is readable');
+    fireEvent.click(screen.getByTestId('video-sharpness-high'));
+    await waitFor(() => expect(server.writes).toContainEqual({ videoSharpness: 'high' }));
+  });
+
+  it('the cost warning starts at $1 and writes a new amount', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    const input = await screen.findByTestId('call-cost-warn');
+    expect(input).toHaveValue(1);
+    fireEvent.change(input, { target: { value: '2.5' } });
+    await waitFor(() => expect(server.writes).toContainEqual({ callCostWarnUsd: 2.5 }));
+  });
+
+  it('the shut-off is off by default, and its amount shows only once it is on', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    const toggle = await screen.findByTestId('call-cost-stop');
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByTestId('call-cost-stop-usd')).toBeNull();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(server.writes).toContainEqual({ callCostAutoStop: true }));
+    expect(await screen.findByTestId('call-cost-stop-usd')).toHaveValue(5);
+  });
+});
+
 describe('Call mode', () => {
   it('Voice agent by default; the chat’s agent writes callMode direct', async () => {
     const server = setup();
