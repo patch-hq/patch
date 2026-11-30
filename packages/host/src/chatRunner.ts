@@ -6125,6 +6125,18 @@ export class Daemon {
     if (state.goalProgress?.waitingOnUser) {
       state.goalProgress = { ...state.goalProgress, waitingOnUser: false };
     }
+    // Done / Reject is an explicit answer, so the ask clears now — unlike a
+    // free-text message, which may be a side remark and only clears it once its
+    // turn settles.
+    state.declaredStatus = null;
+    state.statusKind = null;
+    state.statusSummary = null;
+    this.opts.metaStore.update(chatId, (m) => ({
+      ...m,
+      declaredStatus: null,
+      updatedAt: this.opts.now(),
+    }));
+    this.emitState(chatId);
     if (by === 'user') {
       await this.sendInput({
         chatId,
@@ -6133,16 +6145,6 @@ export class Daemon {
           : `The user says they have done this: ${task}. Check it has taken effect, then continue.`,
         localId: randomUUID(),
       });
-    } else {
-      state.declaredStatus = null;
-      state.statusKind = null;
-      state.statusSummary = null;
-      this.opts.metaStore.update(chatId, (m) => ({
-        ...m,
-        declaredStatus: null,
-        updatedAt: this.opts.now(),
-      }));
-      this.emitState(chatId);
     }
     if (restore === null) return;
     // An until-complete snooze only makes sense while there is work to wait for.
@@ -7247,6 +7249,8 @@ export class Daemon {
       declaredStatus: null,
       updatedAt: this.opts.now(),
     }));
+    // The question that woke a snoozed chat is now dealt with.
+    this.resumeSnoozeAfterAnswer(chatId);
   }
 
   private isAskingQuestion(s: ChatState): boolean {
