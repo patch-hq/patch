@@ -65,6 +65,36 @@ describe('searchChats', () => {
     expect(r.results[2]!.excerpts[0]!.ts).toBe(5_001);
   });
 
+  it("a project name (the folder name) lists that project's active chats ahead of other hits", async () => {
+    const chats = [
+      chat('c-body', 'host-a', { name: 'Notes', folder: '/work', lastUpdated: 900 }),
+      chat('c-hidden', 'host-a', {
+        name: 'Old brief',
+        folder: '/p/bcyc',
+        hidden: true,
+        lastUpdated: 800,
+      }),
+      chat('c-run', 'host-a', {
+        name: 'Run consultation searches',
+        folder: '/p/bcyc',
+        lastUpdated: 100,
+      }),
+    ];
+    const chatRegistry = {
+      list: () => chats,
+      get: () => undefined,
+      isSnoozed: () => false,
+    } as unknown as ChatRegistry;
+    const store = new ChatLogStore({ logger });
+    store.commit(msg('c-body', 1, 'user', 'remember the bcyc thing'));
+    const r = await searchChats({ chatRegistry, chatLogStore: store }, 'bcyc');
+    expect(r.results.map((x) => x.chatId)).toEqual(['c-run', 'c-hidden', 'c-body']);
+    // The path above the project is not a project name.
+    expect(
+      (await searchChats({ chatRegistry, chatLogStore: store }, 'p')).results[0]!.chatId,
+    ).not.toBe('c-body');
+  });
+
   it('says how many chats were searched by metadata only', async () => {
     const { chatRegistry, store } = setup();
     expect(await searchChats({ chatRegistry, chatLogStore: store }, 'zzz')).toEqual({

@@ -5,7 +5,7 @@
 // archived chats are included, grouped after the active ones and labelled.
 
 import { stripVoiceTag } from '../chatRunner.js';
-import { spokenTime } from '@patch/wire';
+import { folderName, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 
 /** The voice tool that lists every open chat, paged. */
@@ -145,6 +145,11 @@ export function statusWords(state: string | undefined): string {
   }
 }
 
+/** The project a chat belongs to: the folder's name, which is what the sidebar groups it under. */
+export function projectOf(c: ChatEntry): string {
+  return folderName(c.folder);
+}
+
 export function displayName(c: ChatEntry): string {
   return c.name?.trim() || c.folder.split('/').filter(Boolean).pop() || c.chatId;
 }
@@ -189,7 +194,7 @@ export function resolveChat(listing: ChatEntry[], chat: string): ChatEntry {
     exact.length > 1
       ? exact
       : all.filter((c) => {
-          const hay = words(`${displayName(c)} ${c.folder}`);
+          const hay = words(`${displayName(c)} ${projectOf(c)}`);
           return terms.every((t) => hay.some((w) => w.startsWith(t)));
         });
   if (partial.length === 1) return partial[0]!;
@@ -244,10 +249,10 @@ function chatDetail(chatState: unknown): ChatDetail {
   };
 }
 
-/** One chat on one line: its name, then in brackets where it is kept (active, snoozed, hidden, archived), what it is doing and when it was last active. Never an id: the voice reads this aloud. */
+/** One chat on one line: its name, then in brackets its project, where it is kept (active, snoozed, hidden, archived), what it is doing and when it was last active. Never an id: the voice reads this aloud. */
 export function chatLine(c: ChatEntry, now: number): string {
   const kept = shelfOf(c);
-  const parts: string[] = [kept];
+  const parts: string[] = [projectOf(c), kept];
   if (kept !== 'archived') parts.push(statusWords(c.chatStatus));
   if (c.lastUpdated !== undefined)
     parts.push(`last active ${spokenTime(c.lastUpdated, now, accountTimeZone())}`);
@@ -419,8 +424,13 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       const terms = words(query);
       const scored = nameableChats(await deps.listChats(callerChatId))
         .map((c) => {
-          const hay = words(`${displayName(c)} ${c.folder}`);
-          return { c, score: terms.filter((t) => hay.some((w) => w.startsWith(t))).length };
+          const hay = words(`${displayName(c)} ${projectOf(c)}`);
+          const inProject = words(projectOf(c));
+          return {
+            c,
+            score: terms.filter((t) => hay.some((w) => w.startsWith(t))).length,
+            project: terms.some((t) => inProject.some((w) => w.startsWith(t))),
+          };
         })
         .filter((x) => x.score > 0);
       const rank = (xs: typeof scored): ChatEntry[] =>
@@ -428,6 +438,7 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
           .sort(
             (a, b) =>
               SHELVES.indexOf(shelfOf(a.c)) - SHELVES.indexOf(shelfOf(b.c)) ||
+              Number(b.project) - Number(a.project) ||
               b.score - a.score ||
               (b.c.lastUpdated ?? 0) - (a.c.lastUpdated ?? 0),
           )

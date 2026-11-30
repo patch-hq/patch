@@ -4,6 +4,7 @@
 // A chat the server holds no transcript for is searched by metadata only, and
 // the answer says how many those were, so a miss is never read as "not there".
 
+import { folderName } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import type { ChatLogStore } from './chat-log-store.js';
 
@@ -49,7 +50,7 @@ export async function searchChats(
   limit: number = SEARCH_DEFAULT_LIMIT,
 ): Promise<ChatSearchAnswer> {
   const needle = query.toLowerCase();
-  const hits: Array<ChatSearchResult & { score: number }> = [];
+  const hits: Array<ChatSearchResult & { score: number; active: boolean }> = [];
   let chatsWithoutLog = 0;
   for (const chat of deps.chatRegistry.list({
     includeArchived: true,
@@ -98,10 +99,16 @@ export async function searchChats(
       score:
         (matchedIn.includes('name') ? 4 : 0) +
         (matchedIn.includes('summary') ? 2 : 0) +
-        (matchedIn.includes('folder') ? 1 : 0),
+        (matchedIn.includes('folder') ? 1 : 0) +
+        // The chat's project is its folder's name: a hit there lists the project's chats ahead of body hits.
+        (folderName(chat.folder).toLowerCase().includes(needle) ? 3 : 0),
+      active: chat.status === 'active' && !chat.hidden && !deps.chatRegistry.isSnoozed(chat),
     });
   }
-  hits.sort((a, b) => b.score - a.score || b.lastUpdated - a.lastUpdated);
-  const results = hits.slice(0, limit).map(({ score: _s, ...r }) => r);
+  hits.sort(
+    (a, b) =>
+      b.score - a.score || Number(b.active) - Number(a.active) || b.lastUpdated - a.lastUpdated,
+  );
+  const results = hits.slice(0, limit).map(({ score: _s, active: _a, ...r }) => r);
   return { results, truncated: hits.length > limit, chatsWithoutLog };
 }
