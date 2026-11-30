@@ -395,9 +395,9 @@ describe('chat voice glue', () => {
       },
       { chatId: 'c-old', name: 'Laptop notes', folder: '/y', status: 'archived' },
     );
-    const found = await glue.link.findChats('c-here', 'laptop');
-    expect(found).toContain('"Laptop work" — working');
-    expect(found).toContain('"Laptop notes" — archived');
+    const found = await glue.link.findChats('c-here', 'laptop', 'all');
+    expect(found).toContain('"Laptop work" (active, working)');
+    expect(found).toContain('"Laptop notes" (archived)');
     expect(found).not.toContain('Shopping');
     const status = await glue.link.chatStatus('c-here', 'laptop work');
     expect(peekChat).toHaveBeenCalledWith('c-away', 'c-here');
