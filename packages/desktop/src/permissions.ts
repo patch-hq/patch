@@ -15,7 +15,8 @@
 // What the app's OWN origin (the deployed SPA, or the dev vite server) is
 // allowed to do:
 //   - `media` / `audioCapture` — the microphone, for voice notes
-//     (lib/voiceRecorder) and voice calls (lib/audioSession).
+//     (lib/voiceRecorder) and voice calls (lib/audioSession); the camera too,
+//     which getUserMedia({video}) also surfaces as `media`, for video calls.
 //   - `clipboard-sanitized-write` — navigator.clipboard.writeText(), behind the
 //     copy control on a fenced code block in the transcript and Copy report on
 //     the connection-diagnostics screen. Denied, the write promise rejects and

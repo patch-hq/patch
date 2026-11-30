@@ -25,6 +25,7 @@ import {
   VideoSharpness,
   DEFAULT_VIDEO_SHARPNESS,
   DEFAULT_CALL_COST_WARN_USD,
+  DEFAULT_CALL_COST_AUTO_STOP_USD,
 } from './audio.js';
 import { DEFAULT_SWEEP_PROMPT } from './sweep-prompt.js';
 import { DEFAULT_MANAGER_PROMPT } from './manager-prompt.js';
@@ -2940,8 +2941,10 @@ export const SharedSettings = z
     videoSharpness: VideoSharpness,
     /** A call's cost passes this many US dollars and the call bar warns, and again at every multiple (spec/07 § Spend guards). */
     callCostWarnUsd: z.number().positive(),
-    /** Absent: calls are never ended for cost. Set: the call ends when its cost reaches this many US dollars. */
-    callCostAutoStopUsd: z.number().positive().optional(),
+    /** Off by default: when on, a call ends when its cost reaches `callCostAutoStopUsd`. */
+    callCostAutoStop: z.boolean(),
+    /** The cost, in US dollars, an automatic shut-off ends a call at. */
+    callCostAutoStopUsd: z.number().positive(),
     /** People recognised by voice on a voice device (spec/16 § Who is speaking). */
     voiceProfiles: z.array(VoiceProfile).max(VOICE_PROFILES_MAX),
     /** What the voice is told about someone it does not recognise, and about a guest whose profile has no prompt. */
@@ -3198,6 +3201,8 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   voiceRelayFailure: DEFAULT_VOICE_RELAY_FAILURE,
   videoSharpness: DEFAULT_VIDEO_SHARPNESS,
   callCostWarnUsd: DEFAULT_CALL_COST_WARN_USD,
+  callCostAutoStop: false,
+  callCostAutoStopUsd: DEFAULT_CALL_COST_AUTO_STOP_USD,
   voiceProfiles: [],
   voiceGuestPrompt: DEFAULT_VOICE_GUEST_PROMPT,
   voiceMatchThreshold: VOICE_MATCH_THRESHOLD,

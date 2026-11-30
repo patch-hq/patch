@@ -8,10 +8,11 @@
 
 import { callClock } from './callClock.js';
 import { callEnds } from './callEnds.js';
+import { startCallVideo, stopCallVideo } from './callVideo.js';
 import { playCallSound, syncCallSoundLoop } from './callSound.js';
 import { CallLine, type CallLinePhase } from '@patch/wire/call-line';
 import { openAudioSession, type AudioSessionDeps } from './audioSession.js';
-import type { AudioSessionMode } from '@patch/wire/audio';
+import { videoSupport, type AudioSessionMode } from '@patch/wire/audio';
 import { startDictationPreview, type DictationPreview } from './dictationPreview.js';
 import { startRecording, type VoiceRecording, type VoiceRecorderDeps } from './voiceRecorder.js';
 import { api, endCallOnPageClose } from '../api/rest.js';
@@ -359,7 +360,7 @@ export async function startVoiceCall(
   chatId: string,
   mode: AudioSessionMode = 'call',
   deps?: AudioSessionDeps,
-  opts: { takeOver?: boolean; callReason?: string } = {},
+  opts: { takeOver?: boolean; callReason?: string; video?: 'camera' } = {},
 ): Promise<void> {
   // A paused call holds no session (spec/07 § Pause): a new call replaces it.
   if (useVoiceStore.getState().call?.paused != null) endVoiceCall({ silent: true });
@@ -378,9 +379,24 @@ export async function startVoiceCall(
   ) {
     return;
   }
+  // A video call on a voice agent that takes no video is refused before it dials, with why.
+  if (opts.video !== undefined) {
+    const support = videoSupport(usePreferencesStore.getState().preferences.voiceAgent);
+    if (!support.supported) {
+      useUiStore.getState().pushError(support.reason);
+      return;
+    }
+  }
   store.endNote();
   store.startCall(chatId, mode);
   await placeCall(chatId, deps, opts);
+  // A video call: the call opens, then the camera (spec/07 § Video on a call). A refused camera
+  // is said, and the call goes on as a voice call.
+  if (opts.video !== undefined) {
+    await startCallVideo(opts.video).catch((e: Error) =>
+      useUiStore.getState().pushError(`Camera: ${e.message}`),
+    );
+  }
 }
 
 /**
@@ -571,6 +587,7 @@ async function openCallSession(
         },
         onLevel: (lv) => useVoiceStore.getState().setCallLevel(lv),
         onNotice: (m) => useUiStore.getState().pushError(m),
+        onCostWarning: (w) => useVoiceStore.getState().setCostWarning(w),
         onChatSwitched: (id) => useVoiceStore.getState().setCallChat(id),
         onPassedToAgent: () => playCallSound('passed-to-agent'),
         onCallSwitched: () => playCallSound('switched'),
@@ -661,6 +678,7 @@ export function endVoiceCall(opts: { silent?: boolean } = {}): void {
   // Clear the call first: ending the session can close its socket, and the close
   // handler must find no call left to announce a second time.
   const session = store.session;
+  stopCallVideo();
   endDirectCall();
   store.endCall();
   store.setSession(null);
@@ -688,6 +706,7 @@ export function pauseVoiceCall(reason: PauseReason = 'button'): void {
   unwatchEnvironment = null;
   clearQuietTimer();
   const session = store.session;
+  stopCallVideo();
   store.setSession(null);
   store.setCallPaused(reason);
   store.setCallReconnecting(false);

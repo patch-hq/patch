@@ -14265,6 +14265,38 @@ input.browse-filter {
 .vb-action.muted {
   background: #555049;
 }
+.vb-action.live {
+  background: var(--voice);
+  border-color: var(--voice);
+  color: var(--on-accent);
+}
+.vb-action[aria-disabled='true'] {
+  opacity: 0.5;
+}
+.vb-note-warn {
+  color: #e8c77a;
+}
+.vb-video {
+  position: relative;
+  width: 160px;
+  max-width: 100%;
+}
+.vb-video-preview {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  background: #000;
+}
+.vb-video-chip {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--voice);
+  color: var(--on-accent);
+  font-size: var(--text-min);
+}
 .vb-action.end {
   background: var(--voice);
   border-color: var(--voice);

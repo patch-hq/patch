@@ -25,8 +25,8 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Ear, MicOff, MessageSquare, Pause, PhoneOff, Play } from 'lucide-react';
-import { formatCallCost, type AudioSessionMode } from '@patch/wire/audio';
-import { useVoiceStore } from '../stores/voiceStore.js';
+import { formatCallCost, formatUsd, type AudioSessionMode } from '@patch/wire/audio';
+import { useVoiceStore, type CostWarning } from '../stores/voiceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
   toggleCallMute,
@@ -36,6 +36,7 @@ import {
   resumeVoiceCall,
 } from '../lib/voiceController.js';
 import { directCallLine } from '../lib/direct/directCall.js';
+import { CallVideoButtons, CallVideoPreview } from './CallVideoControls.js';
 
 /** How long a dropped utterance stays on the bar before it returns to waiting. */
 export const HEARD_LINGER_MS = 8_000;
@@ -87,6 +88,7 @@ export function VoiceBar(): JSX.Element | null {
   // Same rows as the phone's call strip: status row, then one quiet note line.
   // A direct call's failed engine is named there, and the call stays open.
   const note = direct?.status.failure ?? callNote(call, state, word);
+  const warning = call.costWarning === null ? null : costWarningText(call.costWarning);
 
   return (
     <div
@@ -154,6 +156,7 @@ export function VoiceBar(): JSX.Element | null {
             >
               <MicOff size={16} aria-hidden />
             </button>
+            <CallVideoButtons />
             {/* One control switches the two modes without tearing the session down. A direct call has one mode. */}
             {direct ? null : (
               <button
@@ -197,6 +200,12 @@ export function VoiceBar(): JSX.Element | null {
           <PhoneOff size={16} aria-hidden />
         </button>
       </div>
+      <CallVideoPreview />
+      {warning === null ? null : (
+        <div className="vb-note vb-note-warn" data-testid="voice-bar-cost-warning">
+          {warning}
+        </div>
+      )}
       {note === null ? null : (
         <div
           className={`vb-note${direct?.status.failure ? ' vb-note-error' : ''}`}
@@ -207,6 +216,17 @@ export function VoiceBar(): JSX.Element | null {
       )}
     </div>
   );
+}
+
+/** The spend warning in a sentence (spec/07 § Spend guards): the amount passed, and when the call is about to end. */
+export function costWarningText(w: CostWarning): string {
+  const ends =
+    w.endsAtUsd === undefined ? '' : ` The call ends by itself at ${formatUsd(w.endsAtUsd)}.`;
+  const passed =
+    w.passedUsd === undefined
+      ? `This call has cost ${formatUsd(w.usd)}.`
+      : `This call has passed ${formatUsd(w.passedUsd)}.`;
+  return passed + ends;
 }
 
 /** `Connecting` (or `Lost contact`) with dots that count up, as on the phone. */

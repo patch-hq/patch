@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { Toggle } from '../../components/Toggle.js';
+import { PositiveNumberInput } from './PositiveNumberInput.js';
 import { patchShared } from './sharedWrite.js';
 import { GuestPromptRow, SpeakersRows } from './SpeakersRows.js';
 import { VoiceDevicesRows, useVoiceDevices } from './VoiceDevicesRows.js';
@@ -33,6 +34,7 @@ import {
   TtsBackendId,
   type TtsVoiceList,
 } from '@patch/wire';
+import { VIDEO_SHARPNESS, VideoSharpness } from '@patch/wire/audio';
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
 const calls = (n: number): string => `${n} ${n === 1 ? 'call' : 'calls'}`;
@@ -95,6 +97,7 @@ function CallGroup(): JSX.Element {
         />
       </Row>
       {callMode === 'proxy' ? <VoiceAgentRows /> : null}
+      <VideoAndSpendRows />
       <Row title="Pause when quiet for" testid="pause-when-quiet-row">
         <Pills
           label="Pause when quiet for"
@@ -111,6 +114,61 @@ function CallGroup(): JSX.Element {
         />
       </Row>
     </Group>
+  );
+}
+
+/** How sharp a video call's frames are, and what a call may cost before it warns or ends (spec/07 § Video on a call, § Spend guards). */
+function VideoAndSpendRows(): JSX.Element {
+  const prefs = usePreferencesStore((s) => s.preferences);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  return (
+    <>
+      <Row title="Video sharpness" testid="video-sharpness-row" className="stack set-row-choices">
+        <Pills
+          label="Video sharpness"
+          options={VideoSharpness.options}
+          labels={
+            Object.fromEntries(
+              VideoSharpness.options.map((o) => [o, VIDEO_SHARPNESS[o].label]),
+            ) as Record<VideoSharpness, string>
+          }
+          value={prefs.videoSharpness}
+          disabled={!loaded}
+          testid="video-sharpness"
+          onChange={(next) => void patchShared('video sharpness', { videoSharpness: next })}
+        />
+      </Row>
+      <Row title="Warn when a call costs" testid="call-cost-warn-row">
+        <span className="set-unit">$</span>
+        <PositiveNumberInput
+          value={prefs.callCostWarnUsd}
+          ariaLabel="Warn when a call costs (US dollars)"
+          testid="call-cost-warn"
+          disabled={!loaded}
+          onCommit={(next) => void patchShared('call cost warning', { callCostWarnUsd: next })}
+        />
+      </Row>
+      <Row title="End a call at a cost" testid="call-cost-stop-row">
+        <Toggle
+          checked={prefs.callCostAutoStop}
+          disabled={!loaded}
+          testid="call-cost-stop"
+          onChange={(on) => void patchShared('call cost limit', { callCostAutoStop: on })}
+        />
+      </Row>
+      {prefs.callCostAutoStop ? (
+        <Row title="End the call at" testid="call-cost-stop-usd-row">
+          <span className="set-unit">$</span>
+          <PositiveNumberInput
+            value={prefs.callCostAutoStopUsd}
+            ariaLabel="End the call at (US dollars)"
+            testid="call-cost-stop-usd"
+            disabled={!loaded}
+            onCommit={(next) => void patchShared('call cost limit', { callCostAutoStopUsd: next })}
+          />
+        </Row>
+      ) : null}
+    </>
   );
 }
 
