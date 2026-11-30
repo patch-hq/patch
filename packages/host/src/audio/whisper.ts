@@ -25,7 +25,7 @@ import { PersistentWsClient } from './persistent-ws.js';
 import { pcmFromWav } from './smartTurn.js';
 import { readKey, type KeySource } from './keySource.js';
 import { ParakeetWhisperBackend } from './parakeet.js';
-import { killOnHostExit, reclaimPort, tailOutput } from './sidecarGuard.js';
+import { killOnHostExit, reclaimPort, tailOutput, waitForSidecar } from './sidecarGuard.js';
 
 /** Subset of the host's audio config the credential check needs. */
 export interface WhisperCredentialConfig {
@@ -553,6 +553,7 @@ export class LocalWhisperBackend implements WhisperBackend {
   private readonly spawnsOwn: boolean;
   private client?: PersistentWsClient;
   private proc?: ChildProcess;
+  private starting?: Promise<void>;
   /** Model dir chosen in Settings; empty is `opts.localModelPath`. */
   private modelPath = '';
   useModel(model: string): void {
@@ -579,7 +580,20 @@ export class LocalWhisperBackend implements WhisperBackend {
         );
       return;
     }
+    // One start at a time: a live partial and a final that arrive together on a cold sidecar
+    // must share it, not each spawn one that reclaims the other's port.
+    if (this.starting) return this.starting;
     if (this.proc && !this.proc.killed) return;
+    const starting = this.startSidecar();
+    this.starting = starting;
+    try {
+      await starting;
+    } finally {
+      this.starting = undefined;
+    }
+  }
+  /** Spawn the sidecar and wait until it listens; fails, saying why, if it cannot. */
+  private async startSidecar(): Promise<void> {
     const modelPath = this.modelPath !== '' ? this.modelPath : this.opts.localModelPath;
     if (!modelPath) {
       throw new Error(
@@ -621,6 +635,17 @@ export class LocalWhisperBackend implements WhisperBackend {
       this.opts.logger.error({ err: err.message }, 'faster-whisper sidecar spawn error');
     });
     this.proc = proc;
+    try {
+      await waitForSidecar({
+        proc,
+        port: this.port,
+        name: 'The speech-to-text sidecar (faster-whisper)',
+        lastOutput,
+      });
+    } catch (err) {
+      if (this.proc === proc) this.proc = undefined;
+      throw err;
+    }
   }
   private getClient(): PersistentWsClient {
     if (this.client) return this.client;

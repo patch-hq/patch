@@ -80,6 +80,14 @@ export function dialCall({ mint, WebSocket, wsUrl, serverWsUrl, cred, chatId, on
         ws.binaryType = 'arraybuffer';
         ws.on('open', () => ws.send(sessionStartFrame({ minted, claims, chatId })));
         ws.on('message', (data, isBinary) => {
+          // A frame the call line or the caller cannot take fails the call, loudly, and never the process.
+          try {
+            handleMessage(data, isBinary);
+          } catch (e) {
+            fail(e);
+          }
+        });
+        const handleMessage = (data, isBinary) => {
           if (isBinary) return onAudio(data.byteLength ?? data.length);
           const frame = decodeAudio(typeof data === 'string' ? data : Buffer.from(data));
           if (frame.type === 'audio.heartbeat') ws.send(JSON.stringify(heartbeatEcho(frame)));
@@ -91,7 +99,7 @@ export function dialCall({ mint, WebSocket, wsUrl, serverWsUrl, cred, chatId, on
             line.fail(attempt, `audio.error ${frame.code}: ${frame.message}`);
           onEvent(frame);
           settle();
-        });
+        };
         ws.on('close', (code) =>
           line.lost(attempt, 'connection_closed', `socket closed (${code})`),
         );
@@ -111,6 +119,7 @@ export function dialCall({ mint, WebSocket, wsUrl, serverWsUrl, cred, chatId, on
       settle();
     },
     contact: () => {},
+    cost: () => {}, // the host's running cost; the call's final cost is read from the chat's call line
   });
 
   const until = (what, ms, pred) =>
