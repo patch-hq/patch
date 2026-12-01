@@ -28,3 +28,10 @@ export function useAmbiguousHostLabel(row: ChatRow): string | null {
   const hostName = usePresenceStore((s) => s.hosts[row.hostId]?.host?.hostName ?? row.hostId);
   return ambiguous ? hostName.trim() : null;
 }
+
+/** The host's name as a surface says it ("Mac is offline"); the id only when the roster has no name. */
+export function useHostName(hostId: string): string {
+  return usePresenceStore((s) =>
+    (s.hosts[hostId]?.host?.hostName ?? s.hosts[hostId]?.registeredName ?? hostId).trim(),
+  );
+}

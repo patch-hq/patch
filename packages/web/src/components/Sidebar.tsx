@@ -49,6 +49,7 @@ import { CloseIcon, DeleteIcon } from './icons.js';
 import { GettingStartedCard } from './GettingStarted.js';
 import {
   SPECIAL_THREAD_IDS,
+  chatStatusLabel,
   folderLabels,
   type PermissionMode,
   SNOOZE_UNTIL_COMPLETE,
@@ -84,7 +85,7 @@ import { snoozedRowsForStore } from '../lib/snoozedRows.js';
 import { folderBackPill, rowBack } from '../lib/snoozeBack.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { applySnooze } from '../lib/snoozeApply.js';
-import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
+import { useAmbiguousHostLabel, useHostName } from '../lib/hostLabel.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import {
   chatsInProject,
@@ -2240,6 +2241,9 @@ const ChatRowView = memo(function ChatRowView({
   const badge = useSettledBadge(row);
   const goalMet = row.goal === null && row.lastGoal?.outcome === 'met';
   const hostLabel = useAmbiguousHostLabel(row);
+  // The server's status in words (spec/05 § Chat status), shared with the phone and the CLI.
+  const hostName = useHostName(row.hostId);
+  const statusLabel = chatStatusLabel(row.chatStatus, hostName);
   // Stable and context-free: a row must not re-render just because the location changed.
   const navigate = useStableNavigate();
   const menu = useContextMenu();
@@ -2286,6 +2290,7 @@ const ChatRowView = memo(function ChatRowView({
     active ? 'active' : '',
     isSelected ? 'selected' : '',
     badge === 'read' && !archived ? 'is-read' : '',
+    statusLabel && !special && !archived && !deleted ? `is-state state-${statusLabel.kind}` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -2761,6 +2766,7 @@ const ChatRowView = memo(function ChatRowView({
             badge={badge}
             pendingWake={row.pendingWake}
             failureReason={row.lastError?.message ?? null}
+            statusKind={statusLabel?.kind ?? null}
           />
         )}
         {/* spec/04 § Goals, spec/14 § Sidebar § Row marks — the goal marker is
@@ -2796,7 +2802,14 @@ const ChatRowView = memo(function ChatRowView({
             {project}
           </span>
         ) : null}
-        {preview ? (
+        {statusLabel && !special && !archived && !deleted ? (
+          <span
+            className={`preview status-label is-${statusLabel.kind}`}
+            data-testid={`row-status-${row.chatId}`}
+          >
+            {statusLabel.text}
+          </span>
+        ) : preview ? (
           <span className="preview" data-testid={`row-preview-${row.chatId}`}>
             {preview}
           </span>

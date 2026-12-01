@@ -3,6 +3,7 @@
 // block as currently rendered, so promoting or removing an entry renumbers the
 // block and the chip never contradicts the order on screen.
 
+import { WAITING_BUBBLE_TEXT } from '@patch/wire';
 import { formatReset } from './usage.js';
 
 function ordinal(n: number): string {
@@ -108,7 +109,7 @@ export function queueChipLabel(
   pause?: CreditPause | null,
   now: number = Date.now(),
 ): string {
-  if (!hostOnline) return 'Host offline';
+  if (!hostOnline) return WAITING_BUBBLE_TEXT;
   if (pause) return `Paused · ${creditPauseText(pause, now)}`;
   const base = pos === 1 ? 'Queued' : `${ordinal(pos)} in queue`;
   if (release === undefined) return base;

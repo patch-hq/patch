@@ -148,12 +148,6 @@ interface PresenceState {
   updateNeeded: 'apk' | null;
   setUpdateNeeded(u: 'apk' | null): void;
   setRestarting(r: { version: string | null; at: number } | null): void;
-  /**
-   * Hosts that were online when the server announced a restart into a new
-   * version, mapped to that version. They swap to the new build and drop off
-   * for a moment: until each is back, it is "being updated", not "offline".
-   */
-  hostsUpdating: Record<string, string>;
   accountId: string | null;
   surfaceId: string | null;
   setConnection(s: ConnectionState): void;
@@ -243,7 +237,6 @@ export const usePresenceStore = create<PresenceState>((set, get) => ({
   setUpdateNeeded(u) {
     set({ updateNeeded: u });
   },
-  hostsUpdating: {},
   accountId: null,
   surfaceId: null,
   setAuthRejected(reason) {
@@ -278,9 +271,7 @@ export const usePresenceStore = create<PresenceState>((set, get) => ({
         claudeSettings: get().hosts[h.hostId]?.claudeSettings ?? null,
       };
     }
-    const hostsUpdating = { ...get().hostsUpdating };
-    for (const id of Object.keys(hostsUpdating)) if (hosts[id]?.online) delete hostsUpdating[id];
-    set({ hosts, daemon: anyOnline(hosts) ? 'online' : 'offline', hostsUpdating });
+    set({ hosts, daemon: anyOnline(hosts) ? 'online' : 'offline' });
   },
   setHostOnline(hostId, online, offlineReason) {
     set((s) => {
@@ -298,9 +289,7 @@ export const usePresenceStore = create<PresenceState>((set, get) => ({
               }),
         },
       };
-      const hostsUpdating = { ...s.hostsUpdating };
-      if (online) delete hostsUpdating[hostId];
-      return { hosts, daemon: anyOnline(hosts) ? 'online' : 'offline', hostsUpdating };
+      return { hosts, daemon: anyOnline(hosts) ? 'online' : 'offline' };
     });
   },
   setHostReport(report) {
@@ -355,15 +344,7 @@ export const usePresenceStore = create<PresenceState>((set, get) => ({
     set({ wsUrl: url, everConnected: true, failedAttempts: 0, restarting: null });
   },
   setRestarting(r) {
-    set((s) => {
-      if (!r?.version) return { restarting: r };
-      const version = r.version;
-      const hostsUpdating = { ...s.hostsUpdating };
-      for (const [id, h] of Object.entries(s.hosts)) {
-        if (h.online && h.host?.hostVersion !== version) hostsUpdating[id] = version;
-      }
-      return { restarting: r, hostsUpdating };
-    });
+    set({ restarting: r });
   },
   noteWsClose(info) {
     set((s) => ({ lastClose: info, failedAttempts: s.failedAttempts + 1 }));

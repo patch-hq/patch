@@ -286,6 +286,53 @@ describe('host restart statuses', () => {
     back.ws.close();
   });
 
+  it('a host back after going offline gets one quiet line for each chat it touched', async () => {
+    const s = await surface();
+    const h = await host();
+    await s.log.until(() => s.log.has('host.online'), 'host.online');
+    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'busy', folder: '/p' }));
+    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'quiet', folder: '/p' }));
+    send(h.ws, running('busy'));
+    await s.log.until(() => s.log.statuses('busy').includes('running'), 'running');
+    h.ws.close();
+    await s.log.until(() => s.log.statuses('busy').at(-1) === 'host_offline', 'offline');
+
+    const back = await host();
+    await s.log.until(
+      () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
+      'back',
+    );
+    back.ws.send(encode({ type: 'folders.list', hostId: 'daemon-1', roots: [], recent: [] }));
+    await back.log.until(() => back.log.has('chat.host_offline_span'), 'the offline line');
+    const lines = back.log.frames.filter((f) => f.type === 'chat.host_offline_span') as Array<{
+      chatId: string;
+      hostName: string;
+      from: number;
+      to: number;
+    }>;
+    expect(lines.map((l) => l.chatId)).toEqual(['busy']);
+    expect(lines[0]!.from).toBeLessThan(lines[0]!.to);
+    expect(lines[0]!.hostName.length).toBeGreaterThan(0);
+    back.ws.close();
+  });
+
+  it('the host reading offline within the deadline sends no line when it was only restarting', async () => {
+    const s = await surface();
+    const h = await host();
+    await s.log.until(() => s.log.has('host.online'), 'host.online');
+    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'busy', folder: '/p' }));
+    send(h.ws, running('busy'));
+    await s.log.until(() => s.log.statuses('busy').includes('running'), 'running');
+    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1' }));
+    await s.log.until(() => s.log.statuses('busy').at(-1) === 'host_restarting', 'restarting');
+    h.ws.close();
+    const back = await host();
+    back.ws.send(encode({ type: 'folders.list', hostId: 'daemon-1', roots: [], recent: [] }));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(back.log.has('chat.host_offline_span')).toBe(false);
+    back.ws.close();
+  });
+
   it('the host reporting the turn interrupted sets Interrupted, and Continue reaches the host', async () => {
     const s = await surface();
     const h = await host();

@@ -81,17 +81,6 @@ export function offlineBannerText(
   return null;
 }
 
-// The app-level, self-explaining daemon-offline banner. Distinct from the WS
-// banner: the server can be reachable while the host is down. Messages are
-// QUEUED (not blocked) and delivered on reconnect (spec/12 § Daemon-offline UX
-// + § Guaranteed input delivery); only real-time voice is paused.
-export const HOST_OFFLINE_BANNER =
-  'Agent offline. Messages are queued and sent when your host reconnects. Voice is paused until then.';
-
-export function hostOfflineBannerText(daemon: DaemonPresence): string | null {
-  return daemon === 'offline' ? HOST_OFFLINE_BANNER : null;
-}
-
 // Controls that require the host (composer send, voice note/call, new-chat
 // spawn) are disabled unless the WS is connected AND the host is online.
 export function hostControlsDisabled(conn: ConnectionState, daemon: DaemonPresence): boolean {

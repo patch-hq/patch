@@ -36,11 +36,12 @@ import {
   Clock,
   Hourglass,
   KeyRound,
+  RefreshCw,
   Terminal,
   TriangleAlert,
   Unplug,
 } from 'lucide-react';
-import type { PendingWake } from '@patch/wire';
+import type { ChatStatusLabelKind, PendingWake } from '@patch/wire';
 import type { DisplayBadge } from '../stores/types.js';
 import { formatWakeCountdown } from './WakeBar.js';
 
@@ -66,8 +67,11 @@ export function StatusBadge({
   badge,
   pendingWake,
   failureReason,
+  statusKind,
 }: {
   badge: DisplayBadge;
+  /** Which away state the server's status is (offline, updating, waiting): picks the glyph. */
+  statusKind?: ChatStatusLabelKind | null;
   /**
    * Meaningful for `errored`, `paused` and `away` — the tooltip says why (the
    * failure, the reset time, which kind of away) instead of the bare name.
@@ -144,7 +148,14 @@ export function StatusBadge({
     interrupted: <CirclePause size={14} strokeWidth={2.25} aria-hidden />,
     signin: <KeyRound size={13} strokeWidth={2.25} aria-hidden />,
     paused: <Hourglass size={13} strokeWidth={2.25} aria-hidden />,
-    away: <Unplug size={13} strokeWidth={2.25} aria-hidden />,
+    away:
+      statusKind === 'updating' ? (
+        <RefreshCw size={13} strokeWidth={2.25} aria-hidden />
+      ) : statusKind === 'waiting' ? (
+        <Clock size={13} strokeWidth={2.25} aria-hidden />
+      ) : (
+        <Unplug size={13} strokeWidth={2.25} aria-hidden />
+      ),
   };
   const glyph = drawn[badge];
   if (glyph) {
@@ -152,6 +163,7 @@ export function StatusBadge({
       <span
         className={`badge badge-${badge}`}
         data-testid={`badge-${badge}`}
+        data-status-kind={statusKind ?? undefined}
         aria-label={title.toLowerCase()}
         title={failureReason || title}
       >

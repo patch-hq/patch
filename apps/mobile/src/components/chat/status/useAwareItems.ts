@@ -8,16 +8,18 @@ import {
   Hand,
   KeyRound,
   CirclePause,
+  RefreshCw,
+  Unplug,
   WifiOff,
   type LucideIcon,
 } from 'lucide-react-native';
-import { modelAccountConnected, providerLabelForModel } from '@patch/wire';
+import { hostBanner, isHostAway, modelAccountConnected, providerLabelForModel } from '@patch/wire';
 import { getWs } from '../../../api/ws';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { useUiStore } from '../../../stores/uiStore';
 import type { ChatRow } from '../../../stores/types';
 import { useOfflineBanner } from '../../OfflineBanner';
-import { useHostOfflineBanner } from '../../HostOfflineBanner';
+import { useHostName } from '../../../lib/hostLabel';
 import type { StatusItem } from './types';
 
 /** The limit line's text, or null when the chat has no limit to speak about. */
@@ -77,24 +79,27 @@ export function useOfflineItem(): StatusItem | null {
   };
 }
 
-export function useHostOfflineItem(): StatusItem | null {
-  const router = useRouter();
-  const banner = useHostOfflineBanner();
-  const diagnose = useUiStore((s) => s.setDiagnosticsOpen);
+/**
+ * This chat's host is away: offline, or updating. Read from the server's status for the
+ * chat (spec/05 § Chat status), never from host presence, and kept while a message waits.
+ */
+export function useHostAwayItem(row: ChatRow | undefined): StatusItem | null {
+  const hostName = useHostName(row?.hostId ?? '');
+  if (!row || !isHostAway(row.chatStatus)) return null;
+  const banner = hostBanner(row.chatStatus, hostName, clock);
   if (banner === null) return null;
-  const why = banner.updating || banner.why === '' ? '' : ` ${banner.why}.`;
   return {
-    id: 'host-offline',
+    id: 'host-away',
     tier: 'aware',
-    tone: banner.updating ? 'waiting' : 'broken',
-    icon: WifiOff,
-    summary: `${banner.text}${why}`,
-    actions: banner.updating
-      ? undefined
-      : [{ id: 'diagnose', label: 'Diagnose', onPress: () => diagnose(true) }],
-    onPress: () => router.push('/(tabs)/settings'),
-    testID: 'daemon-offline-banner',
+    tone: banner.kind === 'updating' ? 'waiting' : 'broken',
+    icon: banner.kind === 'updating' ? RefreshCw : Unplug,
+    summary: `${banner.title} · ${banner.detail}`,
+    testID: 'host-banner',
   };
+}
+
+function clock(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 /** Signed out of this chat's provider: no account connected at all, or the chat waits on a signed-out one. */
@@ -155,7 +160,7 @@ export function useAwareItems(
   return [
     usePermissionItem(row, onReviewPending),
     useOfflineItem(),
-    useHostOfflineItem(),
+    useHostAwayItem(row),
     useSignedOutItem(row),
     useLimitItem(row),
   ];

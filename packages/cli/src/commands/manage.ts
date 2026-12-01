@@ -10,6 +10,7 @@
 // They share the same transport seam as the resource commands (UDS-preferred
 // when daemon-local, REST when remote). NO FALLBACK: errors surface via run().
 
+import { loadHostNames, statusText } from './status-text.js';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
 import {
@@ -29,7 +30,8 @@ interface ChatSummary {
   folder?: string;
   status?: string;
   /** The chat's status as the server decided it (spec/12 § Chat status). */
-  chatStatus?: { state: string };
+  chatStatus?: { state: string; reason?: string };
+  hostId?: string;
   pinned?: boolean;
   lastUpdated?: number;
 }
@@ -60,13 +62,14 @@ export function registerManageCommands(program: Command): void {
           emitText('(no chats)');
           return;
         }
+        const hostName = await loadHostNames(t, chats);
         for (const c of chats) {
           // H1-d4: print the FULL chatId, not chatId.slice(0,8). The truncated
           // form ('thread_s', 'thread_t') is both ambiguous and rejected
           // downstream as 'chat not found' when fed to history/stop/send. The
           // id a user reads here must be the usable one.
           emitText(
-            `${c.chatId}  ${c.status ?? '?'}  ${c.chatStatus?.state ?? '-'}  ${c.folder ?? ''}  ${c.name ?? ''}`,
+            `${c.chatId}  ${c.status ?? '?'}  ${statusText(c.chatStatus, hostName(c.hostId))}  ${c.folder ?? ''}  ${c.name ?? ''}`,
           );
         }
       });

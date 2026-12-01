@@ -1680,6 +1680,10 @@ export const ChatStatusInfo = z
     resetsAt: z.number().int().optional(),
     /** The account a pause or sign-in is about. */
     accountId: z.string().min(1).optional(),
+    /** On `queued_offline`: the host is still away, as restarting or offline. */
+    away: z.enum(['restarting', 'offline']).optional(),
+    /** On `queued_offline`: ms-epoch the host was first read as away. */
+    awaySince: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type ChatStatusInfo = z.infer<typeof ChatStatusInfo>;
@@ -4981,6 +4985,25 @@ export function heldMessageExpiredText(hostName: string, text: string): string {
   const quoted = text.length > 80 ? `${text.slice(0, 80)}…` : text;
   return `Not delivered: this message waited ${days} days for ${hostName} to come back online. Send it again when ${hostName} is online. “${quoted}”`;
 }
+
+/**
+ * Server → host: the host was away and is back (spec/12 § Chat status). The
+ * chat's own writer records `text` as one quiet system line, so it stays in the
+ * record in the host's own order. A host older than this drops it as an unknown
+ * type.
+ */
+export const ChatHostOfflineSpanEvent = z
+  .object({
+    type: z.literal('chat.host_offline_span'),
+    chatId: z.string().min(1),
+    /** The host's name as the server knows it. */
+    hostName: z.string().min(1),
+    /** ms-epoch the server first read the host as offline, and when it was back. */
+    from: z.number().int().nonnegative(),
+    to: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ChatHostOfflineSpanEvent = z.infer<typeof ChatHostOfflineSpanEvent>;
 
 export const ChatStopRequestEvent = z
   .object({
@@ -11653,6 +11676,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatStopRequestEvent,
   ChatContinueRequestEvent,
   ChatHeldInputExpiredEvent,
+  ChatHostOfflineSpanEvent,
   ChatToolCancelRequestEvent,
   ChatUnqueueRequestEvent,
   ChatResumeNowRequestEvent,
@@ -12015,6 +12039,7 @@ export const EVENT_SCHEMAS = {
   'chat.stop_request': ChatStopRequestEvent,
   'chat.continue_request': ChatContinueRequestEvent,
   'chat.held_input_expired': ChatHeldInputExpiredEvent,
+  'chat.host_offline_span': ChatHostOfflineSpanEvent,
   'chat.tool_cancel_request': ChatToolCancelRequestEvent,
   'chat.unqueue_request': ChatUnqueueRequestEvent,
   'chat.resume_now_request': ChatResumeNowRequestEvent,

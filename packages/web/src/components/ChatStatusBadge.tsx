@@ -10,7 +10,7 @@
 
 import { formatWhen } from '../lib/formatDateTime.js';
 import type { JSX } from 'react';
-import type { PendingWake } from '@patch/wire';
+import { chatStatusLabel, type PendingWake } from '@patch/wire';
 import { deriveBadge } from '../stores/chatStore.js';
 import { useChatHasUnread } from '../stores/notificationsStore.js';
 import type { ChatRow, DisplayBadge } from '../stores/types.js';
@@ -44,6 +44,7 @@ export function ChatStatusBadge({
       badge={badge}
       pendingWake={row.pendingWake}
       failureReason={badgeDetail(badge, row)}
+      statusKind={chatStatusLabel(row.chatStatus, '')?.kind ?? null}
     />
   );
 }

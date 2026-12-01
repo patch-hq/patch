@@ -57,6 +57,7 @@ vi.mock('../src/components/ChatLongPressSheet', () => ({
 function makeRow(overrides: Partial<ChatRowT> = {}): ChatRowT {
   return {
     chatId: 'chat-1',
+    hostId: 'd1',
     name: 'Weekend plan',
     folder: '/home/tom/projects/weekend',
     chatStatus: { state: 'idle', since: 0 },

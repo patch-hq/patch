@@ -14,7 +14,7 @@ import type {
   TodoItem,
   WireEvent,
 } from '@patch/wire';
-import { headCodePoints, isTransientChatError } from '@patch/wire';
+import { headCodePoints, isHostGoneState, isTransientChatError } from '@patch/wire';
 import {
   deriveBadge,
   type ChatListRow,
@@ -1081,7 +1081,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // activity, so the server's host-link-lost notice has resolved —
           // the turn carried on or was re-sent, as its message promised. Only
           // this clears it: no timer, and not `host.online` on its own.
-          if (state !== 'host_offline' && state !== 'host_restarting') {
+          if (!isHostGoneState(state)) {
             clearTransientErrors(event.chatId);
           }
           // A chat that is not running cannot be holding anything behind a turn

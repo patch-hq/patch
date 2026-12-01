@@ -20581,7 +20581,6 @@ a.drop-target,
   height: 16px;
 }
 
-
 /* First chat with no folder: ask for one instead of failing. */
 .folder-invite {
   display: grid;
@@ -20626,4 +20625,63 @@ a.drop-target,
   border-color: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
+}
+
+/* A chat whose host is away (spec/14 § Main chat panel). */
+.badge.badge-away[data-status-kind='updating'] {
+  color: var(--waiting);
+}
+.sb-row.is-state {
+  row-gap: 0;
+  padding-block: 6px;
+}
+.sb-row.is-state .preview {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.sb-row .preview.status-label.is-updating,
+.sb-row .preview.status-label.is-interrupted {
+  color: var(--waiting);
+}
+.sb-row .preview.status-label.is-failed,
+.sb-row .preview.status-label.is-not_sent {
+  color: var(--danger);
+}
+.host-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 16px 0;
+  padding: 8px 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: var(--text-min);
+  color: var(--ink);
+}
+.host-banner .hb-icon {
+  display: inline-flex;
+  color: var(--ink-3);
+}
+.host-banner.updating .hb-icon {
+  color: var(--waiting);
+}
+.host-banner .hb-sub {
+  margin-left: auto;
+  color: var(--ink-3);
+}
+.host-line {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  margin: 12px 0;
+}
+.delivery-status.pending[data-waiting='true'] {
+  opacity: 0.62;
+}
+.msg-user[data-waiting='true'] .content {
+  border-style: dashed;
+  opacity: 0.62;
 }

@@ -10,7 +10,13 @@ import { EventEmitter } from 'node:events';
 import { WebSocketServer, WebSocket as WsClient, type WebSocket } from 'ws';
 import pino from 'pino';
 import { encode, decode, type WireEvent } from '@patch/wire';
-import { InboundHostLink, InProcessHostLink, hostSilenceTimeoutMs } from '../src/host-link.js';
+import { InboundHostLink, InProcessHostLink } from '../src/host-link.js';
+import {
+  HOST_AWAY_DEADLINE_MS,
+  HOST_LINK_GRACE_MS,
+  HOST_PING_INTERVAL_MS,
+  HOST_SILENCE_TIMEOUT_MS,
+} from '../src/host-away.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -46,11 +52,15 @@ interface Pair {
   client: WsClient; // host-side socket
 }
 
-async function makePair(wss: WebSocketServer, url: string): Promise<Pair> {
+async function makePair(
+  wss: WebSocketServer,
+  url: string,
+  clientOpts: { autoPong?: boolean } = {},
+): Promise<Pair> {
   const serverSocketPromise = new Promise<WebSocket>((resolve) => {
     wss.once('connection', (ws) => resolve(ws));
   });
-  const client = new WsClient(url);
+  const client = new WsClient(url, clientOpts);
   await new Promise<void>((resolve, reject) => {
     client.once('open', () => resolve());
     client.once('error', reject);
@@ -102,10 +112,28 @@ describe('InboundHostLink', () => {
     await waitFor(() => !link!.isOnline('d1'), 2000);
   });
 
-  it('tolerates 60s of host silence by default and reads an env override', () => {
-    expect(hostSilenceTimeoutMs({})).toBe(60_000);
-    expect(hostSilenceTimeoutMs({ PATCH_HOST_SILENCE_TIMEOUT_MS: '90000' })).toBe(90_000);
-    expect(() => hostSilenceTimeoutMs({ PATCH_HOST_SILENCE_TIMEOUT_MS: 'abc' })).toThrow();
+  it('drops a silent host so its chats read offline within 15 s end to end', () => {
+    expect(
+      HOST_SILENCE_TIMEOUT_MS + HOST_PING_INTERVAL_MS + HOST_LINK_GRACE_MS,
+    ).toBeLessThanOrEqual(HOST_AWAY_DEADLINE_MS);
+    expect(HOST_AWAY_DEADLINE_MS).toBe(15_000);
+  });
+
+  it('a pong that is late but inside the silence timeout never drops the host', async () => {
+    link = new InboundHostLink({
+      logger: silentLogger,
+      keepalive: { pingIntervalMs: 20, pongTimeoutMs: 300 },
+    });
+    const statuses: string[] = [];
+    link.onHostStatus((_h, s) => statuses.push(s));
+    const { server, client } = await makePair(wss, url, { autoPong: false });
+    sockets.push(client);
+    link.attach(server, 'd1');
+    // Answers every ping, but 150 ms late, like a host stalled by load.
+    client.on('ping', () => setTimeout(() => client.pong(), 150));
+    await new Promise((r) => setTimeout(r, 900));
+    expect(link.isOnline('d1')).toBe(true);
+    expect(statuses).toEqual(['online']);
   });
 
   it('keeps a responsive host online across many ping intervals', async () => {

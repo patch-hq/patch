@@ -1023,7 +1023,11 @@ export class ChatRegistry {
       const facts = this.facts.get(chatId) ?? emptyFacts();
       // A restart that ran out of time becomes offline; offline never goes back to restarting.
       if (facts.away === how || (how === 'restarting' && facts.away === 'offline')) continue;
-      const event = this.applyFacts(chatId, { ...facts, away: how }, { tell: false, own: true });
+      const event = this.applyFacts(
+        chatId,
+        { ...facts, away: how, awaySince: facts.awaySince ?? this.now() },
+        { tell: false, own: true },
+      );
       if (event) events.push(event);
     }
     return events;
@@ -1042,8 +1046,25 @@ export class ChatRegistry {
       if (row.hostId !== hostId) continue;
       const facts = this.facts.get(chatId);
       if (!facts || facts.away === null || isMidTurn(facts)) continue;
-      this.applyFacts(chatId, { ...facts, away: null }, { tell: true, own: true });
+      this.applyFacts(chatId, { ...facts, away: null, awaySince: null }, { tell: true, own: true });
     }
+  }
+
+  /**
+   * The chats a host's outage mattered to: one with a turn in flight or a
+   * message held for it, or a live chat touched since `activeSince`. A chat
+   * nobody has used for a day gets no line about a gap it did not feel.
+   */
+  chatsTouchedByOutage(hostId: string, activeSince: number): string[] {
+    const ids: string[] = [];
+    for (const [chatId, row] of this.chats) {
+      if (row.hostId !== hostId) continue;
+      const facts = this.facts.get(chatId);
+      const inFlight = facts !== undefined && (isMidTurn(facts) || facts.held.length > 0);
+      const live = row.status === 'active' && row.lastUpdated >= activeSince;
+      if (inFlight || live) ids.push(chatId);
+    }
+    return ids;
   }
 
   /** chatIds on this host with a turn in flight or a question open. */

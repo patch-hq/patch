@@ -202,7 +202,8 @@ host: `hosts add`, `hosts rename`, `hosts remove` and `hosts replace`.
 Every list of chats the CLI prints — `patch list`, `chats list`, `host list`,
 `threads list` and the terminal chat browser — is the server's account-wide
 list, with the server's status for each chat (`12-error-and-offline.md` §
-Chat status). Over the local socket the host fetches it from the server
+Chat status). The status is printed in the words the web and phone use (`Mac is offline`,
+`Waiting`, `Not sent`; `05-surfaces.md` § Chat status), never as the raw state. Over the local socket the host fetches it from the server
 (`/internal/chats`) and answers nothing from its own view; with no server
 link the command fails rather than showing this host's chats alone. A command
 run inside a chat names that chat; one run in a terminal needs none. The

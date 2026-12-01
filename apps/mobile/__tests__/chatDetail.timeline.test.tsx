@@ -545,19 +545,38 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
     expect(findHost(icon, (i) => i.type === 'Icon').props['name']).toBe('Clock');
   });
 
-  it('draws the cloud-off icon beside the host-offline copy', () => {
-    usePresenceStore.getState().setHost('offline');
+  it('still draws the clock beside "Waiting" when the server says the host is away', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.state',
+      chatId: 'c1',
+      permissionMode: 'bypassPermissions',
+      lastUpdated: 9e12,
+      chatStatus: { state: 'host_offline', since: 1 },
+    } as never);
     useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     const icon = findHost(r.root, byTestId('delivery-pending-icon'));
-    expect(findHost(icon, (i) => i.type === 'Icon').props['name']).toBe('CloudOff');
+    expect(findHost(icon, (i) => i.type === 'Icon').props['name']).toBe('Clock');
   });
 
-  it('shows the host-offline copy while pending and the host is offline', () => {
+  it('ignores host presence: a presence-offline host with no away status still reads Sending…', () => {
     usePresenceStore.getState().setHost('offline');
     useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'Host offline')).toBe(true);
+    expect(hasText(r.root, 'Sending…')).toBe(true);
+  });
+
+  it('shows only "Waiting" while pending and the server says the host is away', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.state',
+      chatId: 'c1',
+      permissionMode: 'bypassPermissions',
+      lastUpdated: 9e12,
+      chatStatus: { state: 'host_offline', since: 1 },
+    } as never);
+    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(hasText(r.root, 'Waiting')).toBe(true);
   });
 
   it('shows "Not delivered — tap to retry" when failed, and tapping retries', () => {

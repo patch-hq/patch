@@ -25,7 +25,7 @@ import type {
   TodoItem,
   WireEvent,
 } from '@patch/wire';
-import { headCodePoints, isTransientChatError } from '@patch/wire';
+import { headCodePoints, isHostGoneState, isTransientChatError } from '@patch/wire';
 import {
   deriveBadge,
   statusOf,
@@ -2041,7 +2041,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // (a host returning says nothing about whether THIS chat's turn did).
           // If the host never comes back there is no such event and the notice
           // stays, which is the truth.
-          if (state !== 'host_offline' && state !== 'host_restarting') {
+          if (!isHostGoneState(state)) {
             clearTransientErrors(event.chatId, retryingChats.has(event.chatId));
           }
           if (event.turnRetrying === true) retryingChats.add(event.chatId);

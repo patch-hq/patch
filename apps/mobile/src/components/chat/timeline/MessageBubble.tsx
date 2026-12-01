@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUp, Clock, CloudOff, Phone, X } from 'lucide-react-native';
+import { ArrowUp, Clock, Phone, X } from 'lucide-react-native';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { Composer } from '../../Composer';
@@ -25,10 +25,9 @@ import {
   retryTurn,
   retryUpload,
 } from '../../../lib/sendQueue';
-import { modelHasCapability } from '@patch/wire';
+import { isHostAwayStatus, modelHasCapability, WAITING_BUBBLE_TEXT } from '@patch/wire';
 import { promoteMessage, unqueueMessage } from '../../../lib/queuedActions';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
-import { usePresenceStore } from '../../../stores/presenceStore';
 
 export function MessageBubble({
   chatId,
@@ -54,7 +53,8 @@ export function MessageBubble({
   onEditQueued?: ((entry: ChatEventEntry, text: string) => void) | undefined;
 }): React.ReactElement {
   const colors = useTheme();
-  const hostOnline = usePresenceStore((s) => s.daemon === 'online');
+  // Waiting, not sending, when the server says this chat's host is away (spec/05 § Chat status).
+  const hostOnline = !useChatStore((s) => isHostAwayStatus(s.chats[chatId]?.chatStatus));
   // Sources the `/` skill menu in an open queued-message editor.
   const chatModel = useChatStore((s) => s.chats[chatId]?.model);
   const chatFolder = useChatStore((s) => s.chats[chatId]?.folder);
@@ -123,13 +123,21 @@ export function MessageBubble({
             backgroundColor: isUser ? colors.accentTint : undefined,
             borderWidth: isUser ? 1 : 0,
             borderColor: isUser ? colors.accentSoft : undefined,
+            ...(isUser && entry.deliveryPending && !entry.queued && !hostOnline
+              ? { borderStyle: 'dashed' as const }
+              : {}),
             paddingHorizontal: isUser ? space.lg : 0,
             paddingVertical: isUser ? space.md : space.xs,
             borderRadius: isUser ? radii.lg : 0,
             borderBottomRightRadius: isUser ? space.xs : 0,
             flexShrink: 1,
             flexGrow: isUser ? 0 : 1,
-            opacity: entry.deliveryPending || entry.upload ? 0.72 : 1,
+            opacity:
+              entry.deliveryPending && !entry.queued && !hostOnline
+                ? 0.62
+                : entry.deliveryPending || entry.upload
+                  ? 0.72
+                  : 1,
           }}
         >
           {queuedDraft !== undefined && entry.localId !== undefined ? (
@@ -273,14 +281,10 @@ export function MessageBubble({
           }}
         >
           <View testID="delivery-pending-icon">
-            {hostOnline ? (
-              <Clock size={textMin} color={colors.ink3} />
-            ) : (
-              <CloudOff size={textMin} color={colors.ink3} />
-            )}
+            <Clock size={textMin} color={colors.ink3} />
           </View>
           <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
-            {hostOnline ? 'Sending…' : 'Host offline — will send when it reconnects'}
+            {hostOnline ? 'Sending…' : WAITING_BUBBLE_TEXT}
           </Text>
         </View>
       ) : null}

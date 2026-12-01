@@ -42,8 +42,8 @@ describe('queueChipTitle', () => {
 
 describe('host offline', () => {
   it('says the host is offline rather than that a turn is running', () => {
-    expect(queueChipLabel(1, false)).toBe('Host offline');
-    expect(queueChipLabel(3, false)).toBe('Host offline');
+    expect(queueChipLabel(1, false)).toBe('Waiting');
+    expect(queueChipLabel(3, false)).toBe('Waiting');
     expect(queueChipTitle(1, false)).toBe('Waiting for the host to come back online');
   });
 });
@@ -63,7 +63,7 @@ describe('release event', () => {
   });
 
   it('host offline wins over the release event', () => {
-    expect(queueChipLabel(1, false, 'tool')).toBe('Host offline');
+    expect(queueChipLabel(1, false, 'tool')).toBe('Waiting');
   });
 
   it('holds everything behind a turn that needs its own run', () => {
@@ -92,7 +92,7 @@ describe('a paused chat, from the server status (decision 35)', () => {
     expect(queueChipLabel(1, true, 'tool', creditPause(paused('week')), NOW)).toMatch(
       /^Paused · weekly limit · resumes /,
     );
-    expect(queueChipLabel(1, false, 'tool', creditPause(paused()), NOW)).toBe('Host offline');
+    expect(queueChipLabel(1, false, 'tool', creditPause(paused()), NOW)).toBe('Waiting');
   });
   it('a reset in the past says resuming, never a time gone by', () => {
     expect(queueChipLabel(1, true, 'tool', creditPause(paused()), AT + 1)).toBe(

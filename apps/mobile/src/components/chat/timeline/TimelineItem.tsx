@@ -7,6 +7,7 @@ import { ContextDisclosure } from '../../ContextDisclosure';
 import {
   CutOffLine,
   HandoffRow,
+  HostWasOfflineLine,
   SessionGoneRow,
   TaskNotificationItem,
   TurnErrorRow,
@@ -19,7 +20,12 @@ import { Text, View } from 'react-native';
 import { ToolCallItem } from './ToolCallItem';
 import { ToolResultItem } from './ToolResultBody';
 import { VoiceHandoffRow } from '../../VoiceHandoffRow';
-import { hasTaskNotification, parseAgentReturn, parseChatSend } from '@patch/wire';
+import {
+  hasTaskNotification,
+  parseAgentReturn,
+  parseChatSend,
+  parseHostWasOfflineLine,
+} from '@patch/wire';
 import { space, textMin, useTheme } from '../../../lib/theme';
 
 // Memoised: entries are immutable, so a row re-renders only when its own entry object is replaced.
@@ -101,6 +107,11 @@ export const TimelineItem = React.memo(function TimelineItem({
   if (entry.kind === 'message' && entry.role === 'system' && entry.content === INTERRUPTION_LINE) {
     return <CutOffLine chatId={chatId} seq={entry.seq} />;
   }
+  const hostAway =
+    entry.kind === 'message' && entry.role === 'system'
+      ? parseHostWasOfflineLine(entry.content)
+      : null;
+  if (hostAway) return <HostWasOfflineLine {...hostAway} />;
   if (
     entry.kind === 'message' &&
     entry.role === 'system' &&

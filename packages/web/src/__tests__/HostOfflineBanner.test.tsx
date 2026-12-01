@@ -1,5 +1,6 @@
-// HostOfflineBanner — per-chat banner shown when the server WS is up but
-// the host is offline.
+// HostOfflineBanner — app-level banner shown when the server WS is up but
+// every host is offline. A chat on an away host says so from its own status
+// (ChatHostBanner.test.tsx).
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -57,69 +58,6 @@ describe('HostOfflineBanner', () => {
     fireEvent.click(screen.getByTestId('daemon-offline-diagnose'));
     expect(useUiStore.getState().diagnosticsOpen).toBe(true);
     useUiStore.setState({ diagnosticsOpen: false });
-  });
-
-  // One host down while another is up: the app-level banner stays quiet (an
-  // agent IS online) but a chat on the down host must say its host is down.
-  describe('scoped to one host', () => {
-    const host = (hostId: string, online: boolean, hostName: string) => ({
-      hostId,
-      online,
-      lastSeenAt: null,
-      host: { hostName } as never,
-      accounts: {},
-    });
-    beforeEach(() => {
-      usePresenceStore.setState({
-        connection: 'connected',
-        hostsSeeded: true,
-        hostOnline: true,
-        hosts: { a: host('a', true, 'mac') as never, b: host('b', false, 'hetzner') as never },
-      });
-    });
-
-    it('names the offline host and says messages are queued', () => {
-      render(<HostOfflineBanner hostId="b" />);
-      const banner = screen.getByTestId('daemon-offline-banner');
-      expect(banner).toHaveTextContent('hetzner is offline');
-      expect(banner).toHaveTextContent('queued');
-    });
-
-    it('says why the host dropped off when the server could tell', () => {
-      usePresenceStore.getState().setHostOnline('b', false, 'asleep');
-      render(<HostOfflineBanner hostId="b" />);
-      expect(screen.getByTestId('daemon-offline-banner')).toHaveTextContent(
-        'hetzner went to sleep',
-      );
-    });
-
-    it('uses the registry name when the offline host has not reported one', () => {
-      usePresenceStore.setState({
-        hosts: {
-          a: host('a', true, 'mac') as never,
-          b: {
-            hostId: 'b',
-            online: false,
-            lastSeenAt: null,
-            host: null,
-            registeredName: 'hetzner',
-            accounts: {},
-          } as never,
-        },
-      });
-      render(<HostOfflineBanner hostId="b" />);
-      expect(screen.getByTestId('daemon-offline-banner')).toHaveTextContent('hetzner is offline');
-    });
-
-    it('renders nothing when that host is online, even if another is down', () => {
-      const { container } = render(<HostOfflineBanner hostId="a" />);
-      expect(container).toBeEmptyDOMElement();
-    });
-
-    it('renders nothing app-wide while some host is still online', () => {
-      const { container } = render(<HostOfflineBanner />);
-      expect(container).toBeEmptyDOMElement();
-    });
   });
 
   describe('Restart host', () => {
