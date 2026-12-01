@@ -435,8 +435,16 @@ describe('voice device control on the server', () => {
 
   // The TV's bedtime is 22:00 to 07:00 London time, so every test that commands the
   // TV fixes the clock rather than reading the wall clock.
-  const AFTERNOON = Date.parse('2026-12-01T15:00:00Z');
-  const MIDNIGHT = Date.parse('2026-12-01T23:30:00Z');
+  // Device tokens are minted on the real clock, and the server rejects one issued
+  // after its own (pinned) clock — so each pinned instant is the next occurrence of
+  // that UTC time, never a fixed date that the real clock will eventually pass.
+  const nextUtc = (hour: number, minute: number): number => {
+    const d = new Date();
+    d.setUTCHours(hour, minute, 0, 0);
+    return d.getTime() > Date.now() ? d.getTime() : d.getTime() + 86_400_000;
+  };
+  const AFTERNOON = nextUtc(12, 0);
+  const MIDNIGHT = nextUtc(23, 30);
 
   it('a TV is a screen that is also given its bedtime and commands, and answers them', async () => {
     await start({ managerChat: true, timezone: 'Europe/London', nowMs: () => AFTERNOON });
