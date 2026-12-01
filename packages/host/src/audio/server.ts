@@ -105,7 +105,12 @@ import { DeepgramDictationSession } from './deepgram-dictation.js';
 import { ElevenLabsDictationSession } from './elevenlabs-dictation.js';
 import { HostDictationSession } from './host-dictation.js';
 import type { LiveRecognizer } from './parakeet-live.js';
-import type { TtsBackendId, VoiceProfile } from '@patch/wire';
+import {
+  CLIENT_TOO_OLD_REASON,
+  CLOSE_CLIENT_TOO_OLD,
+  type TtsBackendId,
+  type VoiceProfile,
+} from '@patch/wire';
 import { appSpeakerInstruction, type DeviceVoiceDeps } from './deviceVoice.js';
 
 const AUDIO_PATH_PREFIX = '/audio/';
@@ -149,6 +154,8 @@ function closeCodeFor(code: AudioErrorCode): number {
     case 'token_expired':
     case 'token_replayed':
       return CLOSE_AUTH_FAILED;
+    case 'client_too_old':
+      return CLOSE_CLIENT_TOO_OLD;
     default:
       return CLOSE_BAD_FRAME;
   }
@@ -832,15 +839,19 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   /**
    * Why a control frame did not decode. A field this host no longer knows is a
    * surface running an older protocol (the minimum protocol rises when a field
-   * is removed) — say so, so the person knows to update instead of retrying.
+   * is removed): it is told `client_too_old` (close 4426) so it updates instead
+   * of retrying. Anything else is a malformed frame.
    */
-  function decodeFailureMessage(err: unknown): string {
+  function decodeFailure(err: unknown): { code: AudioErrorCode; message: string } {
     const issues = (err as { issues?: Array<{ code?: string; keys?: string[] }> }).issues;
     const unknown = issues?.find((i) => i.code === 'unrecognized_keys');
     if (unknown?.keys?.length) {
-      return `app is out of date (sent ${unknown.keys.join(', ')}); update Patch`;
+      return {
+        code: 'client_too_old',
+        message: `${CLIENT_TOO_OLD_REASON} (sent ${unknown.keys.join(', ')})`,
+      };
     }
-    return 'decode failed';
+    return { code: 'invalid_frame', message: 'decode failed' };
   }
 
   function handleConnection(ws: WebSocket, urlSessionId: string): void {
@@ -957,8 +968,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       try {
         parsed = decodeAudio(data as string | Buffer);
       } catch (err) {
-        log.warn({ err: (err as Error).message }, 'audio: decode failed');
-        rejectConn(ws, 'invalid_frame', decodeFailureMessage(err));
+        const failure = decodeFailure(err);
+        log.warn({ err: (err as Error).message, code: failure.code }, 'audio: decode failed');
+        rejectConn(ws, failure.code, failure.message);
         return;
       }
       if (!session) {

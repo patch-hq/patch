@@ -1365,12 +1365,13 @@ describe('audio WSS server', () => {
     const msg = await recvOne(ws);
     expect(msg.type).toBe('audio.error');
     if (msg.type === 'audio.error') {
-      expect(msg.code).toBe('invalid_frame');
-      expect(msg.message).toContain('app is out of date');
+      expect(msg.code).toBe('client_too_old');
+      expect(msg.message).toContain('client too old, update');
       expect(msg.message).toContain('surfaceHasAec');
     }
     const closed = await closePromise;
-    expect(closed.code).toBe(4400);
+    expect(closed.code).toBe(4426);
+    expect(closed.reason).toContain('client too old, update');
   });
 
   test('rejects a session_start whose sessionId differs from the URL path', async () => {

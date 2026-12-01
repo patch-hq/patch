@@ -912,6 +912,12 @@ export const AudioErrorCode = z.enum([
   'local_unavailable',
   'sdk_error',
   'invalid_frame',
+  /**
+   * A control frame carried a field this host no longer accepts: the surface
+   * runs an older protocol. Closes with `CLOSE_CLIENT_TOO_OLD` (4426); the
+   * surface updates itself rather than redialling the same frame.
+   */
+  'client_too_old',
   'session_not_found',
   /**
    * The chat's host is offline, or is online but has not declared an
