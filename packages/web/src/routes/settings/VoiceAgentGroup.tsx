@@ -19,7 +19,7 @@ import {
   ttsVoiceChoices,
   defaultTtsVoice,
   localModelGroups,
-  hasClaudeSubscription,
+  SUBSCRIPTION_MODEL,
   CALL_ROW,
   type GroupedCatalogItem,
   SpeechToTextEngine,
@@ -36,6 +36,7 @@ import {
   type VoiceCatalogView,
   type VoiceEngine,
 } from '@patch/wire/audio';
+import { modelAccountConnected } from '@patch/wire';
 import { accountKeys, useAccountKeys } from '../../lib/accountKeys.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
@@ -572,7 +573,7 @@ function LocalAgentRows(): JSX.Element {
     ),
     keys ?? {},
     local.model,
-    hasClaudeSubscription(shared?.secrets.claude ?? []),
+    shared !== null && modelAccountConnected(shared.secrets, SUBSCRIPTION_MODEL),
   );
   return (
     <>

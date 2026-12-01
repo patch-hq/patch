@@ -561,13 +561,6 @@ export function localModelGroups(
   return { groups, notes };
 }
 
-/** Whether the account holds a connected Claude sign-in (not an API key or Bedrock account): what the subscription models run on. */
-export function hasClaudeSubscription(
-  claude: ReadonlyArray<{ connected: boolean; kind?: 'apiKey' | undefined; bedrock?: unknown }>,
-): boolean {
-  return claude.some((a) => a.connected && a.kind !== 'apiKey' && a.bedrock === undefined);
-}
-
 /** The Thinking model group for the account's Claude subscriptions. */
 export const SUBSCRIPTION_GROUP_LABEL = 'Claude (subscription)';
 
