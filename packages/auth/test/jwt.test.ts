@@ -206,6 +206,23 @@ describe('surface credentials (EdDSA-JWT)', () => {
     ).rejects.toBeInstanceOf(CredentialMissingExpError);
   });
 
+  it('a screen credential may omit exp and still verifies as an account credential', async () => {
+    const kp = generateUserKeypair(() => new Uint8Array(32).fill(7));
+    const jwt = await mintSurfaceCredential({
+      userPrivateKey: kp.privateKey,
+      surfaceId: 'srf-screen',
+      surfaceKind: 'screen',
+      label: 'kitchen tablet',
+      now: 1_000_000,
+    });
+    const claims = await verifySurfaceCredential(jwt, {
+      userPublicKey: kp.publicKey,
+      now: 1_000_010,
+    });
+    expect(claims.surface_kind).toBe('screen');
+    expect(claims.exp).toBeUndefined();
+  });
+
   it('mints + verifies using the real wall clock when `now` is omitted', async () => {
     // Both mintSurfaceCredential's `iat` and verifySurfaceCredential's
     // `currentDate`/`nowSec` fall back to Date.now() when the test hook is
