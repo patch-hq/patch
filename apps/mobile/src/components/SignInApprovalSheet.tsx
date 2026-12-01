@@ -29,7 +29,9 @@ export function SignInApprovalSheet(): React.ReactElement | null {
         .signInPending()
         .then((r) => {
           if (cancelled) return;
-          for (const req of r.requests) useSignInStore.getState().add(req);
+          // The server's list is the truth: a request it cancelled or answered
+          // elsewhere whose `signin.resolved` never reached this phone goes too.
+          useSignInStore.getState().replace(r.requests);
         })
         .catch((e: unknown) => {
           if (!cancelled)

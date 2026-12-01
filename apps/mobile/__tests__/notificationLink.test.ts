@@ -55,6 +55,12 @@ describe('resolveNotificationAction — chat routing', () => {
     ).toEqual({ action: { type: 'settings' } });
   });
 
+  it('a device sign-in request opens no route, so the prompt stays over where the app was', () => {
+    expect(
+      resolveNotificationAction({ kind: 'signin-request', chatId: 'signin-request' }, NO_TEXT),
+    ).toEqual({ action: null });
+  });
+
   // spec/11 § Mobile updates: a release that needs a new APK installs from the
   // file the push names; with no file named, the Updates page reads it.
   it('an app-update push installs from the release link it carries', () => {

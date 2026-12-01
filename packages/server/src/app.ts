@@ -2782,6 +2782,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       notificationRouter.route({
         type: 'notify',
         chatId: 'signin-request',
+        kind: 'signin-request',
         channel: 'push',
         message: `${signInQuestion(label)} Open Patch to answer.`,
         priority: 'urgent',

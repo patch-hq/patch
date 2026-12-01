@@ -7,6 +7,10 @@ test('batch and sign-in toasts never open a chat, whatever chatId they carry', (
   assert.equal(notificationClickPath('sign-in', 'account-sign-in'), '/settings/usage');
 });
 
+test('a device sign-in request toast opens no route', () => {
+  assert.equal(notificationClickPath('signin-request', 'signin-request'), null);
+});
+
 test('a host-health toast opens the hosts settings, not a chat', () => {
   assert.equal(notificationClickPath('host-health', 'host-health'), '/settings/hosts');
 });
