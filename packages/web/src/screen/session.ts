@@ -7,7 +7,6 @@
 import { PatchWs, defaultWsUrl, setActiveWs } from '../api/ws.js';
 import { useCredentialStorageKey } from '../lib/credential.js';
 import { warmCallSounds } from '../lib/callSound.js';
-import { warmCallSounds } from '../lib/callSound.js';
 import { loadChatIndex } from '../lib/chatIndex.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
