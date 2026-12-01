@@ -1,0 +1,18 @@
+.pm { background: var(--paper); }
+.pm-body { flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 72px 24px 24px; }
+.pm-logo { width: 56px; height: 56px; }
+.pm h1 { margin: 0; font: 500 34px/1.1 Fraunces, Georgia, serif; }
+.pm-lead { margin: 0; font-size: 17px; color: var(--ink2); }
+.pm-steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 18px; }
+.pm-steps li { display: grid; grid-template-columns: 32px 1fr; gap: 12px; font-size: 16px; }
+.pm-n { width: 30px; height: 30px; border-radius: 50%; background: var(--accent-tint); color: var(--leaf-soft); display: grid; place-items: center; font-weight: 600; font-size: 14px; }
+.pm-muted { color: var(--ink3); font-size: 14px; }
+.pm-foot { padding: 16px 24px 32px; display: grid; gap: 10px; }
+.pm-primary { background: var(--leaf); color: var(--on-accent); border-radius: 14px; padding: 15px; font-weight: 600; font-size: 16px; text-align: center; }
+.pm-ghost { padding: 12px; font-size: 15px; color: var(--ink3); text-align: center; }
+.pm-dark { background: #111; }
+.pm-cam { flex: 1; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, #3a3a36, #111); }
+.pm-frame { width: 230px; height: 230px; border: 3px solid rgba(255,255,255,.9); border-radius: 22px; }
+.pm-sheet { background: var(--paper-raised); border-radius: 20px 20px 0 0; padding: 20px 24px 28px; display: grid; gap: 4px; font-size: 15px; }
+.pm-sheet span { color: var(--ink2); }
+.pm-ghost.light { margin-top: 8px; }

@@ -1,0 +1,13 @@
+
+    <div id="root"><div class="app-shell bare" data-testid="app-shell-bare" style="height: 100vh;"><div class="welcome" data-testid="welcome" data-step="keep-running"><div class="welcome-drag"></div><main class="welcome-card"><ol class="welcome-dots" data-testid="welcome-dots" aria-label="Step 5 of 6"><li class="done"></li><li class="done"></li><li class="done"></li><li class="done"></li><li class="done"></li><li class=""></li></ol><section class="welcome-step" data-testid="welcome-keep-running"><h1>Keep Patch running</h1><p class="welcome-lead" data-testid="welcome-keep-running-why">Patch runs your agents on this computer, in the background. macOS may show an “App Background Activity” notice. That is Patch, and your phone needs it running to reach this computer.</p><div class="welcome-options"><label class="welcome-option checked" data-testid="welcome-open-at-login"><input type="checkbox"><span class="welcome-option-text"><span class="welcome-option-title">Open at login</span><span class="welcome-option-hint">Adds Patch to your login items, so it starts again after a restart.</span></span></label><label class="welcome-option checked" data-testid="welcome-keep-awake"><input type="checkbox"><span class="welcome-option-text"><span class="welcome-option-title">Keep this computer awake while plugged in</span><span class="welcome-option-hint">So your phone can reach it. The display still sleeps.</span></span></label></div><div class="welcome-footer"><button type="button" class="welcome-back" data-testid="welcome-back">Back</button><button type="button" class="welcome-primary" data-testid="welcome-next">Continue</button></div></section></main></div></div></div>
+    <!--
+      DEV-ONLY visual harness. Mounts the REAL Sidebar + ChatRoute components
+      against hydrated mock stores so the spec/06 presentational behaviours
+      (Channels section collapsed by default; Speakers read-only
+      mirror composer) can be verified in a real browser with a screenshot,
+      without standing up the full server+host+pairing stack. Not part of the
+      production bundle (only `index.html` is the app entry).
+    -->
+    <script type="module" src="/app/src/dev-harness.tsx"></script>
+  
+

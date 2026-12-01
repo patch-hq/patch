@@ -1,0 +1,13 @@
+
+    <div id="root"><div class="app-shell bare" data-testid="app-shell-bare" style="height: 100vh;"><div class="welcome" data-testid="welcome" data-step="phone"><div class="welcome-drag"></div><main class="welcome-card"><ol class="welcome-dots" data-testid="welcome-dots" aria-label="Step 6 of 6"><li class="done"></li><li class="done"></li><li class="done"></li><li class="done"></li><li class="done"></li><li class="done"></li></ol><section class="welcome-step" data-testid="welcome-phone" data-phase="app"><h1>Connect your phone</h1><p class="welcome-lead">Scan with your phone’s camera to get the Android app.</p><div class="welcome-qr"><canvas data-testid="welcome-apk-qr" data-payload="https://github.com/patch-hq/patch/releases/latest/download/Patch-android.apk" aria-label="Android app download" height="200" width="200" style="height: 200px; width: 200px;"></canvas></div><p class="welcome-muted">iPhone isn’t available yet.</p><div class="welcome-footer"><button type="button" class="welcome-back" data-testid="welcome-back">Back</button><button type="button" class="welcome-skip" data-testid="welcome-skip">No phone, skip</button><button type="button" class="welcome-primary" data-testid="welcome-next">I have the app</button></div></section></main></div></div></div>
+    <!--
+      DEV-ONLY visual harness. Mounts the REAL Sidebar + ChatRoute components
+      against hydrated mock stores so the spec/06 presentational behaviours
+      (Channels section collapsed by default; Speakers read-only
+      mirror composer) can be verified in a real browser with a screenshot,
+      without standing up the full server+host+pairing stack. Not part of the
+      production bundle (only `index.html` is the app entry).
+    -->
+    <script type="module" src="/app/src/dev-harness.tsx"></script>
+  
+

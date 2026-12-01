@@ -1,0 +1,119 @@
+{
+  "screens": [
+    {
+      "id": "index",
+      "name": "1 \u00b7 Welcome",
+      "path": "index.html"
+    },
+    {
+      "id": "name",
+      "name": "2 \u00b7 Name this device",
+      "path": "name.html"
+    },
+    {
+      "id": "machines",
+      "name": "3 \u00b7 Fresh: where agents run",
+      "path": "machines.html"
+    },
+    {
+      "id": "add-machine",
+      "name": "3b \u00b7 Add a computer or server",
+      "path": "add-machine.html"
+    },
+    {
+      "id": "add-machine-installing",
+      "name": "3b2 \u00b7 Installing (takes a minute or two)",
+      "path": "add-machine-installing.html"
+    },
+    {
+      "id": "add-machine-done",
+      "name": "3c \u00b7 Added",
+      "path": "add-machine-done.html"
+    },
+    {
+      "id": "join",
+      "name": "4 \u00b7 Add to my Patch",
+      "path": "join.html"
+    },
+    {
+      "id": "join-other",
+      "name": "4b \u00b7 Link a device (on the other device)",
+      "path": "join-other.html"
+    },
+    {
+      "id": "starting",
+      "name": "5 \u00b7 Setting up",
+      "path": "starting.html"
+    },
+    {
+      "id": "providers",
+      "name": "6 \u00b7 Connect a provider",
+      "path": "providers.html"
+    },
+    {
+      "id": "providers-none",
+      "name": "6b \u00b7 Connect a provider: nothing yet",
+      "path": "providers-none.html"
+    },
+    {
+      "id": "model",
+      "name": "7 \u00b7 Default model (Claude)",
+      "path": "model.html"
+    },
+    {
+      "id": "model-chatgpt",
+      "name": "7b \u00b7 Default model (ChatGPT only)",
+      "path": "model-chatgpt.html"
+    },
+    {
+      "id": "notifications",
+      "name": "8 \u00b7 Notifications (done)",
+      "path": "notifications.html"
+    },
+    {
+      "id": "notifications-off",
+      "name": "8b \u00b7 Notifications (not yet)",
+      "path": "notifications-off.html"
+    },
+    {
+      "id": "keep-running",
+      "name": "9 \u00b7 Keep running",
+      "path": "keep-running.html"
+    },
+    {
+      "id": "phone",
+      "name": "10 \u00b7 Phone app",
+      "path": "phone.html"
+    },
+    {
+      "id": "phone-pair",
+      "name": "10b \u00b7 Pair the phone",
+      "path": "phone-pair.html"
+    },
+    {
+      "id": "first-chat",
+      "name": "11 \u00b7 First chat + getting started",
+      "path": "first-chat.html"
+    },
+    {
+      "id": "first-chat-downloads",
+      "name": "11b \u00b7 Downloads in the bell",
+      "path": "first-chat-downloads.html"
+    },
+    {
+      "id": "dictation-setup",
+      "name": "12 \u00b7 Dictation: first use",
+      "path": "dictation-setup.html"
+    },
+    {
+      "id": "phone-welcome",
+      "name": "13 \u00b7 Phone app: first screen",
+      "path": "phone-welcome.html"
+    },
+    {
+      "id": "phone-scan",
+      "name": "13b \u00b7 Phone app: scanning",
+      "path": "phone-scan.html"
+    }
+  ]
+}

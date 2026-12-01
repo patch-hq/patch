@@ -1,0 +1,13 @@
+
+    <div id="root"><div class="app-shell bare" data-testid="app-shell-bare" style="height: 100vh;"><div class="welcome" data-testid="welcome" data-step="permissions"><div class="welcome-drag"></div><main class="welcome-card"><ol class="welcome-dots" data-testid="welcome-dots" aria-label="Step 2 of 6"><li class="done"></li><li class="done"></li><li class=""></li><li class=""></li><li class=""></li><li class=""></li></ol><section class="welcome-step" data-testid="welcome-permissions"><h1>How much should agents ask first?</h1><div class="welcome-options" role="radiogroup" aria-label="Permission mode"><label class="welcome-option" data-testid="welcome-mode-default"><input type="radio"><span class="welcome-option-text"><span class="welcome-option-title">Ask first</span><span class="welcome-option-hint">Asks before changing files or running commands</span></span></label><label class="welcome-option" data-testid="welcome-mode-acceptEdits"><input type="radio"><span class="welcome-option-text"><span class="welcome-option-title">Allow edits</span><span class="welcome-option-hint">Edits files freely, asks before running commands</span></span></label><label class="welcome-option checked" data-testid="welcome-mode-auto"><input type="radio" checked=""><span class="welcome-option-text"><span class="welcome-option-title">Auto</span><span class="welcome-option-hint">Asks only when something looks risky</span></span></label><label class="welcome-option" data-testid="welcome-mode-plan"><input type="radio"><span class="welcome-option-text"><span class="welcome-option-title">Plan only</span><span class="welcome-option-hint">Reads and plans, changes nothing</span></span></label><label class="welcome-option" data-testid="welcome-mode-bypassPermissions"><input type="radio"><span class="welcome-option-text"><span class="welcome-option-title">Never ask</span><span class="welcome-option-hint warn">Never asks, so it can delete or overwrite anything</span></span></label></div><div class="welcome-footer"><button type="button" class="welcome-back" data-testid="welcome-back">Back</button><button type="button" class="welcome-primary" data-testid="welcome-next">Continue</button></div></section></main></div></div></div>
+    <!--
+      DEV-ONLY visual harness. Mounts the REAL Sidebar + ChatRoute components
+      against hydrated mock stores so the spec/06 presentational behaviours
+      (Channels section collapsed by default; Speakers read-only
+      mirror composer) can be verified in a real browser with a screenshot,
+      without standing up the full server+host+pairing stack. Not part of the
+      production bundle (only `index.html` is the app entry).
+    -->
+    <script type="module" src="/app/src/dev-harness.tsx"></script>
+  
+
