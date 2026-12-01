@@ -57,7 +57,15 @@ class FakeAudioContext {
   destination = {};
   lastProcessor: FakeProcessor | null = null;
   lastBufferSourceStart: ((when: number) => void) | null = null;
-  bufferSources: Array<{ buffer: unknown; connect(): void; start(when: number): void }> = [];
+  bufferSources: Array<{
+    buffer: unknown;
+    connect(): void;
+    disconnect(): void;
+    start(when: number): void;
+    stop(): void;
+    stopped: boolean;
+    onended: (() => void) | null;
+  }> = [];
   options: unknown;
   constructor(options?: unknown) {
     this.options = options;
@@ -81,10 +89,16 @@ class FakeAudioContext {
   createBuffer(_ch: number, len: number): { getChannelData(): Float32Array; duration: number } {
     return { getChannelData: () => new Float32Array(len), duration: len / 24000 };
   }
-  createBufferSource(): { buffer: unknown; connect(): void; start(when: number): void } {
+  createBufferSource(): FakeAudioContext['bufferSources'][number] {
     const node = {
       buffer: null as unknown,
+      stopped: false,
+      onended: null as (() => void) | null,
       connect() {},
+      disconnect() {},
+      stop() {
+        node.stopped = true;
+      },
       start: (when: number) => {
         this.lastBufferSourceStart = () => {};
         void when;
@@ -281,6 +295,18 @@ describe('audioSession', () => {
       data: JSON.stringify({ type: 'audio.barge_in', sessionId: 'sess-9', at: 1 }),
     });
     expect(bargeIn).toHaveBeenCalledOnce();
+  });
+
+  it('barge-in stops every chunk already scheduled, not only the ones still to come', async () => {
+    const { ws } = await open(noopCallbacks());
+    const ctx = FakeAudioContext.instances.at(-1) as FakeAudioContext;
+    ws.emit('message', { data: new Int16Array(72_000).buffer });
+    ws.emit('message', { data: new Int16Array(72_000).buffer });
+    expect(ctx.bufferSources).toHaveLength(2);
+    ws.emit('message', {
+      data: JSON.stringify({ type: 'audio.barge_in', sessionId: 'sess-9', at: 1 }),
+    });
+    expect(ctx.bufferSources.every((n) => n.stopped)).toBe(true);
   });
 
   it('a chat switch moves the call bar to the new chat', async () => {
