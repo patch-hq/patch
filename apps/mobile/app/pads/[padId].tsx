@@ -12,6 +12,7 @@ import React from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   Text,
@@ -29,7 +30,7 @@ import { useChatStore } from '../../src/stores/chatStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';
-import { padBadge } from '../../src/lib/pads';
+import { padBadge, padLinkTarget } from '../../src/lib/pads';
 import { space, textMin, typography, useTheme } from '../../src/lib/theme';
 
 export const PAD_POLL_MS = 5000;
@@ -210,6 +211,16 @@ export default function PadScreen(): React.ReactElement {
           scalesPageToFit
           injectedJavaScriptBeforeContentLoaded={PINCH_ZOOM_JS}
           injectedJavaScript={PINCH_ZOOM_JS}
+          // A link in a screen asks for a new window; it opens in the browser, not in here.
+          onOpenWindow={(e) => {
+            try {
+              void Linking.openURL(padLinkTarget(e.nativeEvent.targetUrl)).catch((err: Error) =>
+                useUiStore.getState().pushError(`link failed: ${err.message}`),
+              );
+            } catch (err) {
+              useUiStore.getState().pushError(`link failed: ${(err as Error).message}`);
+            }
+          }}
           onError={(e) => setFrameError(e.nativeEvent.description)}
           onHttpError={(e) =>
             setFrameError(`HTTP ${e.nativeEvent.statusCode} from ${e.nativeEvent.url}`)

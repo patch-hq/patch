@@ -64,3 +64,12 @@ describe('pads helpers', () => {
     expect(viewer).toHaveBeenCalledWith('https://s/api/x', 'Doc');
   });
 });
+
+import { padLinkTarget } from '../src/lib/pads';
+describe('padLinkTarget', () => {
+  it('passes web addresses and refuses the rest loudly', () => {
+    expect(padLinkTarget('https://example.com/a?b=1')).toBe('https://example.com/a?b=1');
+    expect(() => padLinkTarget('javascript:alert(1)')).toThrow(/javascript:/);
+    expect(() => padLinkTarget('nope')).toThrow(/not an address/);
+  });
+});

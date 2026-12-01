@@ -285,12 +285,19 @@
       FRAME_SRC + parts[0] + '?r=' + Date.now() + (parts[1] !== undefined ? '#' + parts[1] : '')
     );
   }
+  // The frame only ever goes where the editor sends it (a screen, a reload). Anything
+  // else that tries to move it is the design's own link, form or script: see openOutside.
+  var editorNav = false;
+  function goFrame(url) {
+    editorNav = true;
+    frame.src = url;
+  }
   function reloadFrame() {
     restoring = saveScroll();
     frameReady = false;
     sel = null;
     hoverEl = null;
-    if (screen) frame.src = screenUrl(screen);
+    if (screen) goFrame(screenUrl(screen));
     else win().location.reload();
   }
 
@@ -345,7 +352,7 @@
     }
     renderScreens();
     draw();
-    frame.src = screenUrl(s);
+    goFrame(screenUrl(s));
   }
   function pendingOn(s) {
     return state.changes.filter(function (c) {
@@ -599,10 +606,73 @@
       }
     });
   }
+  // A design that sets overflow:hidden on its body (a full-screen layout) leaves a taller
+  // screen with no way to scroll: the wheel and a touch drag are both ignored. Hand the
+  // scrolling to the page itself so the whole screen can be read.
+  function unclipPage() {
+    var d = doc(),
+      w = win(),
+      root = d.documentElement;
+    if (!d.body) return;
+    var clipped = function (n) {
+      var cs = w.getComputedStyle(n).overflowY;
+      return cs === 'hidden' || cs === 'clip';
+    };
+    if ((clipped(root) || clipped(d.body)) && root.scrollHeight > root.clientHeight + 1) {
+      root.style.overflowY = 'auto';
+      if (clipped(d.body)) d.body.style.overflowY = 'visible';
+    }
+  }
+  // Every link in a screen leaves the Pad. The design's own navigation (a click, a form
+  // submit, a script setting location) would replace the screen inside the frame and
+  // break the editor until a reload, so it is cancelled and the address opens in a new
+  // window instead: a new tab on the web, the system browser on desktop and Android.
+  // Moving within the page (#fragment) and reloads are left alone.
+  function openOutside(url) {
+    var u;
+    try {
+      u = new URL(url);
+    } catch (e) {
+      toast('Blocked a link that is not an address: ' + url, 4000);
+      return;
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+      toast('Links to ' + u.protocol + ' addresses cannot be opened from a Pad', 4000);
+      return;
+    }
+    if (!navigator.userActivation.isActive) {
+      toast('A screen tried to open ' + u.href + ' without being tapped, so it was blocked', 5000);
+      return;
+    }
+    var a = document.createElement('a');
+    a.href = u.href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.click();
+  }
+  function keepInFrame() {
+    var nav = win().navigation;
+    if (!nav) {
+      toast('This browser cannot keep links inside a Pad from replacing the screen', 8000);
+      return;
+    }
+    nav.addEventListener('navigate', function (e) {
+      if (editorNav || e.hashChange || e.navigationType === 'reload') return;
+      if (!e.cancelable) {
+        toast('A link in this screen could not be stopped from replacing it', 6000);
+        return;
+      }
+      e.preventDefault();
+      openOutside(e.destination.url);
+    });
+  }
   frame.addEventListener('load', function () {
     var d = doc();
     frameReady = true;
+    editorNav = false;
     notesLayer.style.visibility = '';
+    keepInFrame();
+    unclipPage();
     unclipTables();
     fitLayer();
     applyPreviews();
@@ -2110,7 +2180,7 @@
           return s.id === saved;
         })[0] || state.screens[0];
       renderScreens();
-      frame.src = screenUrl(screen);
+      goFrame(screenUrl(screen));
     },
     function (err) {
       toast(err.message, 8000);
