@@ -112,14 +112,14 @@ describe('deriveChatTitle (mobile — AI name, then "New chat")', () => {
 });
 
 describe('friendlyDeviceName', () => {
-  it('maps "mobile" to "Phone"', () => {
-    expect(friendlyDeviceName('mobile')).toBe('Phone');
+  it('maps "mobile" to "Mobile"', () => {
+    expect(friendlyDeviceName('mobile')).toBe('Mobile');
   });
 
-  it('never doubles the kind — a "mobile" label on a "mobile" surface is just "Phone"', () => {
-    expect(friendlyDeviceName('mobile', 'mobile')).toBe('Phone');
-    expect(friendlyDeviceName('mobile', 'MOBILE')).toBe('Phone'); // case-insensitive
-    expect(friendlyDeviceName('mobile', '  mobile  ')).toBe('Phone'); // trimmed
+  it('never doubles the kind — a "mobile" label on a "mobile" surface is just "Mobile"', () => {
+    expect(friendlyDeviceName('mobile', 'mobile')).toBe('Mobile');
+    expect(friendlyDeviceName('mobile', 'MOBILE')).toBe('Mobile'); // case-insensitive
+    expect(friendlyDeviceName('mobile', '  mobile  ')).toBe('Mobile'); // trimmed
     expect(friendlyDeviceName('mobile', 'mobile')).not.toBe('mobile · mobile');
   });
 

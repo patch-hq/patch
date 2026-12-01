@@ -172,7 +172,7 @@ describe('Linked devices', () => {
   it('draws each device by name with its subtitle, and offers Revoke only on the others', () => {
     seedSettings({ devices: DEVICES });
     const r = renderRN(<LinkedDevicesSection />);
-    expect(textOf(findHost(r.root, byTestId('device-me')))).toBe('PhoneThis device');
+    expect(textOf(findHost(r.root, byTestId('device-me')))).toBe('MobileThis device');
     expect(queryHost(r.root, byTestId('device-revoke-me'))).toBeNull();
     expect(textOf(findHost(r.root, byTestId('device-desk')))).toBe(
       'DesktopDesktop · seen neverRevoke',
