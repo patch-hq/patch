@@ -437,8 +437,12 @@ describe('voice device control on the server', () => {
 
   // The TV's bedtime is 22:00 to 07:00 London time, so every test that commands the
   // TV fixes the clock rather than reading the wall clock.
-  const AFTERNOON = Date.parse('2026-12-01T15:00:00Z');
-  const MIDNIGHT = Date.parse('2026-12-01T23:30:00Z');
+  // The server's clock is faked, but device tokens are minted at the real time and refused if
+  // issued after the server's "now". So the fake clock must not be in the past: tomorrow, at an
+  // afternoon and a late-night hour that are outside and inside bedtime in London all year.
+  const TOMORROW = new Date(Date.now() + 24 * 3600_000).toISOString().slice(0, 10);
+  const AFTERNOON = Date.parse(`${TOMORROW}T15:00:00Z`);
+  const MIDNIGHT = Date.parse(`${TOMORROW}T23:30:00Z`);
 
   it('a TV is a screen that is also given its bedtime and commands, and answers them', async () => {
     await start({ managerChat: true, timezone: 'Europe/London', nowMs: () => AFTERNOON });
