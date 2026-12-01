@@ -109,8 +109,8 @@ export interface ChatRow {
    * How many of this chat's `patch_watch` tasks are still running, mirrored
    * from `chat.state` (spec/02 § Background task completions). `null` is
    * UNKNOWN (no host has reported yet), never zero — mirrors web's
-   * chatStore.ts. Drives the Background task bar's own existence
-   * (BackgroundTaskBar.tsx): the bar polls the task list only once this is
+   * chatStore.ts. Drives whether the status sheet's background task
+   * rows exist: they poll the task list only once this is
    * known to be nonzero, so a chat with nothing running never polls at all.
    */
   backgroundTasks: number | null;

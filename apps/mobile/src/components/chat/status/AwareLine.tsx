@@ -30,10 +30,8 @@ export function AwareLine({ item }: { item: StatusItem }): ReactElement {
       }}
     >
       <Icon size={18} color={accent} />
-      <Text
-        numberOfLines={2}
-        style={{ flex: 1, color: colors.ink, fontSize: textMin, fontFamily: fonts.body }}
-      >
+      {/* No line cap: these lines say what to do, and a cut-off instruction is worse than a tall line. */}
+      <Text style={{ flex: 1, color: colors.ink, fontSize: textMin, fontFamily: fonts.body }}>
         {item.summary}
       </Text>
       {action ? (

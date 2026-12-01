@@ -45,11 +45,14 @@ export function StatusLine({
           testID="status-running"
           style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
         >
-          <ActivityIndicator
-            size="small"
-            color={colors.leaf}
-            style={{ transform: [{ scale: 0.65 }] }}
-          />
+          {/* The indicator keeps its full layout box when scaled, so it sits in a box its drawn size. */}
+          <View style={{ width: 14, height: 14, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator
+              size="small"
+              color={colors.leaf}
+              style={{ transform: [{ scale: 0.65 }] }}
+            />
+          </View>
           <Text style={{ color: colors.leaf, fontSize: SMALL, fontVariant: ['tabular-nums'] }}>
             {runningCount}
           </Text>
