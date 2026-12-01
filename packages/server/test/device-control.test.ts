@@ -2,7 +2,7 @@
 // model): a device credential is admitted, a wake opens a session on the
 // Manager's chat, and that session's audio WSS is routed to the chat's own host.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -123,6 +123,7 @@ describe('voice device control on the server', () => {
     upstreamGot.length = 0;
   });
   afterEach(async () => {
+    vi.useRealTimers();
     upstream.close();
     await close();
     rmSync(dir, { recursive: true, force: true });
@@ -428,6 +429,10 @@ describe('voice device control on the server', () => {
   };
 
   it('a TV is a screen that is also given its bedtime and commands, and answers them', async () => {
+    // The TV refuses commands during bedtime (22:00 to 07:00): pin the clock to midday so
+    // the test does not depend on when it runs. Only Date is faked; real timers still run.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
+    vi.setSystemTime(new Date(new Date().setUTCHours(12, 0, 0, 0)));
     await start({ managerChat: true, timezone: 'Europe/London' });
     const tv = await addTv('Lounge');
     await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
