@@ -6092,8 +6092,8 @@ async function startHost(
     managerContextWindow,
     openChatsRoster: () => chatLookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: reportUsage,
-    onTurnEnd: (chatId, accountId) => {
-      voiceSummaries.turnEnded(chatId);
+    onTurnEnd: (chatId, accountId, startedByPerson) => {
+      voiceSummaries.turnEnded(chatId, startedByPerson);
       if (accountId !== undefined) void accountUsage?.refreshAfterTurn(accountId);
     },
     // Computer use is off until granted; Always allow persists to host.json.

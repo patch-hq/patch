@@ -554,7 +554,7 @@ export interface HostOptions {
    */
   onRateLimit?: (chatId: string, scope: 'session' | 'week', window: RateLimitWindow) => void;
   /** A turn ended (however it ended) on this account, if it had one. */
-  onTurnEnd?: (chatId: string, accountId: string | undefined) => void;
+  onTurnEnd?: (chatId: string, accountId: string | undefined, startedByPerson: boolean) => void;
   logger: Logger;
   /** MCP child the SDK should launch per-query (real backend only). */
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
@@ -2238,6 +2238,12 @@ export class Daemon {
    * happened to queue in behind it and run last. Cleared with the pump.
    */
   private readonly drainHadUserTurn = new Set<string>();
+  /**
+   * Chats whose running turn was started by a person (a typed or spoken
+   * message), or had one delivered into it. A loop wake, a job, a hook, a goal
+   * or another agent's send is not one. Read once at the turn's end.
+   */
+  private readonly personTurns = new Set<string>();
   /** Callers waiting for an input to be accepted (`submitInput`), by chat and localId. */
   private readonly inputAcceptWaiters = new Map<string, () => void>();
   /**
@@ -8544,6 +8550,7 @@ export class Daemon {
         });
       }
       if (item.origin !== 'machine') {
+        if (!item.jobTrigger && !item.hookTrigger) this.personTurns.add(chatId);
         this.drainHadUserTurn.add(chatId);
         this.unattendedTurns.delete(chatId);
         this.goalTurns.delete(chatId);
@@ -11446,6 +11453,8 @@ export class Daemon {
     // about to start the next one.
     state.turnOrigin = origin ?? 'user';
     if (state.turnOrigin === 'user') this.drainHadUserTurn.add(chatId);
+    if (state.turnOrigin === 'user' && !jobTrigger && !hookTrigger) this.personTurns.add(chatId);
+    else this.personTurns.delete(chatId);
     // A job/hook-fired turn has no one at the other end even though its
     // origin is `user`; requestPermission denies auto-mode Bash escalations on
     // it instead of parking the turn on a card. Cleared if a person's message
@@ -16551,7 +16560,11 @@ export class Daemon {
     // (its closing words, whether it was stopped) is read against the status
     // the end gave it, never against a turn the server still holds open.
     this.emitState(chatId);
-    this.opts.onTurnEnd?.(chatId, this.runningOnAccount.get(chatId));
+    this.opts.onTurnEnd?.(
+      chatId,
+      this.runningOnAccount.get(chatId),
+      this.personTurns.delete(chatId),
+    );
     try {
       this.mirrorSeqToMeta(chatId);
     } catch (err) {
