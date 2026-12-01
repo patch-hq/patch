@@ -32,7 +32,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patch/auth';
@@ -797,7 +797,7 @@ export class RealStack {
         if (e.isDirectory()) {
           const r = find(full);
           if (r) return r;
-        } else if (e.name === 'held-input.json') return full;
+        } else if (basename(d) === 'host-inbox' && e.name.endsWith('.jsonl')) return full;
       }
       return undefined;
     };

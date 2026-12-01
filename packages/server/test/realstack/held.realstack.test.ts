@@ -47,9 +47,9 @@ check('M2', 'a held message that expires shows why', TODOIST.held, async (c) => 
   await st.killServer();
   const file = st.heldInputFile();
   expect(file, 'the server wrote the held message to disk').toBeDefined();
-  const held = JSON.parse(readFileSync(file!, 'utf8')) as unknown;
-  c.note('held file before ageing', JSON.stringify(held).slice(0, 400));
-  const aged = JSON.stringify(held).replace(/"at":\d+/g, `"at":${Date.now() - 8 * 24 * 3600_000}`);
+  const held = readFileSync(file!, 'utf8');
+  c.note('held file before ageing', held.slice(0, 400));
+  const aged = held.replace(/"at":\d+/g, `"at":${Date.now() - 8 * 24 * 3600_000}`);
   writeFileSync(file!, aged);
   c.note('held file after ageing', aged.slice(0, 400));
   await st.startServer();
