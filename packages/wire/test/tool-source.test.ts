@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toolSource } from '../src/index.js';
+import { isVoiceTool, toolSource } from '../src/index.js';
 
 describe('toolSource', () => {
   it('names an MCP tool by its server', () => {
@@ -25,5 +25,14 @@ describe('toolSource', () => {
   it('says Tools when there is nothing to name', () => {
     expect(toolSource(undefined)).toBe('Tools');
     expect(toolSource('mystery')).toBe('Tools');
+  });
+});
+
+describe('isVoiceTool', () => {
+  it("is true for the voice agent's own tools as a chat records them, not for an MCP server's", () => {
+    expect(isVoiceTool('mcp__voice__send_to_chat')).toBe(true);
+    expect(isVoiceTool('mcp__todoist__add_task')).toBe(false);
+    expect(isVoiceTool('Bash')).toBe(false);
+    expect(isVoiceTool(undefined)).toBe(false);
   });
 });

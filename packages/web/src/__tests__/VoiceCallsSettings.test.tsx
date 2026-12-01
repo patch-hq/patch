@@ -227,6 +227,39 @@ describe('Voice agent', () => {
     expect(values.some((v) => v.startsWith('anthropic:'))).toBe(false);
   });
 
+  it('Local with a text to speech engine and no voice chosen shows that engine’s first voice as "<voice> (default)"', async () => {
+    setup();
+    reportHost('d1', {
+      hostName: 'hetzner',
+      voiceCatalog: CATALOG,
+      ttsVoices: {
+        openai: {
+          voices: [
+            { id: 'alloy', name: 'alloy' },
+            { id: 'ash', name: 'ash' },
+          ],
+        },
+      },
+    });
+    usePreferencesStore.setState((s) => ({
+      preferences: {
+        ...s.preferences,
+        voiceAgent: {
+          ...s.preferences.voiceAgent,
+          provider: 'local',
+          setups: {
+            ...s.preferences.voiceAgent.setups,
+            local: { ...s.preferences.voiceAgent.setups.local, tts: { backend: 'openai' } },
+          },
+        },
+      },
+    }));
+    renderSettings('/settings/voice');
+    const picker = (await screen.findByTestId('voice-local-voice')) as HTMLSelectElement;
+    expect(picker.selectedOptions[0]).toHaveTextContent('alloy (default)');
+    expect([...picker.options].map((o) => o.textContent)).toEqual(['alloy (default)', 'ash']);
+  });
+
   it('Local offers every model the provider’s own list holds, priced or not', async () => {
     setup();
     setAccountKeys({ openai: true, anthropic: true });
@@ -271,7 +304,7 @@ describe('Voice agent', () => {
             ...s.preferences.voiceAgent.setups,
             local: {
               ...s.preferences.voiceAgent.setups.local,
-              model: { provider: 'openai', id: 'gpt-5.4-nano' },
+              model: { provider: 'openai', id: 'gpt-4-retired' },
             },
           },
         },
@@ -279,8 +312,8 @@ describe('Voice agent', () => {
     }));
     renderSettings('/settings/voice');
     const picker = (await screen.findByTestId('voice-local-model')) as HTMLSelectElement;
-    expect(picker.value).toBe('openai:gpt-5.4-nano');
-    expect(picker.selectedOptions[0]!.textContent).toBe('gpt-5.4-nano (no longer offered)');
+    expect(picker.value).toBe('openai:gpt-4-retired');
+    expect(picker.selectedOptions[0]!.textContent).toBe('gpt-4-retired (no longer offered)');
   });
 
   it('lists the models a host read, and reveals Voice then How it sounds', async () => {

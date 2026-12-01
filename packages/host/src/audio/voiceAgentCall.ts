@@ -53,12 +53,9 @@ import {
 } from './voiceAgent.js';
 import { toolGroupOf } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
-import { spokenTime } from '@patch/wire';
+import { spokenTime, VOICE_TOOL_SERVER } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { McpVoiceSet, VoiceToolbox } from './voiceTools.js';
-
-/** The `mcp__<server>__` a voice's own tools carry in the chat, so their box reads "Voice". */
-const VOICE_SERVER = 'voice';
 
 /** What a provider session does for its call. */
 export interface VoiceAgentEngine {
@@ -399,7 +396,7 @@ export class VoiceAgentCall {
         const mcp = this.mcp?.resolve(name);
         done = link.recordToolCall(
           this.chat,
-          mcp ? { ...mcp, args } : { server: VOICE_SERVER, tool: name, args },
+          mcp ? { ...mcp, args } : { server: VOICE_TOOL_SERVER, tool: name, args },
         );
       }
       const result = await this.dispatch(name, args);
@@ -408,6 +405,9 @@ export class VoiceAgentCall {
     } catch (err) {
       const reason = (err as Error).message;
       done?.({ result: reason, isError: true });
+      // A refusal is the tool working as designed: the box shows it failed and
+      // the voice is told why, as it is; there is nothing to log or put on the bar.
+      if (err instanceof ToolRefusal) return reason;
       this.opts.logger.error({ sessionId, tool: name, err: reason }, 'voice: a tool failed');
       this.opts.sendAudio({
         type: 'audio.error',
@@ -444,7 +444,7 @@ export class VoiceAgentCall {
       case FIND_CHATS_TOOL_NAME: {
         const scope = arg('scope').trim().toLowerCase();
         if (scope !== '' && scope !== 'active' && scope !== 'all') {
-          return `scope must be active or all, not "${scope}".`;
+          throw new ToolRefusal(`scope must be active or all, not "${scope}".`);
         }
         return await link.findChats(this.chat, arg('query'), scope === 'all' ? 'all' : 'active');
       }
@@ -452,7 +452,7 @@ export class VoiceAgentCall {
         const raw = arg('offset').trim();
         const offset = raw === '' ? 0 : Number(raw);
         if (!Number.isInteger(offset) || offset < 0) {
-          return `offset must be a whole number from 0, not "${raw}".`;
+          throw new ToolRefusal(`offset must be a whole number from 0, not "${raw}".`);
         }
         const flag = (k: string): boolean | undefined | Error => {
           const v = arg(k).trim().toLowerCase();
@@ -462,8 +462,8 @@ export class VoiceAgentCall {
         };
         const hidden = flag('hidden');
         const jobs = flag('jobs');
-        if (hidden instanceof Error) return hidden.message;
-        if (jobs instanceof Error) return jobs.message;
+        if (hidden instanceof Error) throw new ToolRefusal(hidden.message);
+        if (jobs instanceof Error) throw new ToolRefusal(jobs.message);
         return await link.listOpenChats(this.chat, offset, {
           ...(hidden !== undefined ? { hidden } : {}),
           ...(jobs !== undefined ? { jobs } : {}),
@@ -479,7 +479,7 @@ export class VoiceAgentCall {
           chat: arg('chat'),
           message,
         });
-        if (!sent.ok) return sent.message;
+        if (!sent.ok) throw new ToolRefusal(sent.message);
         if (sent.offline) return queuedForOfflineChat(sent.name);
         this.handoffOpened();
         this.opts.sendAudio({ type: 'audio.passed_to_agent', sessionId });
@@ -488,7 +488,7 @@ export class VoiceAgentCall {
       }
       case SWITCH_CHAT_TOOL_NAME: {
         const outcome = await link.switchChat(sessionId, this.chat, arg('chat'));
-        if (!outcome.ok) return outcome.message;
+        if (!outcome.ok) throw new ToolRefusal(outcome.message);
         this.chat = outcome.chatId;
         return switchedMessage(outcome.name, outcome.context);
       }
@@ -592,6 +592,9 @@ export class VoiceAgentCall {
     );
   }
 }
+
+/** A tool that ran and said no (a bad argument, a chat it will not take): the tool box shows it failed, with this reason. */
+class ToolRefusal extends Error {}
 
 /** A stable identity for a set of declared tools: changes when a name, description or schema does. */
 /** One tool as a provider declares it: name, description and arguments already in its format. */

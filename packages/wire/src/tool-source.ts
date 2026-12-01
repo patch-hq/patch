@@ -59,6 +59,18 @@ function titleCase(id: string): string {
  * its server; Patch's own tools are the thing they act on; a voice tool is its
  * Settings group.
  */
+/**
+ * The server name Patch's own voice tools are recorded under in a chat
+ * (`mcp__voice__send_to_chat`). It is not an MCP server: nothing can be asked
+ * about it, so a surface draws no MCP App for these calls.
+ */
+export const VOICE_TOOL_SERVER = 'voice';
+
+/** Is this one of the voice agent's own tools, as recorded in a chat? */
+export function isVoiceTool(tool: string | undefined): boolean {
+  return tool !== undefined && tool.startsWith(`mcp__${VOICE_TOOL_SERVER}__`);
+}
+
 export function toolSource(tool: string | undefined): string {
   if (tool === undefined) return 'Tools';
   const builtIn = BUILT_IN_SOURCE[tool];

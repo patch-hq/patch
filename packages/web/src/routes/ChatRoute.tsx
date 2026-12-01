@@ -52,7 +52,12 @@ import {
   type SystemContextItem,
 } from '@patch/wire';
 import { systemMessageSummary } from '../lib/systemMessageSummary';
-import { compactModelLabel, harnessForModel, isReservedSpecialThread } from '@patch/wire';
+import {
+  compactModelLabel,
+  harnessForModel,
+  isReservedSpecialThread,
+  isVoiceTool,
+} from '@patch/wire';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import {
   backRecord,
@@ -172,7 +177,7 @@ import { ASK_USER_QUESTION, isQuestionRowCoveredByCard } from '../lib/askUserQue
 import { QuestionCard } from '../components/QuestionCard.js';
 import { AskHumanCard } from '../components/AskHumanCard.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
-import { toolCallSummary, toolRunNarrative } from '../lib/toolSummary.js';
+import { failureText, toolCallSummary, toolRunNarrative } from '../lib/toolSummary.js';
 import { toolLabel } from '../lib/toolsCatalog.js';
 import { formatElapsed } from '../lib/backgroundTasks.js';
 import {
@@ -817,6 +822,8 @@ export function ChatRoute({
   // Scroll position taken just before older entries mount, so the reader stays on
   // the same message once they are above it.
   const expandHoldRef = useRef<{ height: number; top: number } | null>(null);
+  // Where the window began at the last layout, to tell the tail sliding forward from an open.
+  const slidFromRef = useRef(windowStart);
   function expandTo(index: number, holdPosition: boolean): void {
     const el = streamRef.current;
     if (holdPosition && el) expandHoldRef.current = { height: el.scrollHeight, top: el.scrollTop };
@@ -836,6 +843,14 @@ export function ChatRoute({
       setSelfScrollTop(el, hold.top + (el.scrollHeight - hold.height));
       return;
     }
+    // The window slides with the tail: a new entry mounts below as the oldest
+    // unmounts above, and the browser keeps the view still by moving scrollTop
+    // up by the height removed. The scroll handler would read that as the user
+    // scrolling up (it only discounts the NET shrink), so while following, land
+    // on the bottom now — before the scroll event — and it arrives as our own.
+    const slid = windowStart > slidFromRef.current;
+    slidFromRef.current = windowStart;
+    if (slid && followRef.current) scrollToBottom();
     // Still shorter than two screens with older entries unmounted: no scroll to trigger more.
     if (windowStart > 0 && el.scrollHeight > 0 && el.scrollHeight < el.clientHeight * 2) {
       expandTo(windowStart - TAIL_CHUNK, true);
@@ -4405,7 +4420,7 @@ function MessageAttachments({
 function mcpAppCards(entries: ChatEventEntry[], chatId: string): JSX.Element[] {
   const out: JSX.Element[] = [];
   entries.forEach((e, i) => {
-    if (e.kind !== 'tool_call' || parseMcpToolName(e.tool) === null) return;
+    if (e.kind !== 'tool_call' || isVoiceTool(e.tool) || parseMcpToolName(e.tool) === null) return;
     const paired = e.callId
       ? entries.find((r) => r.kind === 'tool_result' && r.callId === e.callId)
       : undefined;
@@ -4724,6 +4739,9 @@ function ToolCall({
     );
   }
 
+  // A call that failed says why under its header, without opening the box.
+  const failure = result?.toolIsError ? failureText(result.toolResult) : undefined;
+
   // Collapsed the row still reads as the call; expanded it shows the args it
   // was made with AND what came back, since those are two halves of one event.
   return (
@@ -4738,6 +4756,15 @@ function ToolCall({
         : {})}
       {...(result?.toolIsError && entry.callId && cancelRequested.has(entry.callId)
         ? { cancelledChip: true }
+        : {})}
+      {...(failure !== undefined
+        ? {
+            extra: (
+              <div className="tool-call-failure" data-testid="tool-call-failure">
+                {failure}
+              </div>
+            ),
+          }
         : {})}
       detail={
         <>

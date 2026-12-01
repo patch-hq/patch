@@ -522,6 +522,13 @@ describe('a Local voice agent call (cascade)', () => {
     expect(liveCallCost({ ...engine, sttModel: 'scribe_v2' }).usd).toBeNull();
   });
 
+  it('prices the OpenAI text models a Local setup can name, from the provider’s published rates', () => {
+    const cost = (model: string): number | null => liveCallCost({ ...engine, model }).usd;
+    const speech = 30 * (0.04 / 3600) + 0.015;
+    expect(cost('gpt-5.4-nano')).toBeCloseTo(0.6 * 0.2 + 0.4 * 0.02 + 0.1 * 1.25 + speech, 9);
+    expect(cost('gpt-5.4-mini')).toBeCloseTo(0.6 * 0.75 + 0.4 * 0.075 + 0.1 * 4.5 + speech, 9);
+  });
+
   it('names the engine on the call line with its model and price', () => {
     const c = costCall({
       ...base,

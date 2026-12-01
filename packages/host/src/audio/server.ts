@@ -73,7 +73,7 @@ import { MockVad, type Vad } from './vad.js';
 import { MicLevelWatch, micSilentMessage } from './micLevel.js';
 import { startCallHeartbeat, type CallHeartbeat } from './call-heartbeat.js';
 import type { WhisperBackend } from './whisper.js';
-import type { TtsSpeaker } from './tts.js';
+import type { TtsBackend, TtsSpeaker } from './tts.js';
 import type { TurnDetector } from './smartTurn.js';
 import { GeminiLiveSession, type GeminiLiveDeps } from './gemini-live.js';
 import { CascadeSession, optionalTurnDetector } from './cascade.js';
@@ -271,7 +271,7 @@ export interface AudioServerOptions {
   /** Test seams: the WebSocket constructor, REST fetch and API base an ElevenLabs session uses. */
   elevenLabsWsCtor?: ElevenLabsWsCtor;
   /** A text to speech engine by id, for the Local voice agent's own choice of speech engine. */
-  ttsFor?: (id: TtsBackendId) => TtsSpeaker;
+  ttsFor?: (id: TtsBackendId) => TtsBackend;
   /** Smart Turn, when this host has the model (rejects when it has not): a Local call's end-of-turn. */
   loadTurnDetector?: () => Promise<TurnDetector>;
   /** Test seam: the network the Local voice agent's text model is reached over. */

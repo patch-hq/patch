@@ -244,3 +244,27 @@ function toolActivity(tool: string): [string, (n: number) => string] {
   const name = mcp ? (mcp[1] === 'patch' ? mcp[2]! : mcp[1]!) : tool;
   return [`call:${name}`, (n) => `called ${name}${times(n)}`];
 }
+
+/**
+ * Why a tool call failed, as its result says it: the text itself, or the text
+ * blocks of a content-block result. Absent for a result that carries no text.
+ */
+export function failureText(result: unknown): string | undefined {
+  const text =
+    typeof result === 'string'
+      ? result
+      : Array.isArray(result)
+        ? result
+            .map((b) =>
+              typeof b === 'object' &&
+              b !== null &&
+              typeof (b as { text?: unknown }).text === 'string'
+                ? (b as { text: string }).text
+                : '',
+            )
+            .filter((t) => t !== '')
+            .join('\n')
+        : '';
+  const trimmed = text.trim();
+  return trimmed === '' ? undefined : trimmed;
+}

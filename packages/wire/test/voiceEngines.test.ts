@@ -6,6 +6,8 @@ import {
   DEFAULT_CALL_VOICE,
   setupVoice,
   voiceChoices,
+  ttsVoiceChoices,
+  defaultTtsVoice,
   DEFAULT_VOICE_AGENT,
   VOICE_AGENT_ENGINES,
   VoiceAgentSetting,
@@ -164,6 +166,16 @@ describe('helpers', () => {
     ];
     expect(voiceChoices('gemini', items).map((i) => i.label)).toEqual(['Puck (default)', 'Kore']);
     expect(voiceChoices('elevenlabs', items).map((i) => i.label)).toEqual(['Puck', 'Kore']);
+  });
+
+  test('a Local engine with no voice chosen has its first listed voice as the default, marked in Settings', () => {
+    const items = [
+      { id: 'alloy', label: 'alloy' },
+      { id: 'ash', label: 'ash' },
+    ];
+    expect(defaultTtsVoice(items)?.id).toBe('alloy');
+    expect(defaultTtsVoice([])).toBeUndefined();
+    expect(ttsVoiceChoices(items).map((i) => i.label)).toEqual(['alloy (default)', 'ash']);
   });
 
   test('mergeConfig merges objects key by key; extra wins', () => {
@@ -384,19 +396,19 @@ describe('Local models from the providers’ own lists', () => {
   });
 
   test('a chosen model a successful read no longer lists stays selected, marked no longer offered', () => {
-    const stale = { provider: 'openai' as const, id: 'gpt-5.4-nano' };
+    const stale = { provider: 'openai' as const, id: 'gpt-4-retired' };
     const { models } = localModelChoices(
       host({ openai: listing('gpt-6-luna') }),
       { openai: true },
       stale,
     );
     expect(models.map((m) => [m.id, m.offered])).toEqual([
-      ['gpt-5.4-nano', false],
+      ['gpt-4-retired', false],
       ['gpt-6-luna', true],
     ]);
     expect(localModelOptions(models)[0]).toEqual({
-      id: 'openai:gpt-5.4-nano',
-      label: 'gpt-5.4-nano (no longer offered)',
+      id: 'openai:gpt-4-retired',
+      label: 'gpt-4-retired (no longer offered)',
       group: 'OpenAI',
     });
   });

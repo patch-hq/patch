@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { toolSource } from '@patch/wire';
-import { toolCallSummary, toolRunNarrative } from '../lib/toolSummary';
+import { failureText, toolCallSummary, toolRunNarrative } from '../lib/toolSummary';
 
 // Todoist 9 Oct 2026: tool rows show "Bash" + the description in code font; the
 // user wants a plain list of "Doing x". No tool id may lead the row.
@@ -279,5 +279,16 @@ describe('toolCallSummary — tense', () => {
   });
   it("shows a voice call's own tools under Voice", () => {
     expect(toolSource('mcp__voice__find_chats')).toBe('Voice');
+  });
+});
+
+describe('failureText', () => {
+  it('reads the reason from a text result or its text blocks', () => {
+    expect(failureText('  No chat matches "bus".\n')).toBe('No chat matches "bus".');
+    expect(failureText([{ type: 'text', text: 'one' }, { type: 'image' }, { text: 'two' }])).toBe(
+      'one\ntwo',
+    );
+    expect(failureText({ ok: false })).toBeUndefined();
+    expect(failureText('')).toBeUndefined();
   });
 });

@@ -358,6 +358,32 @@ describe('cancel one running command', () => {
     expect(screen.queryByTestId('tool-cancel')).toBeNull();
   });
 
+  it('a call that fails shows the box failed with the reason under it, whichever tool it was', () => {
+    seed();
+    const reason = `"Voice e2e target" is this call's own chat: pass it to the chat's agent instead.`;
+    useChatStore.getState().applyEvent({
+      ...call,
+      tool: 'mcp__voice__send_to_chat',
+      args: { chat: 'self', message: 'hi' },
+      callId: 'call-refused',
+    });
+    renderChat();
+    expect(screen.queryByTestId('tool-call-failure')).toBeNull();
+    act(() => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.tool_result',
+        chatId: 'c1',
+        tool: 'mcp__voice__send_to_chat',
+        callId: 'call-refused',
+        result: reason,
+        isError: true,
+        seq: 2,
+      });
+    });
+    expect(screen.getByTestId('tool-call-failure').textContent).toBe(reason);
+    expect(screen.getByTestId('tool-call').getAttribute('data-state')).toBe('failed');
+  });
+
   it('offers no cancel on a non-Bash call', () => {
     seed();
     useChatStore.getState().applyEvent({ ...call, tool: 'Read', args: { file_path: '/x' } });

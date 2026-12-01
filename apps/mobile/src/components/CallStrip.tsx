@@ -26,7 +26,7 @@ import {
 import { callModeLabel, formatElapsed, handsFreeHint } from '../lib/callStatus';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { ConnectingLabel, useNow } from './CallParts';
-import { formatCallCost, formatUsd } from '@patch/wire/audio';
+import { callElapsedMs, formatCallCost, formatUsd } from '@patch/wire/audio';
 import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
 import { useUiStore } from '../stores/uiStore';
 import { agentWorkingLabel } from '@patch/wire/direct-call';
@@ -100,6 +100,8 @@ export function CallStrip(): React.ReactElement | null {
   const cost = useVoiceStore((s) => s.callCost);
   const addressWord = useVoiceStore((s) => s.callAddressWord);
   const paused = useVoiceStore((s) => s.callPaused) !== null;
+  const pausedAt = useVoiceStore((s) => s.callPausedAt);
+  const pausedMs = useVoiceStore((s) => s.callPausedMs);
   const direct = useVoiceStore((s) => s.callDirect);
   const video = useVoiceStore((s) => s.callVideo);
   const warning = useVoiceStore((s) => s.callCostWarning);
@@ -155,7 +157,14 @@ export function CallStrip(): React.ReactElement | null {
               style={{ color: fixed.stripText, fontSize: 14, fontVariant: ['tabular-nums'] }}
             >
               {/* Held at the moment the line dropped until it is back. */}
-              {formatElapsed((reconnectingSince ?? now) - connectedAt)}
+              {formatElapsed(
+                callElapsedMs({
+                  startedAt: connectedAt,
+                  now: reconnectingSince ?? now,
+                  pausedAt,
+                  pausedMs,
+                }),
+              )}
             </Text>
           ) : null}
           {cost !== null && !failed ? (

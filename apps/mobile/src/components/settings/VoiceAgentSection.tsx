@@ -18,6 +18,8 @@ import {
   toneFor,
   setupVoice,
   voiceChoices,
+  ttsVoiceChoices,
+  defaultTtsVoice,
   localModelChoices,
   localModelOptions,
   type GroupedCatalogItem,
@@ -579,8 +581,9 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
     .find((l) => l !== undefined);
   const voices =
     list !== undefined && 'voices' in list
-      ? list.voices.map((v) => ({ id: v.id, label: v.name }))
+      ? ttsVoiceChoices(list.voices.map((v) => ({ id: v.id, label: v.name })))
       : undefined;
+  const voice = local.tts.voice ?? (voices && defaultTtsVoice(voices)?.id);
   const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
   const keys = useAccountKeys();
   const { models, notes } = localModelChoices(
@@ -657,7 +660,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
       <Row title="Voice" testID="voice-local-voice-row" stack>
         <CatalogPicker
           items={voices}
-          value={local.tts.voice}
+          value={voice}
           placeholder="Engine default"
           disabled={voices === undefined}
           testID="voice-local-voice"

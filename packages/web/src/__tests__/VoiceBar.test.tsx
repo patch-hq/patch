@@ -29,6 +29,8 @@ function base(mode: AudioSessionMode) {
     phase: 'listening' as const,
     reconnecting: false,
     paused: null as PauseReason | null,
+    pausedAt: null as number | null,
+    pausedMs: 0,
     cost: null as LiveCallCost | null,
     video: null as import('../stores/voiceStore.js').CallVideo | null,
     costWarning: null as import('../stores/voiceStore.js').CostWarning | null,
@@ -214,6 +216,23 @@ describe('voice bar', () => {
     expect(screen.getByTestId('voice-bar-end')).toBeTruthy();
     fireEvent.click(screen.getByTestId('voice-bar-resume'));
     expect(resume).toHaveBeenCalled();
+  });
+
+  it('the timer stops while the call is paused and carries on from where it was after Resume', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+    open('call', { startedAt: Date.now() });
+    render(<VoiceBar />);
+    const timer = (): string => screen.getByTestId('voice-bar-timer').textContent ?? '';
+    act(() => void vi.advanceTimersByTime(65_000));
+    expect(timer()).toBe('1:05');
+    act(() => useVoiceStore.getState().setCallPaused('quiet'));
+    act(() => void vi.advanceTimersByTime(190_000));
+    expect(timer()).toBe('1:05');
+    expect(line()).toBe('Paused');
+    act(() => useVoiceStore.getState().setCallPaused(null));
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(timer()).toBe('1:15');
   });
 
   it('says Connecting… with no note and no waveform until the host answers', () => {

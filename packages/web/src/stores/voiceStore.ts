@@ -14,6 +14,7 @@
 // holds an opaque handle to the live AudioSession so the overlays can mute /
 // end / read its sessionId without importing the audio module.
 
+import { pausedClock } from '@patch/wire/audio';
 import { create } from 'zustand';
 import type { AudioSession } from '../lib/audioSession.js';
 import type {
@@ -111,6 +112,9 @@ export interface VoiceCallState {
    * from the button.
    */
   paused: PauseReason | null;
+  /** When the current pause began, and how long earlier pauses lasted: the bar's timer stops while paused. */
+  pausedAt: number | null;
+  pausedMs: number;
   /** Set on a direct call: no voice agent, speech runs on this device. */
   direct: DirectCallBarState | null;
   /** What the call has cost so far, as the host last said; null until it has said (spec/07 § Call cost). */
@@ -300,6 +304,8 @@ export const useVoiceStore = create<VoiceState>((set) => ({
         phase: 'connecting',
         reconnecting: false,
         paused: null,
+        pausedAt: null,
+        pausedMs: 0,
         cost: direct ? { usd: 0, estimate: false } : null,
         video: null,
         costWarning: null,
@@ -374,7 +380,11 @@ export const useVoiceStore = create<VoiceState>((set) => ({
     set((s) => (s.call ? { call: { ...s.call, level } } : {}));
   },
   setCallPaused(paused) {
-    set((s) => (s.call ? { call: { ...s.call, paused } } : {}));
+    set((s) =>
+      s.call
+        ? { call: { ...s.call, paused, ...pausedClock(s.call, paused !== null, Date.now()) } }
+        : {},
+    );
   },
   endCall() {
     set({ call: null });
