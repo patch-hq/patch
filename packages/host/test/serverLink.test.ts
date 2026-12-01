@@ -16,7 +16,7 @@ import {
   DEFAULT_HEARTBEAT_INTERVAL_MS,
   type ServerLink,
 } from '../src/serverLink.js';
-import { memoryOutbox } from './helpers/memoryOutbox.js';
+import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -90,6 +90,7 @@ function startFakeServer(): Promise<FakeServer> {
         ws.send(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -163,6 +164,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: server.url,
         daemonKey: 'the-daemon-jwt',
         clientVersion: '9.9.9',
@@ -185,6 +187,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: server.url,
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -207,6 +210,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: server.url,
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -250,6 +254,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: 'ws://127.0.0.1:1/ws',
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -275,6 +280,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: 'ws://127.0.0.1:1/ws',
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -303,6 +309,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: 'ws://127.0.0.1:1/ws',
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -327,6 +334,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: 'ws://127.0.0.1:1/ws',
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -351,6 +359,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: server.url,
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -376,6 +385,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: server.url,
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -400,6 +410,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: server.url,
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -426,6 +437,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: server.url,
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
@@ -444,6 +456,7 @@ describe('serverLink', () => {
     const linkDefault = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: 'ws://127.0.0.1:1/ws',
         daemonKey: 'k',
         clientVersion: '1',
@@ -454,6 +467,7 @@ describe('serverLink', () => {
     const linkOverride = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: 'ws://127.0.0.1:1/ws',
         daemonKey: 'k',
         clientVersion: '1',
@@ -472,6 +486,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: 'ws://127.0.0.1:1/ws',
         daemonKey: 'k',
         clientVersion: '1',
@@ -496,6 +511,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: server.url,
           daemonKey: 'k',
           clientVersion: '1',
@@ -518,6 +534,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -533,6 +550,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -553,6 +571,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -577,6 +596,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -595,6 +615,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -613,6 +634,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -629,6 +651,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -645,6 +668,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -664,6 +688,7 @@ describe('serverLink', () => {
       return track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -682,7 +707,13 @@ describe('serverLink', () => {
       socket.emit(
         'message',
         Buffer.from(
-          JSON.stringify({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 'daemon-1' }),
+          JSON.stringify({
+            type: 'auth.ok',
+            protocol: 2,
+            hosts: [],
+            accountId: 'a',
+            surfaceId: 'daemon-1',
+          }),
         ),
       );
       expect(link.isOnline()).toBe(true);
@@ -699,6 +730,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
+        protocol: 2,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -716,6 +748,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
+        protocol: 2,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -750,6 +783,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -861,6 +895,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -890,6 +925,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -902,6 +938,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -954,6 +991,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -974,6 +1012,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -1005,6 +1044,7 @@ describe('serverLink', () => {
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
+        inbox: memoryInbox(),
         url: 'ws://127.0.0.1:1/ws',
         daemonKey: 'k',
         clientVersion: '1',
@@ -1025,6 +1065,7 @@ describe('serverLink', () => {
     // roster fails this build's schema.
     const unreadableGreeting = JSON.stringify({
       type: 'auth.ok',
+      protocol: 2,
       accountId: 'acct-1',
       surfaceId: 'daemon-1',
       hosts: [{ host: { type: 'host.host' } }],
@@ -1036,6 +1077,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -1068,6 +1110,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -1084,6 +1127,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
             hosts: [],
@@ -1121,6 +1165,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -1148,6 +1193,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -1170,6 +1216,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
+            protocol: 2,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1199,6 +1246,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
@@ -1232,6 +1280,7 @@ describe('serverLink', () => {
       const link = track(
         createServerLink({
           outbox: memoryOutbox(),
+          inbox: memoryInbox(),
           url: 'ws://x',
           daemonKey: 'k',
           clientVersion: '1',
