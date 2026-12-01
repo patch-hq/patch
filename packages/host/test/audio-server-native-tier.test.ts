@@ -212,6 +212,62 @@ describe('audio server — voice config matrix selection', () => {
     ws.close();
   });
 
+  test("a hosted engine's reply reaches a device as paced 48 kHz frames, its events in order", async () => {
+    server = await startServer({ geminiApiKey: 'test-key' });
+    const ws = await openSocket(server.port, 's-device-pace');
+    const seen: string[] = [];
+    let samples = 0;
+    ws.on('message', (data: Buffer | string, isBinary: boolean) => {
+      if (isBinary) {
+        seen.push('pcm');
+        samples += (data as Buffer).byteLength / 2;
+      } else seen.push(decodeAudio(data as string | Buffer).type);
+    });
+    ws.send(
+      encodeAudio({
+        type: 'audio.session_start',
+        sessionId: 's-device-pace',
+        accountId: 'a',
+        surfaceId: 'device-kitchen',
+        surfaceKind: 'device',
+        deviceId: 'device-kitchen',
+        chatId: 'c1',
+        role: 'voice-device-conv',
+        token: mintToken({
+          accountId: 'a',
+          surfaceId: 'device-kitchen',
+          sessionId: 's-device-pace',
+          chatId: 'c1',
+        }),
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    // Six seconds of 24 kHz reply audio arrives from the engine in one burst.
+    const burst = Buffer.alloc(24000 * 6 * 2);
+    for (let i = 0; i < 24000 * 6; i++)
+      burst.writeInt16LE(Math.round(Math.sin(i / 7) * 6000), i * 2);
+    instances[0]!.emit(
+      'message',
+      JSON.stringify({
+        serverContent: {
+          modelTurn: {
+            parts: [{ inlineData: { mimeType: 'audio/pcm', data: burst.toString('base64') } }],
+          },
+          turnComplete: true,
+        },
+      }),
+      false,
+    );
+    await new Promise((r) => setTimeout(r, 200));
+    // Only about the lead has gone out (1.5 s = 72000 samples), not all six seconds.
+    expect(samples).toBeGreaterThan(48000);
+    expect(samples).toBeLessThan(48000 * 2);
+    // The end of the reply is held behind its audio.
+    expect(seen).toContain('audio.tts_chunk');
+    expect(seen).not.toContain('audio.tts_end');
+    ws.close();
+  });
+
   function dictationStart(sessionId: string, surfaceKind: 'mobile' | 'web' = 'mobile'): string {
     return encodeAudio({
       type: 'audio.session_start',

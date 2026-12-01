@@ -56,7 +56,7 @@ A bad or revoked token, or a `hello` naming a different device, closes the socke
   - `audio.barge_in` when the user has spoken over the reply (below)
   - `audio.error`. A frame carrying a field Patch no longer accepts (a device on an older protocol) is answered with `audio.error` code `client_too_old` and a close with code 4426, `client too old, update`; the device shows a distinct LED state and checks for a firmware update at once.
 
-Patch normalises reply audio to near full scale. How loud it plays and how it is shown are the device's business. Interruption is not: see below.
+Patch normalises reply audio to near full scale, whichever engine made it, and paces it: every engine makes speech faster than it plays, and the device's buffer holds about three seconds and drops what overflows it, so the host sends reply audio in 40 ms frames no more than 1.5 s ahead of playback, with `audio.tts_chunk` and `audio.tts_end` in order with the audio they describe. How loud it plays and how it is shown are the device's business. Interruption is not: see below.
 
 ## Interrupting a reply
 
@@ -71,7 +71,7 @@ The wake word and the button also interrupt a reply, since the device hears them
 1. The device hears its wake word (or a button) and sends `wake_detected`.
 2. It opens the audio WSS from `session_start` and streams the microphone.
 3. Patch transcribes each utterance, posts it into the target chat tagged `[voice • device:<deviceId>]`, and speaks the reply.
-4. After a reply the device stays open for `followupMs`. If the user speaks, the exchange continues without the wake word; if not, the device sends `session_end` and goes back to waiting for its wake word.
+4. Whenever the session is quiet (Patch reports `listening` after a reply, after words that were not for Patch, after a turn that said nothing, or when the session first opens) the device waits `followupMs`. If the user speaks, the exchange continues without the wake word; if not, the device sends `session_end` and goes back to waiting for its wake word. A session never stays open listening for want of a reply.
 
 The target chat is persistent, so everything said by voice is there in text afterwards.
 
