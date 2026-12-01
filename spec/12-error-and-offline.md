@@ -117,7 +117,7 @@ Where Patch states a failure itself, the provider's sentence is not copy anywher
 
 ### Transient errors
 
-Only transient errors retry automatically: a dropped provider connection, a 5xx or a crash mid-stream on a 10s / 30s / 90s ladder, and a 529 overload backing off from 5s, doubling to a 60s cap. Each attempt is shown in the chat, so the retrying is never hidden. The chat stays Running throughout and becomes Failed only when the ladder is spent. A stated limit never goes on this ladder. No setting gates it: a turn dropped by a network blip is not a preference.
+Only transient errors retry automatically: a dropped provider connection, a 5xx or a crash mid-stream on a 10s / 30s / 90s ladder, and a 529 overload backing off from 5s, doubling to a 60s cap. Each attempt is shown in the chat as its own line ("Provider overloaded, retrying (attempt 2)") without recording the user's message again, so the retrying is never hidden. A retry waiting when the host restarts is still owed and carries on at start-up; an overload is never parked as a credit pause. The chat stays Running throughout and becomes Failed only when the ladder is spent. A stated limit never goes on this ladder. No setting gates it: a turn dropped by a network blip is not a preference.
 
 ### What a recovery leaves behind
 

@@ -2372,6 +2372,7 @@ export class Daemon {
     providerRecord: (chatId, anchorSeq) => this.providerRecord(chatId, anchorSeq),
     currentSessionId: (chatId) => this.chatState.get(chatId)?.sessionId,
     model: (chatId) => this.chatState.get(chatId)?.model,
+    lastTurnFailed: (chatId) => this.chatState.get(chatId)?.activity === 'errored',
     cannotContinue: (chatId, message) => this.failPreflight(chatId, 'sdk_error', message),
     isUnattendedChild: (chatId) => {
       const sub =
@@ -3816,11 +3817,16 @@ export class Daemon {
 
   /** The chat's last turn was cut off with its machine: the inline line says where it stopped (spec/12 § Continue). */
   private recordInterruption(chatId: string): void {
+    this.recordNotice(chatId, RESTART_INTERRUPTION_MARKER);
+  }
+
+  /** One line in the chat's record, from Patch and not the agent. */
+  private recordNotice(chatId: string, content: string): void {
     this.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
-      content: RESTART_INTERRUPTION_MARKER,
+      content,
       seq: this.bumpSeq(chatId),
       createdAt: this.opts.now(),
     });
@@ -3873,9 +3879,7 @@ export class Daemon {
    */
   async continueChat(chatId: string): Promise<boolean> {
     if (this.owed.isInterrupted(chatId)) return this.owed.continueInterrupted(chatId);
-    if (this.chatState.get(chatId)?.activity === 'errored') return this.owed.continueFailed(chatId);
-    this.opts.logger.info({ chatId }, 'continue: the chat is not interrupted or failed; ignored');
-    return false;
+    return this.owed.continueFailed(chatId);
   }
 
   /**
@@ -8488,26 +8492,57 @@ export class Daemon {
      */
     retryOfSeq: number | undefined,
   ): void {
-    const attempt = (this.sdkRetryCount.get(chatId) ?? 0) + 1;
-    if (attempt > SDK_RETRY_BACKOFF_MS.length) {
+    // A 529 backs off from 5 s, doubling to a 60 s cap, and is retried for as
+    // long as the provider stays overloaded; every other transient error is on
+    // the 10 s / 30 s / 90 s ladder with a hard ceiling (spec/12 § Transient errors).
+    const overloaded = isOverloadedError(errMsg);
+    const attempt = (overloaded ? this.overloadRetryCount : this.sdkRetryCount).get(chatId) ?? 0;
+    if (!overloaded && attempt + 1 > SDK_RETRY_BACKOFF_MS.length) {
       this.opts.logger.error(
-        { chatId, attempt, err: errMsg },
+        { chatId, attempt: attempt + 1, err: errMsg },
         'sdk error: retries exhausted, leaving the chat errored',
       );
       return;
     }
-    this.sdkRetryCount.set(chatId, attempt);
-    this.parkTurn(chatId, prompt, undefined, retryOfSeq, 'retry');
-    const delayMs = SDK_RETRY_BACKOFF_MS[attempt - 1] ?? 0;
-    this.opts.logger.warn({ chatId, attempt, delayMs, err: errMsg }, 'sdk error: scheduling retry');
+    const next = attempt + 1;
+    (overloaded ? this.overloadRetryCount : this.sdkRetryCount).set(chatId, next);
+    const delayMs = overloaded
+      ? overloadBackoffMs(next, 5_000, 60_000)
+      : (SDK_RETRY_BACKOFF_MS[next - 1] ?? 0);
+    this.owed.park(chatId, 'retry', this.retryPark(chatId, prompt, retryOfSeq));
+    if (overloaded) {
+      this.rateLimitResumingAt.set(chatId, this.opts.now() + delayMs);
+      this.resumeKindMap.set(chatId, 'overloaded');
+    }
+    this.opts.logger.warn(
+      { chatId, attempt: next, delayMs, overloaded, err: errMsg },
+      'sdk error: scheduling retry',
+    );
+    const notice = overloaded
+      ? `Provider overloaded, retrying (attempt ${next})`
+      : `Provider error, retrying (attempt ${next} of ${SDK_RETRY_BACKOFF_MS.length})`;
     const existing = this.sdkRetryTimers.get(chatId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.sdkRetryTimers.delete(chatId);
-      this.resendRetriedTurn(chatId, prompt, `sdk-retry-${chatId}-${attempt}`, retryOfSeq);
+      this.resendRetriedTurn(chatId, `sdk-retry-${chatId}-${next}`, notice);
     }, delayMs);
     timer.unref?.();
     this.sdkRetryTimers.set(chatId, timer);
+    this.emitState(chatId);
+  }
+
+  /** The owed record of a turn waiting out a retry. */
+  private retryPark(chatId: string, message: string, retryOfSeq: number | undefined): PendingTurn {
+    // spec/09 § Whose turn it was — a park is the SAME turn waiting to go round
+    // again, so it keeps the origin it already had.
+    const origin = this.chatState.get(chatId)?.turnOrigin;
+    return {
+      message,
+      ...(origin && origin !== 'user' ? { origin } : {}),
+      ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+      waitingFor: 'retry',
+    };
   }
 
   /**
@@ -8546,29 +8581,28 @@ export class Daemon {
     }
   }
 
-  private resendRetriedTurn(
-    chatId: string,
-    prompt: string,
-    localIdPrefix: string,
-    retryOfSeq: number | undefined,
-  ): void {
+  private resendRetriedTurn(chatId: string, localIdPrefix: string, notice: string): void {
+    const parked = this.owed.parked(chatId);
+    // A turn that arrived while we were waiting has already settled the park,
+    // and a stop or delete means nobody wants this one any more.
+    if (parked?.waitingFor !== 'retry' || !this.chatState.get(chatId)) return;
     this.owed.unpark(chatId);
-    // A turn that arrived while we were waiting has already revived the
-    // chat, and a stop or delete means nobody wants this one any more.
-    const cur = this.chatState.get(chatId);
-    if (!cur || cur.activity !== 'errored') return;
+    this.rateLimitResumingAt.delete(chatId);
+    if (this.resumeKindMap.get(chatId) === 'overloaded') this.resumeKindMap.delete(chatId);
+    // Each attempt is shown in the chat; the message itself is not recorded again.
+    this.recordNotice(chatId, notice);
     // A FRESH localId per attempt, never the original turn's: (chatId,
     // localId) is the idempotency key, so re-sending under the failed turn's
     // id is silently deduped and the retry never happens.
     this.refuseVisibly(
       chatId,
       this.owed.settle(chatId, 'error', {
-        prompt,
+        prompt: parked.message,
         localId: `${localIdPrefix}-${this.opts.now()}`,
-        ...(retryOfSeq !== undefined ? { anchorSeq: retryOfSeq } : {}),
+        ...(parked.retryOfSeq !== undefined ? { anchorSeq: parked.retryOfSeq } : {}),
         // spec/09 § Whose turn it was — a retry is the same turn, so it settles
         // as whatever it was.
-        ...(cur.turnOrigin ? { origin: cur.turnOrigin } : {}),
+        ...(parked.origin ? { origin: parked.origin } : {}),
       }),
     );
   }
@@ -8756,22 +8790,13 @@ export class Daemon {
    */
   private cancelRetryOnStop(chatId: string): boolean {
     const retryTimer = this.sdkRetryTimers.get(chatId);
-    const overloadTimer =
-      this.resumeKindMap.get(chatId) === 'overloaded'
-        ? this.rateLimitTimers.get(chatId)
-        : undefined;
-    if (retryTimer === undefined && overloadTimer === undefined) return false;
-    if (retryTimer !== undefined) clearTimeout(retryTimer);
+    if (retryTimer === undefined) return false;
+    clearTimeout(retryTimer);
     this.sdkRetryTimers.delete(chatId);
     this.sdkRetryCount.delete(chatId);
-    if (overloadTimer !== undefined) {
-      clearTimeout(overloadTimer);
-      this.rateLimitTimers.delete(chatId);
-      this.rateLimitPendingTurns.delete(chatId);
+    if (this.resumeKindMap.get(chatId) === 'overloaded') {
       this.rateLimitResumingAt.delete(chatId);
       this.resumeKindMap.delete(chatId);
-      this.limitNext.delete(chatId);
-      this.limitHolds.delete(chatId);
     }
     this.overloadRetryCount.delete(chatId);
     this.owed.unpark(chatId);
@@ -11833,12 +11858,10 @@ export class Daemon {
           // the structured `resetsAt`, or a reset the prose gives. Without this
           // such a failure matched neither phrase list and went down the 10/30/90s
           // ladder against a limit that was already known to last hours.
-          (isOverloadedError(errMsg) ||
-            statedLimitOf(limit, errMsg) !== undefined ||
+          (statedLimitOf(limit, errMsg) !== undefined ||
             (limit?.resetsAt !== undefined && statedLimitOf(limit, errMsg) !== undefined))
         ) {
           const now = this.opts.now();
-          const isOverload = isOverloadedError(errMsg);
           /**
            * The instant to re-run the turn at — or UNDEFINED for "park it and
            * wait to be told", which is a real and correct outcome rather than a
@@ -11873,21 +11896,11 @@ export class Daemon {
            * were over while the account was still spent for days.
            */
           let statedResetsAt: number | undefined;
-          if (isOverload) {
-            // 529 overloaded: transient server load, no SDK resetsAt. Use
-            // exponential backoff starting at 5 s, doubling per retry, capped
-            // at 60 s so the retry stays prompt once load clears (Task 2).
-            const retries = (this.overloadRetryCount.get(chatId) ?? 0) + 1;
-            this.overloadRetryCount.set(chatId, retries);
-            const backoffMs = overloadBackoffMs(retries, 5_000, 60_000);
-            resumeAt = now + backoffMs;
-            resumeKind = 'overloaded';
-          } else {
+          {
             // 429 / usage-limit: pick the SOONEST per-scope resetsAt so a
             // 5-hour session limit (resetting hours from now) is not
             // accidentally deferred to the 7-day week's resetsAt (days away).
             // Task 1 fix: track session and week separately.
-            this.overloadRetryCount.delete(chatId);
             const scopes = this.lastResetsAtByScope.get(chatId);
             // The failure carries its own reset instant — `quotaLimits.resetsAt`,
             // an exact epoch on the same message as the text. Prefer it over
@@ -12259,7 +12272,8 @@ export class Daemon {
             failureClass.kind === 'transient' &&
             !isSessionInvalid &&
             !isSessionAbort(err, errMsg) &&
-            (this.sdkRetryCount.get(chatId) ?? 0) < SDK_RETRY_BACKOFF_MS.length;
+            (isOverloadedError(errMsg) ||
+              (this.sdkRetryCount.get(chatId) ?? 0) < SDK_RETRY_BACKOFF_MS.length);
         }
         this.emitState(chatId);
         this.opts.logger.error({ chatId, err, code }, 'SDK run errored');

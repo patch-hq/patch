@@ -75,6 +75,8 @@ export interface OwedTurnHost {
   model(chatId: string): string | undefined;
   /** A visible failure: the turn cannot be carried on. */
   cannotContinue(chatId: string, message: string): void;
+  /** The chat's last turn failed and nothing is running. */
+  lastTurnFailed(chatId: string): boolean;
   /** Whether a background child nobody watches was cut off (continued at once). */
   isUnattendedChild(chatId: string): boolean;
 }
@@ -312,6 +314,10 @@ export class OwedTurns {
 
   /** Continue for a chat whose last turn failed (the error row): the same one message. */
   continueFailed(chatId: string): Promise<boolean> {
+    if (!this.host.lastTurnFailed(chatId)) {
+      this.host.logger.info({ chatId }, 'continue: the chat has no failed turn; ignored');
+      return Promise.resolve(false);
+    }
     return this.sendContinue(chatId);
   }
 

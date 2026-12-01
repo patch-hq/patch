@@ -618,7 +618,14 @@ export class DurableTurn {
     const exit = readJson<RunnerExit>(join(this.dir, RUNNER_EXIT));
     const code = exit?.code ?? this.proc?.exitCode ?? null;
     const signal = exit?.signal ?? this.proc?.exitSignal ?? null;
-    return `claude exited code=${code} signal=${signal}`;
+    const base = `claude exited code=${code} signal=${signal}`;
+    // Why a process that exited on its own did so is on its stderr (a session it
+    // could not resume, for one); the message carries the end of it.
+    if (code === null || code === 0) return base;
+    const stderr = join(this.dir, CLAUDE_STDERR);
+    if (!existsSync(stderr)) return base;
+    const tail = readFileSync(stderr, 'utf8').trim().slice(-300);
+    return tail === '' ? base : `${base}: ${tail}`;
   }
 
   /** Log a warning about this turn to the host log. */

@@ -1,0 +1,94 @@
+// A turn that is owed after a transient error, a restart, or a lost session
+// (plan decisions 8, 25, 34): every attempt is shown, no owed turn reads idle,
+// and a turn that cannot continue says so and stops.
+import { expect } from 'vitest';
+import { check, TODOIST, type Ctx } from './checklist.js';
+import { messages, mentioning, userCount, until, waitStatus, sendAndSettle } from './harness.js';
+
+check(
+  'O1',
+  'two transient errors then success: each attempt is shown in the record, the message is recorded once',
+  TODOIST.interrupted,
+  async (c: Ctx) => {
+    const { st } = c;
+    const { s, chat } = await c.newChat();
+    // The chat's first message also asks for a title; settle it before faulting.
+    await sendAndSettle(s, chat, 'warmup', 'L0');
+    st.failNextPrompts(2);
+    await sendAndSettle(s, chat, 'hello', 'L1', 90_000);
+    const page = await s.history(chat);
+    c.note('record', messages(page.entries));
+    c.note(
+      'provider received',
+      st.received().map((r) => r.text),
+    );
+    expect(userCount(page.entries, 'hello')).toBe(1);
+    expect(
+      mentioning(page.entries, /retrying/i),
+      'one visible entry per retry attempt',
+    ).toHaveLength(2);
+  },
+);
+
+check(
+  'O2',
+  'a transient error then a host restart: the turn is still answered and never reads idle unanswered',
+  TODOIST.interrupted,
+  async (c: Ctx) => {
+    const { st } = c;
+    const { s, chat } = await c.newChat();
+    await sendAndSettle(s, chat, 'warmup', 'L0');
+    const before = st.received().length;
+    st.failNextPrompts(1);
+    s.send(chat, 'hello', 'L1');
+    await until(
+      'the provider to fail the first attempt',
+      30_000,
+      () => st.received().length > before,
+    );
+    await st.killHost();
+    await st.startHost();
+    await until('the provider to be asked again', 90_000, () => st.received().length > before + 1);
+    await until('the answer', 60_000, () =>
+      s.frames('chat.message', chat).some((m) => m.content === 'reply: hello'),
+    );
+    await waitStatus(s, chat, 'idle', 30_000);
+    const page = await s.history(chat);
+    c.note('record', messages(page.entries));
+    c.note('status run', s.statusRun(chat));
+    expect(userCount(page.entries, 'hello')).toBe(1);
+  },
+);
+
+check(
+  'O3',
+  'Continue on a session the provider no longer has: the chat says so at once and stops, nothing is re-sent',
+  TODOIST.interrupted,
+  async (c: Ctx) => {
+    const { st } = c;
+    const { s, chat } = await c.newChat();
+    await sendAndSettle(s, chat, 'hello', 'L1');
+    s.send(chat, '[hold:g] second', 'L2');
+    await until('the provider to be mid-turn', 30_000, () =>
+      st.received().some((r) => r.text.includes('second')),
+    );
+    await st.killTurnProcesses();
+    await st.killHost();
+    st.sessionGone(true);
+    await st.startHost();
+    await waitStatus(s, chat, 'interrupted', 60_000);
+    const before = st.received().length;
+    s.pressContinue(chat);
+    await waitStatus(s, chat, ['failed', 'idle'], 20_000);
+    const page = await s.history(chat);
+    c.note('record', messages(page.entries));
+    c.note('status run', s.statusRun(chat));
+    expect(s.status(chat)).not.toBe('running');
+    expect(st.received().length, 'nothing was re-sent').toBe(before);
+    expect(userCount(page.entries, '[hold:g] second'), 'original once').toBe(1);
+    expect(
+      page.entries.filter((e) => e['type'] === 'chat.error'),
+      'one error, not two',
+    ).toHaveLength(1);
+  },
+);

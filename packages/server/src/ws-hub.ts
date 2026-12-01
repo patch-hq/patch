@@ -852,8 +852,24 @@ export class WsHub {
     }
   }
 
+  /**
+   * spec/12 § Continue: with automatic continue on, the server alone sends it,
+   * once per interruption, the moment the chat reads Interrupted — whether that
+   * comes with the host's frame or a turn end that follows it.
+   */
+  private noteStatus(chatId: string, state: string | undefined): void {
+    if (state === 'interrupted') {
+      if (this.deps.autoContinueInterrupted?.() === true) {
+        this.forwardContinue(chatId, this.serverSurfaceId);
+      }
+    } else if (state !== undefined) {
+      this.continueForwarded.delete(chatId);
+    }
+  }
+
   /** Send a `chat.state` the server itself produced to every surface. */
   broadcastChatState(event: Extract<WireEvent, { type: 'chat.state' }>): void {
+    this.noteStatus(event.chatId, event.chatStatus?.state);
     const wire = encode(event);
     for (const conn of this.allConns()) conn.socket.send(wire);
   }
@@ -2649,15 +2665,7 @@ export class WsHub {
       // Server-owned links (spec/04 § Provider switches): a host never sends them.
       if (row?.continuedFrom !== undefined) event = { ...event, continuedFrom: row.continuedFrom };
       if (row?.continuedIn !== undefined) event = { ...event, continuedIn: row.continuedIn };
-      // spec/12 § Continue: with automatic continue on, the server alone sends
-      // it, once per interruption, as soon as the host reports it.
-      if (chatStatus?.state === 'interrupted' && event.interrupted === true) {
-        if (this.deps.autoContinueInterrupted?.() === true) {
-          this.forwardContinue(event.chatId, this.serverSurfaceId);
-        }
-      } else if (chatStatus !== undefined) {
-        this.continueForwarded.delete(event.chatId);
-      }
+      this.noteStatus(event.chatId, chatStatus?.state);
     }
     // The latest subagent status of each chat, so a page of history can restate
     // the strip a reload would otherwise lose (spec/03 § Chat history).
