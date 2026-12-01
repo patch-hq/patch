@@ -69,6 +69,7 @@ describe('host restart statuses', () => {
     registry.bootstrapAccount({ keypair: user });
     registry.setDaemonKey({
       hostId: 'daemon-1',
+      hostName: 'Test host',
       publicKey: user.publicKey,
       issuedAt: Math.floor(Date.now() / 1000),
     });
