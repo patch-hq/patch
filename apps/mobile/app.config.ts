@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.4',
+  version: '0.2.5',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -116,7 +116,11 @@ const config: ExpoConfig = {
   // 0.2.11: expo-screen-orientation — a screen follows the sensor over the
   // manifest's portrait (app/screen.tsx) and throws when the module is missing,
   // so this JS must not reach a 0.2.10 APK.
-  runtimeVersion: '0.2.11',
+  //
+  // 0.2.12: the call notification is a CallStyle ongoing call and the voice
+  // service's JS bridge takes the chat's title and the call's start; this JS
+  // must not reach a 0.2.11 APK. minSdk is 31 for CallStyle.
+  runtimeVersion: '0.2.12',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -219,6 +223,8 @@ const config: ExpoConfig = {
       {
         android: {
           kotlinVersion: '1.9.24',
+          // The call notification is Android's CallStyle (API 31).
+          minSdkVersion: 31,
         },
       },
     ],

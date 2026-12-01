@@ -1,7 +1,6 @@
 package dev.patchhq.app
 
 import android.content.Intent
-import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import com.facebook.react.bridge.Arguments
@@ -9,6 +8,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 
@@ -36,8 +36,23 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
 
   override fun getName(): String = "PatchVoiceAudioService"
 
+  /**
+   * Stop the voice service, and with it the call notification. Never creates
+   * the service (a start intent from the background would), so it is safe when
+   * nothing is up.
+   *
+   * A call lives in the JS context that started it. When that context is gone
+   * (an update reloaded the app, the screen was swiped away) the call is gone
+   * with it, whatever the service still shows; a context just starting has no
+   * call. Either way a service still up is a call notification over nothing.
+   */
+  private fun stopService() {
+    ctx.stopService(Intent(ctx, VoiceAudioService::class.java))
+  }
+
   override fun initialize() {
     super.initialize()
+    stopService()
     VoiceAudioService.actionListener = { action ->
       if (ctx.hasActiveReactInstance()) {
         ctx
@@ -50,6 +65,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   override fun invalidate() {
     VoiceAudioService.actionListener = null
     VoiceAudioService.closeCall()
+    stopService()
     clockThread.quitSafely()
     super.invalidate()
   }
@@ -158,31 +174,24 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
 
   @ReactMethod fun removeListeners(count: Int) = Unit
 
-  private fun send(
-    action: String,
-    chatName: String?,
-    mode: String?,
-    muted: Boolean,
-    paused: Boolean,
-    transientFocus: Boolean,
-    firstStart: Boolean,
-    cost: String? = null,
-  ) {
+  private fun send(action: String, state: ReadableMap, firstStart: Boolean) {
     val intent =
       Intent(ctx, VoiceAudioService::class.java).apply {
         this.action = action
-        putExtra(VoiceAudioService.EXTRA_CHAT, chatName)
-        putExtra(VoiceAudioService.EXTRA_MODE, mode ?: "call")
-        putExtra(VoiceAudioService.EXTRA_MUTED, muted)
-        putExtra(VoiceAudioService.EXTRA_PAUSED, paused)
-        putExtra(VoiceAudioService.EXTRA_TRANSIENT_FOCUS, transientFocus)
-        putExtra(VoiceAudioService.EXTRA_COST, cost)
+        putExtra(VoiceAudioService.EXTRA_CHAT, state.getString("chatId"))
+        putExtra(VoiceAudioService.EXTRA_TITLE, state.getString("title"))
+        putExtra(VoiceAudioService.EXTRA_STARTED_AT, state.getDouble("startedAt").toLong())
+        putExtra(VoiceAudioService.EXTRA_MODE, state.getString("mode") ?: "call")
+        putExtra(VoiceAudioService.EXTRA_MUTED, state.getBoolean("muted"))
+        putExtra(VoiceAudioService.EXTRA_PAUSED, state.getBoolean("paused"))
+        putExtra(VoiceAudioService.EXTRA_TRANSIENT_FOCUS, state.getBoolean("transientFocus"))
+        putExtra(VoiceAudioService.EXTRA_COST, state.getString("cost"))
       }
     // Only the first start promotes the service to the foreground. An update goes
     // to a service that is already foreground — which makes this app count as in
     // the foreground for startService — so headphones going back in can resume a
     // paused call from the background, where startForegroundService is refused.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && firstStart) {
+    if (firstStart) {
       ctx.startForegroundService(intent)
     } else {
       ctx.startService(intent)
@@ -190,20 +199,16 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   }
 
   /**
-   * `transientFocus` takes AUDIOFOCUS_GAIN_TRANSIENT rather than GAIN, for a
-   * call answered on its own for an agent: other playback pauses for it and
-   * resumes when it ends.
+   * Start the service for a call. `state` is the session as the notification
+   * shows it: the chat (`chatId`, and its `title` as the caller), when the call
+   * began (`startedAt`), `mode`, `muted`, `paused`, `cost`, and `transientFocus`
+   * — AUDIOFOCUS_GAIN_TRANSIENT rather than GAIN, for a call answered on its own
+   * for an agent: other playback pauses for it and resumes when it ends.
    */
   @ReactMethod
-  fun start(
-    chatName: String?,
-    mode: String?,
-    muted: Boolean,
-    transientFocus: Boolean,
-    promise: Promise,
-  ) {
+  fun start(state: ReadableMap, promise: Promise) {
     try {
-      send(VoiceAudioService.ACTION_START, chatName, mode, muted, false, transientFocus, true)
+      send(VoiceAudioService.ACTION_START, state, true)
       promise.resolve(null)
     } catch (e: Throwable) {
       promise.reject("voice_fg_start_failed", e.message, e)
@@ -212,31 +217,15 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
 
   /**
    * Re-render the notification for a session that is already running — the
-   * mode flipped, the mic was muted, or the call paused or resumed. Same START
-   * path: the service is already foreground, so this only rebuilds the
-   * notification and, on a pause or resume, releases or retakes the audio.
+   * mode flipped, the mic was muted, the cost moved, or the call paused or
+   * resumed. Same START path: the service is already foreground, so this only
+   * rebuilds the notification and, on a pause or resume, releases or retakes
+   * the audio.
    */
   @ReactMethod
-  fun update(
-    chatName: String?,
-    mode: String?,
-    muted: Boolean,
-    paused: Boolean,
-    transientFocus: Boolean,
-    cost: String?,
-    promise: Promise,
-  ) {
+  fun update(state: ReadableMap, promise: Promise) {
     try {
-      send(
-        VoiceAudioService.ACTION_START,
-        chatName,
-        mode,
-        muted,
-        paused,
-        transientFocus,
-        false,
-        cost,
-      )
+      send(VoiceAudioService.ACTION_START, state, false)
       promise.resolve(null)
     } catch (e: Throwable) {
       promise.reject("voice_fg_update_failed", e.message, e)
@@ -246,11 +235,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   @ReactMethod
   fun stop(promise: Promise) {
     try {
-      val intent =
-        Intent(ctx, VoiceAudioService::class.java).apply {
-          action = VoiceAudioService.ACTION_STOP
-        }
-      ctx.startService(intent)
+      stopService()
       promise.resolve(null)
     } catch (e: Throwable) {
       promise.reject("voice_fg_stop_failed", e.message, e)

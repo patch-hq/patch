@@ -35,25 +35,17 @@ const ACTIONS: ReadonlySet<string> = new Set<VoiceServiceAction>([
 ]);
 
 interface PatchVoiceAudioServiceModule {
-  start: (
-    chatName: string | null,
-    mode: string,
-    muted: boolean,
-    transientFocus: boolean,
-  ) => Promise<void>;
-  update: (
-    chatName: string | null,
-    mode: string,
-    muted: boolean,
-    paused: boolean,
-    transientFocus: boolean,
-    cost: string | null,
-  ) => Promise<void>;
+  start: (state: VoiceServiceNative) => Promise<void>;
+  update: (state: VoiceServiceNative) => Promise<void>;
   stop: () => Promise<void>;
 }
 
-/** How the session holds audio, as the service is told on every start and update. */
+/** How the session holds audio and what the call notification shows, as the service is told on every start and update. */
 export interface VoiceServiceState {
+  /** The chat's title: the caller the notification names. */
+  title: string | null;
+  /** When the call began (epoch ms): the notification's timer counts from here. */
+  startedAt: number;
   mode: AudioSessionMode;
   muted: boolean;
   /** Paused (spec/07 § Pause): audio focus and the headset route are released. */
@@ -67,6 +59,9 @@ export interface VoiceServiceState {
   cost: string | null;
 }
 
+/** What crosses to Kotlin: the state, and the chat it is for (the tap opens it). */
+type VoiceServiceNative = VoiceServiceState & { chatId: string };
+
 function getModule(): PatchVoiceAudioServiceModule | null {
   if (Platform.OS !== 'android') return null;
   const mod = (NativeModules as Record<string, unknown>)['PatchVoiceAudioService'];
@@ -79,22 +74,22 @@ function getModule(): PatchVoiceAudioServiceModule | null {
 }
 
 export async function startVoiceAudioService(
-  chatName: string | null,
-  state: Omit<VoiceServiceState, 'paused' | 'cost'>,
-): Promise<void> {
-  const m = getModule();
-  if (!m) return;
-  await m.start(chatName, state.mode, state.muted, state.transientFocus);
-}
-
-/** Re-render the notification (and pause or retake the audio) for a running service. */
-export async function updateVoiceAudioService(
-  chatName: string | null,
+  chatId: string,
   state: VoiceServiceState,
 ): Promise<void> {
   const m = getModule();
   if (!m) return;
-  await m.update(chatName, state.mode, state.muted, state.paused, state.transientFocus, state.cost);
+  await m.start({ chatId, ...state });
+}
+
+/** Re-render the notification (and pause or retake the audio) for a running service. */
+export async function updateVoiceAudioService(
+  chatId: string,
+  state: VoiceServiceState,
+): Promise<void> {
+  const m = getModule();
+  if (!m) return;
+  await m.update({ chatId, ...state });
 }
 
 export async function stopVoiceAudioService(): Promise<void> {

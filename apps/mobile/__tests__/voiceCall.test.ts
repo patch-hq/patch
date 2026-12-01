@@ -134,6 +134,90 @@ describe('startCall follows the account call mode', () => {
   });
 });
 
+// The call's notification is the service's, and the service goes the moment the
+// call does — whichever way the call ended.
+describe('every way a call ends takes its notification with it', () => {
+  async function liveCall(): Promise<FakeCallTransport> {
+    const { startVoiceCall } = await import('../src/lib/voiceCall');
+    startVoiceCall('c1');
+    await flush();
+    const sock = FakeCallTransport.last();
+    sock.emitOpen();
+    sock.emitMessage({ type: 'audio.state', sessionId: 'sess-1', state: 'listening' });
+    await flush();
+    stopVoiceAudioServiceMock.mockClear();
+    return sock;
+  }
+
+  it.each(['transferred', 'ended_by_agent', 'ended'])(
+    'the host closing the session (%s)',
+    async (reason) => {
+      const sock = await liveCall();
+      sock.emitClose(1000, reason);
+      await flush();
+      expect(useVoiceStore.getState().activeSession).toBeNull();
+      expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+    },
+  );
+
+  it('Hang up on the notification', async () => {
+    await liveCall();
+    serviceActionHandler!('stop');
+    await flush();
+    expect(useVoiceStore.getState().activeSession).toBeNull();
+    expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+  });
+
+  it('End in the app', async () => {
+    await liveCall();
+    const { endVoiceCall } = await import('../src/lib/voiceCall');
+    await endVoiceCall();
+    expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+  });
+
+  it('the call leaving the store by any other path (a direct call hanging itself up)', async () => {
+    await liveCall();
+    useVoiceStore.getState().setActive(null);
+    await flush();
+    expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+  });
+
+  it('a line that is lost for good', async () => {
+    const sock = await liveCall();
+    const { endVoiceCall } = await import('../src/lib/voiceCall');
+    sock.emitClose(1006, '', 'gone');
+    await endVoiceCall();
+    expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+  });
+});
+
+describe('the call notification names the chat', () => {
+  it('sends the chat title, not its id, and follows a rename', async () => {
+    const { useChatStore } = await import('../src/stores/chatStore');
+    useChatStore.setState({
+      chats: { c1: { chatId: 'c1', name: 'Manager', folder: '', hostId: 'h1' } },
+    } as never);
+    const { startVoiceCall } = await import('../src/lib/voiceCall');
+    startVoiceCall('c1');
+    await flush();
+    FakeCallTransport.last().emitOpen();
+    await flush();
+    expect(startVoiceAudioServiceMock).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({ title: 'Manager', startedAt: expect.any(Number) }),
+    );
+    updateVoiceAudioServiceMock.mockClear();
+    useChatStore.setState({
+      chats: { c1: { chatId: 'c1', name: 'Planner', folder: '', hostId: 'h1' } },
+    } as never);
+    expect(updateVoiceAudioServiceMock).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({ title: 'Planner' }),
+    );
+    useChatStore.setState({ chats: {} } as never);
+  });
+});
+
 describe('startVoiceCall — happy path', () => {
   it('mints a token, opens the native session, which sends session_start on open', async () => {
     const { startVoiceCall } = await import('../src/lib/voiceCall');
@@ -146,9 +230,13 @@ describe('startVoiceCall — happy path', () => {
     });
     // The notification names the mode it is running in (spec/15 § Voice tab).
     expect(startVoiceAudioServiceMock).toHaveBeenCalledWith('c1', {
+      title: null,
+      startedAt: expect.any(Number),
       mode: 'call',
       muted: false,
+      paused: false,
       transientFocus: false,
+      cost: null,
     });
 
     const sock = FakeCallTransport.last();
@@ -741,9 +829,13 @@ describe('session modes + the notification as a control surface', () => {
     startVoiceCall('c1', 'hands-free');
     await flush();
     expect(startVoiceAudioServiceMock).toHaveBeenCalledWith('c1', {
+      title: null,
+      startedAt: expect.any(Number),
       mode: 'hands-free',
       muted: false,
+      paused: false,
       transientFocus: false,
+      cost: null,
     });
     FakeCallTransport.last().emitOpen();
     await flush();
@@ -765,6 +857,8 @@ describe('session modes + the notification as a control surface', () => {
       mode: 'hands-free',
     });
     expect(updateVoiceAudioServiceMock).toHaveBeenCalledWith('c1', {
+      title: null,
+      startedAt: expect.any(Number),
       mode: 'hands-free',
       muted: false,
       paused: false,
@@ -809,6 +903,8 @@ describe('session modes + the notification as a control surface', () => {
     serviceActionHandler!('mute');
     expect(useVoiceStore.getState().callMuted).toBe(true);
     expect(updateVoiceAudioServiceMock).toHaveBeenCalledWith('c1', {
+      title: null,
+      startedAt: expect.any(Number),
       mode: 'call',
       muted: true,
       paused: false,
