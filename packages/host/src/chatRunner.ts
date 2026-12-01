@@ -1394,6 +1394,7 @@ import {
   attachmentsDirFor,
 } from './chatMove.js';
 import { cutAt } from './textClean.js';
+import { endAfterResult } from './endAfterResult.js';
 import { untilAborted } from './untilAborted.js';
 import { withLimitStall } from './limitStall.js';
 import { RepeatFailureGuard, type RepeatTrip } from './repeatFailureGuard.js';
@@ -11976,11 +11977,16 @@ export class Daemon {
     const run = (async (): Promise<boolean> => {
       try {
         for await (const env of untilAborted(
-          withLimitStall(
-            refusedAtLimit !== undefined
-              ? refusedRun(refusedAtLimit)
-              : this.opts.sdkBackend.run(sdkOpts),
-            this.opts.limitStallGraceMs,
+          // Any chat: a stream still open just after the result is the SDK
+          // process winding down, not more of the turn (see endAfterResult).
+          endAfterResult(
+            withLimitStall(
+              refusedAtLimit !== undefined
+                ? refusedRun(refusedAtLimit)
+                : this.opts.sdkBackend.run(sdkOpts),
+              this.opts.limitStallGraceMs,
+            ),
+            (env) => env.type === 'result',
           ),
           abortController.signal,
           (env) => env.type === 'tool_result',
