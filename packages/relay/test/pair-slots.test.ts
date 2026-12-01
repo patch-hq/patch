@@ -26,15 +26,65 @@ describe('pairing-slot directory', () => {
     const server = generateServerIdentity();
     const slot = randomSlot();
     await claimPairSlot(relay.url, server, slot, soon());
-    const found = await lookupPairSlot(relay.url, slot);
+    const found = (await lookupPairSlot(relay.url, slot)).servers;
     expect(found).toContainEqual({
       channel: channelFor(server.publicKey),
       serverKey: toBase64Url(server.publicKey),
     });
   });
 
+  it('tells a device a public server by address and key, apart from the relayed ones', async () => {
+    const direct = generateServerIdentity();
+    const relayed = generateServerIdentity();
+    const slot = randomSlot();
+    await claimPairSlot(relay.url, direct, slot, soon(), fetch, 'https://patch.example.test');
+    await claimPairSlot(relay.url, relayed, slot, soon());
+    const found = await lookupPairSlot(relay.url, slot);
+    expect(found.direct).toEqual([
+      { server: 'https://patch.example.test', serverKey: toBase64Url(direct.publicKey) },
+    ]);
+    expect(found.servers).toEqual([
+      { channel: channelFor(relayed.publicKey), serverKey: toBase64Url(relayed.publicKey) },
+    ]);
+  });
+
+  it('answers the old shape too: a client from before public slots reads only `servers`', async () => {
+    const direct = generateServerIdentity();
+    const slot = randomSlot();
+    await claimPairSlot(relay.url, direct, slot, soon(), fetch, 'https://patch.example.test');
+    const raw = (await (await fetch(`${relayHttpUrl(relay.url)}/v1/pair-slot/${slot}`)).json()) as {
+      servers: unknown[];
+    };
+    expect(raw.servers).toEqual([]);
+  });
+
+  it('refuses a public address that is not https, has a path, or was not signed', async () => {
+    const server = generateServerIdentity();
+    const slot = randomSlot();
+    const put = (body: unknown): Promise<Response> =>
+      fetch(`${relayHttpUrl(relay.url)}/v1/pair-slot`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    for (const bad of [
+      'http://patch.example.test',
+      'https://patch.example.test/app',
+      'https://user:pw@patch.example.test',
+      'ftp://patch.example.test',
+      'nonsense',
+    ]) {
+      expect((await put(signPairSlot(server, slot, soon(), bad))).status).toBe(400);
+    }
+    // The address is part of what is signed: swapping it after signing is refused.
+    const signed = signPairSlot(server, slot, soon(), 'https://patch.example.test');
+    expect((await put({ ...signed, server: 'https://elsewhere.example.test' })).status).toBe(400);
+    expect((await put({ ...signed, server: undefined })).status).toBe(400);
+    expect((await put(signed)).status).toBe(204);
+  });
+
   it('knows nothing of a slot nobody holds', async () => {
-    expect(await lookupPairSlot(relay.url, randomSlot())).toHaveLength(0);
+    expect(await lookupPairSlot(relay.url, randomSlot())).toEqual({ servers: [], direct: [] });
   });
 
   it('lists two servers that hold the same slot, so the device can try both', async () => {
@@ -43,7 +93,7 @@ describe('pairing-slot directory', () => {
     const slot = randomSlot();
     await claimPairSlot(relay.url, a, slot, soon());
     await claimPairSlot(relay.url, b, slot, soon());
-    const channels = (await lookupPairSlot(relay.url, slot)).map((s) => s.channel);
+    const channels = (await lookupPairSlot(relay.url, slot)).servers.map((s) => s.channel);
     expect(channels).toEqual(
       expect.arrayContaining([channelFor(a.publicKey), channelFor(b.publicKey)]),
     );
@@ -95,8 +145,8 @@ describe('pairing-slot directory', () => {
     relay = await startRelay({ now: () => t });
     const server = generateServerIdentity();
     await claimPairSlot(relay.url, server, 'ABC', t + 1000);
-    expect(await lookupPairSlot(relay.url, 'ABC')).toHaveLength(1);
+    expect((await lookupPairSlot(relay.url, 'ABC')).servers).toHaveLength(1);
     t += 2000;
-    expect(await lookupPairSlot(relay.url, 'ABC')).toHaveLength(0);
+    expect(await lookupPairSlot(relay.url, 'ABC')).toEqual({ servers: [], direct: [] });
   });
 });

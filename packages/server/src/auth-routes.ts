@@ -132,6 +132,14 @@ const PairCodeBody = z
   })
   .strict();
 
+/** The server's own public address (no trailing slash), or ''. */
+function serverPublicUrl(): string {
+  return (process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? '').replace(
+    /\/+$/,
+    '',
+  );
+}
+
 const PairStartBody = z.object({ short: z.boolean().optional() }).strict();
 
 const PairCompleteBody = z
@@ -387,6 +395,12 @@ export interface AuthRoutesDeps {
     claimSlot(slot: string, expiresAt: number): Promise<void>;
   };
   /**
+   * Holds a pairing-code slot for a server with a public address and no relay
+   * channel: the slot names that address, and the typed code completes pairing
+   * with this server directly over HTTPS (spec/10 § Short pairing code).
+   */
+  directSlots?: { claim(slot: string, expiresAt: number): Promise<void> };
+  /**
    * What a new machine's install command needs from the server's own surroundings
    * (spec/11 § Host installation): its public address, and the version of the
    * host build it serves (null when none is published).
@@ -577,15 +591,21 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       // reaches this server through the relay: with no relay there is nothing for it to resolve through.
       let shortCode: string | undefined;
       if (wantsShort.data.short) {
-        if (!deps.relay) {
+        // Held through the relay channel when the server has one, else at its public address.
+        const claimSlot = deps.relay
+          ? (slot: string, expiresAt: number) => deps.relay!.claimSlot(slot, expiresAt)
+          : deps.directSlots && serverPublicUrl()
+            ? (slot: string, expiresAt: number) => deps.directSlots!.claim(slot, expiresAt)
+            : null;
+        if (!claimSlot) {
           return reply.code(409).send({
             error:
-              'A typed code needs this server to be reachable through the relay, and it is not.',
+              'A typed code needs this server to have a public address (PATCH_PUBLIC_URL) or a relay (PATCH_RELAY_URL), and it has neither.',
           });
         }
         const issued = shortCodes.issue(created.nonce, created.expiresAt, now());
         try {
-          await deps.relay.claimSlot(issued.slot, created.expiresAt);
+          await claimSlot(issued.slot, created.expiresAt);
         } catch (e) {
           shortCodes.drop(issued.slot);
           return reply.code(502).send({ error: (e as Error).message });
@@ -597,11 +617,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       // The whole `patch-pair://` code, when the server knows how a new device
       // should reach it: its public address, else its relay. A surface that
       // draws the QR uses this instead of working an address out for itself.
-      const publicUrl = (
-        process.env['PATCH_PUBLIC_URL'] ??
-        process.env['PATCH_SERVER_URL'] ??
-        ''
-      ).replace(/\/+$/, '');
+      const publicUrl = serverPublicUrl();
       const uri = publicUrl
         ? encodePairingUri({ nonce: created.nonce, server: publicUrl })
         : deps.relay

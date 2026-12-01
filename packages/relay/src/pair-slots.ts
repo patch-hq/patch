@@ -21,34 +21,88 @@ export interface PairSlotClaim {
   /** The server's Ed25519 public key, base64url. */
   publicKey: string;
   slot: string;
+  /**
+   * A server reached at a public address rather than through the relay names it
+   * here (`https://host`). Absent: the slot is held through the relay channel.
+   */
+  server?: string;
   /** Unix ms the server stops holding the slot. */
   expiresAt: number;
   signature: string;
 }
 
+/** A server held through the relay: what a device connects to and pins. */
 export interface PairSlotServer {
   channel: string;
   /** The server's public key, base64url: what a device pins. */
   serverKey: string;
 }
 
-/** What the server signs to claim a slot. */
-export function pairSlotMessage(slot: string, channel: string, expiresAt: number): Uint8Array {
-  return utf8Encode(`patch-relay-slot-v1|${slot}|${channel}|${expiresAt}`);
+/** A server with a public address: a device completes pairing with it directly over HTTPS. */
+export interface PairSlotDirect {
+  /** `https://host[:port]`, no path. */
+  server: string;
+  serverKey: string;
+}
+
+/**
+ * What a lookup answers. `servers` is the original shape and stays what older
+ * clients read; `direct` is new, so an older client simply never sees a
+ * public-address server (it cannot use one) instead of misreading it.
+ */
+export interface PairSlotAnswer {
+  servers: PairSlotServer[];
+  direct: PairSlotDirect[];
+}
+
+/** What the server signs to claim a slot. A public address is part of what is signed. */
+export function pairSlotMessage(
+  slot: string,
+  channel: string,
+  expiresAt: number,
+  server?: string,
+): Uint8Array {
+  return utf8Encode(
+    server === undefined
+      ? `patch-relay-slot-v1|${slot}|${channel}|${expiresAt}`
+      : `patch-relay-slot-v2|${slot}|${channel}|${expiresAt}|${server}`,
+  );
+}
+
+/**
+ * A public address a claim may name: `https://host[:port]` with nothing after it.
+ * Plain `http` only for a loopback host, which a device on the same machine
+ * (a test stack, a developer) reaches; anything else must be encrypted.
+ */
+export function badPairSlotAddress(server: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(server);
+  } catch {
+    return 'bad address';
+  }
+  const loopback =
+    u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback)) return 'bad address';
+  if (u.username || u.password || u.search || u.hash || u.pathname !== '/') return 'bad address';
+  if (server.length > 200 || server.endsWith('/')) return 'bad address';
+  return null;
 }
 
 export function signPairSlot(
   identity: ServerIdentity,
   slot: string,
   expiresAt: number,
+  server?: string,
 ): PairSlotClaim {
   const channel = channelFor(identity.publicKey);
   return {
     publicKey: toBase64Url(identity.publicKey),
     slot,
+    ...(server === undefined ? {} : { server }),
     expiresAt,
     signature: toBase64Url(
-      ed25519.sign(pairSlotMessage(slot, channel, expiresAt), identity.secretKey),
+      ed25519.sign(pairSlotMessage(slot, channel, expiresAt, server), identity.secretKey),
     ),
   };
 }
@@ -66,13 +120,18 @@ export function badPairSlotClaim(claim: unknown, nowMs: number): string | null {
     return 'malformed claim';
   }
   if (!PAIR_SLOT_RE.test(c.slot)) return 'bad slot';
+  if (c.server !== undefined) {
+    if (typeof c.server !== 'string') return 'malformed claim';
+    const addr = badPairSlotAddress(c.server);
+    if (addr) return addr;
+  }
   if (!(c.expiresAt > nowMs) || c.expiresAt > nowMs + PAIR_SLOT_MAX_MS) return 'bad expiry';
   try {
     const pub = fromBase64Url(c.publicKey);
     if (pub.length !== 32) return 'bad key';
     const ok = ed25519.verify(
       fromBase64Url(c.signature),
-      pairSlotMessage(c.slot, channelFor(pub), c.expiresAt),
+      pairSlotMessage(c.slot, channelFor(pub), c.expiresAt, c.server),
       pub,
     );
     return ok ? null : 'bad signature';
@@ -82,8 +141,34 @@ export function badPairSlotClaim(claim: unknown, nowMs: number): string | null {
 }
 
 /** The servers holding slots, in memory: the Node relay's directory. */
+export interface HeldSlot {
+  serverKey: string;
+  expiresAt: number;
+  /** Set when the server is reached at a public address instead of through the relay. */
+  server?: string;
+}
+
+/** The answer to a lookup, from what is held. */
+export function slotAnswer(held: Iterable<[string, HeldSlot]>): PairSlotAnswer {
+  const answer: PairSlotAnswer = { servers: [], direct: [] };
+  for (const [channel, v] of held) {
+    if (v.server === undefined) answer.servers.push({ channel, serverKey: v.serverKey });
+    else answer.direct.push({ server: v.server, serverKey: v.serverKey });
+  }
+  return answer;
+}
+
+/** What the directory keeps of a claim. */
+export function heldFromClaim(c: PairSlotClaim): HeldSlot {
+  return {
+    serverKey: c.publicKey,
+    expiresAt: c.expiresAt,
+    ...(c.server === undefined ? {} : { server: c.server }),
+  };
+}
+
 export class PairSlotDirectory {
-  private readonly slots = new Map<string, Map<string, { serverKey: string; expiresAt: number }>>();
+  private readonly slots = new Map<string, Map<string, HeldSlot>>();
 
   claim(c: PairSlotClaim, nowMs: number): void {
     const channel = channelFor(fromBase64Url(c.publicKey));
@@ -91,15 +176,15 @@ export class PairSlotDirectory {
     held.delete(channel);
     // A full slot drops its oldest claim: codes are short-lived and a newer one is the one being typed.
     while (held.size >= PAIR_SLOT_MAX_SERVERS) held.delete(held.keys().next().value as string);
-    held.set(channel, { serverKey: c.publicKey, expiresAt: c.expiresAt });
+    held.set(channel, heldFromClaim(c));
     this.slots.set(c.slot, held);
   }
 
-  lookup(slot: string, nowMs: number): PairSlotServer[] {
-    return [...this.live(slot, nowMs)].map(([channel, v]) => ({ channel, serverKey: v.serverKey }));
+  lookup(slot: string, nowMs: number): PairSlotAnswer {
+    return slotAnswer(this.live(slot, nowMs));
   }
 
-  private live(slot: string, nowMs: number): Map<string, { serverKey: string; expiresAt: number }> {
+  private live(slot: string, nowMs: number): Map<string, HeldSlot> {
     const held = this.slots.get(slot) ?? new Map();
     for (const [channel, v] of held) if (v.expiresAt <= nowMs) held.delete(channel);
     if (held.size === 0) this.slots.delete(slot);
@@ -119,18 +204,23 @@ export function relayHttpUrl(relayUrl: string): string {
 
 type Fetch = typeof fetch;
 
-/** A server claims a slot at the relay. Throws, in words, when the relay does not take it. */
+/**
+ * A server claims a slot at the relay. `server` is its public address when it is
+ * reached directly rather than through the relay. Throws, in words, when the
+ * relay does not take it.
+ */
 export async function claimPairSlot(
   relayUrl: string,
   identity: ServerIdentity,
   slot: string,
   expiresAt: number,
   fetchImpl: Fetch = fetch,
+  server?: string,
 ): Promise<void> {
   const res = await fetchImpl(`${relayHttpUrl(relayUrl)}/v1/pair-slot`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(signPairSlot(identity, slot, expiresAt)),
+    body: JSON.stringify(signPairSlot(identity, slot, expiresAt, server)),
   });
   if (res.status !== 204) {
     throw new Error(`The relay would not hold the pairing code (HTTP ${res.status})`);
@@ -142,13 +232,14 @@ export async function lookupPairSlot(
   relayUrl: string,
   slot: string,
   fetchImpl: Fetch = fetch,
-): Promise<PairSlotServer[]> {
+): Promise<PairSlotAnswer> {
   const res = await fetchImpl(`${relayHttpUrl(relayUrl)}/v1/pair-slot/${encodeURIComponent(slot)}`);
   if (res.status === 429) throw new Error('Too many tries. Wait a minute, then try again.');
   if (res.status !== 200)
     throw new Error(`The relay could not look the code up (HTTP ${res.status})`);
-  const body = (await res.json()) as { servers?: PairSlotServer[] };
+  const body = (await res.json()) as { servers?: PairSlotServer[]; direct?: PairSlotDirect[] };
   if (!Array.isArray(body.servers))
     throw new Error('The relay answered a code lookup with nonsense');
-  return body.servers;
+  // A relay from before public-address slots has no `direct`: that is no servers, not an error.
+  return { servers: body.servers, direct: Array.isArray(body.direct) ? body.direct : [] };
 }

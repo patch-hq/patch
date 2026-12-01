@@ -108,14 +108,47 @@ export async function joinWithCode(
   opts: JoinOptions & { relayUrl: string },
 ): Promise<Joined> {
   const code = parseShortCode(typed);
-  const servers = await lookupPairSlot(opts.relayUrl, code.slot);
-  if (servers.length === 0) {
+  const { servers, direct } = await lookupPairSlot(opts.relayUrl, code.slot);
+  if (servers.length === 0 && direct.length === 0) {
     throw new Error(
       'No Patch is showing that code. Check it, or make a new one on your other device.',
     );
   }
   const device = generateUserKeypair();
+  const body = JSON.stringify({
+    code: `${code.slot}${code.secret}`,
+    devicePublicKey: device.publicKey,
+    clientType: 'surface-desktop',
+    deviceId: opts.deviceId,
+    label: opts.label,
+  });
   let refusal: string | null = null;
+  // A wrong secret is worth saying; "not mine" from a server sharing the slot is not.
+  const note = (status: number, answer: PairCompleteBody): void => {
+    if (status === 400 || refusal === null) refusal = refusalMessage(status, answer);
+  };
+  // A server with a public address takes the typed code straight over HTTPS: the
+  // secret half goes to that server, never to the relay that named it.
+  for (const { server } of direct) {
+    let res: Response;
+    try {
+      res = await fetch(`${server}/api/auth/pair/code`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+    } catch (e) {
+      refusal ??= `Could not reach ${server}: ${(e as Error).message}`;
+      continue;
+    }
+    const answer = (await res.json()) as PairCompleteBody;
+    if (res.status === 200) {
+      if (!answer.credential)
+        throw new Error('The other Patch accepted the code but sent no credential');
+      return { connection: { mode: 'remote', server }, credential: answer.credential };
+    }
+    note(res.status, answer);
+  }
   for (const server of servers) {
     const relay = { url: opts.relayUrl.replace(/\/+$/, ''), ...server };
     const client = await RelayClient.connect(relay, {
@@ -125,13 +158,7 @@ export async function joinWithCode(
       const res = await client.fetch('/api/auth/pair/code', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          code: `${code.slot}${code.secret}`,
-          devicePublicKey: device.publicKey,
-          clientType: 'surface-desktop',
-          deviceId: opts.deviceId,
-          label: opts.label,
-        }),
+        body,
       });
       const answer = JSON.parse(new TextDecoder().decode(res.body)) as PairCompleteBody;
       if (res.status === 200) {
@@ -142,8 +169,7 @@ export async function joinWithCode(
           credential: answer.credential,
         };
       }
-      // A wrong secret is worth saying; "not mine" from a server sharing the slot is not.
-      if (res.status === 400 || refusal === null) refusal = refusalMessage(res.status, answer);
+      note(res.status, answer);
     } finally {
       client.close();
     }

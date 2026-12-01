@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { parseShortCode } from '@patch/wire';
+import { lookupPairSlot } from '@patch/relay';
+import { createRelayServer } from '@patch/relay/server';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from '../src/host-link.js';
@@ -25,7 +27,9 @@ afterEach(() => {
 const user = generateUserKeypair(() => new Uint8Array(32).fill(41));
 const device = generateUserKeypair(() => new Uint8Array(32).fill(42));
 
-async function setup(opts: { claim?: (slot: string, expiresAt: number) => Promise<void> } = {}) {
+async function setup(
+  opts: { claim?: (slot: string, expiresAt: number) => Promise<void>; relay?: boolean } = {},
+) {
   const registry = Registry.load(dir);
   registry.bootstrapAccount({ keypair: user });
   registry.upsertSurface({ surfaceId: 'srf-web', surfaceKind: 'web', label: 'mac', issuedAt: 1 });
@@ -43,7 +47,19 @@ async function setup(opts: { claim?: (slot: string, expiresAt: number) => Promis
     logger: false,
     registry,
     hostLink: new InProcessHostLink(),
-    relay,
+    // A public-address server has no relay channel: its slots go through `directSlots`.
+    ...(opts.relay === false
+      ? {
+          directSlots: {
+            claim:
+              opts.claim ??
+              ((slot: string, expiresAt: number) => {
+                claimed.push({ slot, expiresAt });
+                return Promise.resolve();
+              }),
+          },
+        }
+      : { relay }),
   });
   const bearer = await mintSurfaceCredential({
     userPrivateKey: user.privateKey,
@@ -109,6 +125,161 @@ describe('POST /api/auth/pair/start with a short code', () => {
       expect((res.json() as { error: string }).error).toContain('relay down');
     } finally {
       await app.close();
+    }
+  });
+});
+
+describe('a server with a public address and no relay channel', () => {
+  const saved = process.env['PATCH_PUBLIC_URL'];
+  afterEach(() => {
+    if (saved === undefined) delete process.env['PATCH_PUBLIC_URL'];
+    else process.env['PATCH_PUBLIC_URL'] = saved;
+  });
+
+  it('issues a code and holds its slot for the public address, and the typed code pairs', async () => {
+    process.env['PATCH_PUBLIC_URL'] = 'https://patch.example.test/';
+    const { app, claimed, start, redeem, registry } = await setup({ relay: false });
+    try {
+      const res = await start();
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { code: string; nonce: string; expiresAt: number };
+      const parsed = parseShortCode(body.code);
+      expect(claimed).toEqual([{ slot: parsed.slot, expiresAt: body.expiresAt }]);
+      expect(JSON.stringify(claimed)).not.toContain(parsed.secret);
+      const paired = await redeem(body.code);
+      expect(paired.statusCode).toBe(200);
+      expect(
+        registry.getSurface((paired.json() as { surfaceId: string }).surfaceId)?.surfaceKind,
+      ).toBe('desktop');
+      expect((await redeem(body.code)).statusCode).toBe(410);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('burns the code after five wrong tries, as for a relayed one', async () => {
+    process.env['PATCH_PUBLIC_URL'] = 'https://patch.example.test';
+    const { app, start, redeem } = await setup({ relay: false });
+    try {
+      const { code } = (await start()).json() as { code: string };
+      const { slot, secret } = parseShortCode(code);
+      const wrong = slot + (secret === 'AAA' ? 'BBB' : 'AAA');
+      for (let i = 0; i < MAX_WRONG - 1; i++) expect((await redeem(wrong)).statusCode).toBe(400);
+      expect((await redeem(wrong)).statusCode).toBe(410);
+      expect((await redeem(code)).statusCode).toBe(410);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('says so, and gives no code, when the directory will not hold the slot', async () => {
+    process.env['PATCH_PUBLIC_URL'] = 'https://patch.example.test';
+    const { app, start } = await setup({
+      relay: false,
+      claim: () => Promise.reject(new Error('relay down')),
+    });
+    try {
+      const res = await start();
+      expect(res.statusCode).toBe(502);
+      expect((res.json() as { error: string }).error).toContain('relay down');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('with neither a public address nor a relay, says what to set', async () => {
+    delete process.env['PATCH_PUBLIC_URL'];
+    const savedServerUrl = process.env['PATCH_SERVER_URL'];
+    delete process.env['PATCH_SERVER_URL'];
+    const { app, start } = await setup({ relay: false });
+    try {
+      const res = await start();
+      expect(res.statusCode).toBe(409);
+      expect((res.json() as { error: string }).error).toContain('PATCH_PUBLIC_URL');
+    } finally {
+      if (savedServerUrl !== undefined) process.env['PATCH_SERVER_URL'] = savedServerUrl;
+      await app.close();
+    }
+  });
+});
+
+describe('a public-address server end to end with a local relay directory', () => {
+  it('claims its slot at the directory by address, and a device completes pairing over HTTP with the typed code', async () => {
+    const relay = await createRelayServer({ port: 0, host: '127.0.0.1' });
+    const relayUrl = `ws://127.0.0.1:${relay.port}`;
+    const saved = {
+      relay: process.env['PATCH_RELAY_URL'],
+      pub: process.env['PATCH_PUBLIC_URL'],
+    };
+    const registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-web',
+      surfaceKind: 'web',
+      label: 'mac',
+      issuedAt: 1,
+    });
+    process.env['PATCH_RELAY_URL'] = relayUrl;
+    const { app } = await buildAll({
+      logger: false,
+      registry,
+      dataDir: dir,
+      hostLink: new InProcessHostLink(),
+    });
+    try {
+      await app.listen({ port: 0, host: '127.0.0.1' });
+      const address = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
+      process.env['PATCH_PUBLIC_URL'] = address;
+      const bearer = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'srf-web',
+        surfaceKind: 'web',
+        label: 'mac',
+      });
+      const started = await fetch(`${address}/api/auth/pair/start`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ short: true }),
+      });
+      expect(started.status).toBe(200);
+      const { code } = (await started.json()) as { code: string };
+      const { slot, secret } = parseShortCode(code);
+
+      // What the directory holds: the address and a key, and no secret.
+      const found = await lookupPairSlot(relayUrl, slot);
+      expect(found.servers).toEqual([]);
+      expect(found.direct).toHaveLength(1);
+      expect(found.direct[0]?.server).toBe(address);
+      expect(JSON.stringify(found)).not.toContain(secret);
+
+      const redeem = (typed: string) =>
+        fetch(`${found.direct[0]!.server}/api/auth/pair/code`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            code: typed,
+            devicePublicKey: device.publicKey,
+            clientType: 'surface-desktop',
+            deviceId: 'dev-9',
+            label: 'Studio',
+          }),
+        });
+      const wrong = slot + (secret === 'AAA' ? 'BBB' : 'AAA');
+      expect((await redeem(wrong)).status).toBe(400);
+      const ok = await redeem(slot + secret);
+      expect(ok.status).toBe(200);
+      expect(((await ok.json()) as { credential?: string }).credential).toBeTruthy();
+      expect((await redeem(slot + secret)).status).toBe(410);
+    } finally {
+      for (const [k, v] of [
+        ['PATCH_RELAY_URL', saved.relay],
+        ['PATCH_PUBLIC_URL', saved.pub],
+      ] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      await app.close();
+      await relay.close();
     }
   });
 });

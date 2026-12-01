@@ -30,7 +30,7 @@ export interface RelayServiceOptions {
 const KEY_FILE = 'relay.key';
 
 /** The identity in `<data>/relay.key`, made 0600 the first time; a file that is not a key is an error. */
-function loadIdentity(dataDir: string): ServerIdentity {
+export function loadIdentity(dataDir: string): ServerIdentity {
   const path = join(dataDir, KEY_FILE);
   if (!existsSync(path)) {
     mkdirSync(dataDir, { recursive: true });
@@ -97,5 +97,33 @@ export class RelayService {
   stop(): void {
     this.host?.stop();
     this.host = null;
+  }
+}
+
+/**
+ * Holds pairing-code slots for a server reached at a public address, with no
+ * relay channel of its own (spec/10 § Short pairing code). It only uses the
+ * relay's slot directory, signed with the same `relay.key`; it never dials in.
+ */
+export class DirectSlotClaimer {
+  private identity: ServerIdentity | null = null;
+
+  constructor(
+    private readonly dataDir: string,
+    private readonly directoryUrl: string,
+    private readonly publicUrl: () => string,
+  ) {
+    if (!/^wss?:\/\//.test(directoryUrl)) {
+      throw new Error(
+        `The pairing-code directory must be a ws:// or wss:// address, got ${directoryUrl}`,
+      );
+    }
+  }
+
+  claim(slot: string, expiresAt: number): Promise<void> {
+    const server = this.publicUrl().replace(/\/+$/, '');
+    // The key is made the first time a code is asked for, not for every server at start.
+    this.identity ??= loadIdentity(this.dataDir);
+    return claimPairSlot(this.directoryUrl, this.identity, slot, expiresAt, fetch, server);
   }
 }

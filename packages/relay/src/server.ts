@@ -133,7 +133,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
         return json(res, 429, { error: 'slow down' });
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return json(res, 400, { error: 'bad slot' });
-      json(res, 200, { servers: slots.lookup(slot, now()) });
+      json(res, 200, slots.lookup(slot, now()));
       return;
     }
     res.writeHead(404).end();
