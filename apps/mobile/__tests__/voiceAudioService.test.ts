@@ -7,6 +7,16 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Platform, NativeModules } from 'react-native';
 
+const NOTIF_STATE = {
+  title: null,
+  startedAt: 0,
+  mode: 'call' as const,
+  muted: false,
+  paused: false,
+  transientFocus: false,
+  cost: null,
+};
+
 beforeEach(() => {
   Platform.OS = 'test';
   delete NativeModules['PatchVoiceAudioService'];
@@ -15,9 +25,7 @@ beforeEach(() => {
 describe('voiceAudioService — non-Android is a no-op', () => {
   it('startVoiceAudioService no-ops off-Android', async () => {
     const { startVoiceAudioService } = await import('../src/lib/voiceAudioService');
-    await expect(
-      startVoiceAudioService('chat', { mode: 'call', muted: false, transientFocus: false }),
-    ).resolves.toBeUndefined();
+    await expect(startVoiceAudioService('chat', NOTIF_STATE)).resolves.toBeUndefined();
   });
 
   it('stopVoiceAudioService no-ops off-Android', async () => {
@@ -30,9 +38,9 @@ describe('voiceAudioService — Android, module missing (NO FALLBACK)', () => {
   it('start throws when the native module is not registered', async () => {
     Platform.OS = 'android';
     const { startVoiceAudioService } = await import('../src/lib/voiceAudioService');
-    await expect(
-      startVoiceAudioService('chat', { mode: 'call', muted: false, transientFocus: false }),
-    ).rejects.toThrow(/native module missing/);
+    await expect(startVoiceAudioService('chat', NOTIF_STATE)).rejects.toThrow(
+      /native module missing/,
+    );
   });
 
   it('stop throws when the native module is not registered', async () => {
@@ -48,23 +56,46 @@ describe('voiceAudioService — Android, module present', () => {
     const start = vi.fn(async () => undefined);
     NativeModules['PatchVoiceAudioService'] = { start, stop: vi.fn(async () => undefined) };
     const { startVoiceAudioService } = await import('../src/lib/voiceAudioService');
-    await startVoiceAudioService('Manager', {
+    await startVoiceAudioService('thread_manager', {
+      title: 'Manager',
+      startedAt: 1_700_000_000_000,
       mode: 'hands-free',
       muted: false,
+      paused: false,
       transientFocus: false,
+      cost: null,
     });
-    // The notification names the mode it is running in (spec/15 § Voice tab).
-    expect(start).toHaveBeenCalledWith('Manager', 'hands-free', false, false);
+    // The notification names the chat as the caller and counts from the call's start;
+    // the chat id is what a tap opens.
+    expect(start).toHaveBeenCalledWith({
+      chatId: 'thread_manager',
+      title: 'Manager',
+      startedAt: 1_700_000_000_000,
+      mode: 'hands-free',
+      muted: false,
+      paused: false,
+      transientFocus: false,
+      cost: null,
+    });
   });
 
-  it('start forwards a null chat name', async () => {
+  it('start carries transient focus for a call answered on its own', async () => {
     Platform.OS = 'android';
     const start = vi.fn(async () => undefined);
     NativeModules['PatchVoiceAudioService'] = { start, stop: vi.fn(async () => undefined) };
     const { startVoiceAudioService } = await import('../src/lib/voiceAudioService');
-    await startVoiceAudioService(null, { mode: 'call', muted: false, transientFocus: true });
-    // A call answered on its own for an agent takes transient focus.
-    expect(start).toHaveBeenCalledWith(null, 'call', false, true);
+    await startVoiceAudioService('c1', {
+      title: null,
+      startedAt: 0,
+      mode: 'call',
+      muted: false,
+      paused: false,
+      transientFocus: true,
+      cost: null,
+    });
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ chatId: 'c1', transientFocus: true }),
+    );
   });
 
   it('update re-renders the notification for a session already running', async () => {
@@ -76,7 +107,9 @@ describe('voiceAudioService — Android, module present', () => {
       update,
     };
     const { updateVoiceAudioService } = await import('../src/lib/voiceAudioService');
-    await updateVoiceAudioService('Manager', {
+    await updateVoiceAudioService('c1', {
+      title: 'Manager',
+      startedAt: 5,
       mode: 'call',
       muted: true,
       paused: false,
@@ -84,7 +117,16 @@ describe('voiceAudioService — Android, module present', () => {
       cost: '≈ $0.02',
     });
     // The notification prints the cost beside the call.
-    expect(update).toHaveBeenCalledWith('Manager', 'call', true, false, false, '≈ $0.02');
+    expect(update).toHaveBeenCalledWith({
+      chatId: 'c1',
+      title: 'Manager',
+      startedAt: 5,
+      mode: 'call',
+      muted: true,
+      paused: false,
+      transientFocus: false,
+      cost: '≈ $0.02',
+    });
   });
 
   it('update carries a pause to the service, which releases the audio', async () => {
@@ -96,14 +138,18 @@ describe('voiceAudioService — Android, module present', () => {
       update,
     };
     const { updateVoiceAudioService } = await import('../src/lib/voiceAudioService');
-    await updateVoiceAudioService('Manager', {
+    await updateVoiceAudioService('c1', {
+      title: 'Manager',
+      startedAt: 5,
       mode: 'hands-free',
       muted: false,
       paused: true,
       transientFocus: true,
       cost: null,
     });
-    expect(update).toHaveBeenCalledWith('Manager', 'hands-free', false, true, true, null);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ chatId: 'c1', mode: 'hands-free', paused: true }),
+    );
   });
 
   it('stop calls the native stop()', async () => {

@@ -83,6 +83,7 @@ import { callEngineLabel, describeMicSilent, describeVoiceError } from './voiceE
 import { ensurePermission } from './permissionGate';
 import { ensureVoiceReady } from './voiceReadiness';
 import { useChatStore } from '../stores/chatStore';
+import { deriveChatTitle } from './labels';
 
 export class VoiceAudioConnectError extends Error {
   override readonly name = 'VoiceAudioConnectError';
@@ -374,11 +375,7 @@ async function openAttempt(
     // user may have changed either while the token minted.
     await (opts.serviceUp
       ? updateVoiceAudioService(chatId, serviceState({ paused: false }))
-      : startVoiceAudioService(chatId, {
-          mode: useVoiceStore.getState().callMode,
-          muted: useVoiceStore.getState().callMuted,
-          transientFocus: _transientFocus,
-        }));
+      : startVoiceAudioService(chatId, serviceState()));
     // The notification's own buttons are the control surface for a phone in a
     // pocket (spec/15 § Voice tab). Route them into the same state the
     // call bar drives, so the two can never disagree about what the session is
@@ -710,18 +707,45 @@ function costText(cost: LiveCallCost | null): string | null {
   return cost === null ? null : formatCallCost(cost);
 }
 
-// The notification carries the running cost beside the call (spec/07 § Call cost):
-// it is re-rendered each time the cost changes, while the service is up.
+/** The chat's title, which the call notification names as the caller; null until the chat is loaded. */
+function callTitle(chatId: string): string | null {
+  const row = useChatStore.getState().chats[chatId];
+  return row === undefined ? null : deriveChatTitle(row);
+}
+
+// The notification carries the running cost beside the call (spec/07 § Call cost)
+// and names the chat: it is re-rendered each time either changes, while the
+// service is up.
 useVoiceStore.subscribe((st, prev) => {
-  if (st.callCost === prev.callCost || _serviceActions === null || st.activeSession === null)
-    return;
+  if (_serviceActions === null || st.activeSession === null) return;
   if (st.callPaused !== null) return;
+  if (st.callCost === prev.callCost) return;
   void updateVoiceAudioService(st.activeSession.chatId, serviceState()).catch(() => undefined);
+});
+useChatStore.subscribe((st, prev) => {
+  const session = useVoiceStore.getState().activeSession;
+  if (_serviceActions === null || session === null) return;
+  if (st.chats[session.chatId] === prev.chats[session.chatId]) return;
+  void updateVoiceAudioService(session.chatId, serviceState()).catch(() => undefined);
+});
+
+// The call's notification goes the moment the call is gone from the store,
+// whichever path ended it (the user, the agent, another device, a dead line, a
+// direct call's own hang-up): the service's life is the session's.
+useVoiceStore.subscribe((st, prev) => {
+  if (st.activeSession !== null || prev.activeSession === null) return;
+  _serviceActions?.();
+  _serviceActions = null;
+  void stopVoiceAudioService().catch((e: Error) =>
+    useUiStore.getState().pushError(`voice call: audio service did not stop: ${e.message}`),
+  );
 });
 
 function serviceState(change: Partial<VoiceServiceState> = {}): VoiceServiceState {
   const st = useVoiceStore.getState();
   return {
+    title: st.activeSession === null ? null : callTitle(st.activeSession.chatId),
+    startedAt: st.activeSession?.startedAt ?? 0,
     mode: st.callMode,
     muted: st.callMuted,
     paused: st.callPaused !== null,

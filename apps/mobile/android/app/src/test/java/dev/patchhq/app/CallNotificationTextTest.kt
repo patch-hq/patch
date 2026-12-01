@@ -1,0 +1,41 @@
+package dev.patchhq.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class CallNotificationTextTest {
+  @Test
+  fun aPlainCallWithNoCostSaysNothingBeyondTheCaller() {
+    assertNull(CallNotificationText.body("call", paused = false, cost = null))
+  }
+
+  @Test
+  fun theCostIsTheBodyOfAPlainCall() {
+    assertEquals("$0.02", CallNotificationText.body("call", paused = false, cost = "$0.02"))
+  }
+
+  @Test
+  fun handsFreeIsNamedBesideTheCost() {
+    assertEquals(
+      "Hands-free · ≈ $0.02",
+      CallNotificationText.body("hands-free", paused = false, cost = "≈ $0.02"),
+    )
+  }
+
+  @Test
+  fun aPausedCallSaysPausedAndShowsNoCost() {
+    assertEquals("Paused", CallNotificationText.body("call", paused = true, cost = "$0.02"))
+  }
+
+  @Test
+  fun aTapOpensTheCallsChat() {
+    assertEquals("patch://chats/thread_manager", CallNotificationText.chatLink("thread_manager"))
+  }
+
+  @Test
+  fun aNotificationWithNoChatIsRefused() {
+    assertThrows(IllegalArgumentException::class.java) { CallNotificationText.chatLink(null) }
+  }
+}

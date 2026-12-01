@@ -4,9 +4,12 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
+import android.net.Uri
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioDeviceCallback
@@ -65,21 +68,23 @@ import android.util.Log
  */
 class VoiceAudioService : Service() {
   companion object {
-    const val CHANNEL_ID = "patch_voice_fg"
+    const val CHANNEL_ID = "patch_voice_call"
+    /** The channel before the call notification: low importance, so no heads-up and no call chip. */
+    private const val OLD_CHANNEL_ID = "patch_voice_fg"
     const val NOTIFICATION_ID = 4711
     const val EXTRA_CHAT = "chat"
+    const val EXTRA_TITLE = "title"
+    const val EXTRA_STARTED_AT = "startedAt"
     const val EXTRA_MODE = "mode"
     const val EXTRA_MUTED = "muted"
     const val EXTRA_PAUSED = "paused"
     const val EXTRA_COST = "cost"
     const val EXTRA_TRANSIENT_FOCUS = "transientFocus"
     const val ACTION_START = "dev.patchhq.app.voice.START"
-    const val ACTION_STOP = "dev.patchhq.app.voice.STOP"
     /**
-     * The notification's own End call button, as distinct from ACTION_STOP,
-     * which is JS tearing the service down. Only this one tells JS to end the
-     * call — routing both through one action would have JS's own teardown
-     * bounce straight back at it as a fresh end-the-call request.
+     * The notification's own Hang up button. JS tearing the service down is not
+     * an action but a plain stopService (the module's stop()), so JS's own
+     * teardown never bounces back at it as a fresh end-the-call request.
      */
     const val ACTION_END_FROM_NOTIFICATION = "dev.patchhq.app.voice.END"
     const val ACTION_MUTE = "dev.patchhq.app.voice.MUTE"
@@ -114,6 +119,10 @@ class VoiceAudioService : Service() {
   private var scoStarted = false
   private var deviceCallbackRegistered = false
   private var chat: String? = null
+  /** The chat's title: the caller the notification names. */
+  private var title: String? = null
+  /** When the call began, epoch ms: the notification's running timer counts from here. */
+  private var startedAt: Long = 0
   private var mode: String = "call"
   private var muted: Boolean = false
   private var paused: Boolean = false
@@ -125,52 +134,46 @@ class VoiceAudioService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    when (intent?.action) {
+    // The call lives in this process (the transport, the microphone, the JS that
+    // owns the call's state). A service Android restarts after killing the
+    // process has none of it — a null intent — and would only be a call
+    // notification over nothing. A call is never resumed from here.
+    if (intent == null) {
+      Log.w("PatchVoiceAudio", "restarted without a call; stopping")
+      endService()
+      return START_NOT_STICKY
+    }
+    when (intent.action) {
       ACTION_END_FROM_NOTIFICATION -> {
-        // A press on End call has to end the CALL, not just the service —
+        // A press on Hang up has to end the CALL, not just the service —
         // otherwise the app is left holding a session with no notification.
+        // With no JS alive to end it there is nothing else to end.
         actionListener?.invoke("stop")
-        closeCall()
-        releaseWakeLock()
-        stopWatchingHeadsets()
-        releaseHeadsetRoute()
-        abandonAudioFocus()
-        stopForegroundCompat()
-        stopSelf()
-        return START_NOT_STICKY
-      }
-      ACTION_STOP -> {
-        closeCall()
-        releaseWakeLock()
-        stopWatchingHeadsets()
-        releaseHeadsetRoute()
-        abandonAudioFocus()
-        stopForegroundCompat()
-        stopSelf()
+        endService()
         return START_NOT_STICKY
       }
       ACTION_MUTE -> {
         actionListener?.invoke("mute")
-        return START_STICKY
+        return START_NOT_STICKY
       }
       ACTION_MODE -> {
         actionListener?.invoke("mode")
-        return START_STICKY
+        return START_NOT_STICKY
       }
       ACTION_RESUME -> {
         actionListener?.invoke("resume")
-        return START_STICKY
+        return START_NOT_STICKY
       }
     }
-    if (intent != null) {
-      chat = intent.getStringExtra(EXTRA_CHAT)
-      mode = intent.getStringExtra(EXTRA_MODE) ?: "call"
-      muted = intent.getBooleanExtra(EXTRA_MUTED, false)
-      Companion.muted = muted
-      paused = intent.getBooleanExtra(EXTRA_PAUSED, false)
-      cost = intent.getStringExtra(EXTRA_COST)
-      transientFocus = intent.getBooleanExtra(EXTRA_TRANSIENT_FOCUS, false)
-    }
+    chat = intent.getStringExtra(EXTRA_CHAT)
+    title = intent.getStringExtra(EXTRA_TITLE)
+    startedAt = intent.getLongExtra(EXTRA_STARTED_AT, 0)
+    mode = intent.getStringExtra(EXTRA_MODE) ?: "call"
+    muted = intent.getBooleanExtra(EXTRA_MUTED, false)
+    Companion.muted = muted
+    paused = intent.getBooleanExtra(EXTRA_PAUSED, false)
+    cost = intent.getStringExtra(EXTRA_COST)
+    transientFocus = intent.getBooleanExtra(EXTRA_TRANSIENT_FOCUS, false)
     ensureChannel()
     watchHeadsetChanges()
     if (paused) {
@@ -193,7 +196,18 @@ class VoiceAudioService : Service() {
       val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
       mgr.notify(NOTIFICATION_ID, buildNotification())
     }
-    return START_STICKY
+    return START_NOT_STICKY
+  }
+
+  /** Every way the call ends comes here: the notification goes with the service. */
+  private fun endService() {
+    closeCall()
+    releaseWakeLock()
+    stopWatchingHeadsets()
+    releaseHeadsetRoute()
+    abandonAudioFocus()
+    stopForegroundCompat()
+    stopSelf()
   }
 
   override fun onDestroy() {
@@ -365,20 +379,21 @@ class VoiceAudioService : Service() {
     focusRequest = null
   }
 
+  // A call channel: high importance is what lets Android show the call chip and
+  // treat this as a call, but it is made silent here — the call's own sounds
+  // are played by the app, and posting must not ring or buzz.
   private fun ensureChannel() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-      if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
-        val channel =
-          NotificationChannel(
-            CHANNEL_ID,
-            "Patch voice session",
-            NotificationManager.IMPORTANCE_LOW,
-          )
-        channel.setShowBadge(false)
-        mgr.createNotificationChannel(channel)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    mgr.deleteNotificationChannel(OLD_CHANNEL_ID)
+    if (mgr.getNotificationChannel(CHANNEL_ID) != null) return
+    val channel =
+      NotificationChannel(CHANNEL_ID, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+        setShowBadge(false)
+        setSound(null, null)
+        enableVibration(false)
       }
-    }
+    mgr.createNotificationChannel(channel)
   }
 
   private fun serviceAction(action: String, requestCode: Int): PendingIntent {
@@ -391,74 +406,68 @@ class VoiceAudioService : Service() {
     )
   }
 
+  // The notification is the call as Android knows calls (CallStyle): the chat is
+  // the caller, with the app's icon; the system draws the running timer, the
+  // Hang up button and the status-bar call chip. A tap opens the call in its chat.
   private fun buildNotification(): Notification {
     val open =
-      packageManager.getLaunchIntentForPackage(packageName)?.apply {
+      Intent(Intent.ACTION_VIEW, Uri.parse(CallNotificationText.chatLink(chat))).apply {
+        setPackage(packageName)
         flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
       }
     val contentIntent =
       PendingIntent.getActivity(
         this,
         0,
-        open ?: Intent(),
+        open,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
-
     val handsFree = mode == "hands-free"
-    val label = if (paused) "Paused" else if (handsFree) "Hands-free" else "On call"
-    val parts = listOfNotNull(label, chat?.takeIf { it.isNotBlank() }, cost?.takeIf { !paused })
-    val status = parts.joinToString(" · ")
-
+    val caller =
+      Person.Builder()
+        .setName(title ?: getString(applicationInfo.labelRes))
+        .setIcon(Icon.createWithResource(this, applicationInfo.icon))
+        .setImportant(true)
+        .build()
+    val body = CallNotificationText.body(mode, paused, cost)
+    val hangUp = serviceAction(ACTION_END_FROM_NOTIFICATION, 1)
     val builder =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        Notification.Builder(this, CHANNEL_ID)
-      } else {
-        @Suppress("DEPRECATION") Notification.Builder(this)
-      }
-
-    builder
-      .setContentTitle("Patch")
-      .setContentText(status)
-      .setSmallIcon(applicationInfo.icon)
-      .setOngoing(true)
-      .setContentIntent(contentIntent)
+      Notification.Builder(this, CHANNEL_ID)
+        .setSmallIcon(applicationInfo.icon)
+        .setStyle(Notification.CallStyle.forOngoingCall(caller, hangUp))
+        .setCategory(Notification.CATEGORY_CALL)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setContentIntent(contentIntent)
+        .setContentText(body)
+    // The timer runs while the call does; a paused call has none to show.
+    if (!paused && startedAt > 0) {
+      builder.setWhen(startedAt).setShowWhen(true).setUsesChronometer(true)
+    }
     if (paused) {
-      return builder
+      builder.addAction(
+        Notification.Action.Builder(null, "Resume", serviceAction(ACTION_RESUME, 4)).build()
+      )
+    } else {
+      builder
         .addAction(
-          Notification.Action.Builder(0, "Resume", serviceAction(ACTION_RESUME, 4)).build()
-        )
-        .addAction(
-          Notification.Action.Builder(0, "End call", serviceAction(ACTION_END_FROM_NOTIFICATION, 1))
+          Notification.Action.Builder(
+              null,
+              if (muted) "Unmute" else "Mute",
+              serviceAction(ACTION_MUTE, 2),
+            )
             .build()
         )
-        .build()
+        .addAction(
+          Notification.Action.Builder(
+              null,
+              if (handsFree) "Take the call" else "Hands-free",
+              serviceAction(ACTION_MODE, 3),
+            )
+            .build()
+        )
     }
-    return builder
-      .addAction(
-        Notification.Action.Builder(
-            0,
-            if (muted) "Unmute" else "Mute",
-            serviceAction(ACTION_MUTE, 2),
-          )
-          .build()
-      )
-      .addAction(
-        Notification.Action.Builder(
-            0,
-            if (handsFree) "Take the call" else "Hands-free",
-            serviceAction(ACTION_MODE, 3),
-          )
-          .build()
-      )
-      .addAction(
-        Notification.Action.Builder(
-            0,
-            "End call",
-            serviceAction(ACTION_END_FROM_NOTIFICATION, 1),
-          )
-          .build()
-      )
-      .build()
+    return builder.build()
   }
 
   private fun stopForegroundCompat() {
