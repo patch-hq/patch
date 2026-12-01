@@ -532,6 +532,46 @@
   $('screenName').addEventListener('click', function () {
     $('screens').classList.toggle('open');
   });
+  (function () {
+    var nav = $('screens');
+    var grip = $('screensGrip');
+    var MIN = 120;
+    var KEY = 'pad.screensWidth';
+    function clamp(w) {
+      return Math.max(MIN, Math.min(w, Math.floor(window.innerWidth / 2)));
+    }
+    function apply(w) {
+      nav.style.width = clamp(w) + 'px';
+    }
+    var saved = parseInt(localStorage.getItem(KEY), 10);
+    if (saved) apply(saved);
+    grip.addEventListener('pointerdown', function (e) {
+      grip.setPointerCapture(e.pointerId);
+      grip.classList.add('drag');
+      var left = nav.getBoundingClientRect().left;
+      function move(ev) {
+        apply(ev.clientX - left);
+      }
+      function up() {
+        grip.classList.remove('drag');
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', up);
+        grip.removeEventListener('pointercancel', up);
+        localStorage.setItem(KEY, String(parseInt(nav.style.width, 10)));
+      }
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+      grip.addEventListener('pointercancel', up);
+      e.preventDefault();
+    });
+    grip.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      var w = nav.getBoundingClientRect().width + (e.key === 'ArrowRight' ? 16 : -16);
+      apply(w);
+      localStorage.setItem(KEY, String(parseInt(nav.style.width, 10)));
+      e.preventDefault();
+    });
+  })();
   $('prevScreen').addEventListener('click', function () {
     var i = state.screens.indexOf(screen);
     if (i > 0) setScreen(state.screens[i - 1]);

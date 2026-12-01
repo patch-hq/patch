@@ -757,4 +757,28 @@ describe('pad editor in a browser', () => {
     await expect.poll(() => page.locator('#screens button.on').textContent()).toContain('Other');
     await ctx.close();
   }, 90_000);
+  it('desktop: dragging the grip resizes the screens list and the width is remembered', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    await page.locator('#screens').waitFor();
+    const width = async () => Math.round((await page.locator('#screens').boundingBox())!.width);
+    expect(await width()).toBe(190);
+    const g = (await page.locator('#screensGrip').boundingBox())!;
+    await page.mouse.move(g.x + g.width / 2, g.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2 + 90, g.y + 200, { steps: 5 });
+    await page.mouse.up();
+    expect(await width()).toBe(280);
+    await page.mouse.move(g.x + 90, g.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(5, g.y + 200, { steps: 5 });
+    await page.mouse.up();
+    expect(await width()).toBe(120);
+    await page.reload();
+    await page.locator('#screens').waitFor();
+    expect(await width()).toBe(120);
+    await ctx.close();
+  });
 });
