@@ -35,6 +35,8 @@ export interface FirstRunApi {
   }>;
   welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string;
   forgetConnection(userData: string): void;
+  /** Remember the credential the page now holds, so a relaunch hands over that one. */
+  updateCredential(userData: string, credential: string): void;
   /** Stop this Mac's server and keep it from starting at login until the app opens again (macOS). */
   turnOffLocalServer(userHome: string, userData: string): Promise<void>;
   /** Register or drop the server's login-time agent to match "Open at login" (macOS). */

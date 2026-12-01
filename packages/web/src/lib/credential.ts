@@ -46,6 +46,9 @@ export function loadCredential(): string | null {
 
 export function saveCredential(jwt: string): void {
   window.localStorage.setItem(STORAGE_KEY, jwt);
+  // The desktop shell hands this page its remembered credential on every launch;
+  // keep that copy the one the page is actually using.
+  (window as { patch?: { syncCredential?: (c: string) => void } }).patch?.syncCredential?.(jwt);
 }
 
 export function clearCredential(): void {
