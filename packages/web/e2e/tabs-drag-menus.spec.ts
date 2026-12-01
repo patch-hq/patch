@@ -158,6 +158,7 @@ test.describe('tabs 5/5 — menus', () => {
       'Open here',
       'Open in new group',
       'Open in new window',
+      'Duplicate chat',
       'Close tab',
     ]);
     await page.keyboard.press('Escape');
