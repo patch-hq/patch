@@ -5,6 +5,8 @@
 // the grant lives in Settings → Notifications and a denied or ungranted state
 // is reported there, not papered over here.
 
+import { showBatch } from './batchNotifier.js';
+
 export type BrowserNotificationState = 'unsupported' | 'default' | 'granted' | 'denied';
 
 export interface BrowserNotifyPayload {
@@ -27,10 +29,24 @@ export async function requestBrowserNotifications(): Promise<BrowserNotification
   return await Notification.requestPermission();
 }
 
-/** Open the chat a notification is about, inside the running SPA (router basename `/app`). */
-function openChat(chatId: string): void {
-  window.history.pushState({}, '', `/app/chats/${encodeURIComponent(chatId)}`);
+/** Go to a page inside the running SPA (router basename `/app`). */
+function openPath(path: string): void {
+  window.history.pushState({}, '', `/app${path}`);
   window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+/**
+ * Where a click lands, the same places the desktop app's toast goes
+ * (`desktop/src/notificationTarget.ts`): the batch view, the settings page the
+ * notification is about, or its chat.
+ */
+function openTarget(payload: BrowserNotifyPayload): void {
+  if (payload.kind === 'batch') showBatch();
+  else if (payload.kind === 'sign-in') openPath('/settings/usage');
+  else if (payload.kind === 'host-health') openPath('/settings/hosts');
+  else if (CHAT_KINDS.has(payload.kind) && payload.chatId) {
+    openPath(`/chats/${encodeURIComponent(payload.chatId)}`);
+  }
 }
 
 /**
@@ -51,7 +67,7 @@ export function showBrowserNotification(payload: BrowserNotifyPayload): void {
   if (payload.priority === 'urgent') playUrgentTone();
   n.onclick = (): void => {
     window.focus();
-    if (CHAT_KINDS.has(payload.kind) && payload.chatId) openChat(payload.chatId);
+    openTarget(payload);
     n.close();
   };
 }

@@ -58,6 +58,14 @@ export function useMarkChatNotificationsRead(chatId: string): void {
   );
   useEffect(() => {
     if (ids === '') return;
-    void useNotificationsStore.getState().markRead({ ids: ids.split(',') });
+    // A chat open in a hidden window is not being looked at: the entry stays
+    // unread (and the row keeps its dot) until the window is back on screen.
+    const mark = (): void => {
+      if (document.hidden) return;
+      void useNotificationsStore.getState().markRead({ ids: ids.split(',') });
+    };
+    mark();
+    document.addEventListener('visibilitychange', mark);
+    return () => document.removeEventListener('visibilitychange', mark);
   }, [ids]);
 }
