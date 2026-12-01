@@ -101,7 +101,7 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     // Nothing is published unless every surface built and this commit's test
     // run (test.yml) passed; the tests are not re-run here, they run alongside...
     expect(workflow).toMatch(
-      /needs: \[tests, server, host, mac, linux-desktop, android, tv, mobile-update\]/,
+      /needs: \[gate, server, host, mac, linux-desktop, android, tv, mobile-update\]/,
     );
     expect(workflow).not.toMatch(/PATCH_BROWSER_SHARD/);
     // The first-run screenshots are an artifact for reading a failed run, never a release file.
@@ -116,13 +116,13 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --all/);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --base/);
     expect(tests).toMatch(/\n  tests:\n[\s\S]*?needs: \[plan, verify, tv\]/);
-    // Main's runs queue rather than cancel: release.yml is waiting on the one running.
+    // Main's runs queue rather than cancel: each green one starts a release.
     expect(tests).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
-    // A commit whose run was replaced by a newer push's is superseded, and neither
-    // publishes nor deploys the relay.
-    expect(workflow).toMatch(/publish: \$\{\{ steps\.wait\.outputs\.publish \}\}/);
-    expect(workflow).toMatch(/publish:\n\s*if: [^\n]*needs\.tests\.outputs\.publish == 'true'/);
-    expect(workflow).toMatch(/relay:\n\s*if: [^\n]*needs\.tests\.outputs\.publish == 'true'/);
+    // The release starts from each green test run on main (workflow_run), so it
+    // only ever builds a commit whose tests passed, and never waits on a run.
+    expect(workflow).toMatch(/workflow_run\.conclusion == 'success'/);
+    expect(workflow).toMatch(/workflow_run\.head_branch == 'main'/);
+    expect(workflow).toMatch(/cancel-in-progress: false/);
     // Merging and failure handling live outside the repository (deploy.md): no
     // workflow here merges PRs, re-queues them or reports failures.
     for (const gone of [
