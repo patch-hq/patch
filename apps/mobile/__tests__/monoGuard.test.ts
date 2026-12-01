@@ -23,12 +23,13 @@ const ALLOWED: Record<string, [number, string]> = {
   'app/_layout.tsx': [2, 'loads the JetBrains Mono font file'],
   'src/components/ChatMarkdown.tsx': [3, 'inline code, code blocks and fences'],
   'src/components/UnifiedDiff.tsx': [1, 'diff lines'],
-  'app/chats/[chatId].tsx': [
-    4,
-    "a tool call's raw args, its folded result, a background task's raw block, " +
-      "a patch_delegate row's own raw-args fallback before its ack lands, " +
-      "and a patch_ask_human card's device code",
+  'src/components/chat/timeline/toolParts.tsx': [
+    1,
+    "a tool call's raw args and a patch_delegate row's own raw-args fallback before its ack lands",
   ],
+  'src/components/chat/timeline/ToolResultBody.tsx': [1, "a tool call's folded result"],
+  'src/components/chat/timeline/SystemRows.tsx': [1, "a background task's raw block"],
+  'src/components/chat/timeline/AskHumanCard.tsx': [1, "a patch_ask_human card's device code"],
   'src/components/BackgroundTaskBar.tsx': [
     3,
     'the shell command a background task is running or a monitor is watching (row preview and modal), and its output log in the modal',

@@ -8,13 +8,20 @@
 //              event-log route file has been removed.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(__dirname, '..');
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
 
-const chatDetail = read('app/chats/[chatId].tsx');
+// The screen is the route file plus the parts under src/components/chat.
+const partsOf = (dir: string): string[] =>
+  readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? partsOf(path.join(dir, e.name)) : [path.join(dir, e.name)],
+  );
+const chatDetail = ['app/chats/[chatId].tsx', ...partsOf('src/components/chat')]
+  .map(read)
+  .join('\n');
 const longPress = read('src/components/ChatLongPressSheet.tsx');
 
 describe('chat-detail source regressions', () => {
