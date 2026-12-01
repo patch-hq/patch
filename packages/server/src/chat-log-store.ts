@@ -248,7 +248,7 @@ export class ChatLogStore {
   >();
 
   /** Chat files appended to since the last `makeDurable`, not yet fsynced. */
-  private readonly unsynced = new Set<string>();
+  private readonly unsynced = new Map<string, string>();
   /** A write failed since the last `makeDurable`. */
   private writeFailed: Error | null = null;
 
@@ -802,17 +802,27 @@ export class ChatLogStore {
   makeDurable(): void {
     const failed = this.writeFailed;
     this.writeFailed = null;
-    const paths = [...this.unsynced];
+    const pending = [...this.unsynced];
     this.unsynced.clear();
-    for (const path of paths) {
-      const fd = openSync(path, 'r');
+    let firstFailure: Error | null = failed;
+    // Every file is tried: one that cannot be synced must not leave the rest
+    // unsynced yet forgotten, or the next acknowledgement would cover them.
+    for (const [path, chatId] of pending) {
       try {
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
+        const fd = openSync(path, 'r');
+        try {
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+      } catch (err) {
+        this.logger.warn({ err, chatId }, 'chat-log-store: could not sync the chat log');
+        // Memory holds what the disk may not: the host's resend must be taken as new.
+        this.forget(chatId);
+        firstFailure ??= err instanceof Error ? err : new Error(String(err));
       }
     }
-    if (failed) throw failed;
+    if (firstFailure) throw firstFailure;
   }
 
   /**
@@ -835,7 +845,7 @@ export class ChatLogStore {
     try {
       if (!durable) {
         appendFileSync(path, `${line}\n`);
-        this.unsynced.add(path);
+        this.unsynced.set(path, chatId);
         return;
       }
       const fd = openSync(path, 'a');

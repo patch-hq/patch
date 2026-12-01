@@ -48,6 +48,20 @@ describe('ChatLogStore', () => {
     expect(new ChatLogStore({ dataDir: dir, logger }).read('c2', -1)).toHaveLength(1);
   });
 
+  test('a file that cannot be synced does not stop the others being synced, and its resend is taken as new', () => {
+    const store = new ChatLogStore({ dataDir: dir, logger });
+    store.commit(message('c1', 1));
+    store.commit(message('c2', 1));
+    // c1's file vanishes before the sync; c2's is fine.
+    rmSync(join(dir, 'chat-logs', 'c1.jsonl'));
+    expect(() => store.makeDurable()).toThrow();
+    // c2 was still synced, so nothing is left pending for the next acknowledgement.
+    expect(() => store.makeDurable()).not.toThrow();
+    expect(store.commit(message('c1', 1))).toBe('new');
+    store.makeDurable();
+    expect(new ChatLogStore({ dataDir: dir, logger }).read('c1', -1)).toHaveLength(1);
+  });
+
   test('reads back what passed through, in seq order, after the given seq', () => {
     const store = new ChatLogStore({ logger });
     for (const seq of [3, 1, 2]) store.observe(message('c1', seq));
