@@ -355,7 +355,7 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
     await shot(setup, 'pairing-code');
     await setup.getByTestId('connect').click();
 
-    const welcome = await windowAt(app, /\/app\/welcome\?machine=server/);
+    const welcome = await windowAt(app, /\/app\/welcome\?machine=joined/);
     await expect(welcome.getByTestId('welcome-providers')).toBeVisible();
     // The credential was taken from the address, never left in it.
     expect(welcome.url()).not.toContain('credential=');
@@ -363,8 +363,19 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
     await skipAi(welcome);
     await permissions(welcome);
     await notifications(welcome);
-    // No keep-running step: this computer runs a host, not the server.
-    await expect(welcome.getByTestId('welcome-keep-running')).toHaveCount(0);
+    // Joining installs a host, so there is something to keep running (though no
+    // "where agents run" step: the server is elsewhere).
+    await expect(welcome.getByTestId('welcome-keep-running')).toBeVisible();
+    await expect(welcome.getByTestId('machines-step')).toHaveCount(0);
+    expect(existsSync(join(computer.userData, 'keep-running.json'))).toBe(false);
+    await welcome.getByTestId('welcome-next').click();
+    await expect
+      .poll(() =>
+        existsSync(join(computer.userData, 'keep-running.json'))
+          ? JSON.parse(readFileSync(join(computer.userData, 'keep-running.json'), 'utf8'))
+          : null,
+      )
+      .toEqual({ openAtLogin: true, keepAwake: true });
     await phone(welcome);
     await expect(welcome).not.toHaveURL(/welcome/);
     await firstChat(welcome);
@@ -380,7 +391,6 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
     });
     expect(shared.settings.permissionModeDefault).toBe('default');
     expect(existsSync(join(computer.userData, 'connection.json'))).toBe(true);
-    expect(existsSync(join(computer.userData, 'keep-running.json'))).toBe(false);
     await quit(app, computer.userData);
 
     // The next launch goes straight in: no question, no welcome. Started as a
