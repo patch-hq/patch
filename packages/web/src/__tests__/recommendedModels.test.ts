@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelHint, recommendedModels } from '../routes/WelcomeRoute.js';
+import { recommendedModels } from '../routes/WelcomeRoute.js';
 
 const m = (id: string) => ({ id, label: id });
 
@@ -21,9 +21,16 @@ describe('recommendedModels', () => {
     expect(def?.id).toBe('claude-sonnet-5');
   });
 
-  it('describes each Claude family in a line', () => {
-    expect(modelHint('claude-opus-5')).toMatch(/costlier/);
-    expect(modelHint('claude-haiku-5')).toMatch(/cheapest/);
-    expect(modelHint('openai/gpt-5.2')).toBeUndefined();
+  it('lists Fable beside the other Claude families', () => {
+    const { recommended } = recommendedModels([m('claude-fable-5-2'), m('claude-sonnet-5-5')]);
+    expect(recommended.map((x) => x.id)).toEqual(['claude-sonnet-5-5', 'claude-fable-5-2']);
+  });
+
+  it('shows the first four of another provider, starting on the top one', () => {
+    const ids = ['gpt-6-astra', 'gpt-5-6-terra', 'gpt-5-codex', 'gpt-5', 'gpt-4-1'];
+    const { recommended, rest, def } = recommendedModels(ids.map(m));
+    expect(recommended.map((x) => x.id)).toEqual(ids.slice(0, 4));
+    expect(rest.map((x) => x.id)).toEqual(['gpt-4-1']);
+    expect(def?.id).toBe('gpt-6-astra');
   });
 });

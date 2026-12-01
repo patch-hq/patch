@@ -18966,12 +18966,12 @@ a.drop-target,
 .welcome {
   min-height: 100%;
   display: grid;
-  /* Top-aligned, not centred: the dots and the footer sit in the same place on
-     every step. The top padding clears the macOS traffic-light buttons. */
+  /* The 48px top padding clears the macOS traffic-light buttons. */
   justify-items: center;
-  align-content: stretch;
+  /* The step is one card centred in the window. */
+  align-content: safe center;
   background: var(--bg-app);
-  padding: 64px 24px 32px;
+  padding: 48px 24px;
   box-sizing: border-box;
 }
 .welcome-drag {
@@ -18981,10 +18981,26 @@ a.drop-target,
   -webkit-app-region: drag;
 }
 .welcome-card {
-  width: min(480px, 100%);
+  width: min(540px, 100%);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 28px;
+  box-sizing: border-box;
+  padding: 32px 36px 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+.welcome-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.welcome-logo {
+  width: 32px;
+  height: 32px;
+  display: block;
 }
 .welcome-dots {
   display: flex;
@@ -19006,10 +19022,10 @@ a.drop-target,
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 .welcome-step h1 {
-  margin: 0 0 4px;
+  margin: 0;
   font-family: 'Fraunces Variable', Georgia, serif;
   font-variation-settings:
     'opsz' 144,
@@ -19022,7 +19038,7 @@ a.drop-target,
 .welcome-provider {
   display: grid;
   gap: 12px;
-  padding: 16px;
+  padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--bg-elevated);
@@ -19065,6 +19081,7 @@ a.drop-target,
    "More models" off with no visible scrollbar. The page scrolls instead. */
 .welcome-options.scroll {
   max-height: none;
+  overflow: visible;
 }
 .welcome-option {
   display: flex;
@@ -19099,13 +19116,14 @@ a.drop-target,
 .welcome-option-hint.warn {
   color: var(--danger);
 }
+/* A hairline above the footer, running edge to edge of the card. */
 .welcome-footer {
   display: flex;
   align-items: center;
   gap: 12px;
-  /* Pinned to the bottom of the card, so Continue stays put between steps. */
-  margin-top: auto;
-  padding-top: 8px;
+  margin: 8px -36px 0;
+  padding: 18px 36px 0;
+  border-top: 1px solid var(--line);
 }
 /* A card whose buttons wrap (the Claude sign-in waiting state) keeps the
    sibling button on the first line rather than centring it against the card. */
@@ -19155,18 +19173,178 @@ a.drop-target,
 .welcome-footer > .welcome-primary {
   margin-left: auto;
 }
-/* A footer whose only action is quiet lines its text up with the cards. */
-.welcome-footer > .welcome-skip:first-child {
-  margin-left: -10px;
+/* Later: a real bordered button, sitting beside the way forward. */
+.welcome-secondary {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+}
+.welcome-secondary:hover {
+  background: var(--bg-soft);
+}
+.welcome-footer > .welcome-secondary {
+  margin-left: auto;
+}
+.welcome-footer > .welcome-secondary + .welcome-primary {
+  margin-left: 0;
+}
+/* Switch rows (Keep Patch running). */
+.welcome-switches {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.welcome-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.welcome-switch + .welcome-switch {
+  border-top: 1px solid var(--line);
+}
+.welcome-switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.welcome-switch-track {
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--line);
+  position: relative;
+  flex: none;
+}
+.welcome-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.welcome-switch input:checked + .welcome-switch-track {
+  background: var(--accent);
+}
+.welcome-switch input:checked + .welcome-switch-track::after {
+  left: 18px;
+}
+.welcome-switch input:focus-visible + .welcome-switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* A step that is already done (notifications). */
+.welcome-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font-weight: 500;
+}
+/* The phone steps: the code beside what to do with it. */
+.welcome-phone {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 24px;
+  align-items: center;
+}
+.welcome-phone > * {
+  min-width: 0;
+}
+.welcome-phone-side {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.welcome-store {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--bg-app);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+}
+.welcome-waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+@media (max-width: 600px) {
+  .welcome {
+    padding: 24px 0;
+    align-content: start;
+  }
+  .welcome-card {
+    padding: 24px 20px 18px;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .welcome-footer {
+    margin: 8px -20px 0;
+    padding: 16px 20px 0;
+  }
+  .welcome-phone {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .welcome-phone-side {
+    justify-items: center;
+    text-align: center;
+  }
 }
 .welcome-phone-steps {
   margin: 0;
-  /* Numbered, flush with the heading: the global reset drops list markers. */
-  padding-left: 0;
-  list-style: decimal inside;
+  padding: 0;
+  list-style: none;
+  counter-reset: s;
   display: grid;
-  gap: 6px;
-  font-size: 16px;
+  gap: 12px;
+  font-size: 15px;
+}
+.welcome-phone-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  counter-increment: s;
+}
+.welcome-phone-steps li::before {
+  content: counter(s);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
 }
 .welcome-lead {
   margin: 0;
@@ -19539,75 +19717,137 @@ a.drop-target,
   color: var(--ink-3);
 }
 
-.guide-purpose {
-  margin: 0 0 12px;
+/* Getting started: the sidebar card and the panel it opens. */
+.gs-card {
+  margin: 6px 8px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  display: grid;
+  gap: 8px;
+  cursor: pointer;
 }
-.guide-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.gs-head {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.guide-item {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-}
-.guide-title {
+  align-items: center;
+  font-size: 14px;
   font-weight: 600;
 }
-.guide-go {
-  background: none;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 4px 10px;
-  color: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.first-run-intro > p {
-  text-wrap: balance;
-}
-.first-run-intro {
-  max-width: 420px;
-  margin: 16px auto 0;
-  text-align: center;
-}
-.first-run-intro ul {
-  list-style: none;
-  padding: 0;
-  margin: 8px 0;
-  display: inline-block;
-  text-align: left;
-}
-.first-run-intro li {
+.gs-count {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 0;
+  gap: 4px;
+  font-weight: 400;
+  color: var(--ink-3);
+  font-size: 14px;
 }
-.first-run-box {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 16px;
-  height: 16px;
+.gs-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.gs-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.gs-x {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  padding: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.gs-x:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.gs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+}
+.gs-panel {
+  position: fixed;
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  background: var(--bg-elevated);
   border: 1px solid var(--line);
-  border-radius: 4px;
-  font-size: var(--text-min);
-  line-height: 1;
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+  z-index: 40;
+  overflow: hidden;
 }
-.first-run-intro li[data-done='true'] .first-run-box {
+.gs-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.gs-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  font-size: 15px;
+}
+.gs-row + .gs-row {
+  border-top: 1px solid var(--line);
+}
+.gs-row[data-done='true'] {
   color: var(--ink-3);
 }
-.first-run-actions {
+.gs-row-title {
   display: flex;
-  gap: 8px;
-  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.gs-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.gs-tick,
+.gs-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: none;
+  box-sizing: border-box;
+}
+.gs-tick {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.gs-dot {
+  border: 2px solid var(--line);
+}
+/* The sidebar with no chats in it. */
+.sb-empty {
+  padding: 32px 20px;
+  text-align: center;
+  color: var(--ink-3);
+  font-size: 14px;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+.sb-empty svg {
+  color: var(--line);
 }
 
 .set-details > summary {
@@ -19794,20 +20034,6 @@ a.drop-target,
   padding: 0 12px;
   font-size: 18px;
   font-weight: 600;
-}
-
-/* Short window: the first-run checklist goes two-up so the new-chat usage block
-   above the message box is not pushed under it. */
-@media (max-height: 900px) {
-  .first-run-intro {
-    margin-top: 8px;
-    max-width: 520px;
-  }
-  .first-run-intro ul {
-    display: grid;
-    grid-template-columns: repeat(2, max-content);
-    column-gap: 24px;
-  }
 }
 
 /* Zen mode — one chat, full screen, nothing else. Everything below is what a
@@ -20317,4 +20543,50 @@ a.drop-target,
 .machine-stages .machine-spin {
   width: 16px;
   height: 16px;
+
+
+/* First chat with no folder: ask for one instead of failing. */
+.folder-invite {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  margin: 0 auto;
+  max-width: 520px;
+  text-align: center;
+}
+.folder-invite h2 {
+  margin: 0;
+  font-family: 'Fraunces Variable', Georgia, serif;
+  font-variation-settings:
+    'opsz' 144,
+    'SOFT' 30,
+    'wght' 500;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 500;
+}
+.folder-invite-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.folder-invite-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.folder-invite-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
 }

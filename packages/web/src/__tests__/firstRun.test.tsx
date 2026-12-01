@@ -36,7 +36,7 @@ describe('the model list with no AI connected', () => {
     const { result } = renderHook(() => useModelOptions('claude-opus-5'));
     expect(result.current.problem).toEqual({
       kind: 'no-provider',
-      text: 'Models appear once you connect an AI.',
+      text: 'Models appear once you connect a provider.',
     });
     // The default is kept as an option.
     expect(result.current.options.map((o) => o.id)).toEqual(['claude-opus-5']);
@@ -102,15 +102,15 @@ describe('the Connect page', () => {
     );
   }
 
-  it('leads with signing in to Claude, offers an API key, and Not now goes back', () => {
+  it('leads with signing in to Claude, offers an API key, and Later goes back', () => {
     setSharedAccounts({});
     renderConnect();
-    expect(screen.getByRole('heading', { name: 'Connect an AI' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Connect a provider' })).toBeInTheDocument();
     expect(screen.queryByTestId('welcome-claude-plans')).toBeNull();
     expect(screen.getByTestId('claude-add-api-key')).toBeInTheDocument();
     expect(screen.getByTestId('claude-signin-start')).toBeInTheDocument();
     const close = screen.getByTestId('connect-close');
-    expect(close).toHaveTextContent('Not now');
+    expect(close).toHaveTextContent('Later');
     fireEvent.click(close);
     expect(screen.getByTestId('back-in-chat')).toBeInTheDocument();
   });

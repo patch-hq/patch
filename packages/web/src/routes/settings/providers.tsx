@@ -64,7 +64,7 @@ interface ProviderEntry {
   autoFlag: boolean;
   /** Drawn in the card under the list: an add or edit form the add control opened. */
   ListFoot?: () => JSX.Element | null;
-  /** The provider's card on the welcome step and the Connect page. */
+  /** The provider's card on the welcome step and the Connect page: titled by the company. */
   welcome: {
     name: string;
     testId: string;
@@ -104,7 +104,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     autoFlag: true,
     ListFoot: ClaudeListFoot,
     welcome: {
-      name: 'Claude',
+      name: 'Anthropic',
       testId: 'claude',
       Controls: WelcomeClaudeControls,
       installName: 'Claude Code',
@@ -121,10 +121,10 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     AddAccount: AddChatGPTAccount,
     autoFlag: false,
     welcome: {
-      name: 'ChatGPT and OpenAI',
+      name: 'OpenAI',
       testId: 'chatgpt',
       Controls: AddChatGPTAccount,
-      installName: 'ChatGPT',
+      installName: 'Codex',
       installTestId: 'codex',
     },
   }),

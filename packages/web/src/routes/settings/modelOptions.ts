@@ -45,7 +45,7 @@ export function useModelOptions(value: string): {
       (catalogue.status === 'idle' || catalogue.status === 'loading'),
     options: [...extra, ...catalogue.models],
     problem: noProvider
-      ? { kind: 'no-provider', text: 'Models appear once you connect an AI.' }
+      ? { kind: 'no-provider', text: 'Models appear once you connect a provider.' }
       : catalogueHost === null
         ? { kind: 'no-host', text: 'The model list isn’t available yet.' }
         : catalogue.status === 'error'

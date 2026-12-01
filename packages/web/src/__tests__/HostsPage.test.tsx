@@ -918,7 +918,7 @@ describe('no connected account on the new-chat screen', () => {
       </QueryClientProvider>,
     );
     const blocked = await screen.findByTestId('new-chat-setup-reason');
-    expect(blocked).toHaveTextContent('Connect an AI, Claude or ChatGPT, to send.');
+    expect(blocked).toHaveTextContent('Connect a provider to send.');
     expect(screen.queryByTestId('composer-signed-out')).toBeNull();
     expect(screen.getByTestId('new-chat-folder-pill')).toBeEnabled();
     expect(screen.queryByTestId('new-chat-model')).toBeNull();

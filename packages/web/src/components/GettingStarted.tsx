@@ -1,91 +1,221 @@
-// GettingStarted — the modal behind the sidebar's "Getting started" row and the
-// first-run intro's link. Stays reachable after the intro is dismissed.
+// Getting started — a compact card in the sidebar under search (`n of m`, a thin
+// bar, ×) that opens a panel listing the steps, each with its action and its own
+// × to drop it. Per-step dismissals and "hide for good" are account preferences
+// (shared settings `guideStepsDismissed`, `introDismissed`), so they follow the
+// person across devices. The card goes when every step is done or dropped.
 
 import type { JSX } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { GUIDE_ITEMS, GUIDE_PURPOSE, guideItemText, isGuideItemDone } from '../lib/guide.js';
-import { useGuideProgress } from '../lib/useGuideProgress.js';
-import { useExperimentalFeatures } from '../stores/preferencesStore.js';
+import { Check } from 'lucide-react';
+import { guideStepTitle, type GuideStepId } from '../lib/guide.js';
+import { openDictationSetup } from '../lib/dictationSetup.js';
+import { useGettingStarted } from '../lib/useGettingStarted.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { CloseIcon } from './icons.js';
 
-export function GettingStarted(): JSX.Element | null {
+export function GettingStartedCard(): JSX.Element | null {
+  // The live readings behind the steps are only taken while the card can show.
+  const loaded = usePreferencesStore((s) => s.loaded);
+  const hidden = usePreferencesStore((s) => s.preferences.introDismissed);
+  return loaded && !hidden ? <GettingStartedBody /> : null;
+}
+
+function GettingStartedBody(): JSX.Element | null {
+  const state = useGettingStarted();
   const open = useUiStore((s) => s.guideOpen);
   const setOpen = useUiStore((s) => s.setGuideOpen);
-  const navigate = useNavigate();
-  const progress = useGuideProgress();
-  const experimental = useExperimentalFeatures();
+  const pushError = useUiStore((s) => s.pushError);
+  const card = useRef<HTMLDivElement | null>(null);
+  const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open || !card.current) return;
+    const r = card.current.getBoundingClientRect();
+    setAnchor({ left: r.right + 8, top: r.top });
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setOpen(false);
-      }
+      if (e.key === 'Escape') setOpen(false);
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, setOpen]);
 
-  if (!open) return null;
+  // The panel is gone with the card: nothing left to list.
+  useEffect(() => {
+    if (!state.visible && open) setOpen(false);
+  }, [state.visible, open, setOpen]);
+
+  if (!state.visible) return null;
+  const hide = (): void => {
+    state
+      .hideForGood()
+      .catch((e: unknown) =>
+        pushError(
+          'Could not hide Getting started.',
+          undefined,
+          e instanceof Error ? e.message : String(e),
+        ),
+      );
+  };
   return (
-    <div className="cheat-sheet-overlay" data-testid="getting-started" role="dialog" aria-modal>
-      <div className="cheat-sheet-backdrop" onClick={() => setOpen(false)} aria-hidden />
-      <div className="cheat-sheet-card">
-        <header className="cheat-sheet-head">
-          <h2>Getting started</h2>
+    <>
+      <div
+        ref={card}
+        className="gs-card"
+        data-testid="getting-started-card"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            setOpen(!open);
+          }
+        }}
+      >
+        <div className="gs-head">
+          <span>Getting started</span>
+          <span className="gs-count">
+            <span data-testid="getting-started-count">
+              {state.doneCount} of {state.total}
+            </span>
+            <button
+              type="button"
+              className="gs-x"
+              data-testid="getting-started-hide"
+              aria-label="Hide Getting started"
+              onClick={(e) => {
+                e.stopPropagation();
+                hide();
+              }}
+            >
+              <CloseIcon />
+            </button>
+          </span>
+        </div>
+        <div
+          className="gs-bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={state.total}
+          aria-valuenow={state.doneCount}
+        >
+          <span style={{ width: `${(state.doneCount / state.total) * 100}%` }} />
+        </div>
+      </div>
+      {open && anchor
+        ? createPortal(
+            <>
+              <div className="gs-backdrop" onClick={() => setOpen(false)} aria-hidden />
+              <div
+                className="gs-panel"
+                data-testid="getting-started"
+                role="dialog"
+                aria-label="Getting started"
+                style={{ left: anchor.left, top: anchor.top }}
+              >
+                <div className="gs-title">
+                  <span>Getting started</span>
+                  <button
+                    type="button"
+                    className="set-btn ghost"
+                    data-testid="getting-started-hide-for-good"
+                    onClick={hide}
+                  >
+                    Hide for good
+                  </button>
+                </div>
+                {state.rows
+                  .filter((r) => !r.dismissed)
+                  .map((r) => (
+                    <GuideStepRow
+                      key={r.step.id}
+                      id={r.step.id}
+                      title={guideStepTitle(r.step, state.progress)}
+                      action={r.step.action}
+                      to={r.step.to}
+                      done={r.done}
+                      onDrop={() =>
+                        void state
+                          .dismissStep(r.step.id)
+                          .catch((e: unknown) =>
+                            pushError(
+                              'Could not drop that step.',
+                              undefined,
+                              e instanceof Error ? e.message : String(e),
+                            ),
+                          )
+                      }
+                      onClose={() => setOpen(false)}
+                    />
+                  ))}
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+function GuideStepRow({
+  id,
+  title,
+  action,
+  to,
+  done,
+  onDrop,
+  onClose,
+}: {
+  id: GuideStepId;
+  title: string;
+  action: string;
+  to: string | undefined;
+  done: boolean;
+  onDrop: () => void;
+  onClose: () => void;
+}): JSX.Element {
+  const navigate = useNavigate();
+  const go = (): void => {
+    onClose();
+    if (id === 'dictation') openDictationSetup(navigate);
+    else if (to) navigate(to);
+  };
+  return (
+    <div className="gs-row" data-testid={`guide-${id}`} data-done={done ? 'true' : undefined}>
+      <span className="gs-row-title">
+        {done ? (
+          <span className="gs-tick" aria-hidden>
+            <Check size={11} strokeWidth={3} />
+          </span>
+        ) : (
+          <span className="gs-dot" aria-hidden />
+        )}
+        {title}
+      </span>
+      {done ? null : (
+        <span className="gs-row-actions">
+          <button type="button" className="set-btn" data-testid={`guide-go-${id}`} onClick={go}>
+            {action}
+          </button>
           <button
             type="button"
-            className="cheat-sheet-close"
-            aria-label="close"
-            onClick={() => setOpen(false)}
+            className="gs-x"
+            data-testid={`guide-drop-${id}`}
+            aria-label={`Drop ${title}`}
+            onClick={onDrop}
           >
             <CloseIcon />
           </button>
-        </header>
-        <p className="guide-purpose">{GUIDE_PURPOSE}</p>
-        <ul className="guide-list">
-          {GUIDE_ITEMS.filter((item) => experimental || !item.experimental).map((item) => {
-            const done = isGuideItemDone(item.id, progress) && item.done !== undefined;
-            const text = done && item.done ? item.done : guideItemText(item, progress);
-            return (
-              <li
-                key={item.id}
-                className="guide-item"
-                data-testid={`guide-${item.id}`}
-                data-done={done ? 'true' : undefined}
-              >
-                <div>
-                  <div className="guide-title">
-                    {done ? (
-                      <span className="guide-tick" aria-hidden>
-                        ✓{' '}
-                      </span>
-                    ) : null}
-                    {text.title}
-                  </div>
-                  <div className="muted">{text.line}</div>
-                </div>
-                {item.to && !done ? (
-                  <button
-                    type="button"
-                    className="guide-go"
-                    data-testid={`guide-go-${item.id}`}
-                    onClick={() => {
-                      setOpen(false);
-                      navigate(item.to as string);
-                    }}
-                  >
-                    {item.id === 'connect' && progress.connected ? 'Add account' : item.action}
-                  </button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+        </span>
+      )}
     </div>
   );
 }

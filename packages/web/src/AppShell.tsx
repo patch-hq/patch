@@ -37,7 +37,6 @@ import { VoiceBar } from './components/VoiceBar.js';
 import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { VoicePermissionBanner } from './components/VoicePermissionBanner.js';
 import { ShortcutCheatSheet } from './components/ShortcutCheatSheet.js';
-import { GettingStarted } from './components/GettingStarted.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { TimeZoneOffer } from './components/TimeZoneOffer.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
@@ -877,7 +876,6 @@ export function AppShell(): JSX.Element {
         }}
       />
       <ShortcutCheatSheet />
-      <GettingStarted />
       <ConnectionDiagnosticsGate />
       <ErrorToasts />
       <SnoozeSheet />

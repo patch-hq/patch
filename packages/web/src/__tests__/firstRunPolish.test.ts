@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hasFirstReply } from '../lib/useGuideProgress.js';
-import { connectedNames, modelHint } from '../routes/WelcomeRoute.js';
+import { connectedNames } from '../routes/WelcomeRoute.js';
 import { usageCardSubtitle } from '../components/AccountUsageStrip.js';
 import { strayErrorText } from '../components/StrayProcessBar.js';
 import { showsOnlyChatlessPages, type PaneNode } from '../stores/layoutStore.js';
@@ -18,21 +18,10 @@ describe('first-run polish', () => {
   });
 
   it('names a connected account once', () => {
-    expect(connectedNames('Claude', [{ label: 'Claude', email: 'a@b.c' }])).toBe('a@b.c');
-    expect(connectedNames('Claude', [{ label: 'Claude' }])).toBe('Connected');
-    expect(connectedNames('Claude', [{ label: 'Work' }])).toBe('Work');
-  });
-
-  it('describes every Claude family', () => {
-    for (const id of [
-      'claude-fable-5-2',
-      'claude-opus-5-5',
-      'claude-sonnet-5-5',
-      'claude-haiku-5-5',
-    ]) {
-      expect(modelHint(id)).toBeTruthy();
-    }
-    expect(modelHint('claude-fable-5-2')).not.toBe(modelHint('claude-opus-5-5'));
+    expect(connectedNames('Anthropic', [{ label: 'Claude', email: 'a@b.c' }])).toBe('a@b.c');
+    expect(connectedNames('Anthropic', [{ label: 'Claude' }])).toBe('Connected');
+    expect(connectedNames('OpenAI', [{ label: 'ChatGPT' }])).toBe('Connected');
+    expect(connectedNames('Anthropic', [{ label: 'Work' }])).toBe('Work');
   });
 
   it('does not repeat the account name on the usage card', () => {

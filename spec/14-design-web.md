@@ -339,6 +339,22 @@ in-app link is swallowed rather than navigating (§ Links and the web panel).
   deleted, or gone) drops out of the selection rather than lingering as a
   phantom id.
 
+### Getting started
+
+A compact card in the sidebar under search replaces the intro that used to sit on the new-chat screen and the Getting started modal: `Getting started`, `n of m`, a thin progress bar and `×`. `n` counts done steps among those not dropped; `m` is the steps not dropped. Clicking the card opens a panel beside it listing the steps, each with its action button and, while it is not done, its own `×` to drop it; a done step shows a tick and no button. `Hide for good` on the panel and the card's `×` both hide the card for good. The card disappears when every step is done or dropped, and is absent until preferences have loaded.
+
+Steps, in order, with their button: `Connect a provider` (`Connect`, done once a provider is connected with usage left and Claude Code ready; connected but out of usage or without Claude Code reads as not done, with the honest wording), `Start a chat in a folder` (`Start`, done once a chat of the person's own has had a reply), `Pair your phone` (`Pair`, to Settings → Devices, done once a phone is among the account's devices), `Set up dictation` (`Set up`, opens the dictation setup window through `openDictationSetup`; until that window exists it opens Settings → Dictation, and the step has no reading of its own so it ends only when dropped), `Add a computer or server` (`Add`, to Settings → Hosts, done once more than one host is online).
+
+Dismissals are account preferences, so they follow the person across devices: shared settings `guideStepsDismissed` (the ids of dropped steps) and `introDismissed` (hide for good). Both are written through the preferences store; a failed save is shown, not swallowed.
+
+### New chat with no folder
+
+With no folder chosen the new-chat area asks `Which folder should we work in?` with `Choose a folder` (opens the picker) and `Home folder` (the host user's home, when the host answers). It replaces the empty-state graphic until a folder is chosen. The composer placeholder reads `Choose a folder to start`. Sending without a folder opens the picker rather than showing an error.
+
+### Sidebar with no chats
+
+A quiet icon and `No chats yet`; no link and no instruction. The view, grouping and sort controls are hidden while there are no chats. The new-chat usage meter reads `Not used yet` for a connected account that has reported nothing.
+
 ### Chat search
 
 The sidebar's search field (`Search chats…`) searches every chat on every host, by name and by what was said (`04-chats-and-folders.md` § Search). From two characters, the scrolling middle band shows results in place of the chat list; the fixed bands stay as they are. Clearing the field, or Escape in it, restores the list. Pressing a result also clears the field: it opens that chat AND restores the list, rather than leaving the sidebar stuck on a stale search.

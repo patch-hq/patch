@@ -212,7 +212,7 @@ export function ModelPicker({
       ) : null}
       {noProvider ? (
         <div className="model-popup-status" data-testid="model-popup-no-provider">
-          Models appear once you connect an AI.
+          Models appear once you connect a provider.
         </div>
       ) : catalog.status === 'error' ? (
         <div className="model-popup-status" data-testid="model-popup-error">

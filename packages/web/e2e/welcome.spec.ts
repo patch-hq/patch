@@ -79,11 +79,11 @@ test('this computer: every step, each choice written where Settings writes it', 
   await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
   await skipMachines(page);
 
-  // 1. Connect an AI — Claude in the browser, the code pasted back.
+  // 1. Connect a provider — Claude in the browser, the code pasted back.
   await expect(page.getByTestId('welcome-providers')).toBeVisible();
-  await expect(page.getByTestId('welcome-next')).toHaveCount(0);
-  // One dot per step this computer can have: where agents run, AI, permissions,
-  // model, keep running, phone. The bar is the same length before and after an AI connects.
+  await expect(page.getByTestId('welcome-next')).toBeDisabled();
+  // One dot per step this computer can have: where agents run, AI,
+  // permissions, model, keep running, phone. The bar is the same length before and after an AI connects.
   await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(6);
   await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(2);
   await expect(page.getByTestId('welcome-claude-plans')).toHaveCount(0);
@@ -160,10 +160,15 @@ test('this computer: every step, each choice written where Settings writes it', 
   );
   await expect(page.getByTestId('welcome-qr')).toHaveCount(0);
   await expect(page.getByTestId('welcome-phone')).toContainText(
-    'Scan with your phone’s camera to get the Android app.',
+    'Scan with your phone’s camera, or',
   );
-  await expect(page.getByTestId('welcome-phone')).toContainText('iPhone isn’t available yet');
-  await expect(page.getByTestId('welcome-skip')).toHaveText('No phone, skip');
+  await expect(page.getByTestId('welcome-phone')).not.toContainText('iPhone');
+  await expect(page.getByTestId('welcome-apk-link')).toHaveText('Download for Android');
+  await expect(page.getByTestId('welcome-apk-link')).toHaveAttribute(
+    'href',
+    'https://github.com/patch-hq/patch/releases/latest/download/Patch-android.apk',
+  );
+  await expect(page.getByTestId('welcome-skip')).toHaveText('Later');
   await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(6);
   await shot(page, '6-phone');
   await page.getByTestId('welcome-next').click();
@@ -173,15 +178,15 @@ test('this computer: every step, each choice written where Settings writes it', 
     'data-payload',
     'patch-pair://?nonce=n1&relay=wss://relay.example&ch=c&pk=k',
   );
-  await expect(page.getByTestId('welcome-phone')).toContainText(
-    'Open Patch on your phone and scan this code.',
-  );
+  await expect(page.getByTestId('welcome-phone')).toContainText('Open Patch on your phone');
+  await expect(page.getByTestId('welcome-phone')).toContainText('Point it at this code');
+  await expect(page.getByTestId('welcome-waiting')).toHaveText('Waiting for your phone');
   await shot(page, '6c-phone-pair');
   // Back from the pairing code returns to the app download, not the step before.
   await page.getByTestId('welcome-back').click();
   await expect(page.getByTestId('welcome-phone')).toHaveAttribute('data-phase', 'app');
   await page.getByTestId('welcome-next').click();
-  await page.getByTestId('welcome-next').click();
+  await page.getByTestId('welcome-skip').click();
   // Setup ends on a new chat, ready to type into — not the Manager.
   await expect(page.getByTestId('welcome-finished')).toBeAttached();
 });
@@ -199,11 +204,11 @@ test('nothing connected: skipping says once what it costs, there is no model ste
   // AI, permissions, model, phone: the model step keeps its dot so the bar is a
   // fixed length, though with no AI it is skipped (checked below).
   await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(4);
-  // The cost of skipping is on screen before the click, and one click skips.
-  await expect(page.getByTestId('welcome-skip-note')).toHaveText(
-    'Chats won’t run until you connect an AI. You can do it later from the banner in any chat.',
-  );
-  await expect(page.getByTestId('welcome-next')).toHaveCount(0);
+  // No plans note and no warning: Later is a real button, and one click skips.
+  await expect(page.getByTestId('welcome-plans-note')).toHaveCount(0);
+  await expect(page.getByTestId('welcome-skip-note')).toHaveCount(0);
+  await expect(page.getByTestId('welcome-skip')).toHaveText('Later');
+  await expect(page.getByTestId('welcome-next')).toBeDisabled();
   await shot(page, '2d-skipped');
   await page.getByTestId('welcome-skip').click();
 
@@ -220,7 +225,7 @@ test('nothing connected: skipping says once what it costs, there is no model ste
 
   await expect(page.getByTestId('welcome-model')).toHaveCount(0);
   await expect(page.getByTestId('welcome-phone')).toBeVisible();
-  await expect(page.getByTestId('welcome-skip')).toHaveText('No phone, skip');
+  await expect(page.getByTestId('welcome-skip')).toHaveText('Later');
   await expect(page.getByTestId('welcome-apk-qr')).toHaveAttribute('width', /\d+/);
   await shot(page, '6b-phone-nothing-connected');
   await page.getByTestId('welcome-skip').click();
@@ -265,10 +270,10 @@ test('ChatGPT only: the model step offers ChatGPT models and moves every chat de
 
   await expect(page.getByTestId('welcome-model')).toBeVisible();
   await expect(page.getByTestId('welcome-model-openai/gpt-5.2')).toBeVisible();
-  // One recommended model per provider; the others are one click down.
-  await expect(page.getByTestId('welcome-model-openai/gpt-5.2-mini')).toHaveCount(0);
-  await page.getByTestId('welcome-model-more').click();
+  // OpenAI's models, names only; nothing needs a click to reach.
   await expect(page.getByTestId('welcome-model-openai/gpt-5.2-mini')).toBeVisible();
+  await expect(page.getByTestId('welcome-model-more')).toHaveCount(0);
+  await expect(page.getByTestId('welcome-model')).not.toContainText('Recommended');
   await expect(page.getByTestId('welcome-model-claude-opus-5')).toHaveCount(0);
   // The Claude default could not run, so the recommended ChatGPT model reads as
   // chosen; picking another moves the chat default, the jobs' and the Manager's.
@@ -406,9 +411,7 @@ test('a finished Claude Code install says so briefly instead of vanishing', asyn
   await expect(page.getByTestId('welcome-claude-installing')).toBeVisible();
   await reportHost(page, { backends: [{ ...claude, state: 'present', version: '2.1.0' }] });
   await expect(page.getByTestId('welcome-claude-installing')).toHaveCount(0);
-  await expect(page.getByTestId('welcome-claude-installed')).toHaveText(
-    'Claude Code is installed.',
-  );
+  await expect(page.getByTestId('welcome-claude-installed')).toHaveText('Claude Code installed');
   await shot(page, '2e-claude-code-installed');
   await expect(page.getByTestId('welcome-claude-installed')).toHaveCount(0, { timeout: 15_000 });
 });
@@ -431,4 +434,27 @@ test('a refused Claude code says why and can be tried again', async ({ page }) =
   await page.getByTestId('claude-signin-finish').click();
   await expect(page.getByTestId('claude-signin-error')).toContainText('refused the code');
   await expect(page.getByTestId('claude-signin-code')).toBeEnabled();
+});
+
+test('at phone width the card fills the screen and nothing overflows', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await stub(page, { secrets: { claude: [{ id: 'c1', label: 'Claude 1', connected: true }] } });
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  for (const id of ['welcome-providers', 'welcome-permissions', 'welcome-model', 'welcome-phone']) {
+    await expect(page.getByTestId(id)).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
+    await shot(page, `phone-width-${id}`);
+    if (id !== 'welcome-phone') await page.getByTestId('welcome-next').click();
+  }
+  await page.getByTestId('welcome-next').click();
+  await expect(page.getByTestId('welcome-qr')).toBeVisible();
+  await shot(page, 'phone-width-pair');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBe(0);
 });

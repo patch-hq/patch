@@ -16,6 +16,10 @@ The server is the credential authority. It holds a signing key and issues every 
 
 Every surface is equal: each holds its own revocable credential, and any linked surface can link another.
 
+## Naming
+
+Everywhere a person reads, providers are the companies (Anthropic, OpenAI); sign-in and accounts are the products (Claude, ChatGPT); Claude Code and Codex are the agent tools that run the work. The buttons read `Sign in with Claude` and `Sign in with ChatGPT`, a provider's card is titled `Anthropic` or `OpenAI`, and the keys are `Anthropic API key` and `OpenAI API key`. "Connect an AI" is `Connect a provider`.
+
 ## Backend credentials
 
 A provider is signed in once in Patch and is then available on every host, including hosts added or reconnected later. A backend authenticates against the user's own subscription or account rather than a Patch-held key. Each provider holds an ordered list of named accounts. Accounts, their order and each provider's account strategy are shared settings, held on the server (`01-server.md` § Settings); credentials are stored there encrypted at rest and handed to hosts over their host link. No account names a host and no host has accounts of its own, with one exception: a Claude on Amazon Bedrock account runs on one host's AWS profile and names that host.
