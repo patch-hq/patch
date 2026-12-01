@@ -10,7 +10,12 @@
 // the account's.
 
 import { create } from 'zustand';
-import { DEFAULT_SHARED_SETTINGS, ACCOUNT_PROVIDERS, modelAccountConnected } from '@patch/wire';
+import {
+  DEFAULT_SHARED_SETTINGS,
+  ACCOUNT_PROVIDERS,
+  modelAccountConnected,
+  withDisplayLabels,
+} from '@patch/wire';
 import { setAutoUpdateHosts } from '../lib/autoUpdatePref.js';
 import { api, type AccountPreferences, type SharedState } from '../api/rest.js';
 
@@ -57,6 +62,13 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
+/** Account labels as shown: the agreed names (spec/10 § Naming), the stored ones untouched. */
+function showAgreedNames<S extends { secrets: Parameters<typeof withDisplayLabels>[0] }>(
+  shared: S,
+): S {
+  return { ...shared, secrets: withDisplayLabels(shared.secrets) };
+}
+
 export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   preferences: DEFAULT_PREFERENCES,
   loaded: false,
@@ -65,7 +77,8 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
     set({ preferences, loaded: true });
   },
   apply(state) {
-    const { settings, ...shared } = state;
+    const { settings, ...raw } = state;
+    const shared = showAgreedNames(raw);
     // A reply can race a push; the higher version is the later state.
     const current = get().shared;
     if (current !== null && current.version > shared.version) return;
@@ -85,7 +98,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
     }
     set({
       preferences: settings.preferences,
-      ...(settings.shared ? { shared: settings.shared } : {}),
+      ...(settings.shared ? { shared: showAgreedNames(settings.shared) } : {}),
       loaded: true,
     });
   },

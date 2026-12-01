@@ -331,6 +331,23 @@ test('model step shows no option, and Continue is disabled, until the real list 
   await expect(page.getByTestId('welcome-next')).toBeEnabled();
 });
 
+test('a computer that joined an existing Patch has Keep Patch running, but no where-agents-run step', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 960, height: 720 });
+  await localShell(page);
+  await stub(page);
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=joined');
+  await expect(page.getByTestId('machines-step')).toHaveCount(0);
+  await expect(page.getByTestId('welcome-providers')).toBeVisible();
+  // AI, permissions, keep running, phone (no model step with nothing connected).
+  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(5);
+  await page.getByTestId('welcome-skip').click();
+  await page.getByTestId('welcome-next').click();
+  await expect(page.getByTestId('welcome-keep-running')).toBeVisible();
+  await expect(page.getByTestId('welcome-open-at-login').locator('input')).toBeChecked();
+});
+
 test('own server: no keep-running step, and the AI step can be skipped', async ({ page }) => {
   await stub(page, { secrets: { claude: [{ id: 'c1', label: 'Claude 1', connected: true }] } });
   await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
@@ -375,6 +392,18 @@ test('a host installing Claude Code says so, and a failed install shows why', as
   const claude = { id: 'claude-code', label: 'Claude Code', version: null };
   await reportHost(page, { backends: [{ ...claude, state: 'installing' }] });
   await expect(page.getByTestId('welcome-claude-installing')).toBeVisible();
+  // The card reads the bell's task: one source for both.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as { __appTasks: { getState: () => { tasks: { id: string }[] } } }
+        ).__appTasks
+          .getState()
+          .tasks.map((t) => t.id.split(':')[0]),
+      ),
+    )
+    .toEqual(['backend']);
   await reportHost(page, {
     backends: [{ ...claude, state: 'failed', error: 'Installing Claude Code failed (6): curl' }],
   });

@@ -44,6 +44,8 @@ import {
   usePreferencesStore,
 } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
+import { useAppTasksStore } from '../stores/appTasksStore.js';
+import { backendTaskId } from '../lib/backendTasks.js';
 import { noUsageText, useBackendLimit } from '../lib/accountLimits.js';
 import { MachinesStep } from './welcome/MachinesStep.js';
 import { usePairedPhone } from '../lib/usePairedPhone.js';
@@ -74,8 +76,10 @@ interface StepProps {
 
 /** What decides which steps this computer has. */
 interface SlotContext {
-  /** This computer runs Patch itself, so there is something to keep running. */
+  /** This computer runs the server itself, so the step choosing where agents run applies. */
   local: boolean;
+  /** This computer runs a host (its own server, or joined an existing Patch), so there is something to keep running. */
+  runsHost: boolean;
   /** A Mac shell can ask the system for notifications. */
   canAskNotifications: boolean;
 }
@@ -88,7 +92,7 @@ export function welcomeSlots(ctx: SlotContext): StepId[] {
     'permissions',
     'model',
     ...(ctx.canAskNotifications ? (['notifications'] as const) : []),
-    ...(ctx.local ? (['keep-running'] as const) : []),
+    ...(ctx.runsHost ? (['keep-running'] as const) : []),
     'phone',
   ];
 }
@@ -120,9 +124,13 @@ export function useConnectedProviderIds(): string[] {
 export function WelcomeRoute(): JSX.Element {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  // The shell says whether this computer runs Patch itself; only then is there
-  // anything to keep running.
-  const local = params.get('machine') === 'local' && getDesktopBridge()?.keepRunning !== undefined;
+  // The shell says whether this computer runs the server (`local`) or joined an
+  // existing Patch (`joined`); either way it runs a host, so there is something
+  // to keep running. Only `local` chooses where agents run.
+  const machine = params.get('machine');
+  const hasKeepRunning = getDesktopBridge()?.keepRunning !== undefined;
+  const local = machine === 'local' && hasKeepRunning;
+  const runsHost = (machine === 'local' || machine === 'joined') && hasKeepRunning;
   // With no AI connected there is no model to choose, so the step is left out.
   // Connecting one on the first step brings it back, which the dots then show.
   const anyAI = usePreferencesStore((s) => anyProviderConnected(s.shared)) === true;
@@ -130,7 +138,7 @@ export function WelcomeRoute(): JSX.Element {
   const canAskNotifications = getDesktopBridge()?.askNotifications !== undefined;
   // Every step this computer can have, in order. The dots count these, so the
   // bar is the same length whether or not an AI is connected yet.
-  const slots = welcomeSlots({ local, canAskNotifications });
+  const slots = welcomeSlots({ local, runsHost, canAskNotifications });
   // The steps actually shown: with no AI connected there is no model to choose.
   const steps = slots.filter((s) => s !== 'model' || anyAI);
   const [index, setIndex] = useState(0);
@@ -339,7 +347,13 @@ function InstallStatus({
     host: h,
     backend: h.host?.backends.find((b) => b.id === backendId),
   }));
-  const installing = entries.some((e) => e.backend?.state === 'installing');
+  // Progress is the bell's: the card reads the same task row the host's report feeds.
+  const installing = useAppTasksStore((s) =>
+    s.tasks.some(
+      (t) =>
+        t.state === 'running' && online.some((h) => t.id === backendTaskId(h.hostId, backendId)),
+    ),
+  );
   const failed = entries.find((e) => e.backend?.state === 'failed');
   const installed = useJustInstalled(installing, failed !== undefined);
   return (

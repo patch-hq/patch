@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GettingStartedCard } from '../components/GettingStarted.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 import { api } from '../api/rest.js';
 
 function renderCard(): ReturnType<typeof render> {
@@ -19,19 +20,62 @@ function renderCard(): ReturnType<typeof render> {
 }
 
 beforeEach(() => {
+  usePresenceStore.setState({ hosts: {} } as never);
   useUiStore.setState({ guideOpen: false });
   usePreferencesStore.setState({
-    preferences: DEFAULT_PREFERENCES,
+    // Dictation on Deepgram with no key saved: not ready, so its step is open.
+    preferences: {
+      ...DEFAULT_PREFERENCES,
+      voiceConfig: {
+        ...DEFAULT_PREFERENCES.voiceConfig,
+        dictation: { ...DEFAULT_PREFERENCES.voiceConfig.dictation, computer: 'deepgram' },
+      },
+    },
     loaded: true,
-    shared: { secrets: { claude: [], codex: [] } },
+    shared: { secrets: { claude: [], codex: [], providerKeys: [] } },
   } as never);
   vi.spyOn(api, 'settings').mockResolvedValue({ account: null, devices: [] } as never);
 });
 
 describe('getting started card', () => {
+  it('Set up dictation opens the real setup window and the step ticks when dictation is ready', async () => {
+    const { useFeatureSetupStore } = await import('../stores/featureSetupStore.js');
+    useFeatureSetupStore.setState({ request: null } as never);
+    renderCard();
+    fireEvent.click(await screen.findByTestId('getting-started-card'));
+    fireEvent.click(await screen.findByTestId('guide-go-dictation'));
+    expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'dictation' });
+  });
+
+  it('ticks the dictation step once dictation is ready on this device', async () => {
+    // A key engine whose key the account holds is ready: the step needs no dropping.
+    usePreferencesStore.setState({
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        voiceConfig: {
+          ...DEFAULT_PREFERENCES.voiceConfig,
+          dictation: { ...DEFAULT_PREFERENCES.voiceConfig.dictation, computer: 'deepgram' },
+        },
+      },
+      shared: { secrets: { claude: [], codex: [], providerKeys: [{ id: 'deepgram', set: true }] } },
+    } as never);
+    usePresenceStore.setState({
+      hosts: {
+        h1: {
+          hostId: 'h1',
+          online: true,
+          host: { hostName: 'Studio', voiceLocal: {}, components: [], backends: [] },
+        },
+      },
+    } as never);
+    renderCard();
+    fireEvent.click(await screen.findByTestId('getting-started-card'));
+    expect(await screen.findByTestId('guide-dictation')).toHaveAttribute('data-done', 'true');
+  });
+
   it('counts what is done and opens the panel', async () => {
     usePreferencesStore.setState({
-      shared: { secrets: { claude: [{ connected: true }], codex: [] } },
+      shared: { secrets: { claude: [{ connected: true }], codex: [], providerKeys: [] } },
     } as never);
     renderCard();
     expect(await screen.findByTestId('getting-started-count')).toHaveTextContent('1 of 5');
@@ -96,7 +140,7 @@ describe('getting started card', () => {
     expect(screen.queryByTestId('getting-started-card')).toBeNull();
   });
 
-  it('opens Settings → Dictation for the dictation step until the setup window exists', async () => {
+  it('closes the panel when Set up dictation is pressed', async () => {
     renderCard();
     fireEvent.click(await screen.findByTestId('getting-started-card'));
     fireEvent.click(await screen.findByTestId('guide-go-dictation'));

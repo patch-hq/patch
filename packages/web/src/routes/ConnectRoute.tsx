@@ -1,4 +1,4 @@
-// Connect an AI, from anywhere a chat can't run (spec/14 § Signing in). Every
+// Connect a provider, from anywhere a chat can't run (spec/14 § Signing in). Every
 // "Sign in" in the app — the not-signed-in banner, the new-chat notice, the
 // composer, a turn that failed for want of a login — comes here, so the first
 // thing on screen is the sign-in itself rather than a settings page with the

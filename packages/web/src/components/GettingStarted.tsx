@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { guideStepTitle, type GuideStepId } from '../lib/guide.js';
-import { openDictationSetup } from '../lib/dictationSetup.js';
+import { openFeatureSetup } from '../lib/featureSetup.js';
 import { useGettingStarted } from '../lib/useGettingStarted.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -185,7 +185,7 @@ function GuideStepRow({
   const navigate = useNavigate();
   const go = (): void => {
     onClose();
-    if (id === 'dictation') openDictationSetup(navigate);
+    if (id === 'dictation') openFeatureSetup('dictation');
     else if (to) navigate(to);
   };
   return (

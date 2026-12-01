@@ -241,7 +241,7 @@ build and verifies it against its manifest before the installer registers the
 machine through the relay and leaves the host dialling its server through it
 (`02-host.md` § Installation). The script hands the installer the size of the
 download, and the installer reports its stages (connected, download, start) to
-the server for the surface to show.
+the server for the surface to show. The download itself runs in the script, before any Node code exists, so it cannot report live: the size appears once it has finished.
 
 The agent backend, the large voice weights (Kokoro TTS, local Whisper) and Python
 stay outside the artifact and are provisioned on the host (`02-host.md`). Voice

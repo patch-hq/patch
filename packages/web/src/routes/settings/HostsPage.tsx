@@ -22,6 +22,8 @@ import {
 import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { JoinPanel, useJoin } from '../../components/AddMachine.js';
+import { useAppTasksStore } from '../../stores/appTasksStore.js';
+import { componentTaskId } from '../../lib/componentTasks.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
@@ -116,6 +118,10 @@ export function HostsPage(): JSX.Element {
   );
 }
 
+function downloadingLabel(task: { progress: number | null } | undefined): string {
+  return task?.progress == null ? 'Downloading' : `Downloading ${Math.round(task.progress * 100)}%`;
+}
+
 function disconnectLabel(d: NonNullable<HostPresence['host']>['lastDisconnect'] & object): string {
   if (d.cause === 'sleep') return `Host slept for ${d.sleptSeconds ?? 0}s`;
   if (d.cause === 'server-restart') return 'Server restarted';
@@ -188,6 +194,8 @@ function HostListRow({
 }
 
 function HostDetail({ host }: { host: HostPresence }): JSX.Element {
+  // Component downloads are the bell's tasks; this page reads the same rows.
+  const tasks = useAppTasksStore((s) => s.tasks);
   const pushError = useUiStore((s) => s.pushError);
   const navigate = useNavigate();
   const report = host.host;
@@ -460,8 +468,10 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
                 testid={`host-${host.hostId}-component-${c.id}`}
                 title={COMPONENT_NAME[c.id] ?? c.label}
                 sub={[
-                  c.state === 'downloading' && c.progress !== undefined
-                    ? `Downloading ${Math.round(c.progress * 100)}%`
+                  c.state === 'downloading'
+                    ? downloadingLabel(
+                        tasks.find((t) => t.id === componentTaskId(host.hostId, c.id)),
+                      )
                     : componentStateLabel(c.state),
                   c.state === 'not-installed' ? sizeLabel(c.bytes) : null,
                   c.error ?? null,

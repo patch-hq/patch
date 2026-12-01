@@ -7,6 +7,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { GUIDE_STEPS, isGuideItemDone, type GuideProgress, type GuideStep } from './guide.js';
 import { usePairedPhone } from './usePairedPhone.js';
 import { useGuideProgress } from './useGuideProgress.js';
+import { useDictationReady } from './useDictationReady.js';
 
 export interface GuideRow {
   step: GuideStep;
@@ -38,7 +39,17 @@ export function useGettingStarted(): GettingStartedState {
   const onlineHosts = usePresenceStore(
     (s) => Object.values(s.hosts).filter((h) => h.online).length,
   );
-  const progress: GuideProgress = { ...base, phonePaired, hasOtherMachine: onlineHosts > 1 };
+  // No host has reported yet means the engine's needs cannot be read: not ready,
+  // rather than ticking a step that then unticks.
+  const reported = usePresenceStore((s) => Object.values(s.hosts).some((h) => h.online && h.host));
+  const dictation = useDictationReady();
+  const dictationReady = !dictation.needsSetup && (dictation.engine === 'local' || reported);
+  const progress: GuideProgress = {
+    ...base,
+    phonePaired,
+    hasOtherMachine: onlineHosts > 1,
+    dictationReady,
+  };
   const rows = GUIDE_STEPS.map((step) => ({
     step,
     done: isGuideItemDone(step.id, progress),
