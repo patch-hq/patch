@@ -65,6 +65,24 @@ test('says why when the server refuses the code', async () => {
   );
 });
 
+test('a body the server rejects says the two are on different versions, naming the field', async () => {
+  answer = {
+    status: 400,
+    body: {
+      error: 'invalid body',
+      issues: [{ path: ['deviceId'], message: "Unrecognized key: 'deviceId'" }],
+    },
+  };
+  const uri = encodePairingUri({ nonce: 'n1', server: origin });
+  await assert.rejects(
+    joinServer(uri, { label: 'Mac', deviceId: 'd1' }),
+    (e: Error) =>
+      /different versions/.test(e.message) &&
+      e.message.includes("deviceId: Unrecognized key: 'deviceId'") &&
+      !/^invalid body$/.test(e.message),
+  );
+});
+
 test('says so when the server cannot be reached', async () => {
   await assert.rejects(
     joinServer(encodePairingUri({ nonce: 'n', server: 'http://127.0.0.1:1' }), {

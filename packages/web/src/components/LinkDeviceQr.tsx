@@ -42,6 +42,9 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
   });
 
   const payload = data ? buildPairingPayload(data) : null;
+  // "Copied" until the code changes (it is re-minted before it expires).
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setCopied(false), [payload]);
 
   useEffect(() => {
     if (!payload || !canvasRef.current) return;
@@ -112,9 +115,11 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
               type="button"
               className="set-btn"
               data-testid="link-device-copy"
-              onClick={() => void navigator.clipboard.writeText(payload)}
+              onClick={() =>
+                void navigator.clipboard.writeText(payload).then(() => setCopied(true))
+              }
             >
-              Copy code
+              {copied ? 'Copied' : 'Copy code'}
             </button>
           ) : null}
         </div>

@@ -41,6 +41,41 @@ describe('setup notifications step', () => {
     await screen.findByTestId('welcome-phone');
   });
 
+  it('going back to the step after asking shows it done, and does not ask again', async () => {
+    let asked = false;
+    const ask = vi.fn().mockImplementation(() => {
+      asked = true;
+      return Promise.resolve();
+    });
+    (window as unknown as { patch: unknown }).patch = {
+      askNotifications: ask,
+      notificationsAsked: () => Promise.resolve(asked),
+    };
+    usePreferencesStore.setState({ loaded: true });
+    setSharedAccounts({ claude: [{ connected: false }], codex: [{ connected: false }] });
+    render(
+      <MemoryRouter>
+        <WelcomeRoute />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByTestId('welcome-skip')); // providers
+    await waitFor(() =>
+      expect((screen.getByTestId('welcome-next') as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(screen.getByTestId('welcome-next')); // permissions
+    await screen.findByTestId('welcome-notifications');
+    fireEvent.click(screen.getByTestId('welcome-next')); // Turn on notifications
+    await screen.findByTestId('welcome-notifications-where');
+    fireEvent.click(screen.getByTestId('welcome-next')); // Continue
+    await screen.findByTestId('welcome-phone');
+    fireEvent.click(screen.getByTestId('welcome-back'));
+    // Back on the step: done, Continue offered, no second ask.
+    await screen.findByTestId('welcome-notifications-done');
+    expect(screen.getByTestId('welcome-next')).toHaveTextContent('Continue');
+    expect(screen.queryByTestId('welcome-skip')).toBeNull();
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
   it('has no such step where the shell cannot ask', () => {
     setSharedAccounts({ claude: [{ connected: true }] });
     render(

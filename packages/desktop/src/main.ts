@@ -2244,11 +2244,16 @@ function setupAutoUpdater(): void {
   ipcMain.on('patch:local-stt:cancel', () => localStt.cancel());
   // The welcome page's notifications step: macOS asks when an app first posts
   // one, so this posts it, once per device, at the moment the page explains why.
+  const notificationAskedFile = (): string =>
+    join(app.getPath('userData'), 'notification-permission-asked.json');
+  // Whether macOS has been asked already, so going back to the step (or running
+  // setup again) shows it done rather than offering to ask a second time.
+  ipcMain.handle('patch:notifications:asked', () => existsSync(notificationAskedFile()));
   ipcMain.handle('patch:notifications:ask', () => {
     if (QUIET) return;
     askNotificationPermissionOnce({
       platform: process.platform,
-      file: join(app.getPath('userData'), 'notification-permission-asked.json'),
+      file: notificationAskedFile(),
       show: () =>
         new Notification({
           title: 'Patch notifications are on',

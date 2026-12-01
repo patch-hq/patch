@@ -101,6 +101,27 @@ const ClientTypeSchema = z.enum([
  */
 const DeviceIdSchema = z.string().min(1).max(128);
 
+/**
+ * Apps released before devices had an identity (desktop and Android up to
+ * 1.1.2049) pair without a `deviceId`. The server no longer serves them — their
+ * `hello` is closed as too old — so pairing refuses them too, but in words they
+ * show as they are, rather than the schema's bare "invalid body".
+ */
+export const PAIRING_CLIENT_TOO_OLD =
+  'This version of Patch is too old to join this server. Update it to the latest release, then pair again.';
+
+/** A pairing body that is whole but for the `deviceId` an old app never sends. */
+function lacksDeviceId(body: unknown): boolean {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    'nonce' in body &&
+    'devicePublicKey' in body &&
+    'clientType' in body &&
+    !('deviceId' in body)
+  );
+}
+
 const AccountBootstrapBody = z
   .object({
     clientType: ClientTypeSchema,
@@ -497,6 +518,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const account = deps.registry.getAccount();
       if (!account) {
         return reply.code(400).send({ error: 'no account bootstrapped' });
+      }
+      if (lacksDeviceId(req.body)) {
+        return reply.code(400).send({ error: PAIRING_CLIENT_TOO_OLD });
       }
       const parsed = PairCompleteBody.safeParse(req.body);
       if (!parsed.success) {

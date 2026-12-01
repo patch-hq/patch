@@ -103,8 +103,11 @@ describe('LinkDeviceQr', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     renderWithClient();
     await waitFor(() => expect(screen.getByTestId('link-device-nonce')).toHaveTextContent(uri));
+    expect(screen.getByTestId('link-device-copy')).toHaveTextContent('Copy code');
     screen.getByTestId('link-device-copy').click();
     expect(writeText).toHaveBeenCalledWith(uri);
+    // The button answers, so the person knows it worked.
+    await waitFor(() => expect(screen.getByTestId('link-device-copy')).toHaveTextContent('Copied'));
   });
 
   // spec/05 § Canonical QR payload — the code is the server's to make: it knows

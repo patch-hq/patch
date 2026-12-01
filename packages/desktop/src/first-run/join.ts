@@ -27,6 +27,23 @@ export interface Joined {
 interface PairCompleteBody {
   credential?: string;
   error?: string;
+  issues?: { path?: (string | number)[]; message?: string }[];
+}
+
+/**
+ * What a refused pairing says. A body the server's schema rejects is almost
+ * always the two ends being on different releases, so it says that, naming the
+ * fields, instead of the server's bare "invalid body".
+ */
+export function refusalMessage(status: number, answer: PairCompleteBody): string {
+  if (answer.error === 'invalid body') {
+    const fields = (answer.issues ?? [])
+      .map((i) => [i.path?.join('.'), i.message].filter(Boolean).join(': '))
+      .filter((f) => f !== '');
+    const detail = fields.length > 0 ? ` (${fields.join('; ')})` : '';
+    return `This app and the other Patch are on different versions${detail}. Update both to the latest release, then connect again.`;
+  }
+  return answer.error ?? `The server refused the code (HTTP ${status})`;
 }
 
 export async function joinServer(input: string, opts: JoinOptions): Promise<Joined> {
@@ -71,8 +88,7 @@ export async function joinServer(input: string, opts: JoinOptions): Promise<Join
     }
   }
 
-  if (status !== 200)
-    throw new Error(answer.error ?? `The server refused the code (HTTP ${status})`);
+  if (status !== 200) throw new Error(refusalMessage(status, answer));
   if (!answer.credential) throw new Error('The server accepted the code but sent no credential');
   const connection: Connection = code.relay
     ? { mode: 'relay', relay: code.relay, port: await (opts.bridgePort ?? freePort)() }

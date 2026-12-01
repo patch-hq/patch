@@ -532,15 +532,26 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
 }
 
 function NotificationsStep({ onNext }: { onNext: () => void }): JSX.Element {
-  const ask = getDesktopBridge()?.askNotifications;
+  const bridge = getDesktopBridge();
+  const ask = bridge?.askNotifications;
   const [error, setError] = useState<string | null>(null);
-  const [asked, setAsked] = useState(false);
+  // 'before' = asked on an earlier visit (going back, or setup run again): the
+  // step reads as done, with no "just sent" note.
+  const [asked, setAsked] = useState<false | 'now' | 'before'>(false);
+  useEffect(() => {
+    void bridge
+      ?.notificationsAsked?.()
+      .then((already) => {
+        if (already) setAsked((a) => a || 'before');
+      })
+      .catch((e: Error) => setError(e.message));
+  }, [bridge]);
   const allow = (): void => {
     if (!ask) return;
     // macOS shows its own permission prompt now, while this explains why. It is
     // only a banner in the corner, so wait for the person to say they answered.
     void ask()
-      .then(() => setAsked(true))
+      .then(() => setAsked('now'))
       .catch((e: Error) => setError(e.message));
   };
   return (
@@ -550,7 +561,12 @@ function NotificationsStep({ onNext }: { onNext: () => void }): JSX.Element {
         Patch can notify you when an agent finishes or is waiting for an answer. macOS will ask you
         to allow this.
       </p>
-      {asked ? (
+      {asked === 'before' ? (
+        <p className="welcome-ok" data-testid="welcome-notifications-done">
+          Notifications set up
+        </p>
+      ) : null}
+      {asked === 'now' ? (
         <p className="welcome-note" data-testid="welcome-notifications-where">
           Patch just sent a test notification: “Patch notifications are on”. macOS shows the request
           as a banner in the top-right corner of the screen. Choose Options, then Allow.

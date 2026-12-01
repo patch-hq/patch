@@ -1338,7 +1338,9 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
   reporting; with a
   Link a device QR (`POST /api/auth/pair/start`; `10-auth.md` § Surface
   linking) drawing the code the server issued — its public address, or its
-  relay (`05-surfaces.md` § Canonical QR payload). Available from any surface. The registered Android-device count is
+  relay (`05-surfaces.md` § Canonical QR payload), with the code as text and a
+  Copy code button that reads `Copied` once it has copied, until the code is
+  renewed. Available from any surface. The registered Android-device count is
   a value in this section rather than a section of its own: push registration
   belongs to the surfaces it is about, not to a heading stating a bare number.
   No register control on web/desktop (registering here can't work); a real

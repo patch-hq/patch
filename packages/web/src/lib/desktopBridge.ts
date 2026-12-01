@@ -172,6 +172,8 @@ export interface PatchDesktopBridge {
    * only in a Mac shell: nothing else has a prompt to show.
    */
   askNotifications?(): Promise<void>;
+  /** Whether macOS has already been asked (the prompt is shown once per device). Mac shell only. */
+  notificationsAsked?(): Promise<boolean>;
   keepRunning?: {
     get(): Promise<KeepRunningState>;
     set(

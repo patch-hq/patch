@@ -329,6 +329,9 @@ contextBridge.exposeInMainWorld('patch', {
         askNotifications(): Promise<void> {
           return ipcRenderer.invoke('patch:notifications:ask');
         },
+        notificationsAsked(): Promise<boolean> {
+          return ipcRenderer.invoke('patch:notifications:asked');
+        },
       }
     : {}),
   // spec/02 § Desktop app and the local host.
