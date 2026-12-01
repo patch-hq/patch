@@ -1,0 +1,69 @@
+// Dictating into a chat from the screen (spec/07 § Dictation into the composer,
+// § Dictation engines). The microphone is recorded once; the account's engine
+// for this device reads it, live words streaming back as it goes; Send puts the
+// words into the chat as a message. Nothing is sent but by Send.
+
+import type { DictationEngine } from '@patch/wire/audio';
+import { api } from '../api/rest.js';
+import { ownDictationEngine } from '../lib/ownDictation.js';
+import { startDictationPreview } from '../lib/dictationPreview.js';
+import { startRecording, type VoiceRecording } from '../lib/voiceRecorder.js';
+import { sendMessage } from '../lib/sendQueue.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
+
+/** Engines whose words arrive live, so the live session is the transcript. */
+const STREAMING: readonly DictationEngine[] = ['deepgram', 'elevenlabs', 'host'];
+
+export interface Dictation {
+  /** Stop listening and say what was heard. */
+  finish(): Promise<string>;
+  /** Drop it: nothing is transcribed or sent. */
+  cancel(): void;
+}
+
+export interface DictationHooks {
+  onPartial(text: string): void;
+  onError(message: string): void;
+}
+
+/**
+ * Open the microphone and the live leg. Resolves once the microphone is on, and
+ * rejects when it is refused. An engine this page cannot run is refused by name,
+ * never read by another one.
+ */
+export async function startDictation(chatId: string, hooks: DictationHooks): Promise<Dictation> {
+  const engine = ownDictationEngine(usePreferencesStore.getState().preferences);
+  if (engine === 'local') {
+    throw new Error(
+      'Parakeet on this computer runs in the desktop app. Choose another engine for this screen in Settings → Dictation.',
+    );
+  }
+  const rec: VoiceRecording = await startRecording();
+  const preview = startDictationPreview(chatId, {
+    onPartial: hooks.onPartial,
+    onPreviewError: hooks.onError,
+  });
+  rec.onPcm((pcm) => preview.push(pcm));
+  const streaming = STREAMING.includes(engine);
+  return {
+    async finish() {
+      try {
+        const clip = await rec.stop();
+        if (streaming) return (await preview.finish()).trim();
+        return (await api.voiceTranscribe(clip)).transcript.trim();
+      } finally {
+        preview.stop();
+      }
+    },
+    cancel() {
+      rec.cancel();
+      preview.stop();
+    },
+  };
+}
+
+/** Put dictated words into the chat as a message. Empty words are an error, not a send. */
+export function sendDictation(chatId: string, text: string): void {
+  if (text === '') throw new Error('Nothing was heard, so nothing was sent.');
+  sendMessage(chatId, text, []);
+}

@@ -1,38 +1,67 @@
 // Patch's display page (spec/16 § Screens). Any browser or WebView that opens
-// `/app/screen.html#token=<screen token>` becomes a screen: it connects to the
-// server's device control socket and draws what it is told, and nothing else.
-// The server decides what a screen shows (pages an agent put there, and every
-// timer); this page decides how it looks (the four layouts of the approved
-// design): the idle clock, one timer filling the screen, a page in a box with
-// timers as draggable bubbles over it, and the alarm.
+// `/app/screen.html#token=<screen token>` becomes a screen. The control socket
+// tells it what Patch puts on it (pages, glance cards, timers). On a device with
+// a microphone and its own connection (a tablet, a browser) the same token also
+// runs Patch's account layer, so the screen lists chats, calls the Manager or a
+// chat, and dictates into one. The layouts are the approved tablet design
+// (views.ts); this module decides which one shows and what its buttons do.
 
 import './screen.css';
+// The chat store first: it and the chat grouping import each other, and only this order initialises them.
+import '../stores/chatStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
+import { callElapsedMs } from '@patch/wire/audio';
 import type { GlanceCard, ScreenPage } from '@patch/wire';
 import {
+  SNOOZE_SECONDS,
   chooseView,
   clockText,
   deviceIdOf,
   formatLeft,
-  fractionLeft,
   leftMs,
   pickActive,
-  timerColour,
+  timerName,
   type ScreenTimer,
 } from './model.js';
+import { applyTheme } from './theme.js';
+import { activeCount, callTurns, groupForScreen, threadItems } from './chats.js';
+import {
+  alarmView,
+  button,
+  callView,
+  chatView,
+  chatsView,
+  el,
+  idleView,
+  pageView,
+  timerView,
+  type DictationProps,
+  type View,
+} from './views.js';
+import { startSession } from './session.js';
+import { sendDictation, startDictation, type Dictation } from './dictation.js';
+import { getActiveWs } from '../api/ws.js';
+import { useChatStore } from '../stores/chatStore.js';
+import { useVoiceStore } from '../stores/voiceStore.js';
+import { useUiStore } from '../stores/uiStore.js';
+import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
+import { titleFor } from '../lib/featureSetup.js';
+import { startCall, endVoiceCall, toggleCallMute } from '../lib/voiceController.js';
 
 const TOKEN_KEY = 'patch.screen.token.v1';
 const SUBPROTOCOL = 'patch.device';
 const CLOSE_UNAUTHORISED = 4401;
 const CLOSE_REPLACED = 4409;
-const RING_CIRCUMFERENCE = 276.5;
+/** The Manager's thread: what "Call Patch" rings. */
+const MANAGER_CHAT = 'thread_manager';
 
 // --- the TV app's bridge ---------------------------------------------------
 // On a TV the Patch TV app holds the connection (a foreground service, so it
 // stays up while another app is on screen) and this page is only its display:
 // the app hands frames to `window.patchFrame` and takes the page's own frames
-// (a closed tab, a stopped timer) from `PatchTv.send`.
+// (a closed tab, a stopped timer) from `PatchTv.send`. A TV has no microphone
+// here and opens no socket, so it offers no calls or chats.
 
 interface NativeBridge {
   send(frameJson: string): void;
@@ -46,6 +75,7 @@ declare global {
   }
 }
 const native = window.PatchTv;
+const interactive = native === undefined;
 
 // --- the token -----------------------------------------------------------
 
@@ -61,6 +91,8 @@ function readToken(): string | null {
 
 // --- state ---------------------------------------------------------------
 
+type Nav = { at: 'home' } | { at: 'chats' } | { at: 'chat'; chatId: string };
+
 const state = {
   pages: [] as ScreenPage[],
   focus: null as string | null,
@@ -69,88 +101,29 @@ const state = {
   cards: [] as GlanceCard[],
   /** The server's clock minus this one's, from the last `timers` frame. */
   skewMs: 0,
+  nav: { at: 'home' } as Nav,
 };
+
+interface DictationState {
+  chatId: string;
+  status: 'starting' | 'listening' | 'transcribing';
+  words: string;
+  startedAt: number;
+  handle: Dictation | null;
+}
+let dictating: DictationState | null = null;
 
 // --- DOM -----------------------------------------------------------------
 
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (className) e.className = className;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
-function button(className: string, text: string, onClick: () => void): HTMLButtonElement {
-  const b = el('button', className, text);
-  b.type = 'button';
-  b.addEventListener('click', onClick);
-  return b;
-}
-
-const nowEl = el('div', 'now');
-const tabsEl = el('div', 'tabs');
-const stageEl = el('div', 'stage');
-const idleEl = el('div', 'idle');
-const idleTime = el('div', 'time');
-const idleDay = el('div', 'day');
-const idleCards = el('div', 'cards');
-idleEl.append(idleTime, idleDay, idleCards);
-/** The same cards as a thin strip under a page, when a page is showing. */
-const stripEl = el('div', 'cards strip');
-const oneEl = el('div', 'wrap');
-const oneLabel = el('div', 'label');
-const ringEl = el('div', 'ring');
-const ringBg = svgCircle('#e8e2d4');
-const ringFg = svgCircle('#c46a12');
-ringFg.setAttribute('stroke-linecap', 'round');
-ringFg.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE));
-const ringSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-ringSvg.setAttribute('viewBox', '0 0 100 100');
-ringSvg.append(ringBg, ringFg);
-const ringIn = el('div', 'in');
-const oneNum = el('div', 'num');
-ringIn.append(oneNum);
-ringEl.append(ringSvg, ringIn);
-const oneRow = el('div', 'row');
-const onePlus = button('big-btn', '+1 min', () => withTimer((t) => update(t, { addSeconds: 60 })));
-const onePause = button('big-btn', 'Pause', () =>
-  withTimer((t) => update(t, { paused: t.state !== 'paused' })),
-);
-const oneStop = button('big-btn dark', 'Stop', () => withTimer((t) => stop(t)));
-oneRow.append(onePlus, onePause, oneStop);
-oneEl.append(oneLabel, ringEl, oneRow);
-const boxEl = el('div', 'box');
-stageEl.append(idleEl, oneEl, boxEl);
+const mainEl = el('div');
+/** One sandboxed frame per page lives here for good: moving a frame reloads it. */
+const boxEl = el('div', 'pg');
 const bubblesEl = el('div');
-const alarmEl = el('div', 'alarm');
-const alarmWhat = el('div', 'what');
-const alarmStop = button('big-btn solid', 'Stop', () => withTimer((t) => stop(t)));
-const alarmMore = button('big-btn ghost', '+2 min', () => withTimer((t) => snooze(t, 120)));
-const alarmRow = el('div', 'row');
-alarmRow.append(alarmStop, alarmMore);
-const alarmDone = el('div', 'done');
-alarmDone.append(alarmWhat, alarmRow);
-alarmEl.append(el('div', 'pulse'), alarmDone);
 const dismissFull = button('dismiss-full', '×', () => {
   if (state.active) dismissPage(state.active);
 });
 const statusEl = el('div', 'status');
-document.body.append(nowEl, tabsEl, stageEl, stripEl, bubblesEl, alarmEl, dismissFull, statusEl);
-
-function svgCircle(stroke: string): SVGCircleElement {
-  const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  c.setAttribute('cx', '50');
-  c.setAttribute('cy', '50');
-  c.setAttribute('r', '44');
-  c.setAttribute('fill', 'none');
-  c.setAttribute('stroke', stroke);
-  c.setAttribute('stroke-width', '9');
-  return c;
-}
+document.body.append(mainEl, boxEl, bubblesEl, dismissFull, statusEl);
 
 // --- messages to the server ------------------------------------------------
 
@@ -209,42 +182,126 @@ function stop(t: ScreenTimer): void {
   send({ type: 'timer_stopped', timerId: t.id });
 }
 
-/** A ringing timer cannot be changed, so "+2 min" stops it and starts a new one with its name. */
-function snooze(t: ScreenTimer, seconds: number): void {
+/** A ringing timer cannot be changed, so snoozing stops it and starts a new one with its name. */
+function snooze(t: ScreenTimer): void {
   report(
     timersApi({ action: 'cancel', timer: t.id }).then(() =>
-      timersApi({ action: 'set', seconds, label: t.label }),
+      timersApi({ action: 'set', seconds: SNOOZE_SECONDS, label: t.label }),
     ),
   );
 }
 
-/** Run an action on the timer the screen is showing as its one big thing. */
-function withTimer(act: (t: ScreenTimer) => void): void {
-  const view = chooseView(state.pages, state.active, state.timers);
-  if (view.kind === 'alarm' || view.kind === 'one-timer') act(view.timer);
+// --- navigation, calls and dictation ---------------------------------------
+
+function go(nav: Nav): void {
+  const wasChat = state.nav.at === 'chat' ? state.nav.chatId : null;
+  state.nav = nav;
+  const next = nav.at === 'chat' ? nav.chatId : null;
+  if (wasChat !== next) {
+    useChatStore.getState().setActiveChat(next);
+    if (next !== null) getActiveWs()?.requestHistory(next);
+  }
+  render();
+}
+
+function fail(what: string, e: unknown): void {
+  useUiStore.getState().pushError(`${what}: ${(e as Error).message}`);
+}
+
+function call(chatId: string): void {
+  void startCall(chatId).catch((e: unknown) => fail('Could not start the call', e));
+}
+
+function beginDictation(chatId: string): void {
+  if (dictating) return;
+  const d: DictationState = {
+    chatId,
+    status: 'starting',
+    words: '',
+    startedAt: Date.now(),
+    handle: null,
+  };
+  dictating = d;
+  render();
+  startDictation(chatId, {
+    onPartial: (words) => {
+      if (dictating !== d) return;
+      d.words = words;
+      render();
+    },
+    onError: (m) => fail('Dictation', new Error(m)),
+  }).then(
+    (handle) => {
+      if (dictating !== d) {
+        handle.cancel();
+        return;
+      }
+      d.handle = handle;
+      d.status = 'listening';
+      d.startedAt = Date.now();
+      render();
+    },
+    (e: unknown) => {
+      if (dictating === d) dictating = null;
+      fail('Could not start dictating', e);
+      render();
+    },
+  );
+}
+
+function cancelDictation(): void {
+  const d = dictating;
+  dictating = null;
+  d?.handle?.cancel();
+  render();
+}
+
+function sendDictated(): void {
+  const d = dictating;
+  if (!d?.handle || d.status !== 'listening') return;
+  d.status = 'transcribing';
+  render();
+  d.handle.finish().then(
+    (text) => {
+      if (dictating !== d) return;
+      dictating = null;
+      try {
+        sendDictation(d.chatId, text);
+      } catch (e) {
+        fail('Dictation', e);
+      }
+      render();
+    },
+    (e: unknown) => {
+      if (dictating !== d) return;
+      dictating = null;
+      fail('Dictation failed', e);
+      render();
+    },
+  );
 }
 
 // --- bubbles -------------------------------------------------------------
 
-interface Bubble {
+interface BubbleEls {
   root: HTMLDivElement;
   name: HTMLSpanElement;
   time: HTMLSpanElement;
 }
-const bubbles = new Map<string, Bubble>();
+const bubbles = new Map<string, BubbleEls>();
 const bubblePlace = new Map<string, { left: number; top: number }>();
 
-function makeBubble(t: ScreenTimer, slot: number): Bubble {
-  const root = el('div', 'bubble');
-  const name = el('span', 'name');
-  const time = el('span', 't');
+function makeBubble(t: ScreenTimer, slot: number): BubbleEls {
+  const root = el('div', 'bub');
+  const name = el('span', 'n');
+  const time = el('span', 'tm num');
   root.append(
     name,
     time,
     button('x', '×', () => stop(t)),
   );
-  root.style.right = '3vmin';
-  root.style.bottom = `${3 + slot * 12}vmin`;
+  root.style.right = '4.4vmin';
+  root.style.bottom = `${6 + slot * 12}vmin`;
   let startX = 0;
   let startY = 0;
   let originX = 0;
@@ -312,8 +369,7 @@ function syncBubbles(shown: readonly ScreenTimer[], now: number): void {
       bubbles.set(t.id, b);
       bubblesEl.append(b.root);
     }
-    b.root.style.background = timerColour(state.timers.findIndex((x) => x.id === t.id));
-    b.name.textContent = t.label !== '' ? t.label : t.kind === 'alarm' ? 'Alarm' : 'Timer';
+    b.name.textContent = timerName(t);
     b.time.textContent = formatLeft(leftMs(t, now, state.skewMs));
   });
 }
@@ -321,9 +377,8 @@ function syncBubbles(shown: readonly ScreenTimer[], now: number): void {
 // --- pages ---------------------------------------------------------------
 
 const frames = new Map<string, HTMLIFrameElement>();
-let tabsSignature = '';
 
-/** One sandboxed frame per page, kept alive so a page keeps its own state across tab switches. */
+/** One sandboxed frame per page, kept alive so a page keeps its own state across tab switches and views. */
 function syncPages(active: ScreenPage | null): void {
   const ids = new Set(state.pages.map((p) => p.id));
   for (const [id, f] of frames) {
@@ -345,40 +400,6 @@ function syncPages(active: ScreenPage | null): void {
     if (f.srcdoc !== p.html) f.srcdoc = p.html;
     f.hidden = p !== active;
   }
-}
-
-function syncTabs(active: ScreenPage | null): void {
-  const signature = JSON.stringify([state.pages.map((p) => [p.id, p.title]), active?.id]);
-  if (signature === tabsSignature) return;
-  tabsSignature = signature;
-  tabsEl.replaceChildren(
-    ...state.pages.map((p) => {
-      const tab = el('div', p === active ? 'tab on' : 'tab');
-      tab.append(el('span', 'dot'), document.createTextNode(p.title));
-      tab.append(button('x', '×', () => dismissPage(p.id)));
-      tab.addEventListener('click', (e) => {
-        if ((e.target as HTMLElement).closest('button')) return;
-        state.active = p.id;
-        render();
-      });
-      return tab;
-    }),
-  );
-}
-
-/** A card is a button: tap it and it is gone from every screen and app. */
-function syncCards(container: HTMLElement): void {
-  const signature = JSON.stringify(state.cards);
-  if (container.dataset['signature'] === signature) return;
-  container.dataset['signature'] = signature;
-  container.replaceChildren(
-    ...state.cards.map((c) => {
-      const card = button('card', '', () => dismissCard(c.id));
-      card.append(el('span', 'dot'), el('span', 'text', c.text));
-      if (c.detail !== undefined) card.append(el('span', 'detail', c.detail));
-      return card;
-    }),
-  );
 }
 
 // --- the alarm sound -------------------------------------------------------
@@ -420,58 +441,197 @@ document.addEventListener('pointerdown', () => {
 
 // --- drawing -----------------------------------------------------------------
 
+let shown: { signature: string; view: View } | null = null;
+
+/** Which layout shows, and what it needs; the signature changes only when the picture does. */
+function choose(now: number): { signature: string; build: () => View } {
+  const timers = chooseView(state.pages, state.active, state.timers);
+  const clock = (n: number) => clockText(new Date(n));
+  const chatRows = Object.values(useChatStore.getState().chats);
+  const chats = groupForScreen(chatRows);
+  const count = activeCount(chats);
+  const voice = useVoiceStore.getState();
+  const theme = document.documentElement.dataset['theme'];
+
+  if (timers.kind === 'alarm') {
+    const t = timers.timer;
+    return {
+      signature: `alarm:${t.id}:${t.label}:${theme}`,
+      build: () =>
+        alarmView({
+          timer: t,
+          stop: () => stop(t),
+          snooze: () => snooze(t),
+          snoozeLabel: `Snooze ${SNOOZE_SECONDS / 60} min`,
+        }),
+    };
+  }
+
+  if (interactive && voice.call) {
+    const c = voice.call;
+    const entries = useChatStore.getState().timelines[c.chatId] ?? [];
+    const row = useChatStore.getState().chats[c.chatId];
+    const turns = callTurns(
+      entries,
+      c.speaker === 'YOU' ? c.transcript : '',
+      c.lastLine,
+      c.speaker,
+    );
+    const note = c.reconnecting ? 'Reconnecting…' : c.paused !== null ? 'Paused' : '';
+    const name = c.chatId === MANAGER_CHAT ? 'Manager' : (row?.name ?? row?.preview ?? 'Chat');
+    return {
+      signature: JSON.stringify(['call', c.chatId, note, c.cost, c.muted, turns, name, theme]),
+      build: () =>
+        callView({
+          name: `Patch · ${name}`,
+          note,
+          cost: c.cost,
+          elapsedMs: (n) =>
+            callElapsedMs({
+              startedAt: c.startedAt,
+              now: n,
+              pausedAt: c.pausedAt,
+              pausedMs: c.pausedMs,
+            }),
+          turns,
+          muted: c.muted,
+          mute: toggleCallMute,
+          end: () => endVoiceCall(),
+        }),
+    };
+  }
+
+  if (interactive && state.nav.at === 'chats') {
+    return {
+      signature: JSON.stringify(['chats', chats, Math.floor(now / 60_000), theme]),
+      build: () =>
+        chatsView({
+          chats,
+          now,
+          home: () => go({ at: 'home' }),
+          callPatch: () => call(MANAGER_CHAT),
+          open: (chatId) => go({ at: 'chat', chatId }),
+        }),
+    };
+  }
+
+  if (interactive && state.nav.at === 'chat') {
+    const chatId = state.nav.chatId;
+    const row = useChatStore.getState().chats[chatId];
+    if (row === undefined) {
+      state.nav = { at: 'chats' };
+      return choose(now);
+    }
+    const items = threadItems(useChatStore.getState().timelines[chatId] ?? []);
+    const d = dictating?.chatId === chatId ? dictating : null;
+    const dictation: DictationProps | null = d && {
+      words: d.words,
+      status: d.status,
+      elapsedMs: (n) => n - d.startedAt,
+      cancel: cancelDictation,
+      send: sendDictated,
+    };
+    return {
+      signature: JSON.stringify(['chat', row, items, d && [d.status, d.words], theme]),
+      build: () =>
+        chatView({
+          row,
+          items,
+          status: row.chatStatus?.message ?? null,
+          dictation,
+          back: () => go({ at: 'chats' }),
+          call: () => call(chatId),
+          dictate: () => beginDictation(chatId),
+        }),
+    };
+  }
+
+  if (timers.kind === 'page') {
+    const full = timers.active.fullscreen;
+    return {
+      signature: JSON.stringify([
+        'page',
+        timers.pages.map((p) => [p.id, p.title]),
+        timers.active.id,
+        full,
+        state.cards,
+        count,
+        theme,
+      ]),
+      build: () =>
+        pageView({
+          tabs: timers.pages.map((p) => ({ id: p.id, title: p.title, on: p === timers.active })),
+          cards: state.cards,
+          fullscreen: full,
+          interactive,
+          count,
+          select: (id) => {
+            state.active = id;
+            render();
+          },
+          dismissPage,
+          dismissCard,
+          callPatch: () => call(MANAGER_CHAT),
+          openChats: () => go({ at: 'chats' }),
+        }),
+    };
+  }
+
+  if (timers.kind === 'one-timer') {
+    const t = timers.timer;
+    return {
+      signature: JSON.stringify(['timer', t, count, theme]),
+      build: () =>
+        timerView({
+          timer: t,
+          skewMs: state.skewMs,
+          interactive,
+          count,
+          plus: () => update(t, { addSeconds: 60 }),
+          pause: () => update(t, { paused: t.state !== 'paused' }),
+          cancel: () => stop(t),
+          openChats: () => go({ at: 'chats' }),
+        }),
+    };
+  }
+
+  return {
+    signature: JSON.stringify(['idle', state.cards, count, theme]),
+    build: () =>
+      idleView({
+        cards: state.cards,
+        interactive,
+        count,
+        clock,
+        dismissCard,
+        callPatch: () => call(MANAGER_CHAT),
+        openChats: () => go({ at: 'chats' }),
+      }),
+  };
+}
+
 function render(): void {
   const now = Date.now();
-  const view = chooseView(state.pages, state.active, state.timers);
-  const page = view.kind === 'page' ? view.active : null;
-  const full = page?.fullscreen === true;
+  applyTheme(new Date(now), location.search);
+  const timers = chooseView(state.pages, state.active, state.timers);
+  const page = timers.kind === 'page' ? timers.active : null;
 
-  nowEl.hidden = view.kind !== 'one-timer';
-  tabsEl.hidden = !page || full;
-  stageEl.hidden = view.kind === 'alarm';
-  stageEl.classList.toggle('full', full);
-  idleEl.hidden = view.kind !== 'idle';
-  oneEl.hidden = view.kind !== 'one-timer';
-  boxEl.hidden = view.kind !== 'page';
-  alarmEl.hidden = view.kind !== 'alarm';
-  dismissFull.hidden = !full;
-  idleCards.hidden = view.kind !== 'idle' || state.cards.length === 0;
-  stripEl.hidden = !page || full || state.cards.length === 0;
+  const next = choose(now);
+  if (!shown || shown.signature !== next.signature) {
+    const view = next.build();
+    mainEl.replaceChildren(view.root);
+    shown = { signature: next.signature, view };
+  }
+  shown.view.tick?.(now);
 
-  const clock = clockText(new Date(now));
-  if (view.kind === 'idle') {
-    idleTime.textContent = clock.time;
-    idleDay.textContent = clock.day;
-  }
-  if (view.kind === 'one-timer') {
-    const t = view.timer;
-    nowEl.replaceChildren(
-      document.createTextNode(`${clock.time} `),
-      Object.assign(el('span'), { textContent: `· ${clock.day}` }),
-    );
-    oneLabel.textContent = t.label !== '' ? t.label : t.kind === 'alarm' ? 'Alarm' : 'Timer';
-    oneNum.textContent = formatLeft(leftMs(t, now, state.skewMs));
-    const colour = timerColour(state.timers.findIndex((x) => x.id === t.id));
-    ringFg.setAttribute('stroke', colour);
-    ringFg.setAttribute(
-      'stroke-dashoffset',
-      String(RING_CIRCUMFERENCE * (1 - fractionLeft(t, now, state.skewMs))),
-    );
-    onePause.textContent = t.state === 'paused' ? 'Resume' : 'Pause';
-    // An alarm is for a clock time: it can be stopped, not paused or lengthened.
-    onePlus.hidden = onePause.hidden = t.kind === 'alarm';
-  }
-  if (view.kind === 'alarm') {
-    const t = view.timer;
-    alarmWhat.textContent = t.label !== '' ? t.label : t.kind === 'alarm' ? 'Alarm' : 'Timer';
-  }
-  setRinging(view.kind === 'alarm');
-
+  const onPage = shown.signature.startsWith('["page"');
+  boxEl.hidden = !onPage;
+  boxEl.className = onPage && page?.fullscreen ? 'pg full' : 'pg';
+  dismissFull.hidden = !(onPage && page?.fullscreen);
   syncPages(page);
-  syncTabs(page);
-  syncCards(idleCards);
-  syncCards(stripEl);
-  syncBubbles(view.kind === 'page' || view.kind === 'idle' ? view.bubbles : [], now);
+  const onBubbles = onPage || shown.signature.startsWith('["idle"');
+  syncBubbles(onBubbles && 'bubbles' in timers ? timers.bubbles : [], now);
+  setRinging(timers.kind === 'alarm');
 }
 
 /** Draw what the server sent: the pages and cards, the timers, or an error to show. */
@@ -531,6 +691,34 @@ function setup(message: string): void {
   document.body.replaceChildren(el('div', 'setup', message));
 }
 
+/** Redraw when the account layer changes (chats, a call), at most once a frame. */
+function redrawOnStores(): void {
+  let queued = false;
+  const again = (): void => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      render();
+    });
+  };
+  useChatStore.subscribe(again);
+  useVoiceStore.subscribe(again);
+  // The app opens a first-use setup window when a call or dictation lacks a key or an engine. A
+  // screen has nowhere to do that setup, so it says what is missing, in the same words.
+  useFeatureSetupStore.subscribe((s) => {
+    if (!s.request) return;
+    showStatus(s.request.gap?.message ?? `${titleFor(s.request)} in the Patch app.`);
+    s.close();
+  });
+  // The account layer's errors (a refused call, no microphone) are said on the screen, never dropped.
+  useUiStore.subscribe((s, prev) => {
+    if (s.errors === prev.errors) return;
+    const last = s.errors[s.errors.length - 1];
+    if (last) showStatus(last.message);
+  });
+}
+
 const stored = native ? native.token() : readToken();
 if (native) {
   token = stored ?? '';
@@ -550,6 +738,8 @@ if (native) {
     setup(`This screen's token is not valid: ${(e as Error).message}`);
     throw e;
   }
+  startSession(TOKEN_KEY);
+  redrawOnStores();
   render();
   setInterval(render, 250);
   connect(deviceId);

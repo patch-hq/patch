@@ -82,18 +82,29 @@ export function fractionLeft(t: ScreenTimer, nowMs: number, skewMs: number): num
   return Math.min(1, Math.max(0, leftMs(t, nowMs, skewMs) / t.totalMs));
 }
 
-/** "14:32" and "Friday" for the clock. */
+/** "14:32" and "Tuesday 1 December" for the clock. */
 export function clockText(d: Date): { time: string; day: string } {
   return {
     time: d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }),
-    day: d.toLocaleDateString('en-GB', { weekday: 'long' }),
+    day: d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }),
   };
 }
 
-/** The colour of each timer's bubble and ring, by its place in the list. */
-export const TIMER_COLOURS = ['#c46a12', '#574fa6', '#46802f', '#b4462f'] as const;
-export function timerColour(index: number): string {
-  return TIMER_COLOURS[index % TIMER_COLOURS.length]!;
+/** What an alarm's "snooze" sets a new timer for. */
+export const SNOOZE_SECONDS = 300;
+
+/** "10 min", "1 h 30 min": a timer's whole length, for "of 10 min". */
+export function formatTotal(ms: number): string {
+  if (ms < 60_000) return `${Math.round(ms / 1000)} s`;
+  const min = Math.round(ms / 60_000);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return min % 60 === 0 ? `${h} h` : `${h} h ${min % 60} min`;
+}
+
+/** The label a timer is shown under. */
+export function timerName(t: ScreenTimer): string {
+  return t.label !== '' ? t.label : t.kind === 'alarm' ? 'Alarm' : 'Timer';
 }
 
 /** The device id inside a device token (its `surface_id` claim). Throws when the token is not one. */

@@ -1,23 +1,111 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 
 // spec/16 § Screens — Patch's display page, in a real browser. The control
 // socket is played by the test (the real server is covered by the server's own
 // tests); what is checked here is what the page draws from the frames it is
 // given, and what it sends back.
 
+// A fake microphone, for dictating.
+test.use({
+  permissions: ['microphone'],
+  launchOptions: {
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  },
+});
+
 const PAGE = '/app/screen.html';
 const b64 = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
 const TOKEN = `h.${b64({ surface_id: 'scr1', surface_kind: 'screen' })}.s`;
 
+/** What the played account holds: the chats it lists and each chat's messages. */
+interface Account {
+  chats: object[];
+  messages: Record<string, Array<{ role: 'user' | 'assistant'; content: string }>>;
+  /** What the screen sent over the account socket. */
+  sent: Array<Record<string, unknown>>;
+  /** Push a frame to the screen's account socket. */
+  push(frame: object): void;
+}
+
+const chatOf = (chatId: string, name: string, state: string, over: object = {}): object => ({
+  chatId,
+  name,
+  preview: null,
+  goal: null,
+  reminder: null,
+  pendingWake: null,
+  todos: [],
+  hostId: 'h1',
+  folder: '/work',
+  permissionMode: 'default',
+  status: 'active',
+  pinned: false,
+  pinnedAt: null,
+  disabled: false,
+  lastUpdated: Date.now() - 360_000,
+  lastUserActivity: Date.now() - 360_000,
+  jobId: null,
+  backgroundTasks: null,
+  runningAgents: null,
+  hidden: false,
+  chatStatus: { state, since: Date.now() - 360_000 },
+  ...over,
+});
+
+/** Play the account the screen's data layer talks to: its socket and the few REST reads it makes. */
+async function playAccount(page: Page, acct: Partial<Account> = {}): Promise<Account> {
+  const account: Account = { chats: [], messages: {}, sent: [], push: () => undefined, ...acct };
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    account.push = (f) => ws.send(JSON.stringify(f));
+    ws.onMessage((m) => {
+      const f = JSON.parse(String(m)) as Record<string, unknown>;
+      account.sent.push(f);
+      if (f.type === 'hello') {
+        ws.send(JSON.stringify({ type: 'auth.ok', accountId: 'a', surfaceId: 'scr1', hosts: [] }));
+      }
+      if (f.type === 'chat.history_request') {
+        const chatId = f.chatId as string;
+        const entries = (account.messages[chatId] ?? []).map((m, seq) => ({
+          type: 'chat.message',
+          chatId,
+          seq,
+          ...m,
+        }));
+        ws.send(
+          JSON.stringify({
+            type: 'chat.history',
+            requestId: f.requestId,
+            chatId,
+            entries,
+            more: false,
+            through: entries.length - 1,
+            pending: [],
+            queued: [],
+          }),
+        );
+      }
+    });
+  });
+  await page.route('**/api/chats', (route) => route.fulfill({ json: { chats: account.chats } }));
+  await page.route('**/api/chats/folders', (route) => route.fulfill({ json: { folders: [] } }));
+  await page.route('**/api/settings', (route) =>
+    route.fulfill({ json: { preferences: DEFAULT_SHARED_SETTINGS, account: null, devices: [] } }),
+  );
+  return account;
+}
+
 interface Socket {
   ws: WebSocketRoute;
+  account: Account;
   sent: Array<Record<string, unknown>>;
   screen(pages: object[], focus: string | null, cards?: object[]): void;
   timers(timers: object[]): void;
 }
 
-async function open(page: Page): Promise<Socket> {
+async function open(page: Page, acct: Partial<Account> = {}): Promise<Socket> {
   const socket = {} as Socket;
+  socket.account = await playAccount(page, acct);
   socket.sent = [];
   await page.addInitScript((t) => localStorage.setItem('patch.screen.token.v1', t), TOKEN);
   await page.routeWebSocket('**/device/control', (ws) => {
@@ -59,8 +147,8 @@ test('says hello as the screen it was set up as, and shows the clock when nothin
     muted: false,
   });
   s.screen([], null);
-  await expect(page.locator('.idle .time')).toHaveText(/^\d\d:\d\d$/);
-  await expect(page.locator('.idle .day')).toBeVisible();
+  await expect(page.locator('.i-a .time')).toHaveText(/^\d\d:\d\d$/);
+  await expect(page.locator('.i-a .day')).toBeVisible();
   await expect(page.locator('.tabs')).toBeHidden();
 });
 
@@ -68,8 +156,8 @@ test('the idle clock fits a portrait tablet', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 1285 });
   const s = await open(page);
   s.screen([], null);
-  const box = await page.locator('.idle .time').boundingBox();
-  const width = await page.locator('.idle .time').evaluate((el) => el.scrollWidth);
+  const box = await page.locator('.i-a .time').boundingBox();
+  const width = await page.locator('.i-a .time').evaluate((el) => el.scrollWidth);
   expect(box).not.toBeNull();
   expect(width).toBeLessThanOrEqual(800);
 });
@@ -78,8 +166,8 @@ test('a lone timer fills the screen; its buttons act on it', async ({ page }) =>
   const s = await open(page);
   s.screen([], null);
   s.timers([timerOf('t1', 'Pasta')]);
-  await expect(page.locator('.wrap .label')).toHaveText('Pasta');
-  await expect(page.locator('.ring .num')).toHaveText(/^6:2\d$/);
+  await expect(page.locator('.tm-a .tl')).toHaveText('Pasta');
+  await expect(page.locator('.rg .rn')).toHaveText(/^6:2\d$/);
   const requests: unknown[] = [];
   await page.route('**/api/timers', (route) => {
     requests.push(route.request().postDataJSON());
@@ -92,7 +180,7 @@ test('a lone timer fills the screen; its buttons act on it', async ({ page }) =>
     { action: 'update', timer: 't1', addSeconds: 60 },
     { action: 'update', timer: 't1', paused: true },
   ]);
-  await page.getByRole('button', { name: 'Stop' }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await expect
     .poll(() => s.sent.find((f) => f.type === 'timer_stopped'))
     .toEqual({ type: 'timer_stopped', timerId: 't1' });
@@ -113,7 +201,7 @@ test('a page fills the box under its tab, with each timer a bubble over it; the 
   await expect(page.locator('.tab')).toHaveCount(2);
   await expect(page.locator('.tab.on')).toContainText('Carbonara');
   await expect(page.frameLocator('iframe').first().locator('#h')).toHaveText('Carbonara');
-  await expect(page.locator('.bubble')).toHaveCount(2);
+  await expect(page.locator('.bub')).toHaveCount(2);
 
   // Choosing another tab shows that page; the front page is only re-chosen when the server moves it.
   await page.locator('.tab', { hasText: 'Gravity' }).click();
@@ -165,8 +253,8 @@ test('a page that updates keeps its place; a new front page from the server brin
 test('a full-screen page has no tabs or frame, and a small close button', async ({ page }) => {
   const s = await open(page);
   s.screen([pageOf('a', 'Poster', '<p>poster</p>', true)], 'a');
-  await expect(page.locator('.tabs')).toBeHidden();
-  await expect(page.locator('.stage.full')).toBeVisible();
+  await expect(page.locator('.tabs')).toHaveCount(0);
+  await expect(page.locator('.pg.full')).toBeVisible();
   await page.locator('.dismiss-full').click();
   await expect
     .poll(() => s.sent.find((f) => f.type === 'screen_dismissed'))
@@ -177,7 +265,7 @@ test('a bubble can be dragged anywhere, even across a page', async ({ page }) =>
   const s = await open(page);
   s.screen([pageOf('a', 'A', '<p>page</p>')], 'a');
   s.timers([timerOf('t1', 'Pasta')]);
-  const bubble = page.locator('.bubble');
+  const bubble = page.locator('.bub');
   const from = (await bubble.boundingBox())!;
   await page.mouse.move(from.x + 40, from.y + from.height / 2);
   await page.mouse.down();
@@ -189,27 +277,27 @@ test('a bubble can be dragged anywhere, even across a page', async ({ page }) =>
   await expect(page.locator('.drag-shield')).toHaveCount(0);
 });
 
-test('a ringing timer takes the screen with Stop and +2 min; stopping it returns to what was showing', async ({
+test('a ringing timer takes the screen with Stop and Snooze; stopping it returns to what was showing', async ({
   page,
 }) => {
   const s = await open(page);
   s.screen([pageOf('a', 'A', '<p>page</p>')], 'a');
   s.timers([timerOf('t1', 'Eggs', { state: 'ringing', endsAt: Date.now() - 1000 })]);
-  await expect(page.locator('.alarm')).toBeVisible();
-  await expect(page.locator('.alarm .what')).toHaveText('Eggs');
+  await expect(page.locator('.al-c')).toBeVisible();
+  await expect(page.locator('.al-c .w')).toHaveText('Eggs');
   const requests: unknown[] = [];
   await page.route('**/api/timers', (route) => {
     requests.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true, message: 'ok' } });
   });
-  await page.getByRole('button', { name: '+2 min' }).click();
+  await page.getByRole('button', { name: 'Snooze 5 min' }).click();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests).toEqual([
     { action: 'cancel', timer: 't1' },
-    { action: 'set', seconds: 120, label: 'Eggs' },
+    { action: 'set', seconds: 300, label: 'Eggs' },
   ]);
   s.timers([]);
-  await expect(page.locator('.alarm')).toBeHidden();
+  await expect(page.locator('.al-c')).toBeHidden();
   await expect(page.locator('.tab.on')).toContainText('A');
 });
 
@@ -252,31 +340,31 @@ test('glance cards sit under the idle clock, show in a strip under a page, and a
     { id: 'c2', text: 'Post the form' },
   ];
   s.screen([], null, cards);
-  await expect(page.locator('.idle .card')).toHaveCount(2);
-  await expect(page.locator('.idle .card').first()).toContainText('Bins out tonight');
-  await expect(page.locator('.idle .card .detail')).toHaveText('Green bin too');
-  await expect(page.locator('.strip')).toBeHidden();
+  await expect(page.locator('.i-a .card')).toHaveCount(2);
+  await expect(page.locator('.i-a .card').first()).toContainText('Bins out tonight');
+  await expect(page.locator('.i-a .card .d')).toHaveText('Green bin too');
+  await expect(page.locator('.strip')).toHaveCount(0);
 
-  await page.locator('.idle .card', { hasText: 'Post the form' }).click();
+  await page.locator('.i-a .card', { hasText: 'Post the form' }).click();
   await expect
     .poll(() => s.sent.find((f) => f.type === 'card_dismissed'))
     .toEqual({ type: 'card_dismissed', cardId: 'c2' });
   // The card stays until the server says it is gone: the page never decides that itself.
-  await expect(page.locator('.idle .card')).toHaveCount(2);
+  await expect(page.locator('.i-a .card')).toHaveCount(2);
   s.screen([], null, cards.slice(0, 1));
-  await expect(page.locator('.idle .card')).toHaveCount(1);
+  await expect(page.locator('.i-a .card')).toHaveCount(1);
 
   // With a page showing, the same cards are a strip; a full-screen page has none.
   s.screen([pageOf('a', 'Carbonara', '<h1>Hi</h1>')], 'a', cards.slice(0, 1));
   await expect(page.locator('.strip .card')).toHaveCount(1);
-  await expect(page.locator('.idle')).toBeHidden();
+  await expect(page.locator('.i-a')).toBeHidden();
   s.screen([pageOf('a', 'Carbonara', '<h1>Hi</h1>', true)], 'a', cards.slice(0, 1));
-  await expect(page.locator('.strip')).toBeHidden();
+  await expect(page.locator('.strip')).toHaveCount(0);
 
   // Gone from the server: gone from the page, and the clock stays clean.
   s.screen([], null, []);
-  await expect(page.locator('.idle .card')).toHaveCount(0);
-  await expect(page.locator('.idle .cards')).toBeHidden();
+  await expect(page.locator('.i-a .card')).toHaveCount(0);
+  await expect(page.locator('.i-a .gl')).toHaveCount(0);
 });
 
 test('inside the TV app the page opens no socket: the app hands it frames and takes its own', async ({
@@ -305,4 +393,260 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
     .poll(() => page.evaluate(() => (window as unknown as { sentToApp: string[] }).sentToApp))
     .toEqual([JSON.stringify({ type: 'screen_dismissed', pageId: 'p1' })]);
   expect(sockets).toEqual([]);
+});
+
+// --- the tablet design: chats, a chat, day and night, both ways up -----------
+
+const chatsOnAccount = (): object[] => [
+  chatOf('c1', 'Delivery plan review', 'waiting_for_user', {
+    chatStatus: {
+      state: 'waiting_for_user',
+      since: Date.now(),
+      message: 'Merge or hold the release?',
+    },
+  }),
+  chatOf('c2', 'Voice call fixes', 'running'),
+  chatOf('c3', 'Meal plan', 'idle'),
+  chatOf('c4', 'Garden notes', 'idle', { lastUpdated: Date.now() - 90_000_000 }),
+];
+
+test('the Chats tab counts the active chats and opens the list: waiting on you, then working, then idle', async ({
+  page,
+}) => {
+  const s = await open(page, { chats: chatsOnAccount() });
+  s.screen([], null);
+  await expect(page.locator('.edge .bd')).toHaveText('2');
+  await page.locator('.edge').click();
+  await expect(page.locator('.hd h1')).toHaveText('Chats');
+  const groups = page.locator('.grp');
+  await expect(groups).toHaveText(['Waiting on you', 'Working', 'Idle']);
+  await expect(page.locator('.big-row')).toContainText('Delivery plan review');
+  await expect(page.locator('.big-row')).toContainText('Merge or hold the release?');
+  await expect(page.locator('.row')).toContainText('Voice call fixes');
+  await expect(page.locator('.min-row')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Clock' }).click();
+  await expect(page.locator('.i-a .time')).toBeVisible();
+});
+
+test('a chat opens as a thread with its state and recent messages, and the big buttons', async ({
+  page,
+}) => {
+  const s = await open(page, {
+    chats: chatsOnAccount(),
+    messages: {
+      c1: [
+        { role: 'user', content: 'Can you check why the release is stuck?' },
+        { role: 'assistant', content: 'The build is green. **Merge now, or hold?**' },
+      ],
+    },
+  });
+  s.screen([], null);
+  await page.locator('.edge').click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('.cd h1')).toHaveText('Delivery plan review');
+  await expect(page.locator('.cd .chip')).toHaveText('Waiting on you');
+  await expect(page.locator('.m.me')).toHaveText('Can you check why the release is stuck?');
+  await expect(page.locator('.m.ag')).toHaveText('The build is green. Merge now, or hold?');
+  await expect(page.getByRole('button', { name: 'Call this chat' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Dictate' })).toBeVisible();
+  // The chat is the one the screen follows while it is open.
+  await expect
+    .poll(() => s.account.sent.some((f) => f.type === 'chat.history_request' && f.chatId === 'c1'))
+    .toBe(true);
+  await page.getByRole('button', { name: 'Chats' }).first().click();
+  await expect(page.locator('.hd h1')).toHaveText('Chats');
+});
+
+test('?theme= forces day or night, and the clock decides otherwise (dark 19:00 to 07:00)', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date(2026, 11, 1, 20, 0) });
+  await open(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.clock.setFixedTime(new Date(2026, 11, 1, 12, 0));
+  await page.clock.runFor(1000);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+for (const [name, size] of [
+  ['landscape', { width: 2000, height: 1200 }],
+  ['portrait', { width: 1200, height: 2000 }],
+] as const) {
+  for (const theme of ['day', 'night'] as const) {
+    test(`every layout fits a ${name} tablet by ${theme}`, async ({ page }, info) => {
+      await page.setViewportSize(size);
+      await playAccount(page, {
+        chats: chatsOnAccount(),
+        messages: {
+          c1: [
+            { role: 'user', content: 'Can you check why the release is stuck?' },
+            {
+              role: 'assistant',
+              content:
+                'The build is green but one change touches the host restart path. Merge now, or hold until the run finishes?',
+            },
+          ],
+        },
+      });
+      const sock = {} as { ws: WebSocketRoute };
+      await page.addInitScript((t) => localStorage.setItem('patch.screen.token.v1', t), TOKEN);
+      await page.routeWebSocket('**/device/control', (ws) => {
+        sock.ws = ws;
+        ws.onMessage(() => undefined);
+      });
+      await page.goto(`${PAGE}?theme=${theme === 'day' ? 'day' : 'night'}`);
+      await expect.poll(() => sock.ws).toBeTruthy();
+      const screen = (pages: object[], focus: string | null, cards: object[] = []): void =>
+        sock.ws.send(JSON.stringify({ type: 'screen', pages, focus, cards }));
+      const timers = (t: object[]): void =>
+        sock.ws.send(JSON.stringify({ type: 'timers', serverNow: Date.now(), timers: t }));
+      const shoot = async (view: string): Promise<void> => {
+        // Nothing runs off the screen, and nothing needs scrolling.
+        const over = await page.evaluate(() => {
+          const w = document.documentElement;
+          return { x: w.scrollWidth - w.clientWidth, y: w.scrollHeight - w.clientHeight };
+        });
+        expect(over, `${view} overflows`).toEqual({ x: 0, y: 0 });
+        await page.screenshot({ path: info.outputPath(`${view}-${name}-${theme}.png`) });
+      };
+      const cards = [
+        { id: 'k1', text: 'Dentist', detail: '15:30 · Park Street' },
+        { id: 'k2', text: 'Bins out tonight' },
+      ];
+
+      screen([], null, cards);
+      await expect(page.locator('.i-a .card')).toHaveCount(2);
+      await shoot('idle');
+
+      await page.locator('.edge').click();
+      await expect(page.locator('.big-row')).toBeVisible();
+      await shoot('chats');
+      await page.getByRole('button', { name: 'Open' }).click();
+      await expect(page.locator('.m.ag')).toBeVisible();
+      await shoot('chat');
+      await page.getByRole('button', { name: 'Chats' }).first().click();
+      await page.getByRole('button', { name: 'Clock' }).click();
+
+      screen(
+        [{ id: 'p', title: 'Soup', html: '<h2>Roast tomato soup</h2>', fullscreen: false }],
+        'p',
+        cards,
+      );
+      timers([timerOf('t1', 'Pasta')]);
+      await expect(page.locator('.bub')).toHaveCount(1);
+      await shoot('page');
+
+      screen([], null);
+      await expect(page.locator('.tm-a .tl')).toHaveText('Pasta');
+      await shoot('timer');
+
+      timers([timerOf('t1', 'Pasta', { state: 'ringing', endsAt: Date.now() - 1000 })]);
+      await expect(page.locator('.al-c')).toBeVisible();
+      await shoot('alarm');
+    });
+  }
+}
+
+// --- dictating into a chat ----------------------------------------------------
+
+test.describe('dictation', () => {
+  test('Dictate listens, shows the live words, and Send puts them into that chat as a message', async ({
+    page,
+  }) => {
+    const s = await open(page, { chats: chatsOnAccount() });
+    await page.route('**/api/auth/me', (r) =>
+      r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
+    );
+    await page.route('**/api/voice/token', (r) =>
+      r.fulfill({
+        json: {
+          token: 't',
+          sessionId: 'sess1',
+          audioUrl: '/audio/sess1',
+          expiresAt: Date.now() + 60_000,
+        },
+      }),
+    );
+    await page.routeWebSocket(/\/audio\//, (ws) => {
+      ws.onMessage((m) => {
+        if (typeof m !== 'string') return;
+        const f = JSON.parse(m) as { type: string; sessionId: string };
+        if (f.type === 'audio.session_start') {
+          ws.send(
+            JSON.stringify({ type: 'audio.state', sessionId: f.sessionId, state: 'listening' }),
+          );
+          ws.send(
+            JSON.stringify({
+              type: 'audio.transcript_partial',
+              sessionId: f.sessionId,
+              text: 'Merge it once the tests pass',
+            }),
+          );
+        }
+      });
+    });
+    await page.route('**/api/voice/transcribe', (r) =>
+      r.fulfill({ json: { ok: true, transcript: 'Merge it once the tests pass' } }),
+    );
+    s.screen([], null);
+    await page.locator('.edge').click();
+    await page.getByRole('button', { name: 'Open' }).click();
+    await expect(page.locator('.cd h1')).toHaveText('Delivery plan review');
+
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    await expect(page.locator('.dict .tp')).toContainText('Listening');
+    await expect(page.locator('.dict .w')).toContainText('Merge it once the tests pass');
+    // Nothing is sent until Send.
+    expect(s.account.sent.some((f) => f.type === 'chat.input')).toBe(false);
+
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect
+      .poll(() => s.account.sent.find((f) => f.type === 'chat.input'))
+      .toMatchObject({ chatId: 'c1', message: 'Merge it once the tests pass' });
+    await expect(page.locator('.dict')).toHaveCount(0);
+    await expect(page.locator('.m.me').last()).toHaveText('Merge it once the tests pass');
+  });
+
+  test('Cancel drops the dictation without sending anything', async ({ page }) => {
+    const s = await open(page, { chats: chatsOnAccount() });
+    await page.route('**/api/auth/me', (r) =>
+      r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
+    );
+    await page.route('**/api/voice/token', (r) =>
+      r.fulfill({
+        json: {
+          token: 't',
+          sessionId: 'sess2',
+          audioUrl: '/audio/sess2',
+          expiresAt: Date.now() + 60_000,
+        },
+      }),
+    );
+    await page.routeWebSocket(/\/audio\//, () => undefined);
+    s.screen([], null);
+    await page.locator('.edge').click();
+    await page.getByRole('button', { name: 'Open' }).click();
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    await expect(page.locator('.dict .tp')).toContainText('Listening');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.locator('.dict')).toHaveCount(0);
+    expect(s.account.sent.some((f) => f.type === 'chat.input')).toBe(false);
+  });
+});
+
+test('Call Patch rings the Manager', async ({ page }) => {
+  const tokens: Array<Record<string, unknown>> = [];
+  const s = await open(page, { chats: [chatOf('thread_manager', 'Manager', 'idle')] });
+  await page.route('**/api/auth/me', (r) =>
+    r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
+  );
+  await page.route('**/api/voice/token', (r) => {
+    tokens.push(r.request().postDataJSON());
+    return r.fulfill({ status: 503, json: { error: 'no host in this test' } });
+  });
+  s.screen([], null);
+  await page.getByRole('button', { name: 'Call Patch' }).click();
+  await expect.poll(() => tokens[0]).toMatchObject({ chatId: 'thread_manager' });
+  // A refused call is said on the screen, never dropped.
+  await expect(page.locator('.status')).toContainText('no host in this test');
 });

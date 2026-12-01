@@ -10,7 +10,8 @@ import {
   fractionLeft,
   leftMs,
   pickActive,
-  timerColour,
+  formatTotal,
+  timerName,
   type ScreenTimer,
 } from '../screen/model.js';
 
@@ -93,15 +94,22 @@ describe('timer arithmetic', () => {
   it('draws the ring as the share still to run', () => {
     expect(fractionLeft(timer({ endsAt: 5_000, totalMs: 10_000 }), 0, 0)).toBe(0.5);
   });
-  it('gives each timer a colour by its place and cycles', () => {
-    expect(timerColour(0)).not.toBe(timerColour(1));
-    expect(timerColour(4)).toBe(timerColour(0));
+  it('says how long a timer was set for and what it is called', () => {
+    expect(formatTotal(600_000)).toBe('10 min');
+    expect(formatTotal(5_400_000)).toBe('1 h 30 min');
+    expect(formatTotal(30_000)).toBe('30 s');
+    expect(timerName(timer({ label: 'Pasta' }))).toBe('Pasta');
+    expect(timerName(timer({ label: '' }))).toBe('Timer');
+    expect(timerName(timer({ label: '', kind: 'alarm' }))).toBe('Alarm');
   });
 });
 
 describe('clock and token', () => {
-  it('writes the time as 24-hour hours and minutes and the weekday in full', () => {
-    expect(clockText(new Date(2026, 10, 20, 14, 32))).toEqual({ time: '14:32', day: 'Friday' });
+  it('writes the time as 24-hour hours and minutes and the date in full', () => {
+    expect(clockText(new Date(2026, 10, 20, 14, 32))).toEqual({
+      time: '14:32',
+      day: 'Friday 20 November',
+    });
   });
   it('reads the device id out of a screen token and refuses anything else', () => {
     const tok = (claims: object): string =>
