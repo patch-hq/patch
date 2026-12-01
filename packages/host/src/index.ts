@@ -34,6 +34,7 @@ import { ModelEndpointRegistry } from './modelEndpoints.js';
 
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
+import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { detachDurableTurns, type DurableTurnConfig } from './durableTurn.js';
 import { SHUTDOWN_DEADLINE_MS, shutdownThenExit } from './shutdownDeadline.js';
@@ -549,6 +550,9 @@ const HOST_SPEECH_BACKEND: Record<SpeechToTextEngine, HostSpeechBackend> = {
 };
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
+  // A host whose server is reachable only through a relay dials a loopback
+  // listener that carries it there; it has to be up before anything dials.
+  await startRelayBridgeFromEnv(process.env);
   const config = loadConfig({
     speechBackend: new HostStateStore(patchHomeFrom(process.env)).get().speechBackend,
   });

@@ -21,7 +21,7 @@ import {
 } from '@patch/wire';
 import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { PairingCode } from '../../components/PairingCode.js';
+import { JoinPanel, useJoin } from '../../components/AddMachine.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
@@ -36,26 +36,6 @@ import { KeepRunningGroup } from './KeepRunningGroup.js';
 import { ReplaceHostGroup } from './ReplaceHostGroup.js';
 import { serverSays } from './ManagerHomeGroup.js';
 import { failed } from '../../lib/errorCopy.js';
-
-/**
- * The server's refusal, said in words. It answers a machine-readable `error`
- * plus a human `message`; the client's ApiError carries only the code, so the
- * panel was rendering `no_build_for_os` at a person — a string that names the
- * problem to a program and nothing to anyone else.
- */
-function installCommandProblem(err: unknown): string {
-  const code = err instanceof Error ? err.message : String(err);
-  if (code === 'nothing_published') {
-    return 'No host build has been published yet, so there is no install command to give.';
-  }
-  if (code === 'no_build_for_os') {
-    return 'No host build has been published for that operating system yet.';
-  }
-  if (code === 'no_public_url') {
-    return 'This server has no public address configured, so it cannot say where a new host should download from.';
-  }
-  return code;
-}
 
 /** This backend's accounts in the shared settings; null until they have loaded. */
 function sharedRows(
@@ -702,83 +682,19 @@ function ThisMac(): JSX.Element | null {
   );
 }
 
-function osOptionsFrom(targets: string[]): { value: 'macos' | 'linux'; label: string }[] {
-  const out: { value: 'macos' | 'linux'; label: string }[] = [];
-  if (targets.some((t) => t.startsWith('darwin-'))) out.push({ value: 'macos', label: 'macOS' });
-  if (targets.some((t) => t.startsWith('linux-'))) out.push({ value: 'linux', label: 'Linux' });
-  return out;
-}
-
 /**
- * Adding a host. The registration code and the install command BOTH come
- * from the server — this screen mints nothing, and never composes the command
- * itself (spec/11 § Host installation).
+ * Add a computer or server: the one command to run on it, and what it reports
+ * as it installs (spec/14 § Settings → Hosts).
  */
 function AddHost({ onClose }: { onClose: () => void }): JSX.Element {
-  // What is actually published. Offering an operating system with no build only
-  // produces a refusal after the fact — the picker should not offer it at all.
-  const manifest = useQuery({
-    queryKey: ['host-manifest'],
-    queryFn: () => api.hostManifest(),
-    retry: false,
-  });
-  // A manifest with no `artifacts` is a half-written or unreadable publish, not
-  // a manifest with zero builds — both mean "nothing installable", and neither
-  // should throw while rendering.
-  const published = Array.isArray(manifest.data?.artifacts) ? manifest.data.artifacts : [];
-  const options = manifest.data ? osOptionsFrom(published.map((a) => a.target)) : [];
-  // Any published OS will do: the command is identical for all of them.
-  const chosen = options[0]?.value ?? null;
-
-  const install = useQuery({
-    queryKey: ['daemon-install-command', chosen],
-    queryFn: () => api.hostInstallCommand(chosen as 'macos' | 'linux'),
-    enabled: chosen !== null,
-    retry: false,
-  });
-
-  // Nothing published: there is no command to run and no code worth showing, so
-  // say the one true thing and stop. Rendering a pairing code here invited
-  // someone to start a flow whose first step does not exist.
-  const nothingPublished =
-    manifest.isError || (manifest.data !== undefined && options.length === 0);
-
+  // The same command the first-run step shows, minted by the server with a
+  // single-use code (spec/11 § Host installation).
+  const join = useJoin();
   return (
     <Group label="Add a host" testid="add-host-panel">
-      {manifest.isPending ? <Note>…</Note> : null}
-      {nothingPublished ? (
-        <Note testid="add-host-error">
-          No host build has been published yet. Publish one with <code>pnpm build:host</code>.
-        </Note>
-      ) : null}
-      {!nothingPublished && options.length > 0 ? (
-        <>
-          {/* No operating-system picker. The install script detects the
-              platform itself, so every OS produced the SAME command. What the
-              OS actually decides is whether a build EXISTS, stated here. */}
-          <div className="set-row stack">
-            <span className="set-row-title">Run on the new host</span>
-            {install.data ? (
-              <pre className="set-pre" data-testid="add-host-command">
-                {install.data.command}
-              </pre>
-            ) : install.isError ? (
-              <span className="set-sub" data-testid="add-host-error">
-                {installCommandProblem(install.error)}
-              </span>
-            ) : (
-              <span className="set-sub">…</span>
-            )}
-            <span className="set-sub" data-testid="add-host-platforms">
-              Builds: {options.map((o) => o.label).join(', ')}
-            </span>
-          </div>
-          <div className="set-row stack">
-            <span className="set-row-title">Pairing code</span>
-            <PairingCode />
-          </div>
-        </>
-      ) : null}
+      <div className="set-row stack">
+        <JoinPanel join={join} />
+      </div>
       <div className="set-row set-form-actions">
         <button
           type="button"

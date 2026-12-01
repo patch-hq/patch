@@ -205,6 +205,32 @@ export function endCallOnPageClose(chatId: string, sessionId: string): void {
   }).catch((err: Error) => console.error('ending the call on page close failed', err));
 }
 
+export interface HostJoinStart {
+  code: string;
+  expiresAt: number;
+  via: 'public' | 'relay';
+  command: string;
+}
+
+export type HostJoinStage =
+  | 'waiting'
+  | 'connected'
+  | 'download'
+  | 'start'
+  | 'done'
+  | 'failed'
+  | 'expired';
+
+export interface HostJoinStatus {
+  stage: HostJoinStage;
+  bytes?: number;
+  total?: number;
+  hostId?: string;
+  name?: string;
+  message?: string;
+  expiresAt: number;
+}
+
 async function request<T>(path: string, init: RequestInit2 = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const cred = loadCredential();
@@ -1759,22 +1785,14 @@ export const api = {
       { method: 'PUT', body },
     ),
   /**
-   * The one-line install command for a new host, per target OS. The SERVER
-   * is its single source (spec/11 § Host installation) — this surface renders
-   * what it is handed and never composes a command from its own idea of the
-   * server's address or of how a build is named.
+   * Add a computer or server (spec/10 § Host registration): the server mints a
+   * single-use code, good for 15 minutes, and the one command that carries it.
    */
-  /**
-   * What the server has actually published. Drives the OS choices when adding a
-   * host: offering an operating system with no build only produces a refusal
-   * after the fact.
-   */
-  hostManifest: () =>
-    request<{ version: string; artifacts: { target: string }[] }>('/api/daemon/host-latest.json'),
-  hostInstallCommand: (os: 'macos' | 'linux') =>
-    request<{ os: string; version: string; targets: string[]; command: string }>(
-      `/api/daemon/install-command?os=${encodeURIComponent(os)}`,
-    ),
+  hostJoinStart: () =>
+    request<HostJoinStart>('/api/auth/daemon/join/start', { method: 'POST', body: {} }),
+  /** What the machine running that command has reported so far. */
+  hostJoinStatus: (code: string) =>
+    request<HostJoinStatus>(`/api/auth/daemon/join/status?code=${encodeURIComponent(code)}`),
   // POST /api/link-summary — the server fetches the linked page and a host
   // summarises it with the account's link-summary prompt (spec/14 § Message
   // links). Fetched server-side because the target's CORS policy would

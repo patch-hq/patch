@@ -49,8 +49,16 @@ nothing downloaded (`07-voice-app.md`). The large weights stay out
 
 Two install routes:
 
-1. `curl … | sh` on any host with a shell.
-2. From a surface: Settings → Hosts offers the install command for another
+1. `curl … | sh -s -- --join <code>` on any host with a shell. The code is
+   the single-use one in the command a surface shows (`10-auth.md` § Host
+   registration). The installer redeems it against the server's address, or
+   through the server's relay when the code names one, in which case it records
+   the relay beside the host's settings and the host starts a loopback listener
+   on a port chosen once that carries its requests and socket to the server
+   (`PATCH_RELAY_URL`, `PATCH_RELAY_CHANNEL`, `PATCH_RELAY_SERVER_KEY` and
+   `PATCH_RELAY_BRIDGE_PORT` in its service; half of them set is an error). It
+   reports its stages to the server and says each failure in words.
+2. From a surface: Settings → Hosts offers the same command for another
    host, and the desktop app installs the host onto the Mac it runs on
    (§ Desktop app and the local host).
 

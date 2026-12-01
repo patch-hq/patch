@@ -45,6 +45,12 @@ async function localShell(page: Page): Promise<void> {
   });
 }
 
+/** This computer's first step is where agents run; these tests start at the one after it. */
+async function skipMachines(page: Page): Promise<void> {
+  await expect(page.getByTestId('machines-step')).toBeVisible();
+  await page.getByTestId('welcome-next').click();
+}
+
 async function stub(page: Page, opts: Parameters<typeof stubSettingsApi>[1] = {}) {
   await page.context().route('https://claude.test/**', (r) => r.fulfill({ body: 'claude.ai' }));
   await page.route('**/api/models*', (r) => r.fulfill({ json: CATALOGUE }));
@@ -71,14 +77,15 @@ test('this computer: every step, each choice written where Settings writes it', 
     },
   });
   await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
+  await skipMachines(page);
 
   // 1. Connect an AI — Claude in the browser, the code pasted back.
   await expect(page.getByTestId('welcome-providers')).toBeVisible();
   await expect(page.getByTestId('welcome-next')).toHaveCount(0);
-  // One dot per step this computer can have: AI, permissions, model, keep
-  // running, phone. The bar is the same length before and after an AI connects.
-  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(5);
-  await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(1);
+  // One dot per step this computer can have: where agents run, AI, permissions,
+  // model, keep running, phone. The bar is the same length before and after an AI connects.
+  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(6);
+  await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(2);
   await expect(page.getByTestId('welcome-claude-plans')).toHaveCount(0);
   await expect(page.getByTestId('claude-add-api-key')).toBeVisible();
   await shot(page, '2-providers');
@@ -95,7 +102,7 @@ test('this computer: every step, each choice written where Settings writes it', 
   await page.getByTestId('claude-signin-code').fill('the-code#state');
   await page.getByTestId('claude-signin-finish').click();
   await expect(page.getByTestId('welcome-claude-connected')).toContainText('Claude 1');
-  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(5);
+  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(6);
   expect(server.writes.map((w) => [w.path, w.body])).toEqual([
     ['/api/accounts/claude-code/signin', {}],
     ['/api/accounts/claude-code/signin/complete', { signInId: 's1', code: 'the-code#state' }],
@@ -105,7 +112,7 @@ test('this computer: every step, each choice written where Settings writes it', 
 
   // 2. Permission mode, through the shared settings.
   await expect(page.getByTestId('welcome-permissions')).toBeVisible();
-  await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(2);
+  await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(3);
   const bypass = page.getByTestId('welcome-mode-bypassPermissions').locator('.welcome-option-hint');
   await expect(bypass).toHaveText('Never asks, so it can delete or overwrite anything');
   await expect(bypass).toHaveClass(/warn/);
@@ -157,7 +164,7 @@ test('this computer: every step, each choice written where Settings writes it', 
   );
   await expect(page.getByTestId('welcome-phone')).toContainText('iPhone isn’t available yet');
   await expect(page.getByTestId('welcome-skip')).toHaveText('No phone, skip');
-  await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(5);
+  await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(6);
   await shot(page, '6-phone');
   await page.getByTestId('welcome-next').click();
   await expect(page.getByTestId('welcome-phone')).toHaveAttribute('data-phase', 'pair');
@@ -358,6 +365,7 @@ test('ChatGPT sign-in from the welcome step shows the server’s device code', a
 test('a host installing Claude Code says so, and a failed install shows why', async ({ page }) => {
   await stub(page);
   await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
+  await skipMachines(page);
   const claude = { id: 'claude-code', label: 'Claude Code', version: null };
   await reportHost(page, { backends: [{ ...claude, state: 'installing' }] });
   await expect(page.getByTestId('welcome-claude-installing')).toBeVisible();
@@ -373,6 +381,7 @@ test('a host installing Codex says so in the ChatGPT card, and a failure can be 
 }) => {
   await stub(page);
   await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
+  await skipMachines(page);
   const codex = { id: 'codex', label: 'OpenAI Codex', version: null };
   await reportHost(page, { backends: [{ ...codex, state: 'installing' }] });
   await expect(
@@ -391,6 +400,7 @@ test('a host installing Codex says so in the ChatGPT card, and a failure can be 
 test('a finished Claude Code install says so briefly instead of vanishing', async ({ page }) => {
   await stub(page);
   await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
+  await skipMachines(page);
   const claude = { id: 'claude-code', label: 'Claude Code', version: null };
   await reportHost(page, { backends: [{ ...claude, state: 'installing' }] });
   await expect(page.getByTestId('welcome-claude-installing')).toBeVisible();

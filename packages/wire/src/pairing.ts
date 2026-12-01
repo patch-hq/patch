@@ -29,12 +29,16 @@ export interface PairingPayload {
   server: string | null;
   /** The relay to reach the server through, else null. */
   relay: PairingRelay | null;
+  /** The release (`dev-<version>`) a joining machine fetches its host build from, when named. */
+  release?: string;
 }
 
 export function encodePairingUri(p: {
   nonce: string;
   server?: string;
   relay?: PairingRelay;
+  /** Only meaningful to a machine joining as a host (`02-host.md` § Installation). */
+  release?: string;
 }): string {
   if (p.server !== undefined && p.relay !== undefined) {
     throw new Error('A pairing code names both a server and a relay; it must name one');
@@ -43,12 +47,14 @@ export function encodePairingUri(p: {
   if (p.server !== undefined) {
     const url = new URL(p.server);
     if (url.protocol === 'http:') q.set('s', 'http');
+    if (p.release !== undefined) q.set('rel', p.release);
     return `${SCHEME}${url.host}?${q.toString()}`;
   }
   if (p.relay !== undefined) {
     q.set('relay', p.relay.url);
     q.set('ch', p.relay.channel);
     q.set('pk', p.relay.serverKey);
+    if (p.release !== undefined) q.set('rel', p.release);
     return `${SCHEME}?${q.toString()}`;
   }
   throw new Error('A pairing code names neither a server nor a relay');
@@ -66,6 +72,7 @@ export function parsePairingUri(raw: string): PairingPayload {
   const nonce = q.get('nonce');
   if (!nonce) throw new Error('Pairing QR missing nonce');
 
+  const release = q.get('rel');
   const relayUrl = q.get('relay');
   if (host.length > 0 && relayUrl !== null) {
     throw new Error('Pairing QR names both a server and a relay');
@@ -78,11 +85,16 @@ export function parsePairingUri(raw: string): PairingPayload {
     if (!channel) throw new Error('Pairing QR missing relay channel');
     const serverKey = q.get('pk');
     if (!serverKey) throw new Error('Pairing QR missing server key');
-    return { nonce, server: null, relay: { url: relayUrl, channel, serverKey } };
+    return {
+      nonce,
+      server: null,
+      relay: { url: relayUrl, channel, serverKey },
+      ...(release ? { release } : {}),
+    };
   }
   if (host.length === 0) throw new Error('Pairing QR names neither a server nor a relay');
   const scheme = q.get('s') === 'http' ? 'http' : 'https';
-  return { nonce, server: `${scheme}://${host}`, relay: null };
+  return { nonce, server: `${scheme}://${host}`, relay: null, ...(release ? { release } : {}) };
 }
 
 // ---- The short pairing code (spec/10 § Surface linking) ----

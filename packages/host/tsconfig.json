@@ -6,5 +6,5 @@
     "composite": true
   },
   "include": ["src/**/*"],
-  "references": [{ "path": "../wire" }, { "path": "../auth" }]
+  "references": [{ "path": "../wire" }, { "path": "../auth" }, { "path": "../relay" }]
 }

@@ -42,6 +42,7 @@ import {
 } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { noUsageText, useBackendLimit } from '../lib/accountLimits.js';
+import { MachinesStep } from './welcome/MachinesStep.js';
 import { PROVIDERS as PROVIDER_CARDS } from './settings/providers.js';
 import { useModelOptions } from './settings/modelOptions.js';
 import { patchShared } from './settings/sharedWrite.js';
@@ -50,7 +51,14 @@ import { patchShared } from './settings/sharedWrite.js';
 export const ANDROID_APK_URL =
   'https://github.com/patch-hq/patch/releases/latest/download/Patch-android.apk';
 
-type StepId = 'providers' | 'permissions' | 'model' | 'notifications' | 'keep-running' | 'phone';
+type StepId =
+  | 'machines'
+  | 'providers'
+  | 'permissions'
+  | 'model'
+  | 'notifications'
+  | 'keep-running'
+  | 'phone';
 type PhonePhase = 'app' | 'pair';
 
 /** How long the "installed" line stays after Claude Code finishes installing. */
@@ -81,6 +89,7 @@ export function WelcomeRoute(): JSX.Element {
   // Every step this computer can have, in order. The dots count these, so the
   // bar is the same length whether or not an AI is connected yet.
   const slots: StepId[] = [
+    ...(local ? (['machines'] as const) : []),
     'providers',
     'permissions',
     'model',
@@ -124,6 +133,7 @@ export function WelcomeRoute(): JSX.Element {
           ))}
         </ol>
         <BackContext.Provider value={index > 0 ? back : null}>
+          {step === 'machines' ? <MachinesStep onNext={next} Footer={Footer} /> : null}
           {step === 'providers' ? <ProvidersStep onNext={next} /> : null}
           {step === 'permissions' ? <PermissionStep onNext={next} /> : null}
           {step === 'model' ? <ModelStep onNext={next} /> : null}
