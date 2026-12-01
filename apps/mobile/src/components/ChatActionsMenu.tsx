@@ -7,7 +7,11 @@
 //   here". Nothing is created until the first send (spec/15 § New chat flow).
 //   A special thread's folder is its own private working dir, not a project,
 //   so from one the screen opens on its usual default.
-// - Call starts the same sustained voice call as the header's phone button.
+// - Previous / Next sit on one row at the top and open the chats either side of
+//   this one in the Chats tab's order, replacing this screen.
+// - Call starts a sustained voice call. With the experimental flag on, Video call,
+//   Hands-free and Voice settings sit with it.
+// - The Manager's menu also holds its settings and the account-wide reach.
 // - Tools pushes the full-screen per-chat tools page (app/chats/[chatId]/tools).
 // - Documents pushes the chat-folder document browser (app/chats/[chatId]/docs).
 // - Add tasks (only while the chat has no list) summons the task bar, open.
@@ -22,10 +26,21 @@
 
 import React, { useState, type ReactElement } from 'react';
 import { Pressable } from 'react-native';
-import { useRouter } from 'expo-router';
-import { MoreHorizontal } from 'lucide-react-native';
-import { isReservedSpecialThread } from '@patch/wire';
-import { AnchoredMenu } from './AnchoredMenu';
+import { type Href, useRouter } from 'expo-router';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Hand,
+  MoreHorizontal,
+  Phone,
+  Settings,
+  SlidersHorizontal,
+  Video,
+  Volume2,
+} from 'lucide-react-native';
+import { SPECIAL_THREAD_IDS, isReservedSpecialThread } from '@patch/wire';
+import { useShallow } from 'zustand/react/shallow';
+import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
 import {
   showChatSnoozeSheet,
   unsnoozeChat,
@@ -35,7 +50,11 @@ import {
 import { chatKebabItems } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
-import { startCall } from '../lib/voiceCall';
+import { startCall, startVoiceCall } from '../lib/voiceCall';
+import { startVideoCall } from '../lib/callVideo';
+import { swipeNeighbours } from '../lib/chatSwipeOrder';
+import { toggleReach } from '../lib/reach';
+import { useExperimentalFeatures, useSettingsStore } from '../stores/settingsStore';
 import { useReadAloud } from '../lib/readAloud';
 import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
@@ -62,8 +81,14 @@ export function ChatActionsMenu({
   const [open, setOpen] = useState(false);
   const readAll = useReadAloud((s) => s.readAll);
   const [wakeOpen, setWakeOpen] = useState(false);
+  const experimental = useExperimentalFeatures();
+  const autoNotify = useSettingsStore((s) => s.data?.preferences.reach === 'auto-notify');
+  const isManager = chatId === SPECIAL_THREAD_IDS.manager;
+  // Selected as the two ids, not the whole map, so a streamed event that only moves a preview does not
+  // re-render the screen. Null at an end, or when this chat is outside the live list.
+  const neighbours = useChatStore(useShallow((s) => swipeNeighbours(s.chats, chatId)));
 
-  const items = chatKebabItems(chatId, {
+  const kebab = chatKebabItems(chatId, {
     pinned: row?.pinned ?? false,
     snoozed: row !== undefined && isSnoozed(row),
     archived: row?.status === 'archived',
@@ -71,7 +96,67 @@ export function ChatActionsMenu({
     disabled: row?.disabled ?? false,
     noTasks: row !== undefined && row.todos.length === 0,
     readAll,
-  }).map((label) => ({ id: label, label, destructive: label === 'Delete chat' }));
+  });
+  const hasCall = kebab.includes('Call');
+  const rest = kebab
+    .filter((label) => label !== 'Call')
+    .map((label) => ({ id: label, label, destructive: label === 'Delete chat' }));
+  const items: AnchoredMenuEntry[] = [
+    {
+      row: [
+        {
+          id: 'Previous chat',
+          label: 'Previous',
+          icon: ChevronLeft,
+          testID: 'chat-prev',
+          disabled: neighbours.prev === null,
+        },
+        {
+          id: 'Next chat',
+          label: 'Next',
+          icon: ChevronRight,
+          testID: 'chat-next',
+          disabled: neighbours.next === null,
+        },
+      ],
+    },
+    { divider: true },
+  ];
+  if (hasCall) {
+    items.push({ id: 'Call', label: 'Call', icon: Phone, testID: 'call-menu-call' });
+    if (experimental) {
+      items.push(
+        { id: 'Video call', label: 'Video call', icon: Video, testID: 'chat-video-call' },
+        { id: 'Hands-free', label: 'Hands-free', icon: Hand, testID: 'call-menu-hands-free' },
+        {
+          id: 'Voice settings',
+          label: 'Voice settings',
+          icon: SlidersHorizontal,
+          testID: 'call-menu-settings',
+        },
+      );
+    }
+    items.push({ divider: true });
+  }
+  if (isManager) {
+    items.push(
+      {
+        id: 'Manager settings',
+        label: 'Manager settings',
+        icon: Settings,
+        testID: 'chat-manager-settings',
+      },
+      {
+        id: 'Auto-notify',
+        label: 'Auto-notify',
+        icon: Volume2,
+        testID: 'reach-switch',
+        selected: autoNotify,
+      },
+      { divider: true },
+    );
+  }
+  items.push(...rest);
 
   const newChatHere = (): void => {
     if (isReservedSpecialThread(chatId)) {
@@ -100,8 +185,29 @@ export function ChatActionsMenu({
       case 'Stop reading everything':
         useReadAloud.getState().setReadAll(!readAll);
         return;
+      case 'Previous chat':
+      case 'Next chat': {
+        const target = id === 'Previous chat' ? neighbours.prev : neighbours.next;
+        if (target) router.replace(`/chats/${target}` as Href);
+        return;
+      }
       case 'Call':
         void startCall(chatId);
+        return;
+      case 'Video call':
+        void startVideoCall(chatId);
+        return;
+      case 'Hands-free':
+        startVoiceCall(chatId, 'hands-free');
+        return;
+      case 'Voice settings':
+        router.push('/settings/voice' as Href);
+        return;
+      case 'Manager settings':
+        router.push('/settings/manager' as Href);
+        return;
+      case 'Auto-notify':
+        void toggleReach();
         return;
       case 'Tools':
         router.push(chatToolsRoute(chatId));
