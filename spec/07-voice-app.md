@@ -591,7 +591,7 @@ After send, the audio is committed as a user turn (with the `[voice • <surface
 A continuous voice session, like a phone call. The user opens it by:
 
 - Tapping the phone icon on the Manager row in the menu-bar dropdown.
-- Tapping the sustained-voice control — the phone icon in the mobile chat-detail top bar (`15-design-mobile.md` § Chat detail), or the Call button in the web/desktop composer (`14-design-web.md` § Main chat panel). On mobile the composer mic is not a call control: it dictates into the composer only (§ Dictation into the composer), and the call is this separate top-bar phone icon.
+- Tapping the sustained-voice control — the Call item in the mobile chat-detail ⋯ menu (`15-design-mobile.md` § Chat detail), or the Call button in the web/desktop composer (`14-design-web.md` § Main chat panel). On mobile the composer mic is not a call control: it dictates into the composer only (§ Dictation into the composer), and the call is this separate menu item.
 - Tapping the hands-free control, which opens the same session in `hands-free` (below) — on the Manager from the web sidebar and the phone's Manager card, and on any chat from the phone's chat-detail top bar.
 - Accepting an agent-initiated incoming call (see Agent-initiated voice).
 
