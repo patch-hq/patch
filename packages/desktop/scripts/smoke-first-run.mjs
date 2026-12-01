@@ -91,16 +91,16 @@ const pages = () => browser.contexts().flatMap((c) => c.pages());
 const setup = await until('first-run window', 60_000, async () =>
   pages().find((p) => p.url().endsWith('/setup.html')),
 );
-await setup.getByTestId('choose-local').waitFor({ state: 'visible', timeout: 15_000 });
-const label = (await setup.getByTestId('choose-local').textContent())?.trim();
+await setup.getByTestId('choose-setup').waitFor({ state: 'visible', timeout: 15_000 });
+const label = (await setup.getByTestId('choose-setup').textContent())?.trim();
 console.log(
-  `[smoke-first-run] first run offers: "${label}" / "${(await setup.getByTestId('choose-remote').textContent())?.trim()}"`,
+  `[smoke-first-run] first run offers: "${label}" / "${(await setup.getByTestId('choose-join').textContent())?.trim()}"`,
 );
 await shot(setup, '1-first-run');
 
 if (firstRun) {
-  await setup.getByTestId('choose-local').click();
-  // "This computer" asks for a name first (pre-filled); Continue starts it.
+  await setup.getByTestId('choose-setup').click();
+  // "Set up Patch" asks for a name first (pre-filled); Continue starts it.
   await setup.getByTestId('computer-name').waitFor({ state: 'visible', timeout: 15_000 });
   await shot(setup, '1b-name');
   await setup.getByTestId('start').click();

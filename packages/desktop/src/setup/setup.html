@@ -8,9 +8,11 @@
     />
     <title>Patch</title>
     <!--
-      The first setup step (spec/05 § Desktop first run): where agents run. It is
-      the shell's own page because there is no server to load anything from
-      until it is answered. The steps after it are the app's own welcome route.
+      The first setup steps (spec/05 § Desktop first run): Welcome (Set up Patch
+      or Add to my Patch), Name this device, and either Setting up Patch or Add to
+      my Patch. It is the shell's own page because there is no server to load
+      anything from until they are answered. The steps after it are the app's own
+      welcome route.
       Opened as setup.html#move, it first asks to move the app to Applications.
       Same colours and type as the app, so the hand-over is seamless.
     -->
@@ -33,6 +35,8 @@
         --ink: #1b1813;
         --ink-3: #645c50;
         --line: #ddd6c6;
+        --bg-soft: #ebe7dc;
+        --danger-tint: #f6e3dd;
         --accent: #46802f;
         --accent-strong: #356026;
         --accent-tint: #e7f0dd;
@@ -46,6 +50,8 @@
           --ink: #efede9;
           --ink-3: #928d84;
           --line: #4a463f;
+          --bg-soft: #34312d;
+          --danger-tint: #3b2620;
           --accent: #77a966;
           --accent-strong: #8fbf7d;
           --accent-tint: #2b3726;
@@ -56,14 +62,15 @@
       * {
         box-sizing: border-box;
       }
+      [hidden] {
+        display: none !important;
+      }
       body {
         margin: 0;
         min-height: 100vh;
         display: grid;
-        justify-items: center;
-        align-content: start;
-        /* Clear the macOS traffic-light buttons, whatever the step. */
-        padding: 64px 0 48px;
+        place-items: center;
+        padding: 48px 24px;
         background: var(--bg);
         color: var(--ink);
         font:
@@ -74,60 +81,53 @@
           sans-serif;
         -webkit-app-region: drag;
       }
-      main {
-        width: min(480px, 88vw);
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      /* One card centred in the window: logo, title, content, a hairline, the footer. */
+      .card {
+        width: min(540px, 100%);
         display: grid;
-        gap: 20px;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 28px;
+        padding: 32px 36px 24px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--card);
+        box-shadow: 0 1px 2px rgba(27, 24, 19, 0.06);
         -webkit-app-region: no-drag;
       }
-      .dots {
-        display: flex;
-        gap: 6px;
-        margin: 0;
-        padding: 0;
-        list-style: none;
+      .step {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
       }
-      .dots li {
-        width: 24px;
-        height: 4px;
-        border-radius: 2px;
-        background: var(--line);
-      }
-      .dots li:first-child {
-        background: var(--accent);
+      .logo {
+        display: block;
+        width: 32px;
+        height: 32px;
       }
       h1 {
         margin: 0;
         font:
-          600 30px/1.15 'Fraunces Variable',
+          500 30px/1.15 'Fraunces Variable',
           Georgia,
           serif;
         font-variation-settings:
           'opsz' 144,
           'SOFT' 30;
       }
-      .logo {
-        display: block;
-        margin-bottom: 16px;
-      }
-      .welcome {
-        margin: 0 0 6px;
-        font-size: 14px;
-        color: var(--ink-3);
-      }
       .choices {
         display: grid;
         gap: 10px;
       }
-      button,
-      input,
-      textarea {
-        font: inherit;
-        color: inherit;
-      }
       .choice {
         display: grid;
-        gap: 2px;
+        grid-template-columns: 40px 1fr auto;
+        gap: 14px;
+        align-items: center;
         text-align: left;
         padding: 14px 16px;
         border: 1px solid var(--line);
@@ -135,27 +135,49 @@
         background: var(--card);
         cursor: pointer;
       }
-      .choice:hover:not(:disabled) {
+      .choice:hover {
         border-color: var(--accent);
+        background: var(--accent-tint);
+      }
+      .choice-icon {
+        width: 40px;
+        height: 40px;
+        display: grid;
+        place-items: center;
+        border-radius: 10px;
+        background: var(--accent-tint);
+        color: var(--accent-strong);
       }
       .choice-title {
+        display: block;
         font-size: 16px;
         font-weight: 600;
       }
       .choice-hint {
+        display: block;
+        margin-top: 2px;
         font-size: 14px;
         color: var(--ink-3);
       }
-      label {
-        font-size: 14px;
+      .chev {
         color: var(--ink-3);
       }
-      input {
+      input[type='text'],
+      textarea {
         width: 100%;
         padding: 10px 12px;
         border: 1px solid var(--line);
         border-radius: 10px;
         background: var(--card);
+        font-size: 15px;
+      }
+      textarea {
+        min-height: 88px;
+        resize: none;
+        font:
+          13px/1.4 ui-monospace,
+          'JetBrains Mono',
+          monospace;
       }
       input:focus-visible,
       textarea:focus-visible {
@@ -163,54 +185,105 @@
         border-color: var(--accent);
         box-shadow: 0 0 0 2px var(--accent-tint);
       }
-      #host-option {
-        margin-top: 16px;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
+      /* Numbered instructions. */
+      .numbered {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 18px;
+        counter-reset: s;
       }
-      .check {
+      .numbered > li {
+        display: grid;
+        grid-template-columns: 28px minmax(0, 1fr);
+        gap: 12px;
+        counter-increment: s;
+      }
+      .numbered > li::before {
+        content: counter(s);
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 13px;
+        font-weight: 600;
+        background: var(--accent-tint);
+        color: var(--accent-strong);
+      }
+      .numbered .what {
+        font-size: 15px;
+        font-weight: 500;
+        line-height: 26px;
+      }
+      .numbered .body {
+        grid-column: 2;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+        margin-top: -4px;
+        min-width: 0;
+      }
+      .path {
+        font-weight: 600;
+      }
+      .code {
         display: flex;
         align-items: center;
         gap: 8px;
       }
-      textarea {
-        width: 100%;
-        min-height: 96px;
-        resize: vertical;
-        padding: 12px;
+      .code input {
+        flex: 0 1 44px;
+        min-width: 0;
+        width: 44px;
+        height: 52px;
+        padding: 0;
+        text-align: center;
+        font:
+          600 22px/1 'JetBrains Mono Variable',
+          ui-monospace,
+          monospace;
         border: 1px solid var(--line);
         border-radius: 10px;
         background: var(--card);
-        font:
-          14px/1.4 ui-monospace,
-          'JetBrains Mono',
-          monospace;
+        text-transform: uppercase;
       }
-      form {
-        display: grid;
-        gap: 10px;
+      .code input:not(:placeholder-shown) {
+        border-color: var(--ink-3);
       }
-      .row {
+      .code .sep {
+        color: var(--ink-3);
+        font-size: 20px;
+      }
+      .link {
+        justify-self: start;
+        padding: 0;
+        border: 0;
+        background: none;
+        font-size: 14px;
+        color: var(--accent-strong);
+        cursor: pointer;
+      }
+      .link:hover {
+        text-decoration: underline;
+      }
+      /* A hairline above, Back on the left, the way forward on the right. */
+      .footer {
         display: flex;
         align-items: center;
         gap: 12px;
-        margin-top: 4px;
+        margin: 8px -36px 0;
+        padding: 18px 36px 0;
+        border-top: 1px solid var(--line);
       }
-      .intro {
-        margin: 12px 0 0;
-        font-size: 15px;
-        line-height: 1.45;
-        color: var(--ink-3);
-      }
-      form .row .primary {
+      .footer .primary {
         margin-left: auto;
       }
-      form .row .ghost:first-child {
-        margin-left: -10px;
-      }
-      .primary {
-        font-size: 16px;
+      .primary,
+      .secondary {
+        font-size: 15px;
         font-weight: 600;
         padding: 10px 20px;
         border-radius: 10px;
@@ -222,14 +295,27 @@
       .primary:hover:not(:disabled) {
         background: var(--accent-strong);
       }
-      .ghost {
-        font-size: 14px;
+      .secondary {
+        border-color: var(--line);
+        background: var(--card);
+        color: var(--ink);
+        font-weight: 500;
+      }
+      .secondary:hover:not(:disabled) {
+        background: var(--bg-soft);
+      }
+      .back {
         padding: 8px 10px;
+        margin-left: -10px;
         border: 0;
         border-radius: 8px;
         background: none;
+        font-size: 14px;
         color: var(--ink-3);
         cursor: pointer;
+      }
+      .back:hover:not(:disabled) {
+        background: var(--bg-soft);
       }
       button:disabled,
       input:disabled,
@@ -241,50 +327,80 @@
         outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
-      [hidden] {
-        display: none !important;
-      }
-      #status {
+      .error {
+        display: grid;
+        gap: 4px;
         margin: 0;
-        min-height: 1.45em;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: var(--danger-tint);
         font-size: 14px;
-        color: var(--ink-3);
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      /* Setting up Patch: the whole window, nothing else on it. */
+      #setting-up {
+        width: min(340px, 100%);
+        display: grid;
+        justify-items: center;
+        gap: 22px;
+        -webkit-app-region: no-drag;
+      }
+      #setting-up .logo {
+        width: 72px;
+        height: 72px;
+      }
+      #setting-up h1 {
+        font-size: 28px;
+      }
+      .bar {
+        width: 100%;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .bar > span {
+        display: block;
+        height: 100%;
+        width: 0;
+        border-radius: 3px;
+        background: var(--accent);
+        transition: width 0.4s ease;
       }
       #steps {
         list-style: none;
-        margin: 20px 0 0;
+        margin: 0;
         padding: 0;
         display: grid;
-        gap: 12px;
+        gap: 10px;
+        width: 100%;
       }
       #steps li {
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 10px;
+        font-size: 15px;
         color: var(--ink-3);
       }
       #steps li[data-state='active'] {
         color: var(--ink);
       }
-      #steps li[data-state='done'] {
-        color: var(--ink-3);
-      }
       #steps li[data-state='failed'] {
         color: var(--danger);
       }
       .mark {
-        width: 18px;
-        height: 18px;
+        width: 16px;
+        height: 16px;
         flex: none;
         border-radius: 50%;
         border: 2px solid var(--line);
         display: grid;
         place-items: center;
-        font-size: 11px;
+        font-size: 10px;
         line-height: 1;
       }
       li[data-state='active'] .mark {
-        border-color: var(--line);
         border-top-color: var(--accent);
         animation: spin 0.8s linear infinite;
       }
@@ -308,187 +424,354 @@
           animation: none;
           border-color: var(--accent);
         }
+        .bar > span {
+          transition: none;
+        }
       }
-      #error {
-        margin: 0;
-        font-size: 14px;
-        color: var(--danger);
-        white-space: pre-wrap;
-        word-break: break-word;
+      @media (max-width: 520px) {
+        .card {
+          padding: 24px 20px 18px;
+        }
+        .footer {
+          margin: 8px -20px 0;
+          padding: 16px 20px 0;
+        }
+        .code {
+          gap: 6px;
+        }
       }
     </style>
   </head>
   <body>
-    <main>
-      <div id="move" hidden data-testid="move">
+    <main class="card" id="move" hidden data-testid="move">
+      <section class="step">
         <h1>Move Patch to Applications?</h1>
-        <div class="row" style="margin-top: 20px">
+        <div class="footer">
+          <button type="button" class="back" id="move-no" data-testid="move-no">Not now</button>
           <button type="button" class="primary" id="move-yes" data-testid="move-yes">Move</button>
-          <button type="button" class="ghost" id="move-no" data-testid="move-no">Not now</button>
         </div>
-      </div>
-      <div id="choose">
-        <svg
-          class="logo"
-          viewBox="0 0 64 64"
-          width="48"
-          height="48"
-          role="img"
-          aria-label="Patch"
-          data-testid="choose-logo"
+      </section>
+    </main>
+
+    <main class="card" id="welcome" data-testid="welcome">
+      <svg class="logo" viewBox="0 0 64 64" role="img" aria-label="Patch">
+        <circle cx="32" cy="32" r="32" fill="#3a5e2c" />
+        <text
+          x="32"
+          y="46"
+          text-anchor="middle"
+          font-family="Georgia, 'Times New Roman', serif"
+          font-style="italic"
+          font-weight="500"
+          font-size="44"
+          fill="#ebe7dc"
         >
-          <circle cx="32" cy="32" r="32" fill="#3a5e2c" />
-          <text
-            x="32"
-            y="46"
-            text-anchor="middle"
-            font-family="Georgia, 'Times New Roman', serif"
-            font-style="italic"
-            font-weight="500"
-            font-size="44"
-            fill="#ebe7dc"
-          >
-            p
-          </text>
-        </svg>
-        <p class="welcome" data-testid="choose-welcome">Welcome to Patch</p>
-        <h1>Where should your agents run?</h1>
-        <p class="intro" data-testid="choose-intro">
-          Patch runs your AI agents on a computer, and you chat with them from here or your phone.
-          Pick the machine that does the work.
-        </p>
-        <div class="choices" style="margin-top: 20px">
-          <button type="button" class="choice" id="local" data-testid="choose-local">
-            <span class="choice-title">This computer</span>
-            <span class="choice-hint"
-              >Patch runs here. Reach it from your phone anywhere. Best if you don’t have a
-              server.</span
+          p
+        </text>
+      </svg>
+      <section class="step">
+        <h1>Welcome to Patch</h1>
+        <div class="choices">
+          <button type="button" class="choice" id="choose-setup" data-testid="choose-setup">
+            <span class="choice-icon"
+              ><svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="4" y="4" width="16" height="11" rx="2" />
+                <path d="M2 19h20" /></svg
+            ></span>
+            <span
+              ><span class="choice-title">Set up Patch</span
+              ><span class="choice-hint">Start fresh on this device</span></span
             >
-          </button>
-          <button type="button" class="choice" id="remote" data-testid="choose-remote">
-            <span class="choice-title">My own server</span>
-            <span class="choice-hint"
-              >A server you’ve already set up. Paste the pairing code it printed.</span
+            <svg
+              class="chev"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
             >
+              <path d="m9 6 6 6-6 6" />
+            </svg>
           </button>
-          <button type="button" class="choice" id="existing" data-testid="choose-existing">
-            <span class="choice-title">Connect to an existing Patch</span>
-            <span class="choice-hint">
-              Paste a pairing code from Patch on another computer, to join the same account.
-            </span>
+          <button type="button" class="choice" id="choose-join" data-testid="choose-join">
+            <span class="choice-icon"
+              ><svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+                <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg
+            ></span>
+            <span
+              ><span class="choice-title">Add to my Patch</span
+              ><span class="choice-hint">I already use Patch on another device</span></span
+            >
+            <svg
+              class="chev"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="m9 6 6 6-6 6" />
+            </svg>
           </button>
         </div>
-      </div>
-      <form id="name" hidden data-testid="name-form">
-        <h1>What should we call this computer?</h1>
-        <p class="intro" data-testid="name-intro">
-          This is how it appears in Patch on your phone and in your host list.
-        </p>
+      </section>
+    </main>
+
+    <form class="card" id="name" hidden data-testid="name-form">
+      <svg class="logo" viewBox="0 0 64 64" role="img" aria-label="Patch">
+        <circle cx="32" cy="32" r="32" fill="#3a5e2c" />
+        <text
+          x="32"
+          y="46"
+          text-anchor="middle"
+          font-family="Georgia, 'Times New Roman', serif"
+          font-style="italic"
+          font-weight="500"
+          font-size="44"
+          fill="#ebe7dc"
+        >
+          p
+        </text>
+      </svg>
+      <section class="step">
+        <h1>Name this device</h1>
         <input
+          type="text"
           id="computer-name"
           data-testid="computer-name"
-          aria-label="Computer name"
+          aria-label="Device name"
           maxlength="64"
           spellcheck="false"
           autocomplete="off"
         />
-        <div class="row">
-          <button type="button" class="ghost" id="name-back" data-testid="name-back">Back</button>
-          <button type="submit" class="primary" id="start" data-testid="start">Continue</button>
+        <div class="footer">
+          <button type="button" class="back" id="name-back" data-testid="name-back">Back</button>
+          <button type="submit" class="primary" id="name-next" data-testid="start">Continue</button>
         </div>
-      </form>
-      <form id="join" hidden data-testid="join-form">
-        <h1 id="join-title">Connect to your server</h1>
-        <label for="code">Pairing code</label>
-        <textarea
-          id="code"
-          data-testid="pairing-code"
-          spellcheck="false"
-          autocomplete="off"
-          placeholder="patch-pair://…"
-        ></textarea>
-        <div id="host-option" hidden>
-          <label class="check">
-            <input type="checkbox" id="run-here" data-testid="run-here" checked />
-            Run agents on this Mac too
-          </label>
-          <input
-            id="host-name"
-            data-testid="host-name"
-            aria-label="Name for this computer"
-            maxlength="64"
-            spellcheck="false"
-            autocomplete="off"
-          />
+      </section>
+    </form>
+
+    <form class="card" id="join" hidden data-testid="join-form">
+      <svg class="logo" viewBox="0 0 64 64" role="img" aria-label="Patch">
+        <circle cx="32" cy="32" r="32" fill="#3a5e2c" />
+        <text
+          x="32"
+          y="46"
+          text-anchor="middle"
+          font-family="Georgia, 'Times New Roman', serif"
+          font-style="italic"
+          font-weight="500"
+          font-size="44"
+          fill="#ebe7dc"
+        >
+          p
+        </text>
+      </svg>
+      <section class="step">
+        <h1>Add to my Patch</h1>
+        <ol class="numbered">
+          <li>
+            <span class="what"
+              >On a device already using Patch, open
+              <span class="path">Settings → Linked devices → Link a device</span></span
+            >
+          </li>
+          <li>
+            <span class="what" id="join-what">Type the code it shows</span>
+            <div class="body">
+              <div class="code" id="code-boxes" data-testid="code-boxes">
+                <input
+                  type="text"
+                  id="c0"
+                  data-testid="code-0"
+                  class="cbox"
+                  inputmode="text"
+                  maxlength="1"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Character 1 of 6"
+                  placeholder=" "
+                /><input
+                  type="text"
+                  id="c1"
+                  data-testid="code-1"
+                  class="cbox"
+                  inputmode="text"
+                  maxlength="1"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Character 2 of 6"
+                  placeholder=" "
+                /><input
+                  type="text"
+                  id="c2"
+                  data-testid="code-2"
+                  class="cbox"
+                  inputmode="text"
+                  maxlength="1"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Character 3 of 6"
+                  placeholder=" "
+                /><span class="sep">–</span
+                ><input
+                  type="text"
+                  id="c3"
+                  data-testid="code-3"
+                  class="cbox"
+                  inputmode="text"
+                  maxlength="1"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Character 4 of 6"
+                  placeholder=" "
+                /><input
+                  type="text"
+                  id="c4"
+                  data-testid="code-4"
+                  class="cbox"
+                  inputmode="text"
+                  maxlength="1"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Character 5 of 6"
+                  placeholder=" "
+                /><input
+                  type="text"
+                  id="c5"
+                  data-testid="code-5"
+                  class="cbox"
+                  inputmode="text"
+                  maxlength="1"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Character 6 of 6"
+                  placeholder=" "
+                />
+              </div>
+              <textarea
+                id="pairing-code"
+                data-testid="pairing-code"
+                aria-label="Pairing code"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="patch-pair://…"
+                hidden
+              ></textarea>
+            </div>
+          </li>
+        </ol>
+        <button type="button" class="link" id="toggle-paste" data-testid="toggle-paste">
+          Paste a full pairing code instead
+        </button>
+        <div class="footer">
+          <button type="button" class="back" id="join-back" data-testid="back">Back</button>
+          <button type="submit" class="primary" id="connect" data-testid="connect" disabled>
+            Connect
+          </button>
         </div>
-        <div class="row">
-          <button type="button" class="ghost" id="back" data-testid="back">Back</button>
-          <button type="submit" class="primary" id="connect" data-testid="connect">Connect</button>
-        </div>
-      </form>
-      <ol id="steps" hidden data-testid="steps" aria-live="polite"></ol>
-      <p class="intro" id="steps-note" hidden data-testid="steps-note">
-        Patch runs in the background so your phone can reach this computer. macOS may say so with an
-        “App Background Activity” notice. That is Patch, and expected.
-      </p>
-      <p id="status" role="status" data-testid="status"></p>
-      <p id="error" role="alert" data-testid="error" hidden></p>
-      <div class="row" id="retry-row" hidden>
-        <button type="button" class="primary" id="retry" data-testid="retry">Try again</button>
+      </section>
+    </form>
+
+    <section id="setting-up" hidden data-testid="setting-up">
+      <svg class="logo" viewBox="0 0 64 64" role="img" aria-label="Patch">
+        <circle cx="32" cy="32" r="32" fill="#3a5e2c" />
+        <text
+          x="32"
+          y="46"
+          text-anchor="middle"
+          font-family="Georgia, 'Times New Roman', serif"
+          font-style="italic"
+          font-weight="500"
+          font-size="44"
+          fill="#ebe7dc"
+        >
+          p
+        </text>
+      </svg>
+      <h1>Setting up Patch</h1>
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+        <span id="bar" data-testid="bar"></span>
       </div>
-    </main>
+      <ol id="steps" data-testid="steps" aria-live="polite"></ol>
+      <p class="error" id="error" role="alert" data-testid="error" hidden></p>
+      <button type="button" class="primary" id="retry" data-testid="retry" hidden>Try again</button>
+    </section>
+
+    <p
+      class="error"
+      id="form-error"
+      role="alert"
+      data-testid="form-error"
+      hidden
+      style="position: fixed; bottom: 24px; max-width: 480px"
+    ></p>
     <script>
       const $ = (id) => document.getElementById(id);
-      const move = $('move');
-      const choose = $('choose');
-      const join = $('join');
-      const status = $('status');
-      const error = $('error');
-      const nameForm = $('name');
-      const buttons = () => [...document.querySelectorAll('button, input, textarea')];
-
+      const screens = ['move', 'welcome', 'name', 'join', 'setting-up'].map($);
+      function show(id) {
+        for (const el of screens) el.hidden = el.id !== id;
+        $('form-error').hidden = true;
+      }
       function busy(on) {
-        for (const el of buttons()) el.disabled = on;
+        for (const el of document.querySelectorAll('button, input, textarea')) el.disabled = on;
+        if (!on) syncConnect();
       }
-      function say(message) {
-        status.textContent = message;
+      // A mistake in a form is said under it; the error of work that failed is said on the progress screen.
+      function formError(message) {
+        const el = $('form-error');
+        el.textContent = message;
+        el.hidden = false;
       }
-      // What setup does, in order; the shell reports which has started.
-      const FLOWS = {
-        local: [
-          ['server', 'Starting Patch'],
-          ['account', 'Preparing your workspace'],
-          ['host', 'Setting up this computer'],
-          ['connect', 'Connecting'],
-        ],
-        remote: [
-          ['pair', 'Pairing with your server'],
-          ['connect', 'Connecting'],
-        ],
-        remoteHost: [
-          ['pair', 'Pairing with your server'],
-          ['host', 'Setting up this computer'],
-          ['connect', 'Connecting'],
-        ],
-      };
-      const stepsEl = $('steps');
-      const retryRow = $('retry-row');
-      let flow = null;
-      let joinWithHost = false;
-      let current = null;
-
       function mark(li, state) {
         li.dataset.state = state;
         li.querySelector('.mark').textContent =
           state === 'done' ? '✓' : state === 'failed' ? '✕' : '';
       }
-      function lis() {
-        return [...stepsEl.children];
-      }
-      function showSteps(name) {
-        flow = name;
+
+      // What setup does, in order; the shell reports which has started.
+      const FRESH = [
+        ['server', 'Start Patch'],
+        ['account', 'Create your account'],
+        ['host', 'Set up this device'],
+        ['connect', 'Connect'],
+      ];
+      const JOIN = [
+        ['pair', 'Add to your Patch'],
+        ['host', 'Set up this device'],
+        ['connect', 'Connect'],
+      ];
+      let flow = FRESH;
+      let current = null;
+      const stepsEl = $('steps');
+      const lis = () => [...stepsEl.children];
+
+      function showSteps(list) {
+        flow = list;
+        current = null;
         stepsEl.replaceChildren(
-          ...FLOWS[name].map(([id, label]) => {
+          ...list.map(([id, label]) => {
             const li = document.createElement('li');
             li.dataset.step = id;
             const m = document.createElement('span');
@@ -501,146 +784,151 @@
             return li;
           }),
         );
-        stepsEl.hidden = false;
-        $('steps-note').hidden = flow === 'remote';
-        choose.hidden = true;
-        join.hidden = true;
-        nameForm.hidden = true;
+        $('bar').style.width = '0';
+        $('error').hidden = true;
+        $('retry').hidden = true;
+        show('setting-up');
       }
       function step(id) {
-        const joining = id === 'pair' || flow === 'remote' || flow === 'remoteHost';
-        const name = joining
-          ? id === 'pair'
-            ? joinWithHost
-              ? 'remoteHost'
-              : 'remote'
-            : flow
-          : FLOWS.local.some(([k]) => k === id) && id !== 'connect'
-            ? 'local'
-            : (flow ?? 'local');
-        if (flow !== name) showSteps(name);
         const at = lis().findIndex((li) => li.dataset.step === id);
+        if (at === -1) return;
         lis().forEach((li, i) => mark(li, i < at ? 'done' : i === at ? 'active' : 'pending'));
+        // Half way through a step counts as half a step, so the bar is never still at the start.
+        $('bar').style.width = `${Math.round(((at + 0.5) / flow.length) * 100)}%`;
         current = id;
       }
-      function progress(message) {
-        if (Object.values(FLOWS).some((f) => f.some(([k]) => k === message))) {
-          say('');
-          return step(message);
-        }
-        say(message);
-      }
-      function resetSteps() {
-        stepsEl.hidden = true;
-        $('steps-note').hidden = true;
-        retryRow.hidden = true;
-        flow = null;
-        current = null;
-      }
-      function fail(message) {
-        busy(false);
-        say('');
-        error.hidden = false;
-        error.textContent = message;
-        if (flow !== null) {
-          const li = lis().find((l) => l.dataset.step === current);
-          if (li) mark(li, 'failed');
-          retryRow.hidden = false;
-        }
-      }
-      // The form the last attempt came from. Try again goes back to it, with
-      // what was typed still in it, not to the first question.
-      let lastForm = null;
-      $('retry').addEventListener('click', () => {
-        error.hidden = true;
-        resetSteps();
-        choose.hidden = true;
-        nameForm.hidden = lastForm !== nameForm;
-        join.hidden = lastForm !== join;
-        if (lastForm === null) choose.hidden = false;
-        busy(false);
+      window.patchSetup.onProgress((message) => {
+        if (flow.some(([k]) => k === message)) step(message);
       });
-      function pick(choice, from) {
-        error.hidden = true;
-        resetSteps();
-        lastForm = from;
-        busy(true);
-        window.patchSetup.choose(choice);
-      }
+      window.patchSetup.onFail((message) => {
+        busy(false);
+        // A move that failed is said on the move question, which stands.
+        if (!$('move').hidden) return formError(message);
+        const li = lis().find((l) => l.dataset.step === current);
+        if (li) mark(li, 'failed');
+        $('error').textContent = message;
+        $('error').hidden = false;
+        $('retry').hidden = false;
+        $('retry').disabled = false;
+      });
 
-      if (location.hash === '#move') {
-        choose.hidden = true;
-        move.hidden = false;
-      }
+      // The form the last attempt came from. Try again goes back to it, with what was typed still in it.
+      let lastForm = 'name';
+      $('retry').addEventListener('click', () => show(lastForm));
+
+      // ---- Move to Applications (macOS) ----
       $('move-yes').addEventListener('click', () => {
-        error.hidden = true;
         busy(true);
-        say('Moving…');
         window.patchSetup.move(true);
       });
       $('move-no').addEventListener('click', () => {
-        error.hidden = true;
-        move.hidden = true;
-        choose.hidden = false;
+        show('welcome');
         window.patchSetup.move(false);
       });
 
-      $('local').addEventListener('click', async () => {
-        error.hidden = true;
-        choose.hidden = true;
-        nameForm.hidden = false;
+      // ---- Welcome → Name this device (both paths) ----
+      let path = 'setup';
+      async function toName(which) {
+        path = which;
+        show('name');
         const input = $('computer-name');
         if (input.value === '') input.value = await window.patchSetup.defaultName();
         input.focus();
         input.select();
-      });
-      $('name-back').addEventListener('click', () => {
-        error.hidden = true;
-        nameForm.hidden = true;
-        choose.hidden = false;
-      });
-      nameForm.addEventListener('submit', (e) => {
+      }
+      $('choose-setup').addEventListener('click', () => toName('setup'));
+      $('choose-join').addEventListener('click', () => toName('join'));
+      $('name-back').addEventListener('click', () => show('welcome'));
+      $('name').addEventListener('submit', (e) => {
         e.preventDefault();
         const name = $('computer-name').value.trim();
-        if (name === '') return fail('Give this computer a name.');
-        pick({ kind: 'local', name }, nameForm);
-      });
-      async function showJoin(title, offerHost) {
-        $('join-title').textContent = title;
-        $('host-option').hidden = !offerHost;
-        if (offerHost && $('host-name').value === '')
-          $('host-name').value = await window.patchSetup.defaultName();
-        error.hidden = true;
-        choose.hidden = true;
-        join.hidden = false;
-        $('code').focus();
-      }
-      $('remote').addEventListener('click', () => showJoin('Connect to your server', false));
-      $('existing').addEventListener('click', () => showJoin('Connect to an existing Patch', true));
-      $('run-here').addEventListener('change', () => {
-        $('host-name').hidden = !$('run-here').checked;
-      });
-      $('back').addEventListener('click', () => {
-        error.hidden = true;
-        join.hidden = true;
-        choose.hidden = false;
-      });
-      join.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const input = $('code').value.trim();
-        if (input === '') return fail('Paste the pairing code.');
-        const choice = { kind: 'remote', input };
-        if (!$('host-option').hidden && $('run-here').checked) {
-          const name = $('host-name').value.trim();
-          if (name === '') return fail('Give this computer a name.');
-          choice.host = { name };
+        if (name === '') return formError('Give this device a name.');
+        if (path === 'join') {
+          show('join');
+          focusCode();
+          return;
         }
-        joinWithHost = choice.host !== undefined;
-        pick(choice, join);
+        lastForm = 'name';
+        showSteps(FRESH);
+        window.patchSetup.choose({ kind: 'local', name });
       });
 
-      window.patchSetup.onProgress(progress);
-      window.patchSetup.onFail(fail);
+      // ---- Add to my Patch ----
+      // Six characters from the alphabet Patch uses (no 0, O, 1, I or L), in boxes.
+      const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+      const boxes = [0, 1, 2, 3, 4, 5].map((i) => $('c' + i));
+      let pasting = false;
+      const typed = () => boxes.map((b) => b.value).join('');
+      const clean = (s) => [...s.toUpperCase()].filter((c) => ALPHABET.includes(c));
+      function focusCode() {
+        (pasting ? $('pairing-code') : (boxes.find((b) => b.value === '') ?? boxes[5])).focus();
+      }
+      function syncConnect() {
+        $('connect').disabled = pasting
+          ? $('pairing-code').value.trim() === ''
+          : typed().length !== 6;
+      }
+      function fill(chars, from) {
+        chars.slice(0, 6 - from).forEach((c, k) => (boxes[from + k].value = c));
+        boxes[Math.min(from + chars.length, 5)].focus();
+        syncConnect();
+      }
+      boxes.forEach((box, i) => {
+        box.addEventListener('input', () => {
+          const chars = clean(box.value);
+          box.value = '';
+          if (chars.length > 0) fill(chars, i);
+          else syncConnect();
+        });
+        box.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace' && box.value === '' && i > 0) {
+            boxes[i - 1].value = '';
+            boxes[i - 1].focus();
+            syncConnect();
+          } else if (e.key === 'ArrowLeft' && i > 0) boxes[i - 1].focus();
+          else if (e.key === 'ArrowRight' && i < 5) boxes[i + 1].focus();
+        });
+        box.addEventListener('paste', (e) => {
+          e.preventDefault();
+          const chars = clean(e.clipboardData.getData('text'));
+          if (chars.length > 0) fill(chars, chars.length >= 6 ? 0 : i);
+        });
+        box.addEventListener('focus', () => box.select());
+      });
+      $('pairing-code').addEventListener('input', syncConnect);
+      $('toggle-paste').addEventListener('click', () => {
+        pasting = !pasting;
+        $('code-boxes').hidden = pasting;
+        $('pairing-code').hidden = !pasting;
+        $('join-what').textContent = pasting ? 'Paste the code it shows' : 'Type the code it shows';
+        $('toggle-paste').textContent = pasting
+          ? 'Type a short code instead'
+          : 'Paste a full pairing code instead';
+        $('form-error').hidden = true;
+        syncConnect();
+        focusCode();
+      });
+      $('join-back').addEventListener('click', () => show('name'));
+      $('join').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = $('computer-name').value.trim();
+        const host = { name };
+        let choice;
+        if (pasting) {
+          const input = $('pairing-code').value.trim();
+          if (input === '') return formError('Paste the pairing code.');
+          choice = { kind: 'remote', input, host };
+        } else {
+          if (typed().length !== 6) return formError('A code is six characters, like 7KQ–M4X.');
+          choice = { kind: 'code', code: typed(), host };
+        }
+        lastForm = 'join';
+        showSteps(JOIN);
+        window.patchSetup.choose(choice);
+      });
+
+      if (location.hash === '#move') show('move');
+      else show('welcome');
     </script>
   </body>
 </html>

@@ -4,3 +4,4 @@
 export * from './crypto.js';
 export * from './tunnel.js';
 export * from './client.js';
+export * from './pair-slots.js';

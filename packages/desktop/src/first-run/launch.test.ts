@@ -49,6 +49,7 @@ const base = () => ({
   file: join(scratch, 'connection.json'),
   label: 'Test Mac',
   deviceId: 'machine-hash',
+  relayUrl: 'ws://127.0.0.1:1',
   startLocal: async () => assert.fail('no local server expected'),
   installHost: async () => assert.fail('no host install expected'),
 });

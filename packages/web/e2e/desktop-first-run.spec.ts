@@ -1,6 +1,7 @@
 // The desktop app's first-run page (packages/desktop/src/setup/setup.html,
-// spec/05 § Desktop first run): the one question, "On this Mac" or "On my
-// server", with the shell's bridge (`window.patchSetup`) stood in for by a
+// spec/05 § Desktop first run): Welcome (Set up Patch / Add to my Patch), Name
+// this device, Setting up Patch, and Add to my Patch with its six-character
+// code, with the shell's bridge (`window.patchSetup`) stood in for by a
 // recorder so the page can be driven on its own, in a real browser.
 
 import { expect, test, type Page } from '@playwright/test';
@@ -23,210 +24,264 @@ async function open(page: Page): Promise<void> {
   await page.goto(PAGE);
 }
 
-// "This computer" asks for a name first; Continue sends the choice.
-async function chooseLocal(page: Page): Promise<void> {
-  await page.getByTestId('choose-local').click();
+// Set up Patch → Name this device → Continue sends the choice.
+async function chooseSetup(page: Page): Promise<void> {
+  await page.getByTestId('choose-setup').click();
   await expect(page.getByTestId('computer-name')).toHaveValue('Test Mac');
   await page.getByTestId('start').click();
 }
 
+// Add to my Patch → Name this device → Continue opens the code form.
+async function chooseJoin(page: Page): Promise<void> {
+  await page.getByTestId('choose-join').click();
+  await expect(page.getByTestId('computer-name')).toHaveValue('Test Mac');
+  await page.getByTestId('start').click();
+}
+
+async function typeCode(page: Page, code: string): Promise<void> {
+  await page.getByTestId('code-0').focus();
+  await page.keyboard.type(code);
+}
+
 const chosen = (page: Page): Promise<unknown[]> =>
   page.evaluate(() => (window as never as { __chosen: unknown[] }).__chosen);
+const progress = (page: Page, m: string): Promise<void> =>
+  page.evaluate((x) => (window as never as { __progress(m: string): void }).__progress(x), m);
+const fail = (page: Page, m: string): Promise<void> =>
+  page.evaluate((x) => (window as never as { __fail(m: string): void }).__fail(x), m);
 
 test.describe('first run', () => {
-  test('asks one question with two answers, and nothing else', async ({ page }) => {
+  test('welcomes with two choices and nothing else', async ({ page }) => {
     await open(page);
-    await expect(
-      page.getByRole('heading', { name: 'Where should your agents run?' }),
-    ).toBeVisible();
-    await expect(page.getByTestId('choose-intro')).toContainText('Patch runs your AI agents');
-    await expect(page.getByTestId('choose-local')).toContainText('This computer');
-    await expect(page.getByTestId('choose-local')).toContainText('Patch runs here');
-    await expect(page.getByTestId('choose-remote')).toContainText('My own server');
+    await expect(page.getByRole('heading', { name: 'Welcome to Patch' })).toBeVisible();
+    await expect(page.getByTestId('choose-setup')).toContainText('Set up Patch');
+    await expect(page.getByTestId('choose-setup')).toContainText('Start fresh on this device');
+    await expect(page.getByTestId('choose-join')).toContainText('Add to my Patch');
+    await expect(page.getByTestId('choose-join')).toContainText(
+      'I already use Patch on another device',
+    );
+    await expect(page.getByTestId('name-form')).toBeHidden();
     await expect(page.getByTestId('join-form')).toBeHidden();
     await expect(page.getByTestId('error')).toBeHidden();
   });
 
-  test('the name is editable, trimmed and required', async ({ page }) => {
+  test('both paths name the device first; it is prefilled, trimmed and required', async ({
+    page,
+  }) => {
     await open(page);
-    await page.getByTestId('choose-local').click();
+    await page.getByTestId('choose-setup').click();
     await page.getByTestId('computer-name').fill('   ');
     await page.getByTestId('start').click();
-    await expect(page.getByTestId('error')).toContainText('Give this computer a name');
+    await expect(page.getByTestId('form-error')).toContainText('Give this device a name');
     expect(await chosen(page)).toEqual([]);
     await page.getByTestId('computer-name').fill('  Studio  ');
     await page.getByTestId('start').click();
     expect(await chosen(page)).toEqual([{ kind: 'local', name: 'Studio' }]);
+
+    await open(page);
+    await page.getByTestId('choose-join').click();
+    await expect(page.getByTestId('computer-name')).toHaveValue('Test Mac');
+    await page.getByTestId('name-back').click();
+    await expect(page.getByTestId('choose-setup')).toBeVisible();
   });
 
-  test('"On this Mac" makes the choice, locks the page, and shows what the shell reports', async ({
-    page,
-  }) => {
+  test('Set up Patch shows the full-window progress with its four steps', async ({ page }) => {
     await open(page);
-    await chooseLocal(page);
+    await chooseSetup(page);
     expect(await chosen(page)).toEqual([{ kind: 'local', name: 'Test Mac' }]);
-    await expect(page.getByTestId('start')).toBeDisabled();
-    await page.evaluate(() =>
-      (window as never as { __progress(m: string): void }).__progress('server'),
-    );
+    await expect(page.getByRole('heading', { name: 'Setting up Patch' })).toBeVisible();
+    await expect(page.getByTestId('name-form')).toBeHidden();
+    await progress(page, 'server');
     const steps = page.getByTestId('steps').locator('li');
     await expect(steps).toHaveText([
-      'Starting Patch',
-      'Preparing your workspace',
-      'Setting up this computer',
-      'Connecting',
+      'Start Patch',
+      'Create your account',
+      'Set up this device',
+      'Connect',
     ]);
     await expect(steps.nth(0)).toHaveAttribute('data-state', 'active');
-    await page.evaluate(() =>
-      (window as never as { __progress(m: string): void }).__progress('host'),
-    );
+    const bar = page.getByTestId('bar');
+    await expect.poll(() => bar.evaluate((e) => (e as HTMLElement).style.width)).toBe('13%');
+    await progress(page, 'host');
     await expect(steps.nth(0)).toHaveAttribute('data-state', 'done');
     await expect(steps.nth(1)).toHaveAttribute('data-state', 'done');
     await expect(steps.nth(2)).toHaveAttribute('data-state', 'active');
     await expect(steps.nth(3)).toHaveAttribute('data-state', 'pending');
+    await expect.poll(() => bar.evaluate((e) => (e as HTMLElement).style.width)).toBe('63%');
   });
 
-  test('a failed step is marked, the error is plain, and Try again returns to the form it came from', async ({
+  test('a failed step is marked, the error is in words, and Try again returns to the name still filled in', async ({
     page,
   }) => {
     await open(page);
-    await chooseLocal(page);
-    await page.evaluate(() => {
-      const w = window as never as { __progress(m: string): void; __fail(m: string): void };
-      w.__progress('host');
-      w.__fail('Installing the host failed (1):\ncurl: (7)');
-    });
+    await page.getByTestId('choose-setup').click();
+    await page.getByTestId('computer-name').fill('Studio');
+    await page.getByTestId('start').click();
+    await progress(page, 'host');
+    await fail(page, 'Installing the host failed (1):\ncurl: (7)');
     const steps = page.getByTestId('steps').locator('li');
     await expect(steps.nth(2)).toHaveAttribute('data-state', 'failed');
     await expect(steps.nth(1)).toHaveAttribute('data-state', 'done');
     await expect(page.getByTestId('error')).toContainText('curl: (7)');
     await page.getByTestId('retry').click();
     await expect(page.getByTestId('steps')).toBeHidden();
-    // Back on the name form, the name still there — not the first question.
-    await expect(page.getByTestId('choose-local')).toBeHidden();
-    await expect(page.getByTestId('computer-name')).toHaveValue('Test Mac');
+    await expect(page.getByTestId('computer-name')).toHaveValue('Studio');
     await expect(page.getByTestId('start')).toBeEnabled();
   });
 
-  test('a failed join goes back to the code it was given, still pasted in', async ({ page }) => {
+  test('Add to my Patch gives the numbered steps, six boxes and Connect that waits for six characters', async ({
+    page,
+  }) => {
     await open(page);
-    await page.getByTestId('choose-remote').click();
-    await page.getByTestId('pairing-code').fill('patch-pair://box?nonce=n1');
-    await page.getByTestId('connect').click();
-    await page.evaluate(() => {
-      const w = window as never as { __progress(m: string): void; __fail(m: string): void };
-      w.__progress('pair');
-      w.__fail('This app and the other Patch are on different versions.');
-    });
-    await page.getByTestId('retry').click();
-    await expect(page.getByTestId('join-form')).toBeVisible();
-    await expect(page.getByTestId('pairing-code')).toHaveValue('patch-pair://box?nonce=n1');
-    await expect(page.getByTestId('connect')).toBeEnabled();
-  });
-
-  test('a failure is shown, the page unlocks, and it can be tried again', async ({ page }) => {
-    await open(page);
-    await chooseLocal(page);
-    await page.evaluate(() =>
-      (window as never as { __fail(m: string): void }).__fail(
-        'Installing the host failed (1):\ncurl: (7)',
-      ),
+    await chooseJoin(page);
+    await expect(page.getByRole('heading', { name: 'Add to my Patch' })).toBeVisible();
+    await expect(page.getByTestId('join-form')).toContainText(
+      'Settings → Linked devices → Link a device',
     );
-    await expect(page.getByTestId('error')).toContainText('curl: (7)');
-    await expect(page.getByTestId('start')).toBeEnabled();
+    await expect(page.getByTestId('join-form')).toContainText('Type the code it shows');
+    await expect(page.getByTestId('code-0')).toBeFocused();
+    await expect(page.getByTestId('connect')).toBeDisabled();
+    await typeCode(page, '7kqm4');
+    await expect(page.getByTestId('connect')).toBeDisabled();
+    await page.keyboard.type('x');
+    await expect(page.getByTestId('connect')).toBeEnabled();
+    await expect(page.getByTestId('code-0')).toHaveValue('7');
+    await expect(page.getByTestId('code-5')).toHaveValue('X');
+  });
+
+  test('Connect sends the typed code and the device name; joining always sets up a host', async ({
+    page,
+  }) => {
+    await open(page);
+    await page.getByTestId('choose-join').click();
+    await page.getByTestId('computer-name').fill('Work Mac');
     await page.getByTestId('start').click();
+    await typeCode(page, '7KQM4X');
+    await page.getByTestId('connect').click();
     expect(await chosen(page)).toEqual([
-      { kind: 'local', name: 'Test Mac' },
-      { kind: 'local', name: 'Test Mac' },
+      { kind: 'code', code: '7KQM4X', host: { name: 'Work Mac' } },
     ]);
-    await expect(page.getByTestId('error')).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Setting up Patch' })).toBeVisible();
+    await progress(page, 'pair');
+    await expect(page.getByTestId('steps').locator('li')).toHaveText([
+      'Add to your Patch',
+      'Set up this device',
+      'Connect',
+    ]);
+    await expect(page.getByTestId('run-here')).toHaveCount(0);
   });
 
-  test('"On my server" asks for the pairing code and sends it as typed, trimmed', async ({
+  test('a code can be pasted whole into the boxes, with letters of any case and a dash', async ({
     page,
   }) => {
     await open(page);
-    await page.getByTestId('choose-remote').click();
-    await expect(page.getByTestId('join-form')).toBeVisible();
+    await chooseJoin(page);
+    await page.getByTestId('code-0').focus();
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.setData('text', ' 7kq–m4x ');
+      document
+        .getElementById('c0')!
+        .dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
+        );
+    });
+    await expect(page.getByTestId('connect')).toBeEnabled();
+    await expect(page.getByTestId('code-3')).toHaveValue('M');
+  });
+
+  test('Backspace steps back through the boxes, and characters Patch never uses are ignored', async ({
+    page,
+  }) => {
+    await open(page);
+    await chooseJoin(page);
+    await typeCode(page, '0O1IL7K');
+    await expect(page.getByTestId('code-0')).toHaveValue('7');
+    await expect(page.getByTestId('code-1')).toHaveValue('K');
+    await page.keyboard.press('Backspace');
+    await expect(page.getByTestId('code-1')).toHaveValue('');
+    await expect(page.getByTestId('code-1')).toBeFocused();
+  });
+
+  test('"Paste a full pairing code instead" swaps the boxes for the old paste, with the same steps', async ({
+    page,
+  }) => {
+    await open(page);
+    await chooseJoin(page);
+    await page.getByTestId('toggle-paste').click();
+    await expect(page.getByTestId('join-form')).toContainText(
+      'Settings → Linked devices → Link a device',
+    );
+    await expect(page.getByTestId('code-boxes')).toBeHidden();
     await expect(page.getByTestId('pairing-code')).toBeFocused();
-    await page.getByTestId('pairing-code').fill('  patch-pair://patch.example.com?nonce=abc \n');
-    await page.getByTestId('connect').click();
-    expect(await chosen(page)).toEqual([
-      { kind: 'remote', input: 'patch-pair://patch.example.com?nonce=abc' },
-    ]);
-  });
-
-  test('"Connect to an existing Patch" is its own choice and sends the pasted code', async ({
-    page,
-  }) => {
-    await open(page);
-    await page.getByTestId('choose-existing').click();
-    await expect(page.getByRole('heading', { name: 'Connect to an existing Patch' })).toBeVisible();
-    await expect(page.getByTestId('run-here')).toBeChecked();
-    await page.getByTestId('run-here').uncheck();
-    await page.getByTestId('pairing-code').fill('patch-pair://?nonce=abc&relay=wss%3A%2F%2Fr');
-    await page.getByTestId('connect').click();
-    expect(await chosen(page)).toEqual([
-      { kind: 'remote', input: 'patch-pair://?nonce=abc&relay=wss%3A%2F%2Fr' },
-    ]);
-  });
-
-  test('"Connect to an existing Patch" offers to run agents on this Mac, on by default', async ({
-    page,
-  }) => {
-    await open(page);
-    await page.getByTestId('choose-existing').click();
-    await expect(page.getByTestId('run-here')).toBeChecked();
-    await expect(page.getByTestId('host-name')).toHaveValue('Test Mac');
-    await page.getByTestId('host-name').fill('Work Mac');
-    await page.getByTestId('pairing-code').fill('patch-pair://?nonce=abc&relay=wss%3A%2F%2Fr');
+    await expect(page.getByTestId('connect')).toBeDisabled();
+    await page.getByTestId('pairing-code').fill('  patch-pair://?nonce=abc&relay=wss%3A%2F%2Fr \n');
     await page.getByTestId('connect').click();
     expect(await chosen(page)).toEqual([
       {
         kind: 'remote',
         input: 'patch-pair://?nonce=abc&relay=wss%3A%2F%2Fr',
-        host: { name: 'Work Mac' },
+        host: { name: 'Test Mac' },
       },
     ]);
-    await page.evaluate(() =>
-      (window as never as { __progress(m: string): void }).__progress('pair'),
-    );
-    await expect(page.getByTestId('steps')).toContainText('Setting up this computer');
   });
 
-  test('"My own server" does not offer to run agents here', async ({ page }) => {
+  test('a refused code says why, and Try again returns to the form with the code still typed', async ({
+    page,
+  }) => {
     await open(page);
-    await page.getByTestId('choose-remote').click();
-    await expect(page.getByTestId('run-here')).toBeHidden();
-  });
-
-  test('an empty code is turned back on the page without bothering the shell', async ({ page }) => {
-    await open(page);
-    await page.getByTestId('choose-remote').click();
+    await chooseJoin(page);
+    await typeCode(page, '7KQM4X');
     await page.getByTestId('connect').click();
-    await expect(page.getByTestId('error')).toContainText('Paste the pairing code');
-    expect(await chosen(page)).toEqual([]);
+    await progress(page, 'pair');
+    await fail(page, 'That code is not right. Check it and try again.');
+    await expect(page.getByTestId('steps').locator('li').nth(0)).toHaveAttribute(
+      'data-state',
+      'failed',
+    );
+    await expect(page.getByTestId('error')).toHaveText(
+      'That code is not right. Check it and try again.',
+    );
+    await page.getByTestId('retry').click();
+    await expect(page.getByTestId('join-form')).toBeVisible();
+    await expect(page.getByTestId('code-0')).toHaveValue('7');
+    await expect(page.getByTestId('code-5')).toHaveValue('X');
+    await expect(page.getByTestId('connect')).toBeEnabled();
   });
 
-  test('Back returns to the question', async ({ page }) => {
+  test('a failed pasted code returns to the paste, still pasted in', async ({ page }) => {
     await open(page);
-    await page.getByTestId('choose-remote').click();
+    await chooseJoin(page);
+    await page.getByTestId('toggle-paste').click();
+    await page.getByTestId('pairing-code').fill('patch-pair://x?nonce=old');
+    await page.getByTestId('connect').click();
+    await fail(page, 'pairing nonce expired');
+    await page.getByTestId('retry').click();
+    await expect(page.getByTestId('pairing-code')).toHaveValue('patch-pair://x?nonce=old');
+    await expect(page.getByTestId('connect')).toBeEnabled();
+  });
+
+  test('Back from the code returns to the name', async ({ page }) => {
+    await open(page);
+    await chooseJoin(page);
     await page.getByTestId('back').click();
-    await expect(page.getByTestId('choose-local')).toBeVisible();
+    await expect(page.getByTestId('name-form')).toBeVisible();
     await expect(page.getByTestId('join-form')).toBeHidden();
   });
 
-  test('a rejected code leaves the form open to correct', async ({ page }) => {
+  test('on a phone-sized window the card still fits and the footer stays inside it', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 780 });
     await open(page);
-    await page.getByTestId('choose-remote').click();
-    await page.getByTestId('pairing-code').fill('patch-pair://x?nonce=old');
-    await page.getByTestId('connect').click();
-    await page.evaluate(() =>
-      (window as never as { __fail(m: string): void }).__fail('pairing nonce expired'),
-    );
-    await expect(page.getByTestId('error')).toHaveText('pairing nonce expired');
-    await expect(page.getByTestId('join-form')).toBeVisible();
-    await expect(page.getByTestId('pairing-code')).toBeEnabled();
-    await expect(page.getByTestId('pairing-code')).toHaveValue('patch-pair://x?nonce=old');
+    await chooseJoin(page);
+    const card = await page.getByTestId('join-form').boundingBox();
+    expect(card!.x).toBeGreaterThanOrEqual(0);
+    expect(card!.x + card!.width).toBeLessThanOrEqual(390);
+    const connect = await page.getByTestId('connect').boundingBox();
+    expect(connect!.x + connect!.width).toBeLessThanOrEqual(card!.x + card!.width);
+    const last = await page.getByTestId('code-5').boundingBox();
+    expect(last!.x + last!.width).toBeLessThanOrEqual(card!.x + card!.width);
+    await page.screenshot({ path: 'test-results/join-390.png' });
   });
 });

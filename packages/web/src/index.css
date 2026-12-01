@@ -10977,6 +10977,18 @@ button.set-row-open:focus-visible {
   flex-wrap: wrap;
   gap: 16px;
 }
+.set-typed {
+  display: grid;
+  gap: 8px;
+}
+.set-bigcode {
+  font:
+    600 40px/1 'JetBrains Mono Variable',
+    ui-monospace,
+    monospace;
+  letter-spacing: 0.08em;
+  padding: 8px 0;
+}
 .set-qr canvas {
   border-radius: var(--radius-sm);
   background: #fff;

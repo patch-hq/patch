@@ -9,8 +9,14 @@
   "workers_dev": false,
   "routes": [{ "pattern": "relay.patchhq.dev", "custom_domain": true }],
   "durable_objects": {
-    "bindings": [{ "name": "CHANNEL", "class_name": "Channel" }],
+    "bindings": [
+      { "name": "CHANNEL", "class_name": "Channel" },
+      { "name": "SLOTS", "class_name": "PairSlots" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Channel"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Channel"] },
+    { "tag": "v2", "new_sqlite_classes": ["PairSlots"] },
+  ],
   "observability": { "enabled": true },
 }

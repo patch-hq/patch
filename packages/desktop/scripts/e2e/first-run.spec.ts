@@ -339,11 +339,12 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
   try {
     const app = await launch(computer);
     const setup = await windowAt(app, /setup\.html/);
-    await expect(
-      setup.getByRole('heading', { name: 'Where should your agents run?' }),
-    ).toBeVisible();
-    await shot(setup, 'where');
-    await setup.getByTestId('choose-remote').click();
+    await expect(setup.getByRole('heading', { name: 'Welcome to Patch' })).toBeVisible();
+    await shot(setup, 'welcome');
+    // Add to my Patch: name this device, then paste the full code instead of typing six characters.
+    await setup.getByTestId('choose-join').click();
+    await setup.getByTestId('start').click();
+    await setup.getByTestId('toggle-paste').click();
     await setup.getByTestId('pairing-code').fill(server.code);
     await shot(setup, 'pairing-code');
     await setup.getByTestId('connect').click();
@@ -415,7 +416,7 @@ test('this computer: its own server and host, no CLI installed until a provider 
 async function thisComputer(computer: { home: string; userData: string }): Promise<void> {
   const app = await launch(computer);
   const setup = await windowAt(app, /setup\.html/);
-  await setup.getByTestId('choose-local').click();
+  await setup.getByTestId('choose-setup').click();
   await setup.getByTestId('start').click();
 
   const welcome = await windowAt(app, /\/app\/welcome\?machine=local/, 10 * 60_000);

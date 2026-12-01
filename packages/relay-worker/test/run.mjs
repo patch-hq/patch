@@ -22,6 +22,7 @@ const SUITE = [
   'test/e2e.test.ts',
   'test/bridge.test.ts',
   'test/keepalive.test.ts',
+  'test/pair-slots.test.ts',
 ];
 
 async function freePort() {

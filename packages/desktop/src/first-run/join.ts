@@ -4,8 +4,8 @@
 // address, or a relay with the loopback port its bridge will listen on.
 
 import { generateUserKeypair } from '@patch/auth';
-import { RelayClient, type WebSocketCtor } from '@patch/relay';
-import { parsePairingUri } from '@patch/wire';
+import { lookupPairSlot, RelayClient, type WebSocketCtor } from '@patch/relay';
+import { parsePairingUri, parseShortCode } from '@patch/wire';
 import WebSocket from 'ws';
 import type { Connection } from './connection.js';
 import { freePort } from './local-server.js';
@@ -94,4 +94,59 @@ export async function joinServer(input: string, opts: JoinOptions): Promise<Join
     ? { mode: 'relay', relay: code.relay, port: await (opts.bridgePort ?? freePort)() }
     : { mode: 'remote', server: code.server as string };
   return { connection, credential: answer.credential };
+}
+
+/**
+ * "Add to my Patch" with the six characters another device showed (spec/10 §
+ * Surface linking). The relay says which servers hold the first three; the last
+ * three travel only inside the encrypted session to each of them, so the relay
+ * never sees what proves possession. Servers other than the right one just say
+ * the code is not theirs.
+ */
+export async function joinWithCode(
+  typed: string,
+  opts: JoinOptions & { relayUrl: string },
+): Promise<Joined> {
+  const code = parseShortCode(typed);
+  const servers = await lookupPairSlot(opts.relayUrl, code.slot);
+  if (servers.length === 0) {
+    throw new Error(
+      'No Patch is showing that code. Check it, or make a new one on your other device.',
+    );
+  }
+  const device = generateUserKeypair();
+  let refusal: string | null = null;
+  for (const server of servers) {
+    const relay = { url: opts.relayUrl.replace(/\/+$/, ''), ...server };
+    const client = await RelayClient.connect(relay, {
+      WebSocket: WebSocket as unknown as WebSocketCtor,
+    });
+    try {
+      const res = await client.fetch('/api/auth/pair/code', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          code: `${code.slot}${code.secret}`,
+          devicePublicKey: device.publicKey,
+          clientType: 'surface-desktop',
+          deviceId: opts.deviceId,
+          label: opts.label,
+        }),
+      });
+      const answer = JSON.parse(new TextDecoder().decode(res.body)) as PairCompleteBody;
+      if (res.status === 200) {
+        if (!answer.credential)
+          throw new Error('The other Patch accepted the code but sent no credential');
+        return {
+          connection: { mode: 'relay', relay, port: await (opts.bridgePort ?? freePort)() },
+          credential: answer.credential,
+        };
+      }
+      // A wrong secret is worth saying; "not mine" from a server sharing the slot is not.
+      if (res.status === 400 || refusal === null) refusal = refusalMessage(res.status, answer);
+    } finally {
+      client.close();
+    }
+  }
+  throw new Error(refusal ?? 'That code did not work. Make a new one on your other device.');
 }

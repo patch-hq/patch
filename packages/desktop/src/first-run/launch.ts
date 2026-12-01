@@ -8,12 +8,19 @@ import { RelayConnection, type WebSocketCtor } from '@patch/relay';
 import { startBridge, type Bridge } from '@patch/relay/bridge';
 import WebSocket from 'ws';
 import { appUrl, originOf, readSaved, writeSaved, type SavedConnection } from './connection.js';
-import { joinServer } from './join.js';
+import { joinServer, joinWithCode } from './join.js';
 import type { LocalServer } from './local-server.js';
 
 /** What the first-run page lets the user choose between. */
 export type Choice =
   | { kind: 'local'; name: string }
+  | {
+      /** A six-character code typed from another device's Link a device (spec/10 § Surface linking). */
+      kind: 'code';
+      code: string;
+      /** Joining always sets this computer up as a host too. */
+      host: { name: string };
+    }
   | {
       kind: 'remote';
       input: string;
@@ -50,6 +57,8 @@ export interface LaunchOptions {
   label: string;
   /** This computer's fixed identity (`machine-id.ts`). */
   deviceId: string;
+  /** The relay a typed code is looked up at. */
+  relayUrl: string;
   /** Bring up the local server and host; `existing` is what was remembered, if anything. */
   startLocal(
     existing: SavedConnection | null,
@@ -122,7 +131,11 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
         };
       }
       opts.ui.progress('pair');
-      const joined = await joinServer(choice.input, { label: opts.label, deviceId: opts.deviceId });
+      const who = { label: opts.label, deviceId: opts.deviceId };
+      const joined =
+        choice.kind === 'code'
+          ? await joinWithCode(choice.code, { ...who, relayUrl: opts.relayUrl })
+          : await joinServer(choice.input, who);
       const launched = await resume(joined, opts);
       if (choice.host) {
         try {
