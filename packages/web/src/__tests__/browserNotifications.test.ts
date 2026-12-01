@@ -35,8 +35,9 @@ describe('clicking a browser notification', () => {
     expect(click({ chatId: 'c1' })).toBe('/app/chats/c1');
   });
 
-  it('opens the batch view for a batch check-in', () => {
+  it('opens the batch view for a batch check-in', async () => {
     expect(click({ chatId: 'batch_ready', kind: 'batch' })).toBe('/app/chats/somewhere');
+    await vi.waitFor(() => expect(useBatchStore.getState().mode).toBe('batch'));
     expect(useBatchStore.getState().mode).toBe('batch');
   });
 
