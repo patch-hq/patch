@@ -38,4 +38,40 @@ class CallNotificationTextTest {
   fun aNotificationWithNoChatIsRefused() {
     assertThrows(IllegalArgumentException::class.java) { CallNotificationText.chatLink(null) }
   }
+
+  @Test
+  fun callStyleStartsAtAndroid12() {
+    assertEquals(false, CallNotificationText.usesCallStyle(29))
+    assertEquals(false, CallNotificationText.usesCallStyle(30))
+    assertEquals(true, CallNotificationText.usesCallStyle(31))
+    assertEquals(true, CallNotificationText.usesCallStyle(34))
+  }
+
+  @Test
+  fun withCallStyleTheSystemDrawsHangUp() {
+    assertEquals(
+      listOf(CallNotificationText.Action.MUTE, CallNotificationText.Action.MODE),
+      CallNotificationText.actions(callStyle = true, paused = false),
+    )
+    assertEquals(
+      listOf(CallNotificationText.Action.RESUME),
+      CallNotificationText.actions(callStyle = true, paused = true),
+    )
+  }
+
+  @Test
+  fun withoutCallStyleHangUpIsAnActionBesideMute() {
+    assertEquals(
+      listOf(
+        CallNotificationText.Action.HANG_UP,
+        CallNotificationText.Action.MUTE,
+        CallNotificationText.Action.MODE,
+      ),
+      CallNotificationText.actions(callStyle = false, paused = false),
+    )
+    assertEquals(
+      listOf(CallNotificationText.Action.RESUME, CallNotificationText.Action.HANG_UP),
+      CallNotificationText.actions(callStyle = false, paused = true),
+    )
+  }
 }

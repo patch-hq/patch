@@ -20,4 +20,18 @@ object CallNotificationText {
     require(!chat.isNullOrBlank()) { "a call notification needs the chat it is for" }
     return "patch://chats/$chat"
   }
+
+  /** CallStyle arrived with Android 12 (API 31); below it the call is an ordinary ongoing notification. */
+  fun usesCallStyle(sdkInt: Int): Boolean = sdkInt >= 31
+
+  enum class Action { HANG_UP, MUTE, MODE, RESUME }
+
+  /**
+   * The buttons, in order. CallStyle draws Hang up itself, so it is only an
+   * action of its own where there is no CallStyle.
+   */
+  fun actions(callStyle: Boolean, paused: Boolean): List<Action> {
+    val hangUp = if (callStyle) emptyList() else listOf(Action.HANG_UP)
+    return if (paused) listOf(Action.RESUME) + hangUp else hangUp + listOf(Action.MUTE, Action.MODE)
+  }
 }

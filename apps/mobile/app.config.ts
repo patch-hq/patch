@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.5',
+  version: '0.2.6',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -119,7 +119,8 @@ const config: ExpoConfig = {
   //
   // 0.2.12: the call notification is a CallStyle ongoing call and the voice
   // service's JS bridge takes the chat's title and the call's start; this JS
-  // must not reach a 0.2.11 APK. minSdk is 31 for CallStyle.
+  // must not reach a 0.2.11 APK. 0.2.6 (same runtime: the JS bridge is
+  // unchanged) gates CallStyle on Android 12+ and restores the minSdk.
   runtimeVersion: '0.2.12',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
@@ -223,8 +224,6 @@ const config: ExpoConfig = {
       {
         android: {
           kotlinVersion: '1.9.24',
-          // The call notification is Android's CallStyle (API 31).
-          minSdkVersion: 31,
         },
       },
     ],

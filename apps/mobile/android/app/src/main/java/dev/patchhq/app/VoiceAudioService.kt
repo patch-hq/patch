@@ -406,9 +406,12 @@ class VoiceAudioService : Service() {
     )
   }
 
-  // The notification is the call as Android knows calls (CallStyle): the chat is
-  // the caller, with the app's icon; the system draws the running timer, the
-  // Hang up button and the status-bar call chip. A tap opens the call in its chat.
+  // The notification is the call. On Android 12+ it is the call as Android knows
+  // calls (CallStyle): the chat is the caller, with the app's icon; the system
+  // draws the Hang up button and the status-bar call chip. Below that there is
+  // no CallStyle, so the same call is an ordinary ongoing notification titled
+  // with the chat, with Hang up as its first action. Either way the timer, the
+  // body and the tap (opening the call in its chat) are the same.
   private fun buildNotification(): Notification {
     val open =
       Intent(Intent.ACTION_VIEW, Uri.parse(CallNotificationText.chatLink(chat))).apply {
@@ -423,49 +426,52 @@ class VoiceAudioService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
     val handsFree = mode == "hands-free"
-    val caller =
-      Person.Builder()
-        .setName(title ?: getString(applicationInfo.labelRes))
-        .setIcon(Icon.createWithResource(this, applicationInfo.icon))
-        .setImportant(true)
-        .build()
-    val body = CallNotificationText.body(mode, paused, cost)
-    val hangUp = serviceAction(ACTION_END_FROM_NOTIFICATION, 1)
+    val name = title ?: getString(applicationInfo.labelRes)
+    val callStyle = CallNotificationText.usesCallStyle(Build.VERSION.SDK_INT)
     val builder =
-      Notification.Builder(this, CHANNEL_ID)
-        .setSmallIcon(applicationInfo.icon)
-        .setStyle(Notification.CallStyle.forOngoingCall(caller, hangUp))
-        .setCategory(Notification.CATEGORY_CALL)
-        .setOngoing(true)
-        .setOnlyAlertOnce(true)
-        .setContentIntent(contentIntent)
-        .setContentText(body)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Notification.Builder(this, CHANNEL_ID)
+      } else {
+        @Suppress("DEPRECATION") Notification.Builder(this)
+      }
+    builder
+      .setSmallIcon(applicationInfo.icon)
+      .setCategory(Notification.CATEGORY_CALL)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setContentIntent(contentIntent)
+      .setContentText(CallNotificationText.body(mode, paused, cost))
+    if (callStyle) {
+      val caller =
+        Person.Builder()
+          .setName(name)
+          .setIcon(Icon.createWithResource(this, applicationInfo.icon))
+          .setImportant(true)
+          .build()
+      builder.setStyle(
+        Notification.CallStyle.forOngoingCall(caller, serviceAction(ACTION_END_FROM_NOTIFICATION, 1))
+      )
+    } else {
+      builder.setContentTitle(name)
+    }
     // The timer runs while the call does; a paused call has none to show.
     if (!paused && startedAt > 0) {
       builder.setWhen(startedAt).setShowWhen(true).setUsesChronometer(true)
     }
-    if (paused) {
+    for (action in CallNotificationText.actions(callStyle, paused)) {
+      val (label, intentAction, requestCode) =
+        when (action) {
+          CallNotificationText.Action.HANG_UP ->
+            Triple("Hang up", ACTION_END_FROM_NOTIFICATION, 1)
+          CallNotificationText.Action.MUTE ->
+            Triple(if (muted) "Unmute" else "Mute", ACTION_MUTE, 2)
+          CallNotificationText.Action.MODE ->
+            Triple(if (handsFree) "Take the call" else "Hands-free", ACTION_MODE, 3)
+          CallNotificationText.Action.RESUME -> Triple("Resume", ACTION_RESUME, 4)
+        }
       builder.addAction(
-        Notification.Action.Builder(null, "Resume", serviceAction(ACTION_RESUME, 4)).build()
+        Notification.Action.Builder(null, label, serviceAction(intentAction, requestCode)).build()
       )
-    } else {
-      builder
-        .addAction(
-          Notification.Action.Builder(
-              null,
-              if (muted) "Unmute" else "Mute",
-              serviceAction(ACTION_MUTE, 2),
-            )
-            .build()
-        )
-        .addAction(
-          Notification.Action.Builder(
-              null,
-              if (handsFree) "Take the call" else "Hands-free",
-              serviceAction(ACTION_MODE, 3),
-            )
-            .build()
-        )
     }
     return builder.build()
   }
