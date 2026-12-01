@@ -22,17 +22,21 @@ import type { EngineCosting } from './voiceCost.js';
 
 const SAMPLE_RATE = 16000;
 /**
- * Restarts in a row without a stream living for MIN_HEALTHY_MS. A long dictation
- * crosses Scribe's own session limit any number of times, so only a stream that
- * keeps dying at once counts against this.
+ * Restarts in a row without a stream doing real work. A long dictation crosses
+ * Scribe's own session limit any number of times, so only a stream that keeps
+ * dying without carrying audio counts against this. "Real work" is mic audio
+ * actually sent: a stream that merely stayed open (a surface that has gone
+ * sends none) is not healthy, or the loop never ends.
  */
 const MAX_RESTARTS = 3;
-const MIN_HEALTHY_MS = 10_000;
+const MIN_HEALTHY_AUDIO_SECONDS = 2;
 
 export interface ElevenLabsDictationDeps {
   logger: Logger;
   apiKey: KeySource;
   sendAudio: (ev: AudioEvent) => void;
+  /** The dictation has failed for good: end the session and release its surface. */
+  endSession?: (message: string) => void;
   /** Test seam: the WebSocket constructor and URL. */
   wsCtor?: typeof WebSocket;
   wsUrl?: string;
@@ -93,7 +97,7 @@ export class ElevenLabsDictationSession implements VoiceSessionLike {
 
   /** Scribe ended the session itself: keep its words, open a new one, resend what it never got. */
   private restart(old: ScribeRealtimeStream, reason: string): void {
-    this.restarts = Date.now() - old.startedAt >= MIN_HEALTHY_MS ? 1 : this.restarts + 1;
+    this.restarts = old.audioSeconds >= MIN_HEALTHY_AUDIO_SECONDS ? 1 : this.restarts + 1;
     this.deps.logger.warn(
       { reason, restarts: this.restarts },
       'scribe dictation: restarting stream',
@@ -146,6 +150,10 @@ export class ElevenLabsDictationSession implements VoiceSessionLike {
   private fail(message: string): void {
     if (this.closed || this.failed) return;
     this.failed = true;
+    this.deps.logger.error(
+      { reason: message, sessionId: this.sessionId },
+      'scribe dictation: failed, ending session',
+    );
     const limit = providerLimitFrom('elevenlabs', { text: message });
     this.deps.sendAudio(
       audioErrorFor(
@@ -155,6 +163,8 @@ export class ElevenLabsDictationSession implements VoiceSessionLike {
         this.sessionId,
       ),
     );
+    this.stream?.close();
+    this.deps.endSession?.(`Live dictation failed: ${message}`);
   }
 
   async close(): Promise<void> {
