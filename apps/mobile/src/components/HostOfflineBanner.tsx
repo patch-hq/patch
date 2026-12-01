@@ -13,16 +13,14 @@ import { useUiStore } from '../stores/uiStore';
 import { hostOfflineBannerText } from '../lib/connection';
 import { radii, space, textMin, typography, useTheme } from '../lib/theme';
 
-export function HostOfflineBanner(): React.ReactElement | null {
-  const colors = useTheme();
-  const router = useRouter();
+/** The host-offline text (and why, and whether the host is just updating), or null while hosts are up. */
+export function useHostOfflineBanner(): { text: string; why: string; updating: boolean } | null {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 10_000);
     return () => clearInterval(t);
   }, []);
   const daemon = usePresenceStore((s) => s.daemon);
-  const setDiagnosticsOpen = useUiStore((s) => s.setDiagnosticsOpen);
   // Why each host dropped off, where the server could tell from its last heartbeat.
   const why = usePresenceStore((s) =>
     Object.values(s.hosts)
@@ -44,7 +42,16 @@ export function HostOfflineBanner(): React.ReactElement | null {
   });
   const text =
     updating && daemon === 'offline' ? 'Host is being updated' : hostOfflineBannerText(daemon);
-  if (text === null) return null;
+  return text === null ? null : { text, why, updating };
+}
+
+export function HostOfflineBanner(): React.ReactElement | null {
+  const colors = useTheme();
+  const router = useRouter();
+  const setDiagnosticsOpen = useUiStore((s) => s.setDiagnosticsOpen);
+  const banner = useHostOfflineBanner();
+  if (banner === null) return null;
+  const { text, why, updating } = banner;
   return (
     <Pressable
       testID="daemon-offline-banner"

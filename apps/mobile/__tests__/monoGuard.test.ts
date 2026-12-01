@@ -30,11 +30,11 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/components/chat/timeline/ToolResultBody.tsx': [1, "a tool call's folded result"],
   'src/components/chat/timeline/SystemRows.tsx': [1, "a background task's raw block"],
   'src/components/chat/timeline/AskHumanCard.tsx': [1, "a patch_ask_human card's device code"],
-  'src/components/BackgroundTaskBar.tsx': [
-    3,
-    'the shell command a background task is running or a monitor is watching (row preview and modal), and its output log in the modal',
+  'src/components/chat/status/details/BackgroundTaskDetail.tsx': [
+    2,
+    "a background task's shell command and its output log",
   ],
-  'src/components/StrayProcessBar.tsx': [
+  'src/components/chat/status/StatusSheet.tsx': [
     1,
     'the shell command of a background process the chat left running',
   ],

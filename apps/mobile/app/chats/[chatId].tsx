@@ -1,11 +1,11 @@
 import React from 'react';
 import { ArtifactViewerHost } from '../../src/components/ArtifactViewer';
 import { BackHandler, KeyboardAvoidingView, Platform, View } from 'react-native';
-import { ChatBars } from '../../src/components/ChatBars';
 import { ChatErrorBoundary } from '../../src/components/ChatErrorBoundary';
 import { ChatFindBar } from '../../src/components/ChatFindBar';
 import { ChatHeader } from '../../src/components/chat/ChatHeader';
 import { ChatNotFound } from '../../src/components/ChatNotFound';
+import { ChatStatus } from '../../src/components/chat/status/ChatStatus';
 import { ComposerArea } from '../../src/components/chat/ComposerArea';
 import { MessageActionsHost } from '../../src/components/MessageActions';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -100,7 +100,7 @@ function ChatDetailBody(): React.ReactElement {
         onToggleFind={find.toggle}
       />
       {find.open ? <ChatFindBar {...find.barProps} /> : null}
-      <ChatBars chatId={chatId} row={row} />
+      <ChatStatus chatId={chatId} row={row} onReviewPending={scroll.goToNewest} />
       {/* The Android window is adjustResize, so only iOS pads (spec/15 § Composer). */}
       <KeyboardAvoidingView
         style={{ flex: 1 }}

@@ -1,4 +1,4 @@
-// spec/04 § Goals, spec/15 § Chat detail → Status bars — the phone's goal bar
+// spec/04 § Goals, spec/15 § Chat detail → Status — the phone's goal row
 // shows the goals queued after the active one and edits them and the two
 // cadences, sending the whole plan with the goal, like web's goal editor.
 
@@ -7,15 +7,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText, actSync } from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
+import { openRow, openSheet } from './testUtils/status';
 
-const apiMocks = vi.hoisted(() => ({ setGoal: vi.fn(async (..._a: unknown[]) => undefined) }));
+const apiMocks = vi.hoisted(() => ({
+  setGoal: vi.fn(async (..._a: unknown[]) => undefined),
+  getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+  strayProcesses: vi.fn(async () => ({ processes: [] })),
+}));
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
-const { GoalBar } = await import('../src/components/chatBars/GoalBar');
+const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
 
 function Harness(): React.ReactElement | null {
   const row = useChatStore((s) => s.chats['c1']);
-  return row ? <GoalBar row={row} /> : null;
+  return <ChatStatus chatId="c1" row={row} onReviewPending={() => {}} />;
 }
 
 function seed(extra: Record<string, unknown> = {}): void {
@@ -40,8 +45,7 @@ const flush = async (): Promise<void> => {
   await Promise.resolve();
   await Promise.resolve();
 };
-const open = (r: ReturnType<typeof renderRN>): void =>
-  actSync(() => findHost(r.root, byTestId('goal-bar-summary')).props.onPress());
+const open = (r: ReturnType<typeof renderRN>): void => openRow(r, 'status-goal');
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -49,11 +53,12 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
 });
 
-describe('Goal bar — the plan', () => {
+describe('Goal — the plan', () => {
   it('says how many goals follow, and lists them when opened', () => {
     seed({ goalQueue: ['Write notes', 'Tag it'] });
     const r = renderRN(<Harness />);
-    expect(hasText(findHost(r.root, byTestId('goal-bar-summary')), '2 to follow')).toBe(true);
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-goal-open')), '2 to follow')).toBe(true);
     expect(queryHost(r.root, byTestId('goal-then-0'))).toBeNull();
     open(r);
     expect(hasText(findHost(r.root, byTestId('goal-then-0')), 'Then 1: Write notes')).toBe(true);
