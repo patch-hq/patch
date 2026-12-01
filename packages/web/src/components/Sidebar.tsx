@@ -50,6 +50,7 @@ import {
   folderLabels,
   type PermissionMode,
   SNOOZE_UNTIL_COMPLETE,
+  isSnoozeUntilComplete,
 } from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
@@ -2827,7 +2828,9 @@ const ChatRowView = memo(function ChatRowView({
         {snoozed ? (
           <span className="row-when" data-testid={`row-when-${row.chatId}`}>
             <span className="when-time mono" data-testid={`snooze-when-${row.chatId}`}>
-              {row.snoozedUntil === null ? '' : formatWakeTime(row.snoozedUntil, row.goal !== null)}
+              {row.snoozedUntil === null
+                ? ''
+                : `${isSnoozeUntilComplete(row.snoozedUntil) ? 'until ' : ''}${formatWakeTime(row.snoozedUntil, row.goal !== null)}`}
             </span>
             <button
               type="button"
