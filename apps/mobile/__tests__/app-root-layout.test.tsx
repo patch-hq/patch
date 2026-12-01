@@ -26,7 +26,12 @@ import {
   byType,
 } from './testUtils/render';
 import { Text as RNText } from 'react-native';
-import { routerMock, __resetRouterMock, __setRootNavigationReady } from './stubs/expo-router';
+import {
+  routerMock,
+  __resetRouterMock,
+  __setRootNavigationReady,
+  __setCurrentRoute,
+} from './stubs/expo-router';
 import { __setColorScheme } from './stubs/react-native';
 import { __setLastNotificationResponse } from './stubs/expo-notifications';
 import { __setFontsLoaded, __setFontsError } from './stubs/google-fonts';
@@ -624,5 +629,37 @@ describe('RootLayout — an answered incoming call opens its chat', () => {
     actSync(() => useVoiceStore.setState({ callMuted: false }));
     expect(routerMock.navigate).not.toHaveBeenCalled();
     actSync(() => useVoiceStore.setState({ incomingCall: null }));
+  });
+});
+
+describe('RootLayout — a device in screen mode is a display, not a phone (spec/16 § Screens)', () => {
+  const remote = {
+    sessionId: 's1',
+    surfaceId: 'web-1',
+    surfaceKind: 'web',
+    chatId: 'c1',
+    startedAt: 1,
+  };
+  beforeEach(() => {
+    __setRootNavigationReady(true);
+    useVoiceStore.setState({ activeSession: null, remoteCalls: { s1: remote } });
+  });
+
+  it('shows the call handover pill on a phone screen', () => {
+    __setCurrentRoute('index');
+    const r = renderRN(<RootLayout />);
+    expect(queryHost(r.root, byTestId('remote-call-pill'))).not.toBeNull();
+  });
+
+  it('shows no call handover pill over the display', () => {
+    __setCurrentRoute('screen');
+    const r = renderRN(<RootLayout />);
+    expect(queryHost(r.root, byTestId('remote-call-pill'))).toBeNull();
+  });
+
+  it('shows no handover chip over the display', () => {
+    __setCurrentRoute('screen');
+    const r = renderRN(<RootLayout />);
+    expect(queryHost(r.root, byTestId('handover-chip'))).toBeNull();
   });
 });

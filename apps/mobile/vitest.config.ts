@@ -89,6 +89,11 @@ export default defineConfig({
       'expo-device': path.resolve(__dirname, '__tests__/stubs/expo-device.ts'),
       'expo-clipboard': path.resolve(__dirname, '__tests__/stubs/expo-clipboard.ts'),
       'expo-speech': path.resolve(__dirname, '__tests__/stubs/expo-speech.ts'),
+      'expo-screen-orientation': path.resolve(
+        __dirname,
+        '__tests__/stubs/expo-screen-orientation.ts',
+      ),
+      'expo-keep-awake': path.resolve(__dirname, '__tests__/stubs/expo-keep-awake.ts'),
       'expo-sensors': path.resolve(__dirname, '__tests__/stubs/expo-sensors.ts'),
       'react-native-view-shot': path.resolve(
         __dirname,

@@ -282,6 +282,7 @@ export default function RootLayout(): React.ReactElement | null {
   // notification itself is a real push, handled above like any other.
   useBatchWatcher();
   const pathname = useCurrentRoute().pathname;
+  const onScreen = pathname === '/screen';
   useShakeToCapture(pathname);
 
   // An answered incoming call opens its chat (spec/15 § Manager incoming-call
@@ -371,11 +372,12 @@ export default function RootLayout(): React.ReactElement | null {
             dark-mode session instead of just the first frame. */}
           <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} backgroundColor={colors.paper} />
           {/* Pinned above every screen while a call runs (spec/15 § Voice states). */}
-          <CallStrip />
-          <RemoteCallPill />
-          {/* The display draws the timers itself (spec/16 § Screens). */}
-          {pathname === '/screen' ? null : (
+          {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
+            timers itself and shows no call or handover UI. */}
+          {onScreen ? null : (
             <>
+              <CallStrip />
+              <RemoteCallPill />
               <TimersBar />
               <CardsBar />
             </>
@@ -391,8 +393,12 @@ export default function RootLayout(): React.ReactElement | null {
             </Stack>
             <CallCamera />
           </View>
-          <ViewPositionSync />
-          <HandoverChip />
+          {onScreen ? null : (
+            <>
+              <ViewPositionSync />
+              <HandoverChip />
+            </>
+          )}
           <TimeZoneOffer />
           <IncomingCallSheet />
           <SignInApprovalSheet />
