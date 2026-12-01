@@ -1,6 +1,6 @@
-// Settings → Chats: what patch does to a chat on its own — naming it, and
-// summarising where it has got to after each turn, and the account those two
-// calls run on. Shared settings (spec/01 § Settings).
+// Settings → Chats: the AI jobs Patch runs on its own (spec/02 § Automatic AI
+// jobs), each a switch because each spends tokens or money, and the account they
+// run on. What each has used is on Usage. Shared settings (spec/01 § Settings).
 
 import React from 'react';
 import { Alert } from 'react-native';
@@ -8,7 +8,14 @@ import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
 import { patchShared } from './sharedWrite';
 import { Chips, Field, Row, ToggleRow, WithSettings } from './ui';
-import { accountsForBackend, BACKGROUND_ACCOUNT_AUTO, parseSmallJobModels } from '@patch/wire';
+import {
+  accountsForBackend,
+  AUTO_JOB_HELP,
+  AUTO_JOB_LABEL,
+  AUTO_JOB_SWITCHES,
+  BACKGROUND_ACCOUNT_AUTO,
+  parseSmallJobModels,
+} from '@patch/wire';
 
 /** An hour of the day (0–23) that commits on blur; anything else is refused and the field reverts. */
 function HourField({
@@ -119,22 +126,20 @@ export function ChatsPage(): React.ReactElement {
       <WithSettings testID="chats">
         {(data) => (
           <SettingsSection testID="settings-chats">
-            <ToggleRow
-              label="Generate chat titles"
-              testID="title-generation"
-              value={data.preferences.titleGenerationEnabled}
-              onChange={(next) =>
-                void patchShared('Title generation', { titleGenerationEnabled: next })
-              }
-            />
-            <ToggleRow
-              label="Summarise chat status after each turn"
-              testID="status-generation"
-              value={data.preferences.statusGenerationEnabled}
-              onChange={(next) =>
-                void patchShared('Status generation', { statusGenerationEnabled: next })
-              }
-            />
+            {AUTO_JOB_SWITCHES.map((job) => (
+              <ToggleRow
+                key={job}
+                label={AUTO_JOB_LABEL[job]}
+                subtitle={AUTO_JOB_HELP[job]}
+                testID={`auto-job-${job}`}
+                value={data.preferences.autoJobs[job]}
+                onChange={(next) =>
+                  void patchShared(AUTO_JOB_LABEL[job], {
+                    autoJobs: { ...data.preferences.autoJobs, [job]: next },
+                  })
+                }
+              />
+            ))}
             <BackgroundAccountRow
               selected={data.preferences.backgroundAccount}
               accounts={accountsForBackend<{ id: string; label: string }>(

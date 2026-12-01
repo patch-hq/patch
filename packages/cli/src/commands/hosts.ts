@@ -18,6 +18,7 @@
 
 import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
+import type { AutoJobUsageRow } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 
@@ -30,6 +31,8 @@ export interface HostSummary {
   hostName: string | null;
   online: boolean;
   defaultModel?: string;
+  /** What each automatic AI job has used on this host (`host.host.autoJobUsage`). */
+  autoJobUsage?: AutoJobUsageRow[];
 }
 
 /**

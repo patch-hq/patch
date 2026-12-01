@@ -7,6 +7,7 @@
 import type { JSX } from 'react';
 import { Group, SettingsPage } from './ui.js';
 import { UsageHistory } from './UsageHistory.js';
+import { AutoJobUsage } from './AutoJobUsage.js';
 import { PROVIDERS } from './providers.js';
 import { SharedAccounts } from './SharedAccounts.js';
 import { AcpAccounts } from './AcpAccounts.js';
@@ -31,6 +32,7 @@ export function UsagePage(): JSX.Element {
         </Group>
       ))}
       <AcpAccounts />
+      <AutoJobUsage />
       <UsageHistory />
     </SettingsPage>
   );

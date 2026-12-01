@@ -533,20 +533,67 @@ describe('Settings → Usage → ChatGPT sign-in', () => {
   });
 });
 
-describe('Settings → Chats → token-spending generation', () => {
-  it('title and status toggles live on Chats, not Usage, and write the shared settings', async () => {
+describe('Settings → Chats → automatic AI jobs', () => {
+  it('each job has a switch on Chats, not Usage, and writes the whole autoJobs setting', async () => {
     const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
-    loadShared({ settings: { titleGenerationEnabled: true, statusGenerationEnabled: true } });
+    loadShared({
+      settings: { autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false } },
+    });
     renderSettings('/settings/usage');
-    expect(screen.queryByTestId('title-generation-toggle')).toBeNull();
+    expect(screen.queryByTestId('auto-job-title-toggle')).toBeNull();
     renderSettings('/settings/chats');
-    const title = screen.getByTestId('title-generation-toggle');
-    expect(title).toBeChecked();
-    fireEvent.click(title);
-    await waitFor(() => expect(server.writes).toContainEqual({ titleGenerationEnabled: false }));
-    fireEvent.click(screen.getByTestId('status-generation-toggle'));
-    await waitFor(() => expect(server.writes).toContainEqual({ statusGenerationEnabled: false }));
+    expect(screen.getByTestId('auto-job-title-toggle')).toBeChecked();
+    expect(screen.getByTestId('auto-job-toolRunLabels-toggle')).toBeChecked();
+    expect(screen.getByTestId('auto-job-sendBackSummary-toggle')).not.toBeChecked();
+    expect(screen.queryByTestId('status-generation-toggle')).toBeNull();
+    fireEvent.click(screen.getByTestId('auto-job-sendBackSummary-toggle'));
+    await waitFor(() =>
+      expect(server.writes).toContainEqual({
+        autoJobs: { title: true, toolRunLabels: true, sendBackSummary: true },
+      }),
+    );
+  });
+
+  it("Usage has a line for every job, from the hosts' own logs", () => {
+    loadShared();
+    reportHost('h1', {
+      autoJobUsage: [
+        {
+          job: 'title',
+          billing: 'subscription',
+          monthRuns: 3,
+          allRuns: 5,
+          monthFailed: 0,
+          allFailed: 0,
+          monthTokens: 1200,
+          allTokens: 2000,
+          monthUsd: null,
+          allUsd: null,
+        },
+        {
+          job: 'goalCheck',
+          billing: 'api',
+          monthRuns: 2,
+          allRuns: 2,
+          monthFailed: 1,
+          allFailed: 1,
+          monthTokens: 800,
+          allTokens: 800,
+          monthUsd: 0.04,
+          allUsd: 0.04,
+        },
+      ],
+    });
+    renderSettings('/settings/usage');
+    expect(screen.getByTestId('auto-job-usage-title')).toHaveTextContent(
+      'This month: 3 runs · 1,200 tokens · subscription',
+    );
+    expect(screen.getByTestId('auto-job-usage-goalCheck')).toHaveTextContent(
+      '2 runs · 1 failed · 800 tokens · $0.040',
+    );
+    expect(screen.getByTestId('auto-job-usage-toolRunLabels')).toHaveTextContent('not run');
+    expect(screen.getByTestId('auto-job-usage-paidSpeech')).toBeInTheDocument();
   });
 });
 

@@ -1,7 +1,7 @@
-// Settings → Chats: what patch does to a chat on its own — naming it, and
-// summarising where it has got to after each turn. Both spend tokens, which
-// is why they are switches; neither is about an account or a limit, which is
-// why they are not on Usage. Shared settings (spec/01 § Settings).
+// Settings → Chats: what patch does to a chat on its own — the AI jobs it runs
+// without being asked (spec/02 § Automatic AI jobs), each a switch because each
+// spends tokens or money, and what each has used is on Usage. Shared settings
+// (spec/01 § Settings).
 
 import { useEffect, useState, type JSX } from 'react';
 import { Toggle } from '../../components/Toggle.js';
@@ -10,6 +10,9 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { CHAT_SORTS, type GroupSort } from '../../lib/chatGroups.js';
 import {
   accountsForBackend,
+  AUTO_JOB_HELP,
+  AUTO_JOB_LABEL,
+  AUTO_JOB_SWITCHES,
   BACKGROUND_ACCOUNT_AUTO,
   DEFAULT_CLEANUP_PERIOD_DAYS,
   parseSmallJobModels,
@@ -63,8 +66,7 @@ function SmallJobModelsRow(): JSX.Element {
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 export function ChatsPage(): JSX.Element {
-  const titleGen = usePreferencesStore((s) => s.preferences.titleGenerationEnabled);
-  const statusGen = usePreferencesStore((s) => s.preferences.statusGenerationEnabled);
+  const autoJobs = usePreferencesStore((s) => s.preferences.autoJobs);
   const morning = usePreferencesStore((s) => s.preferences.snoozeMorningHour);
   const evening = usePreferencesStore((s) => s.preferences.snoozeEveningHour);
   const cleanupDays = usePreferencesStore((s) => s.preferences.cleanupPeriodDays);
@@ -76,40 +78,37 @@ export function ChatsPage(): JSX.Element {
   const setGroupSort = useUiStore((s) => s.setGroupSort);
   return (
     <SettingsPage
-      intro="Chat titles and status lines, clean-up, and how the sidebar is ordered."
+      intro="The AI jobs Patch runs on its own, clean-up, and how the sidebar is ordered."
       title="Chats"
       testid="settings-chats"
     >
       <Group>
-        <Row title="Generate chat titles" testid="title-generation">
-          <Toggle
-            checked={titleGen}
-            disabled={!loaded}
-            onChange={(next) =>
-              void patchShared('title generation', { titleGenerationEnabled: next })
-            }
-            testid="title-generation-toggle"
-          />
-        </Row>
-        <Row title="Summarise chat status after each turn" testid="status-generation">
-          <Toggle
-            checked={statusGen}
-            disabled={!loaded}
-            onChange={(next) =>
-              void patchShared('status generation', { statusGenerationEnabled: next })
-            }
-            testid="status-generation-toggle"
-          />
-        </Row>
-        {/* Which Claude account titles and status run on (spec/10 § Choosing an account). */}
-        <Row title="Account for titles and status" testid="background-account">
+        {AUTO_JOB_SWITCHES.map((job) => (
+          <Row
+            key={job}
+            title={AUTO_JOB_LABEL[job]}
+            sub={AUTO_JOB_HELP[job]}
+            testid={`auto-job-${job}`}
+          >
+            <Toggle
+              checked={autoJobs[job]}
+              disabled={!loaded}
+              onChange={(next) =>
+                void patchShared(AUTO_JOB_LABEL[job], { autoJobs: { ...autoJobs, [job]: next } })
+              }
+              testid={`auto-job-${job}-toggle`}
+            />
+          </Row>
+        ))}
+        {/* Which Claude account the automatic jobs run on (spec/10 § Choosing an account). */}
+        <Row title="Account for automatic jobs" testid="background-account">
           <select
-            aria-label="Account for titles and status"
+            aria-label="Account for automatic jobs"
             value={backgroundAccount}
             disabled={!loaded}
             data-testid="background-account-select"
             onChange={(e) =>
-              void patchShared('account for titles and status', {
+              void patchShared('account for automatic jobs', {
                 backgroundAccount: e.target.value,
               })
             }

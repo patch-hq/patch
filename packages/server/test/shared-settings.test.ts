@@ -255,6 +255,25 @@ describe('SharedSettingsService', () => {
     expect('stalledThresholdMinutes' in loaded).toBe(false);
   });
 
+  it('the retired title and status switches become autoJobs: the title keeps its value, the status line is gone', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({ titleGenerationEnabled: false, statusGenerationEnabled: true }),
+    );
+    const loaded = make().current();
+    expect(loaded.autoJobs).toEqual({ ...DEFAULT_SHARED_SETTINGS.autoJobs, title: false });
+    expect('titleGenerationEnabled' in loaded).toBe(false);
+    expect('statusGenerationEnabled' in loaded).toBe(false);
+  });
+
+  it('a file with neither switch gets the defaults: only titles and tool-run labels on', () => {
+    expect(make().current().autoJobs).toEqual({
+      title: true,
+      toolRunLabels: true,
+      sendBackSummary: false,
+    });
+  });
+
   it('direct calls are one setup now: an empty per-device map goes, one with a setup stops the load', () => {
     writeFileSync(join(dir, 'settings.json'), JSON.stringify({ deviceDirectCall: {} }));
     const loaded = make().current();

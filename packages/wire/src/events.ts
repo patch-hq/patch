@@ -86,6 +86,7 @@ import {
 import { ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
 import { HostVoiceLimit } from './providerLimit.js';
 import { HostTtsVoices, TtsBackendId } from './tts.js';
+import { AutoJobSettings, AutoJobUsageRow, DEFAULT_AUTO_JOBS } from './autoJobs.js';
 import { AcpAgentConfig, parseAcpModel } from './acpAgents.js';
 import { MODEL_ENDPOINT_ID, ModelEndpoints } from './modelEndpoints.js';
 import {
@@ -3034,10 +3035,8 @@ export const SharedSettings = z
     chatNameInterval: z.number().int().nonnegative(),
     /** Days of inactivity after which a host deletes a chat's log and removes its clean, fully pushed agent worktrees, at startup. Patch's own, separate from Claude Code's setting. 0 means never: nothing is deleted. */
     cleanupPeriodDays: z.number().int().min(0).max(3650),
-    /** Whether the one-shot AI chat title (a token-spending call) runs. */
-    titleGenerationEnabled: z.boolean(),
-    /** Whether the one-shot AI per-turn status summary (a token-spending call) runs. */
-    statusGenerationEnabled: z.boolean(),
+    /** Which of the AI jobs Patch runs on its own are on (spec/02 § Automatic AI jobs). Written whole. */
+    autoJobs: AutoJobSettings,
     /**
      * Snooze defaults (spec/04 § Snooze): the local hour that "Tomorrow" and
      * "Next Monday" wake at, and the hour the same-day evening preset wakes at.
@@ -3224,8 +3223,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   providerSettings: {},
   chatNameInterval: 0,
   cleanupPeriodDays: DEFAULT_CLEANUP_PERIOD_DAYS,
-  titleGenerationEnabled: true,
-  statusGenerationEnabled: true,
+  autoJobs: { ...DEFAULT_AUTO_JOBS },
   snoozeMorningHour: 9,
   snoozeEveningHour: 17,
   // On: a chat that hits a limit waits for the reset rather than being
@@ -4090,9 +4088,10 @@ export const HostInfoEvent = z
      * treat as 0.
      */
     chatNameInterval: z.number().int().nonnegative().optional(),
-    /** Whether this host runs the AI chat title / status summary calls. Absent = host predates the setting (on). */
-    titleGenerationEnabled: z.boolean().optional(),
-    statusGenerationEnabled: z.boolean().optional(),
+    /** Which automatic AI jobs this host runs (`SharedSettings.autoJobs`). */
+    autoJobs: AutoJobSettings,
+    /** What each automatic AI job has used on this host, from its own log. */
+    autoJobUsage: z.array(AutoJobUsageRow),
     /**
      * Whether this host will automatically retry a turn that was blocked by a
      * Claude API usage/rate limit (`host.settings` § autoResumeRateLimit).

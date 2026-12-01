@@ -1252,7 +1252,7 @@ Its own page, with no introduction. `Dictate with` shows `This device` with the 
 
 #### Chats
 
-Generate chat titles and Summarise chat status after each turn are switches. Beneath them, Account for titles and status is a select of Automatic and every Claude account by label, stored as the shared `backgroundAccount` (`10-auth.md` § Choosing an account).
+Chat titles, Tool-run labels and Branch send-back summaries are switches, one per automatic AI job (`02-host.md` § Automatic AI jobs), each with a line saying what it does. Beneath them, Account for automatic jobs is a select of Automatic and every Claude account by label, stored as the shared `backgroundAccount` (`10-auth.md` § Choosing an account).
 
 Models for small jobs is a text field holding the shared `smallJobModels` as a comma-separated list, the set model first and each later one a failover (`02-host.md` § Small jobs). It saves on Enter or when it loses focus; an empty entry or a model named twice is refused with the reason as an error toast, and the field goes back to the saved list.
 

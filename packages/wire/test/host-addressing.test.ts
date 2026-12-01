@@ -257,6 +257,8 @@ describe("a host's self-description", () => {
     components: [],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
+    autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+    autoJobUsage: [],
   };
 
   it('omits defaultModel entirely until the account default has reached the host', () => {
@@ -325,6 +327,8 @@ describe('the greeting carries every registered host', () => {
     components: [{ id: 'kokoro', label: 'Kokoro', bytes: 82_000_000, state: 'installed' as const }],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
+    autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+    autoJobUsage: [],
   };
 
   it('carries presence, the cached self-description and the per-backend accounts', () => {

@@ -379,3 +379,13 @@ test('accounts add-bedrock requires the host, profile, region, cap and a name', 
   const required = add.options.filter((o) => o.mandatory).map((o) => o.long);
   assert.deepEqual(required.sort(), ['--cap', '--host', '--label', '--profile', '--region']);
 });
+
+test('settings set lists a switch for each automatic AI job, and no status line', () => {
+  const set = group('settings').commands.find((c) => c.name() === 'set');
+  assert.ok(set);
+  const help = set.description();
+  for (const key of ['auto-job-title', 'auto-job-tool-run-labels', 'auto-job-send-back-summary']) {
+    assert.match(help, new RegExp(key));
+  }
+  assert.doesNotMatch(help, /status-generation|title-generation/);
+});

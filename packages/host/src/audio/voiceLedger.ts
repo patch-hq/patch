@@ -3,6 +3,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import type { AutoJobUsageRow } from '@patch/wire';
 import {
   callTotalUsd,
   directSpeechCredits,
@@ -44,6 +45,8 @@ export interface VoiceLedger {
    */
   recordSpeech(u: SpeechUsage): void;
   totals(now: number): VoiceUsageTotals;
+  /** The paid speech the host synthesised, as one Usage line (characters in the token columns' place). */
+  speechRows(now: number): AutoJobUsageRow[];
 }
 
 /** Calendar month of `ms` in UTC, e.g. `2026-10`. */
@@ -72,6 +75,33 @@ export function createVoiceLedger(path: string): VoiceLedger {
       mkdirSync(dirname(path), { recursive: true });
       appendFileSync(path, `${JSON.stringify(u)}\n`);
       speech.push(u);
+    },
+    speechRows(now: number): AutoJobUsageRow[] {
+      if (speech.length === 0) return [];
+      const month = monthOf(now);
+      const row: AutoJobUsageRow = {
+        job: 'paidSpeech',
+        billing: 'api',
+        monthRuns: 0,
+        allRuns: 0,
+        monthFailed: 0,
+        allFailed: 0,
+        monthTokens: 0,
+        allTokens: 0,
+        monthUsd: 0,
+        allUsd: 0,
+      };
+      for (const u of speech) {
+        row.allRuns += 1;
+        row.allTokens += u.characters;
+        row.allUsd = (row.allUsd ?? 0) + (u.usd ?? 0);
+        if (monthOf(u.at) === month) {
+          row.monthRuns += 1;
+          row.monthTokens += u.characters;
+          row.monthUsd = (row.monthUsd ?? 0) + (u.usd ?? 0);
+        }
+      }
+      return [row];
     },
     totals(now: number): VoiceUsageTotals {
       const month = monthOf(now);

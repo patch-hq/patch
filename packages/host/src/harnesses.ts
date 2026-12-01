@@ -58,8 +58,6 @@ export interface HarnessTraits {
   readonly backendId: string;
   /** Does Patch resolve the chat's permission mode against the model (degrade rule)? */
   readonly resolvesPermissionModeByModel: boolean;
-  /** Does the host auto-generate the chat's status line on this provider? */
-  readonly generatesStatus: boolean;
   /** Is the parked-turn rate-limit resume sweep this provider's to run? */
   readonly rateLimitSweeps: boolean;
   /** May a failed turn be retried on another account? A provider that cannot say answers per error. */
@@ -100,7 +98,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
   claude: {
     backendId: CLAUDE_BACKEND_ID,
     resolvesPermissionModeByModel: true,
-    generatesStatus: true,
     rateLimitSweeps: true,
     turnRetrySafe: () => true,
     limitMustStateReset: false,
@@ -128,7 +125,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
   codex: {
     backendId: CODEX_BACKEND_ID,
     resolvesPermissionModeByModel: false,
-    generatesStatus: false,
     rateLimitSweeps: false,
     turnRetrySafe: (err) => err instanceof CodexTurnError && err.retrySafe,
     limitMustStateReset: true,
@@ -151,7 +147,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
   acp: {
     backendId: ACP_BACKEND_ID,
     resolvesPermissionModeByModel: false,
-    generatesStatus: false,
     rateLimitSweeps: false,
     // A limit refused before any tool ran can run again on the agent's next account.
     turnRetrySafe: (err) => err instanceof AcpLimitError && err.retrySafe,
@@ -178,7 +173,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
  */
 const CLAUDE_ON_ENDPOINT: HarnessTraits = {
   ...HARNESS_TRAITS.claude,
-  generatesStatus: false,
   rateLimitSweeps: false,
   turnRetrySafe: () => false,
   sessionBoundToAccount: false,

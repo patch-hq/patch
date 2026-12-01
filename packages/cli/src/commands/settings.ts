@@ -8,6 +8,8 @@
 import { createInterface } from 'node:readline/promises';
 import { Command } from 'commander';
 import {
+  AUTO_JOB_SWITCHES,
+  type AutoJobSwitch,
   describeOwnSetting,
   invalidOwnSettingValue,
   ownSettingsGroups,
@@ -285,8 +287,6 @@ const SETTING_KEYS: Record<string, string> = {
   'auto-resume': 'autoResumeRateLimit',
   'limit-behaviour': 'limitBehaviour',
   'auto-update': 'autoUpdateHosts',
-  'title-generation': 'titleGenerationEnabled',
-  'status-generation': 'statusGenerationEnabled',
   'sync-position': 'syncPosition',
   'kokoro-voice': 'kokoroVoice',
   'tts-backend': 'ttsBackend',
@@ -324,6 +324,14 @@ const SETTING_KEYS: Record<string, string> = {
  * read speech with; `dictation-tidy` is whether live dictation is tidied up
  * with it.
  */
+/** `auto-job-title`, `auto-job-tool-run-labels`…: the switch for each automatic AI job. */
+const AUTO_JOB_CLI_KEYS: Record<string, AutoJobSwitch> = Object.fromEntries(
+  AUTO_JOB_SWITCHES.map((job) => [
+    `auto-job-${job.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`,
+    job,
+  ]),
+);
+
 const VOICE_CONFIG_KEYS: Record<string, { field: 'speechToText' | 'tidy' }> = {
   'speech-to-text': { field: 'speechToText' },
   'dictation-tidy': { field: 'tidy' },
@@ -545,7 +553,7 @@ export function registerSettingsCommands(program: Command): void {
   settings
     .command('set <key> <value>')
     .description(
-      `Change one shared setting (e.g. ${[...Object.keys(SETTING_KEYS), ...Object.keys(VOICE_CONFIG_KEYS)].join(', ')})`,
+      `Change one shared setting (e.g. ${[...Object.keys(SETTING_KEYS), ...Object.keys(VOICE_CONFIG_KEYS), ...Object.keys(AUTO_JOB_CLI_KEYS)].join(', ')})`,
     )
     .option('--json', 'JSON output')
     .action(async (key: string, value: string, opts: CommonOpts) => {
@@ -553,9 +561,17 @@ export function registerSettingsCommands(program: Command): void {
         // Only on/off settings take the words; a text setting may legitimately be "off".
         const current = await server(opts).get<SharedState>('/api/settings/shared');
         const nested = VOICE_CONFIG_KEYS[key];
-        const field = nested ? 'voiceConfig' : (SETTING_KEYS[key] ?? key);
+        const autoJob = AUTO_JOB_CLI_KEYS[key];
+        const field = nested ? 'voiceConfig' : autoJob ? 'autoJobs' : (SETTING_KEYS[key] ?? key);
         let body: Record<string, unknown>;
-        if (nested) {
+        if (autoJob) {
+          body = {
+            autoJobs: {
+              ...(current.settings['autoJobs'] as object),
+              [autoJob]: parseBooleanValue(key, value),
+            },
+          };
+        } else if (nested) {
           const voiceConfig = current.settings['voiceConfig'] as {
             speechToText: string;
             dictation: Record<string, unknown>;
