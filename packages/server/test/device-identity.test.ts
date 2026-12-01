@@ -221,6 +221,23 @@ describe('when a device was last used', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('a last-seen time that cannot be saved does not throw: it is not worth the connection', () => {
+    // Called on every device heartbeat. A full disk used to throw out of the
+    // socket handler and take the server down, on every reconnect.
+    const r = Registry.load(dir);
+    r.bootstrapAccount({ keypair: generateUserKeypair(() => new Uint8Array(32).fill(46)) });
+    r.upsertSurface({ surfaceId: 'p', surfaceKind: 'mobile', label: 'Phone', issuedAt: 1 });
+    rmSync(dir, { recursive: true, force: true });
+
+    const failed = r.touchSurface('p', 5_000_000);
+    expect(failed).toBeInstanceOf(Error);
+    // Still known for this process, and a real change to the registry still fails loudly.
+    expect(r.getSurface('p')?.lastSeenAt).toBe(5_000_000);
+    expect(() =>
+      r.upsertSurface({ surfaceId: 'q', surfaceKind: 'web', label: 'Browser', issuedAt: 2 }),
+    ).toThrow();
+  });
+
   it('is kept to the hour, and survives the device pairing again', () => {
     const r = Registry.load(dir);
     r.bootstrapAccount({ keypair: generateUserKeypair(() => new Uint8Array(32).fill(45)) });

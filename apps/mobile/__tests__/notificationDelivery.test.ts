@@ -42,6 +42,18 @@ describe('sendBackgroundChatInput', () => {
     expect(ws.close).toHaveBeenCalled();
   });
 
+  it('sends under the message id it is given, so a retry is the same message', async () => {
+    saveCredential('jwt');
+    const promise = sendBackgroundChatInput('c1', 'hello', { localId: 'notif-fixed' });
+    const ws = FakeWebSocket.last();
+    ws.emitOpen();
+    expect(JSON.parse(ws.sent[1] as string)).toMatchObject({ localId: 'notif-fixed' });
+    ws.emitMessage(
+      JSON.stringify({ type: 'chat.input_ack', chatId: 'c1', localId: 'notif-fixed' }),
+    );
+    await expect(promise).resolves.toBe('sent');
+  });
+
   it('a chat.queued ack also counts as sent (type queued behind a running turn)', async () => {
     saveCredential('jwt');
     const promise = sendBackgroundChatInput('c1', 'hello');

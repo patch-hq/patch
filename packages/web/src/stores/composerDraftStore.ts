@@ -212,6 +212,17 @@ function flushPending(chatId: string): void {
   }
 }
 
+/**
+ * Whether this surface still owes the server an edit made AFTER a server
+ * update was written. Such an update is older than what is on screen (often
+ * the echo of this surface's own earlier save), so it must neither replace the
+ * text nor cancel the write still owed, focused or not: the owed write goes
+ * out on its timer and is the newer one.
+ */
+function owesNewerEdit(chatId: string, updatedAt: number): boolean {
+  return pendingOp.has(chatId) && updatedAt < (localEditAt.get(chatId) ?? 0);
+}
+
 const migrated = migrateOldDrafts();
 const initialDrafts = migrated?.drafts ?? loadCache(CACHE_STORAGE_KEY);
 for (const chatId of migrated?.pending ?? []) pendingOp.add(chatId);
@@ -326,6 +337,7 @@ export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => ({
       set({ pendingRemote: { ...get().pendingRemote, [chatId]: { text, updatedAt } } });
       return;
     }
+    if (owesNewerEdit(chatId, updatedAt)) return;
     pendingOp.delete(chatId);
     const drafts = { ...get().drafts, [chatId]: text };
     persistCache(drafts);
@@ -357,6 +369,7 @@ export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => ({
       set({ pendingRemote: { ...get().pendingRemote, [chatId]: { text: null, updatedAt } } });
       return;
     }
+    if (owesNewerEdit(chatId, updatedAt)) return;
     pendingOp.delete(chatId);
     if (!(chatId in get().drafts)) return;
     const drafts = { ...get().drafts };

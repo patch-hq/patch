@@ -338,19 +338,32 @@ export class Registry implements RevocationStoreInterface {
   /** How coarsely a device's last use is kept: an hour, so a heartbeat every few seconds is not a disk write. */
   static readonly LAST_SEEN_GRAIN_MS = 60 * 60 * 1000;
 
-  /** Note that a device was just heard from. Kept to the hour. */
-  touchSurface(surfaceId: string, nowMs: number = Date.now()): void {
+  /**
+   * Note that a device was just heard from. Kept to the hour.
+   *
+   * Runs on every device heartbeat, so a write that fails (a full disk) is
+   * RETURNED, not thrown, for the caller to log: when a device was last used
+   * is not worth its connection, and thrown from a socket handler it took the
+   * whole server down. The time is kept for this process either way. Every
+   * real change to the registry (pairing, revoking, a host's key) still throws.
+   */
+  touchSurface(surfaceId: string, nowMs: number = Date.now()): Error | undefined {
     const idx = this.state.surfaces.findIndex((s) => s.surfaceId === surfaceId);
     const surface = this.state.surfaces[idx];
-    if (surface === undefined) return;
+    if (surface === undefined) return undefined;
     if (
       surface.lastSeenAt !== undefined &&
       nowMs - surface.lastSeenAt < Registry.LAST_SEEN_GRAIN_MS
     ) {
-      return;
+      return undefined;
     }
     this.state.surfaces[idx] = { ...surface, lastSeenAt: nowMs };
-    this.flush();
+    try {
+      this.flush();
+    } catch (err) {
+      return err instanceof Error ? err : new Error(String(err));
+    }
+    return undefined;
   }
 
   /** The live row a device already has, by its fixed identity; revoked rows do not count. */

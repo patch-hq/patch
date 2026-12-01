@@ -31,6 +31,8 @@ export async function* withLimitStall(
   let facts: LimitFacts | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stalled: Promise<typeof STALLED> | undefined;
+  // Whether the source ran to its own end; if not it is closed on the way out.
+  let ended = false;
   const disarm = (): void => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
@@ -42,11 +44,13 @@ export async function* withLimitStall(
       pending.catch(() => undefined);
       const r = await (stalled === undefined ? pending : Promise.race([pending, stalled]));
       if (r === STALLED) {
-        void Promise.resolve(it.return?.()).catch(() => undefined);
         const stated = { facts: facts ?? {}, from: 'structured' as const };
         throw new TurnFailedError(limitFailureMessage(stated), facts);
       }
-      if (r.done === true) return;
+      if (r.done === true) {
+        ended = true;
+        return;
+      }
       const env = r.value;
       const window = env.rateLimit?.window;
       if (env.rateLimit !== undefined && window?.status === 'rejected') {
@@ -67,5 +71,6 @@ export async function* withLimitStall(
     }
   } finally {
     disarm();
+    if (!ended) void Promise.resolve(it.return?.()).catch(() => undefined);
   }
 }

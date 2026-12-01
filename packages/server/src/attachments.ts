@@ -107,6 +107,21 @@ const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 /** Server-minted ids are ULIDs — charset-validate before touching the fs (no traversal). */
 const ID_RE = /^[0-9A-Za-z]+$/;
 
+/**
+ * A new-chat draft's id is chosen by the surface and becomes a directory name
+ * under the drafts folder (and a promote ends by removing that directory), so
+ * it must be one plain path segment: `..` would be the server's data folder.
+ */
+function isPlainDraftId(draftId: string | undefined): draftId is string {
+  return (
+    typeof draftId === 'string' &&
+    draftId.length > 0 &&
+    draftId !== '.' &&
+    draftId !== '..' &&
+    !/[/\\\0]/.test(draftId)
+  );
+}
+
 async function requireAuth(
   req: FastifyRequest,
   registry: Registry,
@@ -619,7 +634,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
           .send({ error: (e as Error).message });
       }
       const draftId = req.params.draftId;
-      if (!draftId || draftId.length === 0) {
+      if (!isPlainDraftId(draftId)) {
         return reply.code(400).send({ error: 'draftId is required' });
       }
       const intake = await readMultipartFile(req, { draftId }, Date.now());
@@ -664,7 +679,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     { logLevel: 'warn' },
     async (req, reply) => {
       const { draftId, id } = req.params;
-      if (!ID_RE.test(id) || draftId.includes('/') || draftId.includes('..')) {
+      if (!ID_RE.test(id) || !isPlainDraftId(draftId)) {
         return reply.code(404).send({ error: 'not found' });
       }
       const dir = join(deps.newChatDraftAttachmentsDir, draftId);
@@ -689,6 +704,9 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
           .send({ error: (e as Error).message });
       }
       const { draftId, id } = req.params;
+      if (!isPlainDraftId(draftId) || !ID_RE.test(id)) {
+        return reply.code(400).send({ error: 'invalid draft or attachment id' });
+      }
       const held = deps.newChatAttachments.get(draftId);
       if (!held.some((a) => a.id === id)) {
         return reply.code(404).send({ error: 'attachment not found in draft' });
@@ -720,6 +738,9 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
           .send({ error: (e as Error).message });
       }
       const { draftId } = req.params;
+      if (!isPlainDraftId(draftId)) {
+        return reply.code(400).send({ error: 'invalid draftId' });
+      }
       const chatId = req.body?.chatId;
       if (!chatId || chatId.length === 0) {
         return reply.code(400).send({ error: 'chatId is required' });
@@ -732,8 +753,13 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       const destDir = join(deps.attachmentsDir, chatId);
       const refs: AttachmentRef[] = [];
       for (const a of attachments) {
-        const sidecar = readSidecar(srcDir, a.id);
-        if (!sidecar || !existsSync(join(srcDir, a.id))) {
+        // The bytes are moved into the chat before the host is asked. An
+        // earlier attempt that got that far and then failed at the host left
+        // them there, with the draft still naming them: those are found where
+        // they were put, so the send can be tried again.
+        const waiting = existsSync(join(srcDir, a.id));
+        const sidecar = waiting ? readSidecar(srcDir, a.id) : readSidecar(destDir, a.id);
+        if (!sidecar || !(waiting || existsSync(join(destDir, a.id)))) {
           // The draft's bookkeeping named an id whose bytes are gone (should
           // not happen outside a corrupted data dir). Sending without the
           // file would silently drop it, so the promote fails and the chip
@@ -744,13 +770,16 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         let bytes: Buffer;
         let modelBytes: Buffer | undefined;
         try {
-          bytes = readFileSync(join(srcDir, a.id));
+          bytes = readFileSync(join(waiting ? srcDir : destDir, a.id));
           modelBytes = existsSync(join(srcDir, `${a.id}.model`))
             ? readFileSync(join(srcDir, `${a.id}.model`))
             : undefined;
-          mkdirSync(destDir, { recursive: true });
-          renameSync(join(srcDir, a.id), join(destDir, a.id));
-          writeSidecar(destDir, a.id, sidecar);
+          if (waiting) {
+            mkdirSync(destDir, { recursive: true });
+            // Sidecar first: if the move then fails, the draft's copy is whole.
+            writeSidecar(destDir, a.id, sidecar);
+            renameSync(join(srcDir, a.id), join(destDir, a.id));
+          }
         } catch (err) {
           deps.logger.error(
             { draftId, chatId, id: a.id, err: (err as Error).message },

@@ -126,7 +126,9 @@ describe('registerNotificationResponseListener', () => {
       },
     });
 
-    expect(delivery.sendBackgroundChatInput).toHaveBeenCalledWith('c1', 'on my way');
+    expect(delivery.sendBackgroundChatInput).toHaveBeenCalledWith('c1', 'on my way', {
+      localId: expect.any(String),
+    });
     expect(Notifications.__getScheduledNotification('notif-1')).toMatchObject({
       content: { title: 'Patch', body: 'Sent' },
     });
@@ -150,6 +152,34 @@ describe('registerNotificationResponseListener', () => {
       chatId: 'c1',
       text: 'on my way',
     });
+  });
+
+  it('retrying a Reply resends it under the same message id, so a reply that did arrive is not run twice', async () => {
+    // "Not sent" can be wrong: the host took the reply and only the ack was
+    // late. The host takes a message once per id, so the retry must carry the
+    // id the first attempt used. A fresh id each time ran the agent twice.
+    vi.mocked(delivery.sendBackgroundChatInput)
+      .mockResolvedValueOnce('failed')
+      .mockResolvedValueOnce('sent');
+    registerNotificationResponseListener();
+    const content = { data: { chatId: 'c1' } };
+
+    await fireResponse({
+      actionIdentifier: 'reply',
+      userText: 'on my way',
+      notification: { request: { identifier: 'notif-r', content } },
+    });
+    await fireResponse({
+      actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: { request: { identifier: 'notif-r', content } },
+    });
+
+    const calls = vi.mocked(delivery.sendBackgroundChatInput).mock.calls;
+    expect(calls).toHaveLength(2);
+    const first = (calls[0]![2] as { localId?: string }).localId;
+    expect(first).toEqual(expect.any(String));
+    expect((calls[1]![2] as { localId?: string }).localId).toBe(first);
+    expect(getPendingRetry('notif-r')).toBeNull();
   });
 
   it('a send that throws (device not linked, socket refused) is a failed send with a retry, not a lost tap', async () => {
@@ -206,7 +236,9 @@ describe('registerNotificationResponseListener', () => {
     });
 
     expect(delivery.sendBackgroundChatInput).toHaveBeenCalledTimes(2);
-    expect(delivery.sendBackgroundChatInput).toHaveBeenLastCalledWith('c1', 'on my way');
+    expect(delivery.sendBackgroundChatInput).toHaveBeenLastCalledWith('c1', 'on my way', {
+      localId: expect.any(String),
+    });
     expect(getPendingRetry('notif-3')).toBeNull();
     expect(Notifications.__getScheduledNotification('notif-3')).toMatchObject({
       content: { body: 'Sent' },
@@ -319,7 +351,9 @@ describe('registerNotificationResponseListener', () => {
       },
     });
 
-    expect(delivery.sendBackgroundChatInput).toHaveBeenCalledWith('c1', 'Yes');
+    expect(delivery.sendBackgroundChatInput).toHaveBeenCalledWith('c1', 'Yes', {
+      localId: expect.any(String),
+    });
   });
 
   it('a failed question_answer retries as a question answer, not a plain reply', async () => {

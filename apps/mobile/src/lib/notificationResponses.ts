@@ -53,6 +53,11 @@ interface PendingRetry {
   requestId?: string;
   questionText?: string;
   decision?: 'approve' | 'deny';
+  /**
+   * A reply's message id, minted once and reused by every retry, so a reply
+   * that did reach the host (only its ack was late) is not run a second time.
+   */
+  localId?: string;
   /** The notification's own title, carried through so a retried update keeps it. */
   title?: string;
 }
@@ -196,8 +201,13 @@ function performSend(
   requestId: string | undefined,
   questionText: string | undefined,
   decision: 'approve' | 'deny' | undefined,
+  localId: string | undefined,
 ): Promise<NotificationDeliveryResult> {
-  if (retryAs === 'reply') return attempt(() => sendBackgroundChatInput(chatId, text));
+  if (retryAs === 'reply') {
+    return attempt(() =>
+      sendBackgroundChatInput(chatId, text, localId !== undefined ? { localId } : {}),
+    );
+  }
   if (retryAs === 'permission')
     return attempt(() => sendBackgroundPermissionDecision(chatId, requestId!, decision!));
   return attempt(() => sendBackgroundQuestionAnswer(chatId, requestId!, questionText!, text));
@@ -261,17 +271,22 @@ async function handleResponse(response: NotificationResponseLike): Promise<void>
       retry.requestId,
       retry.questionText,
       retry.decision,
+      retry.localId,
     );
     await settle(identifier, result, retry);
     return;
   }
 
   if (intent.kind === 'reply') {
-    const result = await attempt(() => sendBackgroundChatInput(intent.chatId, intent.text));
+    const localId = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const result = await attempt(() =>
+      sendBackgroundChatInput(intent.chatId, intent.text, { localId }),
+    );
     await settle(identifier, result, {
       retryAs: 'reply',
       chatId: intent.chatId,
       text: intent.text,
+      localId,
       title,
     });
     return;

@@ -95,6 +95,36 @@ describe('phone with the account feed', () => {
     ws.close();
   });
 
+  it('catching up in pages continues from the last entry it was given, not from the live turn ahead of it', () => {
+    // The chat is mid-turn while the phone catches up: the streaming reply and
+    // the turn's live entries are all ahead of the page just read. Taking the
+    // newest thing held as the cursor skipped everything in between.
+    const ws = connect();
+    FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
+    useChatStore.getState().applyEvent(msg('c1', 5) as never);
+    ws.requestHistory('c1');
+    const [ask] = sent('chat.history_request');
+    expect(ask).toMatchObject({ chatId: 'c1', after: 5 });
+
+    const live = (e: unknown): void => FakeWebSocket.last().emitMessage(JSON.stringify(e));
+    live({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 900, delta: 'still typing' });
+    live(msg('c1', 940));
+    live({
+      type: 'chat.history',
+      requestId: ask!['requestId'],
+      chatId: 'c1',
+      entries: [msg('c1', 6), msg('c1', 7)],
+      more: true,
+      through: 940,
+      pending: [],
+      queued: [],
+    });
+    vi.advanceTimersByTime(100);
+
+    expect(sent('chat.history_request')[1]).toMatchObject({ chatId: 'c1', after: 7 });
+    ws.close();
+  });
+
   it('tells the server with feed.follow when a chat it did not follow is opened, and not otherwise', () => {
     const ws = connect();
     FakeWebSocket.last().emitMessage(JSON.stringify(authOk));

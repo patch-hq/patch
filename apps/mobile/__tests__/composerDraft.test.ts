@@ -240,7 +240,7 @@ describe('receiving updates from the server', () => {
 
   it('applyDraftCleared drops the draft', () => {
     setComposerDraft('chat_a', 'hello');
-    useComposerDraftStore.getState().applyDraftCleared('chat_a', 1000);
+    useComposerDraftStore.getState().applyDraftCleared('chat_a', Date.now() + 1);
     expect(getComposerDraft('chat_a')).toBe('');
   });
 
@@ -412,5 +412,43 @@ describe('an echo of an earlier send', () => {
     s.applyDraftUpdated('c1', 'a', echoAt);
     vi.advanceTimersByTime(5000);
     expect(send).toHaveBeenLastCalledWith({ type: 'composer_draft.set', chatId: 'c1', text: 'ab' });
+  });
+
+  it('does not revert a newer edit when it lands after the composer lost focus', () => {
+    const send = vi.fn();
+    vi.mocked(getWs).mockReturnValue({ send } as unknown as ReturnType<typeof getWs>);
+    const s = useComposerDraftStore.getState();
+    s.setFocused('c1', true);
+    setComposerDraft('c1', 'a');
+    vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS); // 'a' goes out
+    const echoAt = Date.now();
+    vi.advanceTimersByTime(10);
+    setComposerDraft('c1', 'ab');
+    s.setFocused('c1', false);
+    s.applyDraftUpdated('c1', 'a', echoAt);
+
+    expect(useComposerDraftStore.getState().get('c1')).toBe('ab');
+    vi.advanceTimersByTime(5000);
+    expect(send).toHaveBeenLastCalledWith({ type: 'composer_draft.set', chatId: 'c1', text: 'ab' });
+  });
+
+  it('the echo of a send does not drop the next message typed straight after it', () => {
+    const send = vi.fn();
+    vi.mocked(getWs).mockReturnValue({ send } as unknown as ReturnType<typeof getWs>);
+    const s = useComposerDraftStore.getState();
+    setComposerDraft('c1', 'first message');
+    s.clearDraft('c1');
+    const echoAt = Date.now();
+    vi.advanceTimersByTime(10);
+    setComposerDraft('c1', 'next');
+    s.applyDraftCleared('c1', echoAt);
+
+    expect(useComposerDraftStore.getState().get('c1')).toBe('next');
+    vi.advanceTimersByTime(5000);
+    expect(send).toHaveBeenLastCalledWith({
+      type: 'composer_draft.set',
+      chatId: 'c1',
+      text: 'next',
+    });
   });
 });

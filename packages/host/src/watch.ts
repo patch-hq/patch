@@ -153,6 +153,49 @@ const PROGRESS_TAIL_BYTES = 16 * 1024;
 const MATCH_SCAN_BYTES = 1024 * 1024;
 const MAX_MATCH_LINES_PER_WAKE = 20;
 
+/** Most of a task's output one `patch_watch_output` call reads and returns: the end of the file. */
+export const WATCH_OUTPUT_MAX_BYTES = 1024 * 1024;
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+/**
+ * The end of an output file, at most `WATCH_OUTPUT_MAX_BYTES` of it. When the
+ * file is longer, the read starts at the first whole line inside that window.
+ */
+function readOutputEnd(outputFile: string): { text: string; size: number; cut: boolean } {
+  let size: number;
+  try {
+    size = statSync(outputFile).size;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { text: '', size: 0, cut: false };
+    throw err;
+  }
+  const len = Math.min(size, WATCH_OUTPUT_MAX_BYTES);
+  const buf = Buffer.alloc(len);
+  let read = 0;
+  if (len > 0) {
+    const fd = openSync(outputFile, 'r');
+    try {
+      read = readSync(fd, buf, 0, len, size - len);
+    } finally {
+      closeSync(fd);
+    }
+  }
+  const cut = size > len;
+  let start = 0;
+  if (cut) {
+    // Drop the partial first line (and any split multi-byte character with it).
+    const nl = buf.indexOf(0x0a);
+    start = nl >= 0 && nl + 1 < read ? nl + 1 : 0;
+  }
+  return { text: buf.subarray(start, read).toString('utf8'), size, cut };
+}
+
 export function readProgress(outputFile: string): WatchProgress {
   let st: ReturnType<typeof statSync>;
   try {
@@ -425,16 +468,27 @@ export class WatchScheduler {
     return n;
   }
 
-  /** The task's combined stdout+stderr, optionally just the last `tail` lines. */
+  /**
+   * The task's combined stdout+stderr, optionally just the last `tail` lines.
+   * Only the end of the file is ever read (`WATCH_OUTPUT_MAX_BYTES`): a watch
+   * can run for days and write gigabytes, and the host is one process shared
+   * by every chat. When the start is left out, the first line says so and
+   * names the file that holds all of it.
+   */
   output(chatId: string, taskId: string, tail?: number): string {
     const rec = this.readOne(chatId, taskId);
     if (!rec) throw new Error(`patch_watch_output: no such task ${taskId}`);
-    const content = existsSync(rec.outputFile) ? readFileSync(rec.outputFile, 'utf8') : '';
-    if (tail === undefined) return content;
-    const lines = content.split('\n');
+    if (tail === 0) return '';
+    const { text, size, cut } = readOutputEnd(rec.outputFile);
+    const notice = cut
+      ? `[earlier output not shown: the last ${formatBytes(Buffer.byteLength(text))} of ${formatBytes(size)} is below; the whole output is in ${rec.outputFile}]\n`
+      : '';
+    if (tail === undefined) return notice + text;
+    const lines = text.split('\n');
     // A trailing '' from the final newline shouldn't count as a "line".
     if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
-    return tail === 0 ? '' : lines.slice(-tail).join('\n');
+    // The notice only matters when the lines asked for reach past what was read.
+    return (cut && tail > lines.length ? notice : '') + lines.slice(-tail).join('\n');
   }
 
   /**

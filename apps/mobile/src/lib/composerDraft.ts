@@ -227,6 +227,16 @@ const initial = loadAll();
 for (const chatId of initial.pending) pendingSet.add(chatId);
 savePending();
 
+/**
+ * Whether this surface still owes the server an edit made AFTER a server
+ * update was written. Such an update is older than what is on screen (often
+ * the echo of this surface's own earlier save), so it must neither replace the
+ * text nor cancel the write still owed, focused or not.
+ */
+function owesNewerEdit(chatId: string, updatedAt: number): boolean {
+  return pendingOp.has(chatId) && updatedAt < (localEditAt.get(chatId) ?? 0);
+}
+
 export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
   drafts: initial.drafts,
   focused: {},
@@ -328,6 +338,7 @@ export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
       set({ pendingRemote: { ...get().pendingRemote, [chatId]: { text, updatedAt } } });
       return;
     }
+    if (owesNewerEdit(chatId, updatedAt)) return;
     pendingOp.delete(chatId);
     persistOne(chatId, text);
     set({ drafts: { ...get().drafts, [chatId]: text } });
@@ -342,6 +353,7 @@ export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
       set({ pendingRemote: { ...get().pendingRemote, [chatId]: { text: null, updatedAt } } });
       return;
     }
+    if (owesNewerEdit(chatId, updatedAt)) return;
     pendingOp.delete(chatId);
     if (!(chatId in get().drafts)) return;
     persistOne(chatId, '');

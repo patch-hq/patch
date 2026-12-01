@@ -244,7 +244,7 @@ describe('composerDraftStore', () => {
 
     it('applyDraftCleared drops the draft', () => {
       useComposerDraftStore.getState().setDraft('c1', 'hello');
-      useComposerDraftStore.getState().applyDraftCleared('c1', 1000);
+      useComposerDraftStore.getState().applyDraftCleared('c1', Date.now() + 1);
       expect(useComposerDraftStore.getState().get('c1')).toBe('');
     });
 
@@ -354,6 +354,62 @@ describe('composerDraftStore', () => {
         chatId: 'c1',
         text: 'ab',
       });
+    });
+
+    it('does not revert a newer edit when it lands after the composer lost focus', () => {
+      // Type, the save goes out, type one more character, click away. The echo
+      // of the first save then arrives at an unfocused composer: it used to
+      // overwrite the text and drop the write still owed, losing the character.
+      const send = vi.fn();
+      setActiveWs({ send } as unknown as PatchWs);
+      const s = useComposerDraftStore.getState();
+      s.setFocused('c1', true);
+      s.setDraft('c1', 'a');
+      vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS); // 'a' goes out
+      const echoAt = Date.now();
+      vi.advanceTimersByTime(10);
+      s.setDraft('c1', 'ab');
+      s.setFocused('c1', false);
+      s.applyDraftUpdated('c1', 'a', echoAt);
+
+      expect(useComposerDraftStore.getState().get('c1')).toBe('ab');
+      vi.advanceTimersByTime(5000);
+      expect(send).toHaveBeenLastCalledWith({
+        type: 'composer_draft.set',
+        chatId: 'c1',
+        text: 'ab',
+      });
+    });
+
+    it('the echo of a send does not drop the next message typed straight after it', () => {
+      const send = vi.fn();
+      setActiveWs({ send } as unknown as PatchWs);
+      const s = useComposerDraftStore.getState();
+      s.setFocused('c1', true);
+      s.setDraft('c1', 'first message');
+      s.clearDraft('c1'); // sent: the clear goes out at once
+      const echoAt = Date.now();
+      vi.advanceTimersByTime(10);
+      s.setDraft('c1', 'next');
+      s.setFocused('c1', false);
+      s.applyDraftCleared('c1', echoAt);
+
+      expect(useComposerDraftStore.getState().get('c1')).toBe('next');
+      vi.advanceTimersByTime(5000);
+      expect(send).toHaveBeenLastCalledWith({
+        type: 'composer_draft.set',
+        chatId: 'c1',
+        text: 'next',
+      });
+    });
+
+    it('a newer write from another surface still wins over a local one not yet sent', () => {
+      const send = vi.fn();
+      setActiveWs({ send } as unknown as PatchWs);
+      const s = useComposerDraftStore.getState();
+      s.setDraft('c1', 'typed here');
+      s.applyDraftUpdated('c1', 'typed later elsewhere', Date.now() + 1000);
+      expect(useComposerDraftStore.getState().get('c1')).toBe('typed later elsewhere');
     });
   });
 });

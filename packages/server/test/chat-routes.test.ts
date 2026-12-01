@@ -110,6 +110,32 @@ describe('chat REST routes', () => {
 
   // A chat the server never registered is 404 whether or not every host has reported
   // (the registry is persisted, so a registered chat survives a restart).
+  it('POST /api/chats for an offline host is refused at once, naming the host, and nothing is left to run later', async () => {
+    // spec/04 § Spawn. It used to be forwarded: the link buffered it, the
+    // route answered "did not confirm, try again" after its wait, and each
+    // retry buffered another. When the host came back it started them all.
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
+    try {
+      hostLink.setStatus('offline');
+      const started = Date.now();
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { hostId: 'd1', folder: '/tmp/x', prompt: 'do the thing' },
+      });
+      expect(res.statusCode).toBe(503);
+      expect(res.json()).toMatchObject({ error: 'host_offline', hostId: 'd1' });
+      expect(res.json().message).toContain('d1');
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request')).toEqual([]);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('an unknown chat is 404 even before the host has reported, offline or not', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();

@@ -299,6 +299,22 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       );
       return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
     }
+    // An offline host is refused here, by name (spec/04 § Spawn). Forwarded,
+    // the request sits in the link's buffer: the wait below answers "did not
+    // confirm, try again", each retry buffers another, and the host starts
+    // every one of them when it returns.
+    if (!deps.hostLink.isOnline(parsed.data.hostId)) {
+      const name = deps.registry.hostName(parsed.data.hostId) ?? parsed.data.hostId;
+      deps.logger.warn(
+        { hostId: parsed.data.hostId, folder: parsed.data.folder },
+        'POST /api/chats rejected: host offline',
+      );
+      return reply.code(503).send({
+        error: 'host_offline',
+        message: `${name} is offline, so the chat was not started`,
+        hostId: parsed.data.hostId,
+      });
+    }
     // A spawn naming no model runs on the account default, moved to the first
     // model whose provider has an account that can run it on THIS host.
     // Settled before anything is forwarded; an unreadable catalogue leaves the

@@ -39,6 +39,10 @@ export async function* untilAborted<T>(
     }
   });
   let deadline: Promise<'late'> | undefined;
+  // Whether the source ran to its own end. If it did not (the abort deadline,
+  // or a consumer that left the loop early) it is closed here, in the
+  // background, so its own clean-up runs.
+  let ended = false;
   try {
     for (;;) {
       const pending = it.next();
@@ -53,18 +57,22 @@ export async function* untilAborted<T>(
         const settled = await Promise.race([pending, deadline]);
         if (settled === 'late') throw abortError();
         clearTimeout(timer);
-        if (settled.done === true) return;
+        if (settled.done === true) {
+          ended = true;
+          return;
+        }
         if (keep(settled.value)) yield settled.value;
         continue;
       }
       if (r === 'late') throw abortError();
-      if (r.done === true) return;
+      if (r.done === true) {
+        ended = true;
+        return;
+      }
       if (!signal.aborted || keep(r.value)) yield r.value;
     }
-  } catch (err) {
-    if (signal.aborted) void Promise.resolve(it.return?.()).catch(() => undefined);
-    throw err;
   } finally {
     if (onAbort) signal.removeEventListener('abort', onAbort);
+    if (!ended) void Promise.resolve(it.return?.()).catch(() => undefined);
   }
 }

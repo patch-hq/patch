@@ -1482,12 +1482,24 @@ export class PatchWs {
         store.setHistoryMore(event.chatId, event.more);
       // Catching up runs forwards in pages until it is level.
       if ((ask?.kind === 'after' || event.requestId === FEED_CATCH_UP_REQUEST_ID) && event.more) {
-        const held = store.timelines[event.chatId] ?? [];
-        const after = held.reduce(
-          (max, e) => (e.localId === undefined && e.seq > max ? e.seq : max),
-          -1,
-        );
-        this.askHistory(event.chatId, { after });
+        // The next page starts after the last entry of THIS one. Not after the
+        // newest thing held: while this catches up the chat may be mid-turn,
+        // and its live entries (a streaming reply at the seq it will end on,
+        // a message, a fanned-out error) are all ahead of the page. Counting
+        // any of them jumps the cursor over everything in between, for good.
+        const pageEnd = event.entries.reduce((max, e) => {
+          const seq = (e as { seq?: unknown }).seq;
+          return typeof seq === 'number' && seq > max ? seq : max;
+        }, -1);
+        if (pageEnd < 0) {
+          // NO FALLBACK: a page that says there is more but names no place to
+          // continue from cannot be followed. Say so rather than guess a cursor.
+          console.error(
+            `[ws] chat.history for ${event.chatId} has more to read but no entry to continue from`,
+          );
+          return;
+        }
+        this.askHistory(event.chatId, { after: pageEnd });
       }
       return;
     }

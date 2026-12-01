@@ -49,7 +49,7 @@ describe('draft attachments', () => {
   });
 
   async function makeApp(opts: { hostOk?: boolean } = {}) {
-    const hostOk = opts.hostOk ?? true;
+    let hostOk = opts.hostOk ?? true;
     const user = generateUserKeypair(() => new Uint8Array(32).fill(17));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
@@ -107,6 +107,9 @@ describe('draft attachments', () => {
       hostLink,
       storeRequests,
       deleteRequests,
+      setHostOk: (ok: boolean) => {
+        hostOk = ok;
+      },
       attachmentsDir: join(dir, 'attachments'),
       newChatDraftAttachmentsDir: join(dir, 'new-chat-draft-attachments'),
     };
@@ -562,6 +565,99 @@ describe('draft attachments', () => {
         } finally {
           await first.close();
         }
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('a promote the host refused can be sent again: nothing is lost to the failed attempt', async () => {
+      // The bytes are moved into the chat before the host is asked. A failed
+      // ask used to leave them there with the draft still naming them, so
+      // every later send answered attachment_missing until the file was removed.
+      const { built, credential, storeRequests, setHostOk, attachmentsDir } = await makeApp({
+        hostOk: false,
+      });
+      try {
+        const ids: string[] = [];
+        for (const name of ['one.png', 'two.png']) {
+          const mp = multipart(name, 'image/png', PNG);
+          const upload = await built.app.inject({
+            method: 'POST',
+            url: '/api/new-chat-drafts/draft-1/attachment',
+            headers: { authorization: `Bearer ${credential}`, ...mp.headers },
+            payload: mp.payload,
+          });
+          ids.push((upload.json() as { ref: { id: string } }).ref.id);
+        }
+        const send = () =>
+          built.app.inject({
+            method: 'POST',
+            url: '/api/new-chat-drafts/draft-1/promote',
+            headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
+            payload: JSON.stringify({ chatId: 'c1' }),
+          });
+
+        const failed = await send();
+        expect(failed.statusCode).toBe(502);
+        expect(built.newChatAttachments.get('draft-1')).toHaveLength(2);
+
+        setHostOk(true);
+        const retried = await send();
+        expect(retried.statusCode).toBe(200);
+        expect((retried.json() as { refs: { id: string }[] }).refs.map((r) => r.id)).toEqual(ids);
+        // The host was handed both files on the attempt that worked.
+        expect(storeRequests.slice(-2).map((r) => r.id)).toEqual(ids);
+        expect(storeRequests.at(-1)!.dataBase64).toBe(PNG.toString('base64'));
+        for (const id of ids) expect(existsSync(join(attachmentsDir, 'c1', id))).toBe(true);
+        expect(built.newChatAttachments.get('draft-1')).toEqual([]);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('a draft id that is not a plain name is refused before it is used as a path', async () => {
+      // The id becomes a directory under the drafts folder, and a promote ends
+      // by removing that directory. `..` made it the server's data folder.
+      const { built, credential, registry } = await makeApp();
+      try {
+        const headers = {
+          authorization: `Bearer ${credential}`,
+          'content-type': 'application/json',
+        };
+        // A bare `..` never reaches a handler: the router refuses it.
+        const dotdot = await built.app.inject({
+          method: 'POST',
+          url: '/api/new-chat-drafts/%2E%2E/promote',
+          headers,
+          payload: JSON.stringify({ chatId: 'c1' }),
+        });
+        expect(dotdot.statusCode).toBe(404);
+        for (const bad of ['..%2Fattachments', '..%2F..', 'a%2Fb']) {
+          const promote = await built.app.inject({
+            method: 'POST',
+            url: `/api/new-chat-drafts/${bad}/promote`,
+            headers,
+            payload: JSON.stringify({ chatId: 'c1' }),
+          });
+          expect([bad, 'promote', promote.statusCode]).toEqual([bad, 'promote', 400]);
+          const mp = multipart('shot.png', 'image/png', PNG);
+          const upload = await built.app.inject({
+            method: 'POST',
+            url: `/api/new-chat-drafts/${bad}/attachment`,
+            headers: { authorization: `Bearer ${credential}`, ...mp.headers },
+            payload: mp.payload,
+          });
+          expect([bad, 'upload', upload.statusCode]).toEqual([bad, 'upload', 400]);
+          const del = await built.app.inject({
+            method: 'DELETE',
+            url: `/api/new-chat-drafts/${bad}/attachment/01HZZZZZZZZZZZZZZZZZZZZZZZ`,
+            headers,
+          });
+          expect([bad, 'delete', del.statusCode]).toEqual([bad, 'delete', 400]);
+        }
+        // The data folder is still there, registry and all.
+        expect(existsSync(join(dir, 'registry.json'))).toBe(true);
+        expect(registry.getSurface('srf-web-1')).toBeDefined();
       } finally {
         await built.app.close();
       }
