@@ -150,7 +150,7 @@ button {
 .idle .time {
   font-family: var(--serif);
   font-weight: 400;
-  font-size: clamp(120px, 38vh, 420px);
+  font-size: clamp(120px, min(38vh, 26vw), 420px);
   line-height: 1.05;
   letter-spacing: -0.02em;
 }

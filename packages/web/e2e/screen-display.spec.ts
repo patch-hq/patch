@@ -64,6 +64,16 @@ test('says hello as the screen it was set up as, and shows the clock when nothin
   await expect(page.locator('.tabs')).toBeHidden();
 });
 
+test('the idle clock fits a portrait tablet', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 1285 });
+  const s = await open(page);
+  s.screen([], null);
+  const box = await page.locator('.idle .time').boundingBox();
+  const width = await page.locator('.idle .time').evaluate((el) => el.scrollWidth);
+  expect(box).not.toBeNull();
+  expect(width).toBeLessThanOrEqual(800);
+});
+
 test('a lone timer fills the screen; its buttons act on it', async ({ page }) => {
   const s = await open(page);
   s.screen([], null);
