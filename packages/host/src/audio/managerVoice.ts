@@ -405,7 +405,11 @@ export const MANAGER_TOOLS_RULE =
   'more than one chat, the tool says so: ask the user which one, naming the choices. Never guess ' +
   'a chat or invent what one is doing, and never say a task or event was added, or a chat or ' +
   'agent told something, unless the tool returned that it was done. If a tool reports it failed ' +
-  'or is not set up, say so plainly. Keep every spoken answer to one or two short sentences.\n\n';
+  'or is not set up, say so plainly. Speech-to-text sometimes mishears: a reply that is not clear ' +
+  'English, or does not fit what you just asked, is not a yes. Before sending anything to a chat, ' +
+  'or starting anything that goes outside this call (a message, a background job, a push to a ' +
+  'repo), the user must have clearly asked for exactly that; if you only inferred it from a short ' +
+  'or odd phrase, say what you heard and ask them to confirm first. Keep every spoken answer to one or two short sentences.\n\n';
 
 /** What a Manager call's voice does with a chat's reply, which arrives as a pushed message. */
 export const MANAGER_REPLY_RULE =
