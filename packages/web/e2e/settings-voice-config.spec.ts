@@ -293,7 +293,7 @@ test.describe('Settings — Direct calls', () => {
       'On device',
       'Groq Whisper',
     ]);
-    await expect(page.getByTestId('direct-tts')).toHaveCount(0);
+    await expect(page.getByTestId('direct-tts')).toBeVisible();
     await page.getByTestId('direct-stt-device').click();
     await expect.poll(() => server.patches.length).toBe(2);
     expect(server.patches[1]).toEqual({ directCall: { stt: { engine: 'device' } } });

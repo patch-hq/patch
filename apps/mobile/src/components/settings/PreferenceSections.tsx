@@ -50,8 +50,13 @@ type DictationPauseChoice = (typeof DICTATION_PAUSE_CHOICES)[number];
 import { SettingsSection } from '../SettingsSection';
 import { VoiceDevicesRows } from './DevicesSections';
 import { SpokenSpeechRows } from './SpokenSpeech';
-import { AgentsCallingRows, CallSection, InstructionsRows } from './VoiceAgentSection';
-import { DirectCallsSection } from './DirectCallsSection';
+import {
+  AgentsCallingRows,
+  CallSection,
+  CostSection,
+  InstructionsRows,
+  VideoSection,
+} from './VoiceAgentSection';
 import { patchShared } from './sharedWrite';
 import { ModelChoice } from './ModelChoice';
 import { ManagerHomeSection } from './ManagerHomeSection';
@@ -488,9 +493,8 @@ export function VoicePage(): React.ReactElement {
   return (
     <SettingsPage title="Voice calls" testID="settings-page-voice">
       <CallSection />
-      <WithSettings testID="voice-direct">
-        {(data) => (data.preferences.callMode === 'direct' ? <DirectCallsSection /> : null)}
-      </WithSettings>
+      <VideoSection />
+      <CostSection />
       {open.has('devices') ? (
         <SettingsSection
           title="Voice devices"

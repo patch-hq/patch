@@ -6,7 +6,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
-import { DirectCallsSection } from '../src/components/settings/DirectCallsSection';
+import { DirectCallRows } from '../src/components/settings/DirectCallsSection';
 import {
   renderRN as renderBase,
   findHost,
@@ -99,23 +99,33 @@ afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
 });
 
+/** The rows as the Call section draws them, from the loaded settings. */
+function Rows(): React.ReactElement {
+  const data = useSettingsStore((st) => st.data!);
+  return <DirectCallRows devices={data.devices} preferences={data.preferences} />;
+}
+
 describe('Direct calls (phone)', () => {
   it('one setup, nothing chosen until picked: On device or each cloud engine with a key', () => {
     seed();
-    const r = renderRN(<DirectCallsSection />);
+    const r = renderRN(<Rows />);
     const row = textOf(findHost(r.root, byTestId('direct-stt-row')));
     expect(row).toContain('On device');
     expect(row).toContain('Groq Whisper');
     expect(findHost(r.root, byTestId('direct-stt-device')).props.accessibilityState.selected).toBe(
       false,
     );
-    expect(queryHost(r.root, byTestId('direct-tts-row'))).toBeNull();
+    // Speech to text, the agent and text to speech all show from the start, nothing chosen.
+    expect(textOf(findHost(r.root, byTestId('direct-agent')))).toBe("The chat's own agent");
+    expect(findHost(r.root, byTestId('direct-tts-device')).props.accessibilityState.selected).toBe(
+      false,
+    );
     expect(queryHost(r.root, byTestId('direct-mac-1-row'))).toBeNull();
   });
 
   it('On device on this phone runs Android’s own speech, with no model or voice to pick', () => {
     seed(ON_DEVICE);
-    const r = renderRN(<DirectCallsSection />);
+    const r = renderRN(<Rows />);
     expect(findHost(r.root, byTestId('direct-tts-device'))).toBeTruthy();
     expect(queryHost(r.root, byTestId('direct-stt-model'))).toBeNull();
     expect(queryHost(r.root, byTestId('direct-voice'))).toBeNull();
@@ -123,7 +133,7 @@ describe('Direct calls (phone)', () => {
 
   it('each pick is written to the one setup', async () => {
     seed();
-    const r = renderRN(<DirectCallsSection />);
+    const r = renderRN(<Rows />);
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-stt-device')).props.onPress();
       await flush();
@@ -138,7 +148,7 @@ describe('Direct calls (phone)', () => {
       stt: { engine: 'device' },
       tts: { engine: 'elevenlabs', model: 'eleven_flash_v2_5', voice: 'v-george' },
     });
-    const r = renderRN(<DirectCallsSection />);
+    const r = renderRN(<Rows />);
     expect(queryHost(r.root, byTestId('direct-tone'))).toBeNull();
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-sound')).props.onPress();
@@ -164,7 +174,7 @@ describe('Direct calls (phone)', () => {
         },
       },
     } as never);
-    const r = renderRN(<DirectCallsSection />);
+    const r = renderRN(<Rows />);
     expect(textOf(findHost(r.root, byTestId('direct-stt-model-status')))).toBe(
       "Could not read Groq's models: box: Groq model list failed: HTTP 401",
     );
@@ -173,7 +183,7 @@ describe('Direct calls (phone)', () => {
 
   it('a phone that never reported says so', () => {
     seed(undefined, 'web-1');
-    const r = renderRN(<DirectCallsSection />);
+    const r = renderRN(<Rows />);
     expect(textOf(findHost(r.root, byTestId('direct-unreported')))).toBe(
       'This phone has not reported its speech engines yet.',
     );

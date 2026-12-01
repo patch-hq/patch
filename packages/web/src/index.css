@@ -10580,6 +10580,26 @@ button.set-row-open:focus-visible {
   cursor: default;
   opacity: 0.55;
 }
+.set-models {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.set-models-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.set-models-name {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.set-models-addkey {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
 .set-row-ctrl .set-pills + .set-pills {
   margin-left: 10px;
 }

@@ -20,8 +20,8 @@ import {
   voiceBackendFor,
   voiceCatalogView,
   LOCAL_MODELS,
-  localModelChoices,
-  localModelOptions,
+  localModelGroups,
+  addKeyRowText,
   snapshotAlias,
   localModelOf,
   setupVoice,
@@ -343,6 +343,20 @@ describe('Local models from the providers’ own lists', () => {
   const host = (voiceCatalog: Record<string, unknown>) => [
     { hostName: 'h', online: true, voiceCatalog: voiceCatalog as never },
   ];
+  /** Every model of every group, each group by name, as the older flat list gave them. */
+  const localModelChoices = (
+    hosts: Parameters<typeof localModelGroups>[0],
+    keys: Parameters<typeof localModelGroups>[1],
+    pick: Parameters<typeof localModelGroups>[2],
+  ) => {
+    const { groups, notes } = localModelGroups(hosts, keys, pick);
+    return {
+      notes,
+      models: groups.flatMap((g) =>
+        [...g.recommended, ...g.rest].sort((a, b) => a.label.localeCompare(b.label)),
+      ),
+    };
+  };
   const listing = (...ids: string[]) => ({
     at: 1,
     localModels: ids.map((id) => ({ id, label: id })),
@@ -406,11 +420,6 @@ describe('Local models from the providers’ own lists', () => {
       ['gpt-4-retired', false],
       ['gpt-6-luna', true],
     ]);
-    expect(localModelOptions(models)[0]).toEqual({
-      id: 'openai:gpt-4-retired',
-      label: 'gpt-4-retired (no longer offered)',
-      group: 'OpenAI',
-    });
   });
 
   test('a model with no price is offered under the provider’s own name', () => {
@@ -420,10 +429,7 @@ describe('Local models from the providers’ own lists', () => {
       chosen,
     );
     expect(models.map((m) => m.id)).toEqual(['gpt-6-luna', 'gpt-9-unpriced']);
-    expect(localModelOptions(models).map((o) => [o.group, o.label])).toEqual([
-      ['OpenAI', 'GPT-6 Luna'],
-      ['OpenAI', 'gpt-9-unpriced'],
-    ]);
+    expect(models.map((m) => m.label)).toEqual(['GPT-6 Luna', 'gpt-9-unpriced']);
   });
 
   test('a dated snapshot collapses into its alias, unless it is the stored choice', () => {
@@ -452,6 +458,46 @@ describe('Local models from the providers’ own lists', () => {
       chosen,
     );
     expect(models.map((m) => m.id)).toEqual(['gpt-4.1-2025-04-14', 'gpt-6-luna']);
+  });
+
+  test('a provider with no key is a group of its own with no models, in provider order', () => {
+    const { groups } = localModelGroups(
+      host({ openai: listing('gpt-6-luna') }),
+      { openai: true },
+      chosen,
+    );
+    expect(groups.map((g) => [g.provider, g.keyed])).toEqual([
+      ['openai', true],
+      ['gemini', false],
+      ['anthropic', false],
+      ['groq', false],
+    ]);
+    expect(
+      groups.filter((g) => !g.keyed).every((g) => g.recommended.length + g.rest.length === 0),
+    ).toBe(true);
+    expect(addKeyRowText('anthropic')).toBe('Add an Anthropic key in Connected services');
+    expect(addKeyRowText('gemini')).toBe('Add a Gemini key in Connected services');
+  });
+
+  test('a keyed provider shows its recommended models and keeps the rest behind Show all', () => {
+    const { groups } = localModelGroups(
+      host({ openai: listing('gpt-6-luna', 'gpt-5.4-nano', 'gpt-4o', 'gpt-4.1-2025-04-14') }),
+      { openai: true },
+      chosen,
+    );
+    const openai = groups.find((g) => g.provider === 'openai')!;
+    expect(openai.recommended.map((m) => m.id)).toEqual(['gpt-5.4-nano', 'gpt-6-luna']);
+    expect(openai.rest.map((m) => m.id)).toEqual(['gpt-4.1-2025-04-14', 'gpt-4o']);
+  });
+
+  test('the chosen model is always among the recommended, even when the table does not name it', () => {
+    const pick = { provider: 'openai' as const, id: 'gpt-4o' };
+    const { groups } = localModelGroups(
+      host({ openai: listing('gpt-6-luna', 'gpt-4o') }),
+      { openai: true },
+      pick,
+    );
+    expect(groups[0]!.recommended.map((m) => m.id)).toContain('gpt-4o');
   });
 
   test('snapshotAlias reads the three date shapes and nothing else', () => {
