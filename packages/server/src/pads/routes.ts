@@ -22,14 +22,17 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -861,9 +864,33 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): ()
       case 'update': {
         const pad = owned(req.padId, req.chatId);
         if (!req.files?.length) throw new PadError(400, 'files are required');
-        const before = new Set(screensOf(pad.id).map((s) => s.id));
-        writeFiles(pad.id, decodeFiles(req.files), true);
-        const after = screensOf(pad.id);
+        // A Pad left invalid by an earlier update must still accept the update
+        // that repairs it, so a manifest that does not validate counts as no
+        // screens yet rather than failing here.
+        let before: Set<string>;
+        try {
+          before = new Set(screensOf(pad.id).map((s) => s.id));
+        } catch (err) {
+          if (!(err instanceof PadError)) throw err;
+          before = new Set();
+        }
+        // The replace deletes the old files first, so an update that does not
+        // validate (e.g. pad.json names a screen file that was not sent) must
+        // put them back, or every later update fails on the broken manifest.
+        const root = store.filesDir(pad.id);
+        const backup = mkdtempSync(join(tmpdir(), 'pad-backup-'));
+        cpSync(root, backup, { recursive: true });
+        let after: Screen[];
+        try {
+          writeFiles(pad.id, decodeFiles(req.files), true);
+          after = screensOf(pad.id);
+        } catch (err) {
+          rmSync(root, { recursive: true, force: true });
+          cpSync(backup, root, { recursive: true });
+          throw err;
+        } finally {
+          rmSync(backup, { recursive: true, force: true });
+        }
         store.touchFiles(pad.id);
         refreshThumbs(pad.id);
         return {

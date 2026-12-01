@@ -474,6 +474,35 @@ describe('pads', () => {
     }
   });
 
+  it('an update whose pad.json names a missing file is refused and leaves the Pad updatable', async () => {
+    const { built, ask, create } = await makeApp();
+    try {
+      const pad = await create();
+      const bad = await ask('c1', {
+        op: 'update',
+        padId: pad.id,
+        files: [
+          {
+            path: 'pad.json',
+            base64: b64(JSON.stringify({ screens: [{ name: 'A', path: 'gone.html' }] })),
+          },
+        ],
+      });
+      expect(bad.ok).toBe(false);
+      expect(bad.error?.message).toMatch(/is not a file in the pad/);
+      const file = await built.app.inject({ method: 'GET', url: `${pad.frameUrl}f/index.html` });
+      expect(file.statusCode).toBe(200);
+      const good = await ask('c1', {
+        op: 'update',
+        padId: pad.id,
+        files: [{ path: 'index.html', base64: b64(PAGE) }],
+      });
+      expect(good.ok).toBe(true);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it("Patch's own UI (bearer) lists, creates from captured screens, offers them as a library, renames and deletes", async () => {
     const { built, auth, create } = await makeApp();
     try {
