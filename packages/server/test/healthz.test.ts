@@ -116,6 +116,10 @@ describe('healthz', () => {
       // Composer attachment previews are shown from blob: object URLs before
       // upload — img-src MUST allow blob: or the thumbnails render broken.
       expect(headers['content-security-policy']).toMatch(/img-src[^;]*blob:/);
+      // A direct OpenAI call posts its WebRTC offer from the page (spec/07 § Direct provider sessions).
+      expect(headers['content-security-policy']).toMatch(
+        /connect-src[^;]*https:\/\/api\.openai\.com/,
+      );
       // Workers fall back to script-src when worker-src is unset. The call clock
       // is a bundled same-origin worker; a blob: worker would be refused, which
       // left the desktop call bar on "Connecting…" (spec/07 § A call keeps going

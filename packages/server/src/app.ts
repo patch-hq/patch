@@ -3144,7 +3144,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
             scriptSrc: [`'self'`],
             styleSrc: [`'self'`, `'unsafe-inline'`],
             fontSrc: [`'self'`, 'data:'],
-            connectSrc: [`'self'`, 'wss:'],
+            // A call the page runs with OpenAI itself posts its WebRTC offer to OpenAI
+            // (spec/07 § Direct provider sessions). The page never sees an account key.
+            connectSrc: [`'self'`, 'wss:', 'https://api.openai.com'],
             // `blob:` is REQUIRED for composer attachment previews: a picked /
             // pasted / screenshot-captured image is shown from a
             // URL.createObjectURL(blob) before upload. Without it the CSP blocks
