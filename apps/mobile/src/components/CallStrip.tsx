@@ -27,7 +27,6 @@ import { callModeLabel, formatElapsed, handsFreeHint } from '../lib/callStatus';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { ConnectingLabel, useNow } from './CallParts';
 import { formatCallCost, formatUsd } from '@patch/wire/audio';
-import { CallCamera } from './CallCamera';
 import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
 import { useUiStore } from '../stores/uiStore';
 import { agentWorkingLabel } from '@patch/wire/direct-call';
@@ -344,7 +343,6 @@ export function CallStrip(): React.ReactElement | null {
           {error}
         </Text>
       ) : null}
-      {!paused && !failed ? <CallCamera /> : null}
       {warning !== null && !failed ? (
         <Text testID="call-cost-warning" style={{ color: fixed.stripText, fontSize: textMin }}>
           {costWarningText(warning)}

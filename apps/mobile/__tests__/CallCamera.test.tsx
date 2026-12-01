@@ -1,0 +1,111 @@
+// The phone's self-preview on a call (spec/07 § Video on a call): a small
+// floating window that snaps to a corner, grows on a tap, flips on a button,
+// and goes away with the camera, a pause or a failed call.
+
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { previewBox } from '@patch/wire/audio';
+import { actSync, byTestId, findHost, queryHost, renderRN } from './testUtils/render';
+import { useVoiceStore } from '../src/stores/voiceStore';
+import { __setSafeAreaInsets } from './stubs/safe-area-context';
+
+vi.mock('../src/lib/voiceCall', () => ({ sendVideoFrame: vi.fn(() => true) }));
+
+import { CallCamera, COMPOSER_CLEARANCE } from '../src/components/CallCamera';
+
+const WINDOW = { width: 400, height: 800 };
+const mounted: ReturnType<typeof renderRN>[] = [];
+
+function mount(): ReturnType<typeof renderRN> {
+  const r = renderRN(<CallCamera />);
+  mounted.push(r);
+  return r;
+}
+function layout(r: ReturnType<typeof renderRN>): void {
+  actSync(() =>
+    findHost(r.root, byTestId('call-camera-area')).props['onLayout']({
+      nativeEvent: { layout: { x: 0, y: 0, ...WINDOW } },
+    }),
+  );
+}
+const preview = (r: ReturnType<typeof renderRN>) => findHost(r.root, byTestId('call-camera'));
+const style = (r: ReturnType<typeof renderRN>) =>
+  preview(r).props['style'] as { left: number; top: number; width: number; height: number };
+function drag(r: ReturnType<typeof renderRN>, dx: number, dy: number): void {
+  actSync(() => preview(r).props['onPanResponderMove']({}, { dx, dy }));
+  actSync(() => preview(r).props['onPanResponderRelease']({}, { dx, dy }));
+}
+
+beforeEach(() => {
+  __setSafeAreaInsets({ bottom: 24 });
+  useVoiceStore.setState({
+    activeSession: { sessionId: 's', chatId: 'c', audioUrl: '/a', startedAt: 0 },
+    callVideo: { facing: 'front' },
+    callPaused: null,
+    callError: null,
+  });
+});
+afterEach(() => {
+  while (mounted.length) mounted.pop()?.unmount();
+});
+
+describe('the floating self-preview', () => {
+  it('is a small window in the top right, not a full-width section', () => {
+    const r = mount();
+    layout(r);
+    const s = style(r);
+    expect(s.width).toBe(previewBox(WINDOW.width, 'small').width);
+    expect(s.width).toBeLessThan(WINDOW.width * 0.3);
+    expect(s.left + s.width).toBeLessThan(WINDOW.width);
+    expect(s.top).toBeLessThan(40);
+  });
+
+  it('keeps the Camera on chip', () => {
+    const r = mount();
+    layout(r);
+    expect(queryHost(r.root, byTestId('call-camera-chip'))).not.toBeNull();
+  });
+
+  it('snaps to the nearest corner when dragged and let go', () => {
+    const r = mount();
+    layout(r);
+    const before = style(r);
+    drag(r, -300, 0);
+    expect(style(r).left).toBeLessThan(before.left - 200);
+    drag(r, 0, 900);
+    // The bottom corners sit above the composer and the system navigation bar.
+    const s = style(r);
+    expect(s.top + s.height).toBeLessThanOrEqual(WINDOW.height - 24 - COMPOSER_CLEARANCE);
+    expect(s.top).toBeGreaterThan(300);
+  });
+
+  it('grows on a tap and shrinks on the next', () => {
+    const r = mount();
+    layout(r);
+    const small = style(r).width;
+    drag(r, 0, 0);
+    expect(style(r).width).toBe(previewBox(WINDOW.width, 'large').width);
+    expect(style(r).width).toBeGreaterThan(small);
+    drag(r, 0, 0);
+    expect(style(r).width).toBe(small);
+  });
+
+  it('flips the camera from the preview, at once', () => {
+    const r = mount();
+    layout(r);
+    actSync(() => findHost(r.root, byTestId('call-camera-preview-flip')).props['onPress']());
+    expect(useVoiceStore.getState().callVideo).toEqual({ facing: 'back' });
+    expect(useVoiceStore.getState().activeSession).not.toBeNull();
+  });
+
+  it('is gone when the camera is off, the call is paused or the call failed', () => {
+    const r = mount();
+    layout(r);
+    actSync(() => useVoiceStore.setState({ callPaused: { at: 1 } as never }));
+    expect(queryHost(r.root, byTestId('call-camera-area'))).toBeNull();
+    actSync(() => useVoiceStore.setState({ callPaused: null, callError: 'x' }));
+    expect(queryHost(r.root, byTestId('call-camera-area'))).toBeNull();
+    actSync(() => useVoiceStore.setState({ callError: null, callVideo: null }));
+    expect(queryHost(r.root, byTestId('call-camera-area'))).toBeNull();
+  });
+});

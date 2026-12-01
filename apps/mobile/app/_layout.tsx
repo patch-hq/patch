@@ -1,6 +1,7 @@
 // Root layout: bootstraps services, mounts persistent overlays.
 
 import { CallStrip } from '../src/components/CallStrip';
+import { CallCamera } from '../src/components/CallCamera';
 import { RemoteCallPill } from '../src/components/RemoteCallPill';
 import React from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -379,13 +380,17 @@ export default function RootLayout(): React.ReactElement | null {
               <CardsBar />
             </>
           )}
-          <Stack screenOptions={{ headerShown: false }}>
-            {/* New-chat is an INLINE flow — no slide-up-from-the-bottom animation
-              and no dimmed/black overlay. It appears instantly, matching the
-              web new-chat's "rendered immediately, no flash" feel (spec/15
-              ## New chat flow). */}
-            <Stack.Screen name="new-chat" options={{ animation: 'none' }} />
-          </Stack>
+          {/* The call's self-preview floats over the screens, below the call bar (spec/07 § Video on a call). */}
+          <View style={{ flex: 1 }}>
+            <Stack screenOptions={{ headerShown: false }}>
+              {/* New-chat is an INLINE flow — no slide-up-from-the-bottom animation
+                and no dimmed/black overlay. It appears instantly, matching the
+                web new-chat's "rendered immediately, no flash" feel (spec/15
+                ## New chat flow). */}
+              <Stack.Screen name="new-chat" options={{ animation: 'none' }} />
+            </Stack>
+            <CallCamera />
+          </View>
           <ViewPositionSync />
           <HandoverChip />
           <TimeZoneOffer />

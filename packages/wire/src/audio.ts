@@ -1423,3 +1423,55 @@ export function voiceDeviceState(d: Pick<DeviceUseFacts, 'status' | 'lastSeenAt'
 export function speakersRecognised(callMode: CallMode, provider: string): boolean {
   return callMode === 'proxy' && provider === 'openai';
 }
+
+// ── The self-preview on a call (spec/07 § Video on a call) ──────────────────
+// A small window that floats over the conversation. Web, desktop and the phone
+// all size it and snap it to a corner with these, so they cannot drift apart.
+
+export type PreviewCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type PreviewSize = 'small' | 'large';
+
+/** The preview's width as a share of the screen: about a quarter, and a tap makes it larger. */
+const PREVIEW_WIDTH_SHARE: Record<PreviewSize, number> = { small: 0.28, large: 0.42 };
+/** A wide screen would make 28% enormous; these keep it a corner window. */
+const PREVIEW_MIN_WIDTH = 112;
+const PREVIEW_MAX_WIDTH: Record<PreviewSize, number> = { small: 180, large: 260 };
+/** The preview is portrait, as the camera is held. */
+const PREVIEW_ASPECT = 4 / 3;
+
+/** The preview's size in px on a screen `areaWidth` px wide. */
+export function previewBox(
+  areaWidth: number,
+  size: PreviewSize,
+): { width: number; height: number } {
+  const width = Math.round(
+    Math.min(
+      PREVIEW_MAX_WIDTH[size],
+      Math.max(PREVIEW_MIN_WIDTH, areaWidth * PREVIEW_WIDTH_SHARE[size]),
+    ),
+  );
+  return { width, height: Math.round(width * PREVIEW_ASPECT) };
+}
+
+/** Where a preview of `box` sits, top-left, when snapped to `corner` of `area` with `margin` all round. */
+export function previewOrigin(
+  corner: PreviewCorner,
+  area: { width: number; height: number },
+  box: { width: number; height: number },
+  margin: number,
+): { x: number; y: number } {
+  return {
+    x: corner.endsWith('left') ? margin : Math.max(margin, area.width - box.width - margin),
+    y: corner.startsWith('top') ? margin : Math.max(margin, area.height - box.height - margin),
+  };
+}
+
+/** The corner nearest where the preview was let go: `centre` is its middle, in `area`. */
+export function nearestPreviewCorner(
+  centre: { x: number; y: number },
+  area: { width: number; height: number },
+): PreviewCorner {
+  const vertical = centre.y < area.height / 2 ? 'top' : 'bottom';
+  const horizontal = centre.x < area.width / 2 ? 'left' : 'right';
+  return `${vertical}-${horizontal}`;
+}
