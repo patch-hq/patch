@@ -2,7 +2,7 @@
 // model): a device credential is admitted, a wake opens a session on the
 // Manager's chat, and that session's audio WSS is routed to the chat's own host.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -427,7 +427,7 @@ describe('voice device control on the server', () => {
     return found()!;
   };
 
-  it('a TV is a screen that is also given its bedtime and commands, and answers them', async () => {
+  const tvAnswersCommands = async (): Promise<void> => {
     await start({ managerChat: true, timezone: 'Europe/London' });
     const tv = await addTv('Lounge');
     await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
@@ -465,6 +465,18 @@ describe('voice device control on the server', () => {
     tv.ws.send(JSON.stringify({ type: 'tv_result', requestId: 'nope', ok: true, message: 'x' }));
     await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'error'));
     tv.ws.close();
+  };
+
+  it('a TV is a screen that is also given its bedtime and commands, and answers them', async () => {
+    // A TV refuses commands in its bedtime (22:00 to 07:00) until the PIN is
+    // entered, so the clock is pinned to the middle of a London day: this test is
+    // about commands being answered, whatever time CI happens to run.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T11:00:00Z') });
+    try {
+      await tvAnswersCommands();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('entering the PIN on the TV is told to the server, which tells the TV the night', async () => {
