@@ -6795,6 +6795,29 @@ function permissionCommand(args: unknown): string | undefined {
 // Read-only unified diff for a file-edit tool, computed from the old/new
 // strings in the tool args (the stream's preview — the real Monaco diff editor
 // rail lands separately). Each changed line is prefixed +/− and colour-coded.
+/**
+ * Where an approved request's tool call has got to. The permission entry carries
+ * no call id, so the call is the first later one for the same tool with the same
+ * arguments. `null` until that call has arrived.
+ */
+export function approvedRunState(
+  timeline: readonly ChatEventEntry[],
+  perm: ChatEventEntry,
+): 'running' | 'done' | 'failed' | null {
+  const args = JSON.stringify(perm.toolArgs);
+  const call = timeline.find(
+    (e) =>
+      e.kind === 'tool_call' &&
+      e.seq > perm.seq &&
+      e.tool === perm.tool &&
+      JSON.stringify(e.toolArgs) === args,
+  );
+  if (!call) return null;
+  const result = timeline.find((e) => e.kind === 'tool_result' && e.callId === call.callId);
+  if (!result) return 'running';
+  return result.toolIsError === true ? 'failed' : 'done';
+}
+
 function PermissionCard({
   entry,
   chatId,
@@ -6837,6 +6860,13 @@ function PermissionCard({
   // it then does exactly what `1` does — but the button is only drawn when
   // there is genuinely more than one to sweep (spec/14 § Permission prompts).
   const resolved = entry.permissionResolved;
+  // After approval the card is the only thing on screen for this command until
+  // it finishes, so it follows the matching tool call: running, then done or failed.
+  const runState = useChatStore((s) =>
+    resolved === 'approve' && !entry.permissionCancelled
+      ? approvedRunState(s.timelines[chatId] ?? EMPTY_TIMELINE, entry)
+      : null,
+  );
   const pendingApprovalCount = useContext(PendingApprovalCountContext);
   const cardRef = useRef<HTMLDivElement>(null);
   // Auto-focus the card the moment a permission is shown so the documented
@@ -6985,7 +7015,13 @@ function PermissionCard({
           {resolved === 'approve'
             ? entry.permissionCancelled
               ? 'Not run: the turn was stopped before your approval arrived'
-              : 'Approved'
+              : runState === 'running'
+                ? 'Approved · running'
+                : runState === 'done'
+                  ? 'Approved · done'
+                  : runState === 'failed'
+                    ? 'Approved · failed'
+                    : 'Approved'
             : 'Denied'}
         </p>
       ) : null}
