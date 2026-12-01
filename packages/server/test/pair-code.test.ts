@@ -12,7 +12,7 @@ import { lookupPairSlot } from '@patch/relay';
 import { createRelayServer } from '@patch/relay/server';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { MAX_WRONG, ShortCodeStore } from '../src/short-codes.js';
 import type { RelayService } from '../src/relay-service.js';
 

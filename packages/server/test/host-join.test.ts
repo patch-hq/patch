@@ -11,7 +11,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { parsePairingUri } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import type { RelayService } from '../src/relay-service.js';
 
 const relay = {
