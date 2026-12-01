@@ -31,6 +31,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { ArtifactPane } from './ArtifactPane.js';
 import {
+  Copy,
   LayoutTemplate,
   ExternalLink,
   Files,
@@ -60,6 +61,7 @@ import {
   type TabDescriptor,
 } from '../stores/layoutStore.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { duplicateChat } from '../lib/duplicateChat.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -1219,6 +1221,20 @@ function tabContextItems(tab: Tab, pane: LeafPane, group: Group): ContextMenuIte
       icon: <ExternalLink size={14} aria-hidden />,
       run: () => openTabInNewWindow(tab.descriptor),
     },
+    ...(tab.descriptor.kind === 'chat'
+      ? [
+          {
+            id: 'duplicate',
+            label: 'Duplicate chat',
+            icon: <Copy size={14} aria-hidden />,
+            run: () => {
+              const row =
+                useChatStore.getState().chats[(tab.descriptor as { chatId: string }).chatId];
+              if (row) void duplicateChat(row);
+            },
+          },
+        ]
+      : []),
     {
       id: 'close',
       label: 'Close tab',

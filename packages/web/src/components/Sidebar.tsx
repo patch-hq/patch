@@ -20,6 +20,7 @@ import {
   Mic,
   Plus,
   Archive,
+  Copy,
   Pencil,
   PackageOpen,
   Boxes,
@@ -76,6 +77,7 @@ import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { connectionSummary, hostsDown } from '../lib/connectionSummary.js';
 import { api, ApiError } from '../api/rest.js';
+import { duplicateChat } from '../lib/duplicateChat.js';
 import type { ChatRow, DisplayBadge, SectionCounts } from '../stores/types.js';
 import { formatWakeTime } from './SnoozeMenu.js';
 import { StableNavigateProvider, useStableNavigate } from '../lib/useStableNavigate.js';
@@ -2525,6 +2527,12 @@ const ChatRowView = memo(function ChatRowView({
         label: 'Rename',
         icon: <Pencil size={14} aria-hidden />,
         run: () => void applyRename(),
+      },
+      {
+        id: 'duplicate',
+        label: 'Duplicate chat',
+        icon: <Copy size={14} aria-hidden />,
+        run: () => void duplicateChat(row),
       },
       ...(row.lastSeq >= 0 && (row.lastMessageSeq ?? row.lastSeq) <= row.lastReadSeq
         ? [
