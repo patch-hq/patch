@@ -100,13 +100,25 @@ function sendAndAwaitAck(
   });
 }
 
+/** A fresh id for one reply typed on a notification. */
+function newReplyLocalId(): string {
+  return `notif-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 /** Reply text, sent as an ordinary `chat.input` (spec/12 § Guaranteed input delivery). */
 export async function sendBackgroundChatInput(
   chatId: string,
   text: string,
-  options: NotificationDeliveryOptions = {},
+  options: NotificationDeliveryOptions & {
+    /**
+     * The message's id. A retry of the same reply passes the id its first
+     * attempt used: the host takes a message once per `(chatId, localId)`, so
+     * a first attempt that did arrive (only its ack was late) is not run again.
+     */
+    localId?: string;
+  } = {},
 ): Promise<NotificationDeliveryResult> {
-  const localId = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const localId = options.localId ?? newReplyLocalId();
   return sendAndAwaitAck(
     { type: 'chat.input', chatId, message: text, localId },
     (msg) =>

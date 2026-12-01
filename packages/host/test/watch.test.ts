@@ -22,7 +22,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { WatchScheduler, readProgress } from '../src/watch.js';
+import { WatchScheduler, readProgress, WATCH_OUTPUT_MAX_BYTES } from '../src/watch.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -125,6 +125,37 @@ describe('WatchScheduler.start', () => {
       scheduler.dispose();
     }
   });
+
+  it('reads only the end of a very large output, and says what it left out', async () => {
+    // A long-running watch can write gigabytes. Reading all of it into one
+    // string stalls (or kills) the host every chat shares.
+    const deps = makeDeps();
+    const scheduler = mkScheduler(deps);
+    try {
+      const rec = scheduler.start({
+        chatId: 'c1',
+        // ~3 MB of numbered lines.
+        command: `awk 'BEGIN{for(i=0;i<30000;i++) printf "line-%06d %0100d\\n", i, 0}'`,
+        description: 'noisy',
+        timeoutSec: 600,
+        cwd: deps.home,
+      });
+      await flushUntil(() => scheduler.list('c1')[0]?.status !== 'running', 30_000);
+      const all = scheduler.output('c1', rec.taskId);
+      expect(Buffer.byteLength(all)).toBeLessThan(WATCH_OUTPUT_MAX_BYTES + 1024);
+      const lines = all.split('\n');
+      expect(lines[0]).toMatch(
+        /^\[earlier output not shown: the last .* of .* is below; the whole output is in /,
+      );
+      // The cut falls on a line boundary and the end of the output is intact.
+      expect(lines[1]).toMatch(/^line-\d{6} 0{100}$/);
+      expect(all.trimEnd().split('\n').at(-1)).toMatch(/^line-029999 /);
+      // A tail comes off the same bounded read.
+      expect(scheduler.output('c1', rec.taskId, 2)).toMatch(/^line-029998 0+\nline-029999 0+$/);
+    } finally {
+      scheduler.dispose();
+    }
+  }, 40_000);
 
   it('returns nothing for tail=0 and only the last lines for a positive tail', async () => {
     const deps = makeDeps();

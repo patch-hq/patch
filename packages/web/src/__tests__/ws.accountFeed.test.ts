@@ -144,6 +144,49 @@ describe('PatchWs with the account feed', () => {
     ws.close();
   });
 
+  it('catching up in pages continues from the last entry it was given, not from a reply still streaming', async () => {
+    // The chat is mid-turn while this surface catches up. The streaming reply
+    // carries the seq it will finally have, far past the page just read; taking
+    // that as the cursor skipped everything in between, for good.
+    const { ws, fake } = await connect();
+    fake.receive(authOk);
+    useChatStore.getState().hydrate([row('c1', 1)]);
+    useChatStore.getState().applyEvent(msg('c1', 5) as never);
+    ws.requestHistory('c1');
+    const [ask] = frames(fake, 'chat.history_request');
+    expect(ask).toMatchObject({ chatId: 'c1', after: 5 });
+
+    fake.receive({
+      type: 'chat.message_delta',
+      chatId: 'c1',
+      messageSeq: 900,
+      delta: 'still typing',
+    });
+    // Live entries of the running turn land too, each ahead of the page.
+    fake.receive(msg('c1', 940));
+    fake.receive({
+      type: 'chat.error',
+      chatId: 'c1',
+      seq: 950,
+      error: { code: 'sdk_error', message: 'a later turn failed' },
+    });
+    fake.receive({
+      type: 'chat.history',
+      requestId: ask!['requestId'],
+      chatId: 'c1',
+      entries: [msg('c1', 6), msg('c1', 7)],
+      more: true,
+      through: 950,
+      pending: [],
+      queued: [],
+    });
+    vi.advanceTimersByTime(100);
+
+    const next = frames(fake, 'chat.history_request')[1];
+    expect(next).toMatchObject({ chatId: 'c1', after: 7 });
+    ws.close();
+  });
+
   it('takes a followed chat it held nothing of as its last screen, with older pages above', async () => {
     const { ws, fake } = await connect();
     useChatStore.getState().hydrate([row('c1', 1)]);

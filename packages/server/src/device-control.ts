@@ -335,7 +335,13 @@ export function registerDeviceControlRoute(
                   return;
                 }
                 helloed = true;
-                deps.registry.touchSurface(deviceId);
+                const unsaved = deps.registry.touchSurface(deviceId);
+                if (unsaved) {
+                  deps.logger.error(
+                    { deviceId, err: unsaved.message },
+                    'device-control: could not save when this device was last used',
+                  );
+                }
                 const previous = live.get(deviceId);
                 if (previous && previous.socket !== socket)
                   previous.socket.close(CLOSE_REPLACED, 'replaced');

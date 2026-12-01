@@ -1850,6 +1850,11 @@ export class ProviderSwitchNeedsNewChatError extends Error {
  * option, so there is nothing to round the request to — the chat's effort is
  * left exactly as it was.
  */
+/** Whether a starting turn holds chat state that only it can release. */
+interface TurnStartGuard {
+  held: boolean;
+}
+
 /**
  * A request for something the chat's provider does not declare (spec/02 §
  * Provider adapters). Features follow declared capability: the host refuses
@@ -4412,6 +4417,12 @@ export class Daemon {
       throw new Error("scheduleWake: provide exactly one of 'in' or 'at'");
     }
     const every = hasEvery ? parseDelayMs(opts.every!) : undefined;
+    // A loop needs an interval. Zero (or a fraction that rounds to it) is not
+    // one: its record fails its own schema when the timer reads it back, and
+    // the loop is dropped without ever firing after being reported as armed.
+    if (every !== undefined && every <= 0) {
+      throw new Error(`scheduleWake: 'every' must be longer than zero, got ${String(opts.every)}`);
+    }
     let fireAt: number;
     if (hasIn) {
       fireAt = this.opts.now() + parseDelayMs(opts.in!);
@@ -7024,6 +7035,9 @@ export class Daemon {
     const wake = this.wake.peek(chatId);
     return (
       this.aggregateActivity(chatId) === 'running' ||
+      // A turn still being started (its preflight can wait seconds on a macOS
+      // folder prompt) already holds its abort handle, and is work too.
+      this.aborters.has(chatId) ||
       this.failoverRerunPending.has(chatId) ||
       // Cut off and waiting for Continue: the turn is still coming back.
       this.interruptedChats.has(chatId) ||
@@ -9040,6 +9054,7 @@ export class Daemon {
       // running and be holding messages for it, and it releases them only on an
       // idle report — silence here left them queued for ever.
       await delegatesStopped;
+      if (this.cancelRetryOnStop(chatId)) return;
       if (!this.pumping.has(chatId) && this.chatState.get(chatId)?.activity === 'idle') {
         this.emitState(chatId);
       }
@@ -9074,6 +9089,44 @@ export class Daemon {
     await delegatesStopped;
     // Backstop: if no queue drain got there first, announce it here.
     this.announceStopped(chatId);
+  }
+
+  /**
+   * Stop pressed while a failed turn waits to be sent again (spec/12: the chat
+   * reads Running for the whole retry ladder and through an overload backoff,
+   * so Stop is on offer). No turn is in flight to abort; what Stop ends is the
+   * re-send. The timer is cancelled and the turn is no longer owed, in memory
+   * or on disk, so neither the timer nor a host restart brings it back. The
+   * chat is left as the failure it already was. Returns whether anything was
+   * waiting.
+   */
+  private cancelRetryOnStop(chatId: string): boolean {
+    const retryTimer = this.sdkRetryTimers.get(chatId);
+    const overloadTimer =
+      this.resumeKindMap.get(chatId) === 'overloaded'
+        ? this.rateLimitTimers.get(chatId)
+        : undefined;
+    if (retryTimer === undefined && overloadTimer === undefined) return false;
+    if (retryTimer !== undefined) clearTimeout(retryTimer);
+    this.sdkRetryTimers.delete(chatId);
+    this.sdkRetryCount.delete(chatId);
+    if (overloadTimer !== undefined) {
+      clearTimeout(overloadTimer);
+      this.rateLimitTimers.delete(chatId);
+      this.rateLimitPendingTurns.delete(chatId);
+      this.rateLimitResumingAt.delete(chatId);
+      this.resumeKindMap.delete(chatId);
+      this.limitNext.delete(chatId);
+      this.limitHolds.delete(chatId);
+    }
+    this.overloadRetryCount.delete(chatId);
+    this.parkedTurns.delete(chatId);
+    this.persistPendingTurns(chatId);
+    const state = this.chatState.get(chatId);
+    if (state) state.turnRetrying = false;
+    this.opts.logger.info({ chatId }, 'stop: cancelled the retry a failed turn was waiting on');
+    this.emitState(chatId);
+    return true;
   }
 
   /**
@@ -10891,7 +10944,66 @@ export class Daemon {
   /** Subagents whose last update told the parent they are out of credit. */
   private readonly pausedDelegates = new Set<string>();
 
+  /**
+   * Run one turn. Starting a turn takes several steps after the chat has been
+   * marked as running (the session is made ready, remote MCP tokens are read
+   * from Secrets, the shared MCP pool is listened on) and any of them can
+   * throw. A throw there must fail the turn in the chat and give the chat
+   * back: left alone it keeps the abort handle registered and the turn open,
+   * and every later message is refused as "already running" until the host
+   * restarts.
+   */
   private async runQuery(
+    chatId: string,
+    prompt: string,
+    fork?: ForkRun,
+    localId?: string,
+    origin?: TurnOrigin,
+    retryOfSeq?: number,
+    jobTrigger?: boolean,
+    hookTrigger?: HookTriggerInfo,
+    goalTrigger?: GoalTriggerInfo,
+  ): Promise<boolean> {
+    const starting: TurnStartGuard = { held: false };
+    try {
+      return await this.runQueryFrom(
+        starting,
+        chatId,
+        prompt,
+        fork,
+        localId,
+        origin,
+        retryOfSeq,
+        jobTrigger,
+        hookTrigger,
+        goalTrigger,
+      );
+    } catch (err) {
+      // Once the run itself owns the turn it cleans up after itself; so does a
+      // throw from before anything was held (another turn's handle is not ours).
+      if (!starting.held) throw err;
+      starting.held = false;
+      const reason = err instanceof Error ? err.message : String(err);
+      this.opts.logger.error({ chatId, err }, 'a turn threw while starting');
+      this.aborters.delete(chatId);
+      this.runs.delete(chatId);
+      this.runningTurn.delete(chatId);
+      this.toolsInFlight.delete(chatId);
+      this.persistPendingTurns(chatId);
+      const turnOpen = this.chatLog.currentTurnId(chatId) !== undefined;
+      const message = `The turn could not be started: ${reason}`;
+      this.failPreflight(chatId, 'sdk_error', message);
+      if (turnOpen) this.closeTurnInHistory(chatId, 'failed', { code: 'sdk_error', message });
+      this.maybeSettleDelegate(chatId);
+      // Still thrown: the pump ends here and settles whatever was queued behind
+      // this turn (`runTurnsFrom`), as it does for any turn that throws.
+      throw err;
+    }
+  }
+
+  private async runQueryFrom(
+    /** Set while this call holds the chat's turn state and no run owns it yet. */
+    starting: TurnStartGuard,
     chatId: string,
     prompt: string,
     fork?: ForkRun,
@@ -11009,18 +11121,6 @@ export class Daemon {
     // NO FALLBACK). Mark errored and surface `folder_missing`.
     if (!existsSync(state.folder) || !statSync(state.folder).isDirectory()) {
       this.failPreflight(chatId, 'folder_missing', `chat folder no longer exists: ${state.folder}`);
-      return false;
-    }
-
-    // macOS holds the first read of ~/Documents, ~/Desktop and ~/Downloads until
-    // the user answers a privacy prompt. Say so now rather than leave the chat
-    // on its typing dots; the next message re-checks.
-    // Only macOS can hold the read; skipping the await elsewhere keeps the
-    // preflight's timing unchanged.
-    const folderAdvice =
-      process.platform === 'darwin' ? await checkChatFolderAccess(state.folder) : null;
-    if (folderAdvice !== null) {
-      this.failPreflight(chatId, 'sdk_error', folderAdvice);
       return false;
     }
 
@@ -11155,6 +11255,25 @@ export class Daemon {
     // would find no aborter and silently no-op, and the turn would run on.
     const abortController = new AbortController();
     this.aborters.set(chatId, abortController);
+    starting.held = true;
+
+    // macOS holds the first read of ~/Documents, ~/Desktop and ~/Downloads until
+    // the user answers a privacy prompt. Say so now rather than leave the chat
+    // on its typing dots; the next message re-checks.
+    // AFTER the abort controller is registered: this is the turn's first
+    // await, and it can last seconds (the probe waits on the prompt). Run
+    // before the registration, a Stop pressed meanwhile found nothing to stop
+    // and the turn ran on, and the chat had "no running work" to snooze on.
+    // Only macOS can hold the read; skipping the await elsewhere keeps the
+    // preflight's timing unchanged. A stop during the probe wins over its
+    // advice, and is honoured at the aborted check below.
+    const folderAdvice =
+      process.platform === 'darwin' ? await checkChatFolderAccess(state.folder) : null;
+    if (folderAdvice !== null && !abortController.signal.aborted) {
+      this.aborters.delete(chatId);
+      this.failPreflight(chatId, 'sdk_error', folderAdvice);
+      return false;
+    }
 
     // A turn never starts while the host is in a dark wake: it would die when
     // the host drops back to sleep. Before the credential is read, so a long
@@ -11710,8 +11829,30 @@ export class Daemon {
       onToolBoundary: async () => {
         // What the server holds joins the host's own queue behind this turn, then
         // the whole queue is handed over in order.
+        // The server let go of each message as it answered, so one this host
+        // cannot take (an attachment that is not on disk, say) is refused by
+        // name and the rest still go through: a throw here would lose them all
+        // without a word.
         for (const waiting of (await this.opts.pullQueued?.(chatId)) ?? []) {
-          await this.sendInput(chatInputToSendOptions(waiting));
+          try {
+            await this.sendInput(chatInputToSendOptions(waiting));
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            this.opts.logger.error(
+              { chatId, localId: waiting.localId, err: message },
+              'a message pulled from the server queue could not be taken',
+            );
+            this.emit({
+              type: 'chat.error',
+              chatId,
+              error: {
+                code: 'sdk_error',
+                message: `A queued message was not delivered: ${message}`,
+              },
+              seq: this.bumpSeq(chatId),
+              rejectedLocalId: waiting.localId,
+            });
+          }
         }
         return this.deliverQueuedAtBoundary(chatId);
       },
@@ -11761,6 +11902,8 @@ export class Daemon {
     );
 
     let sawResult = false;
+    // From here the run's own `finally` gives the chat back.
+    starting.held = false;
     const run = (async (): Promise<boolean> => {
       try {
         for await (const env of untilAborted(

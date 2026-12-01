@@ -290,6 +290,41 @@ describe('delivery of what the server holds (spec/04 server-run queue)', () => {
     );
   });
 
+  it('a message the host cannot take does not lose the ones behind it', async () => {
+    // The server has already let go of everything it answered with, so a
+    // message that fails here must be reported and the rest still delivered.
+    const b = boundaryBackend();
+    const { daemon, events, folder } = setup(b.backend, {
+      pullQueued: async () => [
+        {
+          type: 'chat.input',
+          chatId: 'chat-1',
+          message: 'has a file that is gone',
+          localId: 'S1',
+          attachments: [
+            { id: 'att-missing', name: 'gone.png', mimeType: 'image/png', kind: 'image' },
+          ],
+        },
+        { type: 'chat.input', chatId: 'chat-1', message: 'the one behind it', localId: 'S2' },
+      ],
+    });
+    const chatId = await daemon.spawnChat({ folder });
+
+    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    await tick();
+    b.releaseNext();
+    await tick(60);
+
+    expect(b.boundaryText[0]).toContain('the one behind it');
+    const refused = events.filter((e) => e.type === 'chat.error') as Array<{
+      rejectedLocalId?: string;
+      error: { message: string };
+    }>;
+    expect(refused.map((e) => e.rejectedLocalId)).toEqual(['S1']);
+    expect(refused[0]!.error.message).toMatch(/attachment not found/);
+    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
+  });
+
   it('carries on with the turn when the server cannot be asked', async () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend, { pullQueued: async () => [] });

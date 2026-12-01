@@ -29,7 +29,7 @@ const SPEND_LIMIT =
 const PROMPT = 'fourth review: check the migration';
 
 /** What each run does: its envelopes, then how it ends. */
-type Script = { out: SdkEnvelope[]; end: 'ok' | 'limit' | 'error' | 'lost' | 'hang' };
+type Script = { out: SdkEnvelope[]; end: 'ok' | 'limit' | 'error' | 'overload' | 'lost' | 'hang' };
 
 function setup(scripts: Script[]) {
   const home = mkdtempSync(join(tmpdir(), 'patch-owed-'));
@@ -45,6 +45,7 @@ function setup(scripts: Script[]) {
         for (const env of script.out) yield env;
         if (script.end === 'limit') throw limitError(SPEND_LIMIT, { resetsAt: RESETS_AT });
         if (script.end === 'error') throw new Error('socket hang up');
+        if (script.end === 'overload') throw new Error('API Error: 529 (overloaded_error)');
         if (script.end === 'lost') throw new Error('No conversation found with session ID: sess-1');
         yield {
           type: 'assistant',
@@ -71,7 +72,7 @@ function setup(scripts: Script[]) {
     nextAccountAfterExhausted: () => undefined,
   });
   daemon.setLimitBehaviour('other_account');
-  return { daemon, runs, events, folder };
+  return { daemon, runs, events, folder, home };
 }
 
 /** A first turn that ran and gave the chat its session. */
@@ -189,6 +190,62 @@ describe('an owed turn retried after a transient error', () => {
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, PROMPT]);
     expect(recorded(events)).toEqual(['hi', PROMPT]);
+    daemon.shutdown();
+  });
+});
+
+describe('Stop while a turn waits on its retry', () => {
+  // The chat reads Running for the whole ladder, so Stop is on offer. It used
+  // to find no turn in flight and do nothing, and the retry ran 10 s later.
+  it('cancels the retry: the turn is not sent again and the chat stops reading as retrying', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { daemon, runs } = await cutTurn([
+      FIRST,
+      { out: [], end: 'error' },
+      { out: [], end: 'ok' },
+    ]);
+    expect(daemon.chatState.get('chat-1')?.turnRetrying).toBe(true);
+
+    await daemon.stopChat('chat-1');
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
+    expect(daemon.chatState.get('chat-1')?.turnRetrying).toBe(false);
+    daemon.shutdown();
+  });
+
+  it('cancels an overload backoff the same way', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { daemon, runs, events } = await cutTurn([
+      FIRST,
+      { out: [], end: 'overload' },
+      { out: [], end: 'ok' },
+    ]);
+    const paused = events.filter((e) => e.type === 'chat.state').at(-1);
+    expect(paused).toMatchObject({ resumeKind: 'overloaded' });
+
+    await daemon.stopChat('chat-1');
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
+    const after = events.filter((e) => e.type === 'chat.state').at(-1);
+    expect(after).not.toHaveProperty('resumeKind', 'overloaded');
+    expect(
+      (after as { rateLimitResumingAt?: number | null }).rateLimitResumingAt ?? null,
+    ).toBeNull();
+    daemon.shutdown();
+  });
+
+  it('does not come back after a host restart either', async () => {
+    const { daemon, events, home } = await cutTurn([FIRST, { out: [], end: 'error' }]);
+    expect(createMetaStore(home).read('chat-1')?.pendingTurns).toHaveLength(1);
+
+    await daemon.stopChat('chat-1');
+
+    expect(events.filter((e) => e.type === 'chat.state').at(-1)).toMatchObject({
+      activity: 'errored',
+    });
+    expect(createMetaStore(home).read('chat-1')?.pendingTurns ?? []).toEqual([]);
     daemon.shutdown();
   });
 });

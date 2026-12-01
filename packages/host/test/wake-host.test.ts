@@ -91,6 +91,26 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     expect(daemon.peekWake(chatId)).toBeNull();
   });
 
+  it('refuses a loop with no interval instead of accepting it and dropping it', async () => {
+    // `every: 0` used to be accepted and reported as armed; the record failed
+    // its own schema when the timer read it back, and the loop was deleted
+    // without ever firing.
+    const b = recordingBackend();
+    const { daemon, folder } = setup(b.backend);
+    const chatId = await daemon.spawnChat({ folder });
+    await tick();
+
+    for (const every of [0, '0', '0s', '0m', 0.0004]) {
+      expect(() => daemon.scheduleWake(chatId, { every, message: 'check' })).toThrow(
+        /'every' must be longer than zero/,
+      );
+    }
+    expect(daemon.peekWake(chatId)).toBeNull();
+    // A real interval still arms.
+    daemon.scheduleWake(chatId, { every: '1h', message: 'check' });
+    expect(daemon.peekWake(chatId)).toMatchObject({ every: 3_600_000 });
+  });
+
   it('a wake whose message is a /skill reaches the SDK with the command first', async () => {
     const b = recordingBackend();
     const { daemon, folder } = setup(b.backend);

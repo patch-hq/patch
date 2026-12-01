@@ -680,9 +680,24 @@ export class ChatLog {
         state.size = this.fs.fstatSync(state.fd).size;
       }
       const offset = state.size;
-      const n = this.fs.writeSync(state.fd, buf, 0, buf.length, null);
-      if (n !== buf.length) {
-        throw new Error(`short write: ${n} of ${buf.length} bytes`);
+      let n: number;
+      try {
+        n = this.fs.writeSync(state.fd, buf, 0, buf.length, null);
+        if (n !== buf.length) {
+          throw new Error(`short write: ${n} of ${buf.length} bytes`);
+        }
+      } catch (err) {
+        // Part of the record may be on disk (a full disk writes what fits).
+        // Left there, the next record is appended straight after it and the
+        // two read back as one unparseable line, losing a record that was
+        // written whole. Cut the file back to where this record began; if
+        // even that fails the log is not in a state to append to.
+        try {
+          this.fs.ftruncateSync(state.fd, offset);
+        } catch (cutErr) {
+          state.broken = `a failed write could not be undone: ${(cutErr as Error).message}`;
+        }
+        throw err;
       }
       state.size += n;
       state.lastBranchId = record.branchId;

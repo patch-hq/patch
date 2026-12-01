@@ -671,6 +671,41 @@ describe('Host → history log', () => {
     expect((starts[2]!.rec as { localId?: string }).localId).not.toBe('L-second');
   });
 
+  it('a write that fails part-way leaves no torn bytes for the next record to be glued to', () => {
+    const home = tmp('chatlog-short-');
+    let failNext = false;
+    const flaky: Partial<ChatLogFs> = {
+      writeSync: ((fd: number, buf: unknown, ...rest: unknown[]) => {
+        if (failNext && Buffer.isBuffer(buf)) {
+          failNext = false;
+          // The disk fills half-way through the record.
+          const half = Math.floor(buf.length / 2);
+          return (fs.writeSync as (...a: unknown[]) => number)(fd, buf, 0, half, null);
+        }
+        return (fs.writeSync as (...a: unknown[]) => number)(fd, buf, ...rest);
+      }) as ChatLogFs['writeSync'],
+    };
+    const log = makeLog(home, { fs: flaky });
+    const s0 = log.allocate('c1', 0, 'c1-b0');
+    appendEvent(log, 'c1', msg('c1', s0, 'kept'), { sync: true });
+    const s1 = log.allocate('c1', 0, 'c1-b0');
+    failNext = true;
+    expect(() =>
+      appendEvent(log, 'c1', msg('c1', s1, 'lost to a full disk'), { sync: true }),
+    ).toThrow(/short write/);
+    // Space frees; the next record must be a whole line of its own.
+    const s2 = log.allocate('c1', 0, 'c1-b0');
+    appendEvent(log, 'c1', msg('c1', s2, 'after'), { sync: true });
+
+    const said = lines(home, 'c1').flatMap((r) =>
+      r.rec.k === 'event' && r.rec.event.type === 'chat.message' ? [r.rec.event.content] : [],
+    );
+    expect(said).toEqual(['kept', 'after']);
+    // And a restart reads the same thing.
+    const reopened = makeLog(home);
+    expect(reopened.lastMessage('c1')).toBe('after');
+  });
+
   it('fails the turn loudly with history_write_failed when an append fails — and does not show what it could not record', async () => {
     const home = tmp('chatlog-fail-');
     const folder = tmp('chatlog-fail-folder-');

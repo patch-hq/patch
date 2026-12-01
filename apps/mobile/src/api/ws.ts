@@ -1174,7 +1174,23 @@ export class PatchWs {
         event.more &&
         shown
       ) {
-        this.askHistory(event.chatId, { after: this.replayCursor(event.chatId) });
+        // The next page starts after the last entry of THIS one, not after
+        // the newest thing held: while this catches up the chat may be
+        // mid-turn, and its live entries are all ahead of the page. Counting
+        // one jumps the cursor over everything in between, for good.
+        const pageEnd = event.entries.reduce((max, e) => {
+          const seq = (e as { seq?: unknown }).seq;
+          return typeof seq === 'number' && seq > max ? seq : max;
+        }, -1);
+        if (pageEnd < 0) {
+          // NO FALLBACK: a page that says there is more but names no place to
+          // continue from cannot be followed. Say so rather than guess a cursor.
+          console.error(
+            `[ws] chat.history for ${event.chatId} has more to read but no entry to continue from`,
+          );
+          return;
+        }
+        this.askHistory(event.chatId, { after: pageEnd });
       }
       return;
     }

@@ -1030,6 +1030,17 @@ export class WsHub {
     return conns ? [...conns] : [];
   }
 
+  /** Note a device was heard from. A time that cannot be saved is logged, never thrown. */
+  private noteSeen(surfaceId: string): void {
+    const unsaved = this.deps.registry.touchSurface(surfaceId);
+    if (unsaved) {
+      this.deps.logger.error(
+        { surfaceId, err: unsaved.message },
+        'ws-hub: could not save when this device was last used',
+      );
+    }
+  }
+
   private addConn(conn: ConnectedSurface): void {
     let conns = this.surfaces.get(conn.surfaceId);
     if (!conns) {
@@ -1367,7 +1378,7 @@ export class WsHub {
       watchedChats: new Set(),
     };
     this.addConn(conn);
-    this.deps.registry.touchSurface(claims.surface_id);
+    this.noteSeen(claims.surface_id);
     // Record the client's self-reported build alongside presence, so
     // `GET /api/version` can report what each DEVICE is running (spec/11 §
     // Version reporting) — not just what the box has published. This is the only
@@ -1796,7 +1807,7 @@ export class WsHub {
     switch (event.type) {
       case 'surface.heartbeat': {
         this.deps.presence.heartbeat(conn.accountId, conn.surfaceId);
-        this.deps.registry.touchSurface(conn.surfaceId);
+        this.noteSeen(conn.surfaceId);
         // Pong so the surface has an application-level liveness signal and can
         // detect a half-open ("zombie") socket on flaky mobile / train data —
         // where TCP dies silently and the browser never fires `close`. Best

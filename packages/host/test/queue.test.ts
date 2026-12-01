@@ -533,7 +533,7 @@ describe('message queueing (spec/04)', () => {
   // The flip side of holding `running` across the drain: the pump must never
   // leave the chat stuck claiming to be running. `runTurnsFrom`'s finally
   // abandons the queue when a turn throws, and nothing else would settle it.
-  it('lands on idle when the pump ends abnormally (a queued turn throws and the queue is abandoned)', async () => {
+  it('is not left running when the pump ends abnormally (a queued turn throws and the queue is abandoned)', async () => {
     const g = gatedBackend();
     let calls = 0;
     const { daemon, folder } = setup(g.backend, {
@@ -556,6 +556,19 @@ describe('message queueing (spec/04)', () => {
     await expect(p2).resolves.toBeUndefined();
     await tick();
 
+    // Not running, and not a clean idle either: the turn failed to start, and
+    // the chat says so (it used to read idle while refusing every later message).
+    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
+    expect(daemon.chatState.get(chatId)?.lastError?.message).toMatch(/oauth store unreadable/);
+
+    // The chat is usable again once the cause is gone.
+    calls = -10;
+    const p3 = daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
+    await tick();
+    g.releaseNext();
+    await p3;
+    await tick();
+    expect(g.prompts).toEqual(['one', 'three']);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
   });
 
