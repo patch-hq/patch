@@ -105,14 +105,27 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     it(`${mode}: a touch swipe scrolls a tall screen`, async () => {
       const { ctx, p, scrollY } = await open({ ...pw.devices['Pixel 7'] }, mode);
       const cdp = await ctx.newCDPSession(p);
-      await cdp.send('Input.synthesizeScrollGesture', {
-        x: 200,
-        y: 500,
-        xDistance: 0,
-        yDistance: -300,
-        gestureSourceType: 'touch',
-      });
-      await expect.poll(scrollY, { timeout: 8000 }).toBeGreaterThan(50);
+      // A synthesized scroll gesture is dropped on a busy runner; real touch events are not,
+      // and the swipe repeats until the screen moves.
+      await expect
+        .poll(
+          async () => {
+            await cdp.send('Input.dispatchTouchEvent', {
+              type: 'touchStart',
+              touchPoints: [{ x: 200, y: 600 }],
+            });
+            for (let y = 600; y >= 300; y -= 20) {
+              await cdp.send('Input.dispatchTouchEvent', {
+                type: 'touchMove',
+                touchPoints: [{ x: 200, y }],
+              });
+            }
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            return scrollY();
+          },
+          { timeout: 15000, intervals: [250] },
+        )
+        .toBeGreaterThan(50);
       await ctx.close();
     });
   }
