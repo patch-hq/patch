@@ -86,6 +86,7 @@ export interface HostDescriptionInput {
    */
   kokoroVoice?: string | undefined;
   ttsBackend?: TtsBackendId | undefined;
+  kokoroFirstChunkMs?: number | undefined;
   elevenLabsVoice?: string | undefined;
   openaiVoice?: string | undefined;
   geminiVoice?: string | undefined;
@@ -184,6 +185,9 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     components: input.components,
     ...(input.kokoroVoice !== undefined ? { kokoroVoice: input.kokoroVoice } : {}),
     ...(input.ttsBackend !== undefined ? { ttsBackend: input.ttsBackend } : {}),
+    ...(input.kokoroFirstChunkMs !== undefined
+      ? { kokoroFirstChunkMs: input.kokoroFirstChunkMs }
+      : {}),
     ...(input.elevenLabsVoice !== undefined ? { elevenLabsVoice: input.elevenLabsVoice } : {}),
     ...(input.openaiVoice !== undefined ? { openaiVoice: input.openaiVoice } : {}),
     ...(input.geminiVoice !== undefined ? { geminiVoice: input.geminiVoice } : {}),

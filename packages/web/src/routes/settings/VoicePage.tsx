@@ -421,6 +421,10 @@ function SpokenSpeechRows(): JSX.Element {
   const loaded = usePreferencesStore((s) => s.loaded);
   const catalog = useVoiceCatalog('elevenlabs');
   const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
+  const hosts = usePresenceStore((s) => s.hosts);
+  const slowKokoro = Object.values(hosts).flatMap((h) =>
+    h.host && (h.host.kokoroFirstChunkMs ?? 0) > 5000 ? [h.host] : [],
+  );
   return (
     <Disclosure
       title="Spoken alerts"
@@ -437,6 +441,12 @@ function SpokenSpeechRows(): JSX.Element {
           onChange={(v) => void patchShared('speech engine', { ttsBackend: v })}
         />
       </Row>
+      {ttsBackend === 'kokoro' && slowKokoro.length > 0 ? (
+        <Row
+          title="Kokoro is slow"
+          sub={`${slowKokoro.map((h) => h.hostName).join(', ')}: first audio takes ${Math.round(Math.max(...slowKokoro.map((h) => h.kokoroFirstChunkMs ?? 0)) / 1000)}s on CPU. Local calls will lag; use another engine.`}
+        />
+      ) : null}
       <TtsVoiceRow engine={ttsBackend} />
       {ttsBackend === 'elevenlabs' ? (
         <Row

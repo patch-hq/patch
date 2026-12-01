@@ -994,6 +994,8 @@ async function startHost(
   let agentsCanCall = true;
   /** Which engine speaks (`host.settings` → `ttsBackend`); absent is Kokoro. */
   let ttsBackend: TtsBackendId = persistedHostState.ttsBackend ?? 'kokoro';
+  /** Latest Kokoro time-to-first-audio; a CPU-only box shows up here as tens of seconds. */
+  let kokoroFirstChunkMs: number | undefined;
   /** The voice chosen for each engine (`host.settings` → `kokoroVoice`, `elevenLabsVoice`, …). */
   const ttsVoice: Partial<Record<TtsBackendId, string>> = {};
   for (const id of TtsBackendId.options) {
@@ -1713,6 +1715,7 @@ async function startHost(
       ],
       components: components.describe(),
       ttsBackend,
+      ...(kokoroFirstChunkMs !== undefined ? { kokoroFirstChunkMs } : {}),
       ...Object.fromEntries(
         TtsBackendId.options.flatMap((id) =>
           ttsVoice[id] !== undefined ? [[TTS_VOICE_SETTING[id], ttsVoice[id]]] : [],
@@ -7212,6 +7215,11 @@ async function startHost(
     createKokoro({
       backend: kokoroBackend,
       logger: logger.child({ component: 'kokoro' }),
+      onFirstChunk: (ms) => {
+        const slowBefore = (kokoroFirstChunkMs ?? 0) > 5000;
+        kokoroFirstChunkMs = ms;
+        if (slowBefore !== ms > 5000) publishHost();
+      },
       ...(config.audio.kokoroSidecarUrl !== undefined
         ? { sidecarUrl: config.audio.kokoroSidecarUrl }
         : {}),
