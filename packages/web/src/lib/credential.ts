@@ -5,7 +5,17 @@
 // DEV-only: a `?credential=<jwt>` query param immediately persists the
 // credential. Useful for the test stack. Gated behind import.meta.env.DEV.
 
-const STORAGE_KEY = 'patch.credential.v1';
+const APP_STORAGE_KEY = 'patch.credential.v1';
+let STORAGE_KEY = APP_STORAGE_KEY;
+
+/**
+ * The display page (`/app/screen.html`) keeps its own device token under its own
+ * key, so a screen opened in a browser that is also signed in to the app does
+ * not replace that sign-in. Everything that reads the credential then reads it.
+ */
+export function useCredentialStorageKey(key: string): void {
+  STORAGE_KEY = key;
+}
 
 /**
  * A credential must be a 3-part JWT whose payload carries a `surface_id` claim.

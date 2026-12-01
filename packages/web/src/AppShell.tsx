@@ -84,6 +84,7 @@ import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { endMeeting } from './lib/meetingControl.js';
 import { usePreferencesStore } from './stores/preferencesStore.js';
+import { loadChatIndex } from './lib/chatIndex.js';
 
 /** Files, Editor, Terminal and Browser shortcuts do nothing until Settings → Experimental features is on. */
 function experimentalOn(): boolean {
@@ -157,7 +158,6 @@ export function AppShell(): JSX.Element {
   const activeChatId = useChatStore((s) => s.activeChatId);
   useAgentWorkingIndicator();
   useLeaveWhenArchivedElsewhere(navigate);
-  const hydrate = useChatStore((s) => s.hydrate);
   const pushError = useUiStore((s) => s.pushError);
 
   // The account feed could not continue from what this device holds
@@ -196,52 +196,7 @@ export function AppShell(): JSX.Element {
   // Cold-start: GET /api/chats → hydrate sidebar BEFORE the WS arrives.
   const { error: chatsError, isSuccess: chatsLoaded } = useQuery({
     queryKey: ['chats'],
-    queryFn: async () => {
-      const r = await api.listChats();
-      hydrate(
-        r.chats.map((c) => ({
-          chatId: c.chatId,
-          name: c.name,
-          hostId: c.hostId,
-          permissionMode: c.permissionMode,
-          // G2-d4: the daemon-captured first-message snippet — lets the sidebar
-          // label unnamed/archived rows distinctly even when several share a
-          // folder basename.
-          preview: c.preview,
-          // patch/todo.md — `/goal`: the chat's goal, shown at the top of the
-          // chat. Carried on cold-start so it's visible before the live WS.
-          goal: c.goal,
-          // patch/todo.md — Reminders: the chat's reminder, shown at the top of
-          // the chat. Carried on cold-start so it's visible before the live WS.
-          reminder: c.reminder,
-          // spec/02 § Self-wake: the chat's pending wake, so the wake bar (with
-          // its countdown) is up on cold-start rather than only after the next
-          // live chat.state.
-          pendingWake: c.pendingWake,
-          folder: c.folder,
-          status: c.status,
-          pinned: c.pinned,
-          pinnedAt: c.pinnedAt,
-          disabled: c.disabled,
-          lastUpdated: c.lastUpdated,
-          lastUserActivity: c.lastUserActivity,
-          jobId: c.jobId,
-          // spec/02 § Background task completions — a chat can cold-start idle
-          // with a background command still running, and the next live
-          // `chat.state` only comes when something changes. `null` here is the
-          // server saying it does not know, and stays unknown.
-          backgroundTasks: c.backgroundTasks,
-          runningAgents: c.runningAgents,
-          // spec/05 § Chat status: the server's status, so a cold start draws
-          // the same badge the live stream does.
-          ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),
-          // spec/04 § Hidden. Nothing in this snapshot is hidden, and saying so
-          // clears a stale `true` on a chat that was shown from another surface.
-          hidden: c.hidden,
-        })),
-      );
-      return r;
-    },
+    queryFn: loadChatIndex,
   });
 
   // The snapshot above leaves snoozed chats out; the sidebar folds them into
