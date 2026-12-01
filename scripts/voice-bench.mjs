@@ -19,6 +19,8 @@
 //                                             a call that could take the total past the budget
 //     [--credential ~/.patch/credential.jwt]  a surface credential for the account, labelled `test-...`
 //     [--folder <dir>]                        folder for the throwaway chat (default: a new temp dir)
+//     [--chat <id> --chat-title <title>]      call into this existing chat instead of a throwaway one;
+//                                             refused unless its title is exactly <title>; never archived
 //     [--out results.json]                    write the raw results here
 //
 // Each call is one session of three spoken turns: a short question, a follow-up
@@ -63,6 +65,8 @@ const PROVIDERS = arg('providers', 'gemini,openai,elevenlabs').split(',');
 const CALLS = Number(arg('calls', '10'));
 const LOCAL_STT = arg('local-stt');
 const LOCAL_MODEL = arg('local-model');
+const CHAT = arg('chat');
+const CHAT_TITLE = arg('chat-title');
 const LOCAL_TTS = arg('local-tts');
 const LOCAL_VOICE = arg('local-voice');
 const NOISE_PEAK = Number(arg('noise', '20'));
@@ -285,7 +289,7 @@ async function cleanup() {
   results.spentUsd = spent;
   const steps = {
     'write results': () => OUT && writeFileSync(OUT, JSON.stringify(results, null, 2)),
-    'archive the throwaway chat': () => chatId && patch('chats', 'archive', chatId),
+    'archive the throwaway chat': () => !CHAT && chatId && patch('chats', 'archive', chatId),
     'remove the clips': () => rmSync(tmp, { recursive: true, force: true }),
   };
   for (const [name, step] of Object.entries(steps)) {
@@ -302,10 +306,22 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 }
 
 try {
-  chatId = JSON.parse(
-    patch('chats', 'spawn', folder, '--hidden', '--name', 'voice-bench', '--json'),
-  ).chatId;
-  console.log(`throwaway chat ${chatId} (hidden)`);
+  if (CHAT) {
+    // A call lands in the chat it names, so the chat's own title is checked first.
+    if (!CHAT_TITLE) throw new Error('--chat needs --chat-title: the title the chat must have');
+    const found = JSON.parse(patch('list', '--json')).chats.find((c) => c.chatId === CHAT);
+    if (!found) throw new Error(`no chat ${CHAT}`);
+    if (found.name !== CHAT_TITLE) {
+      throw new Error(`chat ${CHAT} is titled "${found.name}", not "${CHAT_TITLE}": not calling`);
+    }
+    chatId = CHAT;
+    console.log(`calling into ${chatId} "${CHAT_TITLE}"`);
+  } else {
+    chatId = JSON.parse(
+      patch('chats', 'spawn', folder, '--hidden', '--name', 'voice-bench', '--json'),
+    ).chatId;
+    console.log(`throwaway chat ${chatId} (hidden)`);
+  }
   const clips = [];
   for (let i = 0; i < CALLS; i++) {
     clips.push([

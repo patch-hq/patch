@@ -346,6 +346,7 @@ describe('the Claude subscription group of the Thinking model picker', () => {
     const g = groups.find((x) => x.provider === 'claude-subscription')!;
     expect(g.label).toBe('Claude (subscription)');
     expect(g.keyed).toBe(true);
+    expect(g.note).toBe('Slower to start');
     expect(g.recommended.map((m) => m.id)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
   });
 

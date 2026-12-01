@@ -211,6 +211,9 @@ describe('Voice agent', () => {
     renderSettings('/settings/voice');
     await screen.findByTestId('voice-local-model');
     expect(shownModels('claude-subscription')).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+    expect(screen.getByTestId('voice-local-model-claude-subscription-note')).toHaveTextContent(
+      'Slower to start',
+    );
     expect(screen.queryByTestId('voice-local-model-claude-subscription-addkey')).toBeNull();
     fireEvent.click(screen.getByTestId('voice-local-model-claude-subscription-claude-sonnet-5-5'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
