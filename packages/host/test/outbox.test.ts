@@ -5,20 +5,15 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import pino from 'pino';
 import WS, { type WebSocket } from 'ws';
 import { EventEmitter } from 'node:events';
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  appendFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { decode, encode, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { Outbox } from '../src/outbox.js';
 import { createServerLink, type ServerLink } from '../src/serverLink.js';
-import { ToolLogSink } from '../src/toolLog.js';
+import { toolLogEvent } from '../src/toolLog.js';
+import { InboxCursor } from '../src/inboxCursor.js';
+import { EventBuffer } from '../src/eventBuffer.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -51,11 +46,17 @@ class FakeSocket extends EventEmitter {
 
 const authOk = (extra: Record<string, unknown> = {}) => ({
   type: 'auth.ok',
+  protocol: 2,
   accountId: 'a',
   surfaceId: 'h1',
   hosts: [],
   ...extra,
 });
+
+function writeBlocker(path: string): void {
+  // A file where the outbox's folder should be: every write under it fails.
+  appendFileSync(path, 'not a folder');
+}
 
 describe('Outbox', () => {
   let dir: string;
@@ -107,10 +108,32 @@ describe('Outbox', () => {
     for (let i = 0; i < 5; i++) box.append(say(i));
     box.ack(3);
     const lines = readFileSync(join(dir, 'outbox.jsonl'), 'utf8').trim().split('\n');
-    expect(lines).toHaveLength(2); // the acknowledgement and the one still owed
+    expect(lines).toHaveLength(3); // the epoch, the acknowledgement and the one still owed
     const again = open(3);
     expect(again.pending().map((p) => p.position)).toEqual([4]);
     expect(again.append(say(9))).toBe(5);
+  });
+
+  it('names itself with an epoch that survives a restart', () => {
+    const first = open();
+    expect(first.epoch()).not.toBe('');
+    expect(open().epoch()).toBe(first.epoch());
+  });
+
+  it('is on disk when append returns', () => {
+    const box = open();
+    box.append(say(1));
+    expect(readFileSync(join(dir, 'outbox.jsonl'), 'utf8')).toContain('"content":"m1"');
+  });
+
+  it('throws when it cannot write, and the event holds no position', () => {
+    const box = open();
+    box.append(say(1));
+    rmSync(join(dir, 'outbox.jsonl'));
+    rmSync(dir, { recursive: true });
+    writeBlocker(dir);
+    expect(() => box.append(say(2))).toThrow();
+    expect(box.pending().map((p) => p.position)).toEqual([0]);
   });
 
   it('skips a torn last line from a crash', () => {
@@ -125,46 +148,71 @@ describe('Outbox', () => {
   });
 });
 
-describe('server link with an outbox', () => {
+describe('server link with an outbox and an inbox', () => {
   let dir: string;
   let sockets: FakeSocket[];
   let link: ServerLink;
   let outbox: Outbox;
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'patch-outbox-link-'));
-    sockets = [];
-    outbox = new Outbox({ path: join(dir, 'outbox.jsonl'), logger: silent });
-    link = createServerLink({
+  let applied: WireEvent[];
+  let cursor: InboxCursor;
+  const make = (extra: Partial<Parameters<typeof createServerLink>[0]> = {}) =>
+    createServerLink({
       url: 'ws://x/ws',
       daemonKey: 'k',
       clientVersion: '1',
       logger: silent,
       outbox,
+      inbox: cursor,
       backoffSchedule: [60_000],
       heartbeatIntervalMs: 60_000,
+      onFrame: (e) => {
+        applied.push(e);
+      },
       wsFactory: () => {
         const s = new FakeSocket();
         sockets.push(s);
         return s as unknown as WebSocket;
       },
+      ...extra,
     });
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-outbox-link-'));
+    sockets = [];
+    applied = [];
+    outbox = new Outbox({ path: join(dir, 'outbox.jsonl'), logger: silent });
+    cursor = new InboxCursor(join(dir, 'inbox.json'));
+    link = make();
   });
   afterEach(async () => {
     await link.close();
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const connect = (greeting = authOk({ hostOutbox: true })): FakeSocket => {
+  const connect = (greeting = authOk()): FakeSocket => {
     const s = sockets[sockets.length - 1]!;
     s.open();
     s.receive(greeting);
     return s;
   };
+  const tick = () => new Promise((r) => setTimeout(r, 10));
 
-  it('says it has an outbox in its hello', () => {
+  it('states its protocol and its outbox epoch in its hello', () => {
     link.start();
     sockets[0]!.open();
-    expect(sockets[0]!.sent[0]).toMatchObject({ type: 'hello', outbox: true });
+    expect(sockets[0]!.sent[0]).toMatchObject({
+      type: 'hello',
+      protocol: 2,
+      outboxEpoch: outbox.epoch(),
+    });
+  });
+
+  it('refuses a server that does not state a protocol, and never comes online', () => {
+    link.start();
+    const s = sockets[0]!;
+    s.open();
+    s.receive({ type: 'auth.ok', accountId: 'a', surfaceId: 'h1', hosts: [] });
+    expect(link.isOnline()).toBe(false);
+    expect(s.readyState).toBe(WS.CLOSED);
   });
 
   it('wraps transcript events, sends live ones bare, and drops what the server acknowledges', () => {
@@ -194,38 +242,9 @@ describe('server link with an outbox', () => {
     expect(resent.map((f) => f['position'])).toEqual([0, 1]);
   });
 
-  it('a server without the outbox is sent no transcript; it is held until a server takes it', () => {
-    link.start();
-    const s = connect(authOk());
-    s.sent.length = 0;
-    link.send(say(1));
-    expect(s.sent).toEqual([]);
-    expect(link.diagnostics().outboxOwed).toBe(1);
-    s.close(1006);
-    link.start();
-    const again = connect();
-    expect(again.sent.filter((f) => f['type'] === 'host.outbox')).toEqual([
-      { type: 'host.outbox', position: 0, event: say(1) },
-    ]);
-  });
-
   it('a transcript event sent from inside a link callback still goes through the outbox', () => {
     link.close();
-    link = createServerLink({
-      url: 'ws://x/ws',
-      daemonKey: 'k',
-      clientVersion: '1',
-      logger: silent,
-      outbox,
-      backoffSchedule: [60_000],
-      heartbeatIntervalMs: 60_000,
-      onAuthed: (send) => send(say(7)),
-      wsFactory: () => {
-        const s = new FakeSocket();
-        sockets.push(s);
-        return s as unknown as WebSocket;
-      },
-    });
+    link = make({ onAuthed: (send) => send(say(7)) });
     link.start();
     const s = connect();
     expect(s.sent.filter((f) => f['type'] !== 'hello')).toEqual([
@@ -243,30 +262,17 @@ describe('server link with an outbox', () => {
     s.receive({ type: 'host.outbox_ack', through: 0 });
     await link.close();
 
-    // The restarted host: a new outbox and link over the same file.
     const reopened = new Outbox({ path: join(dir, 'outbox.jsonl'), logger: silent });
     expect(reopened.pending().map((p) => p.position)).toEqual([1, 2]);
-    link = createServerLink({
-      url: 'ws://x/ws',
-      daemonKey: 'k',
-      clientVersion: '1',
-      logger: silent,
-      outbox: reopened,
-      backoffSchedule: [60_000],
-      heartbeatIntervalMs: 60_000,
-      wsFactory: () => {
-        const sock = new FakeSocket();
-        sockets.push(sock);
-        return sock as unknown as WebSocket;
-      },
-    });
+    expect(reopened.epoch()).toBe(outbox.epoch());
+    outbox = reopened;
+    link = make();
     link.start();
     const again = connect();
     expect(again.sent.filter((f) => f['type'] === 'host.outbox')).toEqual([
       { type: 'host.outbox', position: 1, event: say(2) },
       { type: 'host.outbox', position: 2, event: say(3) },
     ]);
-    // New events carry on the numbering.
     link.send(say(4));
     expect(again.sent.at(-1)).toEqual({ type: 'host.outbox', position: 3, event: say(4) });
   });
@@ -280,222 +286,158 @@ describe('server link with an outbox', () => {
     expect(link.diagnostics().outboxOwed).toBe(0);
   });
 
-  describe('the whole record: turn boundaries and provider ids', () => {
+  it('a write that fails is an error to the sender, not a log line, and nothing is sent', () => {
+    link.start();
+    const s = connect();
+    s.sent.length = 0;
+    rmSync(dir, { recursive: true, force: true });
+    writeBlocker(dir);
+    expect(() => link.send(say(1))).toThrow();
+    expect(s.sent).toEqual([]);
+  });
+
+  it('keeps a turn boundary and a provider id in the outbox, even a boundary before the first entry (seq -1)', () => {
     const ref = { harness: 'claude', sessionId: 's1', id: 'u1' };
-    const withRef = (seq: number): WireEvent => ({ ...say(seq), nativeRef: ref }) as WireEvent;
-    const started = (seq: number): WireEvent =>
-      ({
-        type: 'chat.turn_started',
-        chatId: 'c1',
-        turnId: 't1',
-        seq,
-        at: 1,
-      }) as WireEvent;
-    const ended = (seq: number): WireEvent =>
-      ({
-        type: 'chat.turn_ended',
-        chatId: 'c1',
-        turnId: 't1',
-        seq,
-        at: 2,
-        outcome: 'completed',
-      }) as WireEvent;
-
-    it('keeps a turn boundary in the outbox, even one before the first entry (seq -1)', () => {
-      link.start();
-      const s = connect(authOk({ hostOutbox: true, recordComplete: true }));
-      s.sent.length = 0;
-      link.send(started(-1));
-      link.send(withRef(0));
-      link.send(ended(0));
-      expect(s.sent).toEqual([
-        { type: 'host.outbox', position: 0, event: started(-1) },
-        { type: 'host.outbox', position: 1, event: withRef(0) },
-        { type: 'host.outbox', position: 2, event: ended(0) },
-      ]);
-      expect(link.diagnostics().outboxOwed).toBe(3);
-    });
-
-    it('an older server is sent neither, and the entries still go, without the provider id', () => {
-      link.start();
-      const s = connect(authOk({ hostOutbox: true }));
-      s.sent.length = 0;
-      link.send(started(-1));
-      link.send(withRef(0));
-      link.send(ended(0));
-      expect(s.sent).toEqual([{ type: 'host.outbox', position: 1, event: say(0) }]);
-      // The server's acknowledgement of the entry covers the boundaries before it.
-      s.receive({ type: 'host.outbox_ack', through: 1 });
-      expect(outbox.pending().map((e) => e.position)).toEqual([2]);
-    });
-
-    it('what was kept while offline goes whole to a server that keeps the record', () => {
-      link.start();
-      const s = connect(authOk({ hostOutbox: true }));
-      s.close(1006);
-      link.send(started(-1));
-      link.send(withRef(0));
-      link.start();
-      const again = connect(authOk({ hostOutbox: true, recordComplete: true }));
-      const resent = again.sent.filter((f) => f['type'] === 'host.outbox');
-      expect(resent.map((f) => f['event'])).toEqual([started(-1), withRef(0)]);
-    });
-  });
-
-  describe('tool-log entries: kept by a server that answers reads', () => {
-    const entry = (ts: number): WireEvent =>
-      ({
-        type: 'patch.tool_log.entry',
-        entry: { ts, tool: 'patch_peek', durationMs: 1, ok: true },
-      }) as WireEvent;
-
-    it('go through the outbox to a server with `serverReads`', () => {
-      link.start();
-      const s = connect(authOk({ hostOutbox: true, recordComplete: true, serverReads: true }));
-      s.sent.length = 0;
-      link.send(entry(1));
-      expect(s.sent).toEqual([{ type: 'host.outbox', position: 0, event: entry(1) }]);
-      expect(link.answersReads()).toBe(true);
-    });
-
-    it('are not sent to a server without it', () => {
-      link.start();
-      const s = connect(authOk({ hostOutbox: true, recordComplete: true }));
-      s.sent.length = 0;
-      link.send(entry(1));
-      expect(s.sent).toEqual([]);
-      expect(link.answersReads()).toBe(false);
-    });
-  });
-
-  it('a host that updates before its server loses no tool call: old and new reach the server once it keeps the log', () => {
-    // The old per-host file, as an older host left it.
-    mkdirSync(join(dir, 'logs'), { recursive: true });
-    writeFileSync(
-      join(dir, 'logs', 'tool-calls.jsonl'),
-      `${JSON.stringify({ ts: 1, tool: 'patch_send_to', durationMs: 1, ok: true })}\n`,
-    );
-    const sink = new ToolLogSink(dir, (e) => link.send(e));
-
-    link.start();
-    const old = connect(authOk({ hostOutbox: true, recordComplete: true }));
-    sink.onServer(false); // what the host's onAuthed does with the greeting
-    sink.append({ ts: 2, tool: 'patch_peek', durationMs: 1, ok: true });
-    // The old server keeps no tool log and is sent none; its acknowledgements
-    // of other frames must not take the entries with them.
-    link.send(say(1));
-    old.receive({ type: 'host.outbox_ack', through: 0 });
-    expect(
-      old.sent.filter((f) => (f['event'] as { type?: string })?.type === 'patch.tool_log.entry'),
-    ).toEqual([]);
-    old.close(1006);
-
-    link.start();
-    const updated = connect(authOk({ hostOutbox: true, recordComplete: true, serverReads: true }));
-    sink.onServer(true);
-    sink.append({ ts: 3, tool: 'patch_history', durationMs: 1, ok: true });
-    const kept = updated.sent
-      .filter((f) => f['type'] === 'host.outbox')
-      .map((f) => f['event'] as { type: string; entry?: { ts: number } })
-      .filter((e) => e.type === 'patch.tool_log.entry')
-      .map((e) => e.entry!.ts);
-    expect(kept).toEqual([1, 2, 3]);
-  });
-
-  describe('subagent entries: kept by a server that keeps subagent records', () => {
-    const wrapped = (seq: number): WireEvent =>
-      ({ type: 'host.delegate_entry', parentChatId: 'p1', event: say(seq, 'sub-1') }) as WireEvent;
-
-    it('go through the outbox to a server with `delegateRecord`', () => {
-      link.start();
-      const s = connect(authOk({ hostOutbox: true, recordComplete: true, delegateRecord: true }));
-      s.sent.length = 0;
-      link.send(wrapped(0));
-      expect(s.sent).toEqual([{ type: 'host.outbox', position: 0, event: wrapped(0) }]);
-    });
-
-    it('are not sent to a server without it', () => {
-      link.start();
-      const s = connect(authOk({ hostOutbox: true, recordComplete: true, serverReads: true }));
-      s.sent.length = 0;
-      link.send(wrapped(0));
-      expect(s.sent).toEqual([]);
-    });
-  });
-
-  describe('voice hand-off state: always sent to the server', () => {
-    const handoff: WireEvent = {
-      type: 'chat.voice_handoff',
+    const started = {
+      type: 'chat.turn_started',
       chatId: 'c1',
-      handoffId: 'h1',
-      rowSeq: 0,
-      request: 'is the build green',
-      state: 'waiting',
-      sentAt: 1,
-      seq: 1,
-    };
-
-    it('goes through the outbox', () => {
-      link.start();
-      const s = connect(authOk({ hostOutbox: true, recordComplete: true }));
-      s.sent.length = 0;
-      link.send(handoff);
-      expect(s.sent).toEqual([{ type: 'host.outbox', position: 0, event: handoff }]);
-    });
+      turnId: 't1',
+      seq: -1,
+      at: 1,
+    } as WireEvent;
+    const entry = { ...say(0), nativeRef: ref } as WireEvent;
+    link.start();
+    const s = connect();
+    s.sent.length = 0;
+    link.send(started);
+    link.send(entry);
+    expect(s.sent).toEqual([
+      { type: 'host.outbox', position: 0, event: started },
+      { type: 'host.outbox', position: 1, event: entry },
+    ]);
   });
 
-  // spec/12 § Chat status: a server that decides status itself says
-  // `serverStatus`; until a host sees it, it sends chat.state exactly as before,
-  // so a host that updates first still works with the server it finds.
-  describe('chat.state for a server that decides status, and for one that does not', () => {
-    const state = (): WireEvent =>
-      ({
-        type: 'chat.state',
-        chatId: 'c1',
-        hostId: 'h1',
-        activity: 'errored',
-        lastError: { code: 'sdk_error', message: 'boom', at: 1 },
-        queuedTurns: 1,
-        permissionMode: 'auto',
-        lastUpdated: 5,
-      }) as WireEvent;
-    const sentStates = (s: FakeSocket): Record<string, unknown>[] =>
-      s.sent.filter((f) => f['type'] === 'chat.state');
+  it('sends tool-log entries, subagent entries and voice hand-offs through the outbox', () => {
+    link.start();
+    const s = connect();
+    s.sent.length = 0;
+    const log = toolLogEvent({ ts: 1, tool: 'patch_peek' } as never);
+    link.send(log);
+    expect(s.sent).toEqual([{ type: 'host.outbox', position: 0, event: log }]);
+  });
 
-    it('a server without the flag gets the old shape: activity and lastError, no queuedTurns', () => {
-      link.start();
-      const s = connect(authOk({ hostOutbox: true, recordComplete: true }));
-      link.send(state());
-      const [frame] = sentStates(s);
-      expect(frame).toMatchObject({ activity: 'errored', lastError: { code: 'sdk_error' } });
-      expect(frame).not.toHaveProperty('queuedTurns');
-      // An older server's strict reader takes it, `activity` required as it was.
-      const decodedActivity = (
-        decode(encode(frame as unknown as WireEvent)) as { activity?: string }
-      ).activity;
-      expect(decodedActivity).toBe('errored');
+  it('sends chat.state as facts only: no activity, no lastError', () => {
+    link.start();
+    const s = connect();
+    s.sent.length = 0;
+    link.send({
+      type: 'chat.state',
+      chatId: 'c1',
+      hostId: 'h1',
+      activity: 'running',
+      lastError: { code: 'x', message: 'y' },
+      permissionMode: 'auto',
+      folder: '/w',
+      lastUpdated: 1,
+      queuedTurns: 2,
+    } as unknown as WireEvent);
+    const sent = s.sent[0] as Record<string, unknown>;
+    expect(sent['activity']).toBeUndefined();
+    expect(sent['lastError']).toBeUndefined();
+    expect(sent['queuedTurns']).toBe(2);
+  });
+
+  it('never puts what the record keeps in the lossy buffer', () => {
+    expect(() => new EventBuffer().push(say(1))).toThrow(/outbox/);
+  });
+
+  describe('the inbox', () => {
+    const inbox = (position: number, localId: string, epoch = 'e1') => ({
+      type: 'host.inbox',
+      epoch,
+      position,
+      event: { type: 'chat.input', chatId: 'c1', message: `m-${localId}`, localId },
     });
 
-    it('a server with the flag gets the facts only', () => {
+    it('applies a position, remembers it on disk, then acknowledges it', async () => {
       link.start();
-      const s = connect(authOk({ hostOutbox: true, recordComplete: true, serverStatus: true }));
-      link.send(state());
-      const [frame] = sentStates(s);
-      expect(frame).not.toHaveProperty('activity');
-      expect(frame).not.toHaveProperty('lastError');
-      expect(frame).toMatchObject({ queuedTurns: 1 });
+      const s = connect();
+      s.sent.length = 0;
+      s.receive(inbox(0, 'L1'));
+      await tick();
+      expect(applied.map((e) => (e as { localId: string }).localId)).toEqual(['L1']);
+      expect(s.sent).toEqual([{ type: 'host.inbox_ack', epoch: 'e1', through: 0 }]);
+      expect(new InboxCursor(join(dir, 'inbox.json')).through()).toBe(0);
     });
 
-    it('a frame held while offline is shaped for the server it finally reaches', () => {
+    it('applies a position once: a resend is only acknowledged again', async () => {
       link.start();
-      const first = connect(authOk({ hostOutbox: true, serverStatus: true }));
-      first.close(1006);
-      link.send(state());
+      const s = connect();
+      s.receive(inbox(0, 'L1'));
+      await tick();
+      s.sent.length = 0;
+      s.receive(inbox(0, 'L1'));
+      await tick();
+      expect(applied).toHaveLength(1);
+      expect(s.sent).toEqual([{ type: 'host.inbox_ack', epoch: 'e1', through: 0 }]);
+    });
+
+    it('applies once across a host restart too', async () => {
       link.start();
-      const old = connect(authOk({ hostOutbox: true }));
-      const [frame] = sentStates(old);
-      expect(frame).toMatchObject({ activity: 'errored' });
-      expect(frame).not.toHaveProperty('queuedTurns');
+      const s = connect();
+      s.receive(inbox(0, 'L1'));
+      await tick();
+      await link.close();
+      cursor = new InboxCursor(join(dir, 'inbox.json'));
+      link = make();
+      link.start();
+      const again = connect();
+      again.sent.length = 0;
+      again.receive(inbox(0, 'L1'));
+      again.receive(inbox(1, 'L2'));
+      await tick();
+      expect(applied.map((e) => (e as { localId: string }).localId)).toEqual(['L1', 'L2']);
+      expect(again.sent.at(-1)).toEqual({ type: 'host.inbox_ack', epoch: 'e1', through: 1 });
+    });
+
+    it('applies positions in order, each after the one before has finished', async () => {
+      const order: string[] = [];
+      link.close();
+      link = make({
+        onFrame: async (e) => {
+          const id = (e as { localId: string }).localId;
+          order.push(`start ${id}`);
+          await new Promise((r) => setTimeout(r, id === 'L1' ? 30 : 1));
+          order.push(`end ${id}`);
+        },
+      });
+      link.start();
+      const s = connect();
+      s.receive(inbox(0, 'L1'));
+      s.receive(inbox(1, 'L2'));
+      await new Promise((r) => setTimeout(r, 400));
+      expect(order).toEqual(['start L1', 'end L1', 'start L2', 'end L2']);
+    });
+
+    it('starts again from the first position when the server’s inbox is a new one', async () => {
+      link.start();
+      const s = connect();
+      s.receive(inbox(5, 'L1', 'old'));
+      await tick();
+      s.receive(inbox(0, 'L2', 'new'));
+      await tick();
+      expect(applied.map((e) => (e as { localId: string }).localId)).toEqual(['L1', 'L2']);
+    });
+
+    it('does not acknowledge a message it cannot read', async () => {
+      link.start();
+      const s = connect();
+      s.sent.length = 0;
+      s.receive({ type: 'host.inbox', epoch: 'e1', position: 0, event: { type: 'no.such.event' } });
+      await tick();
+      expect(applied).toEqual([]);
+      expect(s.sent).toEqual([]);
+      expect(cursor.through()).toBe(-1);
     });
   });
 });

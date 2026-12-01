@@ -17,6 +17,7 @@ describe('the host inbox', () => {
     for (const type of [
       'chat.input',
       'chat.permission_response',
+      'chat.fork_request',
       'chat.archive_request',
       'chat.pin_request',
       'chat.held_input_expired',
@@ -29,7 +30,6 @@ describe('the host inbox', () => {
     for (const type of [
       'chat.stop_request',
       'chat.continue_request',
-      'chat.fork_request',
       'chat.unqueue_request',
       'patch.files.request',
       'patch.terminal.input',

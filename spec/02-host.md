@@ -1110,17 +1110,31 @@ is no per-chat comparison and the server never asks a host for history.
 
 The outbox is the only way a recorded event leaves the host: anything the link
 sends that the record keeps goes through it, including what the link's own
-callbacks send on connect. A server that does not answer `hostOutbox: true` is
-sent none of it; the outbox holds it, said once in the log, until a server that
-takes it connects.
+callbacks send on connect, and nothing the record keeps passes through the
+link's lossy buffer of live-only events (which refuses it). An append is
+durable when it returns (file and, for a new file, directory fsynced) and a
+write that fails is an error, not a log line. The file names itself with an
+epoch, sent in `hello`.
 
 A turn's start and end go into the outbox the moment the chat's own log writes
 them, with each entry's `nativeRef`, so the end a restarted host writes for a
-turn its process left open (`interrupted`) reaches the server too. A server that
-does not keep them (no `recordComplete` in `auth.ok`) is sent neither; the
-entries still go to it. Chats the host held before the server's record kept
-everything are sent once, whole, by the record import (`01-server.md` § Record
-import); its progress is `<state dir>/record-import.json`.
+turn its process left open (`interrupted`) reaches the server too. Chats the
+host held before the server's record kept everything are sent once, whole, by
+the record import (`01-server.md` § Record import); its progress is
+`<state dir>/record-import.json`.
+
+## Host inbox
+
+What the server sends the host that must not be lost arrives as `host.inbox`
+(`01-server.md` § Host inbox). The host applies each position once, in order:
+it remembers the highest applied position and the inbox's epoch in
+`<state dir>/inbox.json` (fsynced), applies the message, then records the
+position and answers `host.inbox_ack`. A message that starts a turn counts as
+applied once the host has accepted it (`chat.input_ack`), not when the turn
+ends. A position it has already applied is only acknowledged again; a message
+it cannot apply is reported in the chat. Numbering of a chat's entries comes
+from the host's own log; a host taking over a chat (replace host, Manager home)
+continues from the server's high-water mark, read once at the handover.
 
 A turn runs with the link down: its events wait in the outbox, which survives a
 host restart. Live streaming (text deltas, tool progress) is not durable and does

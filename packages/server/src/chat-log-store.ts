@@ -412,7 +412,10 @@ export class ChatLogStore {
       };
     });
     const index = events.findIndex((e) => (e as { seq: number }).seq === seq);
-    if (index < 0) return null;
+    // A first turn stopped before anything was kept may be shown at seq 0 though the
+    // record has nothing yet: it is the one turn that forks from an empty context.
+    if (index < 0)
+      return kind === 'edit' && seq === 0 && events.length === 0 ? { throughNativeId: null } : null;
     const point = forkPointIndex(kind, entries, index, model);
     if (point === null) return null;
     if (point === 'empty') return { throughNativeId: null };

@@ -414,38 +414,6 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
   });
 });
 
-describe("the server's numbering (chat.committed)", () => {
-  it('carries on above what the server holds, and never lowers the numbering', async () => {
-    const backend: SdkBackend = {
-      async *run(): AsyncIterable<{ type: string; [k: string]: unknown }> {
-        yield { type: 'result', sessionId: 's' };
-        yield { type: 'assistant', content: 'ok', sessionId: 's' };
-      },
-    };
-    const { daemon, events, folder } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
-    daemon.noteCommitted(chatId, 40);
-    await daemon.sendInput({ chatId, message: 'a', localId: 'A' });
-    const seqs = (): number[] =>
-      events.filter((e) => e.type === 'chat.message').map((e) => (e as { seq: number }).seq);
-    expect(Math.min(...seqs())).toBeGreaterThanOrEqual(41);
-
-    const high = Math.max(...seqs());
-    daemon.noteCommitted(chatId, 3); // the server is behind this host: nothing changes
-    await daemon.sendInput({ chatId, message: 'b', localId: 'B' });
-    expect(Math.max(...seqs())).toBeGreaterThan(high);
-  });
-
-  it('ignores a chat it does not hold', () => {
-    const { daemon } = setup({
-      async *run() {
-        yield { type: 'result', sessionId: 's' };
-      },
-    });
-    expect(() => daemon.noteCommitted('nope', 9)).not.toThrow();
-  });
-});
-
 describe('the host log and the server (spec/01 § Message log)', () => {
   const echo: SdkBackend = {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {

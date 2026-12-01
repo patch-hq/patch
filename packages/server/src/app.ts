@@ -553,7 +553,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'chat-registry' }),
     jobChatLinks,
     // The server owns what it last knew about each chat, so a restart begins
-    // from that instead of from an empty mirror.
+    // from that instead of from an empty index.
     ...(jobChatLinksDataDir
       ? {
           persistPath: join(jobChatLinksDataDir, 'chat-index.jsonl'),

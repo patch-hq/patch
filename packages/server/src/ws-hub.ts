@@ -57,7 +57,7 @@ import type { ChatRegistry } from './chat-registry.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ViewPositionStore } from './view-position.js';
 import type { SpeechEngineStore } from './speech-engines.js';
-import { entryBranch, forSurfaces, QUESTION_TOOL, type ChatLogStore } from './chat-log-store.js';
+import { forSurfaces, QUESTION_TOOL, type ChatLogStore } from './chat-log-store.js';
 import type { HostFrameVerdict } from './host-link.js';
 import type { HostIngest } from './host-ingest.js';
 import type { QueueTracker } from './queue-tracker.js';
@@ -1728,7 +1728,12 @@ export class WsHub {
    */
   private relayToHost(
     conn: ConnectedSurface,
-    event: Extract<WireEvent, { type: 'chat.input' | 'chat.permission_response' }>,
+    event: Extract<
+      WireEvent,
+      {
+        type: 'chat.input' | 'chat.permission_response' | 'chat.fork_request' | 'chat.side_request';
+      }
+    >,
     slog: Logger,
   ): void {
     try {
@@ -1748,9 +1753,28 @@ export class WsHub {
           message: 'The server could not save your message, so it was not sent. Try again.',
         },
         seq: OUT_OF_BAND_SEQ,
-        ...(event.type === 'chat.input' ? { rejectedLocalId: event.localId } : {}),
+        ...('localId' in event ? { rejectedLocalId: event.localId } : {}),
       });
     }
+  }
+
+  /**
+   * A message held for this chat's host expired while no surface was connected to
+   * be told (spec/12 § Host-offline UX). A surface that opens the chat is told
+   * now: the chat's state, and the error in words, so it is never shown only to
+   * whoever happened to be listening at the time.
+   */
+  private tellHeldExpired(conn: ConnectedSurface, chatId: string): void {
+    const status = this.deps.chatRegistry.get(chatId)?.chatStatus;
+    if (status?.state !== 'failed' || status.reason !== 'held_message_expired') return;
+    const state = this.deps.chatRegistry.stateEventFor(chatId);
+    if (state) this.sendToConns(conn.surfaceId, state);
+    this.sendToConns(conn.surfaceId, {
+      type: 'chat.error',
+      chatId,
+      error: { code: 'held_message_expired', message: status.message ?? 'A held message expired.' },
+      seq: OUT_OF_BAND_SEQ,
+    });
   }
 
   /**
@@ -1893,6 +1917,7 @@ export class WsHub {
           for (const chatId of conn.followedChats ?? []) conn.watchedChats.add(chatId);
         } else {
           conn.watchedChats.add(event.chatId);
+          this.tellHeldExpired(conn, event.chatId);
         }
         // Forward upstream so the host can route notifications correctly.
         // Stamp the originating surfaceId (the same addressed-reply pattern) so the
@@ -2084,23 +2109,7 @@ export class WsHub {
           });
           return;
         }
-        // A fork starts a turn on the host as it is now: it is sent live, so a host
-        // that is away is said, not waited for.
-        const owner = row?.hostId;
-        if (owner !== undefined && !this.deps.hostLink.isOnline(owner)) {
-          this.sendToConns(conn.surfaceId, {
-            type: 'chat.error',
-            chatId: event.chatId,
-            error: {
-              code: 'daemon_unavailable',
-              message:
-                "This chat's host is offline, so the edit was not sent. Try again when it is back.",
-            },
-            seq: OUT_OF_BAND_SEQ,
-          });
-          return;
-        }
-        this.deps.hostLink.send(conn.surfaceId, { ...request, forkPoint: point } as WireEvent);
+        this.relayToHost(conn, { ...request, forkPoint: point } as never, slog);
         return;
       }
       case 'chat.permission_response': {

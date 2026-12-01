@@ -18,6 +18,7 @@ import { createClaudeSessionProbe, encodeFolder } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
+import { forkAt, sideAt } from './forkPointFromLog.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -86,7 +87,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
     expect(rootSessionId).toBeTruthy();
 
     events.length = 0;
-    await daemon.forkChat({
+    await forkAt(daemon, {
       chatId,
       seq: secondTurn!.seq,
       message: 'second question, rephrased',
@@ -127,7 +128,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
       (m) => m.content === 'second question',
     )!;
 
-    await daemon.forkChat({
+    await forkAt(daemon, {
       chatId,
       seq: secondTurn.seq,
       message: 'second question, rephrased',
@@ -154,7 +155,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
     const turn = userMessages(replay(daemon, chatId))[0]!;
     const before = metaStore.read(chatId)!.branches;
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: turn.seq, message: '', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: turn.seq, message: '', localId: 'l2' });
 
     const err = events.find((e) => e.type === 'chat.error');
     expect(err).toMatchObject({ error: { code: 'fork_empty_message' } });
@@ -167,7 +168,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const turn = userMessages(replay(daemon, chatId))[0]!;
-    await daemon.forkChat({ chatId, seq: turn.seq, message: 'rephrased', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: turn.seq, message: 'rephrased', localId: 'l2' });
     const graph = lastBranches(events);
 
     const persisted = metaStore.read(chatId)!;
@@ -180,7 +181,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const turn = userMessages(replay(daemon, chatId))[0]!;
-    await daemon.forkChat({ chatId, seq: turn.seq, message: 'rephrased', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: turn.seq, message: 'rephrased', localId: 'l2' });
 
     const graph = events.filter((e): e is ChatBranchesEvent => e.type === 'chat.branches').at(-1);
     expect(graph).toBeDefined();
@@ -209,7 +210,7 @@ describe('spec/04 § Branching — forking while a turn is running', () => {
 
     // A turn is in flight when the edit lands (type-ahead, spec/04 § queueing).
     const inFlight = daemon.sendInput({ chatId, message: 'second question', localId: 'l2' });
-    await daemon.forkChat({ chatId, seq: turn.seq, message: 'rephrased', localId: 'l3' });
+    await forkAt(daemon, { chatId, seq: turn.seq, message: 'rephrased', localId: 'l3' });
     await inFlight;
 
     // The running turn finished on the ORIGINAL session; the fork then ran on
@@ -232,7 +233,7 @@ describe('spec/04 § Branching — NO FALLBACK on a bad fork/switch', () => {
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: 9999, message: 'nope', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: 9999, message: 'nope', localId: 'l2' });
 
     const err = events.find((e) => e.type === 'chat.error');
     expect(err).toBeDefined();
@@ -272,7 +273,7 @@ describe('spec/04 § Side threads — a side message extends the graph SIDEWAYS'
     )!;
 
     events.length = 0;
-    await daemon.sideChat({
+    await sideAt(daemon, {
       chatId,
       seq: firstTurn.seq,
       message: 'a question on the side',
@@ -335,7 +336,7 @@ describe('spec/04 § Side threads — a side message extends the graph SIDEWAYS'
     expect(sessionFile).toContain(`"uuid":"${asked.nativeRef.id}"`);
 
     events.length = 0;
-    await daemon.sideChat({ chatId, seq: asked.seq, message: 'aside', localId: 'l2' });
+    await sideAt(daemon, { chatId, seq: asked.seq, message: 'aside', localId: 'l2' });
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
     expect(sdk.lastOptions()?.fork).toEqual({
       throughNativeId: asked.nativeRef.id,
@@ -355,7 +356,7 @@ describe('spec/04 § Side threads — a side message extends the graph SIDEWAYS'
     expect(answer).toBeDefined();
 
     events.length = 0;
-    await daemon.sideChat({
+    await sideAt(daemon, {
       chatId,
       seq: answer!.seq,
       message: 'why did you say that?',
@@ -377,7 +378,7 @@ describe('spec/04 § Side threads — a side message extends the graph SIDEWAYS'
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     events.length = 0;
-    await daemon.sideChat({ chatId, seq: 9999, message: 'nope', localId: 'l2' });
+    await sideAt(daemon, { chatId, seq: 9999, message: 'nope', localId: 'l2' });
 
     const err = events.find((e) => e.type === 'chat.error');
     expect(err).toBeDefined();
@@ -453,7 +454,7 @@ describe('spec/04 § Branching — the fork point comes from the record', () => 
     mkdirSync(projectsRoot, { recursive: true });
 
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: second.seq, message: 'second, again', localId: 'l3' });
+    await forkAt(daemon, { chatId, seq: second.seq, message: 'second, again', localId: 'l3' });
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
     expect(sdk.lastOptions()?.fork).toEqual({
       throughNativeId: firstAnswer.nativeRef.id,
@@ -468,7 +469,7 @@ describe('spec/04 § Branching — the fork point comes from the record', () => 
     const answer = logOf(home, chatId).find(
       (r) => r.rec?.event?.type === 'chat.message' && r.rec.event.role === 'assistant',
     )!;
-    await daemon.sideChat({ chatId, seq: answer.seq, message: 'why?', localId: 'l2' });
+    await sideAt(daemon, { chatId, seq: answer.seq, message: 'why?', localId: 'l2' });
     expect(sdk.lastOptions()?.fork).toEqual({
       throughNativeId: answer.nativeRef.id,
       fromSessionId: answer.nativeRef.sessionId,
@@ -503,7 +504,7 @@ describe('spec/04 § Branching — the fork point comes from the record', () => 
     });
     reopened.hydrate();
     events.length = 0;
-    await reopened.forkChat({ chatId, seq: second.seq, message: 'again', localId: 'l3' });
+    await forkAt(reopened, { chatId, seq: second.seq, message: 'again', localId: 'l3' });
     const err = events.find((e) => e.type === 'chat.error') as
       | { error: { code: string } }
       | undefined;

@@ -588,7 +588,11 @@ export class InboundHostLink implements HostLink {
       const entry = this.opts.inbox.append(hostId, surfaceId, event);
       if (link.socket && link.status === 'online') {
         this.transmit(hostId, link, entry);
-      } else if (event.type === 'chat.input') {
+      } else if (
+        event.type === 'chat.input' ||
+        event.type === 'chat.fork_request' ||
+        event.type === 'chat.side_request'
+      ) {
         this.opts.onHeld?.(event.chatId, event.localId);
       }
       return;
