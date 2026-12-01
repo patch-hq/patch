@@ -129,6 +129,20 @@ describe('host ingest', () => {
       expect(second.ingest.alreadyTaken('d1', 40)).toBe(false);
     });
 
+    it('writes the chats’ statuses with the record, before a position is acknowledged', () => {
+      const { ingest, chatRegistry } = make();
+      let flushed = 0;
+      const flush = chatRegistry.flush.bind(chatRegistry);
+      chatRegistry.flush = () => {
+        flushed += 1;
+        flush();
+      };
+      ingest.beginOutbox('d1', 'e1');
+      ingest.taken('d1', 0);
+      ingest.flush('d1', 0);
+      expect(flushed).toBe(1);
+    });
+
     it('does not carry a position past a failed flush: the host’s resend is taken again', () => {
       const { ingest, chatLogStore } = make();
       ingest.beginOutbox('d1', 'e1');

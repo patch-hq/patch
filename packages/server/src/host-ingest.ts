@@ -120,6 +120,10 @@ export class HostIngest {
   flush(hostId: string, through: number): void {
     try {
       this.opts.chatLogStore.makeDurable();
+      // What the chats' statuses were derived from what was just recorded goes to disk
+      // with it: a host is told its turn boundary is kept only once the server would
+      // still read that chat as running after a restart.
+      this.opts.chatRegistry.flush();
       const entry = this.ledger.get(hostId);
       if (entry === undefined) throw new Error(`host ingest: no outbox begun for ${hostId}`);
       if (through > entry.through) {
