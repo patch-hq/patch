@@ -244,13 +244,12 @@ async function throwawayServer(): Promise<{ code: string; stop: () => void; orig
 }
 
 /**
- * Skip the AI step as a newcomer might: the cost is already on screen, and one
+ * Skip the AI step as a newcomer might: Later is a real button, and one
  * click carries on.
  */
 async function skipAi(page: Page): Promise<void> {
-  await expect(page.getByTestId('welcome-skip-note')).toHaveText(
-    'Chats won’t run until you connect an AI. You can do it later from the banner in any chat.',
-  );
+  await expect(page.getByTestId('welcome-skip-note')).toHaveCount(0);
+  await expect(page.getByTestId('welcome-skip')).toHaveText('Later');
   await shot(page, 'providers-skipped');
   await page.getByTestId('welcome-skip').click();
 }
