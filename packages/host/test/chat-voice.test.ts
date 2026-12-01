@@ -52,7 +52,12 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
         if (JSON.stringify(args.prompt ?? '').includes('with progress')) {
           yield { type: 'assistant' as const, content: 'working on it', sessionId: 'S1' };
         }
-        yield { type: 'assistant' as const, content: 'agent says hi', sessionId: 'S1' };
+        const long = JSON.stringify(args.prompt ?? '').includes('a long answer');
+        yield {
+          type: 'assistant' as const,
+          content: long ? 'long answer '.repeat(1000).trim() : 'agent says hi',
+          sessionId: 'S1',
+        };
         await turnGate;
         yield {
           type: 'result' as const,
@@ -287,6 +292,21 @@ describe('chat voice glue', () => {
     expect(pushed[0]!.settled).toBe(false);
     expect(pushed.some((p) => p.text.includes('working on it'))).toBe(false);
     expect(pushed.some((p) => p.text.includes('typed with progress'))).toBe(false);
+  });
+
+  it("pass to agent: a long answer is pushed whole, with no cap of Patch's", async () => {
+    const { daemon, folder, glue, byId, open, holdTurns, releaseTurns } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    const { session, pushed } = fakeSession(chatId);
+    byId.set('sess-1', session);
+    open.push(session);
+    holdTurns();
+    glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'a long answer', source });
+    releaseTurns();
+    await vi.waitFor(() => expect(pushed).toHaveLength(1));
+    const answer = 'long answer '.repeat(1000).trim();
+    expect(answer.length).toBeGreaterThan(6000);
+    expect(pushed[0]!.text.endsWith(answer)).toBe(true);
   });
 
   it('pass to agent: written into the chat at once, and the answer pushed to the call that asked', async () => {
