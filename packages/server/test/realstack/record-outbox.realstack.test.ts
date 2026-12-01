@@ -74,16 +74,9 @@ check(
       message: 'edited question',
       localId: 'E1',
     });
-    await until('the edit to be recorded on the server with the host away', 10_000, () =>
-      s.frames('chat.message', chat).some((m) => m.content === 'edited question'),
-    ).catch((e) => {
-      c.note('branches seen', s.frames('chat.branches', chat).length);
-      c.note(
-        'errors seen',
-        s.frames('chat.error', chat).map((x) => x.error.code),
-      );
-      throw e;
-    });
+    // The host is the chat's one writer, so the request is held by the server (the
+    // chat reads queued) and enters the record when the host returns.
+    await waitStatus(s, chat, 'queued_offline', 15_000);
     await st.startHost();
     await until('the edit to reach the provider once', 30_000, () =>
       st.received().some((r) => r.text === 'edited question'),
@@ -111,16 +104,9 @@ check(
       message: 'side question',
       localId: 'S1',
     });
-    await until('the side thread to be recorded on the server with the host away', 10_000, () =>
-      s.frames('chat.message', chat).some((m) => m.content === 'side question'),
-    ).catch((e) => {
-      c.note('branches seen', s.frames('chat.branches', chat).length);
-      c.note(
-        'errors seen',
-        s.frames('chat.error', chat).map((x) => x.error.code),
-      );
-      throw e;
-    });
+    // The host is the chat's one writer, so the request is held by the server (the
+    // chat reads queued) and enters the record when the host returns.
+    await waitStatus(s, chat, 'queued_offline', 15_000);
     await st.startHost();
     await until('the side question to reach the provider once', 30_000, () =>
       st.received().some((r) => r.text === 'side question'),

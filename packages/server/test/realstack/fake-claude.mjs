@@ -19,6 +19,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
 
 if (process.argv.includes('--version')) {
   process.stdout.write('2.1.0 (Claude Code)\n');
@@ -130,6 +131,7 @@ rl.on('line', (line) => {
     say({
       type: 'assistant',
       parent_tool_use_id: null,
+      uuid: randomUUID(),
       message: {
         id: `msg_${process.pid}_${turn}_${Math.random()}`,
         type: 'message',
