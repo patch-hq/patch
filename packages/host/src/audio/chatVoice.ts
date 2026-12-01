@@ -37,7 +37,6 @@ import { accountTimeZone } from '../accountTime.js';
 import {
   ageWords,
   relayPush,
-  START_RECENT_MESSAGES,
   startContextText,
   type StartFacts,
   type SendToChatOutcome,
@@ -128,7 +127,7 @@ export interface ChatVoiceHost {
     result: string;
     isError: boolean;
   }): void;
-  /** The chat as it stands, for a start context (`START_RECENT_MESSAGES` in full). Throws for an unknown chat. */
+  /** The chat as it stands, for a start context (the `voiceStartMessages` setting). Throws for an unknown chat. */
   voiceStartFacts(chatId: string, recent: number): StartFacts;
   /** The chat agent's last message, from the chat's own record. */
   lastAgentMessage(chatId: string): { text: string; at: number } | null;
@@ -205,8 +204,8 @@ export function createChatVoice(deps: {
   sessionsOnChat: (chatId: string) => VoiceSessionLike[];
   /** One open session by id; undefined once it has closed. */
   sessionById?: (sessionId: string) => VoiceSessionLike | undefined;
-  /** The summary of a chat's messages before the last ones: the stored one, or written now when the chat has none (the call waits for that). */
-  summaryForCall: (chatId: string) => Promise<string | null>;
+  /** How many of a chat's last messages a call starts with (`voiceStartMessages`), read at each call start. */
+  startMessages: () => number;
   /** Finding, reading and naming the account's chats: find chats, chat status and switch chat. */
   lookup: ChatLookup;
   /** Deliver a message as `patch_send_to` does; resolves once the chat has it. */
@@ -424,13 +423,11 @@ export function createChatVoice(deps: {
   };
 
   async function startContext(chatId: string): Promise<string> {
-    const facts = daemon.voiceStartFacts(chatId, START_RECENT_MESSAGES);
+    const facts = daemon.voiceStartFacts(chatId, deps.startMessages());
     // Every open chat, from the server's registry: a call that cannot read it fails loudly.
-    const [roster, summary] = await Promise.all([
-      deps.lookup.openChatsRoster(chatId),
-      deps.summaryForCall(chatId),
-    ]);
-    return `${startContextText(facts, summary, now())}\n\n${roster}`;
+    const roster = await deps.lookup.openChatsRoster(chatId);
+    logger.info({ chatId, messages: facts.recent.length }, 'voice: start context');
+    return `${startContextText(facts, now())}\n\n${roster}`;
   }
 
   function chatNowLines(chatId: string): string[] {

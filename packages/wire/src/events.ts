@@ -2716,6 +2716,10 @@ const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
  * Every setting that is not tied to one host (spec/01 § Settings). The
  * server stores it, every host runs from the copy in the last snapshot.
  */
+/** How many of a chat's last messages a call's start context holds, word for word (`voiceStartMessages`). */
+export const VOICE_START_MESSAGES_MIN = 1;
+export const VOICE_START_MESSAGES_MAX = 100;
+export const DEFAULT_VOICE_START_MESSAGES = 10;
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
 export const DICTATION_PAUSE_SECONDS_MAX = 30;
 /** The pauses Settings offers; any value in range can be set through the CLI. */
@@ -2945,6 +2949,12 @@ export const SharedSettings = z
     callCostAutoStop: z.boolean(),
     /** The cost, in US dollars, an automatic shut-off ends a call at. */
     callCostAutoStopUsd: z.number().positive(),
+    /** The chat's last this-many messages, word for word, are what a call starts knowing (spec/07 § Keeping voice and text as one conversation). */
+    voiceStartMessages: z
+      .number()
+      .int()
+      .min(VOICE_START_MESSAGES_MIN)
+      .max(VOICE_START_MESSAGES_MAX),
     /** People recognised by voice on a voice device (spec/16 § Who is speaking). */
     voiceProfiles: z.array(VoiceProfile).max(VOICE_PROFILES_MAX),
     /** What the voice is told about someone it does not recognise, and about a guest whose profile has no prompt. */
@@ -3203,6 +3213,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   callCostWarnUsd: DEFAULT_CALL_COST_WARN_USD,
   callCostAutoStop: false,
   callCostAutoStopUsd: DEFAULT_CALL_COST_AUTO_STOP_USD,
+  voiceStartMessages: DEFAULT_VOICE_START_MESSAGES,
   voiceProfiles: [],
   voiceGuestPrompt: DEFAULT_VOICE_GUEST_PROMPT,
   voiceMatchThreshold: VOICE_MATCH_THRESHOLD,

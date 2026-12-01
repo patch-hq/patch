@@ -73,33 +73,21 @@ describe('start context', () => {
       { role: 'user', text: 'when is my train', at },
       { role: 'assistant', text: 'the 09:14', at: at + 60_000 },
     ],
-    earlier: [{ role: 'user', text: 'plan a trip', at: at - 3_600_000 }],
   };
 
   test('name, goal, open questions, the last messages with their times, and look back', () => {
-    const text = startContextText(facts, 'They are planning a trip to Leeds.', at + 120_000);
+    const text = startContextText(facts, at + 120_000);
     expect(text).toContain('Chat: Train times');
     expect(text).toContain('Goal: Get to Leeds by noon');
     expect(text).toContain('Questions to the user still open:\n- Which day?');
     expect(text).toMatch(/\] User: when is my train\n\[.*\] Agent: the 09:14/);
-    expect(text).toContain(
-      'Catch-up on everything before the last messages: They are planning a trip to Leeds.',
-    );
     expect(text).toContain('look_back');
-    // The earlier messages go to the summary, not in full here.
-    expect(text).not.toContain('plan a trip');
-  });
-
-  test('a chat with no stored summary yet says nothing of one', () => {
-    const text = startContextText(facts, null, at);
     expect(text).not.toContain('Catch-up');
-    expect(text).not.toContain('arrives');
   });
 
   test('a giant message is cut, and says where to find the rest', () => {
     const big = startContextText(
-      { ...facts, recent: [{ role: 'assistant', text: 'x'.repeat(20_000), at }], earlier: [] },
-      null,
+      { ...facts, recent: [{ role: 'assistant', text: 'x'.repeat(20_000), at }] },
       at,
     );
     expect(big.length).toBeLessThan(10_000);

@@ -445,6 +445,7 @@ describe('Voice agent', () => {
       'Similarity',
       'Speed',
       'Reply eagerness',
+      'Messages the voice starts with',
       'Pause when quiet for',
     ]);
     // Video is a section of its own; the cost guards apply to every call.
@@ -623,6 +624,17 @@ describe('Video and spend guards', () => {
     expect(screen.getByTestId('video-sharpness-high')).toHaveTextContent('High, text is readable');
     fireEvent.click(screen.getByTestId('video-sharpness-high'));
     await waitFor(() => expect(server.writes).toContainEqual({ videoSharpness: 'high' }));
+  });
+
+  it('Messages the voice starts with: 10 by default, and writes a new count', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    const input = await screen.findByTestId('voice-start-messages');
+    expect(input).toHaveValue(10);
+    fireEvent.change(input, { target: { value: '25' } });
+    await waitFor(() => expect(server.writes).toContainEqual({ voiceStartMessages: 25 }));
+    fireEvent.change(input, { target: { value: '2.5' } });
+    expect(server.writes).not.toContainEqual({ voiceStartMessages: 2.5 });
   });
 
   it('the cost warning starts at $1 and writes a new amount', async () => {

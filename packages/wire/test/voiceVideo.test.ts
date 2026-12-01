@@ -9,7 +9,7 @@ import {
   videoSupport,
 } from '../src/voiceVideo.js';
 import { VOICE_MODEL_PRICES } from '../src/voicePrices.js';
-import { DEFAULT_SHARED_SETTINGS } from '../src/events.js';
+import { DEFAULT_SHARED_SETTINGS, SharedSettingsPatch } from '../src/events.js';
 
 const agent = (provider: 'gemini' | 'openai' | 'elevenlabs' | 'local', model?: string) => {
   const a = structuredClone(DEFAULT_VOICE_AGENT);
@@ -60,6 +60,19 @@ describe('sharpness and the cost of a frame', () => {
   test('at a frame a second, low sharpness on Gemini 3 Live is a few tenths of a dollar an hour', () => {
     const perHour = (70 * 3600 * 1) / 1_000_000;
     expect(perHour).toBeCloseTo(0.252, 3);
+  });
+});
+
+describe('voice start messages', () => {
+  test('a call starts with the last 10 messages, and the count is a whole number from 1 to 100', () => {
+    expect(DEFAULT_SHARED_SETTINGS.voiceStartMessages).toBe(10);
+    const ok = (n: number): boolean =>
+      SharedSettingsPatch.safeParse({ voiceStartMessages: n }).success;
+    expect(ok(1)).toBe(true);
+    expect(ok(100)).toBe(true);
+    expect(ok(0)).toBe(false);
+    expect(ok(101)).toBe(false);
+    expect(ok(2.5)).toBe(false);
   });
 });
 

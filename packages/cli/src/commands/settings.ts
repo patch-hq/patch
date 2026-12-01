@@ -303,6 +303,7 @@ const SETTING_KEYS: Record<string, string> = {
   'call-cost-warn': 'callCostWarnUsd',
   'call-cost-auto-stop': 'callCostAutoStop',
   'call-cost-auto-stop-usd': 'callCostAutoStopUsd',
+  'voice-start-messages': 'voiceStartMessages',
   'manager-voice-prompt': 'managerVoicePrompt',
   'voice-instructions': 'voiceInstructions',
   'voice-relay-handoff-answer': 'voiceRelayHandoffAnswer',
