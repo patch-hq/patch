@@ -27,6 +27,10 @@ export interface LoopCommand {
    * reject rather than guess a message for (NO FALLBACK).
    */
   message: string | null;
+  /** `--in <duration>`: delay before the first fire (raw, parsed host-side). */
+  startIn?: string;
+  /** `--at <HH:MM | ISO>`: when the first fire happens (raw; see resolveStartAt). */
+  startAt?: string;
 }
 
 const NOT_LOOP: LoopCommand = { isLoop: false, every: null, message: null };
@@ -44,6 +48,36 @@ export function parseLoopCommand(message: string): LoopCommand {
   if (!m) return NOT_LOOP;
   const every = m[1] ?? null;
   if (every === null) return { isLoop: true, every: null, message: null };
-  const rest = (m[2] ?? '').trim();
-  return { isLoop: true, every, message: rest.length > 0 ? rest : null };
+  let rest = (m[2] ?? '').trim();
+  const start: { startIn?: string; startAt?: string } = {};
+  // Leading `--in <x>` / `--at <x>` flags set when the first fire happens.
+  for (;;) {
+    const f = /^--(in|at)\s+(\S+)\s*/i.exec(rest);
+    if (!f) break;
+    if (f[1]!.toLowerCase() === 'in') start.startIn = f[2]!;
+    else start.startAt = f[2]!;
+    rest = rest.slice(f[0].length);
+  }
+  return { isLoop: true, every, message: rest.length > 0 ? rest : null, ...start };
+}
+
+/**
+ * Turn a `--at` value into an ISO timestamp. `HH:MM` means the next time the
+ * local clock reads that (today if still ahead, otherwise tomorrow); anything
+ * else must parse as a date. Returns null when it is neither — the caller
+ * reports a usage error rather than guessing.
+ */
+export function resolveStartAt(raw: string, now: Date = new Date()): string | null {
+  const hm = /^(\d{1,2}):(\d{2})$/.exec(raw);
+  if (hm) {
+    const h = Number(hm[1]);
+    const min = Number(hm[2]);
+    if (h > 23 || min > 59) return null;
+    const d = new Date(now);
+    d.setHours(h, min, 0, 0);
+    if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1);
+    return d.toISOString();
+  }
+  const t = Date.parse(raw);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
 }

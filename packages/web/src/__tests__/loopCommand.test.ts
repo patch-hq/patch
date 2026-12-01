@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseLoopCommand } from '../lib/loopCommand.js';
+import { parseLoopCommand, resolveStartAt } from '../lib/loopCommand.js';
 
 describe('parseLoopCommand (02-host.md § Self-wake — /loop)', () => {
   it('recognises `/loop <interval> <message>` and returns both, unparsed', () => {
@@ -64,5 +64,34 @@ describe('parseLoopCommand (02-host.md § Self-wake — /loop)', () => {
       every: null,
       message: null,
     });
+  });
+});
+
+describe('/loop start flags', () => {
+  it('reads --in and --at ahead of the message', () => {
+    expect(parseLoopCommand('/loop 5m --in 1h check build')).toEqual({
+      isLoop: true,
+      every: '5m',
+      message: 'check build',
+      startIn: '1h',
+    });
+    expect(parseLoopCommand('/loop 1d --at 09:30 standup')).toEqual({
+      isLoop: true,
+      every: '1d',
+      message: 'standup',
+      startAt: '09:30',
+    });
+  });
+
+  it('resolves HH:MM to the next local occurrence', () => {
+    const now = new Date(2026, 11, 1, 10, 0, 0);
+    expect(new Date(resolveStartAt('11:15', now)!).getTime()).toBe(
+      new Date(2026, 11, 1, 11, 15).getTime(),
+    );
+    expect(new Date(resolveStartAt('09:00', now)!).getTime()).toBe(
+      new Date(2026, 11, 2, 9, 0).getTime(),
+    );
+    expect(resolveStartAt('25:00', now)).toBeNull();
+    expect(resolveStartAt('nonsense', now)).toBeNull();
   });
 });

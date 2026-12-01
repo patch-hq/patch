@@ -105,6 +105,20 @@ describe('ChatRoute — /loop command (02-host.md § Self-wake)', () => {
     expect(ws.send).not.toHaveBeenCalled();
   });
 
+  it('`/loop <interval> --in <delay> <message>` passes the start delay through', async () => {
+    seed();
+    renderChat();
+    typeAndSend('/loop 5m --in 1h check on the build');
+
+    await waitFor(() => {
+      expect(api.setLoop).toHaveBeenCalledWith('c1', {
+        every: '5m',
+        message: 'check on the build',
+        in: '1h',
+      });
+    });
+  });
+
   it('a bare `/loop` cancels via the API with `null`', async () => {
     seed();
     renderChat();

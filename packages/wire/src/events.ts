@@ -5859,10 +5859,15 @@ export const ChatLoopRequestEvent = z
         every: z.union([z.string(), z.number()]).optional(),
         /** ISO timestamp for a one-shot scheduled send (instead of `every`). */
         at: z.string().optional(),
+        /** Delay before a loop's first fire (with `every`; not with `at`). */
+        in: z.union([z.string(), z.number()]).optional(),
         notAfter: z.string().optional(),
       })
-      .refine((l) => (l.every === undefined) !== (l.at === undefined), {
-        message: "provide exactly one of 'every' or 'at'",
+      .refine((l) => l.every !== undefined || l.at !== undefined, {
+        message: "provide 'every' or 'at'",
+      })
+      .refine((l) => l.in === undefined || (l.every !== undefined && l.at === undefined), {
+        message: "'in' needs 'every' and cannot be combined with 'at'",
       })
       .nullable(),
   })

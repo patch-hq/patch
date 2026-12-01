@@ -99,7 +99,7 @@ import { linkSkillTokens } from '../lib/skillToken.js';
 import { parseGoalCommand } from '../lib/goalCommand.js';
 import { parseJobCommand, matchJob } from '../lib/jobCommand.js';
 import { parseReminderCommand } from '../lib/reminderCommand.js';
-import { parseLoopCommand } from '../lib/loopCommand.js';
+import { parseLoopCommand, resolveStartAt } from '../lib/loopCommand.js';
 import { parseClearCommand } from '../lib/clearCommand.js';
 import { parseModelCommand, matchModel } from '../lib/modelCommand.js';
 import { parseEffortCommand } from '../lib/effortCommand.js';
@@ -2022,10 +2022,26 @@ export function ChatRoute({
           pushError(failed('stopping loop'), undefined, (err as Error).message);
         });
       } else if (parsedLoop.message === null) {
-        pushError('usage: /loop <interval> <message>');
+        pushError('usage: /loop <interval> [--in <delay> | --at <HH:MM>] <message>');
+      } else if (parsedLoop.startIn !== undefined && parsedLoop.startAt !== undefined) {
+        pushError('/loop takes --in or --at, not both');
       } else {
+        let startAt: string | undefined;
+        if (parsedLoop.startAt !== undefined) {
+          const iso = resolveStartAt(parsedLoop.startAt);
+          if (iso === null) {
+            pushError(`/loop: can't read --at ${parsedLoop.startAt} (use HH:MM or a date)`);
+            return;
+          }
+          startAt = iso;
+        }
         void api
-          .setLoop(chatId, { every: parsedLoop.every, message: parsedLoop.message })
+          .setLoop(chatId, {
+            every: parsedLoop.every,
+            message: parsedLoop.message,
+            ...(parsedLoop.startIn !== undefined ? { in: parsedLoop.startIn } : {}),
+            ...(startAt !== undefined ? { at: startAt } : {}),
+          })
           .catch((err) => {
             pushError(failed('starting loop'), undefined, (err as Error).message);
           });

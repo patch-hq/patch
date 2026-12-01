@@ -468,15 +468,19 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     'patch_loop',
     {
       description:
-        'Arm a DURABLE recurring self-wake: the host delivers `message` back into THIS chat as a new turn every `every`, forever — no need to re-arm it yourself each time (that is `patch_wake_me`; this is for the fixed-cadence case where the interval never changes). Same underlying timer as `patch_wake_me` — one pending wake per chat, arming a loop REPLACES any pending wake_me/loop and vice versa. `every` is a duration ("10m", "1h30m", "90s", or seconds) — the first fire is one `every` from now, then every `every` thereafter. Optional `notAfter` (ISO 8601) stops the loop once a fire would land past it. Re-arming an identical loop (same message and cadence) keeps the existing schedule; a different one replaces it and the result reports what was replaced. Use `patch_wake_status` to check what is pending. Stop the loop with `patch_cancel_wake` — there is no separate stop tool.',
+        'Arm a DURABLE recurring self-wake: the host delivers `message` back into THIS chat as a new turn every `every`, forever — no need to re-arm it yourself each time (that is `patch_wake_me`; this is for the fixed-cadence case where the interval never changes). Same underlying timer as `patch_wake_me` — one pending wake per chat, arming a loop REPLACES any pending wake_me/loop and vice versa. `every` is a duration ("10m", "1h30m", "90s", or seconds) — by default the first fire is one `every` from now; set `startIn` (duration) or `startAt` (ISO 8601, at most one) to choose when it first fires, then every `every` thereafter. Optional `notAfter` (ISO 8601) stops the loop once a fire would land past it. Re-arming an identical loop (same message and cadence) keeps the existing schedule; a different one replaces it and the result reports what was replaced. Use `patch_wake_status` to check what is pending. Stop the loop with `patch_cancel_wake` — there is no separate stop tool.',
       inputSchema: {
         message: z.string().min(1),
         every: z.union([z.string(), z.number()]),
+        startIn: z.union([z.string(), z.number()]).optional(),
+        startAt: z.string().optional(),
         notAfter: z.string().optional(),
       },
     },
-    async ({ message, every, notAfter }) => {
+    async ({ message, every, startIn, startAt, notAfter }) => {
       const body: Record<string, unknown> = { chatId: callerChatId, message, every };
+      if (startIn !== undefined) body['in'] = startIn;
+      if (startAt !== undefined) body['at'] = startAt;
       if (notAfter !== undefined) body['notAfter'] = notAfter;
       const res = await uds<unknown>({ method: 'POST', path: '/internal/wake', body });
       return toolResult(res);

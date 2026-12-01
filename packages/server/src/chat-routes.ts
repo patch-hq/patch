@@ -2936,10 +2936,14 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
           message: z.string().min(1),
           every: z.union([z.string(), z.number()]).optional(),
           at: z.string().optional(),
+          in: z.union([z.string(), z.number()]).optional(),
           notAfter: z.string().optional(),
         })
-        .refine((l) => (l.every === undefined) !== (l.at === undefined), {
-          message: "provide exactly one of 'every' or 'at'",
+        .refine((l) => l.every !== undefined || l.at !== undefined, {
+          message: "provide 'every' or 'at'",
+        })
+        .refine((l) => l.in === undefined || (l.every !== undefined && l.at === undefined), {
+          message: "'in' needs 'every' and cannot be combined with 'at'",
         })
         .superRefine((l, ctx) => {
           if (l.every !== undefined) {
