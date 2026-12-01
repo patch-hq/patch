@@ -1389,9 +1389,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           extra: string[],
         ): VoiceSessionLike | null => {
           const local = agent.setups.local;
-          const model = localModelOf(local);
-          if (model === null)
-            throw new Error('audio server: the Local model was checked at session start');
+          // The price table's entry, when it has one: its reasoning effort. A listed model it does not know runs with the provider's defaults.
+          const priced = localModelOf(local);
           if (!opts.ttsFor) throw new Error('audio server: the Local voice agent needs ttsFor');
           const vad = buildVad();
           if (vad === null) return null;
@@ -1416,14 +1415,14 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             ttsBackend: local.tts.backend,
             ...(local.tts.voice !== undefined ? { voice: local.tts.voice } : {}),
             model: chatModel({
-              provider: model.provider,
-              model: model.id,
-              reasoningEffort: model.reasoningEffort,
-              apiKey: localModelKey(model.provider),
+              provider: local.model.provider,
+              model: local.model.id,
+              reasoningEffort: priced?.reasoningEffort,
+              apiKey: localModelKey(local.model.provider),
               ...(opts.cascadeFetch ? { fetchImpl: opts.cascadeFetch } : {}),
             }),
-            modelProvider: model.provider,
-            modelId: model.id,
+            modelProvider: local.model.provider,
+            modelId: local.model.id,
             ...(opts.loadTurnDetector
               ? { turnDetector: optionalTurnDetector(opts.loadTurnDetector, sessionLog) }
               : {}),

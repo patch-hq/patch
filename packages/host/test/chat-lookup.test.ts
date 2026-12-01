@@ -334,9 +334,9 @@ describe('open chats', () => {
     })),
   ];
 
-  test('the roster stays under about 4k characters with 7,000 hidden chats', async () => {
+  test('the roster lists every active chat and only counts the 7,000 hidden ones', async () => {
     const roster = openChatsRoster(account(20, 7_000), NOW);
-    expect(roster.length).toBeLessThan(4_100);
+    expect(roster.length).toBeLessThan(6_000);
     expect(roster).toContain('ACTIVE CHATS (19)');
     expect(roster).toContain('"Chat 19"');
     expect(roster).not.toContain('Chat 1"');
@@ -347,12 +347,12 @@ describe('open chats', () => {
     );
   });
 
-  test('a roster over its size cap says how many visible chats it left out', () => {
+  test('the roster is never cut: all 299 active chats are listed', () => {
     const roster = openChatsRoster(account(300, 5), NOW);
-    expect(roster.length).toBeLessThan(4_100);
-    expect(roster).toMatch(
-      /\n\d+ more active chats: use list_open_chats\nAlso 1 snoozed and 5 hidden chats\./,
-    );
+    expect(roster).toContain('ACTIVE CHATS (299)');
+    expect(roster).toContain('"Chat 299"');
+    expect(roster).not.toMatch(/more active chats/);
+    expect(roster).toMatch(/\nAlso 1 snoozed and 5 hidden chats\./);
   });
 
   test('the start roster is built from the server list and leaves the Manager out', async () => {
@@ -426,6 +426,48 @@ describe('chat_status', () => {
     expect(out).toContain('[01:37 UTC, 9 min ago] User: what should go in the north bed?');
     // Not today: the day comes with the time.
     expect(out).toContain('[Friday 7 September 23:46 UTC, 26 h ago]');
+  });
+
+  test('chat_status keeps every message and to-do whole, however many and however long', async () => {
+    const long = 'word '.repeat(400).trim();
+    const peek = vi.fn(async () => ({
+      todos: Array.from({ length: 9 }, (_, i) => ({ text: `todo ${i}`, status: 'pending' })),
+      lastMessages: Array.from({ length: 7 }, (_, i) => ({
+        role: 'assistant',
+        content: `m${i} ${long}`,
+        ts: NOW - 60_000,
+      })),
+    }));
+    const tools = createChatLookup({
+      now: () => NOW,
+      listChats: async () => CHATS,
+      listOpenChats: async () => OPEN_CHATS,
+      peekChat: peek,
+    });
+    const out = await tools.chatStatus('garden', CALLER);
+    expect(out).toContain('todo 8');
+    for (let i = 0; i < 7; i++) expect(out).toContain(`Agent: m${i} ${long}`);
+    expect(out).not.toContain('…');
+  });
+
+  test('find_chats lists every match, not the first few', async () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({
+      chatId: `x-${i}`,
+      name: `Invoice run ${i}`,
+      folder: '/x',
+      status: 'active',
+      hidden: false,
+      snoozed: false,
+      job: false,
+      chatStatus: 'idle',
+      lastUpdated: NOW - i * 60_000,
+    })) as ChatEntry[];
+    const { tools } = makeLookup(
+      async () => many,
+      async () => many,
+    );
+    const out = await tools.findChats('invoice', CALLER);
+    expect(out.match(/Invoice run \d+ = x-\d+/g)).toHaveLength(15);
   });
 
   test('the chat line and every message line carry a time', async () => {

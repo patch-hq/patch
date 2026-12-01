@@ -222,13 +222,29 @@ describe('readVoiceCatalog', () => {
     expect(fetchImpl.calls[0]).toContain('"authorization":"Bearer q-key"');
   });
 
-  test('Local agent models: each provider’s own list, kept to the priced table and to what it still lists', async () => {
+  test('Local agent models: every text chat model each provider’s own list returns, priced or not', async () => {
     const openai = await readVoiceCatalog('openai', 'o', {
       fetchImpl: fakeFetch({
-        '/v1/models': { data: [{ id: 'gpt-6-luna' }, { id: 'gpt-5.4-mini' }, { id: 'gpt-9-x' }] },
+        '/v1/models': {
+          data: [
+            { id: 'gpt-6-luna' },
+            { id: 'gpt-5.4-mini' },
+            { id: 'gpt-9-x' },
+            { id: 'text-embedding-3-small' },
+            { id: 'gpt-4o-mini-tts' },
+            { id: 'whisper-1' },
+            { id: 'gpt-image-1' },
+            { id: 'omni-moderation-latest' },
+            { id: 'gpt-realtime-2.1' },
+          ],
+        },
       }),
     });
-    expect(openai.localModels).toEqual([{ id: 'gpt-6-luna', label: 'GPT-6 Luna' }]);
+    expect(openai.localModels).toEqual([
+      { id: 'gpt-5.4-mini', label: 'gpt-5.4-mini' },
+      { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+      { id: 'gpt-9-x', label: 'gpt-9-x' },
+    ]);
 
     const gemini = await readVoiceCatalog('gemini', 'g', {
       fetchImpl: fakeFetch({
@@ -236,6 +252,11 @@ describe('readVoiceCatalog', () => {
           models: [
             {
               name: 'models/gemini-3.5-flash-lite',
+              supportedGenerationMethods: ['generateContent'],
+            },
+            {
+              name: 'models/gemini-9-new',
+              displayName: 'Gemini 9 New',
               supportedGenerationMethods: ['generateContent'],
             },
             {
@@ -248,6 +269,7 @@ describe('readVoiceCatalog', () => {
     });
     expect(gemini.localModels).toEqual([
       { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+      { id: 'gemini-9-new', label: 'Gemini 9 New' },
     ]);
 
     const groq = await readVoiceCatalog('groq', 'q', {
@@ -257,11 +279,16 @@ describe('readVoiceCatalog', () => {
             { id: 'openai/gpt-oss-120b', active: true },
             { id: 'openai/gpt-oss-20b', active: false },
             { id: 'llama-3.3-70b-versatile', active: true },
+            { id: 'whisper-large-v3', active: true },
+            { id: 'meta-llama/llama-guard-4-12b', active: true },
           ],
         },
       }),
     });
-    expect(groq.localModels).toEqual([{ id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Groq)' }]);
+    expect(groq.localModels).toEqual([
+      { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Groq)' },
+      { id: 'llama-3.3-70b-versatile', label: 'llama-3.3-70b-versatile' },
+    ]);
 
     const fetchImpl = fakeFetch({
       '/v1/models?limit=1000': {
@@ -276,6 +303,7 @@ describe('readVoiceCatalog', () => {
       localModels: [
         { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
         { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+        { id: 'claude-haiku-4-5', label: 'claude-haiku-4-5' },
       ],
     });
     expect(fetchImpl.calls[0]).toContain('"x-api-key":"a-key"');
@@ -403,9 +431,16 @@ describe('voiceAgentChoiceRefusal', () => {
       );
     });
 
-    test('a model Patch does not offer is refused; with no read on this host, the provider decides', () => {
-      expect(voiceAgentChoiceRefusal(local('gpt-5.4-mini'), undefined)).toMatch(
-        /gpt-5.4-mini is not one Patch offers for openai/,
+    test('a model with no price opens when the provider lists it; with no read on this host, the provider decides', () => {
+      expect(
+        voiceAgentChoiceRefusal(local('gpt-9-x'), {
+          at: 1,
+          localModels: [{ id: 'gpt-9-x', label: 'gpt-9-x' }],
+        }),
+      ).toBeNull();
+      expect(voiceAgentChoiceRefusal(local('gpt-5.4-nano'), undefined)).toBeNull();
+      expect(voiceAgentChoiceRefusal(local('gpt-5.4-nano'), { at: 1, localModels: [] })).toMatch(
+        /gpt-5.4-nano is no longer offered by OpenAI/,
       );
       expect(voiceAgentChoiceRefusal(local('gpt-6-luna'), undefined)).toBeNull();
       expect(voiceAgentChoiceRefusal(local('gpt-6-luna'), { at: 1, error: 'x' })).toBeNull();

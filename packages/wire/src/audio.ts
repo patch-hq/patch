@@ -12,12 +12,7 @@
 // surface voice modules import this file.
 
 import { z } from 'zod';
-import {
-  LOCAL_MODELS,
-  LocalModelProvider,
-  type LocalModel,
-  type VoiceAgentSetting,
-} from './voiceEngines.js';
+import { LOCAL_MODELS, LocalModelProvider, type VoiceAgentSetting } from './voiceEngines.js';
 import type { ProviderKeyId } from './provider-keys.js';
 import { LimitedProvider } from './providerLimit.js';
 import { MAX_VIDEO_FRAME_BASE64, VideoSource } from './voiceVideo.js';
@@ -275,7 +270,7 @@ export const VoiceCatalogEntry = z.object({
   speechVoices: z.array(CatalogItem).optional(),
   /** Speech to text models (Groq, ElevenLabs). */
   transcriptionModels: z.array(CatalogItem).optional(),
-  /** The provider's text models the Local voice agent offers: its own list narrowed to `LOCAL_MODELS` (OpenAI, Gemini, Anthropic, Groq). */
+  /** Every text chat model the provider's own list returned for the Local voice agent (OpenAI, Gemini, Anthropic, Groq); embeddings, speech, image, moderation and realtime-audio models are left out. */
   localModels: z.array(CatalogItem).optional(),
   error: z.string().optional(),
   /** Epoch ms of the read. */
@@ -329,34 +324,69 @@ export function voiceCatalogView(
   return { state: 'no-key' };
 }
 
+/** One model in the Local voice agent's picker. `offered` is false for the stored choice a provider's read no longer lists. */
+export interface LocalModelChoice {
+  provider: LocalModelProvider;
+  id: string;
+  label: string;
+  offered: boolean;
+}
+
+/** What a model is called: its name in `LOCAL_MODELS` when it has one, else the provider's own name for it. */
+export function localModelLabel(provider: LocalModelProvider, id: string, listed?: string): string {
+  return LOCAL_MODELS.find((m) => m.provider === provider && m.id === id)?.label ?? listed ?? id;
+}
+
+/** A choice as a picker shows it: the provider groups it, and a stored model its provider no longer lists says so. */
+export function localModelChoiceLabel(m: LocalModelChoice): string {
+  return `${CATALOG_PROVIDER_LABEL[m.provider]} · ${m.label}${m.offered ? '' : ' (no longer offered)'}`;
+}
+
 /**
  * The models Settings offers the Local voice agent: for each provider the
- * account holds a key for, the models that provider's own list returned (kept to
- * `LOCAL_MODELS`). A provider whose list is loading or failed contributes no
- * model and says why in `notes`. The model already chosen stays listed, so a
- * revoked key or a retired model shows as the choice that needs attention, never
- * as a silent switch.
+ * account holds a key for, every text chat model that provider's own list
+ * returned, in the provider's order of `LocalModelProvider.options`, each
+ * provider's models sorted by name. A provider whose list is loading or failed
+ * contributes no model and says why in `notes`. The model already chosen stays
+ * listed (marked not offered when a read that succeeded no longer lists it), so
+ * a revoked key or a retired model shows as the choice that needs attention,
+ * never as a silent switch.
  */
 export function localModelChoices(
   hosts: ReadonlyArray<CatalogHost>,
   accountKeys: VoiceKeys,
   chosen: { provider: LocalModelProvider; id: string },
-): { models: LocalModel[]; notes: string[] } {
-  const models: LocalModel[] = [];
+): { models: LocalModelChoice[]; notes: string[] } {
+  const models: LocalModelChoice[] = [];
   const notes: string[] = [];
   for (const provider of LocalModelProvider.options) {
-    if (accountKeys[provider] !== true) continue;
+    const group: LocalModelChoice[] = [];
     const view = voiceCatalogView(provider, hosts, accountKeys);
     const name = CATALOG_PROVIDER_LABEL[provider];
-    if (view.state === 'failed') notes.push(`Could not read ${name}'s models: ${view.message}`);
-    else if (view.state === 'loading') notes.push(`Loading ${name}'s models…`);
-    else if (view.state === 'ready') {
-      const listed = new Set((view.entry.localModels ?? []).map((m) => m.id));
-      models.push(...LOCAL_MODELS.filter((m) => m.provider === provider && listed.has(m.id)));
+    if (accountKeys[provider] === true) {
+      if (view.state === 'failed') notes.push(`Could not read ${name}'s models: ${view.message}`);
+      else if (view.state === 'loading') notes.push(`Loading ${name}'s models…`);
+      else if (view.state === 'ready') {
+        for (const m of view.entry.localModels ?? []) {
+          group.push({
+            provider,
+            id: m.id,
+            label: localModelLabel(provider, m.id, m.label),
+            offered: true,
+          });
+        }
+      }
     }
+    if (chosen.provider === provider && !group.some((m) => m.id === chosen.id)) {
+      group.push({
+        provider,
+        id: chosen.id,
+        label: localModelLabel(provider, chosen.id),
+        offered: view.state !== 'ready',
+      });
+    }
+    models.push(...group.sort((a, b) => a.label.localeCompare(b.label)));
   }
-  const current = LOCAL_MODELS.find((m) => m.provider === chosen.provider && m.id === chosen.id);
-  if (current !== undefined && !models.includes(current)) models.push(current);
   return { models, notes };
 }
 

@@ -336,9 +336,9 @@ export type LocalModelProvider = z.infer<typeof LocalModelProvider>;
  * million tokens. A provider's model list says nothing of speed, tool calling or
  * price, so this table is the one place that names the models suited to a spoken
  * front desk and maps each id to its price (spec/07 § The voice agent). What a
- * host offers is the provider's own live list narrowed to these: a model the
- * provider no longer lists is not offered, and one it lists that is not here
- * has no price, so is not offered either (cost is never guessed).
+ * host offers is the provider's own live list of text chat models, not this
+ * table: a model the provider lists that is not here is offered too, and a call
+ * on it costs "unknown" (cost is never guessed).
  */
 export interface LocalModel {
   provider: LocalModelProvider;
@@ -415,7 +415,7 @@ export const LocalSetup = z
   .object({
     /** Speech to text: any of the host's engines (`SpeechToTextEngine`). */
     stt: z.object({ engine: SpeechToTextEngine }).strict(),
-    /** The text model: its provider and one of {@link LOCAL_MODELS}. */
+    /** The text model: its provider and the id its provider lists. */
     model: z.object({ provider: LocalModelProvider, id: z.string().min(1) }).strict(),
     /** Text to speech: the host's engine (`TtsBackendId`) and a voice from its list; absent: the engine's own default. */
     tts: z.object({ backend: TtsBackendId, voice: z.string().min(1).optional() }).strict(),
@@ -425,7 +425,7 @@ export const LocalSetup = z
   .strict();
 export type LocalSetup = z.infer<typeof LocalSetup>;
 
-/** The local model `setup` names, or null when it is not one of {@link LOCAL_MODELS}. */
+/** The price table's entry for the model `setup` names, or null when {@link LOCAL_MODELS} has none (the model runs; its cost is unknown). */
 export function localModelOf(setup: LocalSetup): LocalModel | null {
   return (
     LOCAL_MODELS.find((m) => m.provider === setup.model.provider && m.id === setup.model.id) ?? null

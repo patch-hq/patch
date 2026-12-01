@@ -17,8 +17,8 @@ import {
   setupVoice,
   voiceChoices,
   engineSetupLine,
-  LOCAL_MODELS,
   localModelChoices,
+  localModelChoiceLabel,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
   hostedAgent,
@@ -592,15 +592,15 @@ function LocalAgentRows(): JSX.Element {
         }
         testid="voice-local-model-row"
       >
-        <Pills
+        <CatalogSelect
           label="Answers with"
-          options={models.map(modelKey)}
-          labels={Object.fromEntries(models.map((m) => [modelKey(m), m.label]))}
+          items={models.map((m) => ({ id: modelKey(m), label: localModelChoiceLabel(m) }))}
           value={modelKey(local.model)}
+          placeholder=""
           disabled={!loaded}
           testid="voice-local-model"
           onChange={(next) => {
-            const m = LOCAL_MODELS.find((x) => modelKey(x) === next)!;
+            const m = models.find((x) => modelKey(x) === next)!;
             write({ ...local, model: { provider: m.provider, id: m.id } });
           }}
         />

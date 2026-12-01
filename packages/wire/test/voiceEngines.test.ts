@@ -19,6 +19,7 @@ import {
   voiceCatalogView,
   LOCAL_MODELS,
   localModelChoices,
+  localModelChoiceLabel,
   localModelOf,
   setupVoice,
   hostedAgent,
@@ -334,7 +335,7 @@ describe('Local models from the providers’ own lists', () => {
     localModels: ids.map((id) => ({ id, label: id })),
   });
 
-  test('offers what each keyed provider’s list holds, from the one price table', () => {
+  test('offers what each keyed provider’s list holds, grouped by provider and sorted by name', () => {
     const { models, notes } = localModelChoices(
       host({
         anthropic: listing('claude-haiku-5-5', 'claude-sonnet-5-5'),
@@ -350,6 +351,7 @@ describe('Local models from the providers’ own lists', () => {
       'claude-sonnet-5-5',
       'openai/gpt-oss-20b',
     ]);
+    expect(models.every((m) => m.offered)).toBe(true);
     expect(notes).toEqual([]);
   });
 
@@ -375,25 +377,39 @@ describe('Local models from the providers’ own lists', () => {
     expect(models.map((m) => m.id)).toEqual(['openai/gpt-oss-20b']);
   });
 
-  test('the chosen model stays listed when its key is gone or the provider dropped it', () => {
-    expect(localModelChoices([], {}, chosen).models.map((m) => m.id)).toEqual(['gpt-6-luna']);
-    expect(
-      localModelChoices(host({ openai: listing() }), { openai: true }, chosen).models.map(
-        (m) => m.id,
-      ),
-    ).toEqual(['gpt-6-luna']);
+  test('the chosen model stays listed when its key is gone', () => {
+    const { models } = localModelChoices([], {}, chosen);
+    expect(models.map((m) => [m.id, m.offered])).toEqual([['gpt-6-luna', true]]);
   });
 
-  test('a model the provider lists that has no price is not offered', () => {
+  test('a chosen model a successful read no longer lists stays selected, marked no longer offered', () => {
+    const stale = { provider: 'openai' as const, id: 'gpt-5.4-nano' };
     const { models } = localModelChoices(
-      host({ openai: listing('gpt-9-unpriced') }),
+      host({ openai: listing('gpt-6-luna') }),
+      { openai: true },
+      stale,
+    );
+    expect(models.map((m) => [m.id, m.offered])).toEqual([
+      ['gpt-5.4-nano', false],
+      ['gpt-6-luna', true],
+    ]);
+    expect(localModelChoiceLabel(models[0]!)).toBe('OpenAI · gpt-5.4-nano (no longer offered)');
+  });
+
+  test('a model with no price is offered under the provider’s own name', () => {
+    const { models } = localModelChoices(
+      host({ openai: listing('gpt-6-luna', 'gpt-9-unpriced') }),
       { openai: true },
       chosen,
     );
-    expect(models.map((m) => m.id)).toEqual(['gpt-6-luna']);
+    expect(models.map((m) => m.id)).toEqual(['gpt-6-luna', 'gpt-9-unpriced']);
+    expect(models.map((m) => localModelChoiceLabel(m))).toEqual([
+      'OpenAI · GPT-6 Luna',
+      'OpenAI · gpt-9-unpriced',
+    ]);
   });
 
-  test('every model has a price, so a call is never costed as unknown', () => {
+  test('every model in the price table has a price', () => {
     for (const m of LOCAL_MODELS) {
       expect(m.usdPerMTok.input).toBeGreaterThan(0);
       expect(m.usdPerMTok.output).toBeGreaterThan(0);
