@@ -17,6 +17,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -789,6 +790,47 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
     }
   });
 
+  it('a watch re-run after a reboot that later dies on a plain restart is not taken for another reboot', async () => {
+    // `startedAt` stays put across a re-run, so the boot before the re-run
+    // still looked newer than it: every later death was re-run again.
+    const depsA = makeDeps();
+    const schedulerA = mkScheduler(depsA);
+    const rec = schedulerA.start({
+      chatId: 'c-rerun-once',
+      command: 'echo run-marker; sleep 30',
+      description: 'wait for pr',
+      timeoutSec: 600,
+      cwd: depsA.home,
+    });
+    schedulerA.dispose();
+    await flushUntil(() => readProgress(rec.outputFile).lastLine === 'run-marker');
+    process.kill(-rec.pid, 'SIGKILL');
+    await new Promise((r) => setTimeout(r, 5));
+    const bootTime = () => rec.startedAt + 2;
+    const shared = {
+      home: depsA.home,
+      dirForChat: depsA.dirForChat,
+      allChatIds: () => ['c-rerun-once'],
+      bootTime,
+    };
+    const depsB = makeDeps(shared);
+    const schedulerB = mkScheduler(depsB);
+    await flushUntil(() => depsB.delivered.length > 0);
+    const rerun = schedulerB.list('c-rerun-once')[0]!;
+    expect(rerun.rerunCount).toBe(1);
+    schedulerB.dispose();
+    process.kill(-rerun.pid, 'SIGKILL');
+    const depsC = makeDeps(shared);
+    const schedulerC = mkScheduler(depsC);
+    try {
+      await flushUntil(() => depsC.delivered.length > 0);
+      expect(depsC.delivered[0]!.message).toMatch(/host restarted.*NOT been re-run/s);
+      expect(schedulerC.list('c-rerun-once')[0]!.rerunCount).toBe(1);
+    } finally {
+      schedulerC.dispose();
+    }
+  });
+
   it('does not re-run a reboot-killed watch after a plain host restart', async () => {
     const depsA = makeDeps();
     const schedulerA = mkScheduler(depsA);
@@ -923,6 +965,44 @@ describe('WatchScheduler wakeOnMatch', () => {
       expect(scheduler.list('c-bad')).toEqual([]);
     } finally {
       scheduler.dispose();
+    }
+  });
+});
+
+describe('WatchScheduler poll — one failing watch', () => {
+  it('is logged and does not stop the others or escape the poll', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (r: unknown): void => {
+      unhandled.push(r);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    const deps = makeDeps();
+    const scheduler = mkScheduler(deps);
+    try {
+      // The first watch's output cannot be read (EISDIR stands in for EACCES).
+      const bad = scheduler.start({
+        chatId: 'bad',
+        command: 'sleep 5',
+        description: 'd',
+        timeoutSec: 600,
+        cwd: deps.home,
+        wakeOnMatch: 'x',
+      });
+      rmSync(bad.outputFile);
+      mkdirSync(bad.outputFile);
+      scheduler.start({
+        chatId: 'good',
+        command: 'true',
+        description: 'd',
+        timeoutSec: 600,
+        cwd: deps.home,
+      });
+      await flushUntil(() => deps.delivered.some((d) => d.chatId === 'good'));
+      expect(unhandled).toEqual([]);
+      scheduler.stop('bad', bad.taskId);
+    } finally {
+      scheduler.dispose();
+      process.off('unhandledRejection', onUnhandled);
     }
   });
 });

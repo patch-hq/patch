@@ -2,7 +2,7 @@
 // pending buffer + flush, cap enforcement.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -1658,6 +1658,33 @@ describe('JobDispatcher', () => {
       expect(runs).toHaveLength(1);
       expect(runs[0]?.status).toBe('dispatch-error');
       disp.close();
+    });
+
+    it('a resend that cannot be written is recorded as a dispatch-error, not thrown out of the timer', async () => {
+      // Thrown from the timer it exited the server, with the fire already
+      // taken off the waiting list and no run recorded.
+      const { logs, disp } = setup({ ackRetries: 2 });
+      const unhandled: unknown[] = [];
+      const onUncaught = (e: unknown): void => {
+        unhandled.push(e);
+      };
+      process.on('uncaughtException', onUncaught);
+      try {
+        disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+        chmodSync(join(dir, 'pending'), 0o500);
+        const deadline = Date.now() + 5000;
+        while (logs.readRuns(JOB_ID).length === 0 && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        expect(unhandled).toEqual([]);
+        const runs = logs.readRuns(JOB_ID);
+        expect(runs).toHaveLength(1);
+        expect(runs[0]?.status).toBe('dispatch-error');
+      } finally {
+        chmodSync(join(dir, 'pending'), 0o700);
+        process.off('uncaughtException', onUncaught);
+        disp.close();
+      }
     });
 
     it('releases a buffered backlog a few at a time, each answer freeing the next', async () => {

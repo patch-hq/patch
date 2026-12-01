@@ -779,6 +779,26 @@ describe('artifacts', () => {
       }
     });
 
+    it('a revocation torn by a crash does not bring revoked links back', async () => {
+      // The epoch was written in place and read with Number(): a crash mid-write
+      // left an empty file, Number('') is 0, and every link revoked since
+      // verified again.
+      const { built, hostLink, user } = await makeApp();
+      try {
+        await publish(hostLink, publishRequest());
+        const headers = { authorization: `Bearer ${await bearerFor(user)}` };
+        const share = '/api/chats/c1/artifact/a1/share';
+        const { url } = (
+          await built.app.inject({ method: 'POST', url: share, headers })
+        ).json() as { url: string };
+        await built.app.inject({ method: 'DELETE', url: share, headers });
+        writeFileSync(join(dir, 'artifacts', 'c1', 'a1.share-epoch'), '');
+        expect((await built.app.inject({ method: 'GET', url })).statusCode).not.toBe(200);
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('404s a share request for an artifact that does not exist', async () => {
       const { built, user } = await makeApp();
       try {

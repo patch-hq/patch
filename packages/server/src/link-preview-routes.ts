@@ -96,6 +96,71 @@ function isBlockedIpv6(addr: string): boolean {
   return (n & 0xfe00) === 0xfc00 || (n & 0xffc0) === 0xfe80;
 }
 
+type Fetched =
+  | { ok: true; res: Response; url: URL }
+  | { ok: false; status: number; error: string; message: string };
+
+/**
+ * Fetch `target`, walking redirects BY HAND so every hop goes through the same
+ * host check. With `redirect: 'follow'` the check only ever saw the URL the
+ * caller named, and a public URL that 302s to 127.0.0.1 or to the cloud
+ * metadata address was fetched anyway.
+ */
+async function fetchCheckingRedirects(
+  start: URL,
+  init: { signal: AbortSignal; headers: Record<string, string> },
+  logger: Pick<Logger, 'warn'>,
+): Promise<Fetched> {
+  let target = start;
+  let hop = 0;
+  for (;;) {
+    const res = await fetch(target.toString(), { ...init, redirect: 'manual' });
+    if (res.status < 300 || res.status > 399) return { ok: true, res, url: target };
+    const location = res.headers.get('location');
+    if (location === null) return { ok: true, res, url: target };
+    if (++hop > MAX_REDIRECTS) {
+      return {
+        ok: false,
+        status: 502,
+        error: 'fetch_failed',
+        message: `more than ${MAX_REDIRECTS} redirects`,
+      };
+    }
+    let next: URL;
+    try {
+      next = new URL(location, target);
+    } catch {
+      return {
+        ok: false,
+        status: 502,
+        error: 'fetch_failed',
+        message: 'upstream sent an unreadable Location',
+      };
+    }
+    if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+      return {
+        ok: false,
+        status: 400,
+        error: 'invalid_url',
+        message: 'only http/https URLs are supported',
+      };
+    }
+    if (isBlockedHost(next.hostname)) {
+      logger.warn(
+        { from: target.toString(), to: next.toString() },
+        'link-preview: refused a redirect into a blocked host',
+      );
+      return {
+        ok: false,
+        status: 400,
+        error: 'blocked_host',
+        message: 'this host cannot be previewed',
+      };
+    }
+    target = next;
+  }
+}
+
 // Matches the full <meta ...> tag first so `content` and `property`/`name`
 // can appear in either order, then pulls `content` out of just that tag.
 function extractMetaContent(
@@ -253,49 +318,21 @@ export function registerLinkPreviewRoutes(app: FastifyInstance, deps: LinkPrevie
       let res: Response;
       let html: string;
       try {
-        // Redirects are walked BY HAND so every hop goes through the same host
-        // check. With `redirect: 'follow'` the check only ever saw the URL the
-        // caller named, and a public page that 302s to 127.0.0.1 or to the cloud
-        // metadata address was fetched anyway.
-        let hop = 0;
-        for (;;) {
-          res = await fetch(target.toString(), {
+        const fetched = await fetchCheckingRedirects(
+          target,
+          {
             signal: controller.signal,
-            redirect: 'manual',
             headers: { accept: 'text/html', 'user-agent': 'Patch-LinkPreview/1.0' },
-          });
-          if (res.status < 300 || res.status > 399) break;
-          const location = res.headers.get('location');
-          if (location === null) break;
-          if (++hop > MAX_REDIRECTS) {
-            return reply
-              .code(502)
-              .send({ error: 'fetch_failed', message: `more than ${MAX_REDIRECTS} redirects` });
-          }
-          let next: URL;
-          try {
-            next = new URL(location, target);
-          } catch {
-            return reply
-              .code(502)
-              .send({ error: 'fetch_failed', message: 'upstream sent an unreadable Location' });
-          }
-          if (next.protocol !== 'http:' && next.protocol !== 'https:') {
-            return reply
-              .code(400)
-              .send({ error: 'invalid_url', message: 'only http/https URLs are supported' });
-          }
-          if (isBlockedHost(next.hostname)) {
-            deps.logger.warn(
-              { from: target.toString(), to: next.toString() },
-              'link-preview: refused a redirect into a blocked host',
-            );
-            return reply
-              .code(400)
-              .send({ error: 'blocked_host', message: 'this host cannot be previewed' });
-          }
-          target = next;
+          },
+          deps.logger,
+        );
+        if (!fetched.ok) {
+          return reply
+            .code(fetched.status)
+            .send({ error: fetched.error, message: fetched.message });
         }
+        res = fetched.res;
+        target = fetched.url;
         if (!res.ok) {
           return reply.code(502).send({ error: 'fetch_failed', message: `upstream ${res.status}` });
         }
@@ -355,11 +392,20 @@ export function registerLinkPreviewRoutes(app: FastifyInstance, deps: LinkPrevie
       let contentType: string;
       const chunks: Uint8Array[] = [];
       try {
-        res = await fetch(target.toString(), {
-          signal: controller.signal,
-          redirect: 'follow',
-          headers: { accept: 'image/*', 'user-agent': 'Patch-LinkPreview/1.0' },
-        });
+        const fetched = await fetchCheckingRedirects(
+          target,
+          {
+            signal: controller.signal,
+            headers: { accept: 'image/*', 'user-agent': 'Patch-LinkPreview/1.0' },
+          },
+          deps.logger,
+        );
+        if (!fetched.ok) {
+          return reply
+            .code(fetched.status)
+            .send({ error: fetched.error, message: fetched.message });
+        }
+        res = fetched.res;
         if (!res.ok) {
           return reply.code(502).send({ error: 'fetch_failed', message: `upstream ${res.status}` });
         }

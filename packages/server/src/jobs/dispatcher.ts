@@ -875,13 +875,26 @@ export class JobDispatcher {
     const timer = setTimeout(() => {
       const w = this.take(entry.chatId, entry.localId);
       if (!w) return;
+      let resendFailed: string | undefined;
       if (w.resend !== undefined && (w.resend.ackAttempt ?? 0) < this.ackRetries) {
-        this.resendUnanswered(w, w.resend);
-        return;
+        try {
+          this.resendUnanswered(w, w.resend);
+          return;
+        } catch (err) {
+          // Thrown from this timer it exited the server, with the fire already
+          // off the waiting list and no run recorded. It is a dispatch-error.
+          resendFailed = (err as Error).message;
+          this.logger.error(
+            { err, jobId: w.jobId, hostId: w.hostId },
+            'jobs: could not queue the fire to be sent again',
+          );
+        }
       }
       this.writeRun(w, {
         status: 'dispatch-error',
-        error: `no answer from host ${w.hostId ?? 'unknown'} within ${bound}ms — the fire was sent but never confirmed`,
+        error:
+          `no answer from host ${w.hostId ?? 'unknown'} within ${bound}ms — the fire was sent but never confirmed` +
+          (resendFailed !== undefined ? `, and it could not be queued again: ${resendFailed}` : ''),
       });
       this.logger.error(
         { jobId: w.jobId, hostId: w.hostId, chatId: w.chatId },

@@ -530,6 +530,16 @@ export class PatchWs {
     });
   }
 
+  /** Drop history asks that will not be answered (all, or one chat's), ending "loading earlier". */
+  private forgetHistoryAsks(chatId?: string): void {
+    for (const [requestId, ask] of this.historyAsks) {
+      if (chatId !== undefined && ask.chatId !== chatId) continue;
+      this.historyAsks.delete(requestId);
+      if (ask.kind === 'before')
+        useChatStore.getState().setHistoryLoadingEarlier(ask.chatId, false);
+    }
+  }
+
   /** The page before the earliest entry this surface holds, as the reader scrolls up. */
   loadEarlier(chatId: string): void {
     if (useChatStore.getState().historyLoadingEarlier[chatId]) return;
@@ -742,6 +752,9 @@ export class PatchWs {
       this.ws = null;
       this.stopHeartbeat();
       useChatStore.getState().clearReplaying();
+      // Nothing asked on this socket will be answered now. Left set, "loading
+      // earlier" never cleared and scrolling up loaded nothing until a reload.
+      this.forgetHistoryAsks();
       // Record WHY, before the early return — a close during teardown is still
       // the last thing that happened to this socket (spec/12 § Connection
       // diagnostics screen). A failed connect attempt fires 'close' too, which
@@ -880,6 +893,8 @@ export class PatchWs {
     // chunk, so the loading state ends here rather than sitting there forever.
     if (event.type === 'chat.error' && typeof event.chatId === 'string') {
       useChatStore.getState().setReplaying(event.chatId, false);
+      // A refusal (out of band, not a turn's recorded error) answers the ask.
+      if (event.seq < 0) this.forgetHistoryAsks(event.chatId);
     }
     // Heartbeat pong (patch/todo.md train-internet resilience): the server acks
     // every surface.heartbeat. The first ack arms the zombie-socket watchdog;

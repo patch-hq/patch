@@ -275,6 +275,16 @@ export class PatchWs {
     );
   }
 
+  /** Drop history asks that will not be answered (all, or one chat's), ending "loading earlier". */
+  private forgetHistoryAsks(chatId?: string): void {
+    for (const [requestId, ask] of this.historyAsks) {
+      if (chatId !== undefined && ask.chatId !== chatId) continue;
+      this.historyAsks.delete(requestId);
+      if (ask.kind === 'before')
+        useChatStore.getState().setHistoryLoadingEarlier(ask.chatId, false);
+    }
+  }
+
   /** The page before the earliest entry shown, as the reader scrolls up. */
   loadEarlier(chatId: string): void {
     if (!this.ws || this.ws.readyState !== 1) return;
@@ -400,9 +410,12 @@ export class PatchWs {
     if (timeline === undefined || timeline.length === 0) return -1;
     // Error rows are left out: a failed turn's error reaches every surface, so
     // it can be the only entry held for a chat never read, and counting it
-    // would put the cursor past the whole unseen history.
+    // would put the cursor past the whole unseen history. A reply still
+    // streaming is left out too: it holds the seq it will end on, ahead of
+    // entries not yet read.
     return timeline.reduce(
-      (max, e) => (e.kind !== 'error' && e.seq >= 0 && e.seq > max ? e.seq : max),
+      (max, e) =>
+        e.kind !== 'error' && e.streaming !== true && e.seq >= 0 && e.seq > max ? e.seq : max,
       -1,
     );
   }
@@ -616,6 +629,9 @@ export class PatchWs {
         this.ws = null;
         this.stopHeartbeat();
         useChatStore.getState().clearReplaying();
+        // Nothing asked on this socket will be answered now. Left set, "loading
+        // earlier" never cleared and scrolling up loaded nothing more.
+        this.forgetHistoryAsks();
       }
       // Record WHY, before the early return — a close during teardown is still
       // the last thing that happened to this socket (spec/12 § Connection
@@ -810,6 +826,8 @@ export class PatchWs {
     // chunk, so the loading state ends here rather than sitting there forever.
     if (event.type === 'chat.error' && typeof event.chatId === 'string') {
       useChatStore.getState().setReplaying(event.chatId, false);
+      // A refusal (out of band, not a turn's recorded error) answers the ask.
+      if (event.seq < 0) this.forgetHistoryAsks(event.chatId);
     }
     if (event.type === 'auth.ok') {
       this.positionSnapshotDue = true;

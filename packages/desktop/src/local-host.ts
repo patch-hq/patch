@@ -26,6 +26,8 @@ export interface LocalHostStatus {
   installed: boolean;
   /** This Mac's host identity, once it has one — how the SPA finds its row. */
   hostId: string | null;
+  /** Set when the identity file is there but cannot be read. */
+  identityError?: string;
 }
 
 export interface LocalHostInstallResult {
@@ -55,15 +57,27 @@ export function localHostStatus(
   const plists = serviceFiles(home, platform);
   const identityFile = join(home, '.patch', 'daemon-identity.json');
   let hostId: string | null = null;
+  let identityError: string | undefined;
   if (existsSync(identityFile)) {
-    const parsed = JSON.parse(readFileSync(identityFile, 'utf8')) as {
-      hostId?: unknown;
-      daemonId?: unknown; // written by a host that predates the rename; phase 3b drops it
-    };
-    const id = parsed.hostId ?? parsed.daemonId;
-    if (typeof id === 'string') hostId = id;
+    // A damaged file is reported, not thrown: thrown, it failed every "is a
+    // host installed" check and the quit handler with them.
+    try {
+      const parsed = JSON.parse(readFileSync(identityFile, 'utf8')) as {
+        hostId?: unknown;
+        daemonId?: unknown; // written by a host that predates the rename; phase 3b drops it
+      };
+      const id = parsed.hostId ?? parsed.daemonId;
+      if (typeof id === 'string') hostId = id;
+    } catch (err) {
+      identityError = `${identityFile} could not be read: ${(err as Error).message}`;
+      console.error(`local-host: ${identityError}`);
+    }
   }
-  return { installed: plists.some((p) => existsSync(p)), hostId };
+  return {
+    installed: plists.some((p) => existsSync(p)),
+    hostId,
+    ...(identityError !== undefined ? { identityError } : {}),
+  };
 }
 
 function passThrough(names: string[]): Record<string, string> {

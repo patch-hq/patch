@@ -58,9 +58,18 @@ export class SpeechEngineStore {
       },
     };
     if (!this.path) return;
-    mkdirSync(dirname(this.path), { recursive: true });
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.reports, null, 2), 'utf8');
-    renameSync(tmp, this.path);
+    // A failed write is logged, not thrown out of the socket handler (which
+    // exited the server); surfaces report again on their next connect.
+    try {
+      mkdirSync(dirname(this.path), { recursive: true });
+      const tmp = `${this.path}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.reports, null, 2), 'utf8');
+      renameSync(tmp, this.path);
+    } catch (err) {
+      this.opts.logger?.warn(
+        { err, path: this.path },
+        'speech-engines: could not write reports to disk',
+      );
+    }
   }
 }

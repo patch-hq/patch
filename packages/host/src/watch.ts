@@ -90,6 +90,8 @@ export const WatchRecord = z
     rerunOnReboot: z.boolean().optional(),
     /** How many times a reboot made the host re-run this watch. */
     rerunCount: z.number().int().nonnegative().optional(),
+    /** When the latest re-run started. A boot before it is not a reboot that killed it. */
+    rerunAt: z.number().int().optional(),
   })
   .passthrough();
 export type WatchRecord = z.infer<typeof WatchRecord>;
@@ -541,40 +543,51 @@ export class WatchScheduler {
       const records = this.list(chatId);
       if (!records.some((r) => r.status === 'running')) this.activeChats.delete(chatId);
       for (const listed of records) {
-        // `records` is a snapshot and earlier iterations awaited (deliveries can
-        // take a whole agent turn): re-read so a watch stopped since is left
-        // stopped, not overwritten with a stale 'running' record.
-        let rec = this.runningNow(listed);
-        if (!rec) continue;
-        if (
-          rec.timeoutSec !== undefined &&
-          this.deps.now() - rec.startedAt > rec.timeoutSec * 1000
-        ) {
-          await this.timeOut(rec);
-          continue;
-        }
-        const scanned = await this.wakeOnMatches(rec);
-        await this.checkInIfDue(scanned);
-        // The deliveries above may have let the agent stop the watch.
-        rec = this.runningNow(rec);
-        if (!rec) continue;
-        const handle = this.liveHandles.get(rec.taskId);
-        if (handle) {
-          // Node tracks a spawned child's exit internally regardless of
-          // whether an 'exit' listener is attached, so this read is exact —
-          // real exit code/signal — without this tick relying on that event
-          // ever having fired (the poll is still what NOTICES it).
-          if (handle.exitCode !== null || handle.signalCode !== null) {
-            this.liveHandles.delete(rec.taskId);
-            await this.complete(rec, handle.exitCode, handle.signalCode);
-          }
-          continue;
-        }
-        // Re-attached after a restart: no handle, just the bare pid.
-        if (!this.isOurProcess(rec)) {
-          await this.settleOrphan(rec);
+        // One record the host cannot read or write (EACCES, EMFILE) is that
+        // watch's failure, logged; escaping the interval callback it exited
+        // the host, and every chat on it, every three seconds after restart.
+        try {
+          await this.tickOne(listed);
+        } catch (err) {
+          this.deps.logger.error(
+            { chatId: listed.chatId, taskId: listed.taskId, err },
+            'watch: checking a running watch failed',
+          );
         }
       }
+    }
+  }
+
+  private async tickOne(listed: WatchRecord): Promise<void> {
+    // The tick's list is a snapshot and earlier records awaited (deliveries can
+    // take a whole agent turn): re-read so a watch stopped since is left
+    // stopped, not overwritten with a stale 'running' record.
+    let rec = this.runningNow(listed);
+    if (!rec) return;
+    if (rec.timeoutSec !== undefined && this.deps.now() - rec.startedAt > rec.timeoutSec * 1000) {
+      await this.timeOut(rec);
+      return;
+    }
+    const scanned = await this.wakeOnMatches(rec);
+    await this.checkInIfDue(scanned);
+    // The deliveries above may have let the agent stop the watch.
+    rec = this.runningNow(rec);
+    if (!rec) return;
+    const handle = this.liveHandles.get(rec.taskId);
+    if (handle) {
+      // Node tracks a spawned child's exit internally regardless of
+      // whether an 'exit' listener is attached, so this read is exact —
+      // real exit code/signal — without this tick relying on that event
+      // ever having fired (the poll is still what NOTICES it).
+      if (handle.exitCode !== null || handle.signalCode !== null) {
+        this.liveHandles.delete(rec.taskId);
+        await this.complete(rec, handle.exitCode, handle.signalCode);
+      }
+      return;
+    }
+    // Re-attached after a restart: no handle, just the bare pid.
+    if (!this.isOurProcess(rec)) {
+      await this.settleOrphan(rec);
     }
   }
 
@@ -622,7 +635,10 @@ export class WatchScheduler {
       return this.complete(rec, Number.isNaN(code) ? null : code, null);
     }
     const boot = this.bootTimeFn();
-    const rebooted = boot !== undefined && boot > rec.startedAt;
+    // Against the latest (re)start, not the first: `startedAt` stays put across
+    // a re-run (the timeout counts from it), so every later death of a re-run
+    // watch read as another reboot and was re-run again.
+    const rebooted = boot !== undefined && boot > (rec.rerunAt ?? rec.startedAt);
     if (rebooted && rec.rerunOnReboot !== false) return this.rerunAfterReboot(rec);
     const cause = rebooted
       ? process.platform === 'darwin'
@@ -690,6 +706,7 @@ export class WatchScheduler {
       pid: child.pid!,
       ...(pidStart !== undefined ? { pidStart } : {}),
       rerunCount: (rec.rerunCount ?? 0) + 1,
+      rerunAt: this.deps.now(),
       status: 'running',
     });
     this.liveHandles.set(rec.taskId, child);

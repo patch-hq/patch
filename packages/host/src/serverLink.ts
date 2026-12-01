@@ -107,7 +107,7 @@ export interface ServerLinkOptions {
   clientBuiltAt?: string;
   logger: Logger;
   /** Called for every authenticated inbound wire frame from the server. */
-  onFrame?: (event: WireEvent, send: (e: WireEvent) => void) => void;
+  onFrame?: (event: WireEvent, send: (e: WireEvent) => void) => void | Promise<void>;
   /**
    * Called once the server has accepted us (after `auth.ok`). The greeting
    * carries the account's host roster with presence, which this host
@@ -573,7 +573,21 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
         return;
       }
       // `host.online` is server-emitted bookkeeping; nothing to do here.
-      opts.onFrame?.(event, sendNow);
+      // One frame the host cannot handle is that frame's failure, logged with
+      // its type. Left to escape (a throw from the socket emitter, or the async
+      // handler's rejection) it exits the host and every chat on it.
+      const failed = (err: unknown): void => {
+        log.error(
+          { err, type: event.type },
+          'server-link: handling a frame from the server failed',
+        );
+      };
+      try {
+        const done = opts.onFrame?.(event, sendNow);
+        if (done instanceof Promise) done.catch(failed);
+      } catch (err) {
+        failed(err);
+      }
     });
 
     socket.on('close', (code: number, reason: Buffer) => {

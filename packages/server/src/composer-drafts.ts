@@ -96,12 +96,23 @@ export class ComposerDraftStore {
     return out;
   }
 
+  /**
+   * A write that fails (full disk, lost permission) is logged and the draft
+   * kept in memory: thrown, it escaped the socket handler and exited the server.
+   */
   private persist(): void {
     if (!this.path) return;
-    mkdirSync(dirname(this.path), { recursive: true });
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.drafts, null, 2), 'utf8');
-    renameSync(tmp, this.path);
+    try {
+      mkdirSync(dirname(this.path), { recursive: true });
+      const tmp = `${this.path}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.drafts, null, 2), 'utf8');
+      renameSync(tmp, this.path);
+    } catch (err) {
+      this.logger?.warn(
+        { err, path: this.path },
+        'composer-drafts: could not write drafts to disk',
+      );
+    }
   }
 
   private emit(change: ComposerDraftChange): void {

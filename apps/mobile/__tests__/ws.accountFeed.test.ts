@@ -125,6 +125,51 @@ describe('phone with the account feed', () => {
     ws.close();
   });
 
+  it('a page asked for earlier that never comes (socket dropped, or refused) does not leave loading stuck', () => {
+    let ws = connect();
+    FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
+    useChatStore.getState().applyEvent(msg('c1', 8) as never);
+    useChatStore.getState().setHistoryMore('c1', true);
+    ws.loadEarlier('c1');
+    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBe(true);
+    FakeWebSocket.last().close();
+    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBeUndefined();
+    ws.close();
+
+    ws = connect();
+    FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
+    ws.loadEarlier('c1');
+    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBe(true);
+    FakeWebSocket.last().emitMessage(
+      JSON.stringify({
+        type: 'chat.error',
+        chatId: 'c1',
+        error: { code: 'chat_not_found', message: 'no such chat' },
+        seq: -1,
+      }),
+    );
+    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBeUndefined();
+    ws.close();
+  });
+
+  it('asks for history from the last finished entry, not from a reply still streaming', () => {
+    // The phone comes back to a chat mid-turn: the streaming reply carries the
+    // seq it will END on, so counting it skipped everything between the last
+    // finished entry and the reply.
+    const ws = connect();
+    FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
+    useChatStore.getState().applyEvent(msg('c1', 5) as never);
+    useChatStore.getState().applyEvent({
+      type: 'chat.message_delta',
+      chatId: 'c1',
+      messageSeq: 900,
+      delta: 'typing',
+    } as never);
+    ws.requestHistory('c1');
+    expect(sent('chat.history_request')[0]).toMatchObject({ chatId: 'c1', after: 5 });
+    ws.close();
+  });
+
   it('tells the server with feed.follow when a chat it did not follow is opened, and not otherwise', () => {
     const ws = connect();
     FakeWebSocket.last().emitMessage(JSON.stringify(authOk));

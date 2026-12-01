@@ -127,8 +127,13 @@ describe('searchChats does not hold the event loop', () => {
 });
 
 describe('cross-host bridge: listing and search', () => {
-  function bridge() {
+  function bridge(opts: { brokenRegistry?: boolean } = {}) {
     const { chatRegistry, store } = setup();
+    if (opts.brokenRegistry) {
+      chatRegistry.list = () => {
+        throw new Error('EMFILE: too many open files');
+      };
+    }
     const sent: Array<{ hostId: string; event: WireEvent }> = [];
     let handler: ((e: WireEvent, from: string | null) => void) | undefined;
     const hostLink = {
@@ -161,6 +166,25 @@ describe('cross-host bridge: listing and search', () => {
       status: 'active',
       activity: 'idle',
     });
+  });
+
+  it('a search that fails is logged, not left as an unhandled rejection that exits the server', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (r: unknown): void => {
+      unhandled.push(r);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const b = bridge({ brokenRegistry: true });
+      b.feed(
+        { type: 'patch.search_chats.request', sourceChatId: 'x', query: 'greenhouse' } as WireEvent,
+        'host-a',
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 
   it('answers a search request to the asking host', async () => {

@@ -158,6 +158,13 @@ export function makeResolveOAuth(opts: {
 }): (
   accountId?: string,
 ) => Promise<{ ok: true; accessToken: string } | { ok: false; reason: string }> {
+  // One refresh at a time per credential. The refresh token rotates, so a
+  // second chat refreshing the same stale token at the same moment spent one
+  // the first had already used and was refused; it now shares the first's.
+  const refreshing = new Map<
+    string,
+    Promise<{ ok: true; accessToken: string } | { ok: false; reason: string }>
+  >();
   return async (accountId?: string) => {
     if (opts.sdkBackend === 'mock') {
       return { ok: true, accessToken: 'mock-oauth-token' };
@@ -182,27 +189,43 @@ export function makeResolveOAuth(opts: {
     // fallback; a refresh failure surfaces as `host.unauthenticated`.
     const now = opts.now?.() ?? Date.now();
     if (cred.refreshToken && isClaudeOAuthStale(cred, now)) {
+      const key = `${cred.sourcePath ?? ''}\u0000${cred.refreshToken}`;
+      const inFlight = refreshing.get(key);
+      if (inFlight) return inFlight;
+      const run = refreshOnce(cred.refreshToken, cred);
+      refreshing.set(key, run);
       try {
-        const rotated = await refreshClaudeOAuth(cred.refreshToken, opts.refreshOptions ?? {});
-        persistClaudeOAuth(cred, rotated, opts.persistOptions ?? {});
-        opts.logger?.info(
-          { source: cred.sourcePath, expiresAt: rotated.expiresAt },
-          'Claude OAuth token refreshed (was expiring) and persisted',
-        );
-        return { ok: true, accessToken: rotated.accessToken };
-      } catch (err) {
-        opts.logger?.error(
-          { err: (err as Error).message },
-          'Claude OAuth refresh failed; query will be refused (NO API-key fallback)',
-        );
-        return {
-          ok: false,
-          reason: `Claude OAuth token expired and refresh failed: ${(err as Error).message}. Re-run \`claude login\` on the host.`,
-        };
+        return await run;
+      } finally {
+        refreshing.delete(key);
       }
     }
     return { ok: true, accessToken: cred.accessToken };
   };
+
+  async function refreshOnce(
+    refreshToken: string,
+    cred: Parameters<typeof persistClaudeOAuth>[0],
+  ): Promise<{ ok: true; accessToken: string } | { ok: false; reason: string }> {
+    try {
+      const rotated = await refreshClaudeOAuth(refreshToken, opts.refreshOptions ?? {});
+      persistClaudeOAuth(cred, rotated, opts.persistOptions ?? {});
+      opts.logger?.info(
+        { source: cred.sourcePath, expiresAt: rotated.expiresAt },
+        'Claude OAuth token refreshed (was expiring) and persisted',
+      );
+      return { ok: true, accessToken: rotated.accessToken };
+    } catch (err) {
+      opts.logger?.error(
+        { err: (err as Error).message },
+        'Claude OAuth refresh failed; query will be refused (NO API-key fallback)',
+      );
+      return {
+        ok: false,
+        reason: `Claude OAuth token expired and refresh failed: ${(err as Error).message}. Re-run \`claude login\` on the host.`,
+      };
+    }
+  }
 }
 
 /**

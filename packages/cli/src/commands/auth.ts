@@ -10,15 +10,9 @@ import { signInByApproval } from '../signin.js';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 import { credentialFilePath, identityFilePath, loadConfig } from '../config.js';
-import {
-  ensureConfigDir,
-  loadOrCreateIdentity,
-  readIdentity,
-  writeCredential,
-  writeIdentity,
-} from '../auth.js';
+import { ensureConfigDir, loadOrCreateIdentity, writeCredential, writeIdentity } from '../auth.js';
 import { RestClient } from '../transport/rest.js';
-import { generateUserKeypair, verifySurfaceCredential } from '@patch/auth';
+import { verifySurfaceCredential } from '@patch/auth';
 
 export function registerAuthCommands(program: Command): void {
   const auth = program.command('auth').description('Identity / pairing ops');
@@ -115,13 +109,9 @@ export function registerAuthCommands(program: Command): void {
       await run(opts, async () => {
         ensureConfigDir();
         // 1. Generate or reuse identity.
-        let kp;
-        try {
-          kp = readIdentity();
-        } catch {
-          kp = generateUserKeypair();
-          writeIdentity(kp);
-        }
+        // Created only when there is none: any read error used to be taken as
+        // "missing", and a damaged key was overwritten with a new one.
+        const kp = loadOrCreateIdentity();
 
         // 2. Bootstrap the account on the server.
         //
