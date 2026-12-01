@@ -8,7 +8,7 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { renderRN, hasText } from './testUtils/render';
+import { renderRN, hasText, findHost, byTestId, actSync } from './testUtils/render';
 import { usePresenceStore } from '../src/stores/presenceStore';
 
 vi.mock('expo-camera', () => ({
@@ -28,6 +28,16 @@ describe('the pairing screen after a refusal', () => {
     const tree = renderRN(<Pair />);
     expect(hasText(tree.root, 'signed out')).toBe(true);
     expect(hasText(tree.root, 'invalid credential')).toBe(true);
+  }, 30_000);
+
+  it('says it on the scanner too', async () => {
+    usePresenceStore.getState().setAuthRejected('invalid credential');
+    const Pair = (await import('../app/pair')).default;
+    const tree = renderRN(<Pair />);
+    actSync(() => {
+      findHost(tree.root, byTestId('pair-scan')).props.onPress();
+    });
+    expect(hasText(tree.root, 'signed out')).toBe(true);
   });
 
   it('says nothing of the sort on an ordinary first-time pairing', async () => {

@@ -25,7 +25,13 @@ import {
   actAsync,
 } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
+import {
+  __getLastAlert,
+  __clearLastAlert,
+  __getShared,
+  __resetShare,
+  __pressBack,
+} from './stubs/react-native';
 import { __setCameraPermission } from './stubs/expo-camera';
 
 const { pairCompleteMock } = vi.hoisted(() => ({ pairCompleteMock: vi.fn() }));
@@ -45,6 +51,15 @@ const { bootstrapMock, teardownMock } = vi.hoisted(() => ({
 vi.mock('../src/lib/bootstrap', () => ({ bootstrap: bootstrapMock, teardown: teardownMock }));
 import Pair from '../app/pair';
 
+// The camera opens only from Scan code on the welcome screen.
+function renderScanner(): ReturnType<typeof renderRN> {
+  const r = renderRN(<Pair />);
+  actSync(() => {
+    findHost(r.root, byTestId('pair-scan')).props.onPress();
+  });
+  return r;
+}
+
 const NONCE_URL = 'patch-pair://patch.example.dev?nonce=abc123';
 
 beforeEach(() => {
@@ -57,22 +72,76 @@ beforeEach(() => {
   saveCredentialMock.mockReset();
 });
 
+describe('Pair — welcome screen', () => {
+  it('opens on the welcome screen, not the camera, whatever the permission', () => {
+    for (const perm of [null, { granted: false }, { granted: true }]) {
+      __setCameraPermission(perm);
+      const r = renderRN(<Pair />);
+      expect(findHost(r.root, byTestId('pair-welcome'))).toBeTruthy();
+      expect(() => findHost(r.root, byType('CameraView'))).toThrow();
+    }
+  });
+
+  it('says what Patch is and the two steps', () => {
+    const r = renderRN(<Pair />);
+    expect(hasText(r.root, 'Patch')).toBe(true);
+    expect(
+      hasText(r.root, 'AI agents that run on your computer. Follow and answer them from here.'),
+    ).toBe(true);
+    expect(hasText(r.root, 'Install Patch on your computer')).toBe(true);
+    expect(hasText(r.root, 'patchhq.dev')).toBe(true);
+    expect(hasText(r.root, 'Pair this phone')).toBe(true);
+    expect(hasText(r.root, 'Scan the code your computer shows')).toBe(true);
+    expect(hasText(r.root, 'Scan code')).toBe(true);
+    expect(hasText(r.root, 'Share the link')).toBe(true);
+  });
+
+  it('Scan code opens the camera and Android back returns to the welcome screen', () => {
+    __setCameraPermission({ granted: true });
+    const r = renderScanner();
+    expect(findHost(r.root, byType('CameraView'))).toBeTruthy();
+    actSync(() => {
+      expect(__pressBack()).toBe(true);
+    });
+    expect(findHost(r.root, byTestId('pair-welcome'))).toBeTruthy();
+  });
+
+  it('Share the link hands the site address to the share sheet', async () => {
+    __resetShare();
+    const r = renderRN(<Pair />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('pair-share')).props.onPress();
+    });
+    expect(__getShared()).toEqual([{ message: 'https://patchhq.dev' }]);
+  });
+
+  it('a share that fails says so', async () => {
+    __resetShare(new Error('no share targets'));
+    const r = renderRN(<Pair />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('pair-share')).props.onPress();
+    });
+    expect(__getLastAlert()?.title).toBe('Could not share');
+    __resetShare();
+  });
+});
+
 describe('Pair — permission states', () => {
   it('shows a blank loading view while permission is not yet decided (perm === null)', () => {
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     expect(findHost(r.root, byTestId('pair-permission-loading'))).toBeTruthy();
   });
 
   it('shows the "grant access" prompt when permission was denied', () => {
     __setCameraPermission({ granted: false });
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     expect(hasText(r.root, 'Camera permission needed')).toBe(true);
     expect(hasText(r.root, 'Grant camera access')).toBe(true);
   });
 
   it('tapping "Grant camera access" requests permission and re-renders the camera once granted', () => {
     __setCameraPermission({ granted: false });
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     const grantButton = findHost(
       r.root,
       (i) => byType('Pressable')(i) && textOf(i) === 'Grant camera access',
@@ -86,9 +155,10 @@ describe('Pair — permission states', () => {
 
   it('renders the CameraView + instructions once permission is granted', () => {
     __setCameraPermission({ granted: true });
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     expect(findHost(r.root, byType('CameraView'))).toBeTruthy();
-    expect(hasText(r.root, 'Pair this device')).toBe(true);
+    expect(hasText(r.root, 'On your computer')).toBe(true);
+    expect(hasText(r.root, 'Settings → Linked devices → Link a device')).toBe(true);
   });
 });
 
@@ -99,7 +169,7 @@ describe('Pair — scan handling', () => {
 
   it('a successful scan pairs, saves the credential, and navigates to the chats tab', async () => {
     pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     const camera = findHost(r.root, byType('CameraView'));
     await actAsync(async () => {
       await (camera.props as { onBarcodeScanned: (r: { data: string }) => void }).onBarcodeScanned({
@@ -125,7 +195,7 @@ describe('Pair — scan handling', () => {
         resolvePair = resolve;
       }),
     );
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     const camera = findHost(r.root, byType('CameraView'));
     // First scan: `setScanned(true)` runs synchronously before the first
     // await inside onScan, so a sync act() flushes it — `scanned` is true
@@ -148,7 +218,7 @@ describe('Pair — scan handling', () => {
 
   it('the camera reporting the same code twice in one frame pairs once (the nonce is single-use)', async () => {
     pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     const camera = findHost(r.root, byType('CameraView'));
     const scan = (camera.props as { onBarcodeScanned: (r: { data: string }) => void })
       .onBarcodeScanned;
@@ -161,7 +231,7 @@ describe('Pair — scan handling', () => {
   });
 
   it('an invalid QR payload surfaces an Alert and re-arms scanning (no fallback)', async () => {
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     const camera = findHost(r.root, byType('CameraView'));
     await actAsync(async () => {
       await (camera.props as { onBarcodeScanned: (r: { data: string }) => void }).onBarcodeScanned({
@@ -186,7 +256,7 @@ describe('Pair — scan handling', () => {
 
   it('a pairComplete network failure surfaces via Alert.alert', async () => {
     pairCompleteMock.mockRejectedValue(new Error('nonce expired'));
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     const camera = findHost(r.root, byType('CameraView'));
     await actAsync(async () => {
       await (camera.props as { onBarcodeScanned: (r: { data: string }) => void }).onBarcodeScanned({
@@ -217,14 +287,14 @@ describe('Pair — where the code says the server is', () => {
   it('takes a direct server from the code and keeps it once pairing has worked', async () => {
     const { getRoute } = await import('../src/config');
     pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
-    await scan(renderRN(<Pair />), 'patch-pair://my-server.example.com?nonce=n1');
+    await scan(renderScanner(), 'patch-pair://my-server.example.com?nonce=n1');
     expect(getRoute()).toEqual({ kind: 'direct', url: 'https://my-server.example.com' });
   });
 
   it('reads plain http from the code', async () => {
     const { getRoute } = await import('../src/config');
     pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
-    await scan(renderRN(<Pair />), 'patch-pair://192.168.1.20:3000?nonce=n1&s=http');
+    await scan(renderScanner(), 'patch-pair://192.168.1.20:3000?nonce=n1&s=http');
     expect(getRoute()).toEqual({ kind: 'direct', url: 'http://192.168.1.20:3000' });
   });
 
@@ -232,7 +302,7 @@ describe('Pair — where the code says the server is', () => {
     const { getRoute } = await import('../src/config');
     pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
     await scan(
-      renderRN(<Pair />),
+      renderScanner(),
       'patch-pair://?nonce=n1&relay=wss%3A%2F%2Frelay.example.com&ch=chan&pk=key',
     );
     expect(getRoute()).toEqual({
@@ -248,7 +318,7 @@ describe('Pair — where the code says the server is', () => {
       during = getServerUrl();
       throw new Error('expired');
     });
-    await scan(renderRN(<Pair />), 'patch-pair://other.example.com?nonce=n1');
+    await scan(renderScanner(), 'patch-pair://other.example.com?nonce=n1');
     expect(during).toBe('https://other.example.com');
     expect(getRoute()).toEqual({ kind: 'direct', url: 'https://patch.test' });
     expect(__getLastAlert()?.message).toBe('expired');
@@ -258,13 +328,13 @@ describe('Pair — where the code says the server is', () => {
     const { getRoute, clearRoute } = await import('../src/config');
     clearRoute();
     pairCompleteMock.mockRejectedValue(new Error('expired'));
-    await scan(renderRN(<Pair />), 'patch-pair://other.example.com?nonce=n1');
+    await scan(renderScanner(), 'patch-pair://other.example.com?nonce=n1');
     expect(getRoute()).toBeNull();
   });
 
   it('refuses a code that names neither a server nor a relay', async () => {
     pairCompleteMock.mockResolvedValue({ credential: 'x' });
-    await scan(renderRN(<Pair />), 'patch-pair://?nonce=n1');
+    await scan(renderScanner(), 'patch-pair://?nonce=n1');
     expect(__getLastAlert()?.message).toMatch(/neither a server nor a relay/);
     expect(pairCompleteMock).not.toHaveBeenCalled();
   });
@@ -273,7 +343,7 @@ describe('Pair — where the code says the server is', () => {
 it('restarts app services after a replacement server is paired', async () => {
   __setCameraPermission({ granted: true });
   pairCompleteMock.mockResolvedValue({ credential: 'new.credential.sig' });
-  const r = renderRN(<Pair />);
+  const r = renderScanner();
   await actAsync(async () => {
     findHost(r.root, byType('CameraView')).props.onBarcodeScanned({ data: NONCE_URL });
   });
@@ -291,20 +361,25 @@ describe('Pair — pasting a code when there is no server yet', () => {
 
   it('offers the paste field while camera permission is denied', () => {
     __setCameraPermission({ granted: false });
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     expect(findHost(r.root, byTestId('pair-code-input'))).toBeTruthy();
   });
 
-  it('offers the paste field beside the camera', () => {
+  it('offers the paste field beside the camera once Paste a code instead is tapped', () => {
     __setCameraPermission({ granted: true });
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
+    expect(hasText(r.root, 'Paste a code instead')).toBe(true);
+    expect(() => findHost(r.root, byTestId('pair-code-input'))).toThrow();
+    actSync(() => {
+      findHost(r.root, byTestId('pair-paste-open')).props.onPress();
+    });
     expect(findHost(r.root, byTestId('pair-code-input'))).toBeTruthy();
   });
 
   it('pairs from a pasted code exactly as a scan would', async () => {
     __setCameraPermission({ granted: false });
     pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     paste(r, `  ${NONCE_URL}\n`);
     await actAsync(async () => {
       findHost(r.root, byTestId('pair-code-submit')).props.onPress();
@@ -315,7 +390,7 @@ describe('Pair — pasting a code when there is no server yet', () => {
 
   it('surfaces a pasted code that is not a pairing code', async () => {
     __setCameraPermission({ granted: false });
-    const r = renderRN(<Pair />);
+    const r = renderScanner();
     paste(r, 'hello');
     await actAsync(async () => {
       findHost(r.root, byTestId('pair-code-submit')).props.onPress();

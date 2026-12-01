@@ -214,6 +214,24 @@ export function __resetLinkingOpenedUrls(): void {
 
 // ── Dimensions ────────────────────────────────────────────────────────────
 let _window = { width: 400, height: 800, scale: 2, fontScale: 1 };
+// Share sheet: records the payloads handed to it; a test can make it reject.
+const _shared: Array<{ message?: string }> = [];
+let _shareError: Error | null = null;
+export const Share = {
+  async share(content: { message?: string }): Promise<{ action: string }> {
+    if (_shareError) throw _shareError;
+    _shared.push(content);
+    return { action: 'sharedAction' };
+  },
+};
+export function __getShared(): Array<{ message?: string }> {
+  return _shared;
+}
+export function __resetShare(error: Error | null = null): void {
+  _shared.length = 0;
+  _shareError = error;
+}
+
 export const Dimensions = {
   get(_which: 'window' | 'screen'): {
     width: number;
