@@ -1,0 +1,120 @@
+import React from 'react';
+import type { ChatRow } from '../../stores/types';
+import {
+  type ChatEventEntry,
+  type VoiceHandoffView,
+  isLocalIdSettled,
+  useChatStore,
+} from '../../stores/chatStore';
+import { NO_TIMELINE } from './shared';
+import { answerSeqsOf } from '../../lib/voiceHandoff';
+import { branchPointsOf } from '../../lib/branchPoints';
+import { deriveBadge } from '../../stores/types';
+import { editQueuedMessage } from '../../lib/queuedActions';
+import { getComposerDraft, setComposerDraft } from '../../lib/composerDraft';
+import { groupToolRuns, insertSnoozeDividers } from '../../lib/toolSummary';
+import { isQuestionRowCoveredByCard } from '../../lib/askUserQuestion';
+import { useUiStore } from '../../stores/uiStore';
+
+const EMPTY_HANDOFFS: Record<number, VoiceHandoffView> = {};
+
+/**
+ * The rows the list draws (spec/15 § Chat detail): tool calls folded into one row, an AskUserQuestion
+ * already shown by its question card dropped. Queued turns (spec/04 ## Message queueing) are held apart
+ * and drawn last, below the working indicator, so their position reads as not yet sent.
+ */
+export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
+  const timeline = useChatStore((s) => s.timelines[chatId]) ?? NO_TIMELINE;
+  const queuedEntries = React.useMemo(() => timeline.filter((e) => e.queued === true), [timeline]);
+  const liveTimeline = React.useMemo(
+    () => (queuedEntries.length === 0 ? timeline : timeline.filter((e) => e.queued !== true)),
+    [timeline, queuedEntries],
+  );
+  const visibleTimeline = React.useMemo(
+    () => liveTimeline.filter((e) => !isQuestionRowCoveredByCard(e, liveTimeline)),
+    [liveTimeline],
+  );
+  // The queued message whose editor is open and what is typed in it. Held here, not in the row, so an
+  // edit that loses the race with the message starting can still be handed to the composer (§ Edit).
+  const [queuedEdit, setQueuedEdit] = React.useState<{ localId: string; text: string } | null>(
+    null,
+  );
+  React.useEffect(() => setQueuedEdit(null), [chatId]);
+  React.useEffect(() => {
+    if (!queuedEdit) return;
+    const still = timeline.find((e) => e.kind === 'message' && e.localId === queuedEdit.localId);
+    if (still?.queued) return;
+    useUiStore
+      .getState()
+      .pushError(
+        still || isLocalIdSettled(chatId, queuedEdit.localId)
+          ? 'That message had already been sent — your edit is in the composer.'
+          : 'That message was removed from the queue — your edit is in the composer.',
+      );
+    const held = getComposerDraft(chatId);
+    setComposerDraft(chatId, held.length > 0 ? `${held}\n${queuedEdit.text}` : queuedEdit.text);
+    setQueuedEdit(null);
+  }, [timeline, queuedEdit, chatId]);
+  const onQueuedDraft = React.useCallback((localId: string, text: string | null): void => {
+    setQueuedEdit(text === null ? null : { localId, text });
+  }, []);
+  const onEditQueued = React.useCallback(
+    (entry: ChatEventEntry, text: string): void => {
+      setQueuedEdit(null);
+      editQueuedMessage(chatId, entry, text);
+    },
+    [chatId],
+  );
+  const snoozeRecords = row?.snoozeRecords;
+  const chatModelForRows = row?.model;
+  // spec/15 § Chat detail — hand-off rows: each hand-off's state, by its own message's seq.
+  const voiceHandoffs = useChatStore((s) => s.voiceHandoffs[chatId] ?? EMPTY_HANDOFFS);
+  const rows = React.useMemo(() => {
+    // spec/04 § Forking — edit and side thread only where the fork would succeed.
+    const points = branchPointsOf(visibleTimeline, chatModelForRows);
+    // The chat's agent's answers are drawn inside their hand-off's row, not again below.
+    const answers = answerSeqsOf(voiceHandoffs);
+    const drawn = visibleTimeline.filter(
+      (e) => !(e.kind === 'message' && e.role === 'assistant' && answers.has(e.seq)),
+    );
+    return insertSnoozeDividers(groupToolRuns(drawn), snoozeRecords).map((r) => {
+      if (r.kind !== 'entry') return r;
+      const point = points.get(r.entry.seq);
+      const handoff = r.entry.voiceHandoff ? voiceHandoffs[r.entry.seq] : undefined;
+      return {
+        ...r,
+        ...(point ? { branchPoint: point } : {}),
+        ...(handoff ? { handoff } : {}),
+      };
+    });
+  }, [visibleTimeline, snoozeRecords, chatModelForRows, voiceHandoffs]);
+  // FlatList `inverted` wants newest-first; `rows` stays chronological for everything else.
+  const invertedRows = React.useMemo(() => [...rows].reverse(), [rows]);
+  // The agent is composing a reply: show the typing indicator until the turn produces its first
+  // assistant-side event after the user's last message (the row's `activity` can lag behind it).
+  // Over the live transcript only: a queued turn has not started.
+  const assistantResponded = React.useMemo(() => {
+    const lastUserIdx = liveTimeline.reduce(
+      (idx, e, i) => (e.kind === 'message' && e.role === 'user' ? i : idx),
+      -1,
+    );
+    return liveTimeline.some(
+      (e, i) =>
+        i > lastUserIdx &&
+        (e.kind === 'tool_call' ||
+          e.kind === 'tool_result' ||
+          (e.kind === 'message' && e.role === 'assistant')),
+    );
+  }, [liveTimeline]);
+  const working = row ? deriveBadge(row) === 'working' && !assistantResponded : false;
+  return {
+    timeline,
+    queuedEntries,
+    visibleTimeline,
+    invertedRows,
+    working,
+    queuedEdit,
+    onQueuedDraft,
+    onEditQueued,
+  };
+}
