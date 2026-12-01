@@ -75,6 +75,24 @@ describe('viewing a chat', async () => {
     expect(markNotificationsRead).toHaveBeenCalledTimes(2);
   });
 
+  // A chat open in a window nobody can see is not being looked at: its
+  // notification stays unread until the window is back on screen.
+  it('does not mark read while the window is hidden, and does once it is shown', async () => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    try {
+      useNotificationsStore.setState({ items: [entry('a', 'c1', null)] as never });
+      renderHook(() => useMarkChatNotificationsRead('c1'));
+      expect(markNotificationsRead).not.toHaveBeenCalled();
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(markNotificationsRead).toHaveBeenCalledWith({ ids: ['a'] });
+    } finally {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    }
+  });
+
   it('leaves other chats alone', () => {
     useNotificationsStore.setState({ items: [entry('b', 'c2', null)] as never });
     renderHook(() => useMarkChatNotificationsRead('c1'));

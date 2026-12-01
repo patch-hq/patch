@@ -1,0 +1,56 @@
+// A browser tab's own notification (spec/09 § `### desktop`): clicking one goes
+// to what it is about, the same places the desktop app's toast goes.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { showBrowserNotification } from '../lib/browserNotifications.js';
+import { useBatchStore } from '../stores/batchStore.js';
+
+let last: { onclick: (() => void) | null } | null;
+
+beforeEach(() => {
+  last = null;
+  useBatchStore.getState().setMode('chats');
+  class FakeNotification {
+    static permission = 'granted';
+    onclick: (() => void) | null = null;
+    constructor() {
+      last = this;
+    }
+    close(): void {}
+  }
+  vi.stubGlobal('Notification', FakeNotification);
+  window.history.pushState({}, '', '/app/chats/somewhere');
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function click(payload: { chatId: string; kind?: string }): string {
+  showBrowserNotification({ body: 'b', ...payload });
+  last?.onclick?.();
+  return window.location.pathname;
+}
+
+describe('clicking a browser notification', () => {
+  it('opens the chat it is about', () => {
+    expect(click({ chatId: 'c1' })).toBe('/app/chats/c1');
+  });
+
+  it('opens the batch view for a batch check-in', () => {
+    expect(click({ chatId: 'batch_ready', kind: 'batch' })).toBe('/app/chats/somewhere');
+    expect(useBatchStore.getState().mode).toBe('batch');
+  });
+
+  it('opens Settings → Usage for an expired sign-in', () => {
+    expect(click({ chatId: 'x', kind: 'sign-in' })).toBe('/app/settings/usage');
+  });
+
+  it('opens Settings → Hosts for a host health warning', () => {
+    expect(click({ chatId: 'x', kind: 'host-health' })).toBe('/app/settings/hosts');
+  });
+
+  it('opens nothing for a sign-in request', () => {
+    expect(click({ chatId: 'signin-request', kind: 'signin-request' })).toBe(
+      '/app/chats/somewhere',
+    );
+  });
+});
