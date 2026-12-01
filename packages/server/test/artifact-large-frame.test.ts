@@ -70,7 +70,16 @@ describe('large artifact frames over the real host socket', () => {
       ws.once('open', () => resolve());
       ws.once('error', reject);
     });
-    ws.send(encode({ type: 'hello', clientType: 'host', clientVersion: '1', auth: daemonKey }));
+    ws.send(
+      encode({
+        type: 'hello',
+        clientType: 'host',
+        clientVersion: '1',
+        auth: daemonKey,
+        protocol: 2,
+        outboxEpoch: 'test',
+      }),
+    );
     for (let i = 0; i < 100 && !frames.some((f) => f.type === 'auth.ok'); i++) {
       await new Promise((r) => setTimeout(r, 20));
     }
@@ -142,7 +151,16 @@ describe('artifact publish reply routing', () => {
           ws.once('open', () => resolve());
           ws.once('error', reject);
         });
-        ws.send(encode({ type: 'hello', clientType: 'host', clientVersion: '1', auth: key }));
+        ws.send(
+          encode({
+            type: 'hello',
+            clientType: 'host',
+            clientVersion: '1',
+            auth: key,
+            protocol: 2,
+            outboxEpoch: 'test',
+          }),
+        );
         for (let i = 0; i < 100 && !frames.some((f) => f.type === 'auth.ok'); i++) {
           await new Promise((r) => setTimeout(r, 20));
         }

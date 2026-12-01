@@ -12,7 +12,7 @@ import { EMPTY_SHARED_SECRETS, type AwsProfileInfo, type WireEvent } from '@patc
 import { SharedSettingsService, type BedrockAccountInput } from '../src/shared-settings.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 const NOV_23 = Date.UTC(2026, 10, 23, 12);
 const DEC_2 = Date.UTC(2026, 11, 2, 9);

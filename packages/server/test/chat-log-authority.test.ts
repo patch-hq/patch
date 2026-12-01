@@ -13,7 +13,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 const wait = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -143,30 +143,13 @@ describe('the server as the log of record', () => {
     }
   });
 
-  it('tells the host how far the log reaches, once for a burst', async () => {
+  it('sends the host nothing about how far its log reaches: the outbox acknowledges, per host', async () => {
     const t = await start();
     try {
       for (let seq = 1; seq <= 5; seq++) t.link.emit(t.say(seq));
+      t.link.emit(t.say(1)); // a resend
       await wait(250);
-      const acks = t.link.sent.filter((s) => s.event.type === 'chat.committed');
-      expect(acks).toHaveLength(1);
-      expect(acks[0]!.hostId).toBe('d1');
-      expect(acks[0]!.event).toEqual({ type: 'chat.committed', chatId: 'c1', through: 5 });
-    } finally {
-      await t.client.close();
-      await t.built.app.close();
-    }
-  });
-
-  it('does not acknowledge a resend', async () => {
-    const t = await start();
-    try {
-      t.link.emit(t.say(1));
-      await wait(250);
-      t.link.sent.length = 0;
-      t.link.emit(t.say(1));
-      await wait(250);
-      expect(t.link.sent.filter((s) => s.event.type === 'chat.committed')).toEqual([]);
+      expect(t.link.sent).toEqual([]);
     } finally {
       await t.client.close();
       await t.built.app.close();
@@ -183,9 +166,7 @@ describe('the server as the log of record', () => {
       t.link.emit(t.state(9));
       t.link.emit(t.state(1));
       await wait(2_500);
-      expect(
-        t.link.sent.map((s) => s.event.type).filter((type) => type !== 'chat.committed'),
-      ).toEqual([]);
+      expect(t.link.sent.map((s) => s.event.type)).toEqual([]);
     } finally {
       await t.client.close();
       await t.built.app.close();

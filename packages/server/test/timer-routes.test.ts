@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import type { PushBackend, PushPayload } from '../src/notifications/router.js';
 
 describe('timer routes', () => {

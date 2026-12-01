@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatActivity, WireEvent } from '@patch/wire';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { JobLogs, type RunLogEntry } from '../src/jobs/logs.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
 import type { Job } from '../src/jobs/types.js';

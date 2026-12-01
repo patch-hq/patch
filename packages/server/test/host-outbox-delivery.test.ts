@@ -12,11 +12,12 @@ import type { AddressInfo } from 'node:net';
 import pino from 'pino';
 import WebSocket from 'ws';
 import { generateUserKeypair, mintDaemonKey } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { CLOSE_RECORD_REFUSED, type WireEvent } from '@patch/wire';
 import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { createServerLink, type ServerLink } from '../../host/src/serverLink.js';
 import { Outbox } from '../../host/src/outbox.js';
+import { InboxCursor } from '../../host/src/inboxCursor.js';
 
 const silent = pino({ level: 'silent' });
 const HOST_ID = 'outbox-host';
@@ -83,6 +84,7 @@ describe('host outbox delivery', () => {
       clientVersion: '0.0.0-test',
       logger: silent,
       outbox,
+      inbox: new InboxCursor(join(patchHome, 'inbox.json')),
       backoffSchedule: [20],
       onAuthed: (send) =>
         send({ type: 'chat.spawned', hostId: HOST_ID, chatId: CHAT, folder: '/w' }),
@@ -149,7 +151,7 @@ describe('host outbox delivery', () => {
     const box = join(patchHome, 'outbox.jsonl');
     const lines = readFileSync(box, 'utf8')
       .split('\n')
-      .filter((l) => l !== '' && !l.startsWith('{"ack"'));
+      .filter((l) => l.startsWith('{"p"'));
     rmSync(box);
     const replay = new Outbox({ path: box, logger: silent });
     for (const line of lines) replay.append((JSON.parse(line) as { e: WireEvent }).e);
@@ -162,9 +164,11 @@ describe('host outbox delivery', () => {
     expect(recorded(back)).toEqual([0, 1]);
   });
 
-  it('refuses a transcript event sent outside the outbox', async () => {
-    const built = await startServer();
+  /** A host that says hello and then takes frames without ever answering: a half-open socket. */
+  async function silentHost(): Promise<{ frames: Array<Record<string, unknown>>; ws: WebSocket }> {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const frames: Array<Record<string, unknown>> = [];
+    ws.on('message', (raw) => frames.push(JSON.parse(String(raw)) as Record<string, unknown>));
     await new Promise<void>((resolve) => ws.once('open', () => resolve()));
     ws.send(
       JSON.stringify({
@@ -172,13 +176,171 @@ describe('host outbox delivery', () => {
         clientType: 'host',
         clientVersion: '0.0.0-test',
         auth: daemonKey,
+        protocol: 2,
+        outboxEpoch: 'silent',
       }),
     );
-    await waitFor(() => built.hostLink.status() === 'online');
+    await waitFor(() => frames.some((f) => f.type === 'auth.ok'));
+    return { frames, ws };
+  }
+
+  it('closes the link on a transcript event sent outside the outbox, and records nothing', async () => {
+    const built = await startServer();
+    const { ws } = await silentHost();
+    const closed = new Promise<number>((resolve) => ws.once('close', (code) => resolve(code)));
     ws.send(JSON.stringify({ type: 'chat.spawned', hostId: HOST_ID, chatId: CHAT, folder: '/w' }));
     ws.send(JSON.stringify(say(0)));
-    await new Promise((r) => setTimeout(r, 200));
+    expect(await closed).toBe(CLOSE_RECORD_REFUSED);
     expect(built.chatLogStore.has(CHAT)).toBe(false);
-    ws.close();
+  });
+
+  it('does not acknowledge an outbox event that contradicts the record: the link closes and the host keeps it', async () => {
+    const built = await startServer();
+    const host = startHost();
+    host.link.start();
+    await waitFor(() => host.link.isOnline());
+    host.link.send(say(0));
+    await waitFor(() => host.outbox.pending().length === 0);
+    expect(recorded(built)).toEqual([0]);
+
+    // The same seq with a different kind of entry: the record will not take it.
+    host.link.send({
+      type: 'chat.tool_call',
+      chatId: CHAT,
+      seq: 0,
+      tool: 'Bash',
+      args: {},
+      callId: 'k',
+    } as WireEvent);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(host.outbox.pending()).toHaveLength(1);
+    expect(recorded(built)).toEqual([0]);
+  });
+
+  it('server killed between taking an event and acknowledging it: no loss, no duplicate', async () => {
+    const built = await startServer();
+    const host = startHost();
+    host.link.start();
+    await waitFor(() => host.link.isOnline());
+    host.link.send(say(0));
+    host.link.send(say(1));
+    // Taken and on the server's disk, but the acknowledgement (100ms) has not gone.
+    await waitFor(() => recorded(built).length === 2);
+    expect(host.outbox.pending()).toHaveLength(2);
+    await server!.app.close();
+    server = null;
+
+    const back = await startServer();
+    await waitFor(() => host.outbox.pending().length === 0);
+    expect(recorded(back)).toEqual([0, 1]);
+  });
+
+  it('a message sent to a host that never answers is still delivered once a real host takes the inbox after a server restart, exactly once', async () => {
+    const built = await startServer();
+    const { ws, frames } = await silentHost();
+    built.hostLink.sendTo(HOST_ID, 'srf-1', {
+      type: 'chat.input',
+      chatId: CHAT,
+      message: 'hello',
+      localId: 'L1',
+    });
+    await waitFor(() => frames.some((f) => f.type === 'host.inbox'));
+    // The frame went to a socket that lost it. The server dies; nothing was acknowledged.
+    ws.terminate();
+    await server!.app.close();
+    server = null;
+
+    await startServer();
+    const applied: string[] = [];
+    const cursor = new InboxCursor(join(patchHome, 'inbox.json'));
+    const outbox = new Outbox({ path: join(patchHome, 'outbox.jsonl'), logger: silent });
+    link = createServerLink({
+      url: `ws://127.0.0.1:${port}/ws`,
+      daemonKey,
+      clientVersion: '0.0.0-test',
+      logger: silent,
+      outbox,
+      inbox: cursor,
+      backoffSchedule: [20],
+      onFrame: (event) => {
+        if (event.type === 'chat.input') applied.push(event.localId);
+      },
+    });
+    link.start();
+    await waitFor(() => applied.length === 1);
+    await waitFor(() => server!.hostLink.status() === 'online');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(applied).toEqual(['L1']);
+    expect(cursor.through()).toBe(0);
+
+    // A second restart of the server: the host acknowledged, so nothing is sent again.
+    await link.close();
+    await server!.app.close();
+    server = null;
+    const again = await startServer();
+    expect(again.hostLink.status()).toBe('offline');
+    const second: string[] = [];
+    link = createServerLink({
+      url: `ws://127.0.0.1:${port}/ws`,
+      daemonKey,
+      clientVersion: '0.0.0-test',
+      logger: silent,
+      outbox,
+      inbox: new InboxCursor(join(patchHome, 'inbox.json')),
+      backoffSchedule: [20],
+      onFrame: (event) => {
+        if (event.type === 'chat.input') second.push(event.localId);
+      },
+    });
+    link.start();
+    await waitFor(() => again.hostLink.status() === 'online');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(second).toEqual([]);
+  });
+
+  it('a position the host already applied is acknowledged again, not applied twice, when the server sends it again', async () => {
+    const built = await startServer();
+    const applied: string[] = [];
+    let dropAcks = true;
+    const cursor = new InboxCursor(join(patchHome, 'inbox.json'));
+    link = createServerLink({
+      url: `ws://127.0.0.1:${port}/ws`,
+      daemonKey,
+      clientVersion: '0.0.0-test',
+      logger: silent,
+      outbox: new Outbox({ path: join(patchHome, 'outbox.jsonl'), logger: silent }),
+      inbox: cursor,
+      backoffSchedule: [20],
+      // The host's acknowledgement is lost on the way, as on a half-open socket.
+      wsFactory: (url) => {
+        const ws = new WebSocket(url);
+        const send = ws.send.bind(ws) as (data: string) => void;
+        ws.send = ((data: string) => {
+          if (dropAcks && String(data).includes('host.inbox_ack')) return;
+          send(data);
+        }) as typeof ws.send;
+        return ws;
+      },
+      onFrame: (event) => {
+        if (event.type === 'chat.input') applied.push(event.localId);
+      },
+    });
+    link.start();
+    await waitFor(() => built.hostLink.status() === 'online');
+    built.hostLink.sendTo(HOST_ID, 'srf-1', {
+      type: 'chat.input',
+      chatId: CHAT,
+      message: 'hello',
+      localId: 'L1',
+    });
+    await waitFor(() => applied.length === 1);
+    expect(built.hostInbox.pending(HOST_ID)).toHaveLength(1);
+
+    // The link comes back: the server sends position 0 again, and this time the
+    // acknowledgement gets through.
+    dropAcks = false;
+    link.dropLink();
+    await waitFor(() => built.hostInbox.pending(HOST_ID).length === 0);
+    expect(applied).toEqual(['L1']);
   });
 });

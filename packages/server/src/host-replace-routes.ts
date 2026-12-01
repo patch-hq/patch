@@ -329,7 +329,7 @@ export function registerHostReplaceRoutes(app: FastifyInstance, deps: HostReplac
       movedJobs.push(job.id);
     }
 
-    const held = deps.hostLink.handOverHeld(fromHostId, to);
+    const held = deps.hostLink.handOverInbox(fromHostId, to);
     deps.removeHost(fromHostId, by);
     deps.logger.info(
       { fromHostId, toHostId: to, moved: answer.adopted.length, jobs: movedJobs, held, without },

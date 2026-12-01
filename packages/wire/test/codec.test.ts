@@ -1263,7 +1263,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     requestId: 'qp1',
     items: [{ type: 'chat.input', chatId: 'c1', message: 'while you work', localId: 'L1' }],
   },
-  'chat.committed': { type: 'chat.committed', chatId: 'c1', through: 41 },
   'chat.turn_started': {
     type: 'chat.turn_started',
     chatId: 'c1',
@@ -1314,6 +1313,13 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     event: { type: 'chat.message', chatId: 'c1', role: 'assistant', content: 'hi', seq: 3 },
   },
   'host.outbox_ack': { type: 'host.outbox_ack', through: 7 },
+  'host.inbox': {
+    type: 'host.inbox',
+    epoch: 'e1',
+    position: 3,
+    event: { type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'l1' },
+  },
+  'host.inbox_ack': { type: 'host.inbox_ack', epoch: 'e1', through: 3 },
   'chat.history_request': {
     type: 'chat.history_request',
     requestId: 'r1',

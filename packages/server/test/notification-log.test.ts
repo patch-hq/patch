@@ -8,7 +8,7 @@ import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { NotificationLog, NOTIFICATION_LOG_CAP } from '../src/notifications/log.js';
 
 describe('NotificationLog', () => {

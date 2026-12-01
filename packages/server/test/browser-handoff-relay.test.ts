@@ -14,7 +14,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 describe('browser hand-off through the hub', () => {
   it('relays input, control and watch to the host, and shows frames and prompts only to a watcher', async () => {

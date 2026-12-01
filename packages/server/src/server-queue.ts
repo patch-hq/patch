@@ -49,7 +49,7 @@ export interface ServerQueueDeps {
   /** The work this queue owes a chat changed outside a host frame (a message cancelled). */
   onOwedChange?: (chatId: string) => void;
   dataDir?: string;
-  logger: Pick<Logger, 'info' | 'warn'>;
+  logger: Pick<Logger, 'info' | 'warn' | 'error'>;
   now?: () => number;
 }
 
@@ -161,7 +161,7 @@ export class ServerQueue {
    * and the next message is released. Its status already says running: the
    * registry counts what this queue owes (`owes`).
    */
-  gate(event: WireEvent, fromHostId: string | null): WireEvent | null {
+  gate(event: WireEvent, fromHostId: string | null): WireEvent {
     if (event.type === 'host.offline') {
       for (const [chatId] of this.releasing) {
         if (this.deps.chats.get(chatId)?.hostId === event.hostId) this.releasing.delete(chatId);
@@ -216,11 +216,28 @@ export class ServerQueue {
     // host queues them behind the blocked turn after cancelling the question.
     const host = fromHostId ?? this.deps.chats.get(chatId)?.hostId ?? null;
     if (host === null || !this.deps.isOnline(host)) return;
-    for (const item of this.queues.get(chatId) ?? []) {
+    const items = this.queues.get(chatId) ?? [];
+    let handed = 0;
+    for (const item of items) {
+      try {
+        this.deps.sendTo(host, item.surfaceId, item.event);
+      } catch (err) {
+        // Not on the server's disk, so not handed over: the rest stay queued.
+        this.deps.logger.error(
+          { chatId, err },
+          'server-queue: could not hand a message over; it stays queued',
+        );
+        break;
+      }
       this.deps.inject({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
-      this.deps.sendTo(host, item.surfaceId, item.event);
+      handed += 1;
     }
-    if (this.queues.delete(chatId)) this.save();
+    if (handed === items.length) {
+      if (this.queues.delete(chatId)) this.save();
+    } else if (handed > 0) {
+      items.splice(0, handed);
+      this.save();
+    }
   }
 
   private closeQuestion(chatId: string, requestId: string): void {
@@ -320,12 +337,21 @@ export class ServerQueue {
       this.deps.logger.warn({ chatId }, 'server-queue: host not reachable; message stays queued');
       return;
     }
+    try {
+      this.deps.sendTo(host, item.surfaceId, item.event);
+    } catch (err) {
+      // Not on the server's disk, so not released: it stays queued for the next idle.
+      this.deps.logger.error(
+        { chatId, err },
+        'server-queue: could not hand a message over; it stays queued',
+      );
+      return;
+    }
     items.shift();
     if (items.length === 0) this.queues.delete(chatId);
     this.save();
     this.releasing.set(chatId, this.now());
     this.deps.inject({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
-    this.deps.sendTo(host, item.surfaceId, item.event);
   }
 
   private clear(chatId: string): void {

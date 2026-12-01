@@ -45,6 +45,7 @@ import {
 import { createClaudeSessionProbe } from '../../../host/src/history.js';
 import { createServerLink, type ServerLink } from '../../../host/src/serverLink.js';
 import { Outbox } from '../../../host/src/outbox.js';
+import { InboxCursor } from '../../../host/src/inboxCursor.js';
 import { describeHost } from '../../../host/src/host.js';
 import { ensureSpecialThreads } from '../../../host/src/specialThreads.js';
 // J1: the REAL host files handler (server↔host file-content round-trip was
@@ -305,6 +306,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       url: `${wsUrl}/ws`,
       daemonKey,
       outbox: new Outbox({ path: join(hostHome, 'outbox.jsonl'), logger: silent }),
+      inbox: new InboxCursor(join(hostHome, 'inbox.json')),
       clientVersion: '1',
       logger: silent,
       backoffSchedule: opts.hostBackoffMs ?? [25, 50, 100, 200],

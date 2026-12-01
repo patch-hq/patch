@@ -25,7 +25,7 @@ import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential, type UserKeypair } from '@patch/auth';
 import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { hostConfirms } from './host-answer.js';
 
 const ACCOUNT_KP: UserKeypair = generateUserKeypair();

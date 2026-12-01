@@ -2,17 +2,23 @@
 //
 // Every transcript event the host sends the server is appended here first,
 // under a position numbered across the whole host. The server acknowledges a
-// position once it has committed everything up to it; until then the event is
+// position once it has recorded everything up to it; until then the event is
 // kept on disk, so a dropped link, a half-open socket or a host restart costs
 // nothing: after every reconnect the host resends what is past the last
-// acknowledgement, and the server takes a resend of an event it holds as a
-// duplicate.
+// acknowledgement, and the server takes a resend of a position it holds once.
 //
-// One file, `<patchHome>/outbox.jsonl`: one `{"p":<position>,"e":<event>}` line
-// per event, and `{"ack":<position>}` lines as acknowledgements arrive. The file
-// is rewritten with only what is still owed once enough of it is acknowledged.
+// An append is durable when `append` returns (the file and, for a new file, its
+// directory are fsynced), and a write that fails throws: an event that is not on
+// disk is not an event the host may carry on as if it had logged.
+//
+// One file, `<patchHome>/outbox.jsonl`: `{"epoch":"…"}` first, which names this
+// outbox (positions only mean something within one epoch), then one
+// `{"p":<position>,"e":<event>}` line per event and `{"ack":<position>}` lines
+// as acknowledgements arrive. The file is rewritten with only what is still owed
+// once enough of it is acknowledged.
 
 import * as nodeFs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -30,7 +36,15 @@ export interface OutboxOptions {
   logger: Pick<Logger, 'warn' | 'error'>;
   fs?: Pick<
     typeof nodeFs,
-    'existsSync' | 'readFileSync' | 'appendFileSync' | 'writeFileSync' | 'renameSync' | 'mkdirSync'
+    | 'existsSync'
+    | 'readFileSync'
+    | 'writeFileSync'
+    | 'renameSync'
+    | 'mkdirSync'
+    | 'openSync'
+    | 'writeSync'
+    | 'fsyncSync'
+    | 'closeSync'
   >;
   compactAfter?: number;
   /** Called after an acknowledgement drops entries. */
@@ -43,6 +57,7 @@ export class Outbox {
   private readonly owed: OutboxEntry[] = [];
   private next = 0;
   private acked = -1;
+  private epochId = '';
   /** Lines in the file that an acknowledgement has made dead weight. */
   private deadLines = 0;
 
@@ -50,17 +65,27 @@ export class Outbox {
     this.fs = opts.fs ?? nodeFs;
     this.compactAfter = opts.compactAfter ?? OUTBOX_COMPACT_AFTER;
     this.load();
+    if (this.epochId === '') {
+      this.epochId = randomUUID();
+      this.write(`${JSON.stringify({ epoch: this.epochId })}\n`);
+    }
   }
 
-  /** Keep `event` until the server acknowledges it; returns its position. */
+  /** Names this outbox file; the server counts positions per epoch. */
+  epoch(): string {
+    return this.epochId;
+  }
+
+  /** Keep `event` until the server acknowledges it; returns its position. Throws if it cannot be written. */
   append(event: WireEvent): number {
-    const position = this.next++;
-    this.owed.push({ position, event });
+    const position = this.next;
     this.write(`${JSON.stringify({ p: position, e: event })}\n`);
+    this.next += 1;
+    this.owed.push({ position, event });
     return position;
   }
 
-  /** The server has committed every position up to `through`. */
+  /** The server has recorded every position up to `through`. */
   ack(through: number): void {
     if (through <= this.acked) return;
     this.acked = Math.min(through, this.next - 1);
@@ -93,16 +118,18 @@ export class Outbox {
     for (const line of this.fs.readFileSync(path, 'utf8').split('\n')) {
       if (line === '') continue;
       lines += 1;
-      let rec: { p?: unknown; e?: unknown; ack?: unknown };
+      let rec: { p?: unknown; e?: unknown; ack?: unknown; epoch?: unknown };
       try {
         rec = JSON.parse(line) as typeof rec;
       } catch {
-        // A torn last line from a crash: the event it held was never sent as
-        // acknowledged, and the write that tore it is the one that failed.
+        // A torn last line from a crash: the append that tore it threw, so the
+        // event it held was never carried on as logged.
         this.opts.logger.warn({ path }, 'outbox: skipped an unreadable line');
         continue;
       }
-      if (typeof rec.ack === 'number') {
+      if (typeof rec.epoch === 'string') {
+        this.epochId = rec.epoch;
+      } else if (typeof rec.ack === 'number') {
         if (rec.ack > this.acked) this.acked = rec.ack;
       } else if (typeof rec.p === 'number' && rec.e && typeof rec.e === 'object') {
         byPosition.set(rec.p, rec.e as WireEvent);
@@ -119,29 +146,44 @@ export class Outbox {
   private compact(): void {
     const { path } = this.opts;
     const body =
+      JSON.stringify({ epoch: this.epochId }) +
+      '\n' +
       JSON.stringify({ ack: this.acked }) +
       '\n' +
       this.owed.map((o) => JSON.stringify({ p: o.position, e: o.event }) + '\n').join('');
+    const tmp = `${path}.tmp`;
+    this.fs.writeFileSync(tmp, body);
+    this.syncFile(tmp);
+    this.fs.renameSync(tmp, path);
+    this.syncDir(dirname(path));
+    this.deadLines = 2;
+  }
+
+  /** Append one line durably. A failure throws; nothing is half-recorded in memory. */
+  private write(line: string): void {
+    const { path } = this.opts;
+    this.fs.mkdirSync(dirname(path), { recursive: true });
+    const fresh = !this.fs.existsSync(path);
+    const fd = this.fs.openSync(path, 'a');
     try {
-      const tmp = `${path}.tmp`;
-      this.fs.writeFileSync(tmp, body);
-      this.fs.renameSync(tmp, path);
-      this.deadLines = 1;
-    } catch (err) {
-      this.opts.logger.error({ err, path }, 'outbox: could not compact the file');
-      this.write(`${JSON.stringify({ ack: this.acked })}\n`);
+      this.fs.writeSync(fd, line);
+      this.fs.fsyncSync(fd);
+    } finally {
+      this.fs.closeSync(fd);
+    }
+    if (fresh) this.syncDir(dirname(path));
+  }
+
+  private syncFile(path: string): void {
+    const fd = this.fs.openSync(path, 'r');
+    try {
+      this.fs.fsyncSync(fd);
+    } finally {
+      this.fs.closeSync(fd);
     }
   }
 
-  private write(line: string): void {
-    const { path } = this.opts;
-    try {
-      this.fs.mkdirSync(dirname(path), { recursive: true });
-      this.fs.appendFileSync(path, line);
-    } catch (err) {
-      // Not fatal to the turn: the event is still held in memory and sent, so
-      // only a host restart before it is acknowledged could lose it. Said loudly.
-      this.opts.logger.error({ err, path }, 'outbox: could not write to the file');
-    }
+  private syncDir(dir: string): void {
+    this.syncFile(dir);
   }
 }

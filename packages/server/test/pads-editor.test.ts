@@ -14,7 +14,7 @@ import { generateUserKeypair } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 const home = (title: string) =>
   `<!doctype html><html><head><title>${title}</title></head><body style="margin:0;font:20px system-ui">

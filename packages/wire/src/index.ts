@@ -3,7 +3,15 @@
 // See spec/03-wire-protocol.md for the full event catalogue.
 // Per spec/18-tech-stack.md: pure TS, zero runtime deps beyond zod.
 
-export const WIRE_PROTOCOL_VERSION = 1;
+/**
+ * The protocol hosts and the server speak to each other. Version 2: a numbered,
+ * persisted inbox per host (`host.inbox`), the outbox as the only transcript
+ * path, and no per-feature flags in `auth.ok`. A peer below the minimum is told
+ * to update and dropped; nothing older is spoken.
+ */
+export const WIRE_PROTOCOL_VERSION = 2;
+export const MIN_HOST_PROTOCOL = 2;
+export const MIN_SERVER_PROTOCOL = 2;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types

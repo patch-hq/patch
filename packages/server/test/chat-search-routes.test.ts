@@ -7,14 +7,14 @@
 // and every host is named with how many of its chats were searched.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { ChatSearchResponse, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { ChatLogStore } from '../src/chat-log-store.js';
 
 describe('chat search route', () => {
@@ -222,7 +222,7 @@ describe('chat search route', () => {
     }
   });
 
-  it('answers from the record kept before this start, and clears the old mirror', async () => {
+  it('answers from the record kept before this start', async () => {
     new ChatLogStore({ dataDir: dir, logger: { warn: () => undefined } }).commit({
       type: 'chat.message',
       chatId: 'pi-old',
@@ -230,11 +230,8 @@ describe('chat search route', () => {
       role: 'assistant',
       content: 'the boiler was serviced in March',
     } as WireEvent);
-    mkdirSync(join(dir, 'chat-mirror'));
-    writeFileSync(join(dir, 'chat-mirror', 'pi-old.jsonl'), '{"seq":3}\n');
     const { built, body, link } = await boot();
     try {
-      expect(existsSync(join(dir, 'chat-mirror'))).toBe(false);
       link.emit(
         { type: 'chat.spawned', chatId: 'pi-old', hostId: 'pi', folder: '/srv' } as WireEvent,
         'pi',

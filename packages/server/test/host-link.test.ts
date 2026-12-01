@@ -1,7 +1,8 @@
 // Tests for the INBOUND host link. The host connects into the server and
 // its authenticated socket is handed to the link via `attach`. The link owns
-// that socket: frames in → onEvent, attach/detach → online/offline, and
-// surface→host events buffer while detached (cap 10k, drop-oldest).
+// that socket: frames in → onEvent, attach/detach → online/offline, an outbox
+// position is acknowledged only when it was recorded, and what a person says to a
+// host goes through the numbered, persisted inbox.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createServer, type Server as HttpServer } from 'node:http';
@@ -9,14 +10,20 @@ import type { AddressInfo } from 'node:net';
 import { EventEmitter } from 'node:events';
 import { WebSocketServer, WebSocket as WsClient, type WebSocket } from 'ws';
 import pino from 'pino';
-import { encode, decode, type WireEvent } from '@patch/wire';
-import { InboundHostLink, InProcessHostLink } from '../src/host-link.js';
+import { CLOSE_RECORD_REFUSED, encode, decode, type WireEvent } from '@patch/wire';
+import { InboundHostLink } from '../src/host-link.js';
 import {
   HOST_AWAY_DEADLINE_MS,
   HOST_LINK_GRACE_MS,
   HOST_PING_INTERVAL_MS,
   HOST_SILENCE_TIMEOUT_MS,
 } from '../src/host-away.js';
+import { EPOCH, newLink } from './host-link-fixture.js';
+import { HostInbox } from '../src/host-inbox.js';
+import { HostIngest } from '../src/host-ingest.js';
+import { ChatLogStore } from '../src/chat-log-store.js';
+import { ChatRegistry } from '../src/chat-registry.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -96,10 +103,7 @@ describe('InboundHostLink', () => {
   });
 
   it('marks a silent host offline from missed pongs, without waiting for a close', async () => {
-    link = new InboundHostLink({
-      logger: silentLogger,
-      keepalive: { pingIntervalMs: 30, pongTimeoutMs: 100 },
-    });
+    link = newLink({ keepalive: { pingIntervalMs: 30, pongTimeoutMs: 100 } });
     // A lid-closed laptop: the TCP link stays open but nothing answers pings.
     const serverSocketPromise = new Promise<WebSocket>((resolve) => {
       wss.once('connection', (ws) => resolve(ws));
@@ -107,28 +111,25 @@ describe('InboundHostLink', () => {
     const client = new WsClient(url, { autoPong: false });
     sockets.push(client);
     await new Promise<void>((resolve) => client.once('open', () => resolve()));
-    link.attach(await serverSocketPromise, 'd1');
+    link.attach(await serverSocketPromise, 'd1', EPOCH);
     expect(link.isOnline('d1')).toBe(true);
     await waitFor(() => !link!.isOnline('d1'), 2000);
   });
 
   it('drops a silent host so its chats read offline within 15 s end to end', () => {
-    expect(
-      HOST_SILENCE_TIMEOUT_MS + HOST_PING_INTERVAL_MS + HOST_LINK_GRACE_MS,
-    ).toBeLessThanOrEqual(HOST_AWAY_DEADLINE_MS);
+    expect(HOST_SILENCE_TIMEOUT_MS + HOST_PING_INTERVAL_MS + HOST_LINK_GRACE_MS).toBeLessThanOrEqual(
+      HOST_AWAY_DEADLINE_MS,
+    );
     expect(HOST_AWAY_DEADLINE_MS).toBe(15_000);
   });
 
   it('a pong that is late but inside the silence timeout never drops the host', async () => {
-    link = new InboundHostLink({
-      logger: silentLogger,
-      keepalive: { pingIntervalMs: 20, pongTimeoutMs: 300 },
-    });
+    link = newLink({ keepalive: { pingIntervalMs: 20, pongTimeoutMs: 300 } });
     const statuses: string[] = [];
-    link.onHostStatus((_h, s) => statuses.push(s));
+    link.onHostStatus((_h, st) => statuses.push(st));
     const { server, client } = await makePair(wss, url, { autoPong: false });
     sockets.push(client);
-    link.attach(server, 'd1');
+    link.attach(server, 'd1', EPOCH);
     // Answers every ping, but 150 ms late, like a host stalled by load.
     client.on('ping', () => setTimeout(() => client.pong(), 150));
     await new Promise((r) => setTimeout(r, 900));
@@ -137,24 +138,21 @@ describe('InboundHostLink', () => {
   });
 
   it('keeps a responsive host online across many ping intervals', async () => {
-    link = new InboundHostLink({
-      logger: silentLogger,
-      keepalive: { pingIntervalMs: 30, pongTimeoutMs: 100 },
-    });
+    link = newLink({ keepalive: { pingIntervalMs: 30, pongTimeoutMs: 100 } });
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
-    link.attach(server, 'd1');
+    link.attach(server, 'd1', EPOCH);
     await new Promise((r) => setTimeout(r, 400));
     expect(link.isOnline('d1')).toBe(true);
   });
 
   it('onStatus unsubscribe stops further delivery', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const statuses: string[] = [];
     const unsub = link.onStatus((s) => statuses.push(s));
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
-    link.attach(server, 'd1');
+    link.attach(server, 'd1', EPOCH);
     unsub();
     client.close();
     await waitFor(() => link!.status() === 'offline', 1000);
@@ -162,7 +160,7 @@ describe('InboundHostLink', () => {
   });
 
   it('is offline until a socket is attached, then online', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     expect(link.status()).toBe('offline');
 
     const statuses: string[] = [];
@@ -170,21 +168,21 @@ describe('InboundHostLink', () => {
 
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
-    link.attach(server, 'd1');
+    link.attach(server, 'd1', EPOCH);
 
     expect(link.status()).toBe('online');
     expect(statuses).toEqual(['online']);
   });
 
   it('one throwing event handler neither starves the others nor escapes the socket listener', () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const received: WireEvent[] = [];
     link.onEvent(() => {
       throw new Error('handler blew up');
     });
     link.onEvent((e) => received.push(e));
     const fs = fakeSocket();
-    link.attach(fs as unknown as WebSocket, 'd1');
+    link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const frame = encode({ type: 'host.online', hostId: 'd1' } as WireEvent);
     expect(() => fs.emit('message', Buffer.from(frame))).not.toThrow();
     expect(received.map((e) => e.type)).toContain('host.online');
@@ -201,7 +199,7 @@ describe('InboundHostLink', () => {
   });
 
   it('onEvent unsubscribe stops further delivery', () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const received: WireEvent[] = [];
     const unsub = link.onEvent((e) => received.push(e));
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
@@ -211,13 +209,13 @@ describe('InboundHostLink', () => {
   });
 
   it('feeds frames arriving on the host socket to onEvent', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const received: WireEvent[] = [];
     link.onEvent((e) => received.push(e));
 
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
-    link.attach(server, 'd1');
+    link.attach(server, 'd1', EPOCH);
 
     client.send(encode({ type: 'host.online', hostId: 'd1' } satisfies WireEvent));
     await waitFor(() => received.length === 1, 1000);
@@ -225,14 +223,14 @@ describe('InboundHostLink', () => {
   });
 
   it('takes an outbox frame as the event it carries, then acknowledges its position', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const received: WireEvent[] = [];
     link.onEvent((e) => received.push(e));
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
     const acks: unknown[] = [];
     client.on('message', (raw) => acks.push(JSON.parse(String(raw))));
-    link.attach(server, 'd1', { outbox: true });
+    link.attach(server, 'd1', EPOCH);
 
     const say = (seq: number) =>
       ({
@@ -251,14 +249,14 @@ describe('InboundHostLink', () => {
   });
 
   it('drops an outbox frame whose event is not a valid frame, without acknowledging it', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const received: WireEvent[] = [];
     link.onEvent((e) => received.push(e));
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
     const acks: unknown[] = [];
     client.on('message', (raw) => acks.push(JSON.parse(String(raw))));
-    link.attach(server, 'd1', { outbox: true });
+    link.attach(server, 'd1', EPOCH);
     client.send(
       JSON.stringify({ type: 'host.outbox', position: 0, event: { type: 'chat.message' } }),
     );
@@ -267,124 +265,19 @@ describe('InboundHostLink', () => {
     expect(acks).toEqual([]);
   });
 
-  it('refuses a transcript event a host sends outside its outbox', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
-    const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
-    const { server, client } = await makePair(wss, url);
-    sockets.push(client);
-    link.attach(server, 'd1', { outbox: true });
-    client.send(
-      JSON.stringify({
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'assistant',
-        content: 'x',
-        seq: 1,
-      }),
-    );
-    // Live-only frames still pass.
-    client.send(
-      JSON.stringify({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 2, delta: 'y' }),
-    );
-    await waitFor(() => received.length === 1, 1000);
-    await new Promise((r) => setTimeout(r, 100));
-    expect(received.map((e) => e.type)).toEqual(['chat.message_delta']);
-  });
-
-  it('acknowledges nothing and drops the link when the record cannot be made durable', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
-    link.setOutboxCommit(() => {
-      throw new Error('disk full');
-    });
-    const { server, client } = await makePair(wss, url);
-    sockets.push(client);
-    const acks: unknown[] = [];
-    client.on('message', (raw) => acks.push(JSON.parse(String(raw))));
-    const closed = new Promise<number>((resolve) => client.once('close', (code) => resolve(code)));
-    link.attach(server, 'd1', { outbox: true });
-    client.send(
-      JSON.stringify({
-        type: 'host.outbox',
-        position: 0,
-        event: { type: 'chat.message', chatId: 'c1', role: 'assistant', content: 'x', seq: 1 },
-      }),
-    );
-    expect(await closed).toBe(1011);
-    expect(acks).toEqual([]);
-  });
-
-  it('sends surface→host events directly when online', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+  it('sends a live request to an attached host as it is, outside the inbox', async () => {
+    link = newLink();
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
 
     const got: WireEvent[] = [];
     client.on('message', (raw) => got.push(decode(raw as Buffer)));
 
-    link.attach(server, 'd1');
-    link.send('srf-1', { type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'L1' });
+    link.attach(server, 'd1', EPOCH);
+    link.send('srf-1', { type: 'chat.stop_request', chatId: 'c1' });
 
     await waitFor(() => got.length === 1, 1000);
-    expect(got[0]?.type).toBe('chat.input');
-  });
-
-  it('buffers surface→host events while detached and flushes on attach', async () => {
-    // The chat's host is known from the server's registry mirror even while
-    // that host is detached — that is what makes buffering addressable
-    // rather than "send it to whichever host turns up".
-    link = new InboundHostLink({ logger: silentLogger, resolveChatHost: () => 'd1' });
-    // Detached: events buffer for THAT host.
-    link.send('srf-1', { type: 'chat.input', chatId: 'c1', message: 'a', localId: 'L1' });
-    link.send('srf-1', { type: 'chat.input', chatId: 'c1', message: 'b', localId: 'L2' });
-
-    const { server, client } = await makePair(wss, url);
-    sockets.push(client);
-    const got: WireEvent[] = [];
-    client.on('message', (raw) => got.push(decode(raw as Buffer)));
-
-    link.attach(server, 'd1');
-    await waitFor(() => got.length === 2, 1000);
-    expect(got.map((e) => (e.type === 'chat.input' ? e.localId : null))).toEqual(['L1', 'L2']);
-  });
-
-  // Todoist: "Server says chat_not_found while a host is reconnecting after a
-  // server redeploy" — a restart empties the registry mirror; `resolveChatHost`
-  // returns null for every chat until each chat's owning host reconnects and
-  // resyncs. With more than one host registered on the account, guessing
-  // the home one in that gap can misroute a request for a chat that lives on
-  // a DIFFERENT host, and that host (correctly, from its own
-  // perspective) answers `chat_not_found` for a chat it never owned — a real,
-  // live chat reported as gone.
-  it('holds a chat-scoped frame (not guess the Manager host) while the mirror does not know the chat yet, and routes it once the mirror catches up', async () => {
-    let resolved: string | null = null;
-    link = new InboundHostLink({
-      logger: silentLogger,
-      resolveChatHost: () => resolved,
-      managerHostId: () => 'd-home', // registered, but never attached below: offline.
-      registeredHostIds: () => ['d-home', 'd-real'], // more than one — a guess can be wrong.
-      unknownChatHostWaitMs: 200,
-      unknownChatHostPollMs: 10,
-    });
-
-    // The chat's REAL host, a different host than home.
-    const { server, client } = await makePair(wss, url);
-    sockets.push(client);
-    const got: WireEvent[] = [];
-    client.on('message', (raw) => got.push(decode(raw as Buffer)));
-    link.attach(server, 'd-real');
-
-    link.send('srf-1', { type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'L1' });
-    // Not sent anywhere yet — the mirror hasn't resolved the chat, and the
-    // Manager host is offline, so there is nothing safe to guess.
-    await new Promise((r) => setTimeout(r, 30));
-    expect(got).toHaveLength(0);
-
-    // The registry mirror learns the chat's real host (the owning host
-    // reconnected and resynced).
-    resolved = 'd-real';
-    await waitFor(() => got.length === 1, 1000);
-    expect(got[0]).toMatchObject({ type: 'chat.input', localId: 'L1' });
+    expect(got[0]?.type).toBe('chat.stop_request');
   });
 
   // Todoist: "question answers for chats on the Mac go to Hetzner and are lost".
@@ -392,8 +285,7 @@ describe('InboundHostLink', () => {
   // frame; one without it falls to the Manager host, which has no such pending
   // request, so the answer to a non-home chat vanished.
   it("routes a chat.permission_response to the chat's host, not home, and only when it names the chat", async () => {
-    link = new InboundHostLink({
-      logger: silentLogger,
+    link = newLink({
       resolveChatHost: (chatId) => (chatId === 'c-mac' ? 'd-mac' : 'd-home'),
       managerHostId: () => 'd-home',
       registeredHostIds: () => ['d-home', 'd-mac'],
@@ -405,8 +297,8 @@ describe('InboundHostLink', () => {
     const gotHome: WireEvent[] = [];
     mac.client.on('message', (raw) => gotMac.push(decode(raw as Buffer)));
     home.client.on('message', (raw) => gotHome.push(decode(raw as Buffer)));
-    link.attach(mac.server, 'd-mac');
-    link.attach(home.server, 'd-home');
+    link.attach(mac.server, 'd-mac', EPOCH);
+    link.attach(home.server, 'd-home', EPOCH);
 
     link.send('srf-1', {
       type: 'chat.permission_response',
@@ -415,124 +307,308 @@ describe('InboundHostLink', () => {
       approve: true,
     });
     await waitFor(() => gotMac.length === 1, 1000);
-    expect(gotMac[0]).toMatchObject({ type: 'chat.permission_response', requestId: 'req-1' });
+    expect(gotMac[0]).toMatchObject({
+      type: 'host.inbox',
+      event: { type: 'chat.permission_response', requestId: 'req-1' },
+    });
     expect(gotHome).toHaveLength(0);
   });
 
-  it("tells the requesting surface `daemon_unavailable` (not a silent drop, and never a guess) when a chat-scoped frame's host never registers", async () => {
-    link = new InboundHostLink({
-      logger: silentLogger,
-      resolveChatHost: () => null,
-      managerHostId: () => 'd-home', // registered, but never attached: offline throughout.
-      registeredHostIds: () => ['d-home', 'd-other'], // more than one — a guess can be wrong.
-      hostName: (id) => (id === 'd-home' ? 'Hetzner' : 'Tom’s Mac'),
-      unknownChatHostWaitMs: 30,
-      unknownChatHostPollMs: 10,
-    });
+  const say = (seq: number): WireEvent =>
+    ({
+      type: 'chat.message',
+      chatId: 'c1',
+      role: 'assistant',
+      content: `m${seq}`,
+      seq,
+    }) as WireEvent;
 
-    const events: WireEvent[] = [];
-    link.onEvent((e) => events.push(e));
-
-    link.send('srf-1', {
-      type: 'chat.input',
-      chatId: 'unknown-chat',
-      message: 'hi',
-      localId: 'L1',
-    });
-
-    await waitFor(() => events.length === 1, 1000);
-    expect(events[0]).toMatchObject({
-      type: 'chat.error',
-      chatId: 'unknown-chat',
-      error: {
-        code: 'daemon_unavailable',
-        message: 'Connection to the host (Hetzner or Tom’s Mac) was lost. Message will resend.',
-      },
-      forSurfaceId: 'srf-1',
-    });
-  });
-
-  it('keeps holding the frame after the notice and delivers it once the chat host registers, so "Message will resend" is true', async () => {
-    let host: string | null = null;
-    link = new InboundHostLink({
-      logger: silentLogger,
-      resolveChatHost: () => host,
-      managerHostId: () => 'd-home',
-      registeredHostIds: () => ['d-home', 'd-other'],
-      unknownChatHostWaitMs: 30,
-      unknownChatHostPollMs: 10,
-      unknownChatHostResendMs: 2000,
-    });
-    const events: WireEvent[] = [];
-    link.onEvent((e) => events.push(e));
-    const other = await makePair(wss, url);
-    sockets.push(other.client);
-    const received: WireEvent[] = [];
-    other.client.on('message', (raw) => received.push(decode(raw as Buffer)));
-    link.attach(other.server, 'd-other');
-
-    link.send('srf-1', { type: 'chat.input', chatId: 'c-late', message: 'hi', localId: 'L1' });
-    await waitFor(() => events.length === 1, 1000);
-    expect(events[0]).toMatchObject({ type: 'chat.error', error: { code: 'daemon_unavailable' } });
-
-    host = 'd-other';
-    await waitFor(() => received.length === 1, 1000);
-    expect(received[0]).toMatchObject({ type: 'chat.input', localId: 'L1' });
-  });
-
-  it('logs a warning, not an error, when the held frame expires with the host never registering', async () => {
-    const levels: string[] = [];
-    const logger = {
-      ...silentLogger,
-      warn: () => levels.push('warn'),
-      error: () => levels.push('error'),
-    } as unknown as typeof silentLogger;
-    link = new InboundHostLink({
-      logger,
-      resolveChatHost: () => null,
-      managerHostId: () => 'd-home',
-      registeredHostIds: () => ['d-home', 'd-other'],
-      unknownChatHostWaitMs: 20,
-      unknownChatHostPollMs: 5,
-      unknownChatHostResendMs: 40,
-    });
-    link.send('srf-1', { type: 'chat.input', chatId: 'c-never', message: 'hi', localId: 'L1' });
-    await new Promise((r) => setTimeout(r, 200));
-    expect(levels).not.toContain('error');
-    expect(levels.filter((l) => l === 'warn').length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('with only ONE registered host, still guesses home for an unresolved chat and buffers rather than waiting (unchanged single-host behaviour)', async () => {
-    link = new InboundHostLink({
-      logger: silentLogger,
-      resolveChatHost: () => null,
-      managerHostId: () => 'd1',
-      registeredHostIds: () => ['d1'],
-      unknownChatHostWaitMs: 50,
-      unknownChatHostPollMs: 10,
-    });
-    // Guessed home is offline right now — buffers rather than dropping, same
-    // as `sendTo` always has.
-    link.send('srf-1', { type: 'chat.input', chatId: 'c1', message: 'a', localId: 'L1' });
-
+  async function attached(l: InboundHostLink, id = 'd1') {
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
-    const got: WireEvent[] = [];
-    client.on('message', (raw) => got.push(decode(raw as Buffer)));
+    const frames: Array<Record<string, unknown>> = [];
+    client.on('message', (raw) => frames.push(JSON.parse(String(raw))));
+    l.attach(server, id, EPOCH);
+    return { server, client, frames };
+  }
 
-    link.attach(server, 'd1');
-    await waitFor(() => got.length === 1, 1000);
-    expect(got[0]).toMatchObject({ type: 'chat.input', localId: 'L1' });
+  describe('host outbox: what is acknowledged', () => {
+    it('closes the link on a transcript event sent outside the outbox, and says so', async () => {
+      link = newLink();
+      const received: WireEvent[] = [];
+      link.onEvent((e) => received.push(e));
+      const { client } = await attached(link);
+      const closed = new Promise<number>((resolve) =>
+        client.once('close', (code) => resolve(code)),
+      );
+      client.send(JSON.stringify(say(1)));
+      expect(await closed).toBe(CLOSE_RECORD_REFUSED);
+      expect(received).toEqual([]);
+    });
+
+    it('lets a live-only frame through on its own', async () => {
+      link = newLink();
+      const received: WireEvent[] = [];
+      link.onEvent((e) => received.push(e));
+      const { client } = await attached(link);
+      client.send(
+        JSON.stringify({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 2, delta: 'y' }),
+      );
+      await waitFor(() => received.length === 1, 1000);
+      expect(received.map((e) => e.type)).toEqual(['chat.message_delta']);
+    });
+
+    it('does not acknowledge a frame the record refuses, and closes the link instead', async () => {
+      link = newLink();
+      link.onEvent((e) => ((e as { seq?: number }).seq === 2 ? 'refused' : undefined));
+      const { client, frames } = await attached(link);
+      const closed = new Promise<number>((resolve) =>
+        client.once('close', (code) => resolve(code)),
+      );
+      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
+      client.send(JSON.stringify({ type: 'host.outbox', position: 1, event: say(2) }));
+      expect(await closed).toBe(CLOSE_RECORD_REFUSED);
+      // Position 0 was recorded, but the acknowledgement was still waiting to be
+      // sent when the link closed: nothing says position 1 was kept.
+      expect(
+        frames.filter((f) => f.type === 'host.outbox_ack' && (f.through as number) >= 1),
+      ).toEqual([]);
+    });
+
+    it('does not acknowledge a frame a handler threw on', async () => {
+      link = newLink();
+      link.onEvent(() => {
+        throw new Error('boom');
+      });
+      const { client, frames } = await attached(link);
+      const closed = new Promise<number>((resolve) =>
+        client.once('close', (code) => resolve(code)),
+      );
+      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
+      expect(await closed).toBe(CLOSE_RECORD_REFUSED);
+      expect(frames).toEqual([]);
+    });
+
+    it('does not acknowledge a thread this host does not run', async () => {
+      link = newLink({ managerHostId: () => 'd-manager' });
+      const received: WireEvent[] = [];
+      link.onEvent((e) => received.push(e));
+      const { client, frames } = await attached(link, 'd-other');
+      const closed = new Promise<number>((resolve) =>
+        client.once('close', (code) => resolve(code)),
+      );
+      client.send(
+        JSON.stringify({
+          type: 'host.outbox',
+          position: 0,
+          event: { ...say(1), chatId: 'thread_manager' },
+        }),
+      );
+      expect(await closed).toBe(CLOSE_RECORD_REFUSED);
+      expect(received).toEqual([]);
+      expect(frames).toEqual([]);
+    });
+
+    it('says a resent position was recorded without running it again', async () => {
+      link = newLink();
+      const received: WireEvent[] = [];
+      link.onEvent((e) => received.push(e));
+      const { client, frames } = await attached(link);
+      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
+      await waitFor(() => frames.some((f) => f.type === 'host.outbox_ack'), 1000);
+      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
+      await waitFor(() => frames.filter((f) => f.type === 'host.outbox_ack').length === 2, 1000);
+      expect(received).toHaveLength(1);
+    });
+
+    it('acknowledges nothing and drops the link when the record cannot be made durable', async () => {
+      const chatLogStore = new ChatLogStore({ logger: silentLogger });
+      const ingest = new HostIngest({
+        chatLogStore,
+        chatRegistry: new ChatRegistry({ logger: silentLogger }),
+        logger: silentLogger,
+      });
+      chatLogStore.makeDurable = () => {
+        throw new Error('disk full');
+      };
+      link = newLink({ ingest });
+      const { client, frames } = await attached(link);
+      const closed = new Promise<number>((resolve) =>
+        client.once('close', (code) => resolve(code)),
+      );
+      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
+      expect(await closed).toBe(1011);
+      expect(frames).toEqual([]);
+    });
+  });
+
+  describe('host inbox: what a person said', () => {
+    const input = (localId: string, chatId = 'c1'): WireEvent => ({
+      type: 'chat.input',
+      chatId,
+      message: `m-${localId}`,
+      localId,
+    });
+
+    it('writes a message to the inbox before sending it, with its position', async () => {
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = newLink({ inbox, resolveChatHost: () => 'd1' });
+      const { frames } = await attached(link);
+      link.send('srf-1', input('L1'));
+      expect(inbox.pending('d1').map((e) => e.position)).toEqual([0]);
+      await waitFor(() => frames.length === 1, 1000);
+      expect(frames[0]).toMatchObject({
+        type: 'host.inbox',
+        epoch: inbox.epochOf('d1'),
+        position: 0,
+        event: { type: 'chat.input', localId: 'L1' },
+      });
+    });
+
+    it('sends it again until the host acknowledges, and then stops', async () => {
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = newLink({ inbox, resolveChatHost: () => 'd1', inboxResendMs: 30 });
+      const { client, frames } = await attached(link);
+      link.send('srf-1', input('L1'));
+      // A host that took the first frame and lost it: nothing came back.
+      await waitFor(() => frames.length >= 3, 2000);
+      client.send(
+        JSON.stringify({ type: 'host.inbox_ack', epoch: inbox.epochOf('d1'), through: 0 }),
+      );
+      await waitFor(() => inbox.pending('d1').length === 0, 1000);
+      const seen = frames.length;
+      await new Promise((r) => setTimeout(r, 150));
+      expect(frames.length).toBe(seen);
+    });
+
+    it('holds a message for a host that is away, tells the chat it is held, and sends it when the host attaches', async () => {
+      const held: Array<[string, string]> = [];
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = newLink({
+        inbox,
+        resolveChatHost: () => 'd1',
+        onHeld: (chatId, localId) => held.push([chatId, localId]),
+      });
+      link.send('srf-1', input('L1'));
+      link.send('srf-1', input('L2'));
+      expect(held).toEqual([
+        ['c1', 'L1'],
+        ['c1', 'L2'],
+      ]);
+      const { frames } = await attached(link);
+      await waitFor(() => frames.length === 2, 1000);
+      expect(frames.map((f) => (f.event as { localId: string }).localId)).toEqual(['L1', 'L2']);
+      expect(frames.map((f) => f.position)).toEqual([0, 1]);
+    });
+
+    it('does not tell the chat a message is held when its host is here', async () => {
+      const held: string[] = [];
+      link = newLink({ resolveChatHost: () => 'd1', onHeld: (_c, l) => held.push(l) });
+      await attached(link);
+      link.send('srf-1', input('L1'));
+      expect(held).toEqual([]);
+    });
+
+    it('refuses a message it cannot write, sends nothing, and says so to the caller', async () => {
+      const inbox = new HostInbox({ logger: silentLogger });
+      inbox.append = () => {
+        throw new Error('disk full');
+      };
+      link = newLink({ inbox, resolveChatHost: () => 'd1' });
+      const { frames } = await attached(link);
+      expect(() => link!.send('srf-1', input('L1'))).toThrow('disk full');
+      await new Promise((r) => setTimeout(r, 50));
+      expect(frames).toEqual([]);
+    });
+
+    it('does not hold a live request for an away host, and says it was not sent', async () => {
+      const warned: string[] = [];
+      const logger = { ...silentLogger, warn: (o: unknown, m?: string) => warned.push(m ?? '') };
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = new InboundHostLink({
+        logger: logger as never,
+        inbox,
+        ingest: new HostIngest({
+          chatLogStore: new ChatLogStore({ logger: silentLogger }),
+          chatRegistry: new ChatRegistry({ logger: silentLogger }),
+          logger: silentLogger,
+        }),
+        resolveChatHost: () => 'd1',
+      });
+      link.send('srf-1', { type: 'chat.stop_request', chatId: 'c1' });
+      expect(inbox.pending('d1')).toEqual([]);
+      expect(warned.some((m) => m.includes('not sent'))).toBe(true);
+      const { frames } = await attached(link);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(frames).toEqual([]);
+    });
+
+    it('tells the surface at once, and holds nothing, when it cannot know which host a chat is on', async () => {
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = newLink({
+        inbox,
+        resolveChatHost: () => null,
+        managerHostId: () => 'd-home',
+        registeredHostIds: () => ['d-home', 'd-other'],
+        hostName: (id) => (id === 'd-home' ? 'Hetzner' : 'Tom’s Mac'),
+      });
+      const events: WireEvent[] = [];
+      link.onEvent((e) => void events.push(e));
+      link.send('srf-1', input('L1', 'unknown-chat'));
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        type: 'chat.error',
+        chatId: 'unknown-chat',
+        error: { code: 'daemon_unavailable' },
+        forSurfaceId: 'srf-1',
+      });
+      expect(inbox.pending('d-home')).toEqual([]);
+      expect(inbox.pending('d-other')).toEqual([]);
+    });
+
+    it("with one registered host, an unresolved chat is that host's", async () => {
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = newLink({
+        inbox,
+        resolveChatHost: () => null,
+        managerHostId: () => 'd1',
+        registeredHostIds: () => ['d1'],
+      });
+      link.send('srf-1', input('L1'));
+      expect(inbox.pending('d1').map((e) => (e.event as { localId: string }).localId)).toEqual([
+        'L1',
+      ]);
+    });
+
+    it('forgetting a host discards what was owed to it', async () => {
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = newLink({ inbox, resolveChatHost: () => 'd1' });
+      link.send('srf-1', input('L1'));
+      link.forget('d1');
+      expect(inbox.pending('d1')).toEqual([]);
+    });
+
+    it('hands what was owed to a replaced host over to its replacement, in order', async () => {
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = newLink({ inbox, resolveChatHost: () => 'd1' });
+      link.send('srf-1', input('L1'));
+      link.send('srf-1', input('L2'));
+      const { frames } = await attached(link, 'd2');
+      expect(link.handOverInbox('d1', 'd2')).toBe(2);
+      await waitFor(() => frames.length === 2, 1000);
+      expect(frames.map((f) => (f.event as { localId: string }).localId)).toEqual(['L1', 'L2']);
+      expect(inbox.pending('d1')).toEqual([]);
+    });
   });
 
   it('goes offline when the host socket closes', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const statuses: string[] = [];
     link.onStatus((s) => statuses.push(s));
 
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
-    link.attach(server, 'd1');
+    link.attach(server, 'd1', EPOCH);
     expect(link.status()).toBe('online');
 
     client.close();
@@ -541,15 +617,15 @@ describe('InboundHostLink', () => {
   });
 
   it('closes the previous socket when the SAME host re-attaches', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const p1 = await makePair(wss, url);
     const p2 = await makePair(wss, url);
     sockets.push(p1.client, p2.client);
 
-    link.attach(p1.server, 'd1');
+    link.attach(p1.server, 'd1', EPOCH);
     const firstClosed = new Promise<void>((resolve) => p1.client.once('close', () => resolve()));
 
-    link.attach(p2.server, 'd1');
+    link.attach(p2.server, 'd1', EPOCH);
     await firstClosed; // previous host socket was closed
     expect(link.status()).toBe('online');
   });
@@ -563,16 +639,16 @@ describe('InboundHostLink', () => {
     // is exactly what left `resolveInFlightChatsOnHostOffline` in
     // ws-hub.ts unfired, stranding any chat that was running on the dead
     // process. A real offline->online cycle must be observable here.
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const transitions: Array<[string, 'online' | 'offline']> = [];
     link.onHostStatus((hostId, s) => transitions.push([hostId, s]));
 
     const first = fakeSocket();
-    link.attach(first as unknown as WebSocket, 'd1');
+    link.attach(first as unknown as WebSocket, 'd1', EPOCH);
     expect(transitions).toEqual([['d1', 'online']]);
 
     const second = fakeSocket();
-    link.attach(second as unknown as WebSocket, 'd1'); // simulates crash + fast reconnect
+    link.attach(second as unknown as WebSocket, 'd1', EPOCH); // simulates crash + fast reconnect
 
     // A genuine offline->online cycle around the second attach, not silence.
     expect(transitions).toEqual([
@@ -584,10 +660,10 @@ describe('InboundHostLink', () => {
   });
 
   it('terminateHostSocket severs the live socket and goes offline', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
-    link.attach(server, 'd1');
+    link.attach(server, 'd1', EPOCH);
 
     const closed = new Promise<void>((resolve) => client.once('close', () => resolve()));
     expect(link.terminateHostSocket()).toBe(true);
@@ -596,88 +672,38 @@ describe('InboundHostLink', () => {
     expect(link.terminateHostSocket()).toBe(false); // nothing live now
   });
 
-  it("forget closes the host's socket, goes offline, and drops frames buffered for it", async () => {
-    link = new InboundHostLink({ logger: silentLogger });
-    const { server, client } = await makePair(wss, url);
-    sockets.push(client);
-    link.attach(server, 'd1');
-    const statuses: string[] = [];
-    link.onHostStatus((id, st) => statuses.push(`${id}:${st}`));
-
-    const closed = new Promise<void>((resolve) => client.once('close', () => resolve()));
-    expect(link.forget('d1')).toBe(true);
-    await closed;
-    expect(statuses).toEqual(['d1:offline']);
-    expect(link.onlineHostIds()).toEqual([]);
-    expect(link.hostId()).toBeNull();
-
-    // A frame queued for it afterwards, then forgotten again, is never
-    // delivered to a host that later attaches under the same id.
-    link.sendTo('d1', 'srf-1', { type: 'chat.stop_request', chatId: 'c1' });
-    expect(link.forget('d1')).toBe(false);
-    const again = await makePair(wss, url);
-    sockets.push(again.client);
-    const got: string[] = [];
-    again.client.on('message', (raw) => got.push(decode(raw as Buffer).type));
-    link.attach(again.server, 'd1');
-    await new Promise((r) => setTimeout(r, 50));
-    expect(got).not.toContain('chat.stop_request');
-  });
-
-  it('drop-oldest at the 10k buffer cap, flushing the survivors on attach', async () => {
-    link = new InboundHostLink({ logger: silentLogger, resolveChatHost: () => 'd1' });
-    // 10_001 events while detached → oldest (L0) dropped, 10k survive (L1..L10000).
-    for (let i = 0; i <= 10_000; i++) {
-      link.send('srf-1', { type: 'chat.input', chatId: 'c1', message: `m${i}`, localId: `L${i}` });
-    }
-
-    const { server, client } = await makePair(wss, url);
-    sockets.push(client);
-    const got: string[] = [];
-    client.on('message', (raw) => {
-      const e = decode(raw as Buffer);
-      if (e.type === 'chat.input') got.push(e.localId);
-    });
-
-    link.attach(server, 'd1');
-    await waitFor(() => got.length === 10_000, 3000);
-    expect(got.length).toBe(10_000);
-    expect(got[0]).toBe('L1'); // L0 dropped as oldest
-    expect(got[got.length - 1]).toBe('L10000');
-  });
-
   it('attach() after close() just closes the incoming socket and stays offline', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     await link.close();
     const fs = fakeSocket();
-    link.attach(fs as unknown as WebSocket, 'd1');
+    link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     expect(link.status()).toBe('offline');
     // The fake's close() emits 'close' synchronously when it succeeds — this
     // just proves attach() actually called socket.close() (no throw path here).
   });
 
   it('attach() after close() swallows a throwing socket.close() (defensive catch)', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     await link.close();
     const fs = fakeSocket();
     fs.closeShouldThrow = true;
-    expect(() => link!.attach(fs as unknown as WebSocket, 'd1')).not.toThrow();
+    expect(() => link!.attach(fs as unknown as WebSocket, 'd1', EPOCH)).not.toThrow();
   });
 
   it('closing the previous socket on re-attach swallows a throwing close() (defensive catch)', () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const first = fakeSocket();
     first.closeShouldThrow = true;
-    link.attach(first as unknown as WebSocket, 'd1');
+    link.attach(first as unknown as WebSocket, 'd1', EPOCH);
     const second = fakeSocket();
-    expect(() => link!.attach(second as unknown as WebSocket, 'd1')).not.toThrow();
+    expect(() => link!.attach(second as unknown as WebSocket, 'd1', EPOCH)).not.toThrow();
     expect(link.status()).toBe('online');
   });
 
   it('drops a malformed frame from the host socket instead of throwing', () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const fs = fakeSocket();
-    link.attach(fs as unknown as WebSocket, 'd1');
+    link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
     link.onEvent((e) => received.push(e));
     expect(() => fs.emit('message', Buffer.from('not a valid wire frame'))).not.toThrow();
@@ -685,11 +711,11 @@ describe('InboundHostLink', () => {
   });
 
   it('ignores a message arriving on a socket that is no longer the attached one', () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const first = fakeSocket();
-    link.attach(first as unknown as WebSocket, 'd1');
+    link.attach(first as unknown as WebSocket, 'd1', EPOCH);
     const second = fakeSocket();
-    link.attach(second as unknown as WebSocket, 'd1'); // first is detached now
+    link.attach(second as unknown as WebSocket, 'd1', EPOCH); // first is detached now
     const received: WireEvent[] = [];
     link.onEvent((e) => received.push(e));
     // Stale 'message' on the now-detached first socket must be ignored.
@@ -698,9 +724,9 @@ describe('InboundHostLink', () => {
   });
 
   it('accepts a message payload delivered as an array of Buffer fragments', () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const fs = fakeSocket();
-    link.attach(fs as unknown as WebSocket, 'd1');
+    link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
     link.onEvent((e) => received.push(e));
     const full = Buffer.from(
@@ -714,27 +740,27 @@ describe('InboundHostLink', () => {
   });
 
   it('logs but does not throw on a socket error event (close follows separately)', () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const fs = fakeSocket();
-    link.attach(fs as unknown as WebSocket, 'd1');
+    link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     expect(() => fs.emit('error', new Error('boom'))).not.toThrow();
     // Link is unaffected until 'close' actually fires.
     expect(link.status()).toBe('online');
   });
 
   it('lastConnectedAt() is null before any connection, then an epoch-ms after attach', async () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     expect(link.lastConnectedAt()).toBeNull();
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
     const before = Date.now();
-    link.attach(server, 'd1');
+    link.attach(server, 'd1', EPOCH);
     expect(link.lastConnectedAt()).not.toBeNull();
     expect(link.lastConnectedAt()!).toBeGreaterThanOrEqual(before);
   });
 
   it('injectHostEvent() feeds the same onEvent pipeline a real frame would', () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const received: WireEvent[] = [];
     link.onEvent((e) => received.push(e));
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
@@ -742,10 +768,10 @@ describe('InboundHostLink', () => {
   });
 
   it('terminateHostSocket swallows a throwing socket.close() (defensive catch)', () => {
-    link = new InboundHostLink({ logger: silentLogger });
+    link = newLink();
     const fs = fakeSocket();
     fs.closeShouldThrow = true;
-    link.attach(fs as unknown as WebSocket, 'd1');
+    link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     let result = false;
     expect(() => {
       result = link!.terminateHostSocket();
@@ -754,16 +780,16 @@ describe('InboundHostLink', () => {
   });
 
   it('close() swallows a throwing socket.close() (defensive catch) and goes offline', async () => {
-    const l = new InboundHostLink({ logger: silentLogger });
+    const l = newLink();
     const fs = fakeSocket();
     fs.closeShouldThrow = true;
-    l.attach(fs as unknown as WebSocket, 'd1');
+    l.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     await expect(l.close()).resolves.toBeUndefined();
     expect(l.status()).toBe('offline');
   });
 
   it('close() with no live socket is a no-op that still marks offline', async () => {
-    const l = new InboundHostLink({ logger: silentLogger });
+    const l = newLink();
     await expect(l.close()).resolves.toBeUndefined();
     expect(l.status()).toBe('offline');
   });

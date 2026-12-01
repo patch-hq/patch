@@ -1,8 +1,9 @@
-// In-memory outbound event buffer used while the server-daemon WS link is
-// down. Per spec/12-error-and-offline.md "Host → server disconnect":
-// max 10k events per chat, drop oldest with a logged warn. Flush on reconnect.
+// In-memory outbound buffer for LIVE-ONLY events while the server link is down
+// (spec/12-error-and-offline.md "Host → server disconnect"): max 10k events per
+// chat, drop oldest with a logged warn, flush on reconnect. It is lossy by design,
+// so nothing the record keeps may pass through it: those go through the outbox.
 
-import type { WireEvent } from '@patch/wire';
+import { isOutboxEvent, type WireEvent } from '@patch/wire';
 
 export const DEFAULT_BUFFER_PER_CHAT = 10_000;
 
@@ -31,6 +32,9 @@ export class EventBuffer {
   }
 
   push(event: WireEvent): void {
+    if (isOutboxEvent(event)) {
+      throw new Error(`EventBuffer: ${event.type} belongs to the outbox, not a lossy buffer`);
+    }
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string' && chatId.length > 0) {
       let arr = this.perChat.get(chatId);

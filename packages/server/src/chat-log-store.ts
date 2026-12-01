@@ -51,6 +51,9 @@ import {
   type ChatTurnEndedEvent,
   type ChatTurnStartedEvent,
   trackFilter,
+  forkPointIndex,
+  type BranchEntry,
+  type ForkPoint,
   type NativeRef,
   type TrackBranch,
   type WireEvent,
@@ -379,6 +382,42 @@ export class ChatLogStore {
   nativeRef(chatId: string, seq: number): NativeRef | undefined {
     this.load(chatId);
     return this.refs.get(chatId)?.get(seq);
+  }
+
+  /**
+   * Where a fork off `seq` on a track resumes the provider's session, from the
+   * record alone (spec/04 § Forking): the same rule the surfaces offer the action
+   * by. `null` when there is no such point and the request is refused.
+   */
+  forkPoint(
+    chatId: string,
+    track: TrackAsk | undefined,
+    seq: number,
+    kind: 'edit' | 'side',
+    model: string | null | undefined,
+  ): ForkPoint | null {
+    this.load(chatId);
+    const inTrack = this.trackTest(track);
+    const events = this.read(chatId, -1).filter((e) => {
+      const at = (e as { seq: number }).seq;
+      return inTrack(at, this.entryBranches.get(chatId)?.get(at));
+    });
+    const refs = this.refs.get(chatId);
+    const entries: BranchEntry[] = events.map((e) => {
+      const { type, role } = e as { type: string; role?: string };
+      return {
+        type,
+        ...(role !== undefined ? { role } : {}),
+        ...(refs?.has((e as { seq: number }).seq) ? { branchable: true } : {}),
+      };
+    });
+    const index = events.findIndex((e) => (e as { seq: number }).seq === seq);
+    if (index < 0) return null;
+    const point = forkPointIndex(kind, entries, index, model);
+    if (point === null) return null;
+    if (point === 'empty') return { throughNativeId: null };
+    const ref = refs!.get((events[point] as { seq: number }).seq)!;
+    return { throughNativeId: ref.id, fromSessionId: ref.sessionId };
   }
 
   /** The provider id of the latest entry that has one: names the chat's current session. */

@@ -22,7 +22,7 @@ import { NotificationRouter, type PushBackend } from '../src/notifications/route
 import { CallOrchestrator } from '../src/notifications/call-orchestrator.js';
 import { ReplyRouter } from '../src/notifications/reply-router.js';
 import { routeVoiceDeviceTranscript } from '../src/notifications/routes.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { build } from '../src/app.js';
 
 const silent = pino({ level: 'silent' });

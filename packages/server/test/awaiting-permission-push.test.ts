@@ -19,7 +19,7 @@ import type { WireEvent } from '@patch/wire';
 import { generateUserKeypair } from '@patch/auth';
 import { Registry } from '../src/registry.js';
 import type { PushBackend } from '../src/notifications/router.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { build } from '../src/app.js';
 
 const ACCOUNT = generateUserKeypair(() => new Uint8Array(32).fill(7));

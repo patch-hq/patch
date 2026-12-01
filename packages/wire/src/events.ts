@@ -130,6 +130,13 @@ export const CLIENT_TOO_OLD_REASON = 'client too old, update';
  */
 export const CLOSE_SERVER_RESTARTING = 4503;
 
+/**
+ * Server closes a host's link because it would not record a frame from the host's
+ * outbox (a conflict with the record, a thread the host does not own). The frame
+ * is not acknowledged, so the host keeps it and says why in its own log.
+ */
+export const CLOSE_RECORD_REFUSED = 4505;
+
 /** Close reason for CLOSE_SERVER_RESTARTING; carries the version when it is known. */
 export function restartingReason(version?: string | null): string {
   return version ? `server restarting into ${version}` : 'server restarting';
@@ -198,8 +205,7 @@ export type NativeRef = z.infer<typeof NativeRef>;
 /**
  * On a logged entry a host sends the server: the provider's own id for it. The
  * server keeps it in the record and never relays it to surfaces, so a surface
- * that predates it is unaffected. A host sends it only to a server whose
- * `auth.ok` carried `recordComplete: true`.
+ * that predates it is unaffected.
  */
 const nativeRefField = { nativeRef: NativeRef.optional() };
 
@@ -213,8 +219,7 @@ const branchableField = { branchable: z.literal(true).optional() };
 /**
  * On a logged entry a host sends the server: the branch (track) the entry is on
  * (spec/04 § Branching). The server keeps it beside the entry, builds each
- * branch's track from it, and never relays it to surfaces. A host sends it only
- * to a server whose `auth.ok` carried `recordBranches: true`.
+ * branch's track from it, and never relays it to surfaces.
  */
 const recordBranchField = { branchId: z.string().min(1).optional() };
 
@@ -459,6 +464,9 @@ export const ChatErrorCode = z.enum([
   // waited the full holding time (`HELD_INPUT_MAX_AGE_MS`) and was not
   // delivered. Said in the chat it was sent to; never dropped in silence.
   'held_message_expired',
+  // spec/01 § Host inbox — the server could not write a message to its disk, so
+  // it did not accept it. Nothing was sent; the sender may try again.
+  'input_not_saved',
 ]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 
@@ -2531,8 +2539,7 @@ export const ChatErrorEvent = z
     /**
      * The `localId` of the `chat.input` this error refused, when the host
      * would not take a message at all (spec/12 § Chat status): a message the
-     * server held for it is then no longer queued. Sent only to a server whose
-     * `auth.ok` carried `serverStatus`.
+     * server held for it is then no longer queued.
      */
     rejectedLocalId: z.string().min(1).optional(),
     ...forSurfaceIdField,
@@ -5118,6 +5125,21 @@ export const ChatEditQueuedRequestEvent = z
 export type ChatEditQueuedRequestEvent = z.infer<typeof ChatEditQueuedRequestEvent>;
 
 /**
+ * Where a fork resumes the provider's session, found by the server from its own
+ * record of the chat (spec/04 § Forking) and sent with the request: the provider
+ * id of the last entry the new branch keeps (`null`: it starts from an empty
+ * context) and the session that entry was written in. The host never reads its
+ * own log to find it. A surface's own value is replaced.
+ */
+export const ForkPoint = z
+  .object({
+    throughNativeId: z.string().min(1).nullable(),
+    fromSessionId: z.string().min(1).optional(),
+  })
+  .strict();
+export type ForkPoint = z.infer<typeof ForkPoint>;
+
+/**
  * Edit a user turn, forking a new TRACK from it (spec/04 § Branching). `seq` is
  * the seq of the user message being edited and `message` its replacement text.
  * The host forks the active branch's Claude session at the turn immediately
@@ -5138,6 +5160,8 @@ export const ChatForkRequestEvent = z
     attachments: z.array(AttachmentRef).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
     /** The Tools panel's OFF set, as on `chat.input`. */
     disabledTools: z.array(z.string().min(1)).optional(),
+    /** Set by the server on its way to the host; the host refuses a request without it. */
+    forkPoint: ForkPoint.optional(),
   })
   .strict();
 export type ChatForkRequestEvent = z.infer<typeof ChatForkRequestEvent>;
@@ -5167,6 +5191,8 @@ export const ChatSideRequestEvent = z
      * branch's own track, parented to it rather than to the active branch.
      */
     branchId: z.string().min(1).optional(),
+    /** Set by the server on its way to the host; the host refuses a request without it. */
+    forkPoint: ForkPoint.optional(),
   })
   .strict();
 export type ChatSideRequestEvent = z.infer<typeof ChatSideRequestEvent>;
@@ -7414,9 +7440,7 @@ export type ToolLogEntry = z.infer<typeof ToolLogEntry>;
 /**
  * Host → server, through the host outbox (spec/01 § Host outbox): one
  * cross-chat tool call this host ran, for the server's account-wide tool log
- * (Settings → Activity). Sent only to a server whose `auth.ok` carried
- * `serverReads`; until then a host keeps its calls in its own file and hands it
- * over once.
+ * (Settings → Activity).
  */
 export const PatchToolLogEntryEvent = z
   .object({
@@ -8347,29 +8371,12 @@ export const HostReconciledEvent = z
 export type HostReconciledEvent = z.infer<typeof HostReconciledEvent>;
 
 /**
- * Server -> host: the server holds this chat's transcript up to `through`
- * (spec/01 § Message log). Sent a moment after events are committed, batched per
- * chat. The host never lets its own numbering fall at or below `through`, so a
- * chat that another host ran, or that was restored, carries on from the server's
- * numbering rather than colliding with it.
- */
-export const ChatCommittedEvent = z
-  .object({
-    type: z.literal('chat.committed'),
-    chatId: z.string().min(1),
-    through: z.number().int().nonnegative(),
-  })
-  .strict();
-export type ChatCommittedEvent = z.infer<typeof ChatCommittedEvent>;
-
-/**
  * Host -> server: a turn began in a chat (spec/01 § Chat record, spec/03 § Host
  * outbox). A fact for the record and for the chat's status, not a transcript
  * row: the server keeps it beside the chat's entries and does not relay it to
  * surfaces. `seq` is the chat's highest seq when the turn began (-1 before its
  * first entry), which places the boundary between entries without taking a seq
- * of its own; the turn is identified by `turnId`. Sent through the outbox, and
- * only to a server whose `auth.ok` carried `recordComplete: true`.
+ * of its own; the turn is identified by `turnId`. Sent through the outbox.
  */
 export const ChatTurnStartedEvent = z
   .object({
@@ -8425,8 +8432,7 @@ export type ChatTurnEndedEvent = z.infer<typeof ChatTurnEndedEvent>;
  * before it kept everything (artifacts, tool-run summaries, answered
  * questions), sent once per chat (spec/01 § Chat record). Taken into the record
  * without being broadcast; `done` closes the chat and is acknowledged with
- * `host.record_import_ack`. Sent only to a server whose `auth.ok` carried
- * `recordImport: true`.
+ * `host.record_import_ack`.
  */
 export const HostRecordImportEvent = z
   .object({
@@ -8435,8 +8441,7 @@ export const HostRecordImportEvent = z
     /**
      * Set when `chatId` is a `patch_agent` subagent: the chat it belongs to.
      * The server keeps the subagent's record against it and never lists it
-     * (spec/02 § Native subagent dispatch). Sent only to a server whose
-     * `auth.ok` carried `delegateRecord`.
+     * (spec/02 § Native subagent dispatch).
      */
     parentChatId: z.string().min(1).optional(),
     /** Typed shallowly; the server validates each as a frame of its own. */
@@ -8451,7 +8456,7 @@ export type HostRecordImportEvent = z.infer<typeof HostRecordImportEvent>;
  * subagent's record (spec/02 § Native subagent dispatch). `event` is the
  * logged frame, addressed to the subagent's own chatId; the server keeps it in
  * that chat's record, against `parentChatId`, and never broadcasts it or lists
- * the subagent. Sent only to a server whose `auth.ok` carried `delegateRecord`.
+ * the subagent.
  */
 export const HostDelegateEntryEvent = z
   .object({
@@ -8495,6 +8500,34 @@ export const HostOutboxAckEvent = z
   })
   .strict();
 export type HostOutboxAckEvent = z.infer<typeof HostOutboxAckEvent>;
+
+/**
+ * Server -> host: one message from the host's inbox (spec/01 § Host inbox). The
+ * server writes it to disk and numbers it per host before it tells anyone it was
+ * accepted, and resends it until the host acknowledges the position. The host
+ * applies each position once. `epoch` names the inbox file, so a host that
+ * remembers a position from an inbox since replaced starts again.
+ */
+export const HostInboxEvent = z
+  .object({
+    type: z.literal('host.inbox'),
+    epoch: z.string().min(1),
+    position: z.number().int().nonnegative(),
+    /** Typed shallowly; the host validates it as a frame of its own. */
+    event: z.object({ type: z.string().min(1) }).passthrough(),
+  })
+  .strict();
+export type HostInboxEvent = z.infer<typeof HostInboxEvent>;
+
+/** Host -> server: every inbox position up to `through` is applied and kept (spec/01 § Host inbox). */
+export const HostInboxAckEvent = z
+  .object({
+    type: z.literal('host.inbox_ack'),
+    epoch: z.string().min(1),
+    through: z.number().int().nonnegative(),
+  })
+  .strict();
+export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
 
 /**
  * Server -> host: the user made this host the Manager's home (spec/06 § Changing
@@ -11231,12 +11264,17 @@ export const HelloEvent = z
     // Pairing handshakes use a separate `pairing.nonce` flow before having a JWT.
     auth: z.string().min(1).optional(),
     /**
-     * A host that delivers transcript events through its outbox (spec/01 §
-     * Host outbox). Every current host sends it: the outbox is the only way a
-     * transcript event reaches the server, so a host without it has nothing
-     * recorded until it updates.
+     * The wire protocol a host speaks (`WIRE_PROTOCOL_VERSION`). A server refuses
+     * a host below `MIN_HOST_PROTOCOL` and says why, rather than carrying a
+     * second way of talking to it. Surfaces send none.
      */
-    outbox: z.literal(true).optional(),
+    protocol: z.number().int().positive().optional(),
+    /**
+     * Names the host's outbox file (spec/01 § Host outbox). Positions are only
+     * comparable within one epoch: a host whose outbox was recreated starts again
+     * at 0, and the server then forgets how far it had acknowledged.
+     */
+    outboxEpoch: z.string().min(1).max(64).optional(),
     /**
      * Who this surface is, stated on every connect (spec/10 § Surface linking):
      * the device's fixed id and its own name ("Fairphone 4", the computer's
@@ -11462,54 +11500,11 @@ export const AuthOkEvent = z
      */
     webBundleHash: z.string().optional(),
     /**
-     * Sent to a host by a server that takes `host.record_import` (spec/01 §
-     * Chat record). Absent: the host sends none.
+     * The wire protocol the server speaks. A host that finds it below
+     * `MIN_HOST_PROTOCOL` (or absent) says the server must be updated and drops
+     * the link.
      */
-    recordImport: z.literal(true).optional(),
-    /**
-     * Sent to a host by a server that takes transcript events through the host
-     * outbox (`host.outbox`, spec/01 § Host outbox). Absent: the server predates
-     * the outbox, and the host holds its transcript events until it is updated.
-     */
-    hostOutbox: z.literal(true).optional(),
-    /**
-     * Sent to a host by a server whose record keeps everything the host logs:
-     * turn boundaries (`chat.turn_started`, `chat.turn_ended`), each entry's
-     * `nativeRef`, and the full record import (spec/01 § Chat record). Absent:
-     * the host sends none of them, and the import only what that server lacked.
-     */
-    recordComplete: z.literal(true).optional(),
-    /**
-     * Sent to a host by a server whose record keeps each entry's branch
-     * (`branchId` on a logged entry) and takes a side branch's entries, which it
-     * keeps without broadcasting (spec/04 § Parallel branches). Absent: the host
-     * sends no branch and no side-branch entry.
-     */
-    recordBranches: z.literal(true).optional(),
-    /**
-     * Sent to a host by a server that decides every chat's status from the
-     * facts hosts report (spec/12 § Chat status). A host sends such a server no
-     * `activity`, no `lastError` and its `queuedTurns`; to a server without the
-     * flag it sends `chat.state` in the old shape, `activity` and `lastError`
-     * included and `queuedTurns` left out.
-     */
-    serverStatus: z.literal(true).optional(),
-    /**
-     * Sent to a host by a server that answers `patch_peek` and `patch_history`
-     * from its own record (spec/03 § Cross-chat tools) and keeps the account's
-     * tool log (`patch.tool_log.entry`). A host refuses those two tools with a
-     * plain "update the server" error on a server without it, and keeps its
-     * tool-log entries in its own file until it reaches a server with it.
-     */
-    serverReads: z.literal(true).optional(),
-    /**
-     * Sent to a host by a server that keeps `patch_agent` subagents' records
-     * (`host.delegate_entry`, and `host.record_import` with `parentChatId`) and
-     * serves their transcripts itself. A host sends neither to a server
-     * without it; the subagent import re-sends each subagent's record once it
-     * reaches one that has it.
-     */
-    delegateRecord: z.literal(true).optional(),
+    protocol: z.number().int().positive().optional(),
     /**
      * Sent to a surface by a server that answers `chat.history_request` and runs
      * the account feed (`feed.resume`, spec/03 § Account feed). Every current
@@ -11798,7 +11793,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchWatchOutputRequestEvent,
   PatchWatchOutputResponseEvent,
   ServerQueueModeEvent,
-  ChatCommittedEvent,
   ChatTurnStartedEvent,
   ChatTurnEndedEvent,
   HostRecordImportEvent,
@@ -11806,6 +11800,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostRecordImportAckEvent,
   HostOutboxEvent,
   HostOutboxAckEvent,
+  HostInboxEvent,
+  HostInboxAckEvent,
   ChatHistoryRequestEvent,
   ChatHistoryEvent,
   FeedResumeEvent,
@@ -12160,7 +12156,6 @@ export const EVENT_SCHEMAS = {
   'patch.watch_output.request': PatchWatchOutputRequestEvent,
   'patch.watch_output.response': PatchWatchOutputResponseEvent,
   'server.queue_mode': ServerQueueModeEvent,
-  'chat.committed': ChatCommittedEvent,
   'chat.turn_started': ChatTurnStartedEvent,
   'chat.turn_ended': ChatTurnEndedEvent,
   'host.record_import': HostRecordImportEvent,
@@ -12168,6 +12163,8 @@ export const EVENT_SCHEMAS = {
   'host.record_import_ack': HostRecordImportAckEvent,
   'host.outbox': HostOutboxEvent,
   'host.outbox_ack': HostOutboxAckEvent,
+  'host.inbox': HostInboxEvent,
+  'host.inbox_ack': HostInboxAckEvent,
   'chat.history_request': ChatHistoryRequestEvent,
   'chat.history': ChatHistoryEvent,
   'feed.resume': FeedResumeEvent,

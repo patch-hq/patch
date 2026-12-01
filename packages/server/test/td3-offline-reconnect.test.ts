@@ -36,6 +36,7 @@ import { transcriptTexts } from '../../host/test/helpers/chatTranscript.js';
 import { createMockSdkBackend, type MockSdkBackend } from '../../host/src/sdkBackend.js';
 import { createServerLink, type ServerLink } from '../../host/src/serverLink.js';
 import { Outbox } from '../../host/src/outbox.js';
+import { InboxCursor } from '../../host/src/inboxCursor.js';
 
 const silent = pino({ level: 'silent' });
 const HOST_ID = 'td3-daemon';
@@ -137,6 +138,7 @@ async function startStack(): Promise<Stack> {
       url: wsUrl,
       daemonKey,
       outbox,
+      inbox: new InboxCursor(join(patchHome, 'inbox.json')),
       clientVersion: '0.0.0-test',
       logger: silent,
       enableTestHooks: true,
@@ -499,6 +501,7 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
       url: stack.wsUrl,
       daemonKey: stack.daemonKey,
       outbox: new Outbox({ path: join(stack.patchHome, 'cap-outbox.jsonl'), logger: silent }),
+      inbox: new InboxCursor(join(stack.patchHome, 'cap-inbox.json')),
       clientVersion: '0.0.0-test',
       logger: capturing,
       enableTestHooks: true,

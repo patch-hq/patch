@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { build } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 /** Bootstrap an account on `registry` and mint a surface JWT for it. */
 async function authFor(registry: Registry): Promise<string> {

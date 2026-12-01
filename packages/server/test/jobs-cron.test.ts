@@ -9,7 +9,7 @@ import { JobStore } from '../src/jobs/store.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { CronScheduler } from '../src/jobs/cron.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { hostConfirms } from './host-answer.js';
 
 const silentLogger = pino({ level: 'silent' });

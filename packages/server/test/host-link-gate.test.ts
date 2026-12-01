@@ -4,9 +4,9 @@
 
 import { describe, it, expect } from 'vitest';
 import { EventEmitter } from 'node:events';
-import pino from 'pino';
 import { encode, type WireEvent } from '@patch/wire';
-import { InboundHostLink, InProcessHostLink } from '../src/host-link.js';
+import { EPOCH, newLink } from './host-link-fixture.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 class FakeSocket extends EventEmitter {
   send(): void {}
@@ -20,13 +20,13 @@ const say = (content: string): WireEvent =>
 
 describe("the inbound link's event gate", () => {
   function setup() {
-    const link = new InboundHostLink({ logger: pino({ level: 'silent' }) });
+    const link = newLink();
     const heard: string[] = [];
     link.onEvent((e) => {
       if (e.type === 'chat.message') heard.push(e.content);
     });
     const socket = new FakeSocket();
-    link.attach(socket as never, 'd1');
+    link.attach(socket as never, 'd1', EPOCH);
     return { link, heard, socket };
   }
   // A transcript event reaches the server only inside an outbox frame.
@@ -47,29 +47,29 @@ describe("the inbound link's event gate", () => {
     expect(heard).toEqual(['changed']);
   });
 
-  it('drops a frame the gate returns null for, and tells the gate where it came from', () => {
+  it('tells the gate which host the frame came from', () => {
     const { link, heard, socket } = setup();
     const from: Array<string | null> = [];
     link.setEventGate((e, f) => {
       from.push(f);
-      return e.type === 'chat.message' && e.content === 'drop me' ? null : e;
+      return e;
     });
-    socket.emit('message', frame(say('drop me')));
-    socket.emit('message', frame(say('keep me')));
-    expect(heard).toEqual(['keep me']);
+    socket.emit('message', frame(say('a')));
+    socket.emit('message', frame(say('b')));
+    expect(heard).toEqual(['a', 'b']);
     expect(from).toEqual(['d1', 'd1']);
   });
 
   it('does not gate a frame injected from inside the server', () => {
     const { link, heard } = setup();
-    link.setEventGate(() => null);
+    link.setEventGate((e) => (e.type === 'chat.message' ? { ...e, content: 'gated' } : e));
     link.injectHostEvent(say('injected'));
     expect(heard).toEqual(['injected']);
   });
 });
 
 describe("the in-process link's event gate", () => {
-  it('passes a frame on, changed, or drops it, and tells the gate the sender', () => {
+  it('passes a frame on, changed, and tells the gate the sender', () => {
     const link = new InProcessHostLink();
     const heard: string[] = [];
     link.onEvent((e) => {
@@ -80,12 +80,11 @@ describe("the in-process link's event gate", () => {
     link.setEventGate((e, f) => {
       from.push(f);
       if (e.type !== 'chat.message') return e;
-      return e.content === 'drop me' ? null : { ...e, content: `${e.content}!` };
+      return { ...e, content: `${e.content}!` };
     });
-    link.emit(say('drop me'));
     link.emit(say('hello'), 'd7');
     expect(heard).toEqual(['before any gate', 'hello!']);
-    expect(from).toEqual(['d1', 'd7']);
+    expect(from).toEqual(['d7']);
   });
 
   it('injects past the gate', () => {
@@ -94,7 +93,7 @@ describe("the in-process link's event gate", () => {
     link.onEvent((e) => {
       if (e.type === 'chat.message') heard.push(e.content);
     });
-    link.setEventGate(() => null);
+    link.setEventGate((e) => (e.type === 'chat.message' ? { ...e, content: 'gated' } : e));
     link.injectHostEvent(say('injected'));
     expect(heard).toEqual(['injected']);
   });

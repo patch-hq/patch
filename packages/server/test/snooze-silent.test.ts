@@ -12,7 +12,7 @@ import type { WireEvent } from '@patch/wire';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { Registry } from '../src/registry.js';
 import type { PushBackend } from '../src/notifications/router.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { buildAll } from '../src/app.js';
 
 const ACCOUNT = generateUserKeypair(() => new Uint8Array(32).fill(7));

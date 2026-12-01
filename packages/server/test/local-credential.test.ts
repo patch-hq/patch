@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { LOCAL_ADMIN_HEADER, LOCAL_ADMIN_TOKEN_FILE } from '../src/local-admin.js';
 
 describe('POST /api/auth/local/credential', () => {

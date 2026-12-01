@@ -11,7 +11,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { AdoptedChat, WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 /** A new host that has the folders it is told it has, and takes chats as told. */
 class FakeHosts extends InProcessHostLink {

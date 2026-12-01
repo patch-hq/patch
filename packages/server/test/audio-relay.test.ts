@@ -21,7 +21,7 @@ import { buildAll } from '../src/app.js';
 import { AUDIO_RELAY_READY_TIMEOUT_MS } from '../src/audio-relay.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 function waitOpen(ws: WebSocket): Promise<void> {
   return new Promise((resolve, reject) => {

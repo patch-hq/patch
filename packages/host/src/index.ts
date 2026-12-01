@@ -285,6 +285,7 @@ import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
 import { RecordImport } from './recordImport.js';
 import { Outbox } from './outbox.js';
+import { InboxCursor } from './inboxCursor.js';
 import { createHealthSampler } from './healthReport.js';
 import { checkLaunchPath } from './launchPath.js';
 import { JobRuns } from './jobExec.js';
@@ -331,7 +332,7 @@ import { handleVoiceprintRequest } from './voiceprints.js';
 import { RecentVoices, SpeakerId, speakerModelPath } from './audio/speakerId.js';
 import { HostSearchManager } from './hostSearch.js';
 import { handleBlobRequest } from './blobFetch.js';
-import { ToolLogSink } from './toolLog.js';
+import { toolLogEvent } from './toolLog.js';
 import { ChatTokenReader, UsageHistoryStore } from './usageHistory.js';
 import { ProviderKeyStore } from './providerKeys.js';
 import { createSecretsStore, InvalidSecretKeyError, type SecretsStore } from './secrets.js';
@@ -2385,12 +2386,6 @@ async function startHost(
         `${tool}: the link to the Patch server is down; chats are read from the server`,
       );
     }
-    if (!link.answersReads()) {
-      throw new RemoteRelayError(
-        'sdk_error',
-        `${tool}: the Patch server is too old to answer this; update the server`,
-      );
-    }
   };
   const peekFromServer = async (req: {
     sourceChatId: string;
@@ -3306,11 +3301,6 @@ async function startHost(
   // The same one-off send for `patch_agent` subagents' records, each kept
   // against its parent, to a server that keeps them (`delegateRecord`).
   let delegateRecordImport: RecordImport | undefined;
-  // Every cross-chat tool call, for the account's tool log (Settings →
-  // Activity, spec/06 § Cross-chat toolset): kept on this host until the
-  // server on the link keeps the log (`serverReads`), then sent through the
-  // outbox, the local file handed over once.
-  const toolLogSink = new ToolLogSink(config.patchHome, (event) => link.send(event));
   sendAcpReport = () => link.send(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
   // Transcript events and Bedrock spend wait here until the server acknowledges
   // them; the spend still owed counts against the cap (`bedrockAtCap`).
@@ -3324,6 +3314,7 @@ async function startHost(
     url: config.serverWsUrl,
     daemonKey,
     outbox: hostOutbox,
+    inbox: new InboxCursor(join(config.patchHome, 'inbox.json')),
     clientVersion: VERSION,
     clientGitSha: GIT_SHA,
     clientBuiltAt: BUILT_AT,
@@ -3423,20 +3414,8 @@ async function startHost(
       // spec/15 § Secrets: publish the host-owned secret set so every
       // surface's editor is populated from the same source on (re)connect.
       sender({ type: 'secrets.list', secrets: secretsStore.list() });
-      const handedOver = toolLogSink.onServer(greeting.serverReads === true);
-      if (handedOver > 0) {
-        logger.info({ entries: handedOver }, 'tool log: handed this host’s log to the server');
-      }
-      // Only a server that keeps the whole record, each entry's branch with it,
-      // takes the full import.
-      if (
-        greeting.recordImport === true &&
-        greeting.recordComplete === true &&
-        greeting.recordBranches === true
-      ) {
-        recordImport?.start();
-      }
-      if (greeting.delegateRecord === true) delegateRecordImport?.start();
+      recordImport?.start();
+      delegateRecordImport?.start();
     },
     onFrame: async (event, sender) => {
       // Host addressing, checked once for the whole inbound stream: ANY frame
@@ -3478,10 +3457,6 @@ async function startHost(
       if (event.type === 'host.record_import_ack') {
         recordImport?.onAck(event.chatId);
         delegateRecordImport?.onAck(event.chatId);
-        return;
-      }
-      if (event.type === 'chat.committed') {
-        daemon.noteCommitted(event.chatId, event.through);
         return;
       }
       if (event.type === 'host.reconciled') {
@@ -5997,11 +5972,8 @@ async function startHost(
     peekRemoteChat: peekFromServer,
     emit,
     // A side branch's entries go to the server's record only: never through the
-    // observers above, and only to a server that keeps branches (spec/04 §
-    // Parallel branches).
-    recordOnly: (event) => {
-      if (link.keepsBranches()) link.send(event);
-    },
+    // observers above (spec/04 § Parallel branches).
+    recordOnly: (event) => link.send(event),
     logger,
     mcpServer: {
       command: mcpBin.command,
@@ -6933,7 +6905,7 @@ async function startHost(
     onShutdown: () => shutdownHook?.(),
     toolLogger: (entry) => {
       logger.info(entry, 'cross-chat tool call');
-      toolLogSink.append({ ts: Date.now(), ...entry });
+      link.send(toolLogEvent({ ts: Date.now(), ...entry }));
     },
     onBroadcast: ({ channel, message, sourceChatId }) => {
       const threadId = threadForChannel(channel);
@@ -9019,7 +8991,9 @@ export async function handleServerEvent(
         // agent knows which device it's hearing from. Only the voice-device
         // ingress hook attaches a `voice-device` source on this server→host
         // path; voice-app turns carry their own tags elsewhere.
-        await daemon.sendInput(chatInputToSendOptions(event));
+        // Taken, not finished: the server's inbox position is acknowledged once
+        // the message is accepted, and the turn it starts is the chat's own.
+        await daemon.submitInput(chatInputToSendOptions(event));
         return;
       }
       case 'hook.agent_response_outcome': {
@@ -9097,6 +9071,7 @@ export async function handleServerEvent(
           localId: event.localId,
           ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
           ...(event.disabledTools !== undefined ? { disabledTools: event.disabledTools } : {}),
+          ...(event.forkPoint !== undefined ? { forkPoint: event.forkPoint } : {}),
         });
         return;
       }
@@ -9108,6 +9083,8 @@ export async function handleServerEvent(
           seq: event.seq,
           message: event.message,
           localId: event.localId,
+          ...(event.branchId !== undefined ? { branchId: event.branchId } : {}),
+          ...(event.forkPoint !== undefined ? { forkPoint: event.forkPoint } : {}),
         });
         return;
       }

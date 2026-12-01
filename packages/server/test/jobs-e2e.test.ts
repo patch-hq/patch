@@ -22,7 +22,7 @@ import { generateUserKeypair, mintSurfaceCredential, type UserKeypair } from '@p
 import type { WireEvent } from '@patch/wire';
 import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '../src/jobs/types.js';
 import { hostConfirms } from './host-answer.js';
 

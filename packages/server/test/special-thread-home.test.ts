@@ -3,9 +3,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { EventEmitter } from 'node:events';
-import pino from 'pino';
 import { encode, type WireEvent } from '@patch/wire';
-import { InboundHostLink } from '../src/host-link.js';
+import { EPOCH, newLink } from './host-link-fixture.js';
 
 class FakeSocket extends EventEmitter {
   send(): void {}
@@ -27,17 +26,14 @@ const frame = (chatId: string): Buffer =>
 
 describe('special threads come only from the Manager host', () => {
   function setup(home: string | null) {
-    const link = new InboundHostLink({
-      logger: pino({ level: 'silent' }),
-      managerHostId: () => home,
-    });
+    const link = newLink({ managerHostId: () => home });
     const heard: Array<[string, string | null]> = [];
     link.onEvent((e, from) => {
       if (e.type === 'chat.message') heard.push([e.chatId, from]);
     });
     const sockets = { home: new FakeSocket(), other: new FakeSocket() };
-    link.attach(sockets.home as never, 'home');
-    link.attach(sockets.other as never, 'other');
+    link.attach(sockets.home as never, 'home', EPOCH);
+    link.attach(sockets.other as never, 'other', EPOCH);
     return { heard, sockets };
   }
 

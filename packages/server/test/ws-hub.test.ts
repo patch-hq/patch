@@ -11,7 +11,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import { CLOSE_SERVER_RESTARTING, restartingVersion } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import type { Job } from '../src/jobs/types.js';
 
 interface Harness {
@@ -1597,11 +1597,8 @@ interface RealHarness {
   close: () => Promise<void>;
 }
 
-async function startRealServer(
-  registry: Registry,
-  opts: { unknownChatHostWaitMs?: number; unknownChatHostPollMs?: number } = {},
-): Promise<RealHarness> {
-  const built = await buildAll({ logger: false, hostOfflineGraceMs: 0, registry, ...opts }); // no hostLink → InboundHostLink
+async function startRealServer(registry: Registry): Promise<RealHarness> {
+  const built = await buildAll({ logger: false, hostOfflineGraceMs: 0, registry }); // no hostLink → InboundHostLink
   await built.app.listen({ port: 0, host: '127.0.0.1' });
   const addr = built.app.server.address() as AddressInfo;
   return {
@@ -1750,7 +1747,7 @@ describe('WS hub host gate', () => {
     }
   });
 
-  it('host drop → daemon.offline {} fans out; surface→host events buffer and flush on reconnect', async () => {
+  it('host drop → daemon.offline {} fans out; a message sent while the host is gone is held in its inbox and delivered on reconnect', async () => {
     const { registry, user } = bootstrappedRegistry(66);
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
     registry.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'b', issuedAt: 1 });
@@ -1812,22 +1809,17 @@ describe('WS hub host gate', () => {
     }
   });
 
-  // Todoist: "Server says chat_not_found while a host is reconnecting after a
-  // server redeploy" — full stack (real WS host + surface sockets, real
-  // Registry, real InboundHostLink) proof that a chat-scoped frame whose
-  // host the registry mirror doesn't know yet is held rather than guessed at
-  // an ONLINE-but-wrong registered host, and that the requesting surface
-  // is told plainly (`daemon_unavailable`) rather than left hanging.
-  it('a chat-scoped frame whose host is unknown is not misrouted to a different, already-connected registered host, and the surface is told daemon_unavailable if it never resolves', async () => {
+  // Full stack (real WS host + surface sockets, real Registry, real
+  // InboundHostLink): a chat-scoped frame whose host the server does not know is
+  // not guessed at an ONLINE-but-wrong registered host, and the requesting
+  // surface is told plainly (`daemon_unavailable`) rather than left hanging.
+  it('a chat-scoped frame whose host is unknown is not misrouted to a different, already-connected registered host, and the surface is told daemon_unavailable', async () => {
     const { registry, user } = bootstrappedRegistry(69);
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
     registry.setDaemonKey({ hostId: 'daemon-2', publicKey: user.publicKey, issuedAt: 1 });
     registry.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'b', issuedAt: 1 });
 
-    const h = await startRealServer(registry, {
-      unknownChatHostWaitMs: 150,
-      unknownChatHostPollMs: 20,
-    });
+    const h = await startRealServer(registry);
     const daemon1Key = await mintDaemonKey({
       userPrivateKey: user.privateKey,
       hostId: 'daemon-1',
@@ -1856,14 +1848,10 @@ describe('WS hub host gate', () => {
       const errorPromise = surface.waitFor('chat.error', undefined, 2000);
       surface.sendInput({ chatId: 'c1', message: 'hi', localId: 'L1' });
 
-      // Not misrouted to the connected-but-wrong Manager host while the wait
-      // is still running.
-      await new Promise((r) => setTimeout(r, 80));
-      expect(host1Got).toHaveLength(0);
-
       const err = await errorPromise;
       expect(err).toMatchObject({ chatId: 'c1', error: { code: 'daemon_unavailable' } });
-      // Still never delivered anywhere, even after giving up.
+      // Never delivered to the wrong host.
+      await new Promise((r) => setTimeout(r, 80));
       expect(host1Got).toHaveLength(0);
 
       await surface.close();

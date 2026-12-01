@@ -55,11 +55,10 @@ import { NewChatDraftStore } from './new-chat-drafts.js';
 import { DraftAttachmentStore } from './draft-attachments.js';
 import { ManagerFinishedCollector } from './manager-finished.js';
 import { ChatLogStore } from './chat-log-store.js';
-import { removeRetiredChatMirror } from './retired-chat-mirror.js';
 import { prepareAccountData } from './account-data.js';
-import { CommitAcks } from './commit-acks.js';
+import { HostIngest } from './host-ingest.js';
 import { ManagerHome, ManagerHomeError } from './manager-home.js';
-import { HeldInputStore } from './held-input-store.js';
+import { HostInbox } from './host-inbox.js';
 import { registerHostReplaceRoutes } from './host-replace-routes.js';
 import { registerHostControlRoutes } from './host-control-routes.js';
 import { QueueTracker } from './queue-tracker.js';
@@ -209,10 +208,6 @@ export interface BuildOptions {
   helloTimeoutMs?: number;
   /** Test hook: deterministic ULID generator. */
   idGenerator?: () => string;
-  /** Override InboundHostLink's unknown-chat-host wait window (default 3000ms). */
-  unknownChatHostWaitMs?: number;
-  /** Override InboundHostLink's unknown-chat-host poll interval (default 200ms). */
-  unknownChatHostPollMs?: number;
   /** Override the POST /api/chats spawn-error wait window (default 5000ms). */
   spawnErrorWaitMs?: number;
   /** Override POST /api/jobs/recurrence/translate's daemon-wait window (tests). */
@@ -288,6 +283,8 @@ export interface BuiltApp {
   managerFinished: ManagerFinishedCollector;
   /** The server's log of each chat's transcript. */
   chatLogStore: ChatLogStore;
+  /** What is owed to each host: messages not yet acknowledged (spec/01 § Host inbox). */
+  hostInbox: HostInbox;
   issueFiler: IssueFiler;
   /** Voice calls open right now. */
   audioCalls: { active(): number };
@@ -538,58 +535,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     clearInterval(presenceSweepTimer);
   });
 
-  // The host connects INTO the server's /ws and authenticates with its
-  // EdDSA-JWT daemonKey (spec/10). The InboundHostLink owns the single live
-  // host socket once the WS hello gate hands it over via `attachHost`.
-  // Forward-declared: the link routes a chat-scoped frame to the host that
-  // chat lives on, and the mirror that knows is built just below.
-  let chatRegistryRef: ChatRegistry | undefined;
-  let wsHubRef: WsHub | undefined;
-  // Messages held for offline hosts (spec/12 § Host-offline UX). Its expiry is
-  // switched on below, once the registry and the hub exist to tell anyone.
-  const heldInputs = opts.hostLink
-    ? undefined
-    : new HeldInputStore({
-        dataDir: accountDir,
-        logger: log.child({ component: 'held-input' }),
-        hostName: (hostId: string) => registry.hostName(hostId),
-      });
-  if (heldInputs) app.addHook('onClose', async () => heldInputs.stop());
-  const hostLink: HostLink =
-    opts.hostLink ??
-    new InboundHostLink({
-      logger: log.child({ component: 'host-link' }),
-      ...(heldInputs ? { heldInputs } : {}),
-      resolveChatHost: (chatId: string) => chatRegistryRef?.get(chatId)?.hostId ?? null,
-      onHeld: (chatId: string, localId: string) => {
-        const state = chatRegistryRef?.markQueued(chatId, localId);
-        if (state) wsHubRef?.broadcastChatState(state);
-      },
-      // A held message that expires is said in its chat, never dropped in
-      // silence (spec/12 § Host-offline UX): the link puts a notice in for the
-      // host and tells surfaces; here the chat's status reads failed, with why.
-      onHeldExpired: (expiredList) => {
-        for (const expired of expiredList) {
-          const { notice } = expired;
-          const state = chatRegistryRef?.markHeldExpired(
-            notice.event.chatId,
-            heldMessageExpiredText(notice.event.hostName, notice.event.text),
-            (expired.expired.event as { localId?: string }).localId,
-          );
-          if (state) wsHubRef?.broadcastChatState(state);
-        }
-      },
-      managerHostId: () => registry.managerHostId(),
-      registeredHostIds: () => registry.registeredHostIds(),
-      hostName: (hostId: string) => registry.hostName(hostId),
-      ...(opts.unknownChatHostWaitMs !== undefined
-        ? { unknownChatHostWaitMs: opts.unknownChatHostWaitMs }
-        : {}),
-      ...(opts.unknownChatHostPollMs !== undefined
-        ? { unknownChatHostPollMs: opts.unknownChatHostPollMs }
-        : {}),
-    });
-
   const idGenerator = opts.idGenerator ?? ((): string => ulid());
 
   // Server-only chatId → jobId links (spec/08 § Action, spec/14 § Sidebar —
@@ -617,7 +562,60 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       : {}),
   });
   app.addHook('onClose', async () => chatRegistry.flush());
-  chatRegistryRef = chatRegistry;
+  // The chat record (spec/01 § Chat record). Built before the link: the link's
+  // ingest decides, per host frame, what the record keeps.
+  const chatLogStore = new ChatLogStore({
+    ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+    logger: log.child({ component: 'chat-log-store' }),
+  });
+  const hostIngest = new HostIngest({
+    chatLogStore,
+    chatRegistry,
+    logger: log.child({ component: 'host-ingest' }),
+    ...(accountDir ? { dataDir: accountDir } : {}),
+    managerHostId: () => registry.managerHostId(),
+  });
+  let wsHubRef: WsHub | undefined;
+  // The host connects INTO the server's /ws and authenticates with its
+  // EdDSA-JWT daemonKey (spec/10). The InboundHostLink owns each host's socket
+  // once the WS hello gate hands it over via `attachHost`; what is owed to a host
+  // is in `hostInbox` (spec/01 § Host inbox), on disk.
+  const hostInbox = new HostInbox({
+    ...(accountDir ? { dataDir: accountDir } : {}),
+    logger: log.child({ component: 'host-inbox' }),
+    hostName: (hostId: string) => registry.hostName(hostId),
+  });
+  if (!opts.hostLink) app.addHook('onClose', async () => hostInbox.stop());
+  const hostLink: HostLink =
+    opts.hostLink ??
+    new InboundHostLink({
+      logger: log.child({ component: 'host-link' }),
+      inbox: hostInbox,
+      ingest: hostIngest,
+      resolveChatHost: (chatId: string) => chatRegistry.get(chatId)?.hostId ?? null,
+      onHeld: (chatId: string, localId: string) => {
+        const state = chatRegistry.markQueued(chatId, localId);
+        if (state) wsHubRef?.broadcastChatState(state);
+      },
+      // A held message that expires is said in its chat, never dropped in
+      // silence (spec/12 § Host-offline UX): the link tells the host and
+      // surfaces; here the chat's status reads failed, with why.
+      onHeldExpired: (expiredList) => {
+        for (const expired of expiredList) {
+          const { notice } = expired;
+          const state = chatRegistry.markHeldExpired(
+            notice.event.chatId,
+            heldMessageExpiredText(notice.event.hostName, notice.event.text),
+            (expired.expired.event as { localId?: string }).localId,
+          );
+          if (state) wsHubRef?.broadcastChatState(state);
+        }
+      },
+      managerHostId: () => registry.managerHostId(),
+      registeredHostIds: () => registry.registeredHostIds(),
+      hostName: (hostId: string) => registry.hostName(hostId),
+    });
+
   // Tap the host link so every event the host emits keeps our cache fresh.
   // Host frames reach it first through the event gate below; this tap catches
   // the frames the server injects itself.
@@ -644,7 +642,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // every reader downstream gets the server's status, never a host's.
   hostLink.setEventGate?.((event, from) => {
     const out = serverQueue.gate(chatRegistry.gate(event), from);
-    if (out) chatRegistry.markGated(out);
+    chatRegistry.markGated(out);
     return out;
   });
   // Tell each host, as it attaches, that the server is running its queues.
@@ -672,20 +670,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     });
   });
   serverQueue.restore();
-  const chatLogStore = new ChatLogStore({
-    ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
-    logger: log.child({ component: 'chat-log-store' }),
-  });
-
-  // A host's outbox positions are acknowledged only once the record is on disk.
-  hostLink.setOutboxCommit?.(() => chatLogStore.makeDurable());
-
-  // How far the server's log of each chat reaches, sent back to the chat's host.
-  const commitAcks = new CommitAcks({
-    sendTo: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
-    isOnline: (hostId) => hostLink.isOnline(hostId),
-  });
-  app.addHook('onClose', async () => commitAcks.stop());
 
   // History the record did not keep before it kept everything, sent once per
   // chat by each host (spec/01 § Chat record): taken in, never broadcast.
@@ -762,11 +746,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     },
   });
   const specialThreadHost = (): string | null => registry.managerHostId();
-
-  // The chat mirror's folder, from before search read the record (spec/01 § Chat record).
-  if (accountDir) {
-    removeRetiredChatMirror(accountDir, log.child({ component: 'retired-chat-mirror' }));
-  }
 
   // The Manager's home host (spec/06 § Where special threads run, § Changing home).
   app.get('/api/manager/home', async (req, reply) => {
@@ -1186,7 +1165,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     queueTracker,
     serverQueue,
     chatLogStore,
-    commitAcks,
+    ingest: hostIngest,
     composerDrafts,
     viewPosition,
     speechEngines,
@@ -1232,7 +1211,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   // Messages that expired while the server was down are reported now that the
   // registry and the hub exist to say so.
-  heldInputs?.expireDue();
+  hostInbox.expireDue();
   broadcastSettings = (event) => void wsHub.sendToAll(event);
   broadcastNotifications = (unread) =>
     void wsHub.sendToAll({ type: 'notifications.changed', unread });
@@ -3298,6 +3277,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     batchNotifier,
     managerFinished,
     chatLogStore,
+    hostInbox,
     issueFiler,
     audioCalls,
   };
