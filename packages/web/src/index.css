@@ -14823,6 +14823,9 @@ button.chat-usage-crumb:hover {
   color: var(--text-muted);
   cursor: default;
   font-size: var(--text-min);
+  /* .send-btn is a fixed 40px square; the label needs to grow the button. */
+  width: auto;
+  min-width: 40px;
   padding: 0 12px;
   white-space: nowrap;
 }
