@@ -17,6 +17,8 @@ vi.mock('../api/rest.js', () => ({
     getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
     getChatHistory: vi.fn().mockResolvedValue({ events: [] }),
+    mcpApp: vi.fn(async () => ({ hasUi: false })),
+    models: vi.fn(async () => ({ models: [] })),
   },
 }));
 
@@ -113,5 +115,47 @@ describe('message copy button', () => {
         'failed',
       ),
     );
+  });
+});
+
+describe('meta strip host and model', () => {
+  it("names the chat's host and model on the agent's lines, not on a line the voice spoke", () => {
+    useChatStore.getState()._reset();
+    seedChat([
+      { seq: 1, kind: 'message', role: 'assistant', content: 'typed', at: 0, messageAt: 1 },
+      {
+        seq: 2,
+        kind: 'message',
+        role: 'assistant',
+        content: 'spoken',
+        voice: true,
+        at: 0,
+        messageAt: 2,
+      },
+    ]);
+    useChatStore.setState((s) => ({
+      chats: { ...s.chats, c1: { ...s.chats['c1']!, model: 'claude-opus-5-5' } },
+    }));
+    renderChat();
+    expect(screen.getAllByTestId('msg-meta-model')).toHaveLength(1);
+    expect(screen.getAllByTestId('msg-time')).toHaveLength(2);
+  });
+});
+
+describe('a voice tool call', () => {
+  it('is one box: the call and its result fold into a single row', () => {
+    seedChat([
+      {
+        seq: 1,
+        kind: 'tool_call',
+        tool: 'mcp__voice__send_to_chat',
+        toolArgs: { chat: 'x', message: 'hi' },
+        callId: 'voice-tool-1',
+        at: 0,
+      },
+      { seq: 2, kind: 'tool_result', callId: 'voice-tool-1', toolResult: 'sent', at: 0 },
+    ]);
+    renderChat();
+    expect(screen.getAllByTestId('tool-call')).toHaveLength(1);
   });
 });

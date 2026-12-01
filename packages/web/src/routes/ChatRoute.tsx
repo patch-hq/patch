@@ -3448,6 +3448,8 @@ function MessageEntry({
   const attempts = entry.attempts;
   const attemptCount = attempts?.length ?? 1;
   // The meta strip names where and on what the turn ran: the chat's host and model.
+  // That is the chat's agent, so a line the voice spoke carries neither.
+  const agentRanTurn = entry.role !== 'user' && entry.messageAt !== undefined && !entry.voice;
   const metaModel = useChatStore((st) => st.chats[chatId]?.model ?? null);
   const metaHost = usePresenceStore((st) => {
     const hostId = useChatStore.getState().chats[chatId]?.hostId ?? '';
@@ -3903,12 +3905,10 @@ function MessageEntry({
           {entry.midTurn === true ? (
             <span data-testid="msg-meta-position">{midTurnPositionLabel(entry.midTurnStep)}</span>
           ) : null}
-          {entry.role !== 'user' && entry.messageAt !== undefined && metaHost !== '' ? (
+          {agentRanTurn && metaHost !== '' ? (
             <span data-testid="msg-meta-host">{metaHost}</span>
           ) : null}
-          {entry.role !== 'user' && entry.messageAt !== undefined && metaModel ? (
-            <span data-testid="msg-meta-model">{metaModel}</span>
-          ) : null}
+          {agentRanTurn && metaModel ? <span data-testid="msg-meta-model">{metaModel}</span> : null}
           {attemptCount > 1 ? (
             <span data-testid="msg-meta-retries">{retriedLabel(attemptCount - 1)}</span>
           ) : null}
