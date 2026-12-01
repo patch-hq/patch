@@ -114,7 +114,7 @@ describe('JobDispatcher', () => {
         prompt: 'comment: {{payload.event_data.content}}',
       },
       payload,
-      'todoist',
+      'webhook',
     ) as string;
     expect(out.startsWith('comment: \n\nTrigger event:')).toBe(true);
     expect(out).toContain('"file_url": "https://x/p.jpg"');
@@ -151,7 +151,7 @@ describe('JobDispatcher', () => {
     const out = JobDispatcher.renderPrompt(
       { type: 'spawn', hostId: 'd1', folder: '/x', skill: 'todoist-handler' },
       { payload: { task: { id: 1 } } },
-      'todoist',
+      'webhook',
     );
     expect(out).toContain('/todoist-handler');
     expect(out).toContain('"payload"');
@@ -181,19 +181,16 @@ describe('JobDispatcher', () => {
     const block = (out: string): unknown =>
       JSON.parse(out.slice(out.indexOf('```json\n') + 8, out.lastIndexOf('\n```')));
 
-    it.each(['todoist', 'webhook'] as const)(
-      '%s + prompt appends the event under Trigger event:',
-      (t) => {
-        const out = JobDispatcher.renderPrompt(
-          { ...spawn, prompt: 'task {{payload.event_data.id}}' },
-          payload,
-          t,
-        ) as string;
-        expect(out.startsWith('task 7\n\nTrigger event:\n```json\n')).toBe(true);
-        expect(out.endsWith('\n```')).toBe(true);
-        expect(block(out)).toEqual(payload);
-      },
-    );
+    it.each(['webhook'] as const)('%s + prompt appends the event under Trigger event:', (t) => {
+      const out = JobDispatcher.renderPrompt(
+        { ...spawn, prompt: 'task {{payload.event_data.id}}' },
+        payload,
+        t,
+      ) as string;
+      expect(out.startsWith('task 7\n\nTrigger event:\n```json\n')).toBe(true);
+      expect(out.endsWith('\n```')).toBe(true);
+      expect(block(out)).toEqual(payload);
+    });
 
     it.each(['cron', 'recurrence'] as const)('%s + prompt appends nothing', (t) => {
       const out = JobDispatcher.renderPrompt({ ...spawn, prompt: 'go' }, { firedAt: 1 }, t);
@@ -210,7 +207,7 @@ describe('JobDispatcher', () => {
       const out = JobDispatcher.renderPrompt(
         { ...spawn, skill: 's' },
         payload,
-        'todoist',
+        'webhook',
       ) as string;
       expect(out).not.toContain('Trigger event:');
       expect(out.match(/"event_data"/g)).toHaveLength(1);
@@ -220,14 +217,14 @@ describe('JobDispatcher', () => {
       const out = JobDispatcher.renderPrompt(
         { ...spawn, skill: 's', prompt: 'go' },
         payload,
-        'todoist',
+        'webhook',
       ) as string;
       expect(out.startsWith('/s\n\ngo\n\nTrigger event:')).toBe(true);
     });
 
     it('a script action renders nothing', () => {
       const script = { type: 'script', hostId: 'd1', folder: '/x', command: 'true' } as const;
-      expect(JobDispatcher.renderPrompt(script, payload, 'todoist')).toBeUndefined();
+      expect(JobDispatcher.renderPrompt(script, payload, 'webhook')).toBeUndefined();
     });
 
     it('includePayload: false opts out; true and absent both append', () => {
@@ -251,9 +248,9 @@ describe('JobDispatcher', () => {
       const msg = { type: 'message', chatId: 'c1', prompt: 'go' } as const;
       const cont = { ...spawn, type: 'continue', prompt: 'go' } as const;
       for (const a of [msg, cont]) {
-        expect(JobDispatcher.renderPrompt(a, payload, 'todoist')).toContain('Trigger event:');
+        expect(JobDispatcher.renderPrompt(a, payload, 'webhook')).toContain('Trigger event:');
         expect(
-          JobDispatcher.renderPrompt({ ...a, includePayload: false }, payload, 'todoist'),
+          JobDispatcher.renderPrompt({ ...a, includePayload: false }, payload, 'webhook'),
         ).toBe('go');
       }
     });
@@ -263,7 +260,7 @@ describe('JobDispatcher', () => {
       const out = JobDispatcher.renderPrompt(
         { ...spawn, prompt: 'go' },
         payload,
-        'todoist',
+        'webhook',
         gated,
       ) as string;
       expect(JSON.stringify(block(out))).toContain('two new items');
@@ -271,7 +268,7 @@ describe('JobDispatcher', () => {
 
     it('the autonomy prompt still comes first', () => {
       const action = { ...spawn, prompt: 'go' } as const;
-      const rendered = JobDispatcher.renderPrompt(action, payload, 'todoist') as string;
+      const rendered = JobDispatcher.renderPrompt(action, payload, 'webhook') as string;
       const full = JobDispatcher.withAutonomyPrompt(
         action,
         rendered,
@@ -319,7 +316,11 @@ describe('JobDispatcher', () => {
         logger: silentLogger,
         idGenerator: () => 'fixed1',
       });
-      disp.dispatch(makeJob({ trigger: { type: 'todoist' }, action }), payload, 'todoist');
+      disp.dispatch(
+        makeJob({ trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' }, action }),
+        payload,
+        'webhook',
+      );
       const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
       disp.close();
       if (!sent || sent.event.type !== 'chat.spawn_request') throw new Error('no spawn sent');
@@ -1106,8 +1107,8 @@ describe('JobDispatcher', () => {
         key: '{{payload.event_data.id}}',
       },
     });
-    disp.dispatch(job, { payload: { event_data: { id: 'taskA' } } }, 'todoist');
-    disp.dispatch(job, { payload: { event_data: { id: 'taskB' } } }, 'todoist');
+    disp.dispatch(job, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
+    disp.dispatch(job, { payload: { event_data: { id: 'taskB' } } }, 'webhook');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     // Two subjects → two chats. Unkeyed, this would have been one chat with a
     // second message appended, mixing two unrelated tasks together.
@@ -1143,12 +1144,12 @@ describe('JobDispatcher', () => {
     disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'build it' } } },
-      'todoist',
+      'webhook',
     );
     disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'no, blue' } } },
-      'todoist',
+      'webhook',
     );
     expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(1);
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
@@ -1186,8 +1187,8 @@ describe('JobDispatcher', () => {
     const triage = makeJob({ id: 'j_00000000000000000000000030', action });
     const admin = makeJob({ id: 'j_00000000000000000000000031', action });
     // One comment on the task, then the task moves project: two jobs fire.
-    disp.dispatch(triage, { payload: { event_data: { id: 'taskA' } } }, 'todoist');
-    disp.dispatch(admin, { payload: { event_data: { id: 'taskA' } } }, 'todoist');
+    disp.dispatch(triage, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
+    disp.dispatch(admin, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(1);
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
@@ -1196,7 +1197,7 @@ describe('JobDispatcher', () => {
       expect(inputs[0].event.chatId).toBe('jobchat-j_00000000000000000000000030-taskA');
     }
     // A different task is still its own chat.
-    disp.dispatch(admin, { payload: { event_data: { id: 'taskB' } } }, 'todoist');
+    disp.dispatch(admin, { payload: { event_data: { id: 'taskB' } } }, 'webhook');
     expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(2);
     disp.close();
   });
@@ -1228,7 +1229,7 @@ describe('JobDispatcher', () => {
         shareKey: true,
       };
       const fire = (j: ReturnType<typeof makeJob>) =>
-        disp.dispatch(j, { payload: { event_data: { id: 'taskA' } } }, 'todoist');
+        disp.dispatch(j, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
       const lastInputChat = () => {
         const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
         const e = inputs[inputs.length - 1]?.event;
@@ -1302,12 +1303,12 @@ describe('JobDispatcher', () => {
     disp.dispatch(
       makeJob({ id: 'j_00000000000000000000000032', action }),
       { payload: { event_data: { id: 'taskA' } } },
-      'todoist',
+      'webhook',
     );
     disp.dispatch(
       makeJob({ id: 'j_00000000000000000000000033', action }),
       { payload: { event_data: { id: 'taskA' } } },
-      'todoist',
+      'webhook',
     );
     expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(2);
     disp.close();
@@ -1714,11 +1715,11 @@ describe('JobDispatcher', () => {
         action: { type: 'continue', hostId: 'd1', folder: '/work', prompt: 'go' },
       });
       // First fire creates the durable chat.
-      const first = disp.dispatch(job, {}, 'todoist');
+      const first = disp.dispatch(job, {}, 'webhook');
       const chatId = first.event.chatId as string;
       link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       // Second fire appends to it — this is the one that can hit the guard.
-      const second = disp.dispatch(job, {}, 'todoist');
+      const second = disp.dispatch(job, {}, 'webhook');
       const inputsBefore = link.sent.filter((x) => x.event.type === 'chat.input').length;
       expect(inputsBefore).toBe(1);
       // The host ACCEPTS the input, so the fire settles `ok`. The session is
@@ -1762,10 +1763,10 @@ describe('JobDispatcher', () => {
         id: JOB_ID,
         action: { type: 'continue', hostId: 'd1', folder: '/work', prompt: 'go' },
       });
-      const first = disp.dispatch(job, {}, 'todoist');
+      const first = disp.dispatch(job, {}, 'webhook');
       const chatId = first.event.chatId as string;
       link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      const second = disp.dispatch(job, {}, 'todoist');
+      const second = disp.dispatch(job, {}, 'webhook');
       link.emit({
         type: 'chat.input_ack',
         chatId,
@@ -1790,7 +1791,7 @@ describe('JobDispatcher', () => {
 
     it('a spawn-action chat error is never retried — a spawn creates its own chat', () => {
       const { link, disp } = setup();
-      const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'todoist');
+      const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
       link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       link.emit({
@@ -1820,7 +1821,7 @@ describe('JobDispatcher', () => {
           key: '{{id}}',
         },
       });
-      const a = disp.dispatch(job, { id: 'A' }, 'todoist');
+      const a = disp.dispatch(job, { id: 'A' }, 'webhook');
       expect(a.status).toBe('sent');
       link.emit({
         type: 'chat.spawned',
@@ -1829,9 +1830,9 @@ describe('JobDispatcher', () => {
         folder: '/work',
       });
       // A different subject runs alongside.
-      expect(disp.dispatch(job, { id: 'B' }, 'todoist').status).toBe('sent');
+      expect(disp.dispatch(job, { id: 'B' }, 'webhook').status).toBe('sent');
       // The same subject lands in its own in-flight chat: delivered, not queued.
-      expect(disp.dispatch(job, { id: 'A' }, 'todoist').status).toBe('sent');
+      expect(disp.dispatch(job, { id: 'A' }, 'webhook').status).toBe('sent');
       disp.close();
     });
 
@@ -1840,7 +1841,7 @@ describe('JobDispatcher', () => {
       // its first turn to a usage limit. Each fire read `ok` forever, so the
       // run log showed nine healthy fires and no one looked again for two days.
       const { link, logs, disp } = setup();
-      const result = disp.dispatch(makeJob({ id: JOB_ID, concurrency: 1 }), {}, 'todoist');
+      const result = disp.dispatch(makeJob({ id: JOB_ID, concurrency: 1 }), {}, 'webhook');
       const chatId = result.event.chatId as string;
       link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       expect(logs.readRuns(JOB_ID)).toHaveLength(1);
@@ -1882,7 +1883,7 @@ describe('JobDispatcher', () => {
           get: (chatId: string) => links.get(chatId) ?? null,
         },
       });
-      const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'todoist');
+      const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
       link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       link.emit({
@@ -1937,7 +1938,7 @@ describe('JobDispatcher', () => {
       disp.dispatch(
         makeJob({ id: JOB_ID, action: { type: 'message', chatId: 'c_abc', prompt: 'hi' } }),
         {},
-        'todoist',
+        'webhook',
       );
       link.emit({ type: 'chat.input_ack', chatId: 'c_abc', localId: `job-${JOB_ID}-fire1` });
       const runs = logs.readRuns(JOB_ID);

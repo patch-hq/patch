@@ -12,7 +12,7 @@ import {
 const JOBS: FilterableJob[] = [
   { enabled: true, triggerType: 'cron' },
   { enabled: false, triggerType: 'webhook' },
-  { enabled: true, triggerType: 'todoist' },
+  { enabled: true, triggerType: 'recurrence' },
 ];
 
 describe('filterJobsByStatus', () => {
@@ -31,7 +31,9 @@ describe('filterJobsByStatus', () => {
   });
 
   it('composes both axes by AND', () => {
-    expect(filterJobsByStatus(JOBS, { status: 'enabled', trigger: 'todoist' })).toEqual([JOBS[2]]);
+    expect(filterJobsByStatus(JOBS, { status: 'enabled', trigger: 'recurrence' })).toEqual([
+      JOBS[2],
+    ]);
   });
 
   it('isJobFilterActive is true when either axis narrows', () => {

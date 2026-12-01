@@ -34,7 +34,7 @@ const JOBS = [
     id: 'mike',
     name: 'mike todoist',
     enabled: true,
-    trigger: { type: 'todoist', filter: null },
+    trigger: { type: 'follows', jobId: 'alpha' },
     filter: null,
     action: { type: 'spawn', hostId: 'd1', folder: '~/projects/mike', skill: 'mike' },
     createdAt: 200,
@@ -135,7 +135,7 @@ test.describe('jobs sort and filter', () => {
     await status.selectOption('enabled');
     expect(await rowOrder(page)).toEqual(['alpha', 'mike']);
 
-    await trigger.selectOption('todoist');
+    await trigger.selectOption('follows');
     expect(await rowOrder(page)).toEqual(['mike']);
 
     await status.selectOption('all');
@@ -157,7 +157,7 @@ test.describe('jobs sort and filter', () => {
     page,
   }) => {
     await page.getByTestId('jobs-filter-status').selectOption('disabled');
-    await page.getByTestId('jobs-filter-trigger').selectOption('todoist');
+    await page.getByTestId('jobs-filter-trigger').selectOption('follows');
     const none = page.getByTestId('jobs-no-matches');
     await expect(none).toBeVisible();
     await expect(none).toHaveText('No jobs match the filter');

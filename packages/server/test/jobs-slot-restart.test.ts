@@ -24,7 +24,7 @@ const job: Job = {
   id: JOB_ID,
   name: 'app updates',
   enabled: true,
-  trigger: { type: 'todoist' },
+  trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
   filter: null,
   action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
   createdAt: 1,
@@ -106,8 +106,8 @@ describe('a job slot across a server restart', () => {
     lastKnown: 'running' | 'idle' | 'errored' | 'never-ran',
   ): Promise<string> {
     const p = boot();
-    expect(p.dispatcher.dispatch(job, { n: 1 }, 'todoist').status).toBe('sent');
-    expect(p.dispatcher.dispatch(job, { n: 2 }, 'todoist').status).toBe('queued');
+    expect(p.dispatcher.dispatch(job, { n: 1 }, 'webhook').status).toBe('sent');
+    expect(p.dispatcher.dispatch(job, { n: 2 }, 'webhook').status).toBe('queued');
     const chatId = spawnRequests(p.link)[0] as string;
     emitHost(p.link, spawned(chatId));
     // A chat that has only been announced reports idle, before its first turn.

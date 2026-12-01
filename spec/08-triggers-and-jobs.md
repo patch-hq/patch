@@ -114,7 +114,7 @@ For high-volume sources (GitHub repos that fire on every push/comment), recommen
 
 ### Todoist
 
-Todoist is not a trigger type of its own: it is an ordinary `webhook` trigger with `scheme: "todoist"` and the Todoist app's client secret as `secret`, put in by whoever creates the job. The `todoist` trigger type below is **legacy** — still read and fired for jobs already stored that way, but no editor, CLI or MCP tool creates it any more.
+Todoist is not a trigger type of its own: it is an ordinary `webhook` trigger with `scheme: "todoist"` and the Todoist app's client secret as `secret`, put in by whoever creates the job. There is no separate `todoist` trigger type, and no server env secret: each job carries its own.
 
 ```json
 { "type": "webhook", "scheme": "todoist", "secret": "<todoist client secret>" }
@@ -122,33 +122,19 @@ Todoist is not a trigger type of its own: it is an ordinary `webhook` trigger wi
 
 The job-level JSONata `filter` selects events (e.g. `payload.event_name = 'item:added'`).
 
-Legacy form:
-
-```json
-{
-  "type": "todoist",
-  "auth": "token-ref",
-  "filter": "labels contains 'agent'"
-}
-```
-
 Matching tasks produce a payload containing the task object.
 
 #### Shared ingress — `POST /api/webhooks/todoist`
 
 A Todoist app has exactly **one** callback URL. Per-job URLs therefore do not work for Todoist: every new subscription would have to rotate the URL in the app console, breaking the previous one, capping the whole server at a single Todoist job. So Todoist ingress is one shared, job-less endpoint — set it once in the Todoist app console and never touch it again.
 
-`POST /api/webhooks/todoist` **fans out** to every enabled `webhook` job with `scheme: "todoist"` whose own `secret` verifies the signature, plus (legacy) every enabled `todoist`-type job when the signature verifies against `TODOIST_WEBHOOK_SECRET` (`11-deployment.md` § Env). Each such job has its own filter evaluated against that same payload, and each job whose filter passes dispatches its own action. One inbound event may fire zero, one, or several jobs.
+`POST /api/webhooks/todoist` **fans out** to every enabled `webhook` job with `scheme: "todoist"` whose own `secret` verifies the signature. Each such job has its own filter evaluated against that same payload, and each job whose filter passes dispatches its own action. One inbound event may fire zero, one, or several jobs.
 
 Per-job observability is unchanged: each job the event is fanned out to gets its own `webhooks.jsonl` line (signature/filter/status) and, on a fire, its own `runs.jsonl` entry — exactly as if it had its own URL.
 
-No fallback. If `TODOIST_WEBHOOK_SECRET` is unset and no enabled todoist-scheme job has a secret, the endpoint refuses every request (`503`) rather than accepting unverified posts. Signature failures (`401`) and the unconfigured refusal are audited on the server logger, not in any per-job log: the caller is unverified at that point, so it must not be able to cause a write into a job's log file.
+No fallback. If no enabled todoist-scheme job has a secret, the endpoint refuses every request (`503`) rather than accepting unverified posts. Signature failures (`401`) and the unconfigured refusal are audited on the server logger, not in any per-job log: the caller is unverified at that point, so it must not be able to cause a write into a job's log file.
 
-Response is the per-job outcome list: `{ "results": [ { "jobId": "j_...", "status": "sent" | "buffered" | "queued" | "refused" | "filter-rejected" | "filter-error", "fireId"?: "..." } ] }`. Zero matching jobs is a normal `200` with an empty list.
-
-#### Per-job ingress — `POST /api/webhooks/todoist/:jobId` (legacy)
-
-The original form, kept working. It verifies against the job's **own** `trigger.clientSecret` rather than the server env, and fires only that job. Use it when a job needs to be driven by a _different_ Todoist app (its own client secret), or for a subscription already wired to a per-job URL. New Todoist jobs should use the shared endpoint and carry no `clientSecret`.
+Response is the per-job outcome list: `{ "results": [ { "jobId": "j_...", "status": "sent" | "buffered" | "queued" | "refused" | "filter-rejected" | "filter-error", "fireId"?: "..." } ] }`. An event whose signature verifies against no job is refused (`401`).
 
 ### Follows
 
@@ -539,9 +525,11 @@ A job that names a `skill` in a `spawn` action delivers `/<skill>\n<payload>` as
 {
   "name": "todoist @claude tasks",
   "trigger": {
-    "type": "todoist",
-    "filter": "labels contains 'claude'"
+    "type": "webhook",
+    "scheme": "todoist",
+    "secret": "<todoist client secret>"
   },
+  "filter": "'claude' in payload.event_data.labels",
   "action": {
     "type": "spawn",
     "hostId": "d_abc",

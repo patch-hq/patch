@@ -1,6 +1,6 @@
 // Human-readable renderers for a Job's trigger and action, matching
 // design/web-lo-fi-schedules.html (trigger as natural language —
-// "weekdays at 8:57am", "Todoist task tagged @claude" — and action as a
+// "weekdays at 8:57am", "After another job succeeds" — and action as a
 // two-axis verb "spawn · skill" / "message · prompt" plus its target).
 //
 // A cron expression is stored EXACTLY as authored and evaluated in its own
@@ -87,8 +87,6 @@ export function describeTrigger(trigger: JobTrigger, viewerTimeZone?: string): s
     case 'webhook': {
       return WEBHOOK_SCHEME_LABEL[trigger.scheme];
     }
-    case 'todoist':
-      return trigger.filter ? `Todoist task ${trigger.filter}` : 'Todoist task tagged @claude';
     case 'follows':
       return trigger.on === 'any' ? 'After another job runs' : 'After another job succeeds';
     case 'recurrence': {

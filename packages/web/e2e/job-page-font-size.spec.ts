@@ -10,7 +10,7 @@ const JOB = {
   id: JOB_ID,
   name: 'Patch Updates',
   enabled: true,
-  trigger: { type: 'todoist' },
+  trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
   filter: null,
   action: { type: 'continue', hostId: 'd1', folder: FOLDER, skill: 'app-update', key: 'k' },
   createdAt: 1,

@@ -711,26 +711,26 @@ describe('jobs E2E [running server]', () => {
     expect(e4.message).toContain(withDefaultAutonomyPrompt('PR: My PR'));
   });
 
-  // Issue #41: every todoist hit lands in webhooks.jsonl (sig-fail + pass).
-  it('todoist trigger: inbound hits logged to webhooks.jsonl', async () => {
-    const clientSecret = 'todoist-cs3';
+  // Issue #41: a verified todoist hit lands in webhooks.jsonl.
+  it('todoist-scheme webhook: verified inbound hits logged to webhooks.jsonl', async () => {
+    const secret = 'todoist-cs3';
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'todo-hooklog',
-      trigger: { type: 'todoist', clientSecret },
+      trigger: { type: 'webhook', scheme: 'todoist', secret },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', skill: 'todoist-handler' },
     });
     const jobId = created.json.id;
-    const url = `/api/webhooks/todoist/${jobId}`;
+    const url = '/api/webhooks/todoist';
     const rawBody = JSON.stringify({ event_name: 'item:added', event_data: { id: '7' } });
 
-    // Bad sig → logged as signature fail.
-    await postWebhook(h, url, rawBody, { 'x-todoist-hmac-sha256': 'bm90Cg==' });
+    // Bad sig → refused on the shared URL (no job to attribute it to).
+    const bad = await postWebhook(h, url, rawBody, { 'x-todoist-hmac-sha256': 'bm90Cg==' });
+    expect(bad.status).toBe(401);
     // Good sig → logged as pass.
-    const sig = createHmac('sha256', clientSecret).update(rawBody).digest('base64');
+    const sig = createHmac('sha256', secret).update(rawBody).digest('base64');
     await postWebhook(h, url, rawBody, { 'x-todoist-hmac-sha256': sig });
 
     const hooks = readJsonl(join(dir, 'webhooks', `${jobId}.jsonl`));
-    expect(hooks.some((w) => w.scheme === 'todoist' && w.signature === 'fail')).toBe(true);
     expect(hooks.some((w) => w.scheme === 'todoist' && w.filter === 'pass')).toBe(true);
     const got = await api(h, 'GET', `/api/jobs/${jobId}/webhooks`);
     expect(got.json.webhooks.some((w: any) => w.scheme === 'todoist')).toBe(true);

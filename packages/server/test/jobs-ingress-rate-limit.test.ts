@@ -116,46 +116,14 @@ describe('webhook ingress rate limiting', () => {
   // limiter short-circuits BEFORE the route handler, so these hits need no
   // valid signature to consume the bucket — a 401'd hit still counts, which is
   // the point: an unauthenticated caller cannot burst the ingress for free.
-  it('the per-job todoist route is rate limited, and its 429 is audited as scheme todoist', async () => {
-    const { built } = await setup();
-    try {
-      const job = built.jobs.create({
-        name: 'rl-todoist',
-        trigger: { type: 'todoist', clientSecret: 'fake-secret' },
-        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
-      });
-      const todoistHit = () =>
-        built.app.inject({
-          method: 'POST',
-          url: `/api/webhooks/todoist/${job.id}`,
-          headers: { 'content-type': 'application/json' },
-          payload: '{}',
-        });
-      const codes: number[] = [];
-      for (let i = 0; i < INGRESS_RATE_LIMIT_MAX + 3; i++)
-        codes.push((await todoistHit()).statusCode);
-      // Unsigned, so the accepted ones are 401s — but they consumed the bucket.
-      expect(codes.filter((c) => c === 401)).toHaveLength(INGRESS_RATE_LIMIT_MAX);
-      expect(codes.filter((c) => c === 429)).toHaveLength(3);
-
-      const refused = new JobLogs(dir).readWebhooks(job.id, 200).filter((e) => e.status === 429);
-      expect(refused).toHaveLength(3);
-      for (const e of refused) expect(e.scheme).toBe('todoist');
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('the SHARED todoist route buckets per source IP and mints no per-job file on 429', async () => {
     // No `:jobId` on this route, so the key degrades to `|<ip>` and the 429
     // audit has no job to belong to — it goes to the server logger instead.
-    const prev = process.env['TODOIST_WEBHOOK_SECRET'];
-    process.env['TODOIST_WEBHOOK_SECRET'] = 'fake-app-secret';
     const { built } = await setup();
     try {
       const job = built.jobs.create({
         name: 'rl-todoist-shared',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
       });
       const sharedHit = () =>
@@ -174,8 +142,6 @@ describe('webhook ingress rate limiting', () => {
       expect(existsSync(join(dir, 'webhooks', `${job.id}.jsonl`))).toBe(false);
     } finally {
       await built.app.close();
-      if (prev === undefined) delete process.env['TODOIST_WEBHOOK_SECRET'];
-      else process.env['TODOIST_WEBHOOK_SECRET'] = prev;
     }
   });
 });

@@ -1,5 +1,5 @@
 // Rate-limit policy for the UNTRUSTED webhook ingress routes
-// (`/api/webhooks/:jobId`, `/api/webhooks/todoist/:jobId`, and the shared
+// (`/api/webhooks/:jobId`, and the shared
 // `/api/webhooks/todoist`).
 //
 // The shared Todoist route carries no `:jobId`, so its key degrades to

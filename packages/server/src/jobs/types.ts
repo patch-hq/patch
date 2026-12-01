@@ -8,7 +8,6 @@ export {
   CronTrigger,
   WebhookScheme,
   WebhookTrigger,
-  TodoistTrigger,
   RecurrenceTrigger,
   FollowsTrigger,
   JobTrigger,

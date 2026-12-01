@@ -33,7 +33,7 @@ function makeJob(overrides: Partial<Job> = {}): Job {
     id: JOB_ID,
     name: 'test',
     enabled: true,
-    trigger: { type: 'todoist' },
+    trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
     filter: null,
     action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
     createdAt: 1,
@@ -106,7 +106,7 @@ describe('job concurrency gate', () => {
     });
     const job = makeJob();
     for (let i = 0; i < 5; i++) {
-      expect(disp.dispatch(job, { n: i }, 'todoist').status).toBe('sent');
+      expect(disp.dispatch(job, { n: i }, 'webhook').status).toBe('sent');
     }
     expect(spawnedChatIds(link)).toHaveLength(5);
     // No gate in play → no queue files, no slot files, nothing new on disk.
@@ -125,8 +125,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    expect(disp.dispatch(job, { n: 1 }, 'todoist').status).toBe('sent');
-    expect(disp.dispatch(job, { n: 2 }, 'todoist').status).toBe('queued');
+    expect(disp.dispatch(job, { n: 1 }, 'webhook').status).toBe('sent');
+    expect(disp.dispatch(job, { n: 2 }, 'webhook').status).toBe('queued');
     expect(spawnedChatIds(link)).toHaveLength(1);
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
     // The wait is visible in the job's own history.
@@ -144,15 +144,15 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const limited = makeJob({ concurrency: 1 });
-    expect(disp.dispatch(limited, { n: 1 }, 'todoist').status).toBe('sent');
-    expect(disp.dispatch(limited, { n: 2 }, 'todoist').status).toBe('queued');
-    expect(disp.dispatch(limited, { n: 3 }, 'todoist').status).toBe('queued');
+    expect(disp.dispatch(limited, { n: 1 }, 'webhook').status).toBe('sent');
+    expect(disp.dispatch(limited, { n: 2 }, 'webhook').status).toBe('queued');
+    expect(disp.dispatch(limited, { n: 3 }, 'webhook').status).toBe('queued');
     expect(spawnedChatIds(link)).toHaveLength(1);
 
     // The limit comes off the job; the next fire must not strand the two
     // waiting behind a slot release that can no longer happen.
     const unlimited = makeJob();
-    expect(disp.dispatch(unlimited, { n: 4 }, 'todoist').status).toBe('sent');
+    expect(disp.dispatch(unlimited, { n: 4 }, 'webhook').status).toBe('sent');
     expect(spawnedChatIds(link)).toHaveLength(4);
     expect(disp.counts(JOB_ID).queued).toBe(0);
     disp.close();
@@ -174,7 +174,7 @@ describe('job concurrency gate', () => {
     // its limit.
     expect(disp.queue(JOB_ID)).toEqual({ concurrency: null, inFlight: [], queued: [] });
 
-    for (let n = 0; n < 4; n++) disp.dispatch(job, { n }, 'todoist');
+    for (let n = 0; n < 4; n++) disp.dispatch(job, { n }, 'webhook');
 
     const view = disp.queue(JOB_ID);
     expect(view.concurrency).toBe(2);
@@ -192,13 +192,13 @@ describe('job concurrency gate', () => {
     expect(view.queued.some((q) => spawnedChatIds(link).includes(q.chatId))).toBe(false);
     expect(view.queued[0]!.queuedAt).toBeLessThanOrEqual(view.queued[1]!.queuedAt);
     expect(view.inFlight[0]).toMatchObject({
-      trigger: 'todoist',
+      trigger: 'webhook',
       actionType: 'spawn',
       hostId: 'd1',
       folder: '/work',
     });
     expect(view.queued[0]).toMatchObject({
-      trigger: 'todoist',
+      trigger: 'webhook',
       actionType: 'spawn',
       hostId: 'd1',
       folder: '/work',
@@ -209,8 +209,8 @@ describe('job concurrency gate', () => {
 
     // Another job's fires never appear in this one's queue.
     const other = makeJob({ id: 'j_00000000000000000000000099', concurrency: 1 });
-    disp.dispatch(other, { n: 0 }, 'todoist');
-    disp.dispatch(other, { n: 1 }, 'todoist');
+    disp.dispatch(other, { n: 0 }, 'webhook');
+    disp.dispatch(other, { n: 1 }, 'webhook');
     const after = disp.queue(JOB_ID);
     expect(after.inFlight.map((e) => e.chatId)).toEqual(view.inFlight.map((e) => e.chatId));
     expect(after.queued.map((e) => e.fireId)).toEqual(view.queued.map((e) => e.fireId));
@@ -227,8 +227,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'todoist');
-    disp.dispatch(job, { n: 2 }, 'todoist');
+    disp.dispatch(job, { n: 1 }, 'webhook');
+    disp.dispatch(job, { n: 2 }, 'webhook');
     const before = disp.queue(JOB_ID);
     const first = before.inFlight[0]!.chatId;
     expect(before.queued).toHaveLength(1);
@@ -267,12 +267,12 @@ describe('job concurrency gate', () => {
     });
 
     // Task A arrives and takes the job's only slot.
-    expect(disp.dispatch(job, { id: 'taskA' }, 'todoist').status).toBe('sent');
+    expect(disp.dispatch(job, { id: 'taskA' }, 'webhook').status).toBe('sent');
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
 
     // An EDIT to task A must land NOW. Queueing it would make the correction
     // wait for the very run it is correcting — the case this keying exists for.
-    expect(disp.dispatch(job, { id: 'taskA' }, 'todoist').status).toBe('sent');
+    expect(disp.dispatch(job, { id: 'taskA' }, 'webhook').status).toBe('sent');
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
     expect(inputs).toHaveLength(1);
     if (inputs[0]?.event.type === 'chat.input') {
@@ -283,7 +283,7 @@ describe('job concurrency gate', () => {
 
     // A DIFFERENT task has its own limit: one task's long chat must not hold
     // up every other task.
-    expect(disp.dispatch(job, { id: 'taskB' }, 'todoist').status).toBe('sent');
+    expect(disp.dispatch(job, { id: 'taskB' }, 'webhook').status).toBe('sent');
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 2, queued: 0 });
     disp.close();
   });
@@ -298,8 +298,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'todoist');
-    disp.dispatch(job, { n: 2 }, 'todoist');
+    disp.dispatch(job, { n: 1 }, 'webhook');
+    disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
 
     link.emit(spawnedEvent(first));
@@ -322,8 +322,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'todoist');
-    disp.dispatch(job, { n: 2 }, 'todoist');
+    disp.dispatch(job, { n: 1 }, 'webhook');
+    disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
 
     // The mirror seeds a freshly-spawned chat as idle. If that released the
@@ -351,7 +351,7 @@ describe('job concurrency gate', () => {
       })(),
     });
     const job = makeJob({ concurrency: 1 });
-    for (let i = 1; i <= 4; i++) disp.dispatch(job, { n: i }, 'todoist');
+    for (let i = 1; i <= 4; i++) disp.dispatch(job, { n: i }, 'webhook');
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 3 });
 
     // Each completed chat releases exactly one queued fire, oldest first.
@@ -389,8 +389,8 @@ describe('job concurrency gate', () => {
       slotTimeoutMs: 60_000,
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'todoist');
-    disp.dispatch(job, { n: 2 }, 'todoist');
+    disp.dispatch(job, { n: 1 }, 'webhook');
+    disp.dispatch(job, { n: 2 }, 'webhook');
     // The chat starts working and then dies without ever reporting idle.
     const first = spawnedChatIds(link)[0] as string;
     link.emit(spawnedEvent(first));
@@ -423,8 +423,8 @@ describe('job concurrency gate', () => {
       return origSend(surfaceId, ev);
     }) as typeof link.send;
     const job = makeJob({ concurrency: 1, timeoutMinutes: 10 });
-    disp.dispatch(job, { n: 1 }, 'todoist');
-    disp.dispatch(job, { n: 2 }, 'todoist');
+    disp.dispatch(job, { n: 1 }, 'webhook');
+    disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
     link.emit(spawnedEvent(first));
     link.emit(stateEvent(first, 'running'));
@@ -455,7 +455,7 @@ describe('job concurrency gate', () => {
     // DEFAULT_QUEUE_CAP_PER_JOB of 100, which used to refuse the 101st.
     const statuses: string[] = [];
     for (let n = 1; n <= 102; n++) {
-      statuses.push(disp.dispatch(job, { n }, 'todoist').status);
+      statuses.push(disp.dispatch(job, { n }, 'webhook').status);
     }
 
     expect(statuses[0]).toBe('sent');
@@ -480,8 +480,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    first.dispatch(job, { n: 1 }, 'todoist');
-    first.dispatch(job, { n: 2 }, 'todoist');
+    first.dispatch(job, { n: 1 }, 'webhook');
+    first.dispatch(job, { n: 2 }, 'webhook');
     const heldChat = spawnedChatIds(link)[0] as string;
     first.close();
 
@@ -525,8 +525,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    expect(first.dispatch(job, { n: 1 }, 'todoist').status).toBe('sent');
-    expect(first.dispatch(job, { n: 2 }, 'todoist').status).toBe('queued');
+    expect(first.dispatch(job, { n: 1 }, 'webhook').status).toBe('sent');
+    expect(first.dispatch(job, { n: 2 }, 'webhook').status).toBe('queued');
     const heldChat = spawnedChatIds(link)[0] as string;
     expect(first.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
     first.close();
@@ -567,8 +567,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    first.dispatch(job, { n: 1 }, 'todoist');
-    first.dispatch(job, { n: 2 }, 'todoist');
+    first.dispatch(job, { n: 1 }, 'webhook');
+    first.dispatch(job, { n: 2 }, 'webhook');
     first.close();
 
     const link2 = new InProcessHostLink();
@@ -608,8 +608,8 @@ describe('job concurrency gate', () => {
       slotTimeoutMs: 60_000,
     });
     const job = makeJob({ concurrency: 1 });
-    first.dispatch(job, { n: 1 }, 'todoist');
-    first.dispatch(job, { n: 2 }, 'todoist');
+    first.dispatch(job, { n: 1 }, 'webhook');
+    first.dispatch(job, { n: 2 }, 'webhook');
     first.close();
 
     const link2 = new InProcessHostLink();
@@ -653,8 +653,8 @@ describe('job concurrency gate', () => {
       nowMs: () => clock,
     });
     const job = makeJob({ concurrency: 1 });
-    first.dispatch(job, { n: 1 }, 'todoist');
-    first.dispatch(job, { n: 2 }, 'todoist');
+    first.dispatch(job, { n: 1 }, 'webhook');
+    first.dispatch(job, { n: 2 }, 'webhook');
     // Most of the bound is spent before the restart.
     clock += 50_000;
     first.close();
@@ -698,7 +698,7 @@ describe('job concurrency gate', () => {
     // Host down: three fires buffer against it (no slot is held by a fire
     // that never reached a chat).
     for (let i = 1; i <= 3; i++) {
-      expect(disp.dispatch(job, { n: i }, 'todoist').status).toBe('buffered');
+      expect(disp.dispatch(job, { n: i }, 'webhook').status).toBe('buffered');
     }
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 0, queued: 0 });
 
@@ -720,8 +720,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'todoist');
-    disp.dispatch(job, { n: 2 }, 'todoist');
+    disp.dispatch(job, { n: 1 }, 'webhook');
+    disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
     link.emit(spawnedEvent(first));
     link.emit(stateEvent(first, 'errored'));
@@ -739,8 +739,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'todoist');
-    disp.dispatch(job, { n: 2 }, 'todoist');
+    disp.dispatch(job, { n: 1 }, 'webhook');
+    disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
     link.emit(spawnedEvent(first));
     link.emit(stateEvent(first, 'running'));
@@ -768,8 +768,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'todoist');
-    disp.dispatch(job, { n: 2 }, 'todoist');
+    disp.dispatch(job, { n: 1 }, 'webhook');
+    disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
     link.emit({
       type: 'chat.error',

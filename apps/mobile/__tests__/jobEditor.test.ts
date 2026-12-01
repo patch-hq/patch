@@ -387,20 +387,6 @@ describe('formToBody', () => {
     const body = formToBody(form({ name: 'Default', spawnFolder: '/p', spawnPrompt: 'go' }));
     expect(body.action).not.toHaveProperty('permissionMode');
   });
-
-  it('shapes a todoist trigger (no payload fields of its own)', () => {
-    const body = formToBody(
-      form({
-        name: 'Todoist job',
-        triggerType: 'todoist',
-        actionType: 'spawn',
-        spawnFolder: '/p',
-        spawnPrompt: 'go',
-      }),
-    );
-    expect(body.trigger).toEqual({ type: 'todoist' });
-    expect(() => JobCreateBody.parse(body)).not.toThrow();
-  });
 });
 
 describe('jobToForm', () => {
@@ -506,7 +492,7 @@ describe('jobToForm', () => {
     const job: Job = {
       ...base,
       name: 'Msg',
-      trigger: { type: 'todoist' },
+      trigger: { type: 'webhook', scheme: 'todoist' },
       filter: 'x',
       action: { type: 'message', chatId: 'c9', prompt: 'p' },
     };
@@ -521,7 +507,7 @@ describe('jobToForm', () => {
     const job: Job = {
       ...base,
       name: 'Msg2',
-      trigger: { type: 'todoist' },
+      trigger: { type: 'webhook', scheme: 'todoist' },
       filter: null,
       action: { type: 'message', chatId: 'c9', skill: 's1' },
     };
@@ -668,7 +654,7 @@ describe('fields with no mobile control still survive a save', () => {
     id: 'j1',
     name: 'Patch Updates',
     enabled: true,
-    trigger: { type: 'todoist' } as const,
+    trigger: { type: 'webhook', scheme: 'todoist' } as const,
     filter: null,
     createdAt: 1,
     updatedAt: 1,

@@ -83,11 +83,8 @@ describe('describeCron', () => {
 });
 
 describe('describeTrigger', () => {
-  it('describes a todoist trigger', () => {
-    expect(describeTrigger({ type: 'todoist' })).toBe('Todoist task tagged @claude');
-    expect(describeTrigger({ type: 'todoist', filter: 'labels contains @claude' })).toContain(
-      'Todoist task',
-    );
+  it('describes a todoist-scheme webhook as a Todoist event', () => {
+    expect(describeTrigger({ type: 'webhook', scheme: 'todoist' })).toBe('Todoist event');
   });
   it('describes a webhook trigger by scheme', () => {
     expect(describeTrigger({ type: 'webhook', scheme: 'github' })).toBe('GitHub event');

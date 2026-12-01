@@ -29,7 +29,6 @@ export {
   CronTrigger,
   WebhookScheme,
   WebhookTrigger,
-  TodoistTrigger,
   JobTrigger,
   SpawnAction,
   MessageAction,

@@ -1,5 +1,5 @@
 // Jobs editor (spec/15 § Jobs editor) — the trigger-type switcher
-// (cron/webhook/todoist), each revealing its own fields, the
+// (cron/webhook), each revealing its own fields, the
 // natural-language schedule text → live cron preview (parseNaturalSchedule /
 // describeCron), the "edit cron directly" raw-cron toggle, and the JSONata
 // Filter field (shown for every payload-bearing trigger, never for cron).
@@ -223,17 +223,6 @@ describe('JobEditor — trigger type: webhook', () => {
     expect(findHost(r.root, byTestId('job-filter'))).toBeDefined();
     findHost(r.root, byTestId('job-filter')).props.onChangeText("payload.x = 'y'");
     expect(findHost(r.root, byTestId('job-filter')).props.value).toBe("payload.x = 'y'");
-  });
-});
-
-describe('JobEditor — trigger type: todoist', () => {
-  it('switching to todoist shows none of the cron/webhook fields, but shows Filter', async () => {
-    const r = renderRN(<JobEditor />);
-    await flush();
-    selectPill(r, 'job-trigger-type', 'todoist');
-    expect(findAllHost(r.root, byTestId('job-schedule-nl')).length).toBe(0);
-    expect(hasText(r.root, 'Scheme')).toBe(false);
-    expect(findHost(r.root, byTestId('job-filter'))).toBeDefined();
   });
 });
 

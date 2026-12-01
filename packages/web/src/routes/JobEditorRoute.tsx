@@ -1657,9 +1657,6 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
               <option value="recurrence">Recurrence</option>
               <option value="webhook">Incoming request</option>
               <option value="follows">After another job</option>
-              {form.triggerType === 'todoist' ? (
-                <option value="todoist">Todoist (legacy)</option>
-              ) : null}
             </select>
           </label>
 
@@ -3201,9 +3198,6 @@ function formToBody(form: FormState): Omit<JobCreateBody, 'concurrency' | 'timeo
         scheme: form.webhookScheme,
         ...(form.webhookSecret ? { secret: form.webhookSecret } : {}),
       };
-      break;
-    case 'todoist':
-      trigger = { type: 'todoist' };
       break;
     case 'follows':
       trigger = {

@@ -227,7 +227,7 @@ sessions, host restarts, and arbitrary time. Spec source-of-truth:
 | --------- | ------------------------------------------------------------------------------------------------------- |
 | `cron`    | UTC, 5-field. Registered with `node-cron` on boot + on store change.                                    |
 | `webhook` | `POST /api/webhooks/:jobId`. Schemes: `none`, `bearer`, `hmac-sha256`, `github`, `stripe`. Timing-safe. |
-| `todoist` | `POST /api/webhooks/todoist/:jobId`. Verifies `X-Todoist-Hmac-SHA256` (base64).                         |
+| `todoist` | `POST /api/webhooks/todoist` (shared). Verifies `X-Todoist-Hmac-SHA256` (base64).                       |
 
 ### Filter
 
