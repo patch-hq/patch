@@ -58,7 +58,7 @@ describe('Settings → Chats → Account for titles and status', () => {
     ]);
     expect(select.value).toBe('auto');
     fireEvent.change(select, { target: { value: 'b1' } });
-    expect(spy).toHaveBeenCalledWith('account for titles and status', { backgroundAccount: 'b1' });
+    expect(spy).toHaveBeenCalledWith('account for automatic jobs', { backgroundAccount: 'b1' });
   });
 
   it('shows the account the setting names', () => {
