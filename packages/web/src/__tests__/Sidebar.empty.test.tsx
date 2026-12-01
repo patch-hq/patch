@@ -10,8 +10,8 @@ import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { clearSharedAccounts, setSharedAccounts } from './presenceHelpers.js';
 
-function renderSidebar(): void {
-  render(
+function renderSidebar(): ReturnType<typeof render> {
+  return render(
     <MemoryRouter>
       <Sidebar />
     </MemoryRouter>,
@@ -34,19 +34,21 @@ describe('Sidebar with no chats', () => {
     vi.restoreAllMocks();
   });
 
-  it('with no AI connected, points to connecting one', () => {
+  it('says No chats yet with an icon, whether or not a provider is connected', () => {
     setSharedAccounts({ claude: [{ connected: false }], codex: [{ connected: false }] });
-    renderSidebar();
-    const hint = screen.getByTestId('sidebar-empty');
-    expect(hint.textContent).toMatch(/No chats yet/);
-    expect(hint.querySelector('a')?.getAttribute('href')).toBe('/connect');
-  });
-
-  it('with an AI connected, points to New chat', () => {
+    const first = renderSidebar();
+    expect(screen.getByTestId('sidebar-empty')).toHaveTextContent('No chats yet');
+    expect(screen.getByTestId('sidebar-empty').querySelector('svg')).not.toBeNull();
+    expect(screen.getByTestId('sidebar-empty').querySelector('a')).toBeNull();
+    first.unmount();
     setSharedAccounts({ claude: [{ connected: true }] });
     renderSidebar();
-    const hint = screen.getByTestId('sidebar-empty');
-    expect(hint.textContent).toMatch(/New chat/);
-    expect(hint.querySelector('a')).toBeNull();
+    expect(screen.getByTestId('sidebar-empty')).toHaveTextContent('No chats yet');
+  });
+
+  it('hides the grouping and sort controls until there is a chat', () => {
+    setSharedAccounts({ claude: [{ connected: true }] });
+    renderSidebar();
+    expect(document.querySelector('.sidebar-controls')).toBeNull();
   });
 });

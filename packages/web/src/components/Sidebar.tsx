@@ -43,8 +43,10 @@ import {
   Target,
   MailOpen,
   Check,
+  MessageSquare,
 } from 'lucide-react';
 import { CloseIcon, DeleteIcon } from './icons.js';
+import { GettingStartedCard } from './GettingStarted.js';
 import {
   SPECIAL_THREAD_IDS,
   folderLabels,
@@ -63,12 +65,7 @@ import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useBatchStore } from '../stores/batchStore.js';
-import {
-  anyProviderConnected,
-  useExperimentalFeatures,
-  useExperimentalInbox,
-  usePreferencesStore,
-} from '../stores/preferencesStore.js';
+import { useExperimentalFeatures, useExperimentalInbox } from '../stores/preferencesStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { isKeptDraft, useDraftStore } from '../stores/draftStore.js';
@@ -632,7 +629,6 @@ function RegularSidebar({
   const experimental = useExperimentalFeatures();
   const hydrated = useChatStore((s) => s.hydrated);
   const noChats = useChatStore((s) => Object.keys(s.chats).length === 0);
-  const noAI = usePreferencesStore((s) => anyProviderConnected(s.shared)) === false;
   const channelsGlyphs = useActionGlyphs('toggleChannels');
   const archivedGlyphs = useActionGlyphs('toggleArchived');
   const navigate = useNavigate();
@@ -766,6 +762,8 @@ function RegularSidebar({
             }
           />
         </div>
+        {/* Getting started: under search, until every step is done or dropped. */}
+        {openKind === null ? <GettingStartedCard /> : null}
         {/* A lifecycle view is its own list: the chat list's view and sort
             controls do not apply to it. */}
         {/* Nothing to filter or sort until there is a chat. */}
@@ -890,14 +888,9 @@ function RegularSidebar({
             {/* Nothing yet: a new install has no chats, and a blank list reads
                 as broken. With no AI connected the next step is connecting one. */}
             {!showSidebarSkeleton && hydrated && noChats && !attentionOnly ? (
-              <div className="empty-hint" data-testid="sidebar-empty">
-                {noAI ? (
-                  <>
-                    No chats yet. <Link to={CONNECT_PATH}>Connect an AI</Link> to start one.
-                  </>
-                ) : (
-                  'No chats yet. Start one with New chat.'
-                )}
+              <div className="sb-empty" data-testid="sidebar-empty">
+                <MessageSquare size={36} strokeWidth={1.5} aria-hidden />
+                <span>No chats yet</span>
               </div>
             ) : null}
 

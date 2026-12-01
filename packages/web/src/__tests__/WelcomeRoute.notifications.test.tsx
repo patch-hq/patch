@@ -34,8 +34,8 @@ describe('setup notifications step', () => {
     expect(ask).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('welcome-next'));
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
-    // It waits for the person to answer macOS's banner, and says where it is.
-    await screen.findByTestId('welcome-notifications-where');
+    // Once asked, the step reads Set up.
+    await screen.findByTestId('welcome-notifications-done');
     expect(screen.queryByTestId('welcome-phone')).toBeNull();
     fireEvent.click(screen.getByTestId('welcome-next'));
     await screen.findByTestId('welcome-phone');
@@ -65,7 +65,7 @@ describe('setup notifications step', () => {
     fireEvent.click(screen.getByTestId('welcome-next')); // permissions
     await screen.findByTestId('welcome-notifications');
     fireEvent.click(screen.getByTestId('welcome-next')); // Turn on notifications
-    await screen.findByTestId('welcome-notifications-where');
+    await screen.findByTestId('welcome-notifications-done');
     fireEvent.click(screen.getByTestId('welcome-next')); // Continue
     await screen.findByTestId('welcome-phone');
     fireEvent.click(screen.getByTestId('welcome-back'));

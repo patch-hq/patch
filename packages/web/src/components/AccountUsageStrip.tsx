@@ -191,7 +191,7 @@ function UsageCard({
                       ? weekBlocked
                         ? 'no session running'
                         : '0% · starts with your first message'
-                      : 'not reported'}
+                      : 'Not used yet'}
                   </span>
                 </Fragment>
               );

@@ -56,9 +56,8 @@ import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { EmptyChat } from '../components/EmptyChat.js';
-import { FirstRunIntro } from '../components/FirstRunIntro.js';
 import { NavHistoryControls } from '../components/NavHistoryControls.js';
-import { Edit3 } from 'lucide-react';
+import { Edit3, FolderOpen, Home } from 'lucide-react';
 import { loadModels, useModelCatalog } from '../lib/models.js';
 import { creditDefaultAccountId, modelSpent, modelSpentReason, useCredit } from '../lib/credit.js';
 import { humaniseError } from '../lib/errorCopy.js';
@@ -676,7 +675,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
   // A first chat on a host with no projects yet: suggest the host user's home
   // folder as a labelled one-tap choice. The host answers a browse with no
   // directory by listing its home. Suggested only, never preselected or created.
-  const suggestHome = pickerHostId !== null && folderOptions.length === 0 && folder === '';
+  const suggestHome = pickerHostId !== null && folder === '';
   const { data: homeBrowse } = useQuery({
     queryKey: ['folders-home', pickerHostId],
     queryFn: () => api.browseFolders(pickerHostId as string),
@@ -1216,11 +1215,11 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       {signedOut ? (
         <p className="new-chat-setup-reason" data-testid="new-chat-setup-reason" role="status">
           {noAI ? (
-            <>Connect an AI, Claude or ChatGPT, to send. Your message is kept.</>
+            <>Connect a provider to send. Your message is kept.</>
           ) : (
             <>Sign in to {providerNameForModel(effectiveModel)} to send. Your message is kept.</>
           )}{' '}
-          <Link to={CONNECT_PATH}>{noAI ? 'Connect an AI' : 'Sign in'}</Link>
+          <Link to={CONNECT_PATH}>{noAI ? 'Connect a provider' : 'Sign in'}</Link>
         </p>
       ) : null}
       <div className="new-chat-setup-grid" data-testid="new-chat-setup-grid">
@@ -1284,16 +1283,6 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
                   {folderOptionLabels[folderOptions.indexOf(f)]}
                 </button>
               ))}
-              {homeFolder ? (
-                <button
-                  type="button"
-                  className="folder-quick"
-                  data-testid="folder-suggest-home"
-                  onClick={() => chooseFolder(homeFolder)}
-                >
-                  Home folder
-                </button>
-              ) : null}
             </div>
             {/* Folder picker pop-up (spec/14 § Sidebar §8): the pill opens the
               full list, the browse tree and the ad-hoc path field. It reads
@@ -1785,8 +1774,33 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
               the pickers sit directly under the "New chat" title rather than
               drifting to the foot of the panel. */}
             <div className="new-chat-intro">
-              <EmptyChat title="" />
-              <FirstRunIntro />
+              {folder.trim() === '' ? (
+                <div className="folder-invite" data-testid="folder-invite">
+                  <h2>Which folder should we work in?</h2>
+                  <div className="folder-invite-row">
+                    <button
+                      type="button"
+                      className="folder-invite-btn primary"
+                      data-testid="folder-invite-choose"
+                      onClick={() => setPickerOpen(true)}
+                    >
+                      <FolderOpen size={16} aria-hidden /> Choose a folder
+                    </button>
+                    {homeFolder ? (
+                      <button
+                        type="button"
+                        className="folder-invite-btn"
+                        data-testid="folder-invite-home"
+                        onClick={() => chooseFolder(homeFolder)}
+                      >
+                        <Home size={16} aria-hidden /> Home folder
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <EmptyChat title="" />
+              )}
               {/* Not signed in is said by the banner and in the composer,
                   where sending fails — not a third time here. */}
               {draftFailure ? (
@@ -1842,6 +1856,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
           onOpenVoiceSettings={() => navigate('/settings/voice')}
           onOpenDictationSettings={() => navigate('/settings/dictation')}
           autoFocus
+          placeholder={folder.trim() === '' ? 'Choose a folder to start' : undefined}
           // Restore + persist the draft's unsent text (spec/14 § New chat drafts).
           // Keyed by draftId above, so switching drafts remounts + re-seeds.
           initialValue={seedRef.current.text}

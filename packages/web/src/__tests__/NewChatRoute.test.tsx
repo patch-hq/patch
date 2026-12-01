@@ -219,7 +219,7 @@ describe('/chats/new', () => {
     expect(setup).toContainElement(pill);
     expect(setup).toContainElement(model);
     // Under the empty state, not above it.
-    const empty = screen.getByTestId('empty-chat');
+    const empty = screen.getByTestId('folder-invite');
     expect(empty.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -379,10 +379,14 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    const emptyChat = screen.getByTestId('empty-chat');
-    expect(emptyChat).toBeInTheDocument();
-    // The graphic stays; the title is the header h1 only, not repeated here.
-    expect(emptyChat.querySelector('.empty-chat-title')).toBeNull();
+    // No folder yet: the screen asks for one rather than showing a graphic.
+    const invite = screen.getByTestId('folder-invite');
+    expect(invite).toHaveTextContent('Which folder should we work in?');
+    expect(screen.getByTestId('folder-invite-choose')).toHaveTextContent('Choose a folder');
+    expect(screen.getByTestId('composer-input')).toHaveAttribute(
+      'placeholder',
+      'Choose a folder to start',
+    );
     // The old hint copy and its element are gone.
     expect(screen.queryByText(/type your first message/i)).toBeNull();
     expect(document.querySelector('.empty-chat-hint')).toBeNull();
@@ -1423,12 +1427,12 @@ describe('/chats/new', () => {
           )
         : base(path)) as unknown as typeof fetch);
     renderPicker();
-    const chip = await screen.findByTestId('folder-suggest-home');
-    expect(chip.textContent).toBe('Home folder');
+    const chip = await screen.findByTestId('folder-invite-home');
+    expect(chip.textContent?.trim()).toBe('Home folder');
     expect(chosenFolderLabel()).not.toBe('new');
     fireEvent.click(chip);
     expect(chosenFolderLabel()).toBe('new');
-    expect(screen.queryByTestId('folder-suggest-home')).toBeNull();
+    expect(screen.queryByTestId('folder-invite')).toBeNull();
   });
 
   it("offers a host's own registered roots once it is chosen", async () => {
@@ -1558,7 +1562,7 @@ describe('/chats/new', () => {
     expect(b.textContent).toBe('…/work/portfolio');
   });
 
-  it('keeps the folder choice and the message box open with no AI connected, under one Connect an AI prompt', async () => {
+  it('keeps the folder choice and the message box open with no AI connected, under one Connect a provider prompt', async () => {
     setSharedAccounts({ claude: [{ connected: false }], codex: [{ connected: false }] });
     useChatStore.setState({ chats: { c1: makeRow('c1', '/home/tom/projects/alpha', 100) } });
     stubPickerFetch({ folders: [] });
@@ -1570,7 +1574,7 @@ describe('/chats/new', () => {
     expect(document.querySelector('textarea')?.hasAttribute('title')).toBe(false);
     // One prompt, covering both providers; the composer adds no second one.
     const reason = screen.getByTestId('new-chat-setup-reason');
-    expect(reason.textContent).toMatch(/Connect an AI, Claude or ChatGPT/);
+    expect(reason.textContent).toMatch(/Connect a provider to send/);
     expect(reason.querySelector('a')?.getAttribute('href')).toBe('/connect');
     expect(screen.queryByTestId('composer-signed-out')).toBeNull();
     expect(screen.queryByTestId('claude-disconnected-banner')).toBeNull();

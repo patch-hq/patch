@@ -76,7 +76,7 @@ test('the Connect page leads with the Claude sign-in', async ({ page }) => {
   const cards = page.locator('.welcome-provider');
   await expect(cards.first()).toContainText('Claude');
   await expect(cards.first().getByTestId('claude-signin-start')).toBeVisible();
-  await expect(page.getByTestId('connect-close')).toHaveText('Not now');
+  await expect(page.getByTestId('connect-close')).toHaveText('Later');
   await shot(page, '9-connect');
 });
 

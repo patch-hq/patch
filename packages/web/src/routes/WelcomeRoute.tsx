@@ -5,12 +5,15 @@
 // and pairing the rest of the app does, and each choice stays changeable in
 // Settings.
 //
-// One question per step. Every step can be left for later; nothing here is
-// stored anywhere but where Settings stores it.
+// One question per step, each a card centred in the window. Every step can be
+// left for later; nothing here is stored anywhere but where Settings stores it.
+//
+// To add a step: add its id to `StepId`, say where it sits and when it applies
+// in `welcomeSlots`, and draw it in `STEP_VIEWS`.
 
 import type { JSX } from 'react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { LoaderCircle } from 'lucide-react';
+import { Check, LoaderCircle, Smartphone } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -43,6 +46,7 @@ import {
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { noUsageText, useBackendLimit } from '../lib/accountLimits.js';
 import { MachinesStep } from './welcome/MachinesStep.js';
+import { usePairedPhone } from '../lib/usePairedPhone.js';
 import { PROVIDERS as PROVIDER_CARDS } from './settings/providers.js';
 import { useModelOptions } from './settings/modelOptions.js';
 import { patchShared } from './settings/sharedWrite.js';
@@ -60,6 +64,44 @@ type StepId =
   | 'keep-running'
   | 'phone';
 type PhonePhase = 'app' | 'pair';
+
+/** What a step may need to know to be drawn. */
+interface StepProps {
+  onNext: () => void;
+  phase: PhonePhase;
+  onPhase: (p: PhonePhase) => void;
+}
+
+/** What decides which steps this computer has. */
+interface SlotContext {
+  /** This computer runs Patch itself, so there is something to keep running. */
+  local: boolean;
+  /** A Mac shell can ask the system for notifications. */
+  canAskNotifications: boolean;
+}
+
+/** Every step this computer can have, in order. The dots count these. */
+export function welcomeSlots(ctx: SlotContext): StepId[] {
+  return [
+    ...(ctx.local ? (['machines'] as const) : []),
+    'providers',
+    'permissions',
+    'model',
+    ...(ctx.canAskNotifications ? (['notifications'] as const) : []),
+    ...(ctx.local ? (['keep-running'] as const) : []),
+    'phone',
+  ];
+}
+
+const STEP_VIEWS: Record<StepId, (p: StepProps) => JSX.Element> = {
+  machines: (p) => <MachinesStep onNext={p.onNext} Footer={Footer} />,
+  providers: (p) => <ProvidersStep onNext={p.onNext} />,
+  permissions: (p) => <PermissionStep onNext={p.onNext} />,
+  model: (p) => <ModelStep onNext={p.onNext} />,
+  notifications: (p) => <NotificationsStep onNext={p.onNext} />,
+  'keep-running': (p) => <KeepRunningStep onNext={p.onNext} />,
+  phone: (p) => <PhoneStep onNext={p.onNext} phase={p.phase} onPhase={p.onPhase} />,
+};
 
 /** How long the "installed" line stays after Claude Code finishes installing. */
 export const INSTALLED_NOTE_MS = 6000;
@@ -88,15 +130,7 @@ export function WelcomeRoute(): JSX.Element {
   const canAskNotifications = getDesktopBridge()?.askNotifications !== undefined;
   // Every step this computer can have, in order. The dots count these, so the
   // bar is the same length whether or not an AI is connected yet.
-  const slots: StepId[] = [
-    ...(local ? (['machines'] as const) : []),
-    'providers',
-    'permissions',
-    'model',
-    ...(canAskNotifications ? (['notifications'] as const) : []),
-    ...(local ? (['keep-running'] as const) : []),
-    'phone',
-  ];
+  const slots = welcomeSlots({ local, canAskNotifications });
   // The steps actually shown: with no AI connected there is no model to choose.
   const steps = slots.filter((s) => s !== 'model' || anyAI);
   const [index, setIndex] = useState(0);
@@ -123,25 +157,24 @@ export function WelcomeRoute(): JSX.Element {
         {/* One dot per step on this page, and nothing else: the shell's own
             question before it draws no bar, so counting it here made the bar
             start part-filled and count a step the page never shows. */}
-        <ol
-          className="welcome-dots"
-          data-testid="welcome-dots"
-          aria-label={`Step ${slot + 1} of ${slots.length}`}
-        >
-          {slots.map((s, i) => (
-            <li key={s} className={i <= slot ? 'done' : ''} />
-          ))}
-        </ol>
+        <div className="welcome-top">
+          <img
+            className="welcome-logo"
+            src={`${import.meta.env.BASE_URL}favicon.svg`}
+            alt="Patch"
+          />
+          <ol
+            className="welcome-dots"
+            data-testid="welcome-dots"
+            aria-label={`Step ${slot + 1} of ${slots.length}`}
+          >
+            {slots.map((s, i) => (
+              <li key={s} className={i <= slot ? 'done' : ''} />
+            ))}
+          </ol>
+        </div>
         <BackContext.Provider value={index > 0 ? back : null}>
-          {step === 'machines' ? <MachinesStep onNext={next} Footer={Footer} /> : null}
-          {step === 'providers' ? <ProvidersStep onNext={next} /> : null}
-          {step === 'permissions' ? <PermissionStep onNext={next} /> : null}
-          {step === 'model' ? <ModelStep onNext={next} /> : null}
-          {step === 'notifications' ? <NotificationsStep onNext={next} /> : null}
-          {step === 'keep-running' ? <KeepRunningStep onNext={next} /> : null}
-          {step === 'phone' ? (
-            <PhoneStep onNext={next} phase={phonePhase} onPhase={setPhonePhase} />
-          ) : null}
+          {STEP_VIEWS[step]({ onNext: next, phase: phonePhase, onPhase: setPhonePhase })}
         </BackContext.Provider>
       </main>
     </div>
@@ -177,7 +210,12 @@ function Footer({
         </button>
       ) : null}
       {skip ? (
-        <button type="button" className="welcome-skip" data-testid="welcome-skip" onClick={onSkip}>
+        <button
+          type="button"
+          className="welcome-secondary"
+          data-testid="welcome-skip"
+          onClick={onSkip}
+        >
           {skip}
         </button>
       ) : null}
@@ -200,22 +238,12 @@ function ProvidersStep({ onNext }: { onNext: () => void }): JSX.Element {
   const connected = useConnectedCount();
   return (
     <section className="welcome-step" data-testid="welcome-providers">
-      <h1>Connect an AI</h1>
-      <p className="welcome-note" data-testid="welcome-plans-note">
-        Works with Claude Pro, Max, Team or Enterprise plans (work single sign-on included), or
-        ChatGPT Plus, Pro, Business or Enterprise plans. An API key is billed separately by the
-        provider.
-      </p>
+      <h1>Connect a provider</h1>
       <ProviderCards />
-      {connected === 0 ? (
-        <p className="welcome-note" data-testid="welcome-skip-note">
-          Chats won’t run until you connect an AI. You can do it later from the banner in any chat.
-        </p>
-      ) : null}
       {connected > 0 ? (
         <Footer onNext={onNext} ready />
       ) : (
-        <Footer onNext={onNext} ready={false} primary={false} skip="Skip for now" />
+        <Footer onNext={onNext} ready={false} skip="Later" onSkip={onNext} />
       )}
     </section>
   );
@@ -239,7 +267,9 @@ export function connectedNames(
 ): string {
   return accounts
     .map((a) =>
-      a.label === provider || a.label === 'ChatGPT' ? (a.email ?? 'Connected') : a.label,
+      a.label === provider || a.label === 'Claude' || a.label === 'ChatGPT'
+        ? (a.email ?? 'Connected')
+        : a.label,
     )
     .join(', ');
 }
@@ -316,12 +346,12 @@ function InstallStatus({
     <>
       {installing ? (
         <p className="welcome-note" data-testid={`welcome-${testId}-installing`}>
-          Installing {name} on this computer…
+          Installing {name}…
         </p>
       ) : null}
       {installed ? (
         <p className="welcome-note" data-testid={`welcome-${testId}-installed`}>
-          {name} is installed.
+          {name} installed
         </p>
       ) : null}
       {failed ? (
@@ -413,31 +443,31 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
  */
 const CHAT_MODEL_SETTINGS = ['jobDefaultModel', 'specialThreadModel'] as const;
 
-/** One line on what a model family is for; models outside these say nothing. */
-export function modelHint(id: string): string | undefined {
-  if (/fable/i.test(id))
-    return 'The newest and most capable Claude model. Best for the hardest work.';
-  if (/sonnet/i.test(id)) return 'Fast and capable. The right choice for most work.';
-  if (/opus/i.test(id))
-    return 'Very capable for complex work, but slower and costlier than Sonnet.';
-  if (/haiku/i.test(id)) return 'The quickest and cheapest, for simple tasks.';
-  return undefined;
-}
+/** How many of a non-Claude provider's models are shown before "More models". */
+const SHOWN_PER_PROVIDER = 4;
 
 /**
  * The short list shown first: the newest model of each Claude family, and the
- * first of any other provider. The catalogue is newest first. `def` is the one
- * a newcomer starts on: the newest Sonnet, else the top of the list.
+ * first few of any other provider. The catalogue is newest first. `def` is the
+ * one a newcomer starts on: the newest Sonnet, else the top of the list.
  */
 export function recommendedModels<T extends { id: string }>(
   options: readonly T[],
 ): { recommended: T[]; rest: T[]; def: T | undefined } {
   const seen = new Set<string>();
+  const perProvider = new Map<string, number>();
   const recommended: T[] = [];
   for (const m of options) {
-    const family = /sonnet|opus|haiku/i.exec(m.id)?.[0].toLowerCase() ?? providerForModel(m.id);
-    if (seen.has(family)) continue;
-    seen.add(family);
+    const claudeFamily = /sonnet|opus|haiku|fable/i.exec(m.id)?.[0].toLowerCase();
+    if (claudeFamily !== undefined) {
+      if (seen.has(claudeFamily)) continue;
+      seen.add(claudeFamily);
+    } else {
+      const provider = providerForModel(m.id);
+      const n = perProvider.get(provider) ?? 0;
+      if (n >= SHOWN_PER_PROVIDER) continue;
+      perProvider.set(provider, n + 1);
+    }
     recommended.push(m);
   }
   const order = (m: T): number => (/sonnet/i.test(m.id) ? 0 : /opus/i.test(m.id) ? 1 : 2);
@@ -494,7 +524,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
     more || rest.some((m) => m.id === current) ? [...recommended, ...rest] : recommended;
   return (
     <section className="welcome-step" data-testid="welcome-model">
-      <h1>Which model should new chats use?</h1>
+      <h1>Default model</h1>
       <div className="welcome-options scroll" role="radiogroup" aria-label="Model for new chats">
         {shown.map((m) => (
           <Option
@@ -503,7 +533,6 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
             checked={current === m.id}
             disabled={!loaded}
             title={compactModelLabel(m.id, m.label === m.id ? undefined : m.label)}
-            hint={modelHint(m.id)}
             onPick={() => {
               setPicked(m.id);
               choose(m.id);
@@ -514,7 +543,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
       {loading ? (
         <div className="welcome-note" data-testid="welcome-model-loading">
           <p>
-            <LoaderCircle className="status-spinner" size={14} aria-hidden /> Loading models…
+            <LoaderCircle className="status-spinner" size={14} aria-hidden /> Loading models
           </p>
         </div>
       ) : null}
@@ -566,22 +595,14 @@ function NotificationsStep({ onNext }: { onNext: () => void }): JSX.Element {
   };
   return (
     <section className="welcome-step" data-testid="welcome-notifications">
-      <h1>Get told when a chat needs you</h1>
-      <p className="welcome-lead">
-        Patch can notify you when an agent finishes or is waiting for an answer. macOS will ask you
-        to allow this.
-      </p>
-      {asked === 'before' ? (
-        <p className="welcome-ok" data-testid="welcome-notifications-done">
-          Notifications set up
-        </p>
-      ) : null}
-      {asked === 'now' ? (
-        <p className="welcome-note" data-testid="welcome-notifications-where">
-          Patch just sent a test notification: “Patch notifications are on”. macOS shows the request
-          as a banner in the top-right corner of the screen. Choose Options, then Allow.
-        </p>
-      ) : null}
+      <h1>Notifications</h1>
+      {asked ? (
+        <div className="welcome-status" data-testid="welcome-notifications-done">
+          <Check size={14} aria-hidden /> Set up
+        </div>
+      ) : (
+        <p className="welcome-lead">When a chat finishes or needs you.</p>
+      )}
       {error ? (
         <p className="set-error" role="alert">
           {error}
@@ -590,8 +611,8 @@ function NotificationsStep({ onNext }: { onNext: () => void }): JSX.Element {
       <Footer
         onNext={asked ? onNext : allow}
         ready
-        label={asked ? 'Continue' : 'Turn on notifications'}
-        skip={asked ? undefined : 'Not now'}
+        label={asked ? 'Continue' : 'Turn on'}
+        skip={asked ? undefined : 'Later'}
         onSkip={onNext}
       />
     </section>
@@ -628,22 +649,16 @@ function KeepRunningStep({ onNext }: { onNext: () => void }): JSX.Element {
   return (
     <section className="welcome-step" data-testid="welcome-keep-running">
       <h1>Keep Patch running</h1>
-      <p className="welcome-lead" data-testid="welcome-keep-running-why">
-        Patch runs your agents on this computer, in the background. macOS may show an “App
-        Background Activity” notice. That is Patch, and your phone needs it running to reach this
-        computer.
-      </p>
       {draft === null && !error ? (
         <p className="welcome-note" role="status" data-testid="welcome-keep-running-loading">
           Loading…
         </p>
       ) : null}
-      <div className="welcome-options" hidden={draft === null}>
+      <div className="welcome-switches" hidden={draft === null}>
         {state?.canOpenAtLogin === false ? null : (
           <Toggle
             id="welcome-open-at-login"
             title="Open at login"
-            hint="Adds Patch to your login items, so it starts again after a restart."
             checked={draft?.openAtLogin ?? false}
             disabled={draft === null}
             onChange={(v) => setDraft((d) => d && { ...d, openAtLogin: v })}
@@ -651,8 +666,7 @@ function KeepRunningStep({ onNext }: { onNext: () => void }): JSX.Element {
         )}
         <Toggle
           id="welcome-keep-awake"
-          title="Keep this computer awake while plugged in"
-          hint="So your phone can reach it. The display still sleeps."
+          title="Stay awake when plugged in"
           checked={draft?.keepAwake ?? false}
           disabled={draft === null}
           onChange={(v) => setDraft((d) => d && { ...d, keepAwake: v })}
@@ -679,17 +693,33 @@ function PhoneStep({
 }): JSX.Element {
   return (
     <section className="welcome-step" data-testid="welcome-phone" data-phase={phase}>
-      <h1>Connect your phone</h1>
+      <h1>{phase === 'app' ? 'Get the phone app' : 'Pair your phone'}</h1>
       {phase === 'app' ? (
         <>
-          <p className="welcome-lead">Scan with your phone’s camera to get the Android app.</p>
-          <QrCode payload={ANDROID_APK_URL} testId="welcome-apk-qr" label="Android app download" />
-          <p className="welcome-muted">iPhone isn’t available yet.</p>
+          <div className="welcome-phone">
+            <QrCode
+              payload={ANDROID_APK_URL}
+              testId="welcome-apk-qr"
+              label="Android app download"
+            />
+            <div className="welcome-phone-side">
+              <span className="welcome-muted">Scan with your phone’s camera, or</span>
+              <a
+                className="welcome-store"
+                data-testid="welcome-apk-link"
+                href={ANDROID_APK_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Smartphone size={18} aria-hidden /> Download for Android
+              </a>
+            </div>
+          </div>
           <Footer
             onNext={() => onPhase('pair')}
             ready
             label="I have the app"
-            skip="No phone, skip"
+            skip="Later"
             onSkip={onNext}
           />
         </>
@@ -711,20 +741,44 @@ function PairPhase({ onNext }: { onNext: () => void }): JSX.Element {
   const payload = data
     ? (data.uri ?? encodePairingUri({ nonce: data.nonce, server: window.location.origin }))
     : null;
+  // Waits on the account's own device list: the phone shows up there once the
+  // code is scanned.
+  const paired = usePairedPhone(3_000) === true;
   return (
     <>
-      <p className="welcome-lead">Open Patch on your phone and scan this code.</p>
-      {error ? (
-        <p className="set-error" role="alert" data-testid="welcome-qr-error">
-          Could not make a pairing code: {(error as Error).message}{' '}
-          <button type="button" className="set-btn" onClick={() => void refetch()}>
-            Retry
-          </button>
-        </p>
+      <div className="welcome-phone">
+        {error ? (
+          <p className="set-error" role="alert" data-testid="welcome-qr-error">
+            Could not make a pairing code: {(error as Error).message}{' '}
+            <button type="button" className="set-btn" onClick={() => void refetch()}>
+              Retry
+            </button>
+          </p>
+        ) : (
+          <QrCode payload={payload} testId="welcome-qr" label="Pairing code" />
+        )}
+        <div className="welcome-phone-side">
+          <ol className="welcome-phone-steps">
+            <li>Open Patch on your phone</li>
+            <li>Point it at this code</li>
+          </ol>
+          {paired ? (
+            <p className="welcome-ok" data-testid="welcome-paired">
+              Phone paired
+            </p>
+          ) : (
+            <p className="welcome-waiting" role="status" data-testid="welcome-waiting">
+              <LoaderCircle className="status-spinner" size={14} aria-hidden /> Waiting for your
+              phone
+            </p>
+          )}
+        </div>
+      </div>
+      {paired ? (
+        <Footer onNext={onNext} ready label="Done" />
       ) : (
-        <QrCode payload={payload} testId="welcome-qr" label="Pairing code" />
+        <Footer onNext={onNext} ready={false} primary={false} skip="Later" />
       )}
-      <Footer onNext={onNext} ready label="Done" />
     </>
   );
 }
@@ -742,7 +796,7 @@ function QrCode({
   const [drawError, setDrawError] = useState<string | null>(null);
   useEffect(() => {
     if (!payload || !canvas.current) return;
-    QRCode.toCanvas(canvas.current, payload, { width: 200, margin: 1 }, (err) =>
+    QRCode.toCanvas(canvas.current, payload, { width: 156, margin: 1 }, (err) =>
       setDrawError(err ? err.message : null),
     );
   }, [payload]);
@@ -804,30 +858,27 @@ function Option({
 function Toggle({
   id,
   title,
-  hint,
   checked,
   disabled,
   onChange,
 }: {
   id: string;
   title: string;
-  hint?: string;
   checked: boolean;
   disabled: boolean;
   onChange: (v: boolean) => void;
 }): JSX.Element {
   return (
-    <label className={`welcome-option${checked ? ' checked' : ''}`} data-testid={id}>
+    <label className="welcome-switch" data-testid={id}>
+      <span>{title}</span>
       <input
         type="checkbox"
+        role="switch"
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
       />
-      <span className="welcome-option-text">
-        <span className="welcome-option-title">{title}</span>
-        {hint ? <span className="welcome-option-hint">{hint}</span> : null}
-      </span>
+      <span className="welcome-switch-track" aria-hidden />
     </label>
   );
 }

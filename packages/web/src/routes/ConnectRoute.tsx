@@ -23,13 +23,15 @@ export function ConnectRoute(): JSX.Element {
     <div className="welcome" data-testid="connect">
       <div className="welcome-drag" />
       <main className="welcome-card">
+        <div className="welcome-top">
+          <img
+            className="welcome-logo"
+            src={`${import.meta.env.BASE_URL}favicon.svg`}
+            alt="Patch"
+          />
+        </div>
         <section className="welcome-step">
-          <h1>Connect an AI</h1>
-          <p className="welcome-note">
-            Works with Claude Pro, Max, Team or Enterprise plans (work single sign-on included), or
-            ChatGPT Plus, Pro, Business or Enterprise plans. An API key is billed separately by the
-            provider.
-          </p>
+          <h1>Connect a provider</h1>
           <ProviderCards />
           <div className="welcome-footer">
             {connected > 0 ? (
@@ -44,11 +46,11 @@ export function ConnectRoute(): JSX.Element {
             ) : (
               <button
                 type="button"
-                className="welcome-skip"
+                className="welcome-secondary"
                 data-testid="connect-close"
                 onClick={close}
               >
-                Not now
+                Later
               </button>
             )}
           </div>

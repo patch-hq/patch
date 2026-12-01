@@ -2817,8 +2817,10 @@ export const SharedSettings = z
     experimentalFeatures: z.boolean(),
     /** Whether the Inbox page is shown. Its own switch, independent of `experimentalFeatures`; Settings → Experimental features. */
     experimentalInbox: z.boolean(),
-    /** Whether the first-run intro on a new chat has been dismissed. Per account; the "Getting started" guide stays reachable either way. */
+    /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
+    /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
+    guideStepsDismissed: z.array(z.string().min(1).max(40)).max(32).default([]),
     // ---- server-acted preferences ----
     /** Public metadata served at `/agent` for this deployment's Web Bot Auth identity. */
     agentIdentity: z
@@ -3141,6 +3143,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalFeatures: false,
   experimentalInbox: false,
   introDismissed: false,
+  guideStepsDismissed: [],
   agentIdentity: {
     enabled: false,
     name: 'Patch',
