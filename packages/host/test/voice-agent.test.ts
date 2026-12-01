@@ -465,6 +465,30 @@ describe('VoiceAgentCall', () => {
     expect(events).toEqual([]);
   });
 
+  test('a tool that refuses shows as a failed tool box carrying the reason, and the voice hears the reason as it is', async () => {
+    const refusal = `"Voice e2e target" is this call's own chat: pass it to the chat's agent instead.`;
+    const { link, calls } = fakeVoiceAgentLink({
+      sendToChat: async () => ({ ok: false, message: refusal }),
+    });
+    const { call, events } = makeCall(link);
+    expect(await call.runTool(SEND_TO_CHAT_TOOL_NAME, { chat: 'self', message: 'x' })).toBe(
+      refusal,
+    );
+    expect(calls).toContainEqual(expect.stringContaining(`:error:${refusal}`));
+    expect(calls.some((c) => c.includes(':ok:'))).toBe(false);
+    // Not a fault: nothing goes on the call bar.
+    expect(events).toEqual([]);
+  });
+
+  test('a refused argument is a failed tool box too', async () => {
+    const { link, calls } = fakeVoiceAgentLink();
+    const { call } = makeCall(link);
+    await call.runTool('find_chats', { query: 'bus', scope: 'sideways' });
+    expect(calls).toContainEqual(
+      expect.stringMatching(/tool-result:.*:error:scope must be active/),
+    );
+  });
+
   test('a message that was not delivered is an error on the call', async () => {
     const { link } = fakeVoiceAgentLink({
       sendToChat: async () => {

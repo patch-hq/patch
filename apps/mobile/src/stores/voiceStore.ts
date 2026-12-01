@@ -3,6 +3,7 @@
 // established" and the overlay must surface that to the user.
 
 import { create } from 'zustand';
+import { pausedClock } from '@patch/wire/audio';
 import type { AudioSessionStateName, AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 
@@ -127,6 +128,9 @@ interface VoiceState {
    * call they paused.
    */
   callPaused: PauseReason | null;
+  /** When the current pause began, and how long earlier pauses lasted: the strip's timer stops while paused. */
+  callPausedAt: number | null;
+  callPausedMs: number;
   /** Set on a direct call: no voice agent and no session; speech runs on this phone. */
   callDirect: DirectCallBarState | null;
   /** What the call has cost so far, as the host last said; null until it has (spec/07 § Call cost). */
@@ -188,6 +192,8 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callAddressWord: null,
   callEngine: null,
   callPaused: null,
+  callPausedAt: null,
+  callPausedMs: 0,
   callDirect: null,
   callCost: null,
   callVideo: null,
@@ -216,6 +222,8 @@ export const useVoiceStore = create<VoiceState>((set) => ({
       callConnectedAt: null,
       callReconnectingSince: null,
       callPaused: null,
+      callPausedAt: null,
+      callPausedMs: 0,
       callDirect: null,
       callCost: null,
       callVideo: null,
@@ -311,6 +319,15 @@ export const useVoiceStore = create<VoiceState>((set) => ({
     set((st) => (st.callDirect ? { callDirect: { ...st.callDirect, status } } : {}));
   },
   setCallPaused(p) {
-    set({ callPaused: p });
+    set((st) => ({
+      callPaused: p,
+      ...(({ pausedAt, pausedMs }) => ({ callPausedAt: pausedAt, callPausedMs: pausedMs }))(
+        pausedClock(
+          { pausedAt: st.callPausedAt, pausedMs: st.callPausedMs },
+          p !== null,
+          Date.now(),
+        ),
+      ),
+    }));
   },
 }));

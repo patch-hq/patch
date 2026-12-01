@@ -25,7 +25,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Ear, MicOff, MessageSquare, Pause, PhoneOff, Play } from 'lucide-react';
-import { formatCallCost, formatUsd, type AudioSessionMode } from '@patch/wire/audio';
+import { callElapsedMs, formatCallCost, formatUsd, type AudioSessionMode } from '@patch/wire/audio';
 import { useVoiceStore, type CostWarning } from '../stores/voiceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
@@ -103,7 +103,14 @@ export function VoiceBar(): JSX.Element | null {
           {direct ? 'On call · direct' : MODE_HEAD[call.mode]}
         </span>
         <span className="vb-timer" data-testid="voice-bar-timer">
-          {formatElapsed(Math.max(0, now - call.startedAt))}
+          {formatElapsed(
+            callElapsedMs({
+              startedAt: call.startedAt,
+              now,
+              pausedAt: call.pausedAt,
+              pausedMs: call.pausedMs,
+            }),
+          )}
         </span>
         {call.cost ? (
           <span className="vb-cost" data-testid="voice-bar-cost">

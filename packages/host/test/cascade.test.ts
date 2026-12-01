@@ -16,7 +16,7 @@ import type {
 } from '../src/audio/cascade-model.js';
 import { MockVad } from '../src/audio/vad.js';
 import type { SessionInit } from '../src/audio/session.js';
-import type { TtsChunk, TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
+import type { TtsBackend, TtsChunk, TtsSynthesis } from '../src/audio/tts.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
 import { ProviderLimitError } from '../src/audio/providerLimits.js';
 import { liveCallCost } from '../src/audio/voiceCost.js';
@@ -70,13 +70,18 @@ class FakeModel implements CascadeModel {
   }
 }
 
-class FakeTts implements TtsSpeaker {
+class FakeTts implements TtsBackend {
+  readonly id = 'kokoro' as const;
   said: string[] = [];
+  voicesSpoken: Array<string | undefined> = [];
+  voices: Array<{ id: string; name: string }> = [{ id: 'first', name: 'First' }];
+  listVoices = async (): Promise<Array<{ id: string; name: string }>> => this.voices;
   cancelled = 0;
   /** Holds each synthesis open after its first chunk until released. */
   hold: Promise<void> | null = null;
-  async synthesize(text: string): Promise<TtsSynthesis> {
+  async synthesize(text: string, voice?: string): Promise<TtsSynthesis> {
     this.said.push(text);
+    this.voicesSpoken.push(voice);
     const hold = this.hold;
     let cancelled = false;
     const onCancel = (): void => {
@@ -252,6 +257,34 @@ describe('CascadeSession — a turn', () => {
     await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
     expect(s.model.requests).toHaveLength(0);
     expect(s.timeline.log).toEqual([]);
+  });
+});
+
+describe('CascadeSession — the voice', () => {
+  test('with no voice chosen it speaks in the first voice its engine lists', async () => {
+    const s = setup([[text('Hello there.')]]);
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Hello there.']));
+    expect(s.tts.voicesSpoken).toEqual(['first']);
+  });
+
+  test('a chosen voice is spoken as chosen', async () => {
+    const s = setup([[text('Hello there.')]], { voice: 'chosen' });
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Hello there.']));
+    expect(s.tts.voicesSpoken).toEqual(['chosen']);
+  });
+
+  test('an engine that lists no voices ends the call saying so', async () => {
+    const s = setup([]);
+    s.tts.voices = [];
+    s.session.onSessionStart();
+    await vi.waitFor(() => expect(s.onFatal).toHaveBeenCalled());
+    expect(s.events.find((e) => e.type === 'audio.error')).toMatchObject({
+      code: 'local_unavailable',
+    });
   });
 });
 

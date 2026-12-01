@@ -371,6 +371,19 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     reasoningEffort: 'none',
     usdPerMTok: { input: 0.1, cachedInput: 0.01, output: 0.5 },
   },
+  // No reasoning effort: these run on the provider's default, as they did while unpriced.
+  {
+    provider: 'openai',
+    id: 'gpt-5.4-nano',
+    label: 'GPT-5.4 Nano',
+    usdPerMTok: { input: 0.2, cachedInput: 0.02, output: 1.25 },
+  },
+  {
+    provider: 'openai',
+    id: 'gpt-5.4-mini',
+    label: 'GPT-5.4 Mini',
+    usdPerMTok: { input: 0.75, cachedInput: 0.075, output: 4.5 },
+  },
   {
     provider: 'gemini',
     id: 'gemini-3.5-flash-lite',
@@ -520,6 +533,21 @@ export function voiceChoices<T extends { id: string; label: string }>(
   return items.map((i) =>
     i.id === DEFAULT_CALL_VOICE[provider] ? { ...i, label: `${i.label} (default)` } : i,
   );
+}
+
+/**
+ * The voice a Local call's text to speech speaks in when none is chosen: the
+ * first voice its engine lists. Named here so the host speaks it and Settings
+ * shows it as "<voice> (default)": the voice in use is always one that can be read.
+ */
+export function defaultTtsVoice<T extends { id: string }>(voices: readonly T[]): T | undefined {
+  return voices[0];
+}
+
+/** A Local engine's voices as Settings lists them, the default one marked. */
+export function ttsVoiceChoices<T extends { id: string; label: string }>(items: T[]): T[] {
+  const first = defaultTtsVoice(items);
+  return items.map((i) => (i === first ? { ...i, label: `${i.label} (default)` } : i));
 }
 
 /** Tone texts by voice, `<engine>:<voice id>` → raw text (`voiceTones`). */

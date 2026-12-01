@@ -1066,6 +1066,30 @@ export function formatUsd(usd: number): string {
   return `$${usd.toFixed(2)}`;
 }
 
+/**
+ * How long a call has run, as its bar counts it: the time it was open, less the
+ * time it spent Paused (nothing listens then, so nothing runs). `pausedAt` is
+ * when the current pause began, `pausedMs` what earlier pauses added up to.
+ */
+export function callElapsedMs(c: {
+  startedAt: number;
+  now: number;
+  pausedAt: number | null;
+  pausedMs: number;
+}): number {
+  return Math.max(0, (c.pausedAt ?? c.now) - c.startedAt - c.pausedMs);
+}
+
+/** A call's pause bookkeeping after it pauses (`paused`) or resumes (null) at `now`. */
+export function pausedClock(
+  c: { pausedAt: number | null; pausedMs: number },
+  paused: boolean,
+  now: number,
+): { pausedAt: number | null; pausedMs: number } {
+  if (paused) return { pausedAt: c.pausedAt ?? now, pausedMs: c.pausedMs };
+  return { pausedAt: null, pausedMs: c.pausedMs + (c.pausedAt === null ? 0 : now - c.pausedAt) };
+}
+
 /** A call bar's running cost: `$0.02`, or `≈ $0.02` when it is an estimate. */
 export function formatCallCost(cost: LiveCallCost): string {
   if (cost.usd === null) return 'cost unknown';

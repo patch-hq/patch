@@ -56,6 +56,8 @@ function call(extra: Partial<ReturnType<typeof useVoiceStore.getState>> = {}): v
     callReconnectingSince: null,
     callAddressWord: 'patch',
     callPaused: null,
+    callPausedAt: null,
+    callPausedMs: 0,
     callDirect: null,
     callCost: null,
     ...extra,
@@ -209,6 +211,26 @@ describe('CallStrip', () => {
     const r = renderRN(<CallStrip />);
     findHost(r.root, byLabel('Pause call')).props['onPress']();
     expect(pauseSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('the timer stops while the call is paused and carries on from where it was after Resume', () => {
+    call();
+    const r = renderRN(<CallStrip />);
+    const timer = (): string => textOf(findHost(r.root, byTestId('call-timer')));
+    actSync(() => {
+      vi.advanceTimersByTime(65_000);
+    });
+    expect(timer()).toBe('1:05');
+    actSync(() => useVoiceStore.getState().setCallPaused('quiet'));
+    actSync(() => {
+      vi.advanceTimersByTime(190_000);
+    });
+    expect(timer()).toBe('1:05');
+    actSync(() => useVoiceStore.getState().setCallPaused(null));
+    actSync(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(timer()).toBe('1:15');
   });
 
   it('a paused call reads Paused with Resume and End, and nothing else', () => {

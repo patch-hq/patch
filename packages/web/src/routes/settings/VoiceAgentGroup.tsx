@@ -16,6 +16,8 @@ import {
   toneFor,
   setupVoice,
   voiceChoices,
+  ttsVoiceChoices,
+  defaultTtsVoice,
   engineSetupLine,
   localModelChoices,
   localModelOptions,
@@ -556,8 +558,9 @@ function LocalAgentRows(): JSX.Element {
     .find((l) => l !== undefined);
   const voices =
     list !== undefined && 'voices' in list
-      ? list.voices.map((v) => ({ id: v.id, label: v.name }))
+      ? ttsVoiceChoices(list.voices.map((v) => ({ id: v.id, label: v.name })))
       : undefined;
+  const voice = local.tts.voice ?? (voices && defaultTtsVoice(voices)?.id);
   const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
   const keys = useAccountKeys();
   const { models, notes } = localModelChoices(
@@ -640,7 +643,7 @@ function LocalAgentRows(): JSX.Element {
         <CatalogSelect
           label="Voice"
           items={voices}
-          value={local.tts.voice}
+          value={voice}
           placeholder="Engine default"
           disabled={!loaded || voices === undefined}
           testid="voice-local-voice"

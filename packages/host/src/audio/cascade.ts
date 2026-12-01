@@ -25,11 +25,11 @@ import type {
   SpeechToTextEngine,
   VoiceHandoff,
 } from '@patch/wire/audio';
-import { modeRequiresAddress } from '@patch/wire/audio';
+import { defaultTtsVoice, modeRequiresAddress } from '@patch/wire/audio';
 import { providerLimitMessage, type HostVoiceLimit, type TtsBackendId } from '@patch/wire';
 import type { Vad } from './vad.js';
 import type { WhisperBackend, LiveTranscriptStream } from './whisper.js';
-import type { TtsSpeaker, TtsSynthesis } from './tts.js';
+import type { TtsBackend, TtsSynthesis } from './tts.js';
 import type { TurnDetector } from './smartTurn.js';
 import { SMART_TURN_SAMPLE_RATE } from './smartTurn.js';
 import type { SessionInit, SessionState } from './session.js';
@@ -96,7 +96,7 @@ export interface CascadeDeps {
   stt: WhisperBackend;
   sttEngine: SpeechToTextEngine;
   /** Text to speech: the engine chosen in `setups.local.tts`, and its voice. */
-  tts: TtsSpeaker;
+  tts: TtsBackend;
   ttsBackend: TtsBackendId;
   voice?: string;
   /** The text model: its provider (which names the tool schemas it takes) and id. */
@@ -158,6 +158,8 @@ export class CascadeSession implements VoiceSessionLike {
   private history: ChatMessage[] = [];
   private tools: DeclaredTool[] = [];
   private ready = false;
+  /** The voice speech is made in: the one chosen, else the engine's default, settled when the call connects. */
+  private voice: string | undefined;
   /** The voice called end_call: the goodbye it said is the last thing this call speaks. */
   private hangingUp = false;
   private phase: Phase = 'idle';
@@ -294,6 +296,7 @@ export class CascadeSession implements VoiceSessionLike {
   }
 
   private async connect(): Promise<void> {
+    this.voice = this.d.voice ?? (await this.defaultVoice());
     const manager = this.d.manager;
     this.system = voiceAgentInstructions({
       instructions: manager
@@ -323,6 +326,15 @@ export class CascadeSession implements VoiceSessionLike {
         return null;
       },
     });
+  }
+
+  /** The engine's own first voice, read from its list; a list that cannot be read or is empty ends the call saying so. */
+  private async defaultVoice(): Promise<string> {
+    const voices = await this.d.tts.listVoices();
+    const first = defaultTtsVoice(voices);
+    if (first === undefined)
+      throw new Error(`The ${this.d.ttsBackend} speech engine lists no voices`);
+    return first.id;
   }
 
   private declareTools(): void {
@@ -791,7 +803,7 @@ export class CascadeSession implements VoiceSessionLike {
     this.ttsChars += spoken.length;
     let synth: TtsSynthesis;
     try {
-      synth = await this.d.tts.synthesize(spoken, this.d.voice, { purpose: 'live' });
+      synth = await this.d.tts.synthesize(spoken, this.voice, { purpose: 'live' });
     } catch (err) {
       throw new StageError('tts_unavailable', err);
     }
