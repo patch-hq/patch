@@ -21,7 +21,6 @@ import {
   voiceCatalogView,
   LOCAL_MODELS,
   localModelGroups,
-  hasClaudeSubscription,
   addKeyRowText,
   snapshotAlias,
   localModelOf,
@@ -356,13 +355,6 @@ describe('the Claude subscription group of the Thinking model picker', () => {
     )!;
     expect(g.keyed).toBe(false);
     expect(g.setup.page).toBe('usage');
-  });
-
-  test('counts a connected sign-in, not an API key or a Bedrock account', () => {
-    expect(hasClaudeSubscription([{ connected: true }])).toBe(true);
-    expect(hasClaudeSubscription([{ connected: false }])).toBe(false);
-    expect(hasClaudeSubscription([{ connected: true, kind: 'apiKey' }])).toBe(false);
-    expect(hasClaudeSubscription([{ connected: true, bedrock: {} }])).toBe(false);
   });
 
   test('has no price: tokens only', () => {

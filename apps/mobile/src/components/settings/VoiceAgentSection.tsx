@@ -21,7 +21,7 @@ import {
   ttsVoiceChoices,
   defaultTtsVoice,
   localModelGroups,
-  hasClaudeSubscription,
+  SUBSCRIPTION_MODEL,
   CALL_ROW,
   type GroupedCatalogItem,
   SpeechToTextEngine,
@@ -42,6 +42,7 @@ import {
 } from '@patch/wire/audio';
 import {
   PAUSE_WHEN_QUIET_CHOICES,
+  modelAccountConnected,
   providerAttentionLines,
   TtsBackendId,
   TTS_BACKEND_LABEL,
@@ -598,7 +599,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
     ),
     keys ?? {},
     local.model,
-    hasClaudeSubscription(shared?.secrets.claude ?? []),
+    shared !== null && modelAccountConnected(shared.secrets, SUBSCRIPTION_MODEL),
   );
   return (
     <>

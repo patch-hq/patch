@@ -344,6 +344,9 @@ export type LocalModelProvider = z.infer<typeof LocalModelProvider>;
  */
 export const SUBSCRIPTION_PROVIDER = 'claude-subscription' satisfies LocalModelProvider;
 
+/** A model the subscription provider runs: which account kinds can serve it is the same question as for a chat. */
+export const SUBSCRIPTION_MODEL = 'claude-haiku-5-5';
+
 /** A Local model provider that is called with the account's key for it. */
 export type KeyedLocalProvider = Exclude<LocalModelProvider, typeof SUBSCRIPTION_PROVIDER>;
 
