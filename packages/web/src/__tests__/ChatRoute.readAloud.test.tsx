@@ -1,5 +1,6 @@
 // Read aloud: assistant messages carry a read button; read-everything speaks new replies.
 
+import { useVoiceStore } from '../stores/voiceStore.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -120,6 +121,35 @@ describe('read aloud', () => {
     });
     expect(speak).toHaveBeenCalledTimes(1);
     expect((speak.mock.calls[0]![0] as { text: string }).text).toBe('fresh');
+  });
+
+  it('read everything stays quiet while a call is live on the chat', () => {
+    useReadAloud.setState({ readAll: true });
+    useVoiceStore.setState({
+      remoteCalls: { r1: { chatId: 'c1' } as never },
+    });
+    seedChat(TURNS);
+    renderChat();
+    act(() => {
+      useChatStore.setState((s) => ({
+        timelines: {
+          ...s.timelines,
+          c1: [
+            ...TURNS,
+            {
+              seq: 3,
+              kind: 'message',
+              role: 'assistant',
+              content: 'fresh',
+              at: 0,
+              messageAt: Date.now(),
+            },
+          ],
+        },
+      }));
+    });
+    expect(speak).not.toHaveBeenCalled();
+    useVoiceStore.setState({ remoteCalls: {} });
   });
 
   it('header toggle turns read everything on', () => {

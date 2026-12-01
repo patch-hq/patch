@@ -261,9 +261,19 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     const startAt = Math.max(now, playHead);
     node.start(startAt);
     playHead = startAt + buf.duration;
+    scheduled.add(node);
+    node.onended = (): void => void scheduled.delete(node);
   }
+  // Every chunk handed to the audio context but not yet finished. The context
+  // keeps playing a chunk once it is scheduled, so a barge-in has to stop each one.
+  const scheduled = new Set<AudioBufferSourceNode>();
   function stopTts(): void {
-    // Drop any scheduled-but-not-yet-played audio by resetting the play head.
+    for (const node of scheduled) {
+      node.onended = null;
+      node.stop();
+      node.disconnect();
+    }
+    scheduled.clear();
     playHead = audioCtx.currentTime;
   }
   // How long the audio already scheduled still has to play. The host sends a

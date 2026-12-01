@@ -530,6 +530,12 @@ export function ChatRoute({
   // open. A reply counts as new only if it is past the seq we saw on arrival AND
   // the host stamped it within the last minute, so a replay never reads history.
   const readAll = useReadAloud((s) => s.readAll);
+  // While a call is live on this chat, everything spoken comes through the
+  // call's own voice; the browser's voice stays quiet (spec/07).
+  const callLive = useVoiceStore(
+    (s) =>
+      s.call?.chatId === chatId || Object.values(s.remoteCalls).some((c) => c.chatId === chatId),
+  );
   const readBaseline = useRef<number | null>(null);
   useEffect(() => {
     readBaseline.current = null;
@@ -551,14 +557,14 @@ export function ChatRoute({
     }
     const prev = readBaseline.current;
     if (timeline.length > 0) readBaseline.current = Math.max(prev ?? -1, latest);
-    if (!readAll || !fresh) return;
+    if (!readAll || !fresh || callLive) return;
     try {
       useReadAloud.getState().speak(`${chatId}:${fresh.seq}`, fresh.content ?? '');
     } catch (err) {
       console.error('Read aloud failed', err);
       pushError(failed('read aloud'), undefined, err instanceof Error ? err.message : String(err));
     }
-  }, [timeline, readAll, chatId, pushError]);
+  }, [timeline, readAll, callLive, chatId, pushError]);
   // Delivery-pending user turns render "sending…" when the host is online and
   // "queued — will send when the agent reconnects" when it is offline (spec/12).
   // Per HOST, not "any host": a chat on a down host must say so while another is up.
