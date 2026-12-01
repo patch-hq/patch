@@ -92,13 +92,7 @@ function ChatDetailBody(): React.ReactElement {
 
   return (
     <View testID="chat-surface" style={{ flex: 1, backgroundColor: colors.paper }}>
-      <ChatHeader
-        chatId={chatId}
-        row={row}
-        title={title}
-        readOnlyMirror={readOnlyMirror}
-        onToggleFind={find.toggle}
-      />
+      <ChatHeader chatId={chatId} row={row} title={title} onToggleFind={find.toggle} />
       {find.open ? <ChatFindBar {...find.barProps} /> : null}
       <ChatStatus chatId={chatId} row={row} onReviewPending={scroll.goToNewest} />
       {/* The Android window is adjustResize, so only iOS pads (spec/15 § Composer). */}

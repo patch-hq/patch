@@ -10,7 +10,7 @@
 import React from 'react';
 import { BackHandler, Modal, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check } from 'lucide-react-native';
+import { Check, type LucideIcon } from 'lucide-react-native';
 import { registerOverlay } from '../lib/stallWatchdog';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
@@ -26,7 +26,12 @@ export interface AnchoredMenuItem {
   selected?: boolean;
   /** Test/automation handle for the row. */
   testID?: string;
+  /** Drawn before the label. */
+  icon?: LucideIcon;
 }
+
+/** A divider line, or several items sharing one row at equal widths (a Previous / Next pair). */
+export type AnchoredMenuEntry = AnchoredMenuItem | { divider: true } | { row: AnchoredMenuItem[] };
 
 export function AnchoredMenu({
   visible,
@@ -37,7 +42,7 @@ export function AnchoredMenu({
   nonModal = false,
 }: {
   visible: boolean;
-  items: AnchoredMenuItem[];
+  items: AnchoredMenuEntry[];
   onSelect: (id: string) => void;
   onDismiss: () => void;
   /**
@@ -78,6 +83,54 @@ export function AnchoredMenu({
     return () => sub.remove();
   }, [nonModal, visible, onDismiss]);
 
+  const renderItem = (item: AnchoredMenuItem, half: boolean): React.ReactElement => {
+    const Icon = item.icon;
+    const ink = item.disabled ? colors.inkFaint : item.destructive ? colors.red : colors.ink;
+    return (
+      <Pressable
+        key={item.id}
+        testID={item.testID}
+        disabled={item.disabled}
+        onPress={() => {
+          if (item.disabled) return;
+          onDismiss();
+          onSelect(item.id);
+        }}
+        style={({ pressed }) => ({
+          flex: half ? 1 : undefined,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: half ? 'center' : undefined,
+          gap: space.sm,
+          paddingVertical: space.sm,
+          paddingHorizontal: space.md,
+          backgroundColor: pressed ? colors.accentTint : 'transparent',
+        })}
+        accessibilityRole="menuitem"
+        accessibilityLabel={item.label}
+        accessibilityState={{
+          disabled: item.disabled === true,
+          selected: item.selected === true,
+        }}
+      >
+        {Icon ? (
+          <Icon size={half ? 16 : 18} color={item.disabled ? colors.inkFaint : colors.ink3} />
+        ) : null}
+        <View style={half ? undefined : { flex: 1 }}>
+          <Text style={{ color: ink, fontSize: 15, fontFamily: fonts.bodyMedium }}>
+            {item.label}
+          </Text>
+          {item.detail ? (
+            <Text style={{ color: colors.ink3, fontSize: textMin, fontFamily: fonts.body }}>
+              {item.detail}
+            </Text>
+          ) : null}
+        </View>
+        {item.selected ? <Check size={16} color={colors.leaf} /> : null}
+      </Pressable>
+    );
+  };
+
   const card = (
     <View
       style={{
@@ -101,50 +154,29 @@ export function AnchoredMenu({
         shadowOffset: { width: 0, height: 4 },
       }}
     >
-      {items.map((item) => (
-        <Pressable
-          key={item.id}
-          testID={item.testID}
-          disabled={item.disabled}
-          onPress={() => {
-            if (item.disabled) return;
-            onDismiss();
-            onSelect(item.id);
-          }}
-          style={({ pressed }) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: space.sm,
-            paddingVertical: space.sm,
-            paddingHorizontal: space.md,
-            backgroundColor: pressed ? colors.accentTint : 'transparent',
-          })}
-          accessibilityRole="menuitem"
-          accessibilityLabel={item.label}
-          accessibilityState={{
-            disabled: item.disabled === true,
-            selected: item.selected === true,
-          }}
-        >
-          <View style={{ flex: 1 }}>
-            <Text
+      {items.map((entry, index) => {
+        if ('divider' in entry) {
+          return (
+            <View
+              key={`divider-${index}`}
               style={{
-                color: item.disabled ? colors.inkFaint : item.destructive ? colors.red : colors.ink,
-                fontSize: 15,
-                fontFamily: fonts.bodyMedium,
+                borderTopWidth: 1,
+                borderColor: colors.lineSoft,
+                marginVertical: space.xs,
+                marginHorizontal: space.sm,
               }}
-            >
-              {item.label}
-            </Text>
-            {item.detail ? (
-              <Text style={{ color: colors.ink3, fontSize: textMin, fontFamily: fonts.body }}>
-                {item.detail}
-              </Text>
-            ) : null}
-          </View>
-          {item.selected ? <Check size={16} color={colors.leaf} /> : null}
-        </Pressable>
-      ))}
+            />
+          );
+        }
+        if ('row' in entry) {
+          return (
+            <View key={`row-${index}`} style={{ flexDirection: 'row' }}>
+              {entry.row.map((item) => renderItem(item, true))}
+            </View>
+          );
+        }
+        return renderItem(entry, false);
+      })}
     </View>
   );
 

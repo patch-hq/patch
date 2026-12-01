@@ -51,6 +51,8 @@ vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 const startVoiceCallMock = vi.fn();
 const startCallMock = vi.fn(async () => {});
+const startVideoCallMock = vi.fn(async () => {});
+vi.mock('../src/lib/callVideo', () => ({ startVideoCall: startVideoCallMock }));
 vi.mock('../src/lib/voiceCall', () => ({
   startVoiceCall: startVoiceCallMock,
   startCall: startCallMock,
@@ -106,15 +108,8 @@ function seedChat(
 }
 
 describe('chat-detail header', () => {
-  it('names the model the chat runs on, in compact form', () => {
+  it('draws no model label (the composer shows the model)', () => {
     seedChat('c1', { model: 'claude-opus-5-5' });
-    __setLocalSearchParams({ chatId: 'c1' });
-    const r = renderRN(<ChatDetailScreen />);
-    expect(textOf(findHost(r.root, byTestId('chat-model')))).toBe('Opus 5.5');
-  });
-
-  it('draws no model line when the model is not known', () => {
-    seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     expect(queryHost(r.root, byTestId('chat-model'))).toBeNull();
@@ -301,7 +296,7 @@ describe('chat-detail header', () => {
 
   // Previous / next buttons step through the Chats tab's order
   // (spec/15 § Chat detail).
-  describe('previous / next chat buttons', () => {
+  describe('previous / next chat, in the ⋯ menu', () => {
     function seedThree(): void {
       const row = (chatId: string, lastUserActivity: number) => ({
         chatId,
@@ -322,9 +317,11 @@ describe('chat-detail header', () => {
       seedThree();
       __setLocalSearchParams({ chatId: 'c2' });
       const r = renderRN(<ChatDetailScreen />);
-      findHost(r.root, byLabel('Next chat')).props.onPress();
+      findHost(r.root, byLabel('More')).props.onPress();
+      findHost(r.root, byTestId('chat-next')).props.onPress();
       expect(routerMock.replace).toHaveBeenLastCalledWith('/chats/c1');
-      findHost(r.root, byLabel('Previous chat')).props.onPress();
+      actSync(() => findHost(r.root, byLabel('More')).props.onPress());
+      findHost(r.root, byTestId('chat-prev')).props.onPress();
       expect(routerMock.replace).toHaveBeenLastCalledWith('/chats/c3');
     });
 
@@ -332,16 +329,18 @@ describe('chat-detail header', () => {
       seedThree();
       __setLocalSearchParams({ chatId: 'c3' });
       const r = renderRN(<ChatDetailScreen />);
-      expect(findHost(r.root, byLabel('Previous chat')).props.disabled).toBe(true);
-      expect(findHost(r.root, byLabel('Next chat')).props.disabled).toBe(false);
+      findHost(r.root, byLabel('More')).props.onPress();
+      expect(findHost(r.root, byTestId('chat-prev')).props.disabled).toBe(true);
+      expect(findHost(r.root, byTestId('chat-next')).props.disabled).toBe(false);
     });
 
     it('are both disabled on a chat outside the live list', () => {
       seedChat('c1', { status: 'archived' });
       __setLocalSearchParams({ chatId: 'c1' });
       const r = renderRN(<ChatDetailScreen />);
-      expect(findHost(r.root, byLabel('Previous chat')).props.disabled).toBe(true);
-      expect(findHost(r.root, byLabel('Next chat')).props.disabled).toBe(true);
+      findHost(r.root, byLabel('More')).props.onPress();
+      expect(findHost(r.root, byTestId('chat-prev')).props.disabled).toBe(true);
+      expect(findHost(r.root, byTestId('chat-next')).props.disabled).toBe(true);
     });
   });
 
@@ -354,7 +353,7 @@ describe('chat-detail header', () => {
     expect(routerMock.back).not.toHaveBeenCalled();
   });
 
-  it('shows the "waiting on you" pill only when awaitingPermission', () => {
+  it('draws no status chips in the header (the status line owns them)', () => {
     seedChat('c1');
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
@@ -365,54 +364,66 @@ describe('chat-detail header', () => {
     });
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'waiting on you')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('chat-header')), 'waiting on you')).toBe(false);
+    expect(queryHost(r.root, byTestId('header-workers'))).toBeNull();
   });
 
-  it('the call button starts a voice call for a regular chat', () => {
+  it('the header holds only back, the title, find and More', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
-    const call = findHost(r.root, byLabel('Start voice call'));
-    call.props.onPress();
+    const header = findHost(r.root, byTestId('chat-header'));
+    const labels = findAllHost(header, (i) => i.props.accessibilityRole === 'button').map(
+      (i) => i.props.accessibilityLabel as string,
+    );
+    expect(labels).toEqual(['Back', 'Chat name — tap to view in full', 'Find in chat', 'More']);
+  });
+
+  it('⋯ → Call starts a voice call for a regular chat', () => {
+    seedChat('c1');
+    __setLocalSearchParams({ chatId: 'c1' });
+    const r = renderRN(<ChatDetailScreen />);
+    findHost(r.root, byLabel('More')).props.onPress();
+    findHost(r.root, byTestId('call-menu-call')).props.onPress();
     expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
-  it('long-pressing the call button opens a menu: Call, Hands-free, Voice settings', () => {
+  it('⋯ has exactly one Call, with Video call, Hands-free and Voice settings beside it', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(() => findHost(r.root, byTestId('call-menu-hands-free'))).toThrow();
-    actSync(() => findHost(r.root, byLabel('Start voice call')).props.onLongPress());
-    expect(startVoiceCallMock).not.toHaveBeenCalled();
-    expect(hasText(r.root, 'Call')).toBe(true);
-    expect(hasText(r.root, 'Voice settings')).toBe(true);
-    actSync(() => findHost(r.root, byTestId('call-menu-hands-free')).props.onPress());
+    findHost(r.root, byLabel('More')).props.onPress();
+    const items = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem');
+    expect(items.filter((i) => i.props.accessibilityLabel === 'Call')).toHaveLength(1);
+    findHost(r.root, byTestId('chat-video-call')).props.onPress();
+    expect(startVideoCallMock).toHaveBeenCalledWith('c1');
+  });
+
+  it('⋯ → Hands-free starts the call with the line left open', () => {
+    seedChat('c1');
+    __setLocalSearchParams({ chatId: 'c1' });
+    const r = renderRN(<ChatDetailScreen />);
+    findHost(r.root, byLabel('More')).props.onPress();
+    findHost(r.root, byTestId('call-menu-hands-free')).props.onPress();
     expect(startVoiceCallMock).toHaveBeenCalledWith('c1', 'hands-free');
   });
 
-  it('the call menu has no per-call direct choice', () => {
+  it('⋯ → Voice settings opens the voice settings page', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
-    actSync(() => findHost(r.root, byLabel('Start voice call')).props.onLongPress());
-    expect(hasText(r.root, 'Call direct')).toBe(false);
-    expect(() => findHost(r.root, byTestId('call-menu-direct'))).toThrow();
-  });
-
-  it("the menu's Voice settings opens the voice settings page", () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    const r = renderRN(<ChatDetailScreen />);
-    actSync(() => findHost(r.root, byLabel('Start voice call')).props.onLongPress());
-    actSync(() => findHost(r.root, byTestId('call-menu-settings')).props.onPress());
+    findHost(r.root, byLabel('More')).props.onPress();
+    findHost(r.root, byTestId('call-menu-settings')).props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith('/settings/voice');
   });
 
-  it('the call button is hidden on a read-only mirror thread (Speakers)', () => {
+  it('the call items are absent on a read-only mirror thread (Speakers)', () => {
     seedChat(SPECIAL_THREAD_IDS.speakers);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.speakers });
     const r = renderRN(<ChatDetailScreen />);
-    expect(() => findHost(r.root, byLabel('Start voice call'))).toThrow();
+    findHost(r.root, byLabel('More')).props.onPress();
+    expect(queryHost(r.root, byTestId('call-menu-call'))).toBeNull();
+    expect(queryHost(r.root, byTestId('chat-video-call'))).toBeNull();
   });
 });
 
@@ -528,9 +539,14 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
+      'Previous',
+      'Next',
+      'Call',
+      'Video call',
+      'Hands-free',
+      'Voice settings',
       'New chat',
       'Read everything aloud',
-      'Call',
       'Tools',
       'Documents',
       'Add tasks',
@@ -649,9 +665,14 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
+      'Previous',
+      'Next',
+      'Call',
+      'Video call',
+      'Hands-free',
+      'Voice settings',
       'New chat',
       'Read everything aloud',
-      'Call',
       'Tools',
       'Documents',
       'Add tasks',
@@ -674,9 +695,16 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
+      'Previous',
+      'Next',
+      'Call',
+      'Video call',
+      'Hands-free',
+      'Voice settings',
+      'Manager settings',
+      'Auto-notify',
       'New chat',
       'Read everything aloud',
-      'Call',
       'Tools',
       'Documents',
       'Add tasks',
