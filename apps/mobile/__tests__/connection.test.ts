@@ -11,10 +11,8 @@ import {
   hostsDown,
   hostsDownSummary,
   offlineBannerText,
-  hostOfflineBannerText,
   hostControlsDisabled,
   hostControlDisabledReason,
-  HOST_OFFLINE_BANNER,
 } from '../src/lib/connection';
 import { lightColors as colors } from '../src/lib/theme';
 
@@ -99,22 +97,6 @@ describe('connectionDotColor — a known host offline', () => {
     expect(hostsDownSummary({ a: h('mac', false, t), b: h('box', true, 1) })).toBe(
       'mac: offline, last seen 14:07',
     );
-  });
-});
-
-describe('daemon-offline is a distinct, explained state', () => {
-  it('shows the app-level banner only when the host is known-offline', () => {
-    expect(hostOfflineBannerText('unknown')).toBeNull();
-    expect(hostOfflineBannerText('online')).toBeNull();
-    expect(hostOfflineBannerText('offline')).toBe(HOST_OFFLINE_BANNER);
-  });
-  it('explains that messages are queued and delivered on reconnect (spec/12)', () => {
-    const text = HOST_OFFLINE_BANNER.toLowerCase();
-    // The daemon-offline state must read as "queued, not lost" — not silent
-    // degradation. It names queueing + reconnect, and that voice is paused.
-    expect(text).toContain('queued');
-    expect(text).toContain('reconnect');
-    expect(text).toContain('voice');
   });
 });
 

@@ -756,6 +756,14 @@ describe('integration: daemon-offline send renders queued then delivers', () => 
     // Host goes offline (link still up).
     act(() => {
       fake.receive({ type: 'host.offline', hostId: 'd1' } as WireEvent);
+      // The server says what this chat is: its host is away.
+      fake.receive({
+        type: 'chat.state',
+        chatId: 'c1',
+        permissionMode: 'bypassPermissions',
+        lastUpdated: 9e12,
+        chatStatus: { state: 'host_offline', since: 1 },
+      } as WireEvent);
     });
     expect(usePresenceStore.getState().hostOnline).toBe(false);
 
@@ -766,8 +774,13 @@ describe('integration: daemon-offline send renders queued then delivers', () => 
     // The turn renders with the daemon-offline queued affordance (NOT a bare
     // spinner, NOT lost).
     const pending = await screen.findByTestId('delivery-pending');
-    expect(pending).toHaveTextContent(/host offline.*reconnect/i);
-    expect(pending).toHaveAttribute('data-daemon-offline', 'true');
+    // The status frame is a store event, coalesced by one frame like the reply below.
+    await waitFor(() => {
+      const line = screen.getByTestId('delivery-pending');
+      expect(line).toHaveTextContent(/^Waiting$/);
+      expect(line).toHaveAttribute('data-waiting', 'true');
+    });
+    void pending;
     const localId = sentInputs(fake).find((e) => e.message === 'send me later')!.localId;
 
     // Host comes back — the surface redelivers (spec/12) and the host acks +

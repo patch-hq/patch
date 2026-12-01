@@ -72,12 +72,18 @@ describe('queued messages on the chat screen', () => {
     expect(badges).toEqual(['Queued · next tool call', '2nd in queue · next tool call']);
   });
 
-  it('reads "Host offline" on the chip while the host is offline', () => {
-    usePresenceStore.getState().setHost('offline');
+  it('reads "Waiting" on the chip when the server says the chat\'s host is away', () => {
+    apply({
+      type: 'chat.state',
+      chatId: 'c1',
+      permissionMode: 'bypassPermissions',
+      lastUpdated: 9e12,
+      chatStatus: { state: 'host_offline', since: 1 },
+    } as never);
     queue('A', 'first queued');
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children)).toEqual([
-      'Host offline',
+      'Waiting',
     ]);
   });
 

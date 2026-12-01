@@ -57,6 +57,7 @@ The server decides each chat's status; the statuses and their allowed transition
 - Waiting for sign-in carries a Sign in action, which works from every surface, including the device-code flow (`10-auth.md` § Signing in).
 - Paused until a reset names the reset time and the behaviour the user chose for limits (`10-auth.md` § Limits).
 - Failed shows its reason.
+- The words are one shared helper (`@patch/wire` `chatStatusLabel`), used by the web, the phone and the CLI: `<host> is offline`, `<host> is updating`, `Waiting` (a message held for an offline host), `Interrupted`, `Failed`, and `Not sent` (a held message that expired). A chat list row shows the label in place of its preview and the state's icon in place of the unread dot: a state outranks unread. A chat shows whether its host is away from its own status only; host presence says which hosts are connected and never what a chat is doing.
 
 ## Capabilities and provider switches
 

@@ -1,0 +1,130 @@
+// spec/12 § Chat status: one module decides when a host is away.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  HOST_AWAY_DEADLINE_MS,
+  HOST_LINK_GRACE_MS,
+  HOST_PING_INTERVAL_MS,
+  HOST_SILENCE_TIMEOUT_MS,
+  HostAway,
+  type HostAwayKind,
+} from '../src/host-away.js';
+
+describe('HostAway', () => {
+  let up: Set<string>;
+  let away: Array<[string, HostAwayKind]>;
+  let announced: Array<[string, string]>;
+  let clock: number;
+  const make = (hostIds: string[] = []) =>
+    new HostAway({
+      restartWindowMs: 120_000,
+      now: () => clock,
+      isLinkUp: (h) => up.has(h),
+      hostIds: () => hostIds,
+      announce: (h, s) => announced.push([h, s]),
+      away: (h, k) => away.push([h, k]),
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    up = new Set(['h1']);
+    away = [];
+    announced = [];
+    clock = 1_000;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('reads a silent host offline within 15 s end to end', () => {
+    const a = make();
+    // The link drops a silent host after the silence timeout; the grace follows.
+    vi.advanceTimersByTime(HOST_SILENCE_TIMEOUT_MS + HOST_PING_INTERVAL_MS);
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    expect(away).toEqual([]);
+    vi.advanceTimersByTime(HOST_LINK_GRACE_MS);
+    expect(away).toEqual([['h1', 'offline']]);
+    expect(
+      HOST_SILENCE_TIMEOUT_MS + HOST_PING_INTERVAL_MS + HOST_LINK_GRACE_MS,
+    ).toBeLessThanOrEqual(HOST_AWAY_DEADLINE_MS);
+  });
+
+  it('a host that stalls for a few seconds and answers never reads offline or flaps', () => {
+    const a = make();
+    // The socket stays up: nothing reaches HostAway until the link itself drops.
+    vi.advanceTimersByTime(HOST_SILENCE_TIMEOUT_MS - 1_000);
+    expect(away).toEqual([]);
+    expect(announced).toEqual([]);
+    a.stop();
+  });
+
+  it('never announces a blip that returns inside the grace', () => {
+    const a = make();
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    vi.advanceTimersByTime(HOST_LINK_GRACE_MS - 1);
+    up.add('h1');
+    a.linkChanged('h1', 'online');
+    vi.advanceTimersByTime(HOST_LINK_GRACE_MS * 2);
+    expect(announced).toEqual([]);
+    expect(away).toEqual([]);
+  });
+
+  it('an announced restart is restarting, never offline, until the window ends', () => {
+    const a = make();
+    a.announceRestart('h1');
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    vi.advanceTimersByTime(HOST_LINK_GRACE_MS + 1_000);
+    expect(away).toEqual([['h1', 'restarting']]);
+    vi.advanceTimersByTime(120_000);
+    expect(away).toEqual([
+      ['h1', 'restarting'],
+      ['h1', 'offline'],
+    ]);
+  });
+
+  it('a restart that returns inside the window never reads offline and records no span', () => {
+    const a = make();
+    a.announceRestart('h1');
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    vi.advanceTimersByTime(30_000);
+    up.add('h1');
+    a.linkChanged('h1', 'online');
+    vi.advanceTimersByTime(300_000);
+    expect(away).toEqual([['h1', 'restarting']]);
+    expect(a.takeReturn('h1')).toBeNull();
+  });
+
+  it('a host that has not attached when the server starts reads offline after the window', () => {
+    up.clear();
+    make(['h1', 'h2']);
+    vi.advanceTimersByTime(120_000);
+    expect(away).toEqual([
+      ['h1', 'offline'],
+      ['h2', 'offline'],
+    ]);
+  });
+
+  it('a host back inside the boot window is never marked', () => {
+    up.clear();
+    const a = make(['h1']);
+    vi.advanceTimersByTime(60_000);
+    up.add('h1');
+    a.linkChanged('h1', 'online');
+    vi.advanceTimersByTime(120_000);
+    expect(away).toEqual([]);
+  });
+
+  it('reports the offline span once when the host is back', () => {
+    const a = make();
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    clock = 5_000;
+    vi.advanceTimersByTime(HOST_LINK_GRACE_MS);
+    clock = 65_000;
+    up.add('h1');
+    a.linkChanged('h1', 'online');
+    expect(a.takeReturn('h1')).toEqual({ from: 5_000, to: 65_000 });
+    expect(a.takeReturn('h1')).toBeNull();
+  });
+});

@@ -3,6 +3,8 @@
 // block as currently rendered, so promoting or removing an entry renumbers the
 // block and the chip never contradicts the order on screen.
 
+import { WAITING_BUBBLE_TEXT } from '@patch/wire';
+
 function ordinal(n: number): string {
   // 11/12/13 take "th" despite ending 1/2/3 — and so do 111/112/113.
   const teen = n % 100;
@@ -117,7 +119,7 @@ export function queueChipLabel(
   pause?: CreditPause | null,
   now: number = Date.now(),
 ): string {
-  if (!hostOnline) return 'Host offline';
+  if (!hostOnline) return WAITING_BUBBLE_TEXT;
   if (pause) return `Paused · ${creditPauseText(pause, now)}`;
   const base = pos === 1 ? 'Queued' : `${ordinal(pos)} in queue`;
   if (release === undefined) return base;

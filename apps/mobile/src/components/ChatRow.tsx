@@ -35,9 +35,9 @@ import { isHidden, isSnoozed } from '../stores/types';
 import { StatusBadge } from './StatusBadge';
 import { previewLine } from '../lib/badge';
 import { deriveChatTitle } from '../lib/labels';
-import { useAmbiguousHostLabel } from '../lib/hostLabel';
+import { useAmbiguousHostLabel, useHostName } from '../lib/hostLabel';
 import { formatWakeTime, formatWakeTimeCompact } from '../lib/snooze';
-import { rowBack } from '@patch/wire';
+import { chatStatusLabel, rowBack } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { useChatStore } from '../stores/chatStore';
 import {
@@ -128,6 +128,8 @@ export function ChatRowItem({ row, to, matchLine, onOpened }: Props): React.Reac
 
   const preview = useSettledPreview(row);
   const hostLabel = useAmbiguousHostLabel(row);
+  // The server's status in words (spec/05 § Chat status), shared with the web and the CLI.
+  const statusLabel = chatStatusLabel(row.chatStatus, useHostName(row.hostId));
 
   // Swipe-to-reveal (spec/15 § Row tools — re-added alongside the ⋯/long-press
   // sheet, not instead of it). `translateX` slides the row itself; the tray
@@ -314,7 +316,7 @@ export function ChatRowItem({ row, to, matchLine, onOpened }: Props): React.Reac
               <StatusBadge badge={badge} />
             </Pressable>
           ) : (
-            <StatusBadge badge={badge} />
+            <StatusBadge badge={badge} statusKind={statusLabel?.kind ?? null} />
           )}
           <View style={{ flex: 1, marginLeft: space.md }}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -355,7 +357,24 @@ export function ChatRowItem({ row, to, matchLine, onOpened }: Props): React.Reac
                 {back.line.text}
               </Text>
             ) : null}
-            {hostLabel || preview ? (
+            {statusLabel ? (
+              <Text
+                testID={`row-status-${row.chatId}`}
+                numberOfLines={1}
+                style={{
+                  ...typography.meta,
+                  marginTop: 2,
+                  color:
+                    statusLabel.kind === 'updating' || statusLabel.kind === 'interrupted'
+                      ? colors.waiting
+                      : statusLabel.kind === 'failed' || statusLabel.kind === 'not_sent'
+                        ? colors.red
+                        : colors.ink3,
+                }}
+              >
+                {statusLabel.text}
+              </Text>
+            ) : hostLabel || preview ? (
               <Text
                 numberOfLines={1}
                 style={{ ...typography.meta, color: colors.ink3, marginTop: 2 }}

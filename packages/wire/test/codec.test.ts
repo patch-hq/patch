@@ -26,6 +26,13 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     heldAt: 1_700_000_000_000,
     hostName: 'host-a',
   },
+  'chat.host_offline_span': {
+    type: 'chat.host_offline_span',
+    chatId: 'c1',
+    hostName: 'Mac',
+    from: 1_700_000_000_000,
+    to: 1_700_000_900_000,
+  },
   'chat.question_activity': { type: 'chat.question_activity', chatId: 'c1' },
   'chat.spawned': {
     type: 'chat.spawned',

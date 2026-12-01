@@ -9057,6 +9057,12 @@ export async function handleServerEvent(
         daemon.recordHeldInputExpired(event.chatId, event.text, event.hostName);
         return;
       }
+      case 'chat.host_offline_span': {
+        // spec/12 § Chat status — this host was away and is back: one quiet
+        // line in the chat's record, written by the chat's own writer.
+        daemon.recordHostOfflineSpan(event.chatId, event.hostName, event.from, event.to);
+        return;
+      }
       case 'chat.resume_now_request': {
         // spec/10 § Usage: stop waiting out the limit and try now. Logged
         // either way — "I pressed it and nothing happened" has to be

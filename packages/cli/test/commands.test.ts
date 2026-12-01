@@ -1493,3 +1493,53 @@ test('patch usage lines every automatic AI job from the hosts', async () => {
   assert.match(lines[0]!, /Chat titles: this month 2 runs · 300 tokens · subscription/);
   assert.match(lines[1]!, /Tool-run labels: this month not run/);
 });
+
+test('chats list: statuses read in the shared human words, never raw', async () => {
+  await withSetup(
+    (req) =>
+      req.url === '/api/hosts'
+        ? { status: 200, body: { hosts: [{ hostId: 'h1', hostName: 'Mac', online: false }] } }
+        : {
+            status: 200,
+            body: {
+              chats: [
+                {
+                  chatId: 'C1',
+                  status: 'active',
+                  hostId: 'h1',
+                  chatStatus: { state: 'host_offline' },
+                },
+                {
+                  chatId: 'C2',
+                  status: 'active',
+                  hostId: 'h1',
+                  chatStatus: { state: 'host_restarting' },
+                },
+                {
+                  chatId: 'C3',
+                  status: 'active',
+                  hostId: 'h1',
+                  chatStatus: { state: 'queued_offline' },
+                },
+                {
+                  chatId: 'C4',
+                  status: 'active',
+                  hostId: 'h1',
+                  chatStatus: { state: 'failed', reason: 'held_message_expired' },
+                },
+                { chatId: 'C5', status: 'active', hostId: 'h1', chatStatus: { state: 'running' } },
+              ],
+            },
+          },
+    async (env) => {
+      const r = await runCli(['chats', 'list'], env);
+      assert.equal(r.code, 0, `stderr=${r.stderr}`);
+      assert.match(r.stdout, /C1 {2}active {2}Mac is offline/);
+      assert.match(r.stdout, /C2 {2}active {2}Mac is updating/);
+      assert.match(r.stdout, /C3 {2}active {2}Waiting/);
+      assert.match(r.stdout, /C4 {2}active {2}Not sent/);
+      assert.match(r.stdout, /C5 {2}active {2}running/);
+      assert.doesNotMatch(r.stdout, /host_offline|host_restarting|queued_offline/);
+    },
+  );
+});

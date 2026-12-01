@@ -4,6 +4,7 @@
 // status is the server's (`chatStatus`, spec/05 § Chat status): the surface
 // stores it with its row and displays it, and never works one out itself.
 
+import { isHostAwayStatus } from '@patch/wire';
 import type {
   ChatContextUsage,
   ChatStateEvent,
@@ -398,11 +399,10 @@ export function deriveBadge(row: ChatRow): DisplayBadge {
   if (server === 'interrupted') return 'interrupted';
   if (server === 'waiting_for_sign_in') return 'signin';
   if (server === 'running') return 'working';
+  // A state the user must act on or wait out outranks an unread mark.
+  if (isHostAwayStatus(row.chatStatus)) return 'away';
   if ((row.lastMessageSeq ?? row.lastSeq) > row.lastReadSeq) return 'done';
   if (server === 'paused') return 'paused';
-  if (server === 'host_offline' || server === 'host_restarting' || server === 'queued_offline') {
-    return 'away';
-  }
   // NO FALLBACK: only a POSITIVE count is background work; `null` is "nobody
   // measured". Agents win over plain tasks, as they are the ones that talk back.
   if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';

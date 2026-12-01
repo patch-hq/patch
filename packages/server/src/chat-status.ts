@@ -84,6 +84,8 @@ export interface ChatStatusFacts {
    * nothing in flight (`ChatRegistry.markHostBack`).
    */
   away: 'restarting' | 'offline' | null;
+  /** When the host was first read as away (ms-epoch); null while it is not. */
+  awaySince: number | null;
 }
 
 export function emptyFacts(): ChatStatusFacts {
@@ -101,6 +103,7 @@ export function emptyFacts(): ChatStatusFacts {
     held: [],
     heldExpired: null,
     away: null,
+    awaySince: null,
   };
 }
 
@@ -177,7 +180,14 @@ export function deriveStatus(
     if (facts.heldExpired !== null) {
       return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
     }
-    if (facts.held.length > 0) return { state: 'queued_offline' };
+    // The host is still away behind the held message: the chat says so too.
+    if (facts.held.length > 0) {
+      return {
+        state: 'queued_offline',
+        away: facts.away,
+        ...(facts.awaySince !== null ? { awaySince: facts.awaySince } : {}),
+      };
+    }
     return { state: facts.away === 'restarting' ? 'host_restarting' : 'host_offline' };
   }
   // A request is open until its host says it was answered, cancelled or
@@ -294,6 +304,7 @@ export function factsFromHostState(
       hostQueued: event.queuedTurns ?? 0,
       declaredQuestion: event.statusKind === 'question' && event.statusDeclared === true,
       away: null,
+      awaySince: null,
     };
   }
   let limit: ChatStatusFacts['limit'] = null;
@@ -335,6 +346,7 @@ export function factsFromHostState(
     declaredQuestion: event.statusKind === 'question' && event.statusDeclared === true,
     // The host is speaking for the chat again: it has reattached.
     away: null,
+    awaySince: null,
   };
 }
 
@@ -371,6 +383,7 @@ export function factsOnTurnStarted(prev: ChatStatusFacts, turnId: string): ChatS
     held: [],
     heldExpired: null,
     away: null,
+    awaySince: null,
   };
 }
 
@@ -427,6 +440,7 @@ export function factsOnTurnEnded(
         }
       : {}),
     away: null,
+    awaySince: null,
   };
 }
 
@@ -435,11 +449,13 @@ export function factsOnRequestRaised(
   requestId: string,
   tool: string,
 ): ChatStatusFacts {
-  if (prev.openRequests.some((r) => r.id === requestId)) return { ...prev, away: null };
+  if (prev.openRequests.some((r) => r.id === requestId))
+    return { ...prev, away: null, awaySince: null };
   return {
     ...prev,
     openRequests: [...prev.openRequests, { id: requestId, question: tool === QUESTION_TOOL }],
     away: null,
+    awaySince: null,
   };
 }
 

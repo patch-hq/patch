@@ -2265,19 +2265,18 @@ describe('ChatRoute regression', () => {
 
   // spec/04 ## Message queueing — waiting on a running turn and waiting on the
   // host to reconnect are different states and must not read alike.
-  it('words the queued chip differently from the daemon-offline pending line', () => {
-    usePresenceStore.getState().setHostOnline('d1', false);
-    seedChat('c-queue-vs-offline', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 },
-      { seq: 2, kind: 'message', role: 'user', content: 'y', queued: true, localId: 'V1', at: 0 },
-    ]);
+  it('a message waiting on an away host reads Waiting, on the chip and the pending line alike', () => {
+    seedChat(
+      'c-queue-vs-offline',
+      [
+        { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 },
+        { seq: 2, kind: 'message', role: 'user', content: 'y', queued: true, localId: 'V1', at: 0 },
+      ],
+      { chatStatus: { state: 'queued_offline', since: 0 } },
+    );
     renderChat('c-queue-vs-offline');
-    const chip = screen.getByTestId('queued-badge');
-    expect(chip).toHaveTextContent('Host offline');
-    // The offline line owns the "reconnect" wording; the chip must not echo it —
-    // that's what actually tells the two states apart, not the shared "Queued" word.
-    expect(screen.getByTestId('delivery-pending')).toHaveTextContent(/reconnect/i);
-    expect(chip.textContent).not.toMatch(/reconnect/i);
+    expect(screen.getByTestId('queued-badge')).toHaveTextContent('Waiting');
+    expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Waiting');
   });
 
   // spec/04 ## Message queueing — nothing interrupts on a timer. The 30s
@@ -2622,17 +2621,18 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('delivery-pending-icon')).toHaveAttribute('data-icon', 'clock');
   });
 
-  it('shows "host offline — will send when it reconnects" while the host is offline', () => {
-    usePresenceStore.getState().setHostOnline('d1', false);
-    seedChat('c-pending-offline', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 },
-    ]);
+  it('shows only "Waiting" for a delivery-pending message when the server says the host is away', () => {
+    seedChat(
+      'c-pending-offline',
+      [{ seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 }],
+      { chatStatus: { state: 'queued_offline', since: 0 } },
+    );
     renderChat('c-pending-offline');
-    expect(screen.getByTestId('delivery-pending')).toHaveTextContent(/host offline.*reconnect/i);
-    expect(screen.getByTestId('delivery-pending-icon')).toHaveAttribute('data-icon', 'cloud-off');
+    expect(screen.getByTestId('delivery-pending')).toHaveTextContent(/^Waiting$/);
+    expect(screen.getByTestId('delivery-pending-icon')).toHaveAttribute('data-icon', 'clock');
   });
 
-  it("says the chat's own host is offline while ANOTHER host is still online", () => {
+  it("reads the chat's own status, not presence: another host being up or down changes nothing", () => {
     usePresenceStore.setState({ connection: 'connected', hostsSeeded: true });
     usePresenceStore.getState().setHostOnline('d2', true);
     usePresenceStore.getState().setHostOnline('d1', false);
@@ -2640,19 +2640,17 @@ describe('ChatRoute regression', () => {
       { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 },
     ]);
     renderChat('c-pending-other-host-up');
-    expect(screen.getByTestId('delivery-pending')).toHaveTextContent(/host offline.*reconnect/i);
-    expect(screen.getByTestId('daemon-offline-banner')).toHaveTextContent(/offline.*queued/i);
+    // Presence calls d1 offline, but the server's status for this chat says nothing is wrong.
+    expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Sending…');
+    expect(screen.queryByTestId('host-banner')).toBeNull();
     usePresenceStore.getState().setHostOnline('d2', false);
     usePresenceStore.setState({ connection: 'offline', hostsSeeded: false });
   });
 
-  it('a queued message reads "Host offline" on its chip while the host is offline', () => {
-    usePresenceStore.getState().setHostOnline('d1', false);
-    seedChat('c-queued-offline', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, localId: 'l1', at: 0 },
-    ]);
-    renderChat('c-queued-offline');
-    expect(screen.getByTestId('queued-badge')).toHaveTextContent('Host offline');
+  it('a chat the server says is offline shows the one host banner', () => {
+    seedChat('c-host-banner', [], { chatStatus: { state: 'host_offline', since: 0 } });
+    renderChat('c-host-banner');
+    expect(screen.getAllByTestId('host-banner')).toHaveLength(1);
   });
 
   it('a deliveryPending AND queued message shows only the Queued chip, not the pending line', () => {
@@ -5768,5 +5766,17 @@ describe('ChatRoute — read watermark follows real visibility, not just mount',
       document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(useChatStore.getState().chats['c-vis']!.lastReadSeq).toBe(1);
+  });
+});
+
+describe('ChatRoute — the host was offline line', () => {
+  it('renders the record line centred as host and clock span, not as body text', () => {
+    seedChat('c-host-line', [
+      { seq: 1, kind: 'message', role: 'system', content: 'Mac was offline 16:41 to 17:02', at: 0 },
+    ]);
+    renderChat('c-host-line');
+    const line = screen.getByTestId('host-line');
+    expect(line).toHaveTextContent('Mac was offline');
+    expect(line).toHaveTextContent('16:41 to 17:02');
   });
 });

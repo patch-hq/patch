@@ -798,3 +798,17 @@ describe('ChatRegistry status', () => {
     });
   });
 });
+
+describe('a message held behind an away host', () => {
+  test('reads queued_offline and still says the host is away, and since when', () => {
+    const f = emptyFacts();
+    const target = deriveStatus({ ...f, held: ['L1'], away: 'offline', awaySince: 5 });
+    expect(target).toEqual({ state: 'queued_offline', away: 'offline', awaySince: 5 });
+    expect(deriveStatus({ ...f, held: ['L1'], away: 'restarting', awaySince: 5 }).away).toBe(
+      'restarting',
+    );
+  });
+  test('a held message with the host back carries no away mark', () => {
+    expect(deriveStatus({ ...emptyFacts(), held: ['L1'] })).toEqual({ state: 'queued_offline' });
+  });
+});

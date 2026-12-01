@@ -329,6 +329,12 @@ describe('AppShell', () => {
     expect(screen.queryByTestId('daemon-offline-banner')).not.toBeInTheDocument();
   });
 
+  it('leaves the host-offline message to the chat itself inside a chat, and says it once on new chat', async () => {
+    usePresenceStore.setState({ connection: 'connected', hostOnline: false, hostsSeeded: true });
+    await renderShell('/chats/some-chat');
+    expect(screen.queryByTestId('daemon-offline-banner')).not.toBeInTheDocument();
+  });
+
   it('renders the bare /menubar route with no sidebar/editor rail', async () => {
     await renderShell('/menubar');
     expect(screen.getByTestId('app-shell-bare')).toBeInTheDocument();

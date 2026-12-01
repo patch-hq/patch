@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { matchesStateFilter } from '../src/lib/stateFilter';
-import type { ChatRow } from '../src/stores/types';
+import { deriveBadge, type ChatRow } from '../src/stores/types';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
   return {
@@ -168,5 +168,17 @@ describe('a chat the server has not given a status yet', () => {
     });
     expect(matchesStateFilter(fresh, 'done')).toBe(false);
     expect(matchesStateFilter(fresh, 'working')).toBe(false);
+  });
+});
+
+describe('deriveBadge — a host state beats the unread dot', () => {
+  const unread = { lastSeq: 5, lastReadSeq: 1 };
+  it.each(['host_offline', 'host_restarting', 'queued_offline'])('%s outranks unread', (state) => {
+    expect(deriveBadge(row({ chatId: 'c1', ...unread, chatStatus: { state, since: 0 } }))).toBe(
+      'away',
+    );
+  });
+  it('an idle chat with unread output is still done', () => {
+    expect(deriveBadge(row({ chatId: 'c1', ...unread }))).toBe('done');
   });
 });

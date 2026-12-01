@@ -50,6 +50,7 @@ import type { Registry } from './registry.js';
 import type { ActivityLog } from './activity-log.js';
 import type { PresenceTracker, ClientBuildInfo } from './presence.js';
 import type { HostLink } from './host-link.js';
+import { HostAway, type HostAwayKind } from './host-away.js';
 import type { ChatRegistry } from './chat-registry.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ViewPositionStore } from './view-position.js';
@@ -178,8 +179,8 @@ const DETAIL_LEVEL_EVENT_TYPES = new Set<WireEvent['type']>([
   'meeting.state',
 ]);
 
-/** How long a host that announced a restart has to reattach (spec/12 § Chat status). */
-const HOST_RESTART_WINDOW_MS = 2 * 60_000;
+/** A chat used within this long before its host went away gets the "was offline" line. */
+const OUTAGE_RELEVANCE_MS = 24 * 60 * 60 * 1000;
 
 /** The surface id the server's own automatic Continue is sent as. */
 const AUTO_CONTINUE_SURFACE_ID = 'server-auto-continue';
@@ -570,12 +571,10 @@ export class WsHub {
     });
   }
 
-  /** Pending grace timers, per host, before its in-flight chats are errored. */
-  private readonly offlineTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** Hosts that announced a restart and have not reattached; the timer ends the wait. */
-  private readonly restartingHosts = new Map<string, ReturnType<typeof setTimeout>>();
-  /** The server's own start: hosts not back within the restart window are marked offline. */
-  private startupAwayTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Whether each host is away: the only owner of that answer (host-away.ts). */
+  private readonly hostAway: HostAway;
+  /** The chats a host's outage touched, which the host is told of when it is back. */
+  private readonly outageChats = new Map<string, Set<string>>();
 
   /** Hosts whose socket is being replaced by a new one right now (see the offline handler). */
   private readonly replacingHosts = new Set<string>();
@@ -700,13 +699,6 @@ export class WsHub {
     if (status !== 'offline') return;
     // A call's audio runs on its host, so a host gone offline has no calls.
     this.endCallsOnHost(hostId);
-    // Every chat of a host gone silent reads Host offline (spec/12 § Chat
-    // status): never a stale Running or a plain Idle for a chat that cannot run
-    // now, and never Failed, since a turn may still be running and its outbox
-    // catches the record up when the host returns. A host that announced a
-    // restart is the planned gap: its chats read Host restarting, and only the
-    // restart window running out makes them Host offline (`beginHostRestart`).
-    if (!this.restartingHosts.has(hostId)) this.markChatsHostOffline(hostId);
     // A terminal's shell runs under its own runner and outlives a host restart
     // (spec/02 § Host restarts), so its route stays and surfaces are told
     // nothing while the host is away. The host's reattach report is what they
@@ -825,17 +817,16 @@ export class WsHub {
   }
 
   constructor(private readonly deps: WsHubDeps) {
-    // After a server restart every host gets the restart window to reattach;
-    // the chats of one that has not read Host offline, whatever the server last
-    // knew of them (spec/12 § Chat status). A chat restored as working must
-    // not read as running for ever, nor an idle one as idle.
-    this.startupAwayTimer = setTimeout(() => {
-      this.startupAwayTimer = null;
-      for (const hostId of this.registeredHostIds()) {
-        if (!deps.hostLink.isOnline(hostId)) this.markChatsHostOffline(hostId);
-      }
-    }, deps.hostRestartWindowMs ?? HOST_RESTART_WINDOW_MS);
-    this.startupAwayTimer.unref?.();
+    this.hostAway = new HostAway({
+      ...(deps.hostOfflineGraceMs !== undefined ? { graceMs: deps.hostOfflineGraceMs } : {}),
+      ...(deps.hostRestartWindowMs !== undefined
+        ? { restartWindowMs: deps.hostRestartWindowMs }
+        : {}),
+      isLinkUp: (hostId) => deps.hostLink.isOnline(hostId),
+      hostIds: () => this.registeredHostIds(),
+      announce: (hostId, status) => this.announceHostStatus(hostId, status),
+      away: (hostId, kind) => this.markChatsAway(hostId, kind),
+    });
     // A status change a fact made on its own (a turn boundary, a question) has
     // no host frame to carry it: the server sends its own (spec/12 § Chat status).
     this.statusUnsub = deps.chatRegistry.onStatusChange((event) => this.broadcastChatState(event));
@@ -847,42 +838,14 @@ export class WsHub {
     this.hostStatusUnsub = deps.hostLink.onHostStatus((hostId, status) => {
       if (status === 'online') {
         this.hostLastSeenAt.set(hostId, Date.now());
-        // Reattached: the chats it reports from here say what became of them.
-        const restarting = this.restartingHosts.get(hostId);
-        if (restarting) clearTimeout(restarting);
-        this.restartingHosts.delete(hostId);
-
         // Back inside the window: its PTY sessions are still there.
         clearTimeout(this.terminalLossTimers.get(hostId));
         this.terminalLossTimers.delete(hostId);
       }
-      // A link that drops and returns inside the grace window is a network
-      // blip, not an outage: nobody is told it went offline, so surfaces do
-      // not flash "offline" for the second or two the host takes to redial.
-      const pending = this.offlineTimers.get(hostId);
-      if (pending) {
-        clearTimeout(pending);
-        this.offlineTimers.delete(hostId);
-      }
-      if (status === 'online') {
-        if (pending) return; // the drop was never announced
-        this.announceHostStatus(hostId, status);
-        return;
-      }
       // A NEW process taking over the same hostId (its predecessor's socket
       // never closed) is a restart: the old process's turns died with it, so
       // they resolve now. Only a plain link drop might come straight back.
-      const graceMs = this.deps.hostOfflineGraceMs ?? 5000;
-      if (graceMs <= 0 || this.replacingHosts.has(hostId)) {
-        this.announceHostStatus(hostId, status);
-      } else {
-        const timer = setTimeout(() => {
-          this.offlineTimers.delete(hostId);
-          this.announceHostStatus(hostId, status);
-        }, graceMs);
-        timer.unref?.();
-        this.offlineTimers.set(hostId, timer);
-      }
+      this.hostAway.linkChanged(hostId, status, this.replacingHosts.has(hostId));
     });
     // Composer drafts are account-wide, not per-host (spec/14 § Composer):
     // every change — from a surface's own `composer_draft.set`/`clear`, or
@@ -945,29 +908,24 @@ export class WsHub {
       }) ?? null;
   }
 
-  /**
-   * `host.restarting` (spec/12 § Chat status): every chat of the host reads
-   * Host restarting until it reattaches, or Host offline once the restart
-   * window passes without it.
-   */
-  private beginHostRestart(hostId: string): void {
-    const prior = this.restartingHosts.get(hostId);
-    if (prior) clearTimeout(prior);
-    const timer = setTimeout(() => {
-      this.restartingHosts.delete(hostId);
-      if (!this.deps.hostLink.isOnline(hostId)) this.markChatsHostOffline(hostId);
-    }, this.deps.hostRestartWindowMs ?? HOST_RESTART_WINDOW_MS);
-    timer.unref?.();
-    this.restartingHosts.set(hostId, timer);
-    for (const event of this.deps.chatRegistry.markHostAway(hostId, 'restarting')) {
-      this.broadcastChatState(event);
+  /** The chats of an away host read Host restarting or Host offline (spec/12 § Chat status). */
+  private markChatsAway(hostId: string, kind: HostAwayKind): void {
+    if (kind === 'restarting') {
+      for (const event of this.deps.chatRegistry.markHostAway(hostId, 'restarting')) {
+        this.broadcastChatState(event);
+      }
+      return;
     }
-  }
-
-  /** The host went silent: every chat of it reads Host offline until it is back. */
-  private markChatsHostOffline(hostId: string): void {
     const midTurn = this.deps.chatRegistry.midTurnChatIds(hostId);
     for (const chatId of midTurn) this.deps.onChatLinkLost?.(chatId);
+    const touched = this.outageChats.get(hostId) ?? new Set<string>();
+    for (const chatId of this.deps.chatRegistry.chatsTouchedByOutage(
+      hostId,
+      Date.now() - OUTAGE_RELEVANCE_MS,
+    )) {
+      touched.add(chatId);
+    }
+    this.outageChats.set(hostId, touched);
     const changed = this.deps.chatRegistry.markHostAway(hostId, 'offline');
     for (const event of changed) this.broadcastChatState(event);
     if (changed.length > 0) {
@@ -975,6 +933,36 @@ export class WsHub {
         { hostId, chats: changed.length, midTurn },
         'host went silent; its chats read host offline',
       );
+    }
+  }
+
+  /**
+   * The host is back and has finished announcing: each chat its outage touched
+   * gets one quiet line in its record saying how long the host was gone. The
+   * host writes it, as it writes every entry of the record.
+   */
+  private recordHostReturn(hostId: string): void {
+    const span = this.hostAway.takeReturn(hostId);
+    const chats = this.outageChats.get(hostId);
+    this.outageChats.delete(hostId);
+    if (!span || !chats) return;
+    const hostName =
+      this.deps.registry.hostName(hostId) ?? this.lastHostReport.get(hostId)?.hostName;
+    if (!hostName) {
+      this.deps.logger.error(
+        { hostId },
+        'host was offline: the host has no name, line not written',
+      );
+      return;
+    }
+    for (const chatId of chats) {
+      this.deps.hostLink.sendTo(hostId, 'server', {
+        type: 'chat.host_offline_span',
+        chatId,
+        hostName,
+        from: span.from,
+        to: span.to,
+      });
     }
   }
 
@@ -989,12 +977,7 @@ export class WsHub {
 
   /** Drop all upstream subscriptions (test cleanup). */
   shutdown(restartTarget: string | null = null): void {
-    for (const t of this.offlineTimers.values()) clearTimeout(t);
-    this.offlineTimers.clear();
-    for (const t of this.restartingHosts.values()) clearTimeout(t);
-    this.restartingHosts.clear();
-    if (this.startupAwayTimer) clearTimeout(this.startupAwayTimer);
-    this.startupAwayTimer = null;
+    this.hostAway.stop();
 
     for (const t of this.terminalLossTimers.values()) clearTimeout(t);
     this.terminalLossTimers.clear();
@@ -2299,8 +2282,9 @@ export class WsHub {
         this.endedCalls.delete(call.sessionId);
       }
     }
+    if (event.type === 'folders.list') this.recordHostReturn(event.hostId);
     if (event.type === 'host.restarting') {
-      this.beginHostRestart(event.hostId);
+      this.hostAway.announceRestart(event.hostId);
       return;
     }
     // A host rolled an update back: its own record of why. Logged at error so it

@@ -72,7 +72,12 @@ import { AgentMessageCard, useChatName } from '../components/AgentMessageCard.js
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
-import type { WireEvent } from '@patch/wire';
+import {
+  isHostAwayStatus,
+  parseHostWasOfflineLine,
+  WAITING_BUBBLE_TEXT,
+  type WireEvent,
+} from '@patch/wire';
 import type { Job, JobTrigger } from '@patch/wire/jobs';
 import { describeTrigger } from '../lib/jobDescribe.js';
 import { isLocalIdSettled, useChatStore } from '../stores/chatStore.js';
@@ -116,7 +121,7 @@ import { ChatSignInBanner } from '../components/ChatSignInBanner.js';
 import { OutOfUsageBanner } from '../components/OutOfUsageBanner.js';
 import { RetiredModelBanner } from '../components/RetiredModelBanner.js';
 import { JobBar } from '../components/JobBar.js';
-import { HostOfflineBanner } from '../components/HostOfflineBanner.js';
+import { ChatHostBanner } from '../components/ChatHostBanner.js';
 import { EmptyChat } from '../components/EmptyChat.js';
 import { ChatNotFound } from '../components/ChatNotFound.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -203,7 +208,6 @@ import {
   Pencil,
   Phone,
   Clock,
-  CloudOff,
   Check,
   Volume2,
   Square,
@@ -570,13 +574,9 @@ export function ChatRoute({
       pushError(failed('read aloud'), undefined, err instanceof Error ? err.message : String(err));
     }
   }, [timeline, readAll, callLive, chatId, pushError]);
-  // Delivery-pending user turns render "sending…" when the host is online and
-  // "queued — will send when the agent reconnects" when it is offline (spec/12).
-  // Per HOST, not "any host": a chat on a down host must say so while another is up.
-  const hostOnline = usePresenceStore((s) => {
-    const id = useChatStore.getState().chats[chatId]?.hostId ?? '';
-    return s.hosts[id]?.online ?? s.hostOnline;
-  });
+  // A message waiting on an away host reads "Waiting"; otherwise "Sending…". The
+  // server's status for this chat says which (spec/05 § Chat status), never presence.
+  const hostOnline = !useChatStore((st) => isHostAwayStatus(st.chats[chatId]?.chatStatus));
 
   // spec/06 ## Composer policy: Speakers is a read-only mirror —
   // no composer, no mic. Manager keeps its full composer.
@@ -2665,7 +2665,7 @@ export function ChatRoute({
           it cannot tell you that the other twenty are stuck too. */}
       <OutOfUsageBanner hostId={row.hostId} model={row.model ?? undefined} chatId={chatId} />
       <MeetingLayout chatId={chatId}>
-        <HostOfflineBanner hostId={row.hostId} />
+        <ChatHostBanner row={row} />
         <BlobChatIdContext.Provider value={chatId}>
           <PendingApprovalCountContext.Provider value={pendingApprovalCount}>
             <section
@@ -2977,6 +2977,16 @@ const TimelineEntry = memo(function TimelineEntry({
     // spec/02 § Per-turn process / warm sessions — a reply Claude Code wrote
     // itself, not the agent. A muted line that says whose words they are.
     if (entry.synthetic) return <SyntheticNoticeLine entry={entry} />;
+    // spec/12 § Chat status — the quiet line the record keeps of a host's absence.
+    const away = parseHostWasOfflineLine(entry.content);
+    if (away) {
+      return (
+        <div className="host-line" data-testid="host-line">
+          <span>{away.hostName} was offline</span>
+          <span className="mono">{away.span}</span>
+        </div>
+      );
+    }
     // spec/12 § Continue — where a turn was cut off because its machine went
     // down, with Continue on every surface while the chat is Interrupted.
     if (entry.content === INTERRUPTION_LINE) {
@@ -3557,6 +3567,7 @@ function MessageEntry({
       data-streaming={entry.streaming ? 'true' : undefined}
       data-queued={entry.queued ? 'true' : undefined}
       data-delivery-pending={entry.deliveryPending ? 'true' : undefined}
+      data-waiting={entry.deliveryPending && !entry.queued && !hostOnline ? 'true' : undefined}
       data-delivery-failed={entry.deliveryFailed ? 'true' : undefined}
       data-turn-failed={entry.turnFailed ? 'true' : undefined}
       data-turn-interrupted={entry.turnInterrupted ? 'true' : undefined}
@@ -3851,21 +3862,17 @@ function MessageEntry({
         <div
           className="delivery-status pending"
           data-testid="delivery-pending"
-          data-daemon-offline={hostOnline ? undefined : 'true'}
+          data-waiting={hostOnline ? undefined : 'true'}
           aria-live="polite"
         >
           <span
             className="delivery-pending-icon"
             data-testid="delivery-pending-icon"
-            data-icon={hostOnline ? 'clock' : 'cloud-off'}
+            data-icon="clock"
           >
-            {hostOnline ? (
-              <Clock size={12} strokeWidth={2.5} aria-hidden />
-            ) : (
-              <CloudOff size={12} strokeWidth={2.5} aria-hidden />
-            )}
+            <Clock size={12} strokeWidth={2.5} aria-hidden />
           </span>
-          {hostOnline ? 'Sending…' : 'Host offline — will send when it reconnects'}
+          {hostOnline ? 'Sending…' : WAITING_BUBBLE_TEXT}
         </div>
       ) : null}
       {/* spec/14 § Messages — the per-message meta strip: facts ABOUT the turn

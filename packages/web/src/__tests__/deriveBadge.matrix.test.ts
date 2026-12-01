@@ -89,10 +89,10 @@ describe('deriveBadge — the surface never derives a status of its own', () => 
     expect(deriveBadge(row(st('something_new')))).toBe('read');
   });
 
-  it('a failure outranks unread output; a pause and an away host are below it', () => {
+  it('a failure and an away host outrank unread output; a pause is below it', () => {
     expect(deriveBadge(row({ ...st('failed'), lastSeq: 5, lastReadSeq: 1 }))).toBe('errored');
     expect(deriveBadge(row({ ...st('paused'), lastSeq: 5, lastReadSeq: 1 }))).toBe('done');
-    expect(deriveBadge(row({ ...st('host_offline'), lastSeq: 5, lastReadSeq: 1 }))).toBe('done');
+    expect(deriveBadge(row({ ...st('host_offline'), lastSeq: 5, lastReadSeq: 1 }))).toBe('away');
   });
 });
 

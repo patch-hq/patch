@@ -719,7 +719,10 @@ export function AppShell(): JSX.Element {
           connected on main screen"). Rendering it once here, instead of inside
           ChatRoute, means it is never missing on the screens that aren't a
           chat, and never doubled on the ones that are. */}
-      <HostOfflineBanner newChat={location.pathname === '/chats/new'} />
+      {/* A chat on an away host says so in its own banner; this one speaks only where none does. */}
+      {/^\/chats\/(?!new$)[^/]+/.test(location.pathname) ? null : (
+        <HostOfflineBanner newChat={location.pathname === '/chats/new'} />
+      )}
       {/* The one update prompt: a newer shell build or page is ready and
           waiting to be asked. Renders nothing until one is. */}
       <UpdateBanner />

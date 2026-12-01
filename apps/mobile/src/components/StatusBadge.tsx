@@ -9,10 +9,12 @@ import {
   Clock,
   Hourglass,
   KeyRound,
+  RefreshCw,
   Terminal,
   TriangleAlert,
   Unplug,
 } from 'lucide-react-native';
+import type { ChatStatusLabelKind } from '@patch/wire';
 import type { DisplayBadge } from '../stores/types';
 import { badgeColor } from '../lib/badge';
 import { useTheme } from '../lib/theme';
@@ -20,6 +22,8 @@ import { useTheme } from '../lib/theme';
 interface Props {
   badge: DisplayBadge;
   size?: number;
+  /** Which away state the server's status is: picks the glyph. */
+  statusKind?: ChatStatusLabelKind | null;
 }
 
 function WorkingPulse({
@@ -76,7 +80,7 @@ function WorkingPulse({
   );
 }
 
-export function StatusBadge({ badge, size = 12 }: Props): React.ReactElement {
+export function StatusBadge({ badge, size = 12, statusKind }: Props): React.ReactElement {
   const colors = useTheme();
   if (badge === 'read') {
     // empty grey outline circle
@@ -120,7 +124,11 @@ export function StatusBadge({ badge, size = 12 }: Props): React.ReactElement {
         : badge === 'paused'
           ? Hourglass
           : badge === 'away'
-            ? Unplug
+            ? statusKind === 'updating'
+              ? RefreshCw
+              : statusKind === 'waiting'
+                ? Clock
+                : Unplug
             : null;
   if (Held) {
     return (
@@ -133,7 +141,11 @@ export function StatusBadge({ badge, size = 12 }: Props): React.ReactElement {
           justifyContent: 'center',
         }}
       >
-        <Held size={size + 2} color={color} strokeWidth={2.5} />
+        <Held
+          size={size + 2}
+          color={badge === 'away' && statusKind === 'updating' ? colors.waiting : color}
+          strokeWidth={2.5}
+        />
       </View>
     );
   }

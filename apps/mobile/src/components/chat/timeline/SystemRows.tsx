@@ -7,7 +7,7 @@ import { Pressable, Text, View } from 'react-native';
 import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
 import { getWs } from '../../../api/ws';
 import { presentFailure } from '../../../lib/usage';
-import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
+import { fonts, radii, space, textMin, typography, useTheme } from '../../../lib/theme';
 import { retrySource, retryTurn, sendMessage } from '../../../lib/sendQueue';
 import { showMessageActions } from '../../MessageActions';
 import { taskNotificationSummary } from '@patch/wire';
@@ -47,6 +47,31 @@ export function TaskNotificationItem({ entry }: { entry: ChatEventEntry }): Reac
           {content}
         </Text>
       ) : null}
+    </View>
+  );
+}
+
+/** The quiet line a returned host writes into the record: `Mac was offline 16:41 to 17:02`. */
+export function HostWasOfflineLine({
+  hostName,
+  span,
+}: {
+  hostName: string;
+  span: string;
+}): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <View
+      testID="host-line"
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'center',
+        gap: space.sm,
+        marginVertical: space.md,
+      }}
+    >
+      <Text style={{ fontSize: textMin, color: colors.ink3 }}>{hostName} was offline</Text>
+      <Text style={{ fontSize: textMin, color: colors.ink3, fontFamily: fonts.mono }}>{span}</Text>
     </View>
   );
 }
