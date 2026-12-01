@@ -467,6 +467,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
       ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     }).then(
       (d) => {
+        if (d === null) return;
         if (closed) return d.close();
         direct = d;
       },

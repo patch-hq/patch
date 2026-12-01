@@ -109,6 +109,7 @@ async function start(over: Partial<DirectOpenAIOpts> = {}) {
   const ch = FakePeer.last.channel;
   ch.open();
   const direct = await opening;
+  if (direct === null) throw new Error('the call did not open');
   return { direct, ch, sent, fetchImpl, calls, callbacks };
 }
 
@@ -133,21 +134,36 @@ describe('opening the call', () => {
     expect(calls['state']![0]).toEqual(['listening', 's1']);
   });
 
-  test('a refusal from OpenAI is an error, never a quiet call', async () => {
-    const fetchImpl = vi.fn(async () => new Response('nope', { status: 401 }));
+  test('a refusal from OpenAI is reported to the host with its code, never a quiet call', async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { code: 'credit_balance_exhausted', message: 'no credits' } }),
+          { status: 429 },
+        ),
+    );
+    const sent: Array<Record<string, any>> = [];
     FakePeer.last = undefined as unknown as FakePeer;
-    await expect(
-      openDirectOpenAI({
-        secret,
-        stream: { getAudioTracks: () => [] } as unknown as MediaStream,
-        mode: 'call',
-        callbacks: { onError() {} } as never,
-        send: () => true,
-        RTCPeerConnectionImpl: FakePeer as unknown as typeof RTCPeerConnection,
-        fetchImpl: fetchImpl as unknown as typeof fetch,
-        createAudio: () => ({}) as HTMLAudioElement,
-      }),
-    ).rejects.toThrow(/OpenAI refused the call \(401\)/);
+    const direct = await openDirectOpenAI({
+      secret,
+      stream: { getAudioTracks: () => [] } as unknown as MediaStream,
+      mode: 'call',
+      callbacks: { onError() {} } as never,
+      send: (f) => (sent.push(f), true),
+      RTCPeerConnectionImpl: FakePeer as unknown as typeof RTCPeerConnection,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      createAudio: () => ({}) as HTMLAudioElement,
+    });
+    expect(direct).toBeNull();
+    expect(FakePeer.last.closed).toBe(true);
+    expect(sent).toEqual([
+      {
+        type: 'audio.direct_error',
+        sessionId: 's1',
+        code: 'credit_balance_exhausted',
+        message: 'OpenAI refused the call (429): no credits',
+      },
+    ]);
   });
 });
 
