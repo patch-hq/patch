@@ -97,6 +97,13 @@ export function parsePairingUri(raw: string): PairingPayload {
   return { nonce, server: `${scheme}://${host}`, relay: null, ...(release ? { release } : {}) };
 }
 
+/**
+ * The relay a short pairing code resolves through when none is configured
+ * (`PATCH_RELAY_URL`): the desktop looks codes up here, and a server with a
+ * public address and no relay of its own claims its codes here.
+ */
+export const DEFAULT_RELAY_URL = 'wss://relay.patchhq.dev';
+
 // ---- The short pairing code (spec/10 § Surface linking) ----
 //
 // A person types it on the new device, so it is six characters from an alphabet

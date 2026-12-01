@@ -16,6 +16,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   badPairSlotClaim,
+  heldFromClaim,
+  slotAnswer,
+  type HeldSlot,
   channelFor,
   fromBase64Url,
   PAIR_SLOT_MAX_SERVERS,
@@ -378,7 +381,7 @@ export class PairSlots extends DurableObject<Env> {
       const channel = channelFor(fromBase64Url(claim.publicKey));
       held.delete(channel);
       while (held.size >= PAIR_SLOT_MAX_SERVERS) held.delete(held.keys().next().value as string);
-      held.set(channel, { serverKey: claim.publicKey, expiresAt: claim.expiresAt });
+      held.set(channel, heldFromClaim(claim));
       await this.ctx.storage.put('held', [...held]);
       await this.ctx.storage.setAlarm(Math.max(...[...held.values()].map((v) => v.expiresAt)));
       return new Response(null, { status: 204 });
@@ -390,19 +393,15 @@ export class PairSlots extends DurableObject<Env> {
     this.count += 1;
     const max = Number(this.env.SLOT_LOOKUPS_PER_MINUTE || 60);
     if (this.count > max) return Response.json({ error: 'slow down' }, { status: 429 });
-    return Response.json({
-      servers: [...held].map(([channel, v]) => ({ channel, serverKey: v.serverKey })),
-    });
+    return Response.json(slotAnswer(held));
   }
 
   override async alarm(): Promise<void> {
     await this.live(Date.now());
   }
 
-  private async live(now: number): Promise<Map<string, { serverKey: string; expiresAt: number }>> {
-    const stored =
-      (await this.ctx.storage.get<[string, { serverKey: string; expiresAt: number }][]>('held')) ??
-      [];
+  private async live(now: number): Promise<Map<string, HeldSlot>> {
+    const stored = (await this.ctx.storage.get<[string, HeldSlot][]>('held')) ?? [];
     const held = new Map(stored.filter(([, v]) => v.expiresAt > now));
     if (held.size !== stored.length) {
       if (held.size === 0) await this.ctx.storage.deleteAll();

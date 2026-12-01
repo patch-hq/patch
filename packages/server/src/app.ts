@@ -30,6 +30,7 @@ import {
   restartingReason,
   heldMessageExpiredText,
   SPECIAL_THREAD_IDS,
+  DEFAULT_RELAY_URL,
 } from '@patch/wire';
 import { verifySurfaceCredential, verifyDaemonKey } from '@patch/auth';
 import { GIT_SHA, SERVER_SHA, VERSION } from './version.js';
@@ -69,7 +70,7 @@ import { type HostLink, InboundHostLink } from './host-link.js';
 import { WsHub } from './ws-hub.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import { ensureLocalAdminToken } from './local-admin.js';
-import type { RelayService } from './relay-service.js';
+import { DirectSlotClaimer, type RelayService } from './relay-service.js';
 import { ChatRegistry } from './chat-registry.js';
 import { registerCrossHostBridge } from './cross-host.js';
 import type { Timer } from '@patch/wire';
@@ -199,6 +200,8 @@ export interface BuildOptions {
   internalToken?: string;
   /** The server's reachability through a relay, when it has one (`relay-service.ts`). */
   relay?: RelayService;
+  /** Holds pairing-code slots for a public address with no relay (tests supply their own; otherwise the relay's slot directory is used). */
+  directSlots?: { claim(slot: string, expiresAt: number): Promise<void> };
   /** Override clock for tests. */
   nowMs?: () => number;
   /** How long a host that announced a restart has to reattach (default 2 minutes). */
@@ -2773,6 +2776,17 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     speechEngines,
     ...(opts.internalToken ? { internalToken: opts.internalToken } : {}),
     ...(opts.relay ? { relay: opts.relay } : {}),
+    ...(opts.relay
+      ? {}
+      : {
+          directSlots:
+            opts.directSlots ??
+            new DirectSlotClaimer(
+              serverDir,
+              process.env['PATCH_RELAY_URL'] ?? DEFAULT_RELAY_URL,
+              () => process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? '',
+            ),
+        }),
     joinHost: {
       publicUrl: () => process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? '',
       // The same manifest the artifacts are served from, so a command can never

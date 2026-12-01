@@ -236,3 +236,68 @@ test('a wrong secret is reported as such, and a malformed code before anything i
     );
   });
 });
+
+// A server with a public address and no relay channel: the slot names its address,
+// and the typed code goes to it over HTTPS (here, loopback http) rather than the relay.
+test('a typed code for a public-address server pairs with it directly, not through the relay', async () => {
+  const relay = await createRelayServer({ port: 0, host: '127.0.0.1' });
+  const relayUrl = `ws://127.0.0.1:${relay.port}`;
+  try {
+    await claimPairSlot(
+      relayUrl,
+      generateServerIdentity(),
+      '7KQ',
+      Date.now() + 60_000,
+      fetch,
+      origin,
+    );
+    const joined = await joinWithCode('7kq-m4x', { label: 'Studio', deviceId: 'd', relayUrl });
+    assert.deepEqual(joined, {
+      connection: { mode: 'remote', server: origin },
+      credential: 'cred.jwt.value',
+    });
+    assert.equal(seen.path, '/api/auth/pair/code');
+    assert.equal(seen.body?.['code'], '7KQM4X');
+    assert.equal(seen.body?.['label'], 'Studio');
+  } finally {
+    await relay.close();
+  }
+});
+
+test('a public-address server that is not there is named, and a wrong secret is still said', async () => {
+  const relay = await createRelayServer({ port: 0, host: '127.0.0.1' });
+  const relayUrl = `ws://127.0.0.1:${relay.port}`;
+  try {
+    const dead = createServer();
+    await new Promise<void>((r) => dead.listen(0, '127.0.0.1', r));
+    const deadOrigin = `http://127.0.0.1:${(dead.address() as AddressInfo).port}`;
+    await new Promise<void>((r) => dead.close(() => r()));
+    await claimPairSlot(
+      relayUrl,
+      generateServerIdentity(),
+      'ABC',
+      Date.now() + 60_000,
+      fetch,
+      deadOrigin,
+    );
+    await assert.rejects(
+      joinWithCode('ABC-DEF', { label: 'x', deviceId: 'd', relayUrl }),
+      /Could not reach/,
+    );
+    await claimPairSlot(
+      relayUrl,
+      generateServerIdentity(),
+      '7KQ',
+      Date.now() + 60_000,
+      fetch,
+      origin,
+    );
+    answer = { status: 400, body: { error: 'That code is not right. Check it and try again.' } };
+    await assert.rejects(
+      joinWithCode('7KQ-AAA', { label: 'x', deviceId: 'd', relayUrl }),
+      /not right/,
+    );
+  } finally {
+    await relay.close();
+  }
+});

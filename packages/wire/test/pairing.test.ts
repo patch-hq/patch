@@ -85,6 +85,11 @@ describe('short pairing code (spec/10 § Surface linking)', () => {
     expect(parseShortCode('7KQM4X')).toEqual({ slot: '7KQ', secret: 'M4X' });
   });
 
+  it('names the relay whose slot directory resolves a code when none is configured', async () => {
+    const { DEFAULT_RELAY_URL } = await import('../src/pairing.js');
+    expect(DEFAULT_RELAY_URL).toMatch(/^wss:\/\//);
+  });
+
   it('says in words why a code cannot be one', async () => {
     const { parseShortCode } = await import('../src/pairing.js');
     expect(() => parseShortCode('7KQ')).toThrow(/six characters/);

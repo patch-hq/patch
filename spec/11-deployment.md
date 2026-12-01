@@ -201,7 +201,7 @@ TLS reverse proxy that passes WebSocket upgrades (`reverse_proxy 127.0.0.1:8787`
 in Caddy), and the address people use is its `wss://` address. A server uses a
 relay when `PATCH_RELAY_URL` names one; a server the desktop app installs on a
 Mac uses the project's hosted relay unless that is set. Anyone may run their own and point
-their servers at it.
+their servers at it. A server with a public address and no relay still uses the relay's slot directory for typed pairing codes (`10-auth.md` § Surface linking), at `PATCH_RELAY_URL` or the hosted relay; it does not hold a channel there.
 
 The project's hosted relay is `wss://relay.patchhq.dev`: the same protocol as a
 Cloudflare Worker with one Durable Object per channel.
