@@ -51,9 +51,24 @@ function safeEqual(a: string, b: string): boolean {
 export class SignInRequestStore {
   private readonly entries = new Map<string, SignInRequest>();
 
-  /** Open a request. Throws when too many are already waiting. */
-  create(label: string, deviceId: string, nowMs: number): SignInRequest {
+  /**
+   * Open a request. A device has one request at a time: asking again cancels
+   * the device's earlier pending ones (their ids are returned so every screen
+   * can drop them). Throws when too many are already waiting.
+   */
+  create(
+    label: string,
+    deviceId: string,
+    nowMs: number,
+  ): { request: SignInRequest; superseded: string[] } {
     this.sweep(nowMs);
+    const superseded: string[] = [];
+    for (const r of this.pending(nowMs)) {
+      if (r.deviceId === deviceId) {
+        r.state = 'denied';
+        superseded.push(r.id);
+      }
+    }
     if (this.pending(nowMs).length >= SIGNIN_MAX_PENDING) {
       throw new TooManySignInRequestsError();
     }
@@ -69,7 +84,7 @@ export class SignInRequestStore {
       attempts: 0,
     };
     this.entries.set(req.id, req);
-    return req;
+    return { request: req, superseded };
   }
 
   /** Requests still waiting for an answer, oldest first. */

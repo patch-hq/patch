@@ -211,10 +211,21 @@ describe('sign-in by approval', () => {
 describe('SignInRequestStore', () => {
   it('expires requests and caps how many wait', () => {
     const store = new SignInRequestStore();
-    const r = store.create('x', 'dev', 1000);
+    const r = store.create('x', 'dev', 1000).request;
     expect(store.stateFor(r.id, r.secret, 1000 + SIGNIN_REQUEST_TTL_MS)).toBe('expired');
     expect(store.approve(r.id, 1000 + SIGNIN_REQUEST_TTL_MS)).toBeUndefined();
-    for (let i = 0; i < 5; i++) store.create('y', 'dev', 1000 + SIGNIN_REQUEST_TTL_MS + 5000);
-    expect(() => store.create('z', 'dev', 1000 + SIGNIN_REQUEST_TTL_MS + 5000)).toThrow(/too many/);
+    const later = 1000 + SIGNIN_REQUEST_TTL_MS + 5000;
+    for (let i = 0; i < 5; i++) store.create('y', `dev${i}`, later);
+    expect(() => store.create('z', 'devz', later)).toThrow(/too many/);
+  });
+
+  it('a new request from a device cancels its earlier pending ones', () => {
+    const store = new SignInRequestStore();
+    const a = store.create('x', 'dev', 1000).request;
+    const b = store.create('x', 'other', 1000).request;
+    const c = store.create('x', 'dev', 2000);
+    expect(c.superseded).toEqual([a.id]);
+    expect(store.stateFor(a.id, a.secret, 2000)).toBe('denied');
+    expect(store.pending(2000).map((r) => r.id)).toEqual([b.id, c.request.id]);
   });
 });
