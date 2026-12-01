@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="phone.css"><style>
+.st{background:var(--paper-raised);border-bottom:1px solid var(--line-soft)}
+.st-row{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;font-size:14px;color:var(--ink)}
+.st-row .v{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-row .k{color:var(--ink3)}
+.st-row .i{color:var(--ink3);display:flex}.st-row .i.run{color:var(--leaf)}.st-row .i.met{color:var(--leaf)}
+.st-row .t{color:var(--ink3);font-variant-numeric:tabular-nums}
+.st-row .a{color:var(--ink3);display:flex}
+.st-row+.st-row{border-top:1px solid var(--line-soft)}
+.cnt{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--divider);border-radius:999px;padding:0 8px;font-weight:600;font-size:13px;line-height:22px;color:var(--ink2)}
+.act{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 14px;font-size:14px;color:var(--ink2);background:var(--paper-raised);border-top:1px solid var(--line-soft)}
+.act .grow{flex:1}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--bg-elevated);border-radius:16px 16px 0 0;padding:8px 0 20px;box-shadow:0 -10px 28px rgba(0,0,0,.35)}
+.sheet .grab{width:36px;height:4px;border-radius:2px;background:var(--divider);margin:4px auto 10px}
+.sheet h3{margin:6px 16px 4px;font-size:13px;font-weight:600;color:var(--ink3);text-transform:none}
+.sheet .st-row{padding:0 16px}
+.ban{display:flex;align-items:center;gap:10px;padding:10px 14px;font-size:14px;background:var(--bg-soft);border-bottom:1px solid var(--line-soft);color:var(--ink)}
+.ban .btn{margin-left:auto;font-weight:600;color:var(--leaf)}
+.navrow{display:flex !important;gap:8px !important;padding:6px !important}
+.navrow span{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--divider);border-radius:8px;padding:9px 0;font-size:14px}
+.screen{position:relative}
+.note{font-size:12px;color:var(--ink3);padding:6px 14px}
+</style><title>Ordinary chat</title><style>
+.dock{display:flex;align-items:center;gap:16px;height:34px;padding:0 16px;background:var(--paper-raised);border-bottom:1px solid var(--line-soft);color:var(--ink3);font-size:13px;font-variant-numeric:tabular-nums}
+.dock span{display:inline-flex;align-items:center;gap:4px}
+.dock .run{color:var(--leaf)}
+.dock .grow{flex:1}
+.aware{display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 14px;font-size:14px;border-bottom:1px solid var(--line-soft)}
+.aware .btn{margin-left:auto;font-weight:600}
+.aware.wait{background:color-mix(in srgb,#d9a441 18%,var(--paper))}
+.aware.wait .btn{color:#d9a441}
+.aware.bad{background:color-mix(in srgb,var(--red) 16%,var(--paper))}
+.aware.bad .btn{color:var(--red)}
+.p-head .sub{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink3);white-space:nowrap}
+.p-head .sub .f{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.p-head .sub span.i{display:inline-flex;align-items:center;gap:3px;flex:none}
+.p-head .sub .run{color:var(--leaf)}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--bg-elevated);border-radius:16px 16px 0 0;padding:8px 0 20px;box-shadow:0 -10px 28px rgba(0,0,0,.35)}
+.sheet .grab{width:36px;height:4px;border-radius:2px;background:var(--divider);margin:4px auto 8px}
+.sheet h3{margin:10px 16px 2px;font-size:13px;font-weight:600;color:var(--ink3)}
+.r{display:flex;align-items:center;gap:10px;min-height:42px;padding:0 16px;font-size:14px}
+.r .v{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r .k{color:var(--ink3);font-size:12px}
+.r .t{color:var(--ink3);font-variant-numeric:tabular-nums}
+.r .i{color:var(--ink3);display:flex}.r .i.g{color:var(--leaf)}
+.screen{position:relative}
+</style></head><body><div class="screen"><div class="p-head"><button class="back"><svg viewBox="0 0 24 24" width="22" height="22" class="" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+<div class="titles"><div class="folder">Unite · Mac</div><div class="title">Fix the flaky upload test</div></div>
+<button class="ic"><svg viewBox="0 0 24 24" width="20" height="20" class="" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></button><button class="ic"><svg viewBox="0 0 24 24" width="20" height="20" class="" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button></div><div class="p-stream"><div class="spacer"></div>
+<div class="p-user"><div class="b">Can you look at why the upload test fails on CI?</div></div>
+<div class="p-agent"><p>It fails because the fixture file is read before the temp directory exists. I've moved the setup into beforeAll and it passes 20 runs in a row.</p></div></div><div class="p-comp"><div class="p-input"><svg viewBox="0 0 24 24" width="20" height="20" class="" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span class="ph">Message</span><svg viewBox="0 0 24 24" width="20" height="20" class="" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></div>
+<div class="p-tools"><span style="color:var(--red)"><svg viewBox="0 0 24 24" width="20" height="20" class="" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20"/><path d="M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71"/><path d="M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264"/></svg></span><span class="p-model">Opus 5.5 ⌄</span><svg viewBox="0 0 24 24" width="20" height="20" class="" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.6 2.7a10 10 0 1 0 5.7 5.7"/><circle cx="12" cy="12" r="2"/><path d="M13.4 10.6 19 5"/></svg><svg viewBox="0 0 24 24" width="20" height="20" class="" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20a6 6 0 0 0-12 0"/><circle cx="12" cy="10" r="4"/><circle cx="12" cy="12" r="10"/></svg><span class="p-send"><svg viewBox="0 0 24 24" width="18" height="18" class="" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></span></div></div></div></body></html>
