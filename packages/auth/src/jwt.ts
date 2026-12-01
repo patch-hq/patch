@@ -39,6 +39,16 @@ export type SurfaceKind = (typeof SURFACE_KINDS)[number];
 export const DEVICE_SURFACE_KINDS = ['voice-device', 'screen', 'tv'] as const;
 export type DeviceSurfaceKind = (typeof DEVICE_SURFACE_KINDS)[number];
 
+/**
+ * The device kinds whose credential is also an ordinary account credential. A
+ * screen is a tablet a person uses (it lists their chats, calls, dictates), so
+ * the account's own API accepts it without an `exp`. A voice device or a TV is
+ * display or speaker hardware and keeps to its own endpoints, which opt in.
+ */
+export function isInteractiveDeviceKind(kind: SurfaceKind): boolean {
+  return kind === 'screen';
+}
+
 export function isDeviceSurfaceKind(kind: SurfaceKind): kind is DeviceSurfaceKind {
   return (DEVICE_SURFACE_KINDS as readonly SurfaceKind[]).includes(kind);
 }
@@ -194,8 +204,13 @@ export async function verifySurfaceCredential(
   }
 
   // Surface JWTs are bearer tokens; reject anything without an `exp` unless
-  // the caller explicitly opts out (e.g. daemon-key/voice-device flows).
-  if (!opts.expectAnyExp && typeof payload.exp !== 'number') {
+  // the caller explicitly opts out (e.g. daemon-key/voice-device flows) or it
+  // is a screen, which is revoked rather than expired.
+  if (
+    !opts.expectAnyExp &&
+    typeof payload.exp !== 'number' &&
+    !isInteractiveDeviceKind(surfaceKind as SurfaceKind)
+  ) {
     throw new CredentialMissingExpError();
   }
 

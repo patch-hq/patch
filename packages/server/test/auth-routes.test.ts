@@ -35,7 +35,7 @@ function bootstrap(registry: Registry, kp: UserKeypair): void {
 async function surfaceBearer(
   kp: UserKeypair,
   surfaceId: string,
-  surfaceKind: 'web' | 'mobile' | 'desktop' | 'terminal' = 'web',
+  surfaceKind: 'web' | 'mobile' | 'desktop' | 'terminal' | 'screen' | 'voice-device' = 'web',
   label = 'browser',
 ): Promise<string> {
   return mintSurfaceCredential({
@@ -265,6 +265,51 @@ describe('auth REST routes', () => {
       expect(ok.statusCode).toBe(200);
       const body = ok.json() as { surface: { surfaceId: string } };
       expect(body.surface.surfaceId).toBe('srf-1');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('a screen (a tablet a person uses) reaches the account API with its no-expiry token; a voice device does not', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(26));
+    const registry = Registry.load(dir);
+    bootstrap(registry, user);
+    registry.upsertSurface({
+      surfaceId: 'scr-1',
+      surfaceKind: 'screen',
+      label: 'tablet',
+      issuedAt: 1,
+    });
+    registry.upsertSurface({
+      surfaceId: 'vd-1',
+      surfaceKind: 'voice-device',
+      label: 'speaker',
+      issuedAt: 1,
+    });
+    const { app } = await makeApp(registry);
+    try {
+      const screen = await surfaceBearer(user, 'scr-1', 'screen');
+      const ok = await app.inject({
+        method: 'GET',
+        url: '/api/auth/me',
+        headers: { authorization: `Bearer ${screen}` },
+      });
+      expect(ok.statusCode).toBe(200);
+      const speaker = await surfaceBearer(user, 'vd-1', 'voice-device');
+      const no = await app.inject({
+        method: 'GET',
+        url: '/api/auth/me',
+        headers: { authorization: `Bearer ${speaker}` },
+      });
+      expect(no.statusCode).toBe(401);
+      // Revoking the screen ends it.
+      registry.revoke('scr-1');
+      const gone = await app.inject({
+        method: 'GET',
+        url: '/api/auth/me',
+        headers: { authorization: `Bearer ${screen}` },
+      });
+      expect(gone.statusCode).toBe(401);
     } finally {
       await app.close();
     }
