@@ -4026,6 +4026,8 @@ export const HostInfoEvent = z
     kokoroVoice: z.string().min(1).optional(),
     /** The speech engine and voices this host is using (`host.settings`). */
     ttsBackend: TtsBackendId.optional(),
+    /** Ms to first audio on this host's latest Kokoro synthesis; Settings warns when it is too slow for live calls. */
+    kokoroFirstChunkMs: z.number().int().nonnegative().optional(),
     elevenLabsVoice: z.string().min(1).optional(),
     openaiVoice: z.string().min(1).optional(),
     geminiVoice: z.string().min(1).optional(),

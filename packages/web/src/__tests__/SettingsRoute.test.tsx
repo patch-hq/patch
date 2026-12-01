@@ -1079,6 +1079,18 @@ describe('Settings → Dictation and Voice', () => {
       },
     );
 
+    it('names a host whose Kokoro first audio takes too long', async () => {
+      vi.stubGlobal('fetch', makeFetch());
+      loadShared();
+      reportHost('d1', { hostName: 'netcup', kokoroFirstChunkMs: 35000 });
+      reportHost('d2', { hostName: 'mac', runsManager: false, kokoroFirstChunkMs: 400 });
+      renderSettings('/settings/voice');
+      fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
+      await screen.findByText('Kokoro is slow');
+      expect(screen.getByText(/netcup: first audio takes 35s on CPU/)).toBeInTheDocument();
+      expect(screen.queryByText(/mac: first audio/)).toBeNull();
+    });
+
     it('with ElevenLabs chosen and its voice list failing, says why', async () => {
       reportVoices();
       vi.stubGlobal('fetch', makeFetch());

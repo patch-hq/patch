@@ -42,6 +42,8 @@ export interface CreateKokoroOptions {
    * EADDRINUSE on exactly the hosts that run the thing.
    */
   sidecarPort?: number;
+  /** Called with the ms from request to first audio, for every real synthesis. */
+  onFirstChunk?: (ms: number) => void;
   /** Path to the kokoro model dir on disk (real backend only). */
   modelPath?: string;
   /** Working directory for the spawned `uv run` (defaults to the sidecar pkg). */
@@ -359,6 +361,7 @@ class RealKokoroBackend implements TtsBackend {
     const queue: TtsChunk[] = [];
     let waiter: ((c: TtsChunk | null) => void) | undefined;
     let first = true;
+    const startedAt = Date.now();
 
     // Persistent WS protocol: client sends `{requestId,text[,voice]}` text frame;
     // sidecar streams binary PCM16 frames followed by a final
@@ -384,6 +387,7 @@ class RealKokoroBackend implements TtsBackend {
           const pcm = new Int16Array(data.byteLength >>> 1);
           const bytes = new Uint8Array(pcm.buffer);
           bytes.set(data);
+          if (first) this.opts.onFirstChunk?.(Date.now() - startedAt);
           const chunk: TtsChunk = { pcm, first };
           first = false;
           if (waiter) {
