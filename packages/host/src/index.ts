@@ -7553,6 +7553,13 @@ async function startHost(
     } catch (err) {
       logger.error({ err }, 'patch-daemon: history log flush failed on shutdown');
     }
+    // The live-chats list names only chats that still have work, so the next
+    // start loads only those.
+    try {
+      daemon.trimLiveChats();
+    } catch (err) {
+      logger.error({ err }, 'patch-daemon: live-chats list trim failed on shutdown');
+    }
     // Everything that can wait on something outside the host runs together,
     // each with its own budget (shutdownSteps.ts): one slow close must not
     // hold up the rest, nor run the whole shutdown into its hard deadline.

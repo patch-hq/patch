@@ -50,7 +50,9 @@ export interface ResumeFacts {
 }
 
 /**
- * Put back every turn the previous host owed. With `retireLeftovers`, also end
+ * Put back every turn the previous host owed, and return the chats whose turn
+ * is carried on by its surviving runner (their open turn in the log stays open).
+ * With `retireLeftovers`, also end
  * every turn directory no loaded chat's owed turn claims; a chat opened on
  * demand claims only its own turn, and the directories left over belong to
  * chats it knows nothing about.
@@ -60,14 +62,16 @@ export function resumeAfterRestart(
   metas: ChatMeta[],
   facts: ResumeFacts,
   retireLeftovers: boolean,
-): void {
+): Set<string> {
+  const reattached = new Set<string>();
   const config = host.durableTurns;
   const unclaimed = new Set(config ? listTurnDirs(config) : []);
   try {
-    for (const m of metas) resumeChat(host, m, facts, unclaimed);
+    for (const m of metas) resumeChat(host, m, facts, unclaimed, reattached);
   } finally {
     if (retireLeftovers && config) retireOrphans(host, config, unclaimed);
   }
+  return reattached;
 }
 
 function retireOrphans(
@@ -101,6 +105,7 @@ function resumeChat(
   m: ChatMeta,
   facts: ResumeFacts,
   unclaimed: Set<string>,
+  reattached: Set<string>,
 ): void {
   const recorded = m.pendingTurns;
   if (!recorded || recorded.length === 0) return;
@@ -168,6 +173,7 @@ function resumeChat(
       if (survivor) {
         unclaimed.delete(m.chatId);
         reattach = true;
+        reattached.add(m.chatId);
         host.logger.info(
           { chatId: m.chatId, state: survivor.state },
           'resume: the turn survived the restart; reattaching to it',

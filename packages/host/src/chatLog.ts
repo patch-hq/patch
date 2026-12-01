@@ -114,6 +114,8 @@ export interface HydrateResult {
   repaired: { droppedBytes: number } | null;
   /** A turn the previous process started and never ended, now closed as `interrupted`. */
   interruptedTurnId: string | null;
+  /** With `leaveOpenTurn`: the turn left open for the caller to carry on or `closeInterrupted`. */
+  openTurn: { turnId: string; branchId: string } | null;
   /**
    * The outcome the log itself recorded for the chat's last turn, when that
    * turn was already closed (null while `interruptedTurnId` is set, or before
@@ -202,13 +204,14 @@ export class ChatLog {
    * `floor` is the highest next-seq any other store remembers (meta.json, the
    * legacy `seq` file); the result never goes below it.
    */
-  hydrate(chatId: string, floor: number): HydrateResult {
+  hydrate(chatId: string, floor: number, options: { leaveOpenTurn?: boolean } = {}): HydrateResult {
     const existing = this.chats.get(chatId);
     if (existing) {
       return {
         nextSeq: Math.max(existing.nextSeq, floor),
         repaired: null,
         interruptedTurnId: null,
+        openTurn: null,
         lastTurnOutcome: null,
         lastTurnLocalId: undefined,
       };
@@ -248,22 +251,32 @@ export class ChatLog {
       }
     }
     let interruptedTurnId: string | null = null;
+    let left: { turnId: string; branchId: string } | null = null;
     if (openTurn && !state.broken) {
-      this.append(
-        chatId,
-        { k: 'turn.end', outcome: 'interrupted' },
-        { branchId: openTurn.branchId, sync: true },
-        openTurn.turnId,
-      );
-      interruptedTurnId = openTurn.turnId;
+      if (options.leaveOpenTurn) left = openTurn;
+      else {
+        this.closeInterrupted(chatId, openTurn);
+        interruptedTurnId = openTurn.turnId;
+      }
     }
     return {
       nextSeq: state.nextSeq,
       repaired,
       interruptedTurnId,
+      openTurn: left,
       lastTurnOutcome,
       lastTurnLocalId,
     };
+  }
+
+  /** End a turn a dead process left open, as `interrupted`. */
+  closeInterrupted(chatId: string, turn: { turnId: string; branchId: string }): void {
+    this.append(
+      chatId,
+      { k: 'turn.end', outcome: 'interrupted' },
+      { branchId: turn.branchId, sync: true },
+      turn.turnId,
+    );
   }
 
   private freshState(chatId: string, floor: number): ChatLogState {
@@ -587,19 +600,18 @@ export class ChatLog {
   }
 
   /**
-   * Events the turn before the open one logged — the earlier life of a turn a
-   * restart cut short and the new host carries on. Those sit between the last
-   * two `turn.start` records.
+   * Events logged since the last `turn.start`: the turn a restart left running
+   * and the new host carries on.
    */
-  interruptedTurnEvents(chatId: string): Array<{ record: LogRecord; event: LoggedEvent }> {
+  openTurnEvents(chatId: string): Array<{ record: LogRecord; event: LoggedEvent }> {
     const records = this.read(chatId);
-    const starts: number[] = [];
+    let start = -1;
     records.forEach((r, i) => {
-      if (r.rec.k === 'turn.start') starts.push(i);
+      if (r.rec.k === 'turn.start') start = i;
     });
-    if (starts.length < 2) return [];
+    if (start < 0) return [];
     const out: Array<{ record: LogRecord; event: LoggedEvent }> = [];
-    for (const record of records.slice(starts[starts.length - 2], starts[starts.length - 1])) {
+    for (const record of records.slice(start)) {
       if (record.rec.k === 'event') out.push({ record, event: record.rec.event });
     }
     return out;

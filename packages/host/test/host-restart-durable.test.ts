@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs';
@@ -341,6 +342,95 @@ describe('a host restart keeps the other long-running work going', () => {
     expect(results[0]).toMatchObject({ type: 'job.exec_result', ok: true, exitCode: 0 });
     expect((results[0] as { stdout: string }).stdout).toContain('tick 30');
   }, 30000);
+});
+
+describe('other ways a host goes away', () => {
+  const setupLive = () => {
+    home = mkdtempSync(join('/tmp', 'pr-'));
+    events = [];
+    const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
+    const cfg: DurableTurnConfig = {
+      turnsDir: join(home, 'turns'),
+      runner: {
+        command: process.execPath,
+        args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
+      },
+    };
+    return { folder, cfg, prompts: [] as string[], attached: [] as boolean[] };
+  };
+
+  it('keeps a turn through a host killed outright, with nothing saved on the way out', async () => {
+    const { folder, cfg, prompts, attached } = setupLive();
+    const first = host(fakeClaudeBackend(prompts, attached), cfg);
+    const chatId = await first.spawnChat({ folder, prompt: 'long job' });
+    await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
+    const pid = agentPidFor(cfg, chatId);
+
+    // SIGKILL: no shutdown hook runs, so the handled offset was never saved.
+    detachDurableTurns();
+    rmSync(join(cfg.turnsDir, chatId, 'consumed.json'), { force: true });
+    resetDurableTurnsForTest();
+
+    const next = host(fakeClaudeBackend(prompts, attached), cfg);
+    next.hydrate();
+    await until(() => attached.length === 2, 'the next host to reattach');
+    expect(attached[1]).toBe(true);
+    expect(agentPidFor(cfg, chatId)).toBe(pid);
+
+    writeFileSync(join(folder, 'go'), '');
+    await until(() => !existsSync(join(cfg.turnsDir, chatId)), 'the turn to finish');
+    const userMessages = events.filter((e) => e.type === 'chat.message' && e.role === 'user');
+    expect(userMessages).toHaveLength(1);
+    expect(
+      events.filter((e) => e.type === 'chat.state' && (e as { interrupted?: boolean }).interrupted),
+    ).toEqual([]);
+    expect(createMetaStore(home).read(chatId)?.interrupted).not.toBe(true);
+  }, 60000);
+
+  it('loads only the live chat among idle, snoozed, interrupted and live ones, and keeps the others as they were', async () => {
+    const { folder, cfg, prompts, attached } = setupLive();
+    let n = 0;
+    const metaStore = createMetaStore(home);
+    const make = (): Daemon =>
+      new Daemon({
+        hostId: 'd1',
+        metaStore,
+        sdkBackend: fakeClaudeBackend(prompts, attached),
+        oauthAccessToken: 'fake-token',
+        durableTurns: cfg,
+        emit: (e) => void events.push(e),
+        logger: silent,
+        now: () => Date.now(),
+        generateChatId: () => `chat-${++n}`,
+      });
+    const first = make();
+    const idle = await first.spawnChat({ folder });
+    const snoozed = await first.spawnChat({ folder });
+    const interrupted = await first.spawnChat({ folder });
+    const live = await first.spawnChat({ folder, prompt: 'long job' });
+    metaStore.update(snoozed, (m) => ({ ...m, snoozedUntil: Date.now() + 3_600_000 }));
+    metaStore.update(interrupted, (m) => ({ ...m, interrupted: true }));
+    await until(() => agentPidFor(cfg, live) !== undefined, 'claude to start');
+    const pid = agentPidFor(cfg, live);
+
+    detachDurableTurns();
+    resetDurableTurnsForTest();
+    const second = make();
+    second.hydrate();
+    await until(() => attached.length === 2, 'the live turn to reattach');
+
+    expect(second.chatState.loaded(live)).toBeDefined();
+    for (const id of [idle, snoozed, interrupted])
+      expect(second.chatState.loaded(id), id).toBeUndefined();
+    expect(agentPidFor(cfg, live)).toBe(pid);
+    // Left as they were, and opened when named.
+    expect(metaStore.read(interrupted)?.interrupted).toBe(true);
+    expect(metaStore.read(snoozed)?.snoozedUntil).toBeGreaterThan(Date.now());
+    expect(second.chatState.get(interrupted)?.chatId).toBe(interrupted);
+    expect(second.chatState.get(snoozed)?.snoozedUntil).not.toBeNull();
+    writeFileSync(join(folder, 'go'), '');
+    await until(() => !existsSync(join(cfg.turnsDir, live)), 'the turn to finish');
+  }, 60000);
 });
 
 describe('start-up retires a turn directory no owed turn claims', () => {

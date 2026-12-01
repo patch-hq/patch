@@ -2389,6 +2389,8 @@ export class Daemon {
   private readonly hydratedFromDisk = new Set<string>();
   /** Chats whose log held a turn the previous process never ended (closed `interrupted` at hydrate). */
   private readonly interruptedAtHydrate = new Set<string>();
+  /** Turns the log shows open at start, until resume carries one on or closes it as interrupted. */
+  private readonly openTurnsAtHydrate = new Map<string, { turnId: string; branchId: string }>();
   /** Chats whose last turn was cut off and not yet continued (`markInterrupted`). */
   private readonly interruptedChats = new Set<string>();
   /**
@@ -3715,8 +3717,13 @@ export class Daemon {
       const persisted = this.opts.metaStore.readSeq(m.chatId);
       const floor = Math.max(state.nextSeq, persisted ?? 0);
       try {
-        const opened = this.chatLog.hydrate(m.chatId, floor);
+        // A chat that owes a turn leaves its open turn to restart resume: a turn
+        // whose runner survived is carried on, not interrupted.
+        const opened = this.chatLog.hydrate(m.chatId, floor, {
+          leaveOpenTurn: (m.pendingTurns?.length ?? 0) > 0,
+        });
         state.nextSeq = opened.nextSeq;
+        if (opened.openTurn) this.openTurnsAtHydrate.set(m.chatId, opened.openTurn);
         lastTurnOutcomeByChatId.set(m.chatId, opened.lastTurnOutcome);
         lastTurnLocalIdByChatId.set(m.chatId, opened.lastTurnLocalId);
         if (opened.interruptedTurnId !== null) this.interruptedAtHydrate.add(m.chatId);
@@ -4093,12 +4100,20 @@ export class Daemon {
     lastTurnLocalIdByChatId: Map<string, string | undefined>,
     retireLeftovers = true,
   ): void {
-    resumeAfterRestart(
+    const reattached = resumeAfterRestart(
       this.restartResumeHost(),
       metas,
       { lastTurnOutcomeByChatId, lastTurnLocalIdByChatId },
       retireLeftovers,
     );
+    // Only the chats resumed in this pass: another chat's resume may still be waiting.
+    for (const { chatId } of metas) {
+      const turn = this.openTurnsAtHydrate.get(chatId);
+      if (turn === undefined || reattached.has(chatId)) continue;
+      this.openTurnsAtHydrate.delete(chatId);
+      this.chatLog.closeInterrupted(chatId, turn);
+      this.interruptedAtHydrate.add(chatId);
+    }
   }
 
   private restartHost: RestartResumeHost | undefined;
@@ -8134,7 +8149,7 @@ export class Daemon {
     // as handled, which can include a message it had already logged. Nothing
     // arrives twice (spec/05 § Loading): what the log holds is not logged again.
     if (surviving !== undefined) {
-      for (const { record, event } of this.chatLog.interruptedTurnEvents(chatId)) {
+      for (const { record, event } of this.chatLog.openTurnEvents(chatId)) {
         if (record.nativeRef)
           this.chatLog.seedDedupe(chatId, nativeDedupeKey(record.nativeRef, event as WireEvent));
       }
@@ -11364,7 +11379,16 @@ export class Daemon {
     // SDK never lands in the transcript, so it must not consume a seq either.
     // spec/04 § History — the turn opens in the chat's own history log before
     // anything it produces is written there.
-    const turnId = randomUUID();
+    // A turn whose runner survived the restart is still the log's open turn:
+    // it carries on under that turn's id and writes no second start.
+    const openTurn = this.openTurnsAtHydrate.get(chatId);
+    const carriesOnOpenTurn =
+      openTurn !== undefined &&
+      localId !== undefined &&
+      this.opts.durableTurns !== undefined &&
+      survivingTurn(this.opts.durableTurns, chatId, localId) !== undefined;
+    if (carriesOnOpenTurn) this.openTurnsAtHydrate.delete(chatId);
+    const turnId = carriesOnOpenTurn ? openTurn.turnId : randomUUID();
     const turnStartedAt = this.opts.now();
     let turnOutcome: TurnOutcome = 'failed';
     let turnError: { code: ChatErrorCode; message: string } | undefined;
@@ -11386,15 +11410,16 @@ export class Daemon {
     if (fork) this.runningForks.set(chatId, fork);
     this.chatLog.beginTurn(chatId, turnId);
     try {
-      this.logRecord(chatId, {
-        k: 'turn.start',
-        harness: this.harnessOf(chatId),
-        model: state.model ?? null,
-        ...(state.sessionId ? { sessionId: state.sessionId } : {}),
-        origin: origin ?? 'user',
-        ...(localId !== undefined ? { localId } : {}),
-        ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
-      });
+      if (!carriesOnOpenTurn)
+        this.logRecord(chatId, {
+          k: 'turn.start',
+          harness: this.harnessOf(chatId),
+          model: state.model ?? null,
+          ...(state.sessionId ? { sessionId: state.sessionId } : {}),
+          origin: origin ?? 'user',
+          ...(localId !== undefined ? { localId } : {}),
+          ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+        });
     } catch (err) {
       if (!(err instanceof HistoryWriteError)) throw err;
       this.abandonTurnOnHistoryFailure(chatId, err);
