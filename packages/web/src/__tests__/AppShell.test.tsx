@@ -1249,6 +1249,12 @@ describe('AppShell', () => {
           headers: { 'content-type': 'application/json' },
         });
       }
+      if (u === '/api/settings') {
+        return new Response(
+          JSON.stringify({ preferences: { ...DEFAULT_PREFERENCES }, devices: [] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
       if (u.includes('/archive')) {
         return new Response(JSON.stringify({ error: 'nope' }), { status: 500 });
       }
