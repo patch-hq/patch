@@ -89,6 +89,9 @@ describe('short pairing code (spec/10 § Surface linking)', () => {
     const { parseShortCode } = await import('../src/pairing.js');
     expect(() => parseShortCode('7KQ')).toThrow(/six characters/);
     expect(() => parseShortCode('7KQ-M40')).toThrow(/never uses/);
+  });
+});
+
 describe('the release a joining machine fetches from', () => {
   const relay = { url: 'wss://relay.example', channel: 'ch', serverKey: 'pk' };
   it('rides a relayed code and comes back out', () => {
