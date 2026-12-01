@@ -48,7 +48,7 @@ describe('Settings → Chats → Account for titles and status', () => {
     );
     const select = screen.getByTestId('background-account-select') as HTMLSelectElement;
     expect(screen.getByTestId('background-account')).toHaveTextContent(
-      'Account for titles and status',
+      'Account for automatic jobs',
     );
     expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([
       ['auto', 'Automatic'],
