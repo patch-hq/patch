@@ -10,6 +10,7 @@ describe('welcomeSlots', () => {
       'phone',
     ]);
     expect(welcomeSlots({ local: true, canAskNotifications: true })).toEqual([
+      'machines',
       'providers',
       'permissions',
       'model',
