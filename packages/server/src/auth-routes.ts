@@ -577,14 +577,16 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       const label = parsed.data.label ?? parsed.data.clientType.replace('surface-', '');
       let created;
+      let superseded: string[];
       try {
-        created = signInStore.create(label, parsed.data.deviceId, now());
+        ({ request: created, superseded } = signInStore.create(label, parsed.data.deviceId, now()));
       } catch (e) {
         if (e instanceof TooManySignInRequestsError) {
           return reply.code(429).send({ error: e.message });
         }
         throw e;
       }
+      for (const id of superseded) deps.broadcast?.({ type: 'signin.resolved', id });
       deps.logger.info(SIGNIN_LOG_FIELDS(created.id), 'sign-in requested');
       deps.broadcast?.({
         type: 'signin.requested',
