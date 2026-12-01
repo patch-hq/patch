@@ -54,7 +54,7 @@ A bad or revoked token, or a `hello` naming a different device, closes the socke
   - `audio.transcript_final` once the user's words are in (`addressed: false` when Patch decided they weren't for it)
   - `audio.tts_chunk` when reply audio starts, `audio.tts_end` when it is complete
   - `audio.barge_in` when the user has spoken over the reply (below)
-  - `audio.error`
+  - `audio.error`. A frame carrying a field Patch no longer accepts (a device on an older protocol) is answered with `audio.error` code `client_too_old` and a close with code 4426, `client too old, update`; the device shows a distinct LED state and checks for a firmware update at once.
 
 Patch normalises reply audio to near full scale. How loud it plays and how it is shown are the device's business. Interruption is not: see below.
 
