@@ -149,7 +149,7 @@ describe('the server as the log of record', () => {
       for (let seq = 1; seq <= 5; seq++) t.link.emit(t.say(seq));
       t.link.emit(t.say(1)); // a resend
       await wait(250);
-      expect(t.link.sent).toEqual([]);
+      expect(t.link.sent.map((s) => s.event.type).filter((x) => x.startsWith('chat.'))).toEqual([]);
     } finally {
       await t.client.close();
       await t.built.app.close();

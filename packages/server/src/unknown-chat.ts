@@ -1,9 +1,9 @@
-// What to say about a chat the server's mirror does not hold.
+// What to say about a chat the server's chat index does not hold.
 //
-// The mirror is persisted (`chat-index.jsonl`) and loaded at start, so a chat the
-// server ever registered is in it whether or not its host has reconnected yet.
-// A chat it does not hold is one it has never registered: always 404. A known
-// chat whose host is away is answered from the mirror's status (`host_offline`).
+// The index is persisted (`chat-index.jsonl`) and loaded at start, so a chat the
+// server ever registered is in it whether or not its host has reconnected yet. A
+// chat it does not hold is one it has never registered: always 404. A known chat
+// whose host is away is answered from the index's status (`host_offline`).
 
 export interface UnknownChatReply {
   status: 404;

@@ -66,8 +66,6 @@ import {
   openSnoozeRecord,
   providerDescriptor,
   providerForModel,
-  forkPointIndex,
-  type BranchEntry,
   retiredModelNotice,
   modelSupportsEffort,
   ChatErrorCode,
@@ -8278,17 +8276,26 @@ export class Daemon {
    * chat worked, and past its tool timeout for a long one.
    */
   async submitInput(req: SendInputOptions): Promise<void> {
-    const key = `${req.chatId}\u0000${req.localId}`;
+    await this.untilAccepted(req.chatId, req.localId, () => this.sendInput(req));
+  }
+
+  /**
+   * Run `start` (a call that sends a message and runs its turn: `sendInput`, an
+   * edit, a side thread) and resolve once the host has accepted `localId`, or the
+   * call ends first (a refusal). The turn goes on afterwards.
+   */
+  async untilAccepted(chatId: string, localId: string, start: () => Promise<void>): Promise<void> {
+    const key = `${chatId}\u0000${localId}`;
     let accept!: () => void;
     const accepted = new Promise<void>((resolve) => (accept = resolve));
     this.inputAcceptWaiters.set(key, accept);
-    const run = this.sendInput(req);
+    const run = start();
     // After acceptance a failed run is the chat's own error; it must not also
     // surface as an unhandled rejection here.
     run.catch((err: unknown) => {
       this.opts.logger.warn(
-        { chatId: req.chatId, err: err instanceof Error ? err.message : String(err) },
-        'submitInput: the turn it started failed',
+        { chatId, err: err instanceof Error ? err.message : String(err) },
+        'untilAccepted: the turn it started failed',
       );
     });
     try {

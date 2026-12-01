@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { forkAt, sideAt } from './forkPointFromLog.js';
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-cap-'));
@@ -43,7 +44,7 @@ describe('capability gating in the chat core', () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, model: 'acp/gemini/gemini-3-pro' });
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: 0, message: 'edited', localId: 'l1' });
+    await forkAt(daemon, { chatId, seq: 0, message: 'edited', localId: 'l1' });
     expect(codes(events)).toEqual(['capability_unsupported']);
     expect(events.some((e) => e.type === 'chat.branches')).toBe(false);
   });
@@ -52,7 +53,7 @@ describe('capability gating in the chat core', () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, model: 'acp/gemini/gemini-3-pro' });
     events.length = 0;
-    await daemon.sideChat({ chatId, seq: 0, message: 'aside', localId: 'l1' });
+    await sideAt(daemon, { chatId, seq: 0, message: 'aside', localId: 'l1' });
     expect(codes(events)).toEqual(['capability_unsupported']);
   });
 
@@ -61,7 +62,7 @@ describe('capability gating in the chat core', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'q', localId: 'l1' });
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: 0, message: 'q2', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: 0, message: 'q2', localId: 'l2' });
     expect(codes(events)).not.toContain('capability_unsupported');
   });
 });

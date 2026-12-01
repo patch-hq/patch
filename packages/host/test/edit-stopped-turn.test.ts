@@ -14,6 +14,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend, type SdkRunOptions } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
+import { forkAt } from './forkPointFromLog.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -88,7 +89,7 @@ describe('spec/04 § Branching — editing a stopped turn Claude never persisted
     const stopped = userTurns(daemon, chatId).find((t) => t.content === 'second, stopped')!;
     events.length = 0;
     ctl.runs.length = 0;
-    await daemon.forkChat({ chatId, seq: stopped.seq, message: 'second, fixed', localId: 'l3' });
+    await forkAt(daemon, { chatId, seq: stopped.seq, message: 'second, fixed', localId: 'l3' });
 
     expect(errors(events)).toEqual([]);
     expect(branchCount(events)).toBe(2);
@@ -122,7 +123,7 @@ describe('spec/04 § Branching — editing a stopped turn Claude never persisted
     const third = userTurns(daemon, chatId).find((t) => t.content === 'third, stopped')!;
     events.length = 0;
     ctl.runs.length = 0;
-    await daemon.forkChat({ chatId, seq: third.seq, message: 'third, fixed', localId: 'l4' });
+    await forkAt(daemon, { chatId, seq: third.seq, message: 'third, fixed', localId: 'l4' });
 
     expect(errors(events)).toEqual([]);
     expect(branchCount(events)).toBe(2);
@@ -135,7 +136,7 @@ describe('spec/04 § Branching — editing a stopped turn Claude never persisted
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: 999, message: 'nope', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: 999, message: 'nope', localId: 'l2' });
 
     expect(errors(events)).toEqual(['fork_point_not_found']);
     expect(branchCount(events)).toBe(0);

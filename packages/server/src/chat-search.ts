@@ -1,6 +1,6 @@
 // Search across every chat on the account (spec/06 § Cross-chat toolset —
 // `patch_search_chats`). Answered from what the server already holds: the chat
-// mirror (name, folder, summary) and the transcripts that have passed through it.
+// index (name, folder, summary) and the transcripts that have passed through it.
 // A chat the server holds no transcript for is searched by metadata only, and
 // the answer says how many those were, so a miss is never read as "not there".
 

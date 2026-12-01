@@ -21,6 +21,7 @@ import { createMetaStore } from '../../host/src/meta.js';
 import { createMockSdkBackend } from '../../host/src/sdkBackend.js';
 import { createServerLink, type ServerLink } from '../../host/src/serverLink.js';
 import { Outbox } from '../../host/src/outbox.js';
+import { InboxCursor } from '../../host/src/inboxCursor.js';
 import { handleServerEvent } from '../../host/src/index.js';
 
 const silent = pino({ level: 'silent' });
@@ -82,6 +83,7 @@ async function twoHosts() {
       url: wsUrl,
       daemonKey,
       outbox: new Outbox({ path: join(home, 'outbox.jsonl'), logger: silent }),
+      inbox: new InboxCursor(join(home, 'inbox.json')),
       clientVersion: '0.0.0-test',
       logger: silent,
       backoffSchedule: [20, 20, 20],

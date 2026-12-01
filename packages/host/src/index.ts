@@ -9064,28 +9064,32 @@ export async function handleServerEvent(
       }
       case 'chat.fork_request': {
         // spec/04 § Branching: edit a user turn — fork a new track from it.
-        await daemon.forkChat({
-          chatId: event.chatId,
-          seq: event.seq,
-          message: event.message,
-          localId: event.localId,
-          ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
-          ...(event.disabledTools !== undefined ? { disabledTools: event.disabledTools } : {}),
-          ...(event.forkPoint !== undefined ? { forkPoint: event.forkPoint } : {}),
-        });
+        await daemon.untilAccepted(event.chatId, event.localId, () =>
+          daemon.forkChat({
+            chatId: event.chatId,
+            seq: event.seq,
+            message: event.message,
+            localId: event.localId,
+            ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
+            ...(event.disabledTools !== undefined ? { disabledTools: event.disabledTools } : {}),
+            ...(event.forkPoint !== undefined ? { forkPoint: event.forkPoint } : {}),
+          }),
+        );
         return;
       }
       case 'chat.side_request': {
         // spec/04 § Side threads: a side message off this turn — its own track,
         // sharing the prefix up to and including it.
-        await daemon.sideChat({
-          chatId: event.chatId,
-          seq: event.seq,
-          message: event.message,
-          localId: event.localId,
-          ...(event.branchId !== undefined ? { branchId: event.branchId } : {}),
-          ...(event.forkPoint !== undefined ? { forkPoint: event.forkPoint } : {}),
-        });
+        await daemon.untilAccepted(event.chatId, event.localId, () =>
+          daemon.sideChat({
+            chatId: event.chatId,
+            seq: event.seq,
+            message: event.message,
+            localId: event.localId,
+            ...(event.branchId !== undefined ? { branchId: event.branchId } : {}),
+            ...(event.forkPoint !== undefined ? { forkPoint: event.forkPoint } : {}),
+          }),
+        );
         return;
       }
       case 'chat.branch_switch_request': {

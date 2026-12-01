@@ -8,8 +8,8 @@ import { EPOCH, newLink } from './host-link-fixture.js';
 
 class FakeSocket extends EventEmitter {
   send(): void {}
-  close(): void {
-    this.emit('close');
+  close(code = 1000, reason = ''): void {
+    this.emit('close', code, Buffer.from(reason));
   }
 }
 

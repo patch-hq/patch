@@ -16,7 +16,9 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { createServerLink } from '../src/serverLink.js';
 import { Outbox } from '../src/outbox.js';
+import { InboxCursor } from '../src/inboxCursor.js';
 import { createClaudeSessionProbe } from '../src/history.js';
+import { sideAt } from './forkPointFromLog.js';
 
 const silent = pino({ level: 'silent' });
 const dirs: string[] = [];
@@ -75,7 +77,7 @@ describe("an entry's branch, for the server's record", () => {
       seq: number;
     };
     events.length = 0;
-    await daemon.sideChat({ chatId, seq: first.seq, message: 'aside', localId: 'S1' });
+    await sideAt(daemon, { chatId, seq: first.seq, message: 'aside', localId: 'S1' });
     await settle();
     const side = daemon.branchesEvent(chatId).branches.find((b) => b.sideThread === true)!;
     expect(side).toBeDefined();
@@ -134,6 +136,7 @@ describe('the server link and entry branches', () => {
         path: join(tmp('record-branches-outbox-'), 'outbox.jsonl'),
         logger: silent,
       }),
+      inbox: new InboxCursor(join(tmp('record-branches-inbox-'), 'inbox.json')),
       backoffSchedule: [60_000],
       heartbeatIntervalMs: 60_000,
       wsFactory: () => {
@@ -150,8 +153,7 @@ describe('the server link and entry branches', () => {
       accountId: 'a',
       surfaceId: 'h1',
       hosts: [],
-      hostOutbox: true,
-      recordComplete: true,
+      protocol: 2,
       ...greeting,
     });
     s.sent.length = 0;
@@ -161,17 +163,8 @@ describe('the server link and entry branches', () => {
   const sentEvents = (s: FakeSocket): unknown[] =>
     s.sent.map((f) => (f['type'] === 'host.outbox' ? f['event'] : f));
 
-  it('a server that keeps branches is sent them, and says so', async () => {
-    const { link, s } = await linkWith({ recordBranches: true });
-    expect(link.keepsBranches()).toBe(true);
-    link.send(say);
-    expect(sentEvents(s)).toEqual([say]);
-    await link.close();
-  });
-
-  it("an older server is sent the entry without its branch, and a permission request's branch stays", async () => {
+  it('sends an entry with its branch, and a permission request keeps its own', async () => {
     const { link, s } = await linkWith({});
-    expect(link.keepsBranches()).toBe(false);
     link.send(say);
     const request = {
       type: 'chat.permission_request',
@@ -182,9 +175,7 @@ describe('the server link and entry branches', () => {
       branchId: 'b1',
     } as WireEvent;
     link.send(request);
-    const { branchId: _b, ...bare } = say as WireEvent & { branchId: string };
-    void _b;
-    expect(sentEvents(s)).toEqual([bare, request]);
+    expect(sentEvents(s)).toEqual([say, request]);
     await link.close();
   });
 });

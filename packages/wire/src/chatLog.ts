@@ -249,7 +249,7 @@ export const HOST_OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
 /**
  * What the server sends a host through its inbox (spec/01 § Host inbox): what a
  * person said or decided that must reach the chat's host however long it takes — a
- * message, the answer to a question or approval the chat is waiting on, a change
+ * message (or an edit or side thread, which is one), the answer to a question or approval the chat is waiting on, a change
  * to the chat's own state (archive, snooze, pin, hide, track, model, account,
  * settings) — and the notice that replaced a message that expired. Written to the
  * server's disk and numbered before the surface is told it was accepted. Every
@@ -260,6 +260,8 @@ export const HOST_OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
 export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'chat.input',
   'chat.permission_response',
+  'chat.fork_request',
+  'chat.side_request',
   'chat.archive_request',
   'chat.snooze_request',
   'chat.snooze_back_clear_request',

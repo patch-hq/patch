@@ -226,7 +226,7 @@ export interface ChatRoutesDeps {
 }
 
 export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
-  // A chat the mirror does not hold was never registered: 404.
+  // A chat the index does not hold was never registered: 404.
   const sendUnknownChat = (reply: FastifyReply, chatId: string): FastifyReply => {
     const { status, body } = unknownChatReply(chatId);
     return reply.code(status).send(body);
@@ -2431,7 +2431,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   // ---- DELETE /api/chats/:id ----
   // Recoverable SOFT-DELETE (spec/04 § Lifecycle, spec/14 § Chat lifecycle):
   // forwards a stop + `chat.delete_request{deleted:true}` to the host and
-  // flips the registry mirror to `deleted` so the chat leaves the active list
+  // flips the registry to `deleted` so the chat leaves the active list
   // and appears under the sidebar's Deleted section. NOT a hard removal — the
   // on-disk transcript is untouched and the chat can be restored (POST
   // /api/chats/:id/restore).

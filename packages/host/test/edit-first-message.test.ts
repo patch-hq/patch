@@ -14,6 +14,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
+import { forkAt } from './forkPointFromLog.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -74,7 +75,7 @@ describe('spec/04 § Branching — editing the first message', () => {
     const first = userMessages(replay(daemon, chatId))[0]!;
 
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: first.seq, message: 'first, rephrased', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: first.seq, message: 'first, rephrased', localId: 'l2' });
 
     expect(errors(events)).toEqual([]);
     expect(branchCount(events)).toBe(2);
@@ -87,11 +88,11 @@ describe('spec/04 § Branching — editing the first message', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const first = userMessages(replay(daemon, chatId))[0]!;
-    await daemon.forkChat({ chatId, seq: first.seq, message: 'edit one', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: first.seq, message: 'edit one', localId: 'l2' });
 
     const edited = userMessages(replay(daemon, chatId))[0]!;
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: edited.seq, message: 'edit two', localId: 'l3' });
+    await forkAt(daemon, { chatId, seq: edited.seq, message: 'edit two', localId: 'l3' });
 
     expect(errors(events)).toEqual([]);
     expect(branchCount(events)).toBe(3);
@@ -104,7 +105,7 @@ describe('spec/04 § Branching — editing the first message', () => {
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const first = userMessages(replay(daemon, chatId))[0]!;
 
-    await daemon.forkChat({ chatId, seq: first.seq, message: 'first, rephrased', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: first.seq, message: 'first, rephrased', localId: 'l2' });
 
     // Resuming the parent here would carry the original first message and its
     // whole conversation into the "empty" track.
@@ -120,7 +121,7 @@ describe('spec/04 § Branching — editing the first message', () => {
 
     // Nothing was persisted, so the surface still shows the message at seq 0.
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: 0, message: 'first, rephrased', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: 0, message: 'first, rephrased', localId: 'l2' });
 
     expect(errors(events)).toEqual([]);
     expect(branchCount(events)).toBe(2);
@@ -137,7 +138,7 @@ describe('spec/04 § Branching — editing the first message', () => {
     await running;
 
     events.length = 0;
-    await daemon.forkChat({ chatId, seq: 5, message: 'nope', localId: 'l2' });
+    await forkAt(daemon, { chatId, seq: 5, message: 'nope', localId: 'l2' });
 
     expect(errors(events)).toEqual(['fork_point_not_found']);
     expect(branchCount(events)).toBe(0);

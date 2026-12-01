@@ -18,6 +18,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
 import { asServerSees } from './serverView.js';
+import { forkAt, sideAt } from './forkPointFromLog.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -132,8 +133,8 @@ describe('spec/04 § Branching — parallel branches', () => {
           inFlight--;
         }
       })();
-    const a = daemon.sideChat({ chatId, seq: firstTurn.seq, message: 'side A', localId: 'a' });
-    const b = daemon.sideChat({ chatId, seq: firstTurn.seq, message: 'side B', localId: 'b' });
+    const a = sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'side A', localId: 'a' });
+    const b = sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'side B', localId: 'b' });
     await Promise.all([a, b]);
     expect(peak).toBe(2);
 
@@ -159,7 +160,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     events.length = 0;
-    const sidePromise = daemon.sideChat({
+    const sidePromise = sideAt(daemon, {
       chatId,
       seq: firstTurn.seq,
       message: '[[sensitive-file-permission]] please',
@@ -198,7 +199,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
-    const sidePromise = daemon.sideChat({
+    const sidePromise = sideAt(daemon, {
       chatId,
       seq: firstTurn.seq,
       message: 'a long side thread',
@@ -225,7 +226,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     // The active branch is idle; only a side branch is working.
     expect(lastState(events).activity).toBe('idle');
 
-    const sidePromise = daemon.sideChat({
+    const sidePromise = sideAt(daemon, {
       chatId,
       seq: firstTurn.seq,
       message: 'side work',
@@ -246,7 +247,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
-    await daemon.sideChat({
+    await sideAt(daemon, {
       chatId,
       seq: firstTurn.seq,
       message: 'name me please',
@@ -266,7 +267,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
-    const sidePromise = daemon.sideChat({
+    const sidePromise = sideAt(daemon, {
       chatId,
       seq: firstTurn.seq,
       message: 'side work',
@@ -292,7 +293,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
-    await daemon.sideChat({
+    await sideAt(daemon, {
       chatId,
       seq: firstTurn.seq,
       message: 'go find out something',
@@ -304,7 +305,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     // on the side branch's own track.
     const sideFirstTurn = replies(replay(daemon, chatId, sideBranchId)).at(-1)!;
 
-    await daemon.sideChat({
+    await sideAt(daemon, {
       chatId,
       branchId: sideBranchId,
       seq: sideFirstTurn.seq,
@@ -334,7 +335,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     events.length = 0;
-    await daemon.sideChat({
+    await sideAt(daemon, {
       chatId,
       branchId: 'no-such-branch',
       seq: firstTurn.seq,
@@ -355,7 +356,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
-    await daemon.sideChat({ chatId, seq: firstTurn.seq, message: 'hi', localId: 's1' });
+    await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'hi', localId: 's1' });
     const sideBranchId = metaStore.read(chatId)!.branches![1]!.branchId;
 
     daemon.renameBranch(chatId, sideBranchId, 'My Own Name');
@@ -411,7 +412,7 @@ describe('spec/04 § Send back', () => {
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
-    await daemon.sideChat({
+    await sideAt(daemon, {
       chatId,
       seq: firstTurn.seq,
       message: 'go find out something',
@@ -482,7 +483,7 @@ describe('spec/04 § Branching — edit forks are unchanged', () => {
     const mainSessionId = metaStore.read(chatId)!.sessionId;
 
     events.length = 0;
-    await daemon.forkChat({
+    await forkAt(daemon, {
       chatId,
       seq: firstTurn.seq,
       message: 'edited question',
