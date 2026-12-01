@@ -96,7 +96,14 @@ function CallGroup(): JSX.Element {
           onChange={(next) => void patchShared('call mode', { callMode: next })}
         />
       </Row>
-      {callMode === 'proxy' ? <VoiceAgentRows /> : <DirectCallRows />}
+      {callMode === 'proxy' ? (
+        <>
+          <VoiceAgentRows />
+          <StartMessagesRow />
+        </>
+      ) : (
+        <DirectCallRows />
+      )}
       <Row title="Pause when quiet for" testid="pause-when-quiet-row">
         <Pills
           label="Pause when quiet for"
@@ -113,6 +120,24 @@ function CallGroup(): JSX.Element {
         />
       </Row>
     </Group>
+  );
+}
+
+/** How many of the chat's last messages the voice agent starts a call knowing (spec/07 § Keeping voice and text as one conversation). */
+function StartMessagesRow(): JSX.Element {
+  const value = usePreferencesStore((s) => s.preferences.voiceStartMessages);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  return (
+    <Row title="Messages the voice starts with" testid="voice-start-messages-row">
+      <PositiveNumberInput
+        value={value}
+        integer
+        ariaLabel="Messages the voice starts with"
+        testid="voice-start-messages"
+        disabled={!loaded}
+        onCommit={(next) => void patchShared('voice start messages', { voiceStartMessages: next })}
+      />
+    </Row>
   );
 }
 

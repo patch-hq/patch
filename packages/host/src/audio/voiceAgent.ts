@@ -345,9 +345,6 @@ export interface VoiceAgentLink {
 /** The longest any one of the last messages is shown, so one giant report cannot swamp a call. */
 export const START_MESSAGE_MAX_CHARS = 8_000;
 
-/** How many of the chat's last messages are given in full. */
-export const START_RECENT_MESSAGES = 4;
-
 /** One message as the start context shows it. */
 export interface StartMessage {
   role: 'user' | 'assistant';
@@ -360,27 +357,17 @@ export interface StartFacts {
   name: string | null;
   goal: string | null;
   openQuestions: string[];
-  /** The last {@link START_RECENT_MESSAGES} messages, oldest first. */
+  /** The chat's last messages (`voiceStartMessages`), oldest first. */
   recent: StartMessage[];
-  /** Everything before them, oldest first: what the summary is written from. */
-  earlier: StartMessage[];
 }
 
 /** The instant part of the start context. */
-export function startContextText(
-  facts: StartFacts,
-  /** The stored summary of `facts.earlier` (voiceSummary.ts); null when none has been written yet. */
-  summary: string | null,
-  now: number,
-): string {
+export function startContextText(facts: StartFacts, now: number): string {
   const lines = ['THE CHAT AS IT STANDS', `It is now ${spokenNow(now, accountTimeZone())}.`];
   lines.push(`Chat: ${facts.name ?? 'not named yet'}`);
   if (facts.goal) lines.push(`Goal: ${facts.goal}`);
   if (facts.openQuestions.length > 0) {
     lines.push('Questions to the user still open:', ...facts.openQuestions.map((q) => `- ${q}`));
-  }
-  if (summary !== null) {
-    lines.push(`Catch-up on everything before the last messages: ${summary}`);
   }
   if (facts.recent.length === 0) {
     lines.push('The chat has no messages yet.');

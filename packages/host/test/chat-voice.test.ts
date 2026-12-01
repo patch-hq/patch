@@ -82,7 +82,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
   const ledger = createVoiceLedger(join(home, 'voice-usage.jsonl'));
   const onCosted = vi.fn();
   const byId = new Map<string, VoiceSessionLike>();
-  const storedSummary = vi.fn(async (_chatId: string): Promise<string | null> => null);
+  const startMessages = vi.fn(() => 10);
   const retargeted: Array<[string, string]> = [];
   const listing: ChatEntry[] = [];
   const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
@@ -112,7 +112,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
     daemon,
     sessionsOnChat: (chatId) => open.filter((s) => s.getCurrentChatId() === chatId),
     sessionById: (sessionId) => byId.get(sessionId),
-    summaryForCall: storedSummary,
+    startMessages,
     lookup: createChatLookup({
       listChats: async () => listing,
       listOpenChats: async () => listing.filter((c) => c.status !== 'archived'),
@@ -142,7 +142,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
     holdTurns,
     releaseTurns: () => release(),
     byId,
-    storedSummary,
+    startMessages,
     retargeted,
     listing,
     peekChat,
@@ -628,28 +628,22 @@ describe('chat voice glue', () => {
     ).toMatchObject({ ok: true });
   });
 
-  it('start context: the last messages in full and the stored summary of the rest, with no waiting', async () => {
-    const { daemon, folder, glue, storedSummary } = setup();
+  it("start context: the chat's last N messages in full, N from the setting, and no summary", async () => {
+    const { daemon, folder, glue, startMessages } = setup();
     const chatId = await daemon.spawnChat({ folder });
     for (const m of ['one', 'two', 'three']) {
       await daemon.sendInput({ chatId, message: m, localId: randomUUID() });
     }
-    storedSummary.mockResolvedValue('They sent one and two.');
-    const context = await glue.link.startContext(chatId);
-    expect(context).toContain('User: three');
+    startMessages.mockReturnValue(2); // the last message and its reply
+    const last = await glue.link.startContext(chatId);
+    expect(last).toContain('User: three');
+    expect(last).not.toContain('User: two');
     // Every open chat rides along with the chat's own state.
-    expect(context).toContain('ACTIVE CHATS (');
-    expect(context).not.toContain('User: one');
-    expect(context).toContain(
-      'Catch-up on everything before the last messages: They sent one and two.',
-    );
-    expect(storedSummary).toHaveBeenCalledWith(chatId);
-  });
-
-  it('a chat with no stored summary yet starts without one', async () => {
-    const { daemon, folder, glue } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    expect(await glue.link.startContext(chatId)).not.toContain('Catch-up');
+    expect(last).toContain('ACTIVE CHATS (');
+    expect(last).not.toContain('Catch-up');
+    startMessages.mockReturnValue(10);
+    const all = await glue.link.startContext(chatId);
+    for (const m of ['one', 'two', 'three']) expect(all).toContain(`User: ${m}`);
   });
 
   it('costs a call on its voice engine alone, leaves the line in the chat, and records it', async () => {

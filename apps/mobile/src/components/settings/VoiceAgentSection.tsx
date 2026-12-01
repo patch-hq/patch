@@ -44,6 +44,8 @@ import {
   providerAttentionLines,
   TtsBackendId,
   TTS_BACKEND_LABEL,
+  VOICE_START_MESSAGES_MIN,
+  VOICE_START_MESSAGES_MAX,
 } from '@patch/wire';
 import type { AccountPreferences } from '../../api/rest';
 import { accountKeys, useAccountKeys } from '../../lib/accountKeys';
@@ -728,7 +730,23 @@ export function CallSection(): React.ReactElement {
               />
             </Row>
             {data.preferences.callMode === 'proxy' ? (
-              <VoiceAgentRows preferences={data.preferences} />
+              <>
+                <VoiceAgentRows preferences={data.preferences} />
+                <Row
+                  title="Messages the voice starts with"
+                  testID="voice-start-messages-row"
+                  right={
+                    <CountField
+                      value={data.preferences.voiceStartMessages}
+                      testID="voice-start-messages"
+                      label="Messages the voice starts with"
+                      onCommit={(next) =>
+                        void patchShared('Voice start messages', { voiceStartMessages: next })
+                      }
+                    />
+                  }
+                />
+              </>
             ) : (
               <DirectCallRows devices={data.devices} preferences={data.preferences} />
             )}
@@ -750,6 +768,50 @@ export function CallSection(): React.ReactElement {
         )}
       </WithSettings>
     </SettingsSection>
+  );
+}
+
+/** A whole-number field: commits a positive whole number when it loses focus. */
+function CountField({
+  value,
+  testID,
+  label,
+  onCommit,
+}: {
+  value: number;
+  testID: string;
+  label: string;
+  onCommit: (next: number) => void;
+}): React.ReactElement {
+  const [draft, setDraft] = React.useState(String(value));
+  React.useEffect(() => setDraft(String(value)), [value]);
+  return (
+    <Field
+      testID={testID}
+      accessibilityLabel={label}
+      value={draft}
+      onChangeText={setDraft}
+      keyboardType="number-pad"
+      style={{ width: 88, textAlign: 'center' }}
+      onBlur={() => {
+        const next = Number(draft.trim());
+        if (next === value) return;
+        if (
+          !Number.isInteger(next) ||
+          next < VOICE_START_MESSAGES_MIN ||
+          next > VOICE_START_MESSAGES_MAX
+        ) {
+          useUiStore
+            .getState()
+            .pushError(
+              `${label} must be a whole number from ${VOICE_START_MESSAGES_MIN} to ${VOICE_START_MESSAGES_MAX}.`,
+            );
+          setDraft(String(value));
+          return;
+        }
+        onCommit(next);
+      }}
+    />
   );
 }
 
