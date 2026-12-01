@@ -2066,12 +2066,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
               }
               if (newest >= 0 && held[newest]!.turnFailed === true) {
                 const list = ownTimeline(event.chatId);
+                const failed = list[newest]!;
                 list[newest] = {
-                  ...list[newest]!,
+                  ...failed,
                   turnFailed: false,
                   turnErrorMessage: undefined,
                   turnFailedSeq: undefined,
                 };
+                // The failure is history, not noise: keep it as its own row so
+                // an automatic continue cannot make the error vanish unseen.
+                if (failed.turnFailedSeq !== undefined && failed.turnErrorMessage !== undefined) {
+                  list.push({
+                    seq: failed.turnFailedSeq,
+                    kind: 'error',
+                    errorCode: 'sdk_error',
+                    content: failed.turnErrorMessage,
+                    at: Date.now(),
+                  });
+                }
               }
             }
           }

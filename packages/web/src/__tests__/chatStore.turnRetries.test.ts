@@ -337,6 +337,9 @@ describe('chatStore — a failed mark does not outlive the turn running again', 
     expect(userBubbles()[0]?.turnFailed).toBe(true);
     stateAt('running', 11);
     expect(userBubbles()[0]?.turnFailed).toBe(false);
+    // The error stays visible as its own row after an automatic continue.
+    const rows = useChatStore.getState().timelines['c1'] ?? [];
+    expect(rows.some((e) => e.kind === 'error' && e.errorCode === 'sdk_error')).toBe(true);
   });
 
   it('keeps the mark while the chat stays errored', () => {
