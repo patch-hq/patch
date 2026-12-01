@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { continueOwedTurnMessage, Daemon } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
@@ -27,6 +27,8 @@ const SPEND_LIMIT =
   "Claude Code returned an error result: You've hit your monthly spend limit · " +
   'raise it at claude.ai/settings/usage?from=cc_cli_limit_message';
 const PROMPT = 'fourth review: check the migration';
+/** The one message Continue sends, on every path (spec/12 § Continue). */
+const CONTINUE = 'Continue';
 
 /** What each run does: its envelopes, then how it ends. */
 type Script = { out: SdkEnvelope[]; end: 'ok' | 'limit' | 'error' | 'overload' | 'lost' | 'hang' };
@@ -120,7 +122,7 @@ describe('an owed turn resumed after a usage limit', () => {
     expect(daemon.resumeAllRateLimited()).toBe(1);
     await settle();
 
-    const continued = continueOwedTurnMessage('limit');
+    const continued = CONTINUE;
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, continued]);
     expect(runs[2]?.resumeSessionId).toBe('sess-1');
     // The record: the original once, then the continue message as one new entry.
@@ -145,7 +147,7 @@ describe('an owed turn resumed after a usage limit', () => {
     daemon.shutdown();
   });
 
-  it('a continue that lands on a session the provider has lost gives the fresh one the original, still recorded once', async () => {
+  it('a continue that lands on a session the provider has lost says so and sends nothing more', async () => {
     const { daemon, runs, events } = await cutTurn([
       FIRST,
       CUT_MID_TURN,
@@ -156,9 +158,10 @@ describe('an owed turn resumed after a usage limit', () => {
     daemon.resumeAllRateLimited();
     await settle(500);
 
-    expect(sentToModel(runs)).toEqual(['hi', PROMPT, continueOwedTurnMessage('limit'), PROMPT]);
-    expect(runs[3]?.resumeSessionId).toBeUndefined();
-    expect(recorded(events).filter((c) => c === PROMPT)).toHaveLength(1);
+    // The original prompt is not handed to a fresh session behind the user's back.
+    expect(sentToModel(runs)).toEqual(['hi', PROMPT, CONTINUE]);
+    expect(recorded(events)).toEqual(['hi', PROMPT, CONTINUE]);
+    expect(events.some((e) => e.type === 'chat.error')).toBe(true);
     daemon.shutdown();
   });
 });
@@ -173,9 +176,24 @@ describe('an owed turn retried after a transient error', () => {
     ]);
     await vi.advanceTimersByTimeAsync(15_000);
 
-    const continued = continueOwedTurnMessage('error');
+    const continued = CONTINUE;
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, continued]);
     expect(recorded(events)).toEqual(['hi', PROMPT, continued]);
+    daemon.shutdown();
+  });
+
+  it('shows every attempt as its own Continue and keeps the original once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { daemon, runs, events } = await cutTurn([
+      FIRST,
+      { out: CUT_MID_TURN.out, end: 'error' },
+      { out: CUT_MID_TURN.out, end: 'error' },
+      { out: [], end: 'ok' },
+    ]);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(sentToModel(runs)).toEqual(['hi', PROMPT, CONTINUE, CONTINUE]);
+    expect(recorded(events)).toEqual(['hi', PROMPT, CONTINUE, CONTINUE]);
     daemon.shutdown();
   });
 
@@ -303,7 +321,7 @@ describe('an owed turn after a host restart', () => {
     second.hydrate();
     await settle(400);
 
-    const continued = continueOwedTurnMessage('restart');
+    const continued = CONTINUE;
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, continued]);
     expect(recorded(events).filter((c) => c === PROMPT)).toHaveLength(1);
     expect(recorded(events).at(-1)).toBe(continued);
@@ -330,13 +348,5 @@ describe('an owed turn after a host restart', () => {
     expect(recorded(events).filter((c) => c === PROMPT)).toHaveLength(1);
     void chatId;
     second.shutdown();
-  });
-});
-
-describe('continueOwedTurnMessage', () => {
-  it('quotes the end of what the user received so the agent resumes from it', () => {
-    const m = continueOwedTurnMessage('error', 'a slow romance about');
-    expect(m).toContain('cut off by an error');
-    expect(m).toContain('"…a slow romance about"');
   });
 });

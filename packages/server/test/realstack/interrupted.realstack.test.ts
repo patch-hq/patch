@@ -108,3 +108,26 @@ check(
     expect(st.received().filter((r) => r.text === ORIGINAL)).toHaveLength(1);
   },
 );
+
+check(
+  'I4',
+  'auto-continue on and a surface pressing Continue at the same moment: one Continue reaches the provider',
+  TODOIST.interrupted,
+  async (c) => {
+    const { st } = c;
+    await st.setSetting({ autoContinueInterrupted: true });
+    const { s, chat } = await cutOffTurn(c);
+    s.pressContinue(chat);
+    s.pressContinue(chat);
+    await until('the provider to receive the Continue', 60_000, () => st.received().length >= 2);
+    await waitStatus(s, chat, 'idle', 45_000);
+    await sleep(3_000);
+    const page = await s.history(chat);
+    const continues = page.entries.filter(
+      (e) => e['type'] === 'chat.message' && e['role'] === 'user' && e['content'] !== ORIGINAL,
+    );
+    expect(continues, 'one visible Continue in the record').toHaveLength(1);
+    expect(continues[0]?.['content']).toBe('Continue');
+    expect(st.received().map((r) => r.text)).toEqual([ORIGINAL, 'Continue']);
+  },
+);

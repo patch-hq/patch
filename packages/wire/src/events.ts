@@ -4945,6 +4945,12 @@ export const ChatSettingsEvent = z
 export type ChatSettingsEvent = z.infer<typeof ChatSettingsEvent>;
 
 /**
+ * The one message Continue sends (spec/12 § Continue): visible in the chat,
+ * the same on every surface and every path that carries a cut-off turn on.
+ */
+export const CONTINUE_TEXT = 'Continue';
+
+/**
  * Surface → server → host: Continue on an interrupted turn (spec/12 §
  * Continue). The host carries the turn on through a visible message in the
  * chat; nothing is added to it unseen.

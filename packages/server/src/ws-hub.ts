@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // WebSocket hub at /ws — surface auth gate + host relay.
 //
 // Per spec/01 + spec/03 + spec/10:
@@ -196,7 +197,6 @@ const DETAIL_LEVEL_EVENT_TYPES = new Set<WireEvent['type']>([
 const OUTAGE_RELEVANCE_MS = 24 * 60 * 60 * 1000;
 
 /** The surface id the server's own automatic Continue is sent as. */
-const AUTO_CONTINUE_SURFACE_ID = 'server-auto-continue';
 
 export interface WsHubDeps {
   logger: Logger;
@@ -856,6 +856,35 @@ export class WsHub {
   broadcastChatState(event: Extract<WireEvent, { type: 'chat.state' }>): void {
     const wire = encode(event);
     for (const conn of this.allConns()) conn.socket.send(wire);
+  }
+
+  /** The label the server's own sends to a host carry, in place of a surface's. */
+  private readonly serverSurfaceId = `server-${randomUUID()}`;
+  /** Chats a Continue has been sent for during their current interruption. */
+  private readonly continueForwarded = new Set<string>();
+
+  /**
+   * Relay a Continue to the chat's host: only for a chat the server reads as
+   * Interrupted (or Failed, for the error row's Continue), and once per
+   * interruption, so a surface's press and the automatic setting racing each
+   * other send one.
+   */
+  forwardContinue(chatId: string, surfaceId: string): boolean {
+    const row = this.deps.chatRegistry.get(chatId);
+    const state = row?.chatStatus?.state;
+    if (state !== 'interrupted' && state !== 'failed') {
+      this.deps.logger.info({ chatId, state }, 'continue: the chat is not interrupted; dropped');
+      return false;
+    }
+    if (this.continueForwarded.has(chatId)) return false;
+    this.continueForwarded.add(chatId);
+    const event = { type: 'chat.continue_request', chatId } as const;
+    if (surfaceId === this.serverSurfaceId && row?.hostId !== undefined) {
+      this.deps.hostLink.sendTo(row.hostId, surfaceId, event);
+    } else {
+      this.deps.hostLink.send(surfaceId, event);
+    }
+    return true;
   }
 
   constructor(private readonly deps: WsHubDeps) {
@@ -2166,8 +2195,13 @@ export class WsHub {
         this.relayToHost(conn, event, slog);
         return;
       }
+      case 'chat.continue_request': {
+        // spec/12 § Continue: one entry for every surface, and the server alone
+        // decides whether it goes on to the host.
+        this.forwardContinue(event.chatId, conn.surfaceId);
+        return;
+      }
       case 'chat.stop_request':
-      case 'chat.continue_request':
       case 'chat.tool_cancel_request':
       case 'chat.unqueue_request':
       case 'chat.resume_now_request':
@@ -2615,20 +2649,14 @@ export class WsHub {
       // Server-owned links (spec/04 § Provider switches): a host never sends them.
       if (row?.continuedFrom !== undefined) event = { ...event, continuedFrom: row.continuedFrom };
       if (row?.continuedIn !== undefined) event = { ...event, continuedIn: row.continuedIn };
-      // spec/12 § Continue: with automatic continue on, an interrupted turn
-      // carries on as soon as the host reports it.
-      if (
-        chatStatus?.state === 'interrupted' &&
-        event.interrupted === true &&
-        this.deps.autoContinueInterrupted?.() === true
-      ) {
-        const hostId = this.deps.chatRegistry.get(event.chatId)?.hostId;
-        if (hostId !== undefined) {
-          this.deps.hostLink.sendTo(hostId, AUTO_CONTINUE_SURFACE_ID, {
-            type: 'chat.continue_request',
-            chatId: event.chatId,
-          });
+      // spec/12 § Continue: with automatic continue on, the server alone sends
+      // it, once per interruption, as soon as the host reports it.
+      if (chatStatus?.state === 'interrupted' && event.interrupted === true) {
+        if (this.deps.autoContinueInterrupted?.() === true) {
+          this.forwardContinue(event.chatId, this.serverSurfaceId);
         }
+      } else if (chatStatus !== undefined) {
+        this.continueForwarded.delete(event.chatId);
       }
     }
     // The latest subagent status of each chat, so a page of history can restate

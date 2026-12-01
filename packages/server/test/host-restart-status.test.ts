@@ -387,7 +387,26 @@ describe('host restart statuses', () => {
     );
     send(back.ws, interrupted('c1'));
     await back.log.until(() => back.log.has('chat.continue_request'), 'auto continue at host');
+    // Another report of the same interruption, and a surface pressing Continue
+    // at the same moment, add nothing: one Continue reaches the host.
+    send(back.ws, interrupted('c1'));
+    s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(back.log.frames.filter((f) => f.type === 'chat.continue_request')).toHaveLength(1);
     back.ws.close();
+  });
+
+  it('drops a Continue for a chat that is not interrupted', async () => {
+    const s = await surface();
+    const h = await host();
+    await s.log.until(() => s.log.has('host.online'), 'host.online');
+    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
+    send(h.ws, running('c1'));
+    await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
+    s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(h.log.has('chat.continue_request')).toBe(false);
+    h.ws.close();
   });
 });
 

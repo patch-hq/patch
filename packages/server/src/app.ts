@@ -2434,6 +2434,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   // ---- chat REST routes ----
   registerChatRoutes(app, {
+    continueChat: (chatId, surfaceId) => wsHub.forwardContinue(chatId, surfaceId),
     logger: log.child({ component: 'chat-routes' }),
     registry,
     hostLink,

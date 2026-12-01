@@ -79,7 +79,7 @@ Host restarting is a planned gap: the host said it was restarting (`host.restart
 
 ### Continue
 
-An interrupted chat shows an inline "Turn interrupted" line where the turn stopped and a Continue action on every surface (`chat.continue_request`). Continue reopens the chat's provider session through the provider's own resume where its adapter declares one, then sends a visible message asking the agent to carry on, which reads in the chat like any other message. No provider can carry on a cut-off turn without a new prompt, so the message is always sent, and it is always one the user can see. Nothing is added to the turn unseen. Automatic continue is a user setting (Settings → Agent behaviour): with it on, the host continues each interrupted turn the same way as soon as it is back. A turn that was only queued never began, and is sent as it was. The host reports a cut-off turn as a fact, `interrupted` on its `chat.state`, writes the inline line into the chat's record once, and keeps reporting it across further restarts until the chat is continued or another turn starts. A Continue for a chat that is no longer interrupted does nothing. An until-complete snooze (`04-chats-and-folders.md` § Snooze) keeps waiting while a chat is interrupted, as the turn it waits on may still come back. An agent's background child has no one watching it and its parent is waiting on its result, so the host continues it as soon as it is back, whatever the setting, unless it has finished or been paused.
+An interrupted chat shows an inline "Turn interrupted" line where the turn stopped and a Continue action on every surface. Continue is one request, `chat.continue_request`, sent the same way from web, mobile (the error row included) and `patch chats continue`; its message is always the one word "Continue", visible in the chat like any other message, and nothing is added to the turn unseen. Where the provider's adapter declares `resume`, the message goes into the chat's own saved session, so the agent carries on with its memory of the cut-off turn; where it does not, the same "Continue" is sent as an ordinary turn. The original message is never sent again. The server alone decides whether a Continue goes on to the host: only for a chat it reads as Interrupted (or Failed, for the error row), and once per interruption, so a press and the automatic setting racing each other send one. Automatic continue is a user setting (Settings → Agent behaviour), off by default: with it on, the server sends the Continue the moment the host reports the interruption; the host never starts one itself. A turn that was only queued never began, and is sent as it was. The host reports a cut-off turn as a fact, `interrupted` on its `chat.state`, writes the inline line into the chat's record once, and keeps reporting it across further restarts until the chat is continued or another turn starts. A Continue for a chat that is not interrupted does nothing. An until-complete snooze (`04-chats-and-folders.md` § Snooze) keeps waiting while a chat is interrupted, as the turn it waits on may still come back. An agent's background child has no one watching it and its parent is waiting on its result, so the host continues it as soon as it is back, whatever the setting, unless it has finished or been paused.
 
 ### Limits and sign-in
 
@@ -122,28 +122,29 @@ Only transient errors retry automatically: a dropped provider connection, a 5xx 
 ### What a recovery leaves behind
 
 A turn that recovered is ONE turn, however many goes it took, and the provider
-is never handed the same message twice. Whenever the host takes up an owed turn
-again — a paused turn released after a limit, a rung of the transient ladder,
-an account failover, a session that stopped unasked, a turn owed across a
-restart, the host waking from sleep — one rule decides what it sends:
+is never handed the same message twice. One owner on the host decides what
+happens to an owed turn, whatever left it owed — a restart, the host sleeping,
+a session that stopped unasked, an account failover, a transient error, a
+paused turn released after a limit or credit. It has two outcomes only: the chat
+waits visibly (Interrupted, when the turn's process died with its machine), or
+the turn carries on:
 
-- The provider already has it. Something the provider produced after the
-  turn's message (a reply, a tool call or result, its thinking) is in the
-  record with a `nativeRef` naming the session the turn resumes (or, for an
-  entry recorded before provider ids were kept, output followed it while the
-  chat still has a session). The host sends a short visible message instead —
-  "Continue — the last turn was cut off by a usage limit." (or a restart, an
-  error, …) — as one new entry in the record, on the same session.
-- The provider never had it. The turn was refused or failed before the
-  provider produced anything, or the session it went to has since been
-  retired. The original message is delivered to the provider once more, and
-  the record does NOT take it again: no second user entry, no copy to fold.
-  The entry already in the chat is the one the model now answers.
+- The provider has it. Something the provider produced after the turn's message
+  is in the record (a `nativeRef`, or for older entries the provider's own output).
+  The host sends the one visible "Continue" as a new entry, on the same session.
+  If the session that holds the turn is gone, nothing is sent: the chat says it
+  can't continue.
+- The provider never took it, shown by the record: nothing the provider produced
+  follows the message. Only then is the original delivered once more, and the
+  record does NOT take it again: no second user entry. This is an explicit
+  branch decided from the record, never a guess.
 - A turn the host's machine cut off is not sent at all: it shows Interrupted
-  with Continue (§ Continue).
+  with Continue (§ Continue), including when no owed record names it but the
+  log shows a turn that never ended.
 
-So the record holds the original message exactly once on every path.
-`retryOfSeq` is left to a person's own Retry in place (below).
+So the record holds the original message exactly once on every path, and the
+only text ever added is "Continue". `retryOfSeq` is left to a person's own
+Retry in place (below).
 
 - Retry on a settled turn forks. Retry in a message's long-press sheet sends
   `chat.fork_request` for the user turn (`04-chats-and-folders.md` § Branching)

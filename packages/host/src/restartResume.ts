@@ -42,6 +42,8 @@ export interface RestartResumeHost {
     localId: string,
     at: OwedTurnPlace,
   ): void;
+  /** The chat's log shows a turn the previous process never ended, and no owed record names it. */
+  cutOffWithoutOwedTurn(chatId: string): void;
 }
 
 export interface ResumeFacts {
@@ -108,7 +110,13 @@ function resumeChat(
   reattached: Set<string>,
 ): void {
   const recorded = m.pendingTurns;
-  if (!recorded || recorded.length === 0) return;
+  if (!recorded || recorded.length === 0) {
+    // The one detector of a cut-off turn nothing owes: the log's unended turn.
+    if (facts.lastTurnOutcomeByChatId.get(m.chatId) === 'interrupted' && m.status !== 'deleted') {
+      host.cutOffWithoutOwedTurn(m.chatId);
+    }
+    return;
+  }
   const head = recorded[0];
   const waitingHead = head?.waitingFor;
   if (waitingHead === 'credit') {

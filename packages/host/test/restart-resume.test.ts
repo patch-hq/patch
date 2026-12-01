@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon, CONTINUE_MESSAGE } from '../src/chatRunner.js';
+import { CONTINUE_TEXT } from '@patch/wire';
+import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import { entryText, transcriptFor } from './helpers/chatTranscript.js';
 import { createMockSdkBackend, TurnFailedError, type SdkBackend } from '../src/sdkBackend.js';
@@ -503,14 +504,14 @@ describe('resuming turns a host restart interrupted', () => {
     expect(await second.daemon.continueChat(chatId)).toBe(true);
     await tick();
     // The same Claude session carries on, with nothing added to the turn unseen.
-    expect(g2.prompts).toEqual([CONTINUE_MESSAGE]);
+    expect(g2.prompts).toEqual([CONTINUE_TEXT]);
     expect(second.daemon.chatState.get(chatId)?.sessionId).toBe('sess');
     const sent = second.events.filter(
       (e): e is Extract<WireEvent, { type: 'chat.message' }> =>
         e.type === 'chat.message' && e.role === 'user',
     );
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.content).toBe(CONTINUE_MESSAGE);
+    expect(sent[0]!.content).toBe(CONTINUE_TEXT);
     expect(sent[0]!.systemContext).toBeUndefined();
     expect(sent[0]!.retryOfSeq).toBeUndefined();
     // The Continue started a real turn: the server reads the chat as running.
@@ -521,7 +522,7 @@ describe('resuming turns a host restart interrupted', () => {
     // A second Continue (another surface pressed it too) does nothing.
     expect(await second.daemon.continueChat(chatId)).toBe(false);
     await g2.drain();
-    expect(g2.prompts).toEqual([CONTINUE_MESSAGE]);
+    expect(g2.prompts).toEqual([CONTINUE_TEXT]);
   });
 
   // spec/12 § Continue — a background child has no one watching it, so a restart
@@ -540,7 +541,7 @@ describe('resuming turns a host restart interrupted', () => {
     await tick(50);
 
     // The child is continued; the (idle) parent had nothing running.
-    expect(g2.prompts).toEqual([CONTINUE_MESSAGE]);
+    expect(g2.prompts).toEqual([CONTINUE_TEXT]);
   });
 
   it('Continue on a chat that was never interrupted does nothing', async () => {
@@ -797,7 +798,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       await tick();
 
       expect(r2.runs).toHaveLength(1);
-      expect(r2.runs[0]!.prompt).toBe(CONTINUE_MESSAGE);
+      expect(r2.runs[0]!.prompt).toBe(CONTINUE_TEXT);
       // Nothing was answered, so there is no conversation to carry: Claude Code
       // would refuse an empty transcript ("No conversation found").
       expect(r2.runs[0]!.resumeSessionId).toBeUndefined();
@@ -830,7 +831,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       expect(r3.runs).toHaveLength(1);
       expect(r3.runs[0]!.resumeSessionId).toBeUndefined();
       expect(reseededTexts(r3.runs[0]!)).toEqual([]);
-      expect(r3.runs[0]!.prompt).toBe(CONTINUE_MESSAGE);
+      expect(r3.runs[0]!.prompt).toBe(CONTINUE_TEXT);
       await r3.drain();
 
       // Reboot 3, after the turn settled: a plain resume with nothing pending.
@@ -946,6 +947,6 @@ describe('a restart says so in the chat', () => {
       .map((e) => `${(e as { role: string }).role}:${(e as { content: string }).content}`);
     const marker = order.indexOf('system:Turn interrupted by restart');
     expect(marker).toBeGreaterThan(-1);
-    expect(order[marker + 1]).toBe(`user:${CONTINUE_MESSAGE}`);
+    expect(order[marker + 1]).toBe(`user:${CONTINUE_TEXT}`);
   });
 });

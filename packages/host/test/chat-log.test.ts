@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { LogRecord, type LoggedEvent, type WireEvent } from '@patch/wire';
 import { ChatLog, BLOB_INLINE_LIMIT_BYTES, type ChatLogFs } from '../src/chatLog.js';
-import { Daemon, CONTINUE_MESSAGE } from '../src/chatRunner.js';
+import { CONTINUE_TEXT } from '@patch/wire';
+import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type MockSdkBackend } from '../src/sdkBackend.js';
 
@@ -659,7 +660,7 @@ describe('Host → history log', () => {
       expect(sdk.lastOptions()).toBeUndefined();
       await daemon.continueChat('ids');
       await new Promise((r) => setTimeout(r, 30));
-      expect(sdk.lastOptions()?.prompt).toBe(CONTINUE_MESSAGE);
+      expect(sdk.lastOptions()?.prompt).toBe(CONTINUE_TEXT);
       daemon.shutdown();
     }
     const starts = lines(home, 'ids').filter((r) => r.rec.k === 'turn.start');

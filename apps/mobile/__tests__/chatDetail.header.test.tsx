@@ -277,9 +277,7 @@ describe('chat-detail header', () => {
     // No earlier user message here, so there is nothing for Retry to re-run.
     findHost(r.root, byTestId('turn-error-continue'))!.props.onPress();
     const sent = [...wsMock.send.mock.calls, ...wsMock.safeSend.mock.calls].map((c) => c[0]);
-    expect(sent).toContainEqual(
-      expect.objectContaining({ type: 'chat.input', message: 'Continue' }),
-    );
+    expect(sent).toContainEqual({ type: 'chat.continue_request', chatId: 'c_fail' });
   });
 
   // Home is the Chats tab, whatever chat the user hopped from: a chain of

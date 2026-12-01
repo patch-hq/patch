@@ -57,6 +57,7 @@ import {
   harnessForModel,
   isReservedSpecialThread,
   isVoiceTool,
+  CONTINUE_TEXT,
 } from '@patch/wire';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import {
@@ -1691,7 +1692,7 @@ export function ChatRoute({
       pushError('not connected');
       return;
     }
-    sendMessage(chatId, 'Continue', [], { send: (e) => ws.send(e) });
+    sendMessage(chatId, CONTINUE_TEXT, [], { send: (e) => ws.send(e) });
   }, [ws, chatId, pushError]);
 
   // spec/12 § Continue — Continue on an interrupted chat is its own request, not

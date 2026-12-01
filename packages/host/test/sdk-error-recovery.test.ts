@@ -310,7 +310,7 @@ describe('a session the SDK aborted unasked is re-sent, not laddered', () => {
     daemon.shutdown();
   });
 
-  it('gives up after a resume and a fresh restart, with no backoff ladder', async () => {
+  it('gives up after one re-send, with no backoff ladder', async () => {
     let calls = 0;
     const backend: SdkBackend = {
       async *run() {
@@ -321,20 +321,20 @@ describe('a session the SDK aborted unasked is re-sent, not laddered', () => {
     const { daemon, folder } = makeHost(backend, 'abort2');
     const chatId = await daemon.spawnChat({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));
-    expect(calls).toBe(3);
+    expect(calls).toBe(2);
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
     expect(daemon.chatState.get(chatId)?.turnRetrying).toBe(false);
     daemon.shutdown();
   });
 
-  it('the fresh restart is given the message itself, the memory boundary said in the record', async () => {
+  it('a turn the provider never took is given the message itself once, never a fresh session', async () => {
     const prompts: string[] = [];
     let calls = 0;
     const backend: SdkBackend = {
       async *run(opts: { prompt: unknown }) {
         calls++;
         prompts.push(typeof opts.prompt === 'string' ? opts.prompt : JSON.stringify(opts.prompt));
-        if (calls <= 2) throw abortErr();
+        if (calls <= 1) throw abortErr();
         yield { type: 'assistant', content: 'carrying on' } as SdkEnvelope;
         yield { type: 'result', sessionId: 's-fresh' } as SdkEnvelope;
       },
@@ -342,11 +342,10 @@ describe('a session the SDK aborted unasked is re-sent, not laddered', () => {
     const { daemon, folder } = makeHost(backend, 'abort3');
     await daemon.spawnChat({ folder, prompt: 'latest question' });
     await new Promise((r) => setTimeout(r, 150));
-    expect(calls).toBe(3);
-    // Neither attempt got as far as the provider taking the turn, so each is
-    // given the message itself; the record's own divider says the fresh
-    // session has no memory of the chat (nothing is rebuilt).
-    expect(prompts).toEqual(['latest question', 'latest question', 'latest question']);
+    expect(calls).toBe(2);
+    // The first attempt got no further than the provider refusing it, so the
+    // message itself is delivered once more, under the entry it already has.
+    expect(prompts).toEqual(['latest question', 'latest question']);
     daemon.shutdown();
   });
 });
