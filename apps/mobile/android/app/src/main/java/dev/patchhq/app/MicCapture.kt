@@ -113,10 +113,12 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
     // doesn't overrun and drop samples.
     val rec =
       AudioRecord(
-        // MIC applies no processing of its own. VOICE_COMMUNICATION forces noise
-        // suppression and gain control on, which the model must not have done for it;
-        // echo cancel is attached explicitly below (spec/07 § Barge-in).
-        MediaRecorder.AudioSource.MIC,
+        // VOICE_COMMUNICATION is the source the platform ties its echo reference to:
+        // on a Pixel an AcousticEchoCanceler attached to a MIC session is registered
+        // but cancels nothing (the call's own voice comes back as a user turn).
+        // It also defaults noise suppression and gain on; both are switched off
+        // explicitly below, and checked (spec/07 § Barge-in).
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
         SAMPLE_RATE,
         AudioFormat.CHANNEL_IN_MONO,
         AudioFormat.ENCODING_PCM_16BIT,
@@ -141,6 +143,10 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
     }
     noise = NoiseSuppressor.create(rec.audioSessionId)?.also { it.enabled = false }
     gain = AutomaticGainControl.create(rec.audioSessionId)?.also { it.enabled = false }
+    if (noise?.enabled == true || gain?.enabled == true) {
+      rec.release()
+      throw IllegalStateException("noise suppression or gain control could not be turned off")
+    }
     try {
       record = rec
       running = true
@@ -151,7 +157,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
       stop()
       throw e
     }
-    Log.i(TAG, "mic: AudioRecord started (16kHz mono PCM16, MIC, echo cancel on, noise suppression and gain off)")
+    Log.i(TAG, "mic: AudioRecord started (16kHz mono PCM16, VOICE_COMMUNICATION, echo cancel on, noise suppression and gain off)")
     val t = Thread({ readLoop(rec) }, "patch-voice-mic")
     t.start()
     thread = t
