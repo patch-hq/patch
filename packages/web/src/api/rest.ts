@@ -953,7 +953,15 @@ export const api = {
   setLoop: (
     chatId: string,
     loop:
-      | { message: string; every: string | number; notAfter?: string }
+      | {
+          message: string;
+          every: string | number;
+          /** Delay before the first fire (default: one `every`). */
+          in?: string | number;
+          /** ISO time of the first fire. At most one of `in`/`at`. */
+          at?: string;
+          notAfter?: string;
+        }
       | { message: string; at: string }
       | null,
   ) =>

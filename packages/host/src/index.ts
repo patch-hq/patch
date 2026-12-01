@@ -9326,6 +9326,7 @@ export async function handleServerEvent(
             message: event.loop.message,
             ...(event.loop.every !== undefined ? { every: event.loop.every } : {}),
             ...(event.loop.at !== undefined ? { at: event.loop.at } : {}),
+            ...(event.loop.in !== undefined ? { in: event.loop.in } : {}),
             ...(event.loop.notAfter !== undefined ? { notAfter: event.loop.notAfter } : {}),
           });
         }
