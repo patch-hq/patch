@@ -5,8 +5,6 @@
 // the grant lives in Settings → Notifications and a denied or ungranted state
 // is reported there, not papered over here.
 
-import { showBatch } from './batchNotifier.js';
-
 export type BrowserNotificationState = 'unsupported' | 'default' | 'granted' | 'denied';
 
 export interface BrowserNotifyPayload {
@@ -41,7 +39,9 @@ function openPath(path: string): void {
  * notification is about, or its chat.
  */
 function openTarget(payload: BrowserNotifyPayload): void {
-  if (payload.kind === 'batch') showBatch();
+  // Lazy: a static import would load the batch store (and the REST client) with
+  // every module that raises a notification.
+  if (payload.kind === 'batch') void import('./batchNotifier.js').then((m) => m.showBatch());
   else if (payload.kind === 'sign-in') openPath('/settings/usage');
   else if (payload.kind === 'host-health') openPath('/settings/hosts');
   else if (CHAT_KINDS.has(payload.kind) && payload.chatId) {
