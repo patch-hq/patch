@@ -41,6 +41,7 @@ import {
   type AudioEvent,
   type AudioSessionMode,
   type AudioSessionRole,
+  type AudioSurfaceKind,
   type VoiceAgentProvider,
   type VoiceAgentSetting,
   type VoiceConfig,
@@ -78,6 +79,7 @@ async function openSurface(
   role: AudioSessionRole,
   mode?: AudioSessionMode,
   agent?: VoiceAgentSetting,
+  surfaceKind: AudioSurfaceKind = 'mobile',
 ): Promise<Surface> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
   const events: AudioEvent[] = [];
@@ -97,7 +99,7 @@ async function openSurface(
       sessionId,
       accountId: 'a',
       surfaceId: 'surf',
-      surfaceKind: 'mobile',
+      surfaceKind,
       chatId: 'c1',
       role,
       token: mintToken(sessionId, 'surf', agent),
@@ -1035,6 +1037,135 @@ describe('audio server — hosted backends on every app surface', () => {
   });
 
   // --- the Local voice agent: the host's own cascade (cascade.ts) -----------
+
+  describe('OpenAI run by the surface (web and desktop)', () => {
+    const openaiAgent: VoiceAgentSetting = {
+      provider: 'openai',
+      setups: {
+        ...DEFAULT_VOICE_AGENT.setups,
+        openai: { ...DEFAULT_VOICE_AGENT.setups.openai, model: 'gpt-x' },
+      },
+    };
+    const secrets: Array<{ headers: Record<string, string>; body: any }> = [];
+    const mintStub = (async (
+      _url: string,
+      init: { headers: Record<string, string>; body: string },
+    ) => {
+      secrets.push({ headers: init.headers, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ value: 'ek_1', expires_at: 4_000_000_000 }));
+    }) as unknown as typeof fetch;
+    const direct = (): Partial<AudioServerOptions> => ({
+      getVoiceAgent: () => openaiAgent,
+      openaiFetch: mintStub,
+      openaiSecretsUrl: 'https://openai.test/client_secrets',
+    });
+
+    for (const kind of ['web', 'desktop'] as const) {
+      test(`${kind}: the call is handed a client secret, and the host never dials OpenAI`, async () => {
+        secrets.length = 0;
+        const s = await start({}, undefined, direct());
+        const surface = await openSurface(
+          s.port,
+          `d-${kind}`,
+          'voice-call',
+          undefined,
+          undefined,
+          kind,
+        );
+        await until(() =>
+          expect(surface.events.some((e) => e.type === 'audio.direct_session')).toBe(true),
+        );
+        expect(openai).toHaveLength(0);
+        expect(secrets[0]!.headers['authorization']).toBe('Bearer o-key');
+        expect(secrets[0]!.body.session.model).toBe('gpt-x');
+        const frame = surface.events.find((e) => e.type === 'audio.direct_session')!;
+        expect(frame).toMatchObject({ clientSecret: 'ek_1', model: 'gpt-x' });
+        expect(JSON.stringify(surface.events)).not.toContain('o-key');
+        surface.ws.close();
+      });
+    }
+
+    test('a mobile call is still relayed through the host', async () => {
+      secrets.length = 0;
+      const s = await start({}, undefined, direct());
+      const surface = await openSurface(s.port, 'd-mobile', 'voice-call');
+      await until(() => expect(openai).toHaveLength(1));
+      expect(secrets).toHaveLength(0);
+      expect(surface.events.some((e) => e.type === 'audio.direct_session')).toBe(false);
+      surface.ws.close();
+    });
+
+    test('a tool call and the surface’s state go through the socket; the answer comes back', async () => {
+      const s = await start({}, undefined, direct());
+      const surface = await openSurface(
+        s.port,
+        'd-tool',
+        'voice-call',
+        undefined,
+        undefined,
+        'web',
+      );
+      await until(() =>
+        expect(surface.events.some((e) => e.type === 'audio.direct_session')).toBe(true),
+      );
+      surface.ws.send(
+        encodeAudio({ type: 'audio.state', sessionId: 'd-tool', state: 'listening' }),
+      );
+      surface.ws.send(
+        encodeAudio({
+          type: 'audio.direct_tool_call',
+          sessionId: 'd-tool',
+          callId: 'call_9',
+          name: 'check_status',
+          arguments: '{}',
+        }),
+      );
+      await until(() =>
+        expect(surface.events.some((e) => e.type === 'audio.direct_tool_result')).toBe(true),
+      );
+      expect(surface.events.find((e) => e.type === 'audio.direct_tool_result')).toMatchObject({
+        callId: 'call_9',
+      });
+      surface.ws.close();
+    });
+
+    test('the direct frames are refused on a call the host relays', async () => {
+      const s = await start({}, undefined, direct());
+      const surface = await openSurface(s.port, 'd-refused', 'voice-call');
+      await until(() => expect(openai).toHaveLength(1));
+      surface.ws.send(
+        encodeAudio({
+          type: 'audio.direct_usage',
+          sessionId: 'd-refused',
+          usage: {},
+        }),
+      );
+      await until(() =>
+        expect(surface.events.find((e) => e.type === 'audio.error')).toMatchObject({
+          code: 'invalid_frame',
+        }),
+      );
+      surface.ws.close();
+    });
+
+    test('a dropped connection ends the call at once: there is no provider session to hold', async () => {
+      const s = await start({}, undefined, direct());
+      const surface = await openSurface(
+        s.port,
+        'd-drop',
+        'voice-call',
+        undefined,
+        undefined,
+        'web',
+      );
+      await until(() =>
+        expect(surface.events.some((e) => e.type === 'audio.direct_session')).toBe(true),
+      );
+      expect(s.activeCount()).toBe(1);
+      surface.ws.terminate();
+      await until(() => expect(s.activeCount()).toBe(0));
+    });
+  });
 
   describe('Local', () => {
     const localSetup = (

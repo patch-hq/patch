@@ -20,7 +20,7 @@
 
 import { DEFAULT_VAD_CONFIG, type Vad } from './vad.js';
 import type { WhisperBackend } from './whisper.js';
-import { DEFAULT_ADDRESS_WORD, isAddressed } from './session.js';
+import { DEFAULT_ADDRESS_WORD, isAddressed } from '@patch/wire/audio';
 
 const FRAME_MS = (n: number): number => (n / 16000) * 1000;
 

@@ -11,13 +11,12 @@ import type { WhisperBackend } from '../src/audio/whisper.js';
 import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import {
   VoiceSession,
-  isAddressed,
-  FOLLOW_UP_WINDOW_MS,
   type SessionDeps,
   type SessionInit,
   type VoiceTurnSource,
 } from '../src/audio/session.js';
 import type { AudioEvent } from '@patch/wire/audio';
+import { isAddressed, FOLLOW_UP_WINDOW_MS } from '@patch/wire/audio';
 
 const logger = pino({ level: 'silent' });
 

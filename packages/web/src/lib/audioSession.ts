@@ -26,18 +26,22 @@ import {
   type AudioVideoFrameEvent,
   type AudioVideoStateEvent,
   type AudioCostWarningEvent,
+  type AudioDirectSessionEvent,
 } from '@patch/wire/audio';
 import { api } from '../api/rest.js';
 import { loadCredential, decodeSurfaceClaims } from './credential.js';
 import { createPcm16Downsampler, MIC_SAMPLE_RATE } from './pcmDownsample.js';
 import { holdAudio } from './audioHold.js';
 import { silentAudioContext } from './silentAudioContext.js';
+import { openDirectOpenAI, type DirectOpenAI } from './openaiDirect.js';
 
 export { MIC_SAMPLE_RATE };
 /** Host TTS sample rate (Kokoro streams 24 kHz mono — spec/07, E1 build-context). */
 export const TTS_SAMPLE_RATE = 24_000;
 /** 30 ms @ 16 kHz = 480 samples per mic frame (E1 build-context). */
 export const MIC_FRAME_SAMPLES = 480;
+/** How much microphone is held while the host decides how the call's audio goes: about ten seconds. */
+const MAX_HELD_MIC_FRAMES = 300;
 
 export interface AudioSessionCallbacks {
   /** Live STT transcript (italic, updates as the user speaks). */
@@ -128,6 +132,9 @@ export interface AudioSessionDeps {
   AudioContextImpl?: typeof AudioContext;
   /** Resolve `/audio/<id>` to an absolute ws(s) URL. Defaults to same-origin. */
   resolveAudioUrl?: (path: string) => string;
+  /** Test seams for a call the surface runs with the provider itself (openaiDirect.ts). */
+  RTCPeerConnectionImpl?: typeof RTCPeerConnection;
+  fetchImpl?: typeof fetch;
 }
 
 /** A live audio session. Surface keeps a handle to mute / end / inspect it. */
@@ -242,6 +249,14 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
 
   let muted = false;
   let closed = false;
+  // Which way a call's audio goes is the host's to say, by the first frame it sends
+  // (other than its heartbeat): `audio.direct_session` is a call this surface runs
+  // with the provider itself (spec/07 § Direct provider sessions), anything else is
+  // the relay. Until then the microphone is held, and goes up the socket on a relay.
+  let transport: 'pending' | 'relay' | 'direct' = role === 'voice-call' ? 'pending' : 'relay';
+  const heldMic: ArrayBuffer[] = [];
+  let direct: DirectOpenAI | null = null;
+  let levelTimer: ReturnType<typeof setInterval> | undefined;
 
   const ws: WebSocket = new WS(resolveUrl(minted.audioUrl));
   ws.binaryType = 'arraybuffer';
@@ -302,7 +317,17 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
       for (let i = 0; i < input.length; i++) sumSq += (input[i] ?? 0) ** 2;
       const rms = Math.sqrt(sumSq / input.length);
       callbacks.onLevel(Math.min(1, rms * 4));
-      ws.send(downsample(input).buffer);
+      const pcm = downsample(input).buffer as ArrayBuffer;
+      if (transport === 'pending') {
+        if (heldMic.length >= MAX_HELD_MIC_FRAMES) {
+          callbacks.onError('the voice did not answer the call in time');
+          return;
+        }
+        heldMic.push(pcm);
+        return;
+      }
+      if (transport === 'direct') return;
+      ws.send(pcm);
     };
   const sink = audioCtx.createGain();
   if (source && processor) {
@@ -324,6 +349,8 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     closed = true;
     if (pendingEnd) clearTimeout(pendingEnd.timer);
     pendingEnd = undefined;
+    if (levelTimer !== undefined) clearInterval(levelTimer);
+    direct?.close();
     release();
     try {
       processor?.disconnect();
@@ -370,6 +397,20 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     if (frame.type === 'audio.heartbeat' && ws.readyState === WS.OPEN) {
       ws.send(JSON.stringify(heartbeatEcho(frame)));
     }
+    if (transport === 'pending' && frame.type !== 'audio.heartbeat') {
+      if (frame.type === 'audio.direct_session') {
+        transport = 'direct';
+        heldMic.length = 0;
+        startDirect(frame);
+        return;
+      }
+      transport = 'relay';
+      for (const pcm of heldMic.splice(0)) ws.send(pcm);
+    }
+    if (frame.type === 'audio.direct_tool_result' || frame.type === 'audio.direct_say') {
+      direct?.onHostFrame(frame);
+      return;
+    }
     // A new utterance or a barge-in closes the previous one first, so the
     // surface sees every end, in order.
     if (frame.type === 'audio.tts_chunk' || frame.type === 'audio.barge_in') flushPendingEnd();
@@ -383,6 +424,54 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     }
     dispatchFrame(frame, callbacks, stopTts);
   });
+
+  // The call runs between this surface and the provider: the microphone is the
+  // provider's track, the voice is played by the browser, and what the chat needs
+  // goes up the socket as frames.
+  function startDirect(secret: AudioDirectSessionEvent): void {
+    if (!stream) {
+      callbacks.onError('a direct call needs the microphone');
+      return;
+    }
+    try {
+      processor?.disconnect();
+    } catch {
+      /* best-effort */
+    }
+    if (source) {
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      levelTimer = setInterval(() => {
+        if (muted) return callbacks.onLevel(0);
+        analyser.getFloatTimeDomainData(samples);
+        let sumSq = 0;
+        for (const v of samples) sumSq += v * v;
+        callbacks.onLevel(Math.min(1, Math.sqrt(sumSq / samples.length) * 4));
+      }, 50);
+    }
+    openDirectOpenAI({
+      secret,
+      stream,
+      mode: opts.mode ?? 'call',
+      ...(opts.addressWord !== undefined ? { addressWord: opts.addressWord } : {}),
+      callbacks,
+      send: (frame) => {
+        if (closed || ws.readyState !== WS.OPEN) return false;
+        ws.send(JSON.stringify(frame));
+        return true;
+      },
+      ...(deps.RTCPeerConnectionImpl ? { RTCPeerConnectionImpl: deps.RTCPeerConnectionImpl } : {}),
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    }).then(
+      (d) => {
+        if (closed) return d.close();
+        direct = d;
+      },
+      (err: Error) => callbacks.onError(`the call could not open with OpenAI: ${err.message}`),
+    );
+  }
 
   return await new Promise<AudioSession>((resolve, reject) => {
     let settled = false;
@@ -409,6 +498,9 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
         chatId,
         setMuted(m: boolean): void {
           muted = m;
+          // On a direct call the provider hears the track itself, so muting switches it off.
+          if (transport === 'direct')
+            for (const t of stream?.getAudioTracks() ?? []) t.enabled = !m;
         },
         isMuted(): boolean {
           return muted;
@@ -419,6 +511,15 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
         },
         send(frame): boolean {
           if (closed || ws.readyState !== WS.OPEN) return false;
+          // Pictures go to the provider itself on a direct call, never through the host.
+          if (frame.type === 'audio.video_frame' && transport === 'direct') {
+            direct?.onVideoFrame(frame);
+            return true;
+          }
+          if (frame.type === 'audio.video_state' && transport === 'direct') {
+            direct?.onVideoState(frame.on);
+            return true;
+          }
           ws.send(JSON.stringify(frame));
           return true;
         },
@@ -432,6 +533,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
         },
         setSessionMode(mode: AudioSessionMode): void {
           if (ws.readyState !== WS.OPEN) return;
+          direct?.setMode(mode);
           ws.send(
             JSON.stringify({
               type: 'audio.mode',

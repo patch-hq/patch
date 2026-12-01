@@ -17,7 +17,7 @@ import type { AudioEvent } from '@patch/wire/audio';
 import type { Vad } from './vad.js';
 import type { LiveTranscriptStream, WhisperBackend } from './whisper.js';
 import type { TtsSpeaker, TtsSynthesis } from './tts.js';
-import { modeRequiresAddress } from '@patch/wire/audio';
+import { DEFAULT_ADDRESS_WORD, isAddressed, modeRequiresAddress } from '@patch/wire/audio';
 import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
 import { isStockHallucination } from './partial-filter.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
@@ -116,87 +116,6 @@ export interface SessionDeps {
    */
   getPendingPermission?: (chatId: string) => string | undefined;
   resolvePermission?: (requestId: string, approve: boolean) => void;
-}
-
-/** Address word an address-gated session listens for when the account sets none. */
-export const DEFAULT_ADDRESS_WORD = 'patch';
-
-/**
- * How long after Patch stops speaking an utterance still counts as addressed
- * to it (spec/07 § Session modes). This is what lets the user answer an
- * interrupt, and carry on that exchange, without saying the address word.
- */
-export const FOLLOW_UP_WINDOW_MS = 30_000;
-
-/**
- * Whether an utterance heard in an address-gated session was addressed to Patch,
- * and so becomes a user turn rather than being discarded (spec/07 § Session
- * modes).
- *
- * Two ways to address it: open with the address word — optionally behind a
- * greeting ("hey patch", "ok patch") and with any punctuation after it — or
- * speak inside the follow-up window that opens when Patch finishes speaking.
- * `msSinceSpoke` is undefined when it has not spoken in this session yet.
- */
-export function isAddressed(
-  text: string,
-  addressWord: string,
-  msSinceSpoke: number | undefined,
-): boolean {
-  if (msSinceSpoke !== undefined && msSinceSpoke <= FOLLOW_UP_WINDOW_MS) return true;
-  const word = addressWord.trim().toLowerCase();
-  if (word === '') return false;
-  const spoken = text
-    .trim()
-    .toLowerCase()
-    .replace(/^[^\p{L}\p{N}]+/u, '');
-  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (
-    new RegExp(`^(?:(?:hey|hi|hello|ok|okay|yo)\\b[^\\p{L}\\p{N}]*)?${escaped}\\b`, 'u').test(
-      spoken,
-    )
-  )
-    return true;
-  // STT regularly mishears the address word by one consonant ("Patch" →
-  // "Hatch"/"Catch"), and an exact match then drops a deliberately addressed
-  // utterance — the user watches their words appear greyed and gets silence
-  // (caught live by scripts/electron-ear-live.mjs, 2026-08-25). So the leading
-  // word (behind the same optional greeting) also addresses the session when it
-  // is within edit distance 1 of the address word. Only for address words of
-  // 4+ characters, where a 1-char slip still leaves the word unmistakable.
-  if (word.length < 4) return false;
-  const m = /^(?:(?:hey|hi|hello|ok|okay|yo)\b[^\p{L}\p{N}]+)?([\p{L}\p{N}]+)/u.exec(spoken);
-  const first = m?.[1];
-  if (first === undefined || Math.abs(first.length - word.length) > 1) return false;
-  return editDistanceAtMost1(first, word);
-}
-
-/** True when `a` and `b` are within Levenshtein distance 1. */
-function editDistanceAtMost1(a: string, b: string): boolean {
-  if (a === b) return true;
-  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  if (long.length - short.length > 1) return false;
-  if (short.length === long.length) {
-    let diff = 0;
-    for (let i = 0; i < short.length; i++) if (short[i] !== long[i]) diff++;
-    return diff <= 1;
-  }
-  // Lengths differ by one: allow a single insertion.
-  let i = 0;
-  let j = 0;
-  let skipped = false;
-  while (i < short.length && j < long.length) {
-    if (short[i] === long[j]) {
-      i++;
-      j++;
-    } else if (skipped) {
-      return false;
-    } else {
-      skipped = true;
-      j++;
-    }
-  }
-  return true;
 }
 
 /**

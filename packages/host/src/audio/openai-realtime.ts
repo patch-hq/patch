@@ -62,7 +62,14 @@ import type {
   AudioVideoFrameEvent,
   VoiceHandoff,
 } from '@patch/wire/audio';
-import { DEFAULT_CALL_VOICE, mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
+import { modeRequiresAddress } from '@patch/wire/audio';
+import {
+  realtimeSession,
+  realtimeTool,
+  realtimeTurnDetection,
+  realtimeUsageTokens,
+  type RealtimeUsage,
+} from './openai-session-config.js';
 import { identifyVoice, type VoiceProfile } from '@patch/wire';
 import {
   HANDOFF_REFUSED,
@@ -78,12 +85,8 @@ import { MIN_VOICEPRINT_SECONDS } from './speakerId.js';
 import type { VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
-import {
-  DEFAULT_ADDRESS_WORD,
-  isAddressed,
-  type SessionInit,
-  type SessionState,
-} from './session.js';
+import { DEFAULT_ADDRESS_WORD, isAddressed } from '@patch/wire/audio';
+import type { SessionInit, SessionState } from './session.js';
 import type { VideoSession, VoiceSessionLike } from './voice-session-like.js';
 import {
   PASS_TO_AGENT_TOOL_NAME,
@@ -101,9 +104,6 @@ import {
   MANAGER_QUICK_TOOL_NAMES,
   type ManagerVoiceTools,
 } from './managerVoice.js';
-
-/** Input transcription model the Realtime session uses to show the user's words. */
-export const DEFAULT_OPENAI_REALTIME_TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
 
 function realtimeUrl(model: string): string {
   return `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`;
@@ -159,39 +159,6 @@ export interface OpenAIRealtimeDeps {
   wsCtor?: OpenAIWsCtor;
   /** Test seam: override the connect URL. */
   wsUrl?: string;
-}
-
-interface RealtimeUsage {
-  input_tokens?: number;
-  input_token_details?: {
-    text_tokens?: number;
-    audio_tokens?: number;
-    image_tokens?: number;
-    cached_tokens?: number;
-    cached_tokens_details?: { text_tokens?: number; audio_tokens?: number; image_tokens?: number };
-  };
-  output_token_details?: { text_tokens?: number; audio_tokens?: number };
-}
-
-/**
- * One response's usage, by kind. Cached input is reported inside the text and
- * audio input counts; it is taken out of them so it is priced once, at the
- * cached rate.
- */
-export function realtimeUsageTokens(u: RealtimeUsage): EngineTokens {
-  const i = u.input_token_details ?? {};
-  const cached = i.cached_tokens ?? 0;
-  const cachedText = i.cached_tokens_details?.text_tokens ?? 0;
-  const cachedImage = i.cached_tokens_details?.image_tokens ?? 0;
-  const cachedAudio = i.cached_tokens_details?.audio_tokens ?? cached - cachedText - cachedImage;
-  return {
-    textIn: (i.text_tokens ?? 0) - cachedText,
-    audioIn: (i.audio_tokens ?? 0) - cachedAudio,
-    imageIn: (i.image_tokens ?? 0) - cachedImage,
-    cachedIn: cached,
-    textOut: u.output_token_details?.text_tokens ?? 0,
-    audioOut: u.output_token_details?.audio_tokens ?? 0,
-  };
 }
 
 interface RealtimeServerEvent {
@@ -439,13 +406,8 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
   }
 
   private turnDetection(): Record<string, unknown> {
-    const answersEverything = !modeRequiresAddress(this.mode);
-    return {
-      type: 'server_vad',
-      // Recognising speakers: we ask for the reply ourselves once we know who spoke.
-      create_response: answersEverything && !this.gate,
-      interrupt_response: answersEverything,
-    };
+    // Recognising speakers: we ask for the reply ourselves once we know who spoke.
+    return realtimeTurnDetection(this.mode, !this.gate);
   }
 
   /** The hand-off mode in force: someone who may not use the agent gets none. */
@@ -475,11 +437,11 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
     });
   }
 
-  /** The parts of the session that change with who is speaking. */
-  private speakerConfig(): Record<string, unknown> {
+  /** The tools this speaker may use (`handoff` and history change with who is speaking). */
+  private declaredTools(): DeclaredTool[] {
     const history = this.historyAllowed();
     const manager = this.deps.manager !== undefined;
-    const tools = this.call.tools({
+    return this.call.tools({
       provider: 'openai',
       // A Manager call has its own tools and no agent behind it; `never` has no agent either.
       handoff: manager ? 'never' : this.effectiveHandoff(),
@@ -487,35 +449,32 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
       switchChat: !manager && history,
       ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
     });
+  }
+
+  /** The parts of the session that change with who is speaking. */
+  private speakerConfig(): Record<string, unknown> {
     return {
       instructions: this.instructions(),
-      tools: tools.map(realtimeTool),
+      tools: this.declaredTools().map(realtimeTool),
       tool_choice: 'auto',
     };
   }
 
   private sessionConfig(): Record<string, unknown> {
-    const session = {
-      type: 'realtime',
-      ...this.speakerConfig(),
-      output_modalities: ['audio'],
-      audio: {
-        input: {
-          format: { type: 'audio/pcm', rate: 24000 },
-          transcription: {
-            model: this.deps.transcribeModel ?? DEFAULT_OPENAI_REALTIME_TRANSCRIBE_MODEL,
-          },
-          turn_detection: this.turnDetection(),
-        },
-        output: {
-          format: { type: 'audio/pcm', rate: 24000 },
-          voice: this.deps.voice ?? DEFAULT_CALL_VOICE.openai!,
-        },
-      },
-    };
     return {
       type: 'session.update',
-      session: mergeConfig(session, this.deps.soundConfig ?? {}),
+      session: realtimeSession({
+        instructions: this.instructions(),
+        tools: this.declaredTools(),
+        mode: this.mode,
+        answerItself: !this.gate,
+        pcm24k: true,
+        ...(this.deps.voice !== undefined ? { voice: this.deps.voice } : {}),
+        ...(this.deps.transcribeModel !== undefined
+          ? { transcribeModel: this.deps.transcribeModel }
+          : {}),
+        ...(this.deps.soundConfig !== undefined ? { soundConfig: this.deps.soundConfig } : {}),
+      }),
     };
   }
 
@@ -1268,16 +1227,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
       /* already closed */
     }
   }
-}
-
-/** One of the voice agent's tools in Realtime's function shape. */
-function realtimeTool(t: DeclaredTool): Record<string, unknown> {
-  return {
-    type: 'function',
-    name: t.name,
-    description: t.description,
-    parameters: t.parameters,
-  };
 }
 
 /** Text added to the conversation from the user's side: context, or a push to speak about. */

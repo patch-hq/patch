@@ -18,6 +18,15 @@ const SAMPLES_PER_MS = 24;
 /** What a reply ends in when the user cut it off. */
 const CUT_MARK = '…';
 
+/** The text of a reply the user cut off: what was heard, marked as cut. */
+export function cutText(heard: string): string {
+  const kept = heard
+    .trimEnd()
+    .replace(/(…|\.\.\.)$/, '')
+    .trimEnd();
+  return `${kept}${CUT_MARK}`;
+}
+
 export class SpokenReply {
   private readonly begin: () => VoiceTurnWriter;
   /** Begun on the reply's first words: audio alone writes nothing into the chat. */
@@ -129,11 +138,7 @@ export class SpokenReply {
   cutAs(heard: string): void {
     if (this.closed) return;
     this.stopped = true;
-    const kept = heard
-      .trimEnd()
-      .replace(/(…|\.\.\.)$/, '')
-      .trimEnd();
-    this.words = `${kept}${CUT_MARK}`;
+    this.words = cutText(heard);
     this.writer ??= this.begin();
     this.writer.set(this.words);
     this.close();

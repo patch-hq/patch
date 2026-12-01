@@ -78,6 +78,9 @@ class FakeAudioContext {
   createMediaStreamSource(): { connect(): void; disconnect(): void } {
     return { connect() {}, disconnect() {} };
   }
+  createAnalyser(): { fftSize: number; getFloatTimeDomainData(a: Float32Array): void } {
+    return { fftSize: 0, getFloatTimeDomainData() {} };
+  }
   createScriptProcessor(): FakeProcessor {
     const p: FakeProcessor = { onaudioprocess: null, connect() {}, disconnect() {} };
     this.lastProcessor = p;
@@ -112,8 +115,12 @@ class FakeAudioContext {
   }
 }
 
+const micTrack = { kind: 'audio', enabled: true, stop() {} };
 function fakeStream(): MediaStream {
-  return { getTracks: () => [{ stop() {} }] } as unknown as MediaStream;
+  return {
+    getTracks: () => [{ stop() {} }],
+    getAudioTracks: () => [micTrack],
+  } as unknown as MediaStream;
 }
 
 function noopCallbacks(over: Partial<AudioSessionCallbacks> = {}): AudioSessionCallbacks {
@@ -840,5 +847,171 @@ describe('hasVoiceCredential', () => {
       btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     saveCredential(`${b64url({ alg: 'EdDSA' })}.${b64url({ surface_id: 'web-1' })}.sig`);
     expect(hasVoiceCredential()).toBe(true);
+  });
+
+  // spec/07 § Direct provider sessions — the host's first frame says which way a
+  // call's audio goes, so the microphone is held until it does.
+  describe('a voice call: relay or run by the surface', () => {
+    beforeEach(() => {
+      FakeWebSocket.instances = [];
+      const b64url = (o: unknown) =>
+        btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      window.localStorage.setItem(
+        'patch.credential.v1',
+        `${b64url({ alg: 'EdDSA' })}.${b64url({ surface_id: 'web-1', surface_kind: 'web', sub: 'acc-1' })}.sig`,
+      );
+    });
+    class FakeChannel {
+      readyState = 'open';
+      sent: Array<Record<string, any>> = [];
+      onopen: (() => void) | null = null;
+      onmessage: ((m: { data: string }) => void) | null = null;
+      send(d: string): void {
+        this.sent.push(JSON.parse(d));
+      }
+      close(): void {}
+    }
+    class FakePeer {
+      static last: FakePeer;
+      channel = new FakeChannel();
+      ontrack = null;
+      onconnectionstatechange = null;
+      connectionState = 'new';
+      constructor() {
+        FakePeer.last = this;
+      }
+      addTrack(): void {}
+      createDataChannel(): FakeChannel {
+        queueMicrotask(() => this.channel.onopen?.());
+        return this.channel;
+      }
+      async createOffer(): Promise<{ sdp: string }> {
+        return { sdp: 'offer' };
+      }
+      async setLocalDescription(): Promise<void> {}
+      async setRemoteDescription(): Promise<void> {}
+      close(): void {}
+    }
+
+    async function call(
+      over: Partial<Parameters<typeof openAudioSession>[0]['deps'] & object> = {},
+    ) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.endsWith('/api/auth/me')) return new Response(JSON.stringify(ME));
+          if (url.endsWith('/api/voice/token')) return new Response(JSON.stringify(TOKEN));
+          throw new Error(`unexpected fetch ${url}`);
+        }),
+      );
+      const errors: string[] = [];
+      const p = openAudioSession({
+        chatId: 'c1',
+        role: 'voice-call',
+        callbacks: noopCallbacks({ onError: (m) => errors.push(m) }),
+        deps: {
+          WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+          getUserMedia: async () => fakeStream(),
+          AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
+          resolveAudioUrl: (path) => `ws://daemon${path}`,
+          RTCPeerConnectionImpl: FakePeer as unknown as typeof RTCPeerConnection,
+          fetchImpl: (async () => new Response('answer')) as unknown as typeof fetch,
+          ...over,
+        },
+      });
+      for (let i = 0; i < 50 && FakeWebSocket.instances.length === 0; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      const ws = FakeWebSocket.instances[0]!;
+      ws.open();
+      const session = await p;
+      const processor = FakeAudioContext.instances.at(-1)!.lastProcessor!;
+      const mic = (): void =>
+        processor.onaudioprocess!({
+          inputBuffer: { getChannelData: () => new Float32Array(2048).fill(0.1) },
+        });
+      const host = (f: Record<string, unknown>): void =>
+        ws.emit('message', { data: JSON.stringify(f) });
+      const pcmSent = (): number => ws.sent.filter((d) => typeof d !== 'string').length;
+      return { session, ws, mic, host, pcmSent, errors };
+    }
+
+    it('holds the microphone until the host answers, then sends it on a relay', async () => {
+      const { ws, mic, host, pcmSent } = await call();
+      mic();
+      mic();
+      expect(pcmSent()).toBe(0);
+      host({ type: 'audio.heartbeat', sessionId: 'sess-9', n: 1, at: 1 });
+      expect(pcmSent()).toBe(0);
+      host({ type: 'audio.state', sessionId: 'sess-9', state: 'listening' });
+      expect(pcmSent()).toBe(2);
+      mic();
+      expect(pcmSent()).toBe(3);
+      expect(ws.sent.some((d) => typeof d === 'string' && d.includes('direct'))).toBe(false);
+    });
+
+    it('a client secret from the host means the call runs with the provider: no microphone goes up the socket', async () => {
+      const { ws, mic, host, pcmSent, session } = await call();
+      mic();
+      host({
+        type: 'audio.direct_session',
+        sessionId: 'sess-9',
+        provider: 'openai',
+        model: 'gpt-realtime',
+        clientSecret: 'ek_1',
+        expiresAt: Date.now() + 60_000,
+      });
+      await vi.waitFor(() => expect(FakePeer.last).toBeDefined());
+      await vi.waitFor(() =>
+        expect(
+          ws.sent.filter((d) => typeof d === 'string' && d.includes('"audio.state"')),
+        ).toHaveLength(1),
+      );
+      mic();
+      mic();
+      expect(pcmSent()).toBe(0);
+      // A tool call from the provider reaches the host as a frame.
+      FakePeer.last.channel.onmessage!({
+        data: JSON.stringify({
+          type: 'response.function_call_arguments.done',
+          call_id: 'c1',
+          name: 'check_status',
+          arguments: '{}',
+        }),
+      });
+      const toolCall = ws.sent
+        .filter((d): d is string => typeof d === 'string')
+        .map((d) => JSON.parse(d))
+        .find((f) => f.type === 'audio.direct_tool_call');
+      expect(toolCall).toMatchObject({ callId: 'c1', name: 'check_status' });
+      // The host's answer goes to the provider.
+      host({ type: 'audio.direct_tool_result', sessionId: 'sess-9', callId: 'c1', output: '{}' });
+      expect(FakePeer.last.channel.sent.map((e) => e['type'])).toEqual([
+        'conversation.item.create',
+        'response.create',
+      ]);
+      // Muting switches the track off, because the provider hears it itself.
+      session.setMuted(true);
+      expect(micTrack.enabled).toBe(false);
+      session.setMuted(false);
+      expect(micTrack.enabled).toBe(true);
+      session.end('cancelled');
+    });
+
+    it('a call the provider refuses is an error the surface shows', async () => {
+      const { host, errors } = await call({
+        fetchImpl: (async () => new Response('no', { status: 401 })) as unknown as typeof fetch,
+      });
+      host({
+        type: 'audio.direct_session',
+        sessionId: 'sess-9',
+        provider: 'openai',
+        model: 'gpt-realtime',
+        clientSecret: 'ek_1',
+        expiresAt: Date.now() + 60_000,
+      });
+      await vi.waitFor(() => expect(errors[0]).toMatch(/could not open with OpenAI.*401/));
+    });
   });
 });
