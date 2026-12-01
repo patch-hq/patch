@@ -8,6 +8,11 @@
 // the server returns a JWT we persist via MMKV. The private key never leaves
 // the device.
 //
+// First run opens on a welcome screen (spec/15-design-mobile.md § First run):
+// what Patch is, the two steps, `Scan code` and `Share the link`. The camera
+// opens only from Scan code; its sheet says where the code is and offers a
+// pasted code instead.
+//
 // For tests / dev, also accepts a `?credential=<jwt>` deep link via
 // expo-linking (handled in bootstrap.ts on first launch).
 //
@@ -15,7 +20,8 @@
 // don't accept arbitrary opaque tokens.
 
 import React from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, BackHandler, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
 import { api } from '../src/api/rest';
@@ -26,9 +32,11 @@ import { getOrCreateDeviceKeypair } from '../src/lib/deviceKey';
 import { parsePairingUri } from '@patch/wire';
 import { clearRoute, getRoute, setRoute } from '../src/config';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { fixed, fonts, radii, space, useTheme } from '../src/lib/theme';
+import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
 import { pointUpdatesAtServer } from '../src/lib/updateSource';
 import { deviceIdentity } from '../src/lib/deviceIdentity';
+
+const SITE_URL = 'https://patchhq.dev';
 
 export default function Pair(): React.ReactElement {
   const [perm, requestPerm] = useCameraPermissions();
@@ -37,6 +45,39 @@ export default function Pair(): React.ReactElement {
   const authRejected = usePresenceStore((s) => s.authRejected);
   const [pasted, setPasted] = React.useState('');
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  // The welcome screen comes first; the camera opens only from Scan code.
+  const [scanner, setScanner] = React.useState(false);
+  const [pasteOpen, setPasteOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!scanner) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setScanner(false);
+      setPasteOpen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [scanner]);
+
+  const shareLink = (): void => {
+    Share.share({ message: SITE_URL }).catch((e: Error) => {
+      Alert.alert('Could not share', e.message);
+    });
+  };
+
+  // The server REFUSED the credential this device held (spec/10 § Surface).
+  // Arriving at pairing with no explanation reads as the app losing its place;
+  // saying what happened makes "link this device again" an instruction rather
+  // than a guess.
+  const signedOut = authRejected ? (
+    <Text
+      testID="pair-signed-out"
+      style={{ color: colors.amber, fontFamily: fonts.bodyBold, marginBottom: space.sm }}
+    >
+      This device was signed out ({authRejected}). Link it again to carry on.
+    </Text>
+  ) : null;
 
   // The camera reports a code several times per frame, before React has
   // re-rendered, so the guard has to be a ref: state would still read false.
@@ -127,6 +168,104 @@ export default function Pair(): React.ReactElement {
     </View>
   );
 
+  if (!scanner) {
+    const steps: Array<[string, string]> = [
+      ['Install Patch on your computer', 'patchhq.dev'],
+      ['Pair this phone', 'Scan the code your computer shows'],
+    ];
+    return (
+      <View testID="pair-welcome" style={{ flex: 1, backgroundColor: colors.paper }}>
+        <View
+          style={{ flex: 1, padding: space.xl, paddingTop: space.xxxl + space.xl, gap: space.lg }}
+        >
+          <View
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: radii.pill,
+              backgroundColor: colors.leafSoft,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ color: colors.onAccent, fontFamily: fonts.brand, fontSize: 36 }}>p</Text>
+          </View>
+          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 34 }}>Patch</Text>
+          <Text style={{ color: colors.ink2, fontFamily: fonts.body, fontSize: 17 }}>
+            AI agents that run on your computer. Follow and answer them from here.
+          </Text>
+          {signedOut}
+          <View style={{ gap: space.lg, marginTop: space.md }}>
+            {steps.map(([title, detail], i) => (
+              <View key={title} style={{ flexDirection: 'row', gap: space.md }}>
+                <View
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: radii.pill,
+                    backgroundColor: colors.accentTint,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: colors.leafSoft,
+                      fontFamily: fonts.bodyBold,
+                      fontSize: textMin,
+                    }}
+                  >
+                    {i + 1}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.bodyBold, fontSize: 16 }}>
+                    {title}
+                  </Text>
+                  <Text style={{ color: colors.ink3, fontFamily: fonts.body, fontSize: textMin }}>
+                    {detail}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+        <View
+          style={{
+            paddingHorizontal: space.xl,
+            paddingTop: space.lg,
+            paddingBottom: space.xl + insets.bottom,
+            gap: space.sm,
+          }}
+        >
+          <Pressable
+            testID="pair-scan"
+            onPress={() => setScanner(true)}
+            style={{
+              backgroundColor: colors.leaf,
+              borderRadius: radii.lg,
+              padding: space.lg,
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: colors.onAccent, fontFamily: fonts.bodyBold, fontSize: 16 }}>
+              Scan code
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="pair-share"
+            onPress={shareLink}
+            style={{ padding: space.md, alignItems: 'center' }}
+          >
+            <Text style={{ color: colors.ink3, fontFamily: fonts.body, fontSize: 15 }}>
+              Share the link
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
   if (!perm) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.paper }} testID="pair-permission-loading" />
@@ -141,8 +280,10 @@ export default function Pair(): React.ReactElement {
           alignItems: 'center',
           justifyContent: 'center',
           padding: space.xl,
+          paddingBottom: space.xl + insets.bottom,
         }}
       >
+        {signedOut}
         <Text style={{ color: colors.ink, fontSize: 18, marginBottom: space.lg }}>
           Camera permission needed
         </Text>
@@ -177,35 +318,62 @@ export default function Pair(): React.ReactElement {
         }}
       />
       <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          testID="pair-frame"
+          style={{
+            width: 230,
+            height: 230,
+            borderWidth: 3,
+            borderColor: fixed.onShade,
+            borderRadius: 22,
+          }}
+        />
+      </View>
+      <View
         style={{
           position: 'absolute',
           bottom: 0,
           left: 0,
           right: 0,
-          padding: space.xl,
-          backgroundColor: colors.shade,
+          paddingTop: space.xl,
+          paddingHorizontal: space.xl,
+          paddingBottom: space.xl + insets.bottom,
+          backgroundColor: colors.paperRaised,
+          borderTopLeftRadius: 20,
+          borderTopRightRadius: 20,
         }}
       >
-        {authRejected ? (
-          // The server REFUSED the credential this device held (spec/10
-          // § Surface). Arriving at a QR scanner with no explanation reads as
-          // the app losing its place; saying what happened makes "link this
-          // device again" an instruction rather than a guess.
-          <Text
-            testID="pair-signed-out"
-            style={{ color: colors.amber, fontFamily: fonts.bodyBold, marginBottom: space.sm }}
+        {signedOut}
+        <Text style={{ color: colors.ink, fontFamily: fonts.bodyBold, fontSize: 15 }}>
+          On your computer
+        </Text>
+        <Text style={{ color: colors.ink2, fontFamily: fonts.body, fontSize: 15, marginTop: 4 }}>
+          Settings → Linked devices → Link a device
+        </Text>
+        {pasteOpen ? (
+          pasteCode
+        ) : (
+          <Pressable
+            testID="pair-paste-open"
+            onPress={() => setPasteOpen(true)}
+            style={{ padding: space.md, alignItems: 'center', marginTop: space.sm }}
           >
-            This device was signed out ({authRejected}). Link it again to carry on.
-          </Text>
-        ) : null}
-        <Text style={{ color: fixed.onShade, fontFamily: fonts.bodyBold, fontSize: 18 }}>
-          Pair this device
-        </Text>
-        <Text style={{ color: fixed.onShade2, marginTop: 4 }}>
-          On a linked surface open Settings → Link a device (or run `patch pair`), then point the
-          camera at the QR code.
-        </Text>
-        {pasteCode}
+            <Text style={{ color: colors.ink3, fontFamily: fonts.body, fontSize: 15 }}>
+              Paste a code instead
+            </Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
