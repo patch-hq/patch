@@ -1015,9 +1015,15 @@ describe('hasVoiceCredential', () => {
       session.end('cancelled');
     });
 
-    it('a call the provider refuses is an error the surface shows', async () => {
-      const { host, errors } = await call({
-        fetchImpl: (async () => new Response('no', { status: 401 })) as unknown as typeof fetch,
+    it('a call the provider refuses is reported to the host, which ends it', async () => {
+      const { host, ws } = await call({
+        fetchImpl: (async () =>
+          new Response(
+            JSON.stringify({ error: { code: 'invalid_request_error', message: 'no' } }),
+            {
+              status: 401,
+            },
+          )) as unknown as typeof fetch,
       });
       host({
         type: 'audio.direct_session',
@@ -1027,7 +1033,14 @@ describe('hasVoiceCredential', () => {
         clientSecret: 'ek_1',
         expiresAt: Date.now() + 60_000,
       });
-      await vi.waitFor(() => expect(errors[0]).toMatch(/could not open with OpenAI.*401/));
+      await vi.waitFor(() =>
+        expect(
+          ws.sent
+            .filter((d): d is string => typeof d === 'string')
+            .map((d) => JSON.parse(d))
+            .find((f) => f.type === 'audio.direct_error'),
+        ).toMatchObject({ code: 'invalid_request_error', message: expect.stringContaining('401') }),
+      );
     });
   });
 });

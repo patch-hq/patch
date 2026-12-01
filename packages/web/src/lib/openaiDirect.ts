@@ -70,7 +70,8 @@ interface ServerEvent {
   };
 }
 
-export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOpenAI> {
+/** Resolves with the open call, or null when it could not open (the host has been told and ends the call). */
+export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOpenAI | null> {
   const { secret, callbacks: cb, send } = opts;
   const sessionId = secret.sessionId;
   const PC = opts.RTCPeerConnectionImpl ?? RTCPeerConnection;
@@ -322,32 +323,59 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
     onEvent(ev);
   };
 
+  let opened = false;
   const open = new Promise<void>((resolve, reject) => {
-    dc.onopen = (): void => resolve();
+    dc.onopen = (): void => {
+      opened = true;
+      resolve();
+    };
     dc.onerror = (): void => reject(new Error('the OpenAI data channel failed'));
     pc.onconnectionstatechange = (): void => {
       if (closed || pc.connectionState !== 'failed') return;
       const message = 'the connection to OpenAI failed';
-      reject(new Error(message));
-      cb.onError(message);
+      // Before the channel opens, opening the call fails with it; after, the call has dropped.
+      if (opened) cb.onError(message);
+      else reject(new Error(message));
     };
   });
   // A channel that never opens is a failed call, said as soon as the connection says so.
   open.catch(() => {});
 
-  const offer = await pc.createOffer();
-  await pc.setLocalDescription(offer);
-  const res = await (opts.fetchImpl ?? fetch)(CALLS_URL, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${secret.clientSecret}`, 'content-type': 'application/sdp' },
-    body: offer.sdp ?? '',
-  });
-  if (!res.ok) {
+  // A call that cannot open is reported to the host, which judges it as it does a
+  // provider it holds itself (out of credits is named and remembered) and ends the call.
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    const res = await (opts.fetchImpl ?? fetch)(CALLS_URL, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${secret.clientSecret}`,
+        'content-type': 'application/sdp',
+      },
+      body: offer.sdp ?? '',
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      let code: string | undefined;
+      let message = body.slice(0, 300);
+      try {
+        const e = (JSON.parse(body) as { error?: { code?: string; message?: string } }).error;
+        code = e?.code;
+        message = e?.message ?? message;
+      } catch {
+        /* not JSON: the text stands */
+      }
+      fail(code, `OpenAI refused the call (${res.status}): ${message}`);
+      pc.close();
+      return null;
+    }
+    await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() });
+    await open;
+  } catch (err) {
+    fail(undefined, `the call could not open with OpenAI: ${(err as Error).message}`);
     pc.close();
-    throw new Error(`OpenAI refused the call (${res.status}): ${(await res.text()).slice(0, 300)}`);
+    return null;
   }
-  await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() });
-  await open;
   setState('listening');
 
   // --- the host's side of it --------------------------------------------------
