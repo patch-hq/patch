@@ -95,6 +95,39 @@ describe('ElevenLabs dictation', () => {
     await s.close();
   });
 
+  test('a stream that keeps being closed with no mic audio gives up and ends the session', async () => {
+    const fake = await fakeScribe();
+    open.push(fake);
+    let connections = 0;
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>((r) => wss.on('listening', () => r()));
+    wss.on('connection', (sock) => {
+      connections += 1;
+      sock.close(1000, 'done');
+    });
+    open.push({ ...fake, close: () => new Promise((r) => wss.close(() => r())) });
+    const events: AudioEvent[] = [];
+    const ended: string[] = [];
+    const s = new ElevenLabsDictationSession(
+      { sessionId: 's1', chatId: 'c1' },
+      {
+        logger,
+        apiKey: 'xi-key',
+        sendAudio: (e) => events.push(e),
+        endSession: (m) => ended.push(m),
+        wsUrl: `ws://127.0.0.1:${(wss.address() as { port: number }).port}/v1/speech-to-text/realtime`,
+      },
+    );
+    s.onSessionStart();
+    await until(() => ended.length === 1, 'session end');
+    expect(connections).toBe(4);
+    expect(ended[0]).toContain('1000');
+    expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
+      code: 'elevenlabs_unavailable',
+    });
+    await s.close();
+  });
+
   test('a provider error fails the dictation loudly', async () => {
     const fake = await fakeScribe();
     open.push(fake);

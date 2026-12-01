@@ -1601,6 +1601,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             logger: sessionLog,
             apiKey: opts.elevenlabsApiKey,
             sendAudio: sendAudioFn,
+            endSession: (message) =>
+              ws.close(closeCodeFor('elevenlabs_unavailable'), closeReason(message)),
             ...(opts.elevenlabsWsCtor ? { wsCtor: opts.elevenlabsWsCtor } : {}),
             ...(opts.elevenlabsWsUrl ? { wsUrl: opts.elevenlabsWsUrl } : {}),
           });
