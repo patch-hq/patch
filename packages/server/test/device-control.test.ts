@@ -63,7 +63,11 @@ describe('voice device control on the server', () => {
   const hello = (ws: WebSocket, deviceId: string): void =>
     ws.send(JSON.stringify({ type: 'hello', deviceId, fwVersion: '0.1.0', muted: false }));
 
-  async function start(opts: { managerChat: boolean; timezone?: string }): Promise<void> {
+  async function start(opts: {
+    managerChat: boolean;
+    timezone?: string;
+    nowMs?: () => number;
+  }): Promise<void> {
     dir = mkdtempSync(join(tmpdir(), 'patch-device-control-'));
     if (opts.timezone)
       writeFileSync(join(dir, 'settings.json'), JSON.stringify({ timezone: opts.timezone }));
@@ -88,6 +92,7 @@ describe('voice device control on the server', () => {
       logger: false,
       internalToken: SECRET,
       hostLink,
+      ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     hostLink.emit({
@@ -428,12 +433,13 @@ describe('voice device control on the server', () => {
     return found()!;
   };
 
+  // The TV's bedtime is 22:00 to 07:00 London time, so every test that commands the
+  // TV fixes the clock rather than reading the wall clock.
+  const AFTERNOON = Date.parse('2026-12-01T15:00:00Z');
+  const MIDNIGHT = Date.parse('2026-12-01T23:30:00Z');
+
   it('a TV is a screen that is also given its bedtime and commands, and answers them', async () => {
-    // The TV refuses commands during bedtime (22:00 to 07:00): pin the clock to midday so
-    // the test does not depend on when it runs. Only Date is faked; real timers still run.
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
-    vi.setSystemTime(new Date(new Date().setUTCHours(12, 0, 0, 0)));
-    await start({ managerChat: true, timezone: 'Europe/London' });
+    await start({ managerChat: true, timezone: 'Europe/London', nowMs: () => AFTERNOON });
     const tv = await addTv('Lounge');
     await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
     expect(tv.log.frames.find((f) => f.type === 'tv_config')).toMatchObject({
@@ -469,6 +475,16 @@ describe('voice device control on the server', () => {
     // A result for a request nobody made is an error to the TV, not a no-op.
     tv.ws.send(JSON.stringify({ type: 'tv_result', requestId: 'nope', ok: true, message: 'x' }));
     await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'error'));
+    tv.ws.close();
+  });
+
+  it('refuses a TV command at bedtime until the PIN has been entered on the TV', async () => {
+    await start({ managerChat: true, timezone: 'Europe/London', nowMs: () => MIDNIGHT });
+    const tv = await addTv('Lounge');
+    await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
+    const opened = await tvAsk({ action: 'tv_open', target: 'YouTube' });
+    expect(opened.ok).toBe(false);
+    expect(opened.message).toMatch(/bedtime on the TV \(22:00 to 07:00\).*PIN/);
     tv.ws.close();
   });
 
