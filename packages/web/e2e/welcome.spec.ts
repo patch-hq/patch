@@ -363,6 +363,7 @@ test('ChatGPT sign-in from the welcome step shows the server’s device code', a
 });
 
 test('a host installing Claude Code says so, and a failed install shows why', async ({ page }) => {
+  await localShell(page);
   await stub(page);
   await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
   await skipMachines(page);
@@ -379,6 +380,7 @@ test('a host installing Claude Code says so, and a failed install shows why', as
 test('a host installing Codex says so in the ChatGPT card, and a failure can be retried', async ({
   page,
 }) => {
+  await localShell(page);
   await stub(page);
   await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
   await skipMachines(page);
@@ -398,6 +400,7 @@ test('a host installing Codex says so in the ChatGPT card, and a failure can be 
 });
 
 test('a finished Claude Code install says so briefly instead of vanishing', async ({ page }) => {
+  await localShell(page);
   await stub(page);
   await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
   await skipMachines(page);
