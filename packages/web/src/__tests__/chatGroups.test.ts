@@ -607,6 +607,31 @@ describe('groupChats — sidebar ordering (spec/14 § Sidebar ordering)', () => 
   });
 });
 
+describe('pinned chats follow the drag order', () => {
+  const chats = [
+    row({ chatId: 'a', pinned: true, pinnedAt: 100 }),
+    row({ chatId: 'b', pinned: true, pinnedAt: 200 }),
+    row({ chatId: 'c', pinned: true, pinnedAt: 300 }),
+  ];
+  const ids = (manualOrder: string[], chatSort: 'recent' | 'manual' = 'recent'): string[] =>
+    groupChats(chats, [], { chatSort, groupSort: 'same-as-chats', manualOrder }).pinned.map(
+      (r) => r.chatId,
+    );
+
+  it('uses the dragged order under any chat sort', () => {
+    expect(ids(['a', 'b', 'c'])).toEqual(['a', 'b', 'c']);
+    expect(ids(['b', 'a', 'c'], 'manual')).toEqual(['b', 'a', 'c']);
+  });
+
+  it('puts a newly pinned chat on top of the placed ones', () => {
+    expect(ids(['a', 'b'])).toEqual(['c', 'a', 'b']);
+  });
+
+  it('falls back to most recently pinned when nothing is placed', () => {
+    expect(ids([])).toEqual(['c', 'b', 'a']);
+  });
+});
+
 describe('groupChats ordering choice', () => {
   const rows = [
     row({
