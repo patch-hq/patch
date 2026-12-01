@@ -20543,6 +20543,7 @@ a.drop-target,
 .machine-stages .machine-spin {
   width: 16px;
   height: 16px;
+}
 
 
 /* First chat with no folder: ask for one instead of failing. */
