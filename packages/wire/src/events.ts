@@ -2662,7 +2662,7 @@ export type StdioMcpServerConfig = Extract<McpServerConfig, { command: string }>
 export type HttpMcpServerConfig = Extract<McpServerConfig, { url: string }>;
 
 /** The groups of Patch's own tools a user can switch off, for the voice and for every chat's agent (Settings → Tools). */
-export const ToolGroup = z.enum(['chats', 'timers', 'screens', 'tv', 'tasks']);
+export const ToolGroup = z.enum(['chats', 'timers', 'screens', 'tv']);
 export type ToolGroup = z.infer<typeof ToolGroup>;
 
 /** One tool a server offers right now, as Settings lists it. */

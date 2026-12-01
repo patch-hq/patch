@@ -489,7 +489,7 @@ describe('Settings → MCP: tools for the voice', () => {
     ]);
   });
 
-  it('a built-in group has an Agent switch that sends the whole off list; a group with no agent tools has none', async () => {
+  it('a built-in group has an Agent switch that sends the whole off list', async () => {
     const { sent } = fakeWs();
     reportHome();
     await openPage();
@@ -498,7 +498,7 @@ describe('Settings → MCP: tools for the voice', () => {
     expect(sent).toEqual([
       { type: 'host.settings', hostId: 'd1', agentToolGroupsOff: ['timers', 'chats'] },
     ]);
-    expect(screen.queryByTestId('mcp-group-tasks-agent')).toBeNull();
+    expect(screen.queryByTestId('mcp-group-tasks-voice')).toBeNull();
   });
 });
 

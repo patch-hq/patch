@@ -181,7 +181,7 @@ function GroupRow({
           testID={`mcp-group-${group.id}`}
           label={group.label}
           voice={!off.includes(group.id)}
-          {...(group.agentTools.length > 0 ? { agent: !agentOff.includes(group.id) } : {})}
+          agent={!agentOff.includes(group.id)}
           disabled={!reachable}
           onAgent={(on) =>
             void sendHostSettings(
