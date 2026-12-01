@@ -320,6 +320,7 @@ test.describe('Settings — Dictation, one engine per device', () => {
     await expect(page.getByTestId('dictation-device-web-1-engine').locator('button')).toHaveText([
       'Deepgram',
       'ElevenLabs Scribe',
+      'Groq',
       'Parakeet on host',
       'Whisper on host',
     ]);
@@ -328,6 +329,17 @@ test.describe('Settings — Dictation, one engine per device', () => {
     await expectChosen(page, 'dictation-device-web-1-engine', 'Deepgram');
     // Deepgram is a live engine, so tidy-up is offered, with Off first.
     await expect(page.getByTestId('dictation-tidy').locator('button').first()).toHaveText('Off');
+  });
+
+  test('Groq is a choice that names the key it still needs and has no tidy-up', async ({
+    page,
+  }) => {
+    await stubSettingsApi(page);
+    await page.goto(settingsUrl('dictation'));
+    await page.getByTestId('dictation-device-web-1-engine-groq').click();
+    await expectChosen(page, 'dictation-device-web-1-engine', 'Groq');
+    await expect(page.getByTestId('dictation-web-1-keys')).toContainText('Needs a Groq key.');
+    await expect(page.getByTestId('dictation-tidy')).toHaveCount(0);
   });
 
   test('Meetings has its own page', async ({ page }) => {

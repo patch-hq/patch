@@ -21,7 +21,7 @@ import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
-import { createWhisper } from '../src/audio/whisper.js';
+import { createWhisper, type WhisperBackend } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
 import { MockVad } from '../src/audio/vad.js';
 import {
@@ -125,6 +125,7 @@ describe('audio server — voice config matrix selection', () => {
     geminiApiKey?: string;
     deepgramApiKey?: string;
     deepgramWsUrl?: string;
+    resolveSpeechToText?: (engine: string) => WhisperBackend;
   }): Promise<AudioServerHandle & { port: number }> {
     const voiceConfig: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...opts.voiceConfig };
     const handle = await startAudioServer({
@@ -151,6 +152,7 @@ describe('audio server — voice config matrix selection', () => {
       geminiWsCtor: makeGeminiWsCtor(),
       ...(opts.deepgramApiKey !== undefined ? { deepgramApiKey: opts.deepgramApiKey } : {}),
       ...(opts.deepgramWsUrl !== undefined ? { deepgramWsUrl: opts.deepgramWsUrl } : {}),
+      ...(opts.resolveSpeechToText ? { resolveSpeechToText: opts.resolveSpeechToText } : {}),
     });
     const addr = handle.address();
     return Object.assign(handle, { port: addr.port });
@@ -299,6 +301,44 @@ describe('audio server — voice config matrix selection', () => {
     const first = await recvOne(web);
     expect(first.type).not.toBe('audio.error');
     web.close();
+  });
+
+  test("dictation on 'groq' reads with Groq's Whisper, never the host's own, and the phone and computer both can", async () => {
+    // Stubbed: no request ever leaves the test, so no Groq key is used or spent.
+    const asked: string[] = [];
+    const stub = createWhisper({ backend: 'mock', logger });
+    server = await startServer({
+      voiceConfig: { dictation: { phone: 'groq', computer: 'groq', tidy: false } },
+      resolveSpeechToText: (engine) => {
+        asked.push(engine);
+        return stub;
+      },
+    });
+    for (const kind of ['mobile', 'web'] as const) {
+      const id = `s-groq-${kind}`;
+      const ws = await openSocket(server.port, id);
+      ws.send(dictationStart(id, kind));
+      const first = await recvOne(ws);
+      expect(first.type).not.toBe('audio.error');
+      ws.close();
+    }
+    expect(asked).toEqual(['groq', 'groq']);
+  });
+
+  test("dictation on 'whisper' does not ask for Groq's Whisper", async () => {
+    const asked: string[] = [];
+    server = await startServer({
+      voiceConfig: { dictation: { phone: 'whisper', computer: 'whisper', tidy: false } },
+      resolveSpeechToText: (engine) => {
+        asked.push(engine);
+        return createWhisper({ backend: 'mock', logger });
+      },
+    });
+    const ws = await openSocket(server.port, 's-wh-only');
+    ws.send(dictationStart('s-wh-only', 'web'));
+    expect((await recvOne(ws)).type).not.toBe('audio.error');
+    ws.close();
+    expect(asked).toEqual([]);
   });
 
   test("dictation on 'deepgram' with no DEEPGRAM_API_KEY refuses the session", async () => {

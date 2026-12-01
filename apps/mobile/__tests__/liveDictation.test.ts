@@ -358,10 +358,12 @@ describe('phone engine', () => {
 describe('which engine the composer uses', () => {
   it('follows the phone setting: Built-in, Deepgram streaming, or Whisper with nothing to tidy', async () => {
     const { dictationEngineFor } = await import('../src/lib/dictationEngine');
-    const cfg = (phone: 'device' | 'deepgram' | 'whisper') =>
+    const cfg = (phone: 'device' | 'deepgram' | 'groq' | 'whisper') =>
       ({ phone, computer: 'deepgram', tidy: true }) as const;
     expect(dictationEngineFor(cfg('device'))).toEqual({ engine: 'phone', tidy: true });
     expect(dictationEngineFor(cfg('deepgram'))).toEqual({ engine: 'stream', tidy: true });
+    // Groq is request/response: it runs as the host's Whisper does, with no tidy-up.
+    expect(dictationEngineFor(cfg('groq'))).toEqual({ engine: 'whisper', tidy: false });
     expect(dictationEngineFor(cfg('whisper'))).toEqual({ engine: 'whisper', tidy: false });
   });
 });

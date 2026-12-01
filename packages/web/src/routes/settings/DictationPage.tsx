@@ -52,6 +52,7 @@ const DICTATION_LABELS: Record<DictationEngine, string> = {
   device: 'Built-in speech',
   deepgram: 'Deepgram',
   elevenlabs: 'ElevenLabs Scribe',
+  groq: 'Groq',
   host: 'Parakeet on host',
   whisper: 'Whisper on host',
 };

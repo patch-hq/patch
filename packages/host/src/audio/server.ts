@@ -1662,10 +1662,17 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           // on its own recogniser whose dictation-mode preview still needs one.
           // A spoken alert never starts the microphone, so it reads no speech
           // and asks for no engine to do it.
+          // A dictation on Groq reads with Groq's hosted Whisper: request/response,
+          // so the live words are the recording so far re-read (whisper.ts) and
+          // the transcript is the whole clip read once it ends.
           const whisper: WhisperBackend =
-            voiceSurface === 'dictation' || voiceSurface === 'announcement'
-              ? opts.whisper
-              : resolveStt();
+            dictationEngine === 'groq'
+              ? opts.resolveSpeechToText
+                ? opts.resolveSpeechToText('groq')
+                : opts.whisper
+              : voiceSurface === 'dictation' || voiceSurface === 'announcement'
+                ? opts.whisper
+                : resolveStt();
           const vad = buildVad();
           if (vad === null) return;
           session = new VoiceSession(sessionInit, {

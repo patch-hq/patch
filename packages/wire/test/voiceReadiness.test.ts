@@ -50,6 +50,22 @@ describe('voice readiness', () => {
     );
   });
 
+  test('dictation on Groq needs the Groq key and the microphone, nothing else', () => {
+    expect(needsFor({ feature: 'dictation', engine: 'groq' }, setup)).toEqual([
+      { kind: 'key', provider: 'groq', role: 'engine' },
+      { kind: 'mic' },
+    ]);
+    const noKey = { ...ready, voiceKeys: { ...ready.voiceKeys, groq: false } };
+    expect(gapsFor({ feature: 'dictation', engine: 'groq' }, setup, noKey)[0]).toMatchObject({
+      code: 'voice_key_missing',
+      message: 'Dictation needs a Groq key.',
+      fix: { page: 'providers', row: 'key:groq' },
+    });
+    expect(gapsFor({ feature: 'dictation', engine: 'groq' }, setup, ready, { mic: true })).toEqual(
+      [],
+    );
+  });
+
   test('speech on ElevenLabs needs its key instead', () => {
     const el = { ...setup, ttsBackend: 'elevenlabs' as const };
     const noKey = { ...ready, voiceKeys: { ...ready.voiceKeys, elevenlabs: false } };
