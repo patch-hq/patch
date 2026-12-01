@@ -103,12 +103,7 @@ import { GIT_SHA, VERSION } from './version.js';
 import { RemoteRelayError } from './remote-relay.js';
 import { createChatDelivery } from './chatDelivery.js';
 import { probeFolderAccess } from './folderAccess.js';
-import {
-  OPEN_CHATS_MAX_PAGE,
-  OPEN_CHATS_PAGE,
-  filterOpen,
-  pageOpenChats,
-} from './audio/chatLookup.js';
+import { OPEN_CHATS_PAGE, filterOpen, pageOpenChats } from './audio/chatLookup.js';
 
 /** A stop refused because the chat's provider does not declare interrupt (spec/02 § Provider adapters). */
 const INTERRUPT_UNSUPPORTED = {
@@ -959,7 +954,7 @@ const ListChatsQuery = z
     scope: z.enum(['archived', 'all', 'open']).optional(),
     /** For scope 'open': where the page starts and how many chats it holds. */
     offset: z.coerce.number().int().nonnegative().optional(),
-    limit: z.coerce.number().int().positive().max(OPEN_CHATS_MAX_PAGE).optional(),
+    limit: z.coerce.number().int().positive().optional(),
     hidden: z.enum(['true', 'false']).optional(),
     jobs: z.enum(['true', 'false']).optional(),
     /** The calling chat, when there is one (the CLI in a terminal has none). */

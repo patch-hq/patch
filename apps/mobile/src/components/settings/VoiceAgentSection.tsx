@@ -18,8 +18,8 @@ import {
   toneFor,
   setupVoice,
   voiceChoices,
-  LOCAL_MODELS,
   localModelChoices,
+  localModelChoiceLabel,
   engineSetupLine,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
@@ -630,14 +630,14 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
         }
         stack
       >
-        <Chips
-          options={models.map(modelKey)}
-          selected={modelKey(local.model)}
-          labelOf={(k) => LOCAL_MODELS.find((m) => modelKey(m) === k)?.label ?? k}
-          testIDPrefix="voice-local-model"
-          labelPrefix="Answers with"
+        <CatalogPicker
+          items={models.map((m) => ({ id: modelKey(m), label: localModelChoiceLabel(m) }))}
+          value={modelKey(local.model)}
+          placeholder=""
+          disabled={false}
+          testID="voice-local-model"
           onSelect={(k) => {
-            const m = LOCAL_MODELS.find((x) => modelKey(x) === k)!;
+            const m = models.find((x) => modelKey(x) === k)!;
             write({ ...local, model: { provider: m.provider, id: m.id } });
           }}
         />

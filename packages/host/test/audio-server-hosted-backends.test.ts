@@ -30,6 +30,7 @@ import type { WhisperBackend } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
 import { ProviderLimits } from '../src/audio/providerLimits.js';
+import { engineCostUsd } from '../src/audio/voiceCost.js';
 import { DEFAULT_GEMINI_LIVE_MODEL } from '../src/audio/gemini-live.js';
 import type { OpenAIWsCtor } from '../src/audio/openai-realtime.js';
 import {
@@ -1073,6 +1074,63 @@ describe('audio server — hosted backends on every app surface', () => {
           message: 'Calls need an OpenAI key. Set it up in Settings → Connected services.',
         },
       ]);
+    });
+
+    test('a stored model its provider no longer lists is refused on the call, naming it', async () => {
+      const s = await start(
+        {},
+        { openai: true },
+        {
+          ...localSetup({ model: { provider: 'openai', id: 'gpt-5.4-nano' } }),
+          getVoiceCatalog: () => ({
+            at: 1,
+            localModels: [{ id: 'gpt-6-luna', label: 'GPT-6 Luna' }],
+          }),
+        },
+      );
+      const surface = await openSurface(s.port, 'l-gone', 'voice-call', 'call');
+      await surface.closed;
+      expect(surface.events).toEqual([
+        {
+          type: 'audio.error',
+          code: 'local_unavailable',
+          message:
+            "The Local voice agent's model gpt-5.4-nano is no longer offered by OpenAI. Choose another in Settings → Voice calls.",
+        },
+      ]);
+    });
+
+    test('a listed model with no price runs, and its call cost is unknown', async () => {
+      const requests: Array<{ body: { model: string } }> = [];
+      const ended: Array<Parameters<NonNullable<AudioServerOptions['onCallEnded']>>[0]> = [];
+      const s = await start(
+        {},
+        { openai: true },
+        {
+          ...localSetup({ model: { provider: 'openai', id: 'gpt-9-unpriced' } }),
+          getVoiceCatalog: () => ({
+            at: 1,
+            localModels: [{ id: 'gpt-9-unpriced', label: 'gpt-9-unpriced' }],
+          }),
+          makeVad: () => new MockVad(),
+          resolveSpeechToText: () => fakeTranscriber('hello'),
+          ttsFor: () => createKokoro({ backend: 'mock', logger }),
+          onCallEnded: (info) => ended.push(info),
+          cascadeFetch: (async (_url: string, init: RequestInit) => {
+            requests.push({ body: JSON.parse(init.body as string) });
+            return sse(
+              { choices: [{ delta: { content: 'Hi there.' } }] },
+              { choices: [], usage: { prompt_tokens: 100, completion_tokens: 3 } },
+            );
+          }) as unknown as typeof fetch,
+        },
+      );
+      const surface = await heard(s);
+      expect(requests[0]!.body.model).toBe('gpt-9-unpriced');
+      surface.ws.send(JSON.stringify({ type: 'audio.session_end' }));
+      surface.ws.close();
+      await until(() => expect(ended).toHaveLength(1));
+      expect(engineCostUsd('gpt-9-unpriced', ended[0]!.engine!.tokens)).toBeNull();
     });
 
     test('a call hears the user, asks the text model, speaks its answer, and is costed as a cascade', async () => {

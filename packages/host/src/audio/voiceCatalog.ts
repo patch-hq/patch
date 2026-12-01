@@ -13,13 +13,12 @@ import {
   CATALOG_PROVIDER_LABEL,
   CatalogProvider,
   GEMINI_VOICES,
-  LOCAL_MODELS,
   OPENAI_TTS_VOICES,
   OPENAI_VOICES,
   VOICE_AGENT_ENGINES,
   hostedAgent,
   localAgent,
-  localModelOf,
+  localModelLabel,
   type LocalModelProvider,
   type LocalSetup,
   type CatalogItem,
@@ -72,18 +71,29 @@ const isPricedCallModel = (id: string, ...described: (string | undefined)[]): bo
   canRunACall(id, ...described) && voiceModelPrice(id) !== undefined;
 
 /**
- * The Local voice agent's models a provider's list holds: the wire table's
- * models (`LOCAL_MODELS`, with their prices) that the provider still lists.
+ * Models that cannot hold a text conversation: embeddings, speech in or out,
+ * image and video generation, moderation and safety classifiers, realtime and
+ * audio-only models, and completion-only ones. Price plays no part: a model
+ * with no price in wire's `LOCAL_MODELS` is still offered (its calls cost "unknown").
  */
-export function localModelsListed(
+const NOT_A_CHAT_MODEL =
+  /embed|tts|text-to-speech|speech|whisper|transcri|realtime|audio|live|image|imagen|dall-e|veo|sora|moderation|guard|safeguard|aqa|orpheus|instruct|davinci|babbage|robotics|genie|translat|deep-research|computer-use/i;
+
+/**
+ * The Local voice agent's models a provider's list holds: every one that can
+ * hold a text conversation, named by `LOCAL_MODELS` where it has an entry,
+ * else by the provider's own name for it, sorted by that name.
+ */
+export function localChatModels(
   provider: LocalModelProvider,
-  listedIds: Iterable<string>,
+  listed: Iterable<{ id: string; label?: string | undefined }>,
 ): CatalogItem[] {
-  const listed = new Set(listedIds);
-  return LOCAL_MODELS.filter((m) => m.provider === provider && listed.has(m.id)).map((m) => ({
-    id: m.id,
-    label: m.label,
-  }));
+  const out: CatalogItem[] = [];
+  for (const m of listed) {
+    if (NOT_A_CHAT_MODEL.test(m.id)) continue;
+    out.push({ id: m.id, label: localModelLabel(provider, m.id, m.label) });
+  }
+  return out.sort(byLabel);
 }
 
 /** Gemini models that speak the Live API (`bidiGenerateContent`) and those that generate text (the Local agent's), every page. */
@@ -93,7 +103,7 @@ async function geminiModels(
   base: string,
 ): Promise<{ models: CatalogItem[]; localModels: CatalogItem[] }> {
   const out: CatalogItem[] = [];
-  const textIds: string[] = [];
+  const text: { id: string; label: string | undefined }[] = [];
   let pageToken: string | undefined;
   do {
     const url = `${base}/v1beta/models?pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
@@ -114,7 +124,7 @@ async function geminiModels(
     if (!Array.isArray(body.models)) throw new Error('Gemini model list failed: no models');
     for (const m of body.models) {
       if (m.name && m.supportedGenerationMethods?.includes('generateContent')) {
-        textIds.push(m.name.replace(/^models\//, ''));
+        text.push({ id: m.name.replace(/^models\//, ''), label: m.displayName });
       }
       if (!m.name || !m.supportedGenerationMethods?.includes('bidiGenerateContent')) continue;
       if (!isPricedCallModel(m.name, m.displayName, m.description)) continue;
@@ -122,7 +132,7 @@ async function geminiModels(
     }
     pageToken = body.nextPageToken || undefined;
   } while (pageToken);
-  return { models: out.sort(byLabel), localModels: localModelsListed('gemini', textIds) };
+  return { models: out.sort(byLabel), localModels: localChatModels('gemini', text) };
 }
 
 /** OpenAI's Realtime models (the voice agent) and its text to speech models (direct calls). */
@@ -147,7 +157,10 @@ async function openaiModels(
   return {
     models: items((id) => /realtime/.test(id) && isPricedCallModel(id)),
     speechModels: items((id) => /tts/.test(id) && !/realtime/.test(id)),
-    localModels: localModelsListed('openai', ids),
+    localModels: localChatModels(
+      'openai',
+      ids.map((id) => ({ id })),
+    ),
   };
 }
 
@@ -170,17 +183,20 @@ async function groqModels(
       .filter((id) => /whisper/.test(id))
       .map((id) => ({ id, label: id }))
       .sort(byLabel),
-    localModels: localModelsListed('groq', active),
+    localModels: localChatModels(
+      'groq',
+      active.map((id) => ({ id })),
+    ),
   };
 }
 
-/** Anthropic's models, every page, narrowed to the Local agent's. */
+/** Anthropic's models, every page: all of them hold a text conversation. */
 async function anthropicLocalModels(
   fetchImpl: CatalogFetch,
   key: string,
   base: string,
 ): Promise<CatalogItem[]> {
-  const ids: string[] = [];
+  const ids: { id: string; label: string | undefined }[] = [];
   let after: string | undefined;
   do {
     const body = (await getJson(
@@ -188,12 +204,16 @@ async function anthropicLocalModels(
       `${base}/v1/models?limit=1000${after ? `&after_id=${encodeURIComponent(after)}` : ''}`,
       { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       'Anthropic model list failed',
-    )) as { data?: { id?: string }[]; has_more?: boolean; last_id?: string | null };
+    )) as {
+      data?: { id?: string; display_name?: string }[];
+      has_more?: boolean;
+      last_id?: string | null;
+    };
     if (!Array.isArray(body.data)) throw new Error('Anthropic model list failed: no data');
-    for (const m of body.data) if (m.id) ids.push(m.id);
+    for (const m of body.data) if (m.id) ids.push({ id: m.id, label: m.display_name });
     after = body.has_more && body.last_id ? body.last_id : undefined;
   } while (after);
-  return localModelsListed('anthropic', ids);
+  return localChatModels('anthropic', ids);
 }
 
 /** ElevenLabs Agents' LLMs, its voices (every page) and its speech models. */
@@ -349,18 +369,16 @@ export class VoiceCatalogStore {
 }
 
 /**
- * A Local setup's text model must be one this product offers (wire `LOCAL_MODELS`)
- * and, once this host has read the provider's list, one the provider still lists:
- * the model is named, never swapped.
+ * A Local setup's text model must, once this host has read the provider's
+ * list, be one the provider still lists: the model is named, never swapped.
+ * Any model the provider lists may be chosen; one with no price in wire's
+ * `LOCAL_MODELS` runs, and its call cost is unknown.
  */
 function localChoiceRefusal(
   setup: LocalSetup,
   catalog: VoiceCatalogEntry | undefined,
 ): string | null {
   const { provider, id } = setup.model;
-  if (localModelOf(setup) === null) {
-    return `The Local voice agent's model ${id} is not one Patch offers for ${provider}. Choose another in Settings → Voice calls.`;
-  }
   if (catalog?.localModels !== undefined && !catalog.localModels.some((m) => m.id === id)) {
     return `The Local voice agent's model ${id} is no longer offered by ${CATALOG_PROVIDER_LABEL[provider]}. Choose another in Settings → Voice calls.`;
   }

@@ -380,6 +380,21 @@ describe('chat voice glue', () => {
     expect(done).toMatch(/Its last message \(\d\d:\d\d [A-Z]+, [^)]+\): agent says hi/);
   });
 
+  it("check status gives the chat agent's last message whole", async () => {
+    const { daemon, folder, glue, byId, open, holdTurns, releaseTurns } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    const { session, pushed } = fakeSession(chatId);
+    byId.set('sess-1', session);
+    open.push(session);
+    holdTurns();
+    glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'a long answer', source });
+    releaseTurns();
+    await vi.waitFor(() => expect(pushed).toHaveLength(1));
+    const status = glue.link.checkStatus('sess-1', chatId);
+    expect(status).toContain('long answer '.repeat(999).trim());
+    expect(status).not.toContain('the rest is in the chat');
+  });
+
   it('a hand-off that cannot run is failed loudly: pushed to the call and recorded on its row', async () => {
     const { daemon, events, folder, glue, byId } = setup();
     const chatId = await daemon.spawnChat({ folder });
@@ -888,6 +903,22 @@ describe('chat voice glue', () => {
         message: 'agent says hi',
       });
       expect(handoffs(events).at(-1)).toMatchObject({ state: 'answered', answer: 'agent says hi' });
+    });
+
+    it('a long answer after hang-up reaches the user whole, with no cut', async () => {
+      const { daemon, events, folder, glue, byId, holdTurns, releaseTurns } = setup();
+      const chatId = await daemon.spawnChat({ folder });
+      byId.set('sess-1', fakeSession(chatId).session);
+      holdTurns();
+      glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'a long answer', source });
+      byId.delete('sess-1');
+      endCall(glue, chatId);
+      releaseTurns();
+      await vi.waitFor(() => expect(results(events)).toHaveLength(1));
+      const message = results(events)[0]!.message as string;
+      expect(message.length).toBeGreaterThan(6000);
+      expect(message.endsWith('long answer')).toBe(true);
+      expect(message).not.toContain('the rest is in the chat');
     });
 
     it('an answer after a call on a voice device names that device, so it is said there', async () => {

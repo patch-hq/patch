@@ -37,17 +37,11 @@ export interface ChatEntry {
   lastUpdated?: number;
 }
 
-export const LIST_LIMIT = 8;
-
 /** What find_chats searches: the active chats, or every chat. */
 export type FindScope = 'active' | 'all';
 
 /** Chats in one page of the open-chats list, when the caller names no size. */
 export const OPEN_CHATS_PAGE = 40;
-/** The most chats one page may hold. */
-export const OPEN_CHATS_MAX_PAGE = 200;
-/** The most characters the open-chats roster in a start context may take (cost and latency at every call start); the rest is counted, never dropped silently. */
-export const ROSTER_MAX_CHARS = 4_000;
 
 /** Where a chat is kept: what a voice says about it and where it ranks. */
 export type Shelf = 'active' | 'snoozed' | 'hidden' | 'archived';
@@ -205,7 +199,6 @@ export function resolveChat(listing: ChatEntry[], chat: string): ChatEntry {
   }
   throw new ChatLookupError(
     `Several chats match "${wanted}": ${partial
-      .slice(0, LIST_LIMIT)
       .map((c) => `"${displayName(c)}"${shelfOf(c) !== 'active' ? ` (${shelfOf(c)})` : ''}`)
       .join(', ')}. Ask the user which one.`,
   );
@@ -308,32 +301,15 @@ function shelfCounts(chats: readonly ChatEntry[]): string {
  * The chats a call or a Manager session starts with: the active ones (not
  * hidden, not snoozed, not archived), one line each, newest first, then one
  * line counting the snoozed and hidden ones, no titles, pointing at the tools.
- * Over `maxChars` and the cut is counted in the text.
  */
-export function openChatsRoster(
-  open: readonly ChatEntry[],
-  now: number,
-  maxChars: number = ROSTER_MAX_CHARS,
-): string {
+export function openChatsRoster(open: readonly ChatEntry[], now: number): string {
   const all = nameableChats([...open]);
   const active = rankChats(all.filter((c) => shelfOf(c) === 'active'));
   const snoozed = all.filter((c) => shelfOf(c) === 'snoozed').length;
   const hidden = all.filter((c) => shelfOf(c) === 'hidden').length;
   const head = `ACTIVE CHATS (${active.length}), newest activity first:`;
   const foot = `Also ${snoozed} snoozed and ${hidden} hidden chats. Use ${LIST_OPEN_CHATS_TOOL_NAME} or ${FIND_CHATS_TOOL_NAME} to look them up.`;
-  const shown: ChatEntry[] = [];
-  let used = head.length + foot.length + 2;
-  for (const c of active) {
-    const l = chatLine(c, now) + `\n${displayName(c)} = ${c.chatId}`;
-    if (used + l.length + 1 > maxChars) break;
-    shown.push(c);
-    used += l.length + 1;
-  }
-  const more = active.length - shown.length;
-  const trailer = more > 0 ? [`${more} more active chats: use ${LIST_OPEN_CHATS_TOOL_NAME}`] : [];
-  return [head, ...shown.map((c) => chatLine(c, now)), ...idBlock(shown), ...trailer, foot].join(
-    '\n',
-  );
+  return [head, ...active.map((c) => chatLine(c, now)), ...idBlock(active), foot].join('\n');
 }
 
 /** A page of the open chats for a voice: lines, then how to get the next page. */
@@ -442,7 +418,6 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
               b.score - a.score ||
               (b.c.lastUpdated ?? 0) - (a.c.lastUpdated ?? 0),
           )
-          .slice(0, LIST_LIMIT)
           .map((x) => x.c);
       if (scored.length === 0) return `No chat matches "${query}".`;
       const shown = scored.filter((x) => wantedShelf(x.c));
@@ -468,12 +443,11 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       const out = [chatLine(target, now())];
       if (d.status) out.push(`Where it stands: ${d.status}`);
       if (d.goal) out.push(`Goal: ${d.goal}`);
-      if (d.openTodos.length > 0) out.push(`Still to do: ${d.openTodos.slice(0, 6).join('; ')}`);
-      const recent = d.messages.slice(-4).map((m) => {
+      if (d.openTodos.length > 0) out.push(`Still to do: ${d.openTodos.join('; ')}`);
+      const recent = d.messages.map((m) => {
         const flat = stripVoiceTag(m.text).replace(/\s+/g, ' ').trim();
-        const short = flat.length > 300 ? `${flat.slice(0, 299).trimEnd()}…` : flat;
         const when = m.at === null ? '' : `[${spokenTime(m.at, now(), accountTimeZone())}] `;
-        return `${when}${m.role === 'user' ? 'User' : 'Agent'}: ${short}`;
+        return `${when}${m.role === 'user' ? 'User' : 'Agent'}: ${flat}`;
       });
       if (recent.length > 0) out.push(`Last messages:\n${recent.join('\n')}`);
       return out.join('\n');

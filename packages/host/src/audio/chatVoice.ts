@@ -199,14 +199,6 @@ interface ChatNow {
   handoffs: Map<string, number>;
 }
 
-/** The longest an answer is when it reaches the user after hang-up: said or shown, not read out in full. */
-const RESULT_MAX_CHARS = 600;
-
-const cap = (text: string, max: number): string => {
-  const t = text.trim();
-  return t.length > max ? `${t.slice(0, max).trimEnd()} … (the rest is in the chat)` : t;
-};
-
 export function createChatVoice(deps: {
   /** The user's relay instructions (Settings → Voice calls), read for each push. */
   relayInstructions: () => VoiceRelayInstructions;
@@ -269,7 +261,7 @@ export function createChatVoice(deps: {
     try {
       daemon.deliverVoiceResult({
         chatId,
-        message: cap(text, RESULT_MAX_CHARS),
+        message: text.trim(),
         ...(source.kind === 'voice-device' ? { deviceId: source.deviceId } : {}),
       });
     } catch (err) {
@@ -479,7 +471,7 @@ export function createChatVoice(deps: {
     lines.push(
       last === null
         ? 'It has not written a message yet.'
-        : `Its last message (${spokenTime(last.at, t, accountTimeZone())}): ${cap(last.text, 600)}`,
+        : `Its last message (${spokenTime(last.at, t, accountTimeZone())}): ${last.text.trim()}`,
     );
     return lines;
   }

@@ -76,8 +76,6 @@ const PAUSE_RECHECK_MS = 400;
 const TURN_DONE = 0.5;
 /** Rounds of tool calls one reply may take before it is stopped as a loop. */
 const MAX_TOOL_ROUNDS = 6;
-/** The conversation the model is sent keeps this many messages after the instructions; older ones are dropped. */
-const HISTORY_MESSAGES = 60;
 
 export interface CascadeDeps {
   logger: Logger;
@@ -639,12 +637,6 @@ export class CascadeSession implements VoiceSessionLike {
 
   private addHistory(m: ChatMessage): void {
     this.history.push(m);
-    if (this.history.length > HISTORY_MESSAGES) {
-      let drop = this.history.length - HISTORY_MESSAGES;
-      // Never start on an answer to a tool call whose question was dropped.
-      while (drop < this.history.length && this.history[drop]!.role === 'tool') drop += 1;
-      this.history = this.history.slice(drop);
-    }
   }
 
   /**
@@ -695,7 +687,7 @@ export class CascadeSession implements VoiceSessionLike {
         throw new Error('not an object');
       args = parsed as Record<string, unknown>;
     } catch {
-      return `The arguments to ${call.name} were not a JSON object: ${call.args.slice(0, 200)}`;
+      return `The arguments to ${call.name} were not a JSON object: ${call.args}`;
     }
     this.log('tool call', { id: call.id, name: call.name, args });
     if (this.call.handles(call.name)) {
