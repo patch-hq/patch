@@ -120,7 +120,11 @@ test('a newcomer’s app: Manager says what it is, and nothing empty or unexplai
     'Ask about any of your chats, or have it message them for you.',
   );
   await expect(page.getByTestId('channels-toggle')).toHaveCount(0);
-  await expect(page.getByTestId('sb-lifecycle')).toHaveCount(0);
+  // Snoozed is the one icon always drawn, even at 0; every other empty section is not.
+  await expect(page.getByTestId('snoozed-toggle')).toBeVisible();
+  for (const kind of ['hidden', 'archived', 'deleted', 'automations']) {
+    await expect(page.getByTestId(`${kind}-toggle`)).toHaveCount(0);
+  }
   // The pill names the model the Manager starts on, never "Choose a model…".
   await expect(page.getByTestId('chat-model')).not.toContainText('Choose a model');
   await shot(page, '10-manager-newcomer');
