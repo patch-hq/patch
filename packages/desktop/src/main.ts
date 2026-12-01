@@ -18,7 +18,6 @@
 // NO FALLBACK: if the configured server URL is missing in production we
 // fail loudly at boot; if a global hotkey fails to register we throw.
 
-import { DEFAULT_RELAY_URL } from '@patch/wire';
 import { notificationClickPath } from './notificationTarget';
 import { parseOpenChat, writeFrontChat } from './front-chat';
 import { spawn, spawnSync } from 'node:child_process';
@@ -2659,6 +2658,9 @@ async function offerMoveToApplications(ui: {
     }
   }
 }
+
+/** The relay a phone reaches this Mac's own server through, unless PATCH_RELAY_URL says otherwise. Same address as `DEFAULT_RELAY_URL` in `@patch/wire`, not imported: this file loads before anything is bundled. */
+const DEFAULT_RELAY_URL = 'wss://relay.patchhq.dev';
 
 /** App menu → Switch Server…: forget the server this app uses, then ask again on relaunch. */
 async function switchServer(): Promise<void> {
