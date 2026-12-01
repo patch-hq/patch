@@ -3,6 +3,7 @@
 
 import React from 'react';
 import { act } from 'react-test-renderer';
+import { Linking } from 'react-native';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   renderRN,
@@ -182,6 +183,21 @@ describe('Pad screen', () => {
     });
     expect(hasText(get(r, 'pad-frame-error'), 'HTTP 404 from u')).toBe(true);
     expect(queryHost(r.root, byTestId('pad-webview'))).toBeNull();
+  });
+
+  it('opens a link from a screen in the browser, and says so for one it cannot open', async () => {
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const r = await mount(<PadScreen />);
+    const wv = get(r, 'pad-webview');
+    await act(async () => {
+      wv.props['onOpenWindow']({ nativeEvent: { targetUrl: 'https://example.com/ref' } });
+    });
+    expect(open).toHaveBeenCalledWith('https://example.com/ref');
+    await act(async () => {
+      wv.props['onOpenWindow']({ nativeEvent: { targetUrl: 'file:///etc/passwd' } });
+    });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().errors.some((e) => e.message.includes('file:'))).toBe(true);
   });
 
   it('says so when the Pad cannot be loaded', async () => {

@@ -57,3 +57,20 @@ export function openArtifactTarget(
   if (padId !== null) actions.pushRoute(padRoute(padId));
   else actions.viewer(absolute(url), title);
 }
+
+/**
+ * Where a link in a Pad screen goes. The editor hands every link out of the frame as a
+ * new-window request; on the phone that is the browser, never the Pad's own WebView.
+ * Anything that is not a web address is refused by name, not dropped.
+ */
+export function padLinkTarget(url: string): string {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error(`a Pad link is not an address: ${url}`);
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:')
+    throw new Error(`Pad links to ${u.protocol} addresses cannot be opened`);
+  return u.href;
+}
