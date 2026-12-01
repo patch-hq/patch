@@ -22,6 +22,7 @@ import {
   type UtteranceSegmenterOptions,
 } from './utterance-segmenter.js';
 import {
+  completeSentencesEnd,
   speakablePieces,
   STT_ENGINE_LABEL,
   TTS_ENGINE_LABEL,
@@ -97,8 +98,13 @@ export interface DirectCall {
   pushPcm(pcm: Int16Array): void;
   /** The chat agent's turn state, from the surface's own view of the chat. */
   setAgentWorking(working: boolean, since?: number): void;
-  /** A reply that ended the agent's turn: read it aloud. */
-  agentReplied(text: string): void;
+  /**
+   * The agent's reply text so far, for one assistant message (`key` is that
+   * message's identity on the surface). Each whole sentence is made and read as
+   * soon as it is complete, in order; `final` says the message is complete, so
+   * the rest of it is read. Call it again with the longer text as it streams.
+   */
+  agentText(key: number, text: string, final: boolean): void;
   setMuted(muted: boolean): void;
   status(): DirectCallStatus;
   /** Stop listening and reading; nothing more is sent. */
@@ -209,61 +215,121 @@ export function startDirectCall(
     });
   }
 
-  // ---- speech out: each reply read piece by piece; barge-in drops the rest ----
+  // ---- speech out: the reply's sentences, made as they complete and played in order ----
+  // At most this many pieces are being made ahead of the one playing.
+  const LOOKAHEAD = 2;
+  interface Item {
+    text: string;
+    prepared: Promise<PreparedSpeech> | null;
+  }
   let generation = 0;
   let current: PreparedSpeech | null = null;
-  let readChain: Promise<void> = Promise.resolve();
+  let items: Item[] = [];
+  let pumping = false;
+  /** How much of each message's text has been queued, and which message was last read. */
+  const consumed = new Map<number, number>();
+  let lastKey = -Infinity;
+  /** Messages at or below this are not read: barge-in or a failed voice dropped the rest of them. */
+  let floor = -Infinity;
+
+  function prefetch(): void {
+    for (const item of items.slice(0, LOOKAHEAD)) {
+      if (item.prepared) continue;
+      item.prepared = engines.tts.prepare(item.text);
+      // A prepare that fails while an earlier piece plays is reported when it is reached.
+      item.prepared.catch(() => undefined);
+    }
+  }
+
+  function dropQueue(): void {
+    for (const item of items)
+      void item.prepared?.then(
+        (p) => p.stop(),
+        () => undefined,
+      );
+    items = [];
+  }
 
   function stopReading(): void {
     generation++;
     current?.stop();
     current = null;
+    dropQueue();
+    floor = Math.max(floor, lastKey);
     if (speaking) {
       speaking = false;
       emit();
     }
   }
 
-  function read(text: string): void {
-    const pieces = speakablePieces(text);
-    if (pieces.length === 0) return;
+  async function pump(): Promise<void> {
+    if (pumping) return;
+    pumping = true;
     const gen = generation;
-    readChain = readChain.then(async () => {
-      if (ended || gen !== generation) return;
-      let next: Promise<PreparedSpeech> | null = engines.tts.prepare(pieces[0]!);
-      for (let i = 0; i < pieces.length && next; i++) {
+    try {
+      speaking = true;
+      emit();
+      while (!ended && gen === generation && items.length > 0) {
+        prefetch();
+        const item = items[0]!;
         let piece: PreparedSpeech;
         try {
-          piece = await next;
+          piece = await item.prepared!;
           succeeded(engines.tts.label);
         } catch (e) {
+          if (gen !== generation) return;
           fail(engines.tts.label, e as Error);
-          break;
+          // The rest of this reply is not read by another voice, nor by this one again.
+          floor = Math.max(floor, lastKey);
+          dropQueue();
+          return;
         }
         if (ended || gen !== generation) {
           piece.stop();
           return;
         }
-        next = i + 1 < pieces.length ? engines.tts.prepare(pieces[i + 1]!) : null;
-        // A prepare that fails while this piece plays is reported when it is reached.
-        next?.catch(() => undefined);
+        items.shift();
+        prefetch();
         current = piece;
-        speaking = true;
-        emit();
         try {
           await piece.play();
         } catch (e) {
-          fail(engines.tts.label, e as Error);
-          break;
+          if (gen === generation) {
+            fail(engines.tts.label, e as Error);
+            floor = Math.max(floor, lastKey);
+            dropQueue();
+          }
+          return;
         }
         if (current === piece) current = null;
-        if (gen !== generation) return;
       }
-      if (gen === generation && speaking) {
-        speaking = false;
-        emit();
+    } finally {
+      pumping = false;
+      if (gen === generation) {
+        if (speaking) {
+          speaking = false;
+          emit();
+        }
+      } else if (items.length > 0 && !ended) {
+        void pump();
       }
-    });
+    }
+  }
+
+  function agentText(key: number, text: string, final: boolean): void {
+    if (ended || key <= floor) return;
+    lastKey = Math.max(lastKey, key);
+    const done = consumed.get(key) ?? 0;
+    if (done >= text.length) return;
+    const raw = text.slice(done);
+    const cut = final ? raw.length : completeSentencesEnd(raw);
+    if (cut === 0) return;
+    consumed.set(key, done + cut);
+    const pieces = speakablePieces(raw.slice(0, cut));
+    if (pieces.length === 0) return;
+    items.push(...pieces.map((t) => ({ text: t, prepared: null })));
+    prefetch();
+    void pump();
   }
 
   return {
@@ -281,10 +347,7 @@ export function startDirectCall(
       workingSince = next;
       emit();
     },
-    agentReplied(text) {
-      if (ended) return;
-      read(text);
-    },
+    agentText,
     setMuted(m) {
       muted = m;
       if (m) segmenter.flush();
@@ -510,4 +573,32 @@ export function cloudTextToSpeech(args: {
       return args.play(bytesToPcm16(base64ToBytes(r.pcmBase64)), r.sampleRate);
     },
   };
+}
+
+/** The part of a chat's timeline entry a direct call reads: the web's and the phone's entries both fit it. */
+export interface ReplyEntry {
+  seq: number;
+  kind: string;
+  role?: string | undefined;
+  content?: string | undefined;
+  /** The message is still arriving. */
+  streaming?: boolean | undefined;
+}
+
+/**
+ * Hand the call the agent's reply as the chat's timeline holds it now: every
+ * assistant message after `afterSeq`, whole or still streaming. Tool calls and
+ * their results are other kinds of entry and are never read. Safe to call on
+ * every change of the store; the call reads only what it has not read.
+ */
+export function feedAgentReply(
+  call: Pick<DirectCall, 'agentText'>,
+  list: readonly ReplyEntry[] | undefined,
+  afterSeq: number,
+): void {
+  if (!list) return;
+  list.forEach((e, i) => {
+    if (e.seq <= afterSeq || e.kind !== 'message' || e.role !== 'assistant') return;
+    call.agentText(i, e.content ?? '', e.streaming !== true);
+  });
 }

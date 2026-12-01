@@ -11,6 +11,7 @@ import {
   NO_SPEECH_ENGINE,
   NOT_SET_UP,
   resolveDirectCall,
+  completeSentencesEnd,
   speakablePieces,
   type SpeechEngineReport,
 } from '../src/direct-call.js';
@@ -324,5 +325,21 @@ describe('kokoroVoiceLabel', () => {
     expect(kokoroVoiceLabel('af_heart')).toBe('Heart (American F)');
     expect(kokoroVoiceLabel('bm_george')).toBe('George (British M)');
     expect(kokoroVoiceLabel('custom-voice')).toBe('custom-voice');
+  });
+});
+
+describe('completeSentencesEnd', () => {
+  it('ends at the last whole sentence or line, never mid-sentence', () => {
+    expect(completeSentencesEnd('One sentence. Two sent')).toBe('One sentence. '.length);
+    expect(completeSentencesEnd('No end yet')).toBe(0);
+    expect(completeSentencesEnd('Ends here.')).toBe(0);
+    expect(completeSentencesEnd('A heading\nNext')).toBe('A heading\n'.length);
+  });
+  it('treats a list number as a marker and waits for an open code fence', () => {
+    expect(completeSentencesEnd('Plan:\n1. Wake')).toBe('Plan:\n'.length);
+    expect(completeSentencesEnd('Look. ```ts\nx. y. z')).toBe('Look. '.length);
+    expect(completeSentencesEnd('Look. ```ts\nx\n``` Done. More')).toBe(
+      'Look. ```ts\nx\n``` Done. '.length,
+    );
   });
 });

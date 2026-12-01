@@ -131,6 +131,8 @@ export interface ChatEventEntry {
    * to the bubble instead of the raw bracket text (spec/15 § Chat detail).
    */
   voice?: boolean;
+  /** An assistant message still arriving, built from live `chat.message_delta` chunks ahead of its final `chat.message`. */
+  streaming?: boolean;
   /**
    * spec/07 § The voice agent and the chat's agent — a request a call's voice
    * agent handed to the chat's agent, not the user's words. Drawn as the
@@ -1095,6 +1097,36 @@ export const useChatStore = create<ChatState>((set, get) => ({
           }
           break;
         }
+        case 'chat.message_delta': {
+          // Live assistant text, ahead of the turn's final `chat.message`: kept as
+          // one in-flight entry (matched by the flag, not the seq — a resumed
+          // chat's replayed seqs can collide with this turn's) that the final
+          // message then finishes in place. Direct calls read it as it grows.
+          const row = ensureRow(event.chatId);
+          chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.messageSeq) };
+          const list = ownTimeline(event.chatId);
+          const idx = list.findIndex(
+            (e) => e.kind === 'message' && e.role === 'assistant' && e.streaming === true,
+          );
+          if (idx >= 0) {
+            const prev = list[idx]!;
+            list[idx] = {
+              ...prev,
+              content: (prev.content ?? '') + event.delta,
+              seq: event.messageSeq,
+            };
+          } else {
+            pushTimeline(event.chatId, {
+              seq: event.messageSeq,
+              kind: 'message',
+              role: 'assistant',
+              content: event.delta,
+              streaming: true,
+              at: Date.now(),
+            });
+          }
+          break;
+        }
         case 'chat.message': {
           const row = ensureRow(event.chatId);
           // A failure the host raised (a failed turn, a damaged transcript) is
@@ -1201,6 +1233,26 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // "now" on each message would turn every read chat unread (as web).
             lastSeq: Math.max(row.lastSeq, event.seq),
           };
+          // A reply that streamed in already has its in-flight entry: finish that
+          // one in place rather than drawing the message twice.
+          if (event.role === 'assistant') {
+            const streamed = timelines[event.chatId]?.findIndex(
+              (e) => e.kind === 'message' && e.role === 'assistant' && e.streaming === true,
+            );
+            if (streamed !== undefined && streamed >= 0) {
+              const updated = ownTimeline(event.chatId);
+              updated[streamed] = {
+                ...updated[streamed]!,
+                content: text,
+                seq: event.seq,
+                streaming: false,
+                ...(voice ? { voice: true } : {}),
+                ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
+              };
+              chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
+              break;
+            }
+          }
           // Reconcile an optimistic outgoing user echo (rendered locally on send —
           // typed or voice) with its persisted copy when it re-arrives (e.g. on a
           // history read after reconnect): match by content on an entry still

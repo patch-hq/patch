@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  feedAgentReply,
   startDirectCall,
   type DirectCallEngines,
   type DirectCallStatus,
@@ -158,8 +159,10 @@ describe('direct call runtime', () => {
     h.call.setAgentWorking(true, 500);
     expect(h.call.status()).toMatchObject({ line: 'working', workingSince: 500 });
     h.call.setAgentWorking(false);
-    h.call.agentReplied(
+    h.call.agentText(
+      1,
       'This first sentence is long enough to be spoken on its own. And here is the second one.',
+      true,
     );
     await flush();
     await flush();
@@ -179,8 +182,10 @@ describe('direct call runtime', () => {
 
   it('barge-in: speech while reading stops it and the rest is not read', async () => {
     const h = harness();
-    h.call.agentReplied(
+    h.call.agentText(
+      1,
       'This first sentence is long enough to be spoken on its own. And here is the second one.',
+      true,
     );
     await flush();
     await flush();
@@ -189,9 +194,88 @@ describe('direct call runtime', () => {
     h.say(300);
     await flush();
     await flush();
-    expect(h.stopped).toEqual(['This first sentence is long enough to be spoken on its own.']);
+    // The sentence playing is stopped, and the one made ahead of it is discarded.
+    expect(h.stopped).toEqual([
+      'This first sentence is long enough to be spoken on its own.',
+      'And here is the second one.',
+    ]);
     expect(h.played.length).toBe(1);
     expect(h.call.status().line).toBe('hearing');
+  });
+
+  it('speaks each sentence as it completes while the reply streams, in order', async () => {
+    const h = harness();
+    h.call.agentText(1, 'This first sentence is long enough to be spoken on its own', false);
+    await flush();
+    expect(h.engines.tts.prepare).not.toHaveBeenCalled();
+    h.call.agentText(
+      1,
+      'This first sentence is long enough to be spoken on its own. And he',
+      false,
+    );
+    await flush();
+    await flush();
+    expect(h.played).toEqual(['This first sentence is long enough to be spoken on its own.']);
+    expect(h.engines.tts.prepare).toHaveBeenCalledTimes(1);
+    h.call.agentText(
+      1,
+      'This first sentence is long enough to be spoken on its own. And here is the second one. Tail',
+      false,
+    );
+    await flush();
+    // The second sentence is made while the first plays, but not played over it.
+    expect(h.engines.tts.prepare).toHaveBeenCalledTimes(2);
+    expect(h.played.length).toBe(1);
+    h.plays[0]!();
+    await flush();
+    await flush();
+    expect(h.played[1]).toBe('And here is the second one.');
+    h.plays[1]!();
+    await flush();
+    // The last words are read once the message is final.
+    h.call.agentText(
+      1,
+      'This first sentence is long enough to be spoken on its own. And here is the second one. Tail end.',
+      true,
+    );
+    await flush();
+    await flush();
+    expect(h.played[2]).toBe('Tail end.');
+  });
+
+  it('does not read a code block, or a numbered list marker, before it is whole', async () => {
+    const h = harness();
+    h.call.agentText(
+      1,
+      'Here is the plan for the day:\n1. Wake and ```ts\nconst x = 1; y. z',
+      false,
+    );
+    await flush();
+    await flush();
+    expect(h.played).toEqual(['Here is the plan for the day:']);
+    expect(h.engines.tts.prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('barge-in drops queued sentences and the rest of that message, not the next one', async () => {
+    const h = harness();
+    const text =
+      'This first sentence is long enough to be spoken on its own. And here is the second one. ';
+    h.call.agentText(1, text, false);
+    await flush();
+    await flush();
+    h.quiet(100);
+    h.say(300);
+    await flush();
+    await flush();
+    expect(h.stopped).toContain('This first sentence is long enough to be spoken on its own.');
+    h.call.agentText(1, `${text}More of the same message. `, false);
+    await flush();
+    expect(h.engines.tts.prepare).toHaveBeenCalledTimes(2);
+    expect(h.played.length).toBe(1);
+    h.call.agentText(2, 'A fresh answer to what was just said.', true);
+    await flush();
+    await flush();
+    expect(h.played[1]).toBe('A fresh answer to what was just said.');
   });
 
   it('a failed voice shows naming the text-to-speech engine', async () => {
@@ -203,7 +287,7 @@ describe('direct call runtime', () => {
         },
       },
     });
-    h.call.agentReplied('Done.');
+    h.call.agentText(1, 'Done.', true);
     await flush();
     await flush();
     expect(h.call.status().failure).toBe(
@@ -376,5 +460,31 @@ describe('cloud engines', () => {
     const stt = cloudSpeechToText({ post, chatId: 'c1', engine: 'groq', model: 'm', meter });
     await expect(stt.transcribe(new Int16Array(10))).rejects.toThrow('502');
     expect(meter.utteranceSeconds).toEqual([]);
+  });
+});
+
+describe('feedAgentReply', () => {
+  it('reads assistant messages after the baseline, whole or streaming, and nothing else', async () => {
+    const h = harness();
+    const said: Array<[number, string, boolean]> = [];
+    const call = {
+      agentText: (k: number, t: string, f: boolean) => (
+        said.push([k, t, f]),
+        h.call.agentText(k, t, f)
+      ),
+    };
+    feedAgentReply(
+      call,
+      [
+        { seq: 1, kind: 'message', role: 'assistant', content: 'Old.' },
+        { seq: 5, kind: 'tool_call' },
+        { seq: 6, kind: 'message', role: 'user', content: 'Mine.' },
+        { seq: 7, kind: 'message', role: 'assistant', content: 'Streaming now.', streaming: true },
+      ],
+      4,
+    );
+    expect(said).toEqual([[3, 'Streaming now.', false]]);
+    feedAgentReply(call, undefined, 0);
+    expect(said.length).toBe(1);
   });
 });
