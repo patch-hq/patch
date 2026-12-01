@@ -75,3 +75,28 @@ describe('settingsStore.load', () => {
     }
   });
 });
+
+describe('account labels', () => {
+  it('shows the agreed names for the stored API-key labels, on a read and on a push', async () => {
+    const withKeys = (version: number): SharedState =>
+      ({
+        ...shared(version, 'x'),
+        secrets: { claude: [{ id: 'a', label: 'Claude API (paid)' }], codex: [] },
+      }) as never;
+    const { settings: preferences, ...rest } = withKeys(1);
+    settings.mockResolvedValueOnce({
+      devices: [],
+      push: { tokenCount: 0 },
+      preferences,
+      shared: rest,
+    });
+    await useSettingsStore.getState().load();
+    expect(useSettingsStore.getState().data?.shared?.secrets.claude?.[0]?.label).toBe(
+      'Anthropic API key',
+    );
+    useSettingsStore.getState().applyShared(withKeys(2));
+    expect(useSettingsStore.getState().data?.shared?.secrets.claude?.[0]?.label).toBe(
+      'Anthropic API key',
+    );
+  });
+});

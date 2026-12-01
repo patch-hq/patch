@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type HostJoinStatus } from '../api/rest.js';
+import { followJoinInBackground, joinInProgress, syncJoinTask } from '../lib/joinTask.js';
 
 const MB = 1024 * 1024;
 
@@ -75,6 +76,25 @@ export function useJoin(enabled = true): {
     },
     retry: false,
   });
+  // What the machine reports feeds the bell's task (spec/09); leaving this
+  // screen mid-install ("Continue in background") hands the watching to
+  // lib/joinTask, so the task keeps moving with nothing on screen.
+  const latest = status.data;
+  useEffect(() => {
+    if (code !== null && latest !== undefined) syncJoinTask(code, latest);
+  }, [code, latest]);
+  const watched = useRef<{ code: string | null; stage: HostJoinStatus['stage'] | undefined }>({
+    code: null,
+    stage: undefined,
+  });
+  watched.current = { code, stage: latest?.stage };
+  useEffect(
+    () => () => {
+      const w = watched.current;
+      if (w.code !== null && joinInProgress(w.stage)) followJoinInBackground(w.code);
+    },
+    [],
+  );
   return {
     command: start.data?.command ?? null,
     code,

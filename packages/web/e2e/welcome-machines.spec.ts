@@ -99,6 +99,23 @@ test('adding shows one command, Copy answers, then the stages as the machine rep
   await expect(stages.locator('[data-stage=start]')).toHaveAttribute('data-state', 'todo');
   await shot(page, 'machines-3-installing');
 
+  // The same report is a row in the bell, with the live MB.
+  const tasks = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as {
+          __appTasks: {
+            getState: () => { tasks: { id: string; label: string; figure: string }[] };
+          };
+        }
+      ).__appTasks
+        .getState()
+        .tasks.map((t) => ({ id: t.id, label: t.label, figure: t.figure })),
+    );
+  await expect
+    .poll(tasks)
+    .toEqual([{ id: 'join:N', label: 'Adding patch-box', figure: '46 of 46 MB' }]);
+
   // Continue in the background: back on the list, still watching.
   await page.getByTestId('add-machine-later').click();
   await expect(page.getByTestId('machine-installing')).toContainText('patch-box');
@@ -108,6 +125,7 @@ test('adding shows one command, Copy answers, then the stages as the machine rep
   join.report({ stage: 'done', name: 'patch-box', hostId: 'd2' });
   await addSecondHost(page, { hostName: 'patch-box' });
   await expect(page.getByTestId('machine-installing')).toHaveCount(0);
+  await expect.poll(tasks).toEqual([]);
   await expect(page.getByTestId('machine-added')).toContainText('patch-box');
   await expect(page.getByTestId('machine-added')).toContainText('Connected');
   await shot(page, 'machines-4-done');

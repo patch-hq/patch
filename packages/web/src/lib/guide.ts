@@ -26,6 +26,8 @@ export interface GuideProgress {
   phonePaired?: boolean;
   /** More than one host is online. */
   hasOtherMachine?: boolean;
+  /** Dictation can run on this device now (its engine's model, key or component is in place). */
+  dictationReady?: boolean;
 }
 
 /** In the order the panel lists them. */
@@ -44,8 +46,7 @@ export function isGuideItemDone(id: GuideStepId, progress: GuideProgress): boole
   if (id === 'chat') return progress.hasChat;
   if (id === 'phone') return progress.phonePaired === true;
   if (id === 'machine') return progress.hasOtherMachine === true;
-  // Dictation has no reading of its own yet: the step ends when it is dropped.
-  return false;
+  return progress.dictationReady === true;
 }
 
 /** What the connect step says when connected but not ready, honest about a spent account. */

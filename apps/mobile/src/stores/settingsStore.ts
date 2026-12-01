@@ -11,6 +11,7 @@
 // account's real ones.
 
 import { create } from 'zustand';
+import { withDisplayLabels } from '@patch/wire';
 import { api, type AccountPreferences, type SettingsResponse, type SharedState } from '../api/rest';
 
 interface SettingsState {
@@ -48,8 +49,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       // (the same rule as applyShared).
       const current = get().data;
       const stale = current?.shared && data.shared && current.shared.version > data.shared.version;
+      // Account labels are shown by their agreed names (spec/10 § Naming).
+      const shown = data.shared
+        ? { ...data, shared: { ...data.shared, secrets: withDisplayLabels(data.shared.secrets) } }
+        : data;
       set({
-        data: stale ? { ...data, preferences: current.preferences, shared: current.shared } : data,
+        data: stale
+          ? { ...shown, preferences: current.preferences, shared: current.shared }
+          : shown,
         error: null,
       });
     } catch (e) {
@@ -71,8 +78,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const current = get().data;
     if (!current) return;
     if (current.shared && current.shared.version > state.version) return;
-    const { settings, ...shared } = state;
-    set({ data: { ...current, preferences: settings, shared } });
+    const { settings, ...raw } = state;
+    set({
+      data: {
+        ...current,
+        preferences: settings,
+        shared: { ...raw, secrets: withDisplayLabels(raw.secrets) },
+      },
+    });
   },
   _reset() {
     set({ data: null, error: null });

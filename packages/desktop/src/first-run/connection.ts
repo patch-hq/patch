@@ -85,6 +85,8 @@ export function appUrl(origin: string, credential: string): string {
 export function welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string {
   const u = new URL(url);
   u.pathname = u.pathname.replace(/\/?$/, '/') + 'welcome';
-  u.searchParams.set('machine', mode === 'local' ? 'local' : 'server');
+  // `local`: this computer runs the server and a host. `joined`: it joined an
+  // existing Patch and runs a host (joining always installs one).
+  u.searchParams.set('machine', mode === 'local' ? 'local' : 'joined');
   return u.toString();
 }

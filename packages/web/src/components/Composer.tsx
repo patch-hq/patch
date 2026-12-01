@@ -87,8 +87,7 @@ import {
   SPECIAL_THREAD_IDS,
   accountServesModel,
 } from '@patch/wire';
-import { useAccountKeys } from '../lib/accountKeys.js';
-import { voiceGap } from '../lib/voiceReadiness.js';
+import { useDictationReady } from '../lib/useDictationReady.js';
 import { hostOutage } from '../lib/usage.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import {
@@ -98,8 +97,6 @@ import {
 } from '../stores/preferencesStore.js';
 import { ownDictationEngine } from '../lib/ownDictation.js';
 import { openFeatureSetup } from '../lib/featureSetup.js';
-import { useAppTasksStore } from '../stores/appTasksStore.js';
-import { LOCAL_DICTATION_TASK } from '../lib/localDictationModel.js';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -143,7 +140,6 @@ import {
 } from '../lib/micDevice.js';
 import { startDictationMode, type DictationMode } from '../lib/dictationMode.js';
 import { startLocalDictationPreview } from '../lib/localDictationPreview.js';
-import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { smoothLevel } from '../lib/smoothLevel.js';
 import { LevelBar } from './LevelBar.js';
 import type { OutgoingFile } from '../lib/sendQueue.js';
@@ -575,32 +571,11 @@ export const Composer = forwardRef(function Composer(
   // Dictation that is certain to fail is not offered: web/desktop dictation on
   // an engine whose key this chat's host lacks is refused at the host, so
   // the mic greys out and says why. Unknown (host not reported) is not blocked.
-  const computerDictationEngine = usePreferencesStore((s) => ownDictationEngine(s.preferences));
-  // The gap below reads the account's keys: re-render when they change.
-  useAccountKeys();
-  // The local engine's models: unknown (null) until the desktop app answers.
-  const [localModelsInstalled, setLocalModelsInstalled] = useState<boolean | null>(null);
-  const localTasks = useAppTasksStore((s) => s.tasks.some((t) => t.id === LOCAL_DICTATION_TASK));
-  useEffect(() => {
-    const stt = getDesktopBridge()?.localStt;
-    if (computerDictationEngine !== 'local' || !stt) return;
-    let live = true;
-    void stt.status().then(
-      (st) => live && setLocalModelsInstalled(st.installed),
-      (e: Error) =>
-        useUiStore.getState().pushError(`Could not read the speech model: ${e.message}`),
-    );
-    return () => {
-      live = false;
-    };
-  }, [computerDictationEngine, localTasks]);
   // Dictation that is not set up opens the setup window on press instead of
   // failing (spec/07 § First use); the mic stays pressable.
-  const dictationNeedsSetup =
-    computerDictationEngine === 'local'
-      ? !getDesktopBridge()?.localStt || localModelsInstalled === false
-      : voiceGap({ feature: 'dictation', engine: computerDictationEngine }, hostId ?? undefined) !==
-        null;
+  const { engine: computerDictationEngine, needsSetup: dictationNeedsSetup } = useDictationReady(
+    hostId ?? undefined,
+  );
   // A missing Claude credential is NOT like daemon-offline. Daemon-offline queues
   // the text and delivers it on reconnect, so sending stays enabled; with no
   // credential the turn can never run, so accepting the message would be a lie.

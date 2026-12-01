@@ -18,7 +18,7 @@ Every surface is equal: each holds its own revocable credential, and any linked 
 
 ## Naming
 
-Everywhere a person reads, providers are the companies (Anthropic, OpenAI); sign-in and accounts are the products (Claude, ChatGPT); Claude Code and Codex are the agent tools that run the work. The buttons read `Sign in with Claude` and `Sign in with ChatGPT`, a provider's card is titled `Anthropic` or `OpenAI`, and the keys are `Anthropic API key` and `OpenAI API key`. "Connect an AI" is `Connect a provider`.
+Everywhere a person reads, providers are the companies (Anthropic, OpenAI); sign-in and accounts are the products (Claude, ChatGPT); Claude Code and Codex are the agent tools that run the work. The buttons read `Sign in with Claude` and `Sign in with ChatGPT`, a provider's card is titled `Anthropic` or `OpenAI`, and the keys are `Anthropic API key` and `OpenAI API key`. "Connect an AI" is `Connect a provider`. An API-key account the server stored under its old default label (`Claude API (paid)`, `OpenAI API (paid)`) is shown on every surface as `Anthropic API key` or `OpenAI API key`; the stored label is untouched, and a label the person chose is shown as chosen.
 
 ## Backend credentials
 

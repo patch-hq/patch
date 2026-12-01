@@ -1040,7 +1040,7 @@ async function quitFromTray(): Promise<void> {
 }
 
 /** spec/05 § Keep running: start following the user's choices on this computer. */
-function startKeepRunning(userData: string): void {
+function startKeepRunning(userData: string, runsServer: boolean): void {
   // On Linux the login entry has to start the AppImage file itself, which only
   // a run from that file knows. On a Mac the login item is the bundle this run
   // is, registered afresh when the app has moved (app-location.ts).
@@ -1065,7 +1065,8 @@ function startKeepRunning(userData: string): void {
       if (QUIET) console.log(`[patch] quiet instance: open at login ${on} not applied`);
       else if (linux) setLinuxAutostart(autostart, appImage as string, on);
       else if (mac) {
-        loadFirstRun().setServerAtLogin(app.getPath('home'), userData, on);
+        // Only a computer that runs the server has a server agent to register.
+        if (runsServer) loadFirstRun().setServerAtLogin(app.getPath('home'), userData, on);
         applyMacLoginItem(on, {
           bundlePath,
           recordFile: join(userData, 'login-item.json'),
@@ -2593,8 +2594,13 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     });
     activeLaunch = launched;
     console.log(`[patch] start: ${launched.mode} server at ${new URL(launched.appUrl).origin}`);
+    // A computer that joined an existing Patch always runs a host too, so it
+    // has something to keep running as well (spec/05 § Keep running).
+    const runsHost = localHostStatus(app.getPath('home')).installed;
+    if (launched.mode === 'local' || runsHost) {
+      startKeepRunning(userData, launched.mode === 'local');
+    }
     if (launched.mode === 'local') {
-      startKeepRunning(userData);
       // A first run has only just installed and started the host; restarting it
       // while it connects would be the very hang this exists to cure.
       if (!launched.firstRun) {

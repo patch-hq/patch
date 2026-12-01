@@ -45,6 +45,7 @@ import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { useAppTasksStore } from './stores/appTasksStore.js';
 import { useFeatureSetupStore } from './stores/featureSetupStore.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
+import { startBackendTaskSync } from './lib/backendTasks.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useBatchStore } from './stores/batchStore.js';
@@ -2879,6 +2880,7 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 (window as unknown as { __featureSetup?: typeof useFeatureSetupStore }).__featureSetup =
   useFeatureSetupStore;
 startComponentTaskSync();
+startBackendTaskSync();
 // Exposed so the scroll-band spec can save a draft the way the composer does
 // (`create` then `update`), which is the case where new sidebar content appears
 // without the user expanding anything.

@@ -110,6 +110,7 @@ import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { setAppNavigate } from './lib/appNavigate.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
+import { startBackendTaskSync } from './lib/backendTasks.js';
 import { useNotificationLevelSync } from './lib/useNotificationLevelSync.js';
 import { failed } from './lib/errorCopy.js';
 import { loadChatList, saveChatList } from './lib/chatListCache.js';
@@ -149,8 +150,9 @@ export function AppShell(): JSX.Element {
     setAppNavigate(navigate);
     return () => setAppNavigate(null);
   }, [navigate]);
-  // Optional component downloads on any host show in the bell (spec/09).
+  // Optional component downloads and agent CLI installs on any host show in the bell (spec/09).
   useEffect(() => startComponentTaskSync(), []);
+  useEffect(() => startBackendTaskSync(), []);
   const location = useLocation();
   // A chat the new-chat screen created and the user left empty is deleted
   // (spec/14 § New chat drafts).

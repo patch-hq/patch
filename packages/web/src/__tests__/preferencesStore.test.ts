@@ -127,3 +127,22 @@ describe('preferencesStore.update', () => {
     ).rejects.toThrow('did not save voiceAgent');
   });
 });
+
+describe('account labels', () => {
+  it('shows the agreed names for the stored API-key labels, leaving ids alone', () => {
+    const state = {
+      ...shared(1, 'x'),
+      secrets: {
+        claude: [{ id: 'a', label: 'Claude API (paid)' }],
+        codex: [{ id: 'b', label: 'OpenAI API (paid)' }],
+      },
+    } as never;
+    usePreferencesStore.getState().apply(state);
+    const secrets = usePreferencesStore.getState().shared?.secrets as never as {
+      claude: { id: string; label: string }[];
+      codex: { id: string; label: string }[];
+    };
+    expect(secrets.claude[0]).toEqual({ id: 'a', label: 'Anthropic API key' });
+    expect(secrets.codex[0]).toEqual({ id: 'b', label: 'OpenAI API key' });
+  });
+});

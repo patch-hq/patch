@@ -66,6 +66,6 @@ test('the welcome steps open on the same server, credential still in the fragmen
   assert.equal(url, 'http://127.0.0.1:4100/app/welcome?machine=local#credential=a.b.c');
   assert.equal(
     welcomeUrl(appUrl('https://p.example.com', 'x.y.z'), 'relay'),
-    'https://p.example.com/app/welcome?machine=server#credential=x.y.z',
+    'https://p.example.com/app/welcome?machine=joined#credential=x.y.z',
   );
 });
