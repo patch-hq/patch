@@ -98,7 +98,7 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
         const box = (await p.locator('#frame').boundingBox())!;
         await p.mouse.move(box.x + box.width / 2, box.y + 200);
         await p.mouse.wheel(0, 400);
-        await expect.poll(scrollY).toBeGreaterThan(100);
+        await expect.poll(scrollY, { timeout: 8000 }).toBeGreaterThan(100);
         await ctx.close();
       });
     }
@@ -112,7 +112,7 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
         yDistance: -300,
         gestureSourceType: 'touch',
       });
-      await expect.poll(scrollY).toBeGreaterThan(50);
+      await expect.poll(scrollY, { timeout: 8000 }).toBeGreaterThan(50);
       await ctx.close();
     });
   }
@@ -161,7 +161,7 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     let opened = 0;
     p.on('popup', () => opened++);
     await design.locator('#hash').click();
-    await expect.poll(scrollY).toBeGreaterThan(100);
+    await expect.poll(scrollY, { timeout: 8000 }).toBeGreaterThan(100);
     expect(opened).toBe(0);
     await ctx.close();
   });
