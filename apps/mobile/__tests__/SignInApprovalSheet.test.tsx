@@ -31,6 +31,16 @@ describe('SignInApprovalSheet', () => {
     expect(r.toJSON()).toBeNull();
   });
 
+  it('drops a request the server no longer holds when it next checks', async () => {
+    actSync(() =>
+      useSignInStore.getState().add({ id: 'gone', label: 'Chrome on Mac', expiresAt: soon() }),
+    );
+    const r = renderRN(<SignInApprovalSheet />);
+    await actAsync(async () => {});
+    expect(useSignInStore.getState().requests).toEqual([]);
+    expect(r.toJSON()).toBeNull();
+  });
+
   it('shows a request, and Allow reveals the code', async () => {
     vi.mocked(api.signInApprove).mockResolvedValue({ code: '482913', label: 'Chrome on Mac' });
     const r = renderRN(<SignInApprovalSheet />);

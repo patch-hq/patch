@@ -161,6 +161,9 @@ export function resolveNotificationAction(
   // tab" — there is no source chat to fall back to and no deepLink to consider.
   if (data['kind'] === 'batch') return { action: { type: 'batch' } };
   if (data['kind'] === 'host-health') return { action: { type: 'settings' } };
+  // A new device asking to sign in has no chat; the approval prompt is mounted
+  // at the root, so the tap only brings the app forward over wherever it was.
+  if (data['kind'] === 'signin-request') return { action: null };
   if (data['kind'] === 'sign-in') return { action: { type: 'settings' } };
   if (data['kind'] === 'app-update') {
     const url = data['deepLink'];

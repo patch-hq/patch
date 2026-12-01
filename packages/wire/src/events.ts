@@ -10866,6 +10866,8 @@ export type PatchSecretsResponseEvent = z.infer<typeof PatchSecretsResponseEvent
  * tap opens the accounts settings.
  * `'host-health'` is a host struggling or offline: it has no chat, and a tap
  * opens the hosts settings.
+ * `'signin-request'` is a new device asking to sign in: it has no chat, and a
+ * tap just brings the app forward, where the approval prompt is already up.
  * `'app-update'` is a release that needs a new phone APK (spec/11 § Mobile
  * updates): server-originated and push-only, so no surface or host ever decodes
  * it from the wire; a tap on the phone installs it.
@@ -10879,6 +10881,7 @@ export const NotifyKind = z.enum([
   'sign-in',
   'app-update',
   'host-health',
+  'signin-request',
 ]);
 export type NotifyKind = z.infer<typeof NotifyKind>;
 

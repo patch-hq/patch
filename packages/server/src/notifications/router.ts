@@ -170,7 +170,8 @@ export function needsYou(event: NotifyEvent): boolean {
     event.kind === 'call' ||
     event.kind === 'ask' ||
     event.kind === 'sign-in' ||
-    event.kind === 'host-health'
+    event.kind === 'host-health' ||
+    event.kind === 'signin-request'
   );
 }
 

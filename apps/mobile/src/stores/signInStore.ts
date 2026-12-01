@@ -13,6 +13,8 @@ export interface SignInRequestRow {
 interface SignInStoreState {
   requests: SignInRequestRow[];
   add(request: SignInRequestRow): void;
+  /** Make the list exactly what the server says is pending. */
+  replace(requests: SignInRequestRow[]): void;
   remove(id: string): void;
   reset(): void;
 }
@@ -23,6 +25,7 @@ export const useSignInStore = create<SignInStoreState>((set) => ({
     set((s) => ({
       requests: [...s.requests.filter((r) => r.id !== request.id), request],
     })),
+  replace: (requests) => set({ requests }),
   remove: (id) => set((s) => ({ requests: s.requests.filter((r) => r.id !== id) })),
   reset: () => set({ requests: [] }),
 }));
