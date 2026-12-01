@@ -426,6 +426,10 @@ async function thisComputer(computer: { home: string; userData: string }): Promi
   await setup.getByTestId('start').click();
 
   const welcome = await windowAt(app, /\/app\/welcome\?machine=local/, 10 * 60_000);
+  // A computer that runs Patch itself opens on where agents run; this one is
+  // listed as Always, so the person just continues.
+  await expect(welcome.getByTestId('machine-this')).toBeVisible();
+  await welcome.getByTestId('welcome-next').click();
   await expect(welcome.getByTestId('welcome-providers')).toBeVisible();
 
   // Nothing is picked yet, so no provider's CLI is installed: a host installs
