@@ -125,7 +125,9 @@ function componentOption(
   };
 }
 
-async function chooseDictationEngine(engine: 'local' | 'whisper' | 'deepgram' | 'elevenlabs') {
+async function chooseDictationEngine(
+  engine: 'local' | 'whisper' | 'deepgram' | 'elevenlabs' | 'groq',
+) {
   const own = decodeSurfaceClaims()?.surfaceId;
   if (own === undefined) throw new Error('This device has no sign-in to save the choice under');
   const current = usePreferencesStore.getState().preferences.deviceDictation ?? {};
@@ -133,7 +135,7 @@ async function chooseDictationEngine(engine: 'local' | 'whisper' | 'deepgram' | 
 }
 
 function keyOption(
-  engine: 'deepgram' | 'elevenlabs',
+  engine: 'deepgram' | 'elevenlabs' | 'groq',
   title: string,
   keyLabel: string,
   forDictation: boolean,
@@ -184,6 +186,7 @@ export function setupOptions(req: FeatureSetupRequest, env: SetupEnv): SetupOpti
         ),
         keyOption('deepgram', 'Deepgram', 'Deepgram API key', true),
         keyOption('elevenlabs', 'ElevenLabs Scribe', 'ElevenLabs API key', true),
+        keyOption('groq', 'Groq', 'Groq API key', true),
       );
       return options;
     }

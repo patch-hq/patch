@@ -157,7 +157,7 @@ export function needsFor(f: VoiceFeature, setup: VoiceSetup): VoiceNeed[] {
     }
     case 'dictation':
       return [
-        ...(f.engine === 'deepgram' || f.engine === 'elevenlabs'
+        ...(f.engine === 'deepgram' || f.engine === 'elevenlabs' || f.engine === 'groq'
           ? ([{ kind: 'key', provider: f.engine, role: 'engine' }] as VoiceNeed[])
           : []),
         // The tidy-up reads each finished phrase again with the account's speech to text.

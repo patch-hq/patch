@@ -52,6 +52,10 @@ describe('first-use setup window', () => {
       expect(screen.getByTestId('feature-setup-whisper')).toHaveTextContent('1.5 GB');
       expect(screen.getByTestId('feature-setup-deepgram')).toHaveTextContent('Deepgram API key');
       expect(screen.getByTestId('feature-setup-elevenlabs')).toHaveTextContent('ElevenLabs Scribe');
+      expect(screen.getByTestId('feature-setup-groq')).toHaveTextContent('Groq');
+      expect(screen.getByTestId('feature-setup-groq')).toHaveTextContent(
+        'Online. Needs a Groq API key.',
+      );
       expect(screen.queryByTestId('feature-setup-local')).toBeNull();
     });
   });
@@ -84,6 +88,21 @@ describe('first-use setup window', () => {
     expect(setProviderKey).toHaveBeenCalledWith('deepgram', 'dg-key');
     expect(update).toHaveBeenCalledWith({
       deviceDictation: expect.objectContaining({ s1: 'deepgram' }),
+    });
+  });
+
+  it("Groq saves its key like Deepgram and becomes this device's engine", async () => {
+    render(<FeatureSetupModal />);
+    openFeatureSetup('dictation');
+    fireEvent.click(await screen.findByTestId('feature-setup-groq'));
+    const start = screen.getByTestId('feature-setup-start');
+    expect(start).toBeDisabled();
+    fireEvent.change(screen.getByTestId('feature-setup-key'), { target: { value: ' gq-key ' } });
+    fireEvent.click(start);
+    await waitFor(() => expect(screen.queryByTestId('feature-setup')).toBeNull());
+    expect(setProviderKey).toHaveBeenCalledWith('groq', 'gq-key');
+    expect(update).toHaveBeenCalledWith({
+      deviceDictation: expect.objectContaining({ s1: 'groq' }),
     });
   });
 

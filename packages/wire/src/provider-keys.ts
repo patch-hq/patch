@@ -52,7 +52,8 @@ export const PROVIDER_KEYS: readonly ProviderKeyInfo[] = [
   {
     id: 'groq',
     label: 'Groq',
-    usedFor: 'Whisper transcription, and fast hosted models for the Local voice agent',
+    usedFor:
+      'Whisper transcription (dictation on the groq engine, calls and notes), and fast hosted models for the Local voice agent',
   },
   {
     id: 'deepgram',

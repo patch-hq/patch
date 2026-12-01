@@ -89,6 +89,8 @@ test.describe('first-use dictation', () => {
     await expect(win).toContainText('Deepgram');
     await expect(win).not.toContainText('Parakeet');
     await expect(win).toContainText('ElevenLabs Scribe');
+    await expect(win).toContainText('Groq');
+    await expect(win).toContainText('Online. Needs a Groq API key.');
     await page.getByTestId('feature-setup-later').click();
     await expect(win).toBeHidden();
   });

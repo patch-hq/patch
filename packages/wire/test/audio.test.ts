@@ -9,6 +9,10 @@ import {
   MAX_VIDEO_FRAME_BASE64,
   DEFAULT_VOICE_CONFIG,
   DictationSetting,
+  DictationEngineSchema,
+  PhoneDictationEngine,
+  ComputerDictationEngine,
+  tidyApplies,
   dictationEngineFor,
   SpeechToTextEngine,
   dictationEnginesFor,
@@ -411,6 +415,29 @@ describe('meeting engine', () => {
     const { DEFAULT_VOICE_CONFIG, MeetingEngine } = await import('../src/audio.js');
     expect(DEFAULT_VOICE_CONFIG.meeting).toBe('local');
     expect(MeetingEngine.options).toEqual(['local', 'elevenlabs', 'deepgram', 'assemblyai']);
+  });
+});
+
+describe('Groq as a dictation engine', () => {
+  test('is an engine for the phone and the computer, in the setting and as a device choice', () => {
+    expect(PhoneDictationEngine.options).toContain('groq');
+    expect(ComputerDictationEngine.options).toContain('groq');
+    expect(DictationEngineSchema.options).toContain('groq');
+    expect(DictationSetting.parse({ phone: 'groq', computer: 'groq', tidy: false })).toEqual({
+      phone: 'groq',
+      computer: 'groq',
+      tidy: false,
+    });
+    expect(dictationEnginesFor('mobile')).toContain('groq');
+    expect(dictationEnginesFor('web')).toContain('groq');
+    expect(dictationEnginesFor('desktop')).toContain('groq');
+  });
+  test('is chosen per device like any other, and has no tidy-up (it already reads the whole clip)', () => {
+    const dictation = { phone: 'device', computer: 'whisper', tidy: true } as const;
+    expect(
+      dictationEngineFor(dictation, 'web', { surfaceId: 'w', deviceDictation: { w: 'groq' } }),
+    ).toBe('groq');
+    expect(tidyApplies('groq')).toBe(false);
   });
 });
 

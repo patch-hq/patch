@@ -29,6 +29,9 @@ export function dictationEngineFor(
     case 'host':
       return { engine: 'stream', tidy: dictation.tidy };
     case 'whisper':
+    case 'groq':
+      // Groq is request/response like Whisper: the host re-reads the recording
+      // for the live words and reads the whole clip once it ends.
       return { engine: 'whisper', tidy: false };
     case 'local':
       // wireEngineFor already refuses `local` on a phone; unreachable.
