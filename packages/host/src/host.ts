@@ -97,9 +97,7 @@ export interface HostDescriptionInput {
   /** Each voice agent provider's models and voices as this host read them (`host.host.voiceCatalog`). */
   voiceCatalog: HostInfoEvent['voiceCatalog'];
   /** What this host's voice calls have cost (`host.host.voiceUsage`, spec/07 § Call cost). */
-  voiceUsage?:
-    | { monthUsd: number; monthCalls: number; allUsd: number; allCalls: number }
-    | undefined;
+  voiceUsage?: HostInfoEvent['voiceUsage'];
   /** Voice providers this host has found out of credits (`host.host.voiceLimits`). */
   voiceLimits?: HostInfoEvent['voiceLimits'] | undefined;
   /**

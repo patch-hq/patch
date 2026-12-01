@@ -948,6 +948,8 @@ describe('Settings → Dictation and Voice', () => {
           monthCalls: 2,
           allUsd: 2,
           allCalls: 5,
+          monthSubscriptionTokens: 0,
+          allSubscriptionTokens: 0,
           monthTokens: 1000,
           allTokens: 3000,
           monthCredits: 2000,
@@ -958,7 +960,15 @@ describe('Settings → Dictation and Voice', () => {
       reportHost('d2', {
         hostName: 'mac',
         runsManager: false,
-        voiceUsage: { monthUsd: 0, monthCalls: 1, allUsd: 0, allCalls: 1, monthTokens: 500 },
+        voiceUsage: {
+          monthUsd: 0,
+          monthCalls: 1,
+          allUsd: 0,
+          allCalls: 1,
+          monthSubscriptionTokens: 0,
+          allSubscriptionTokens: 0,
+          monthTokens: 500,
+        },
       });
       renderSettings('/settings/voice');
       expect(await screen.findByTestId('voice-usage-summary')).toHaveTextContent(

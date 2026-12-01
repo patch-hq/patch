@@ -24,7 +24,7 @@ import {
   type VoiceBackend,
   type VoiceConfig,
 } from './audio.js';
-import type { VoiceAgentSetting } from './voiceEngines.js';
+import { SUBSCRIPTION_PROVIDER, type VoiceAgentSetting } from './voiceEngines.js';
 import { TTS_BACKEND_PROVIDER, type TtsBackendId } from './tts.js';
 
 /** What a person is trying to use. */
@@ -140,7 +140,16 @@ export function needsFor(f: VoiceFeature, setup: VoiceSetup): VoiceNeed[] {
           : backend === 'cascade'
             ? [
                 ...transcribeNeeds(local.stt.engine),
-                { kind: 'key', provider: local.model.provider, role: 'agent' },
+                // The subscription model needs no key: a host without a Claude account says so when the call starts.
+                ...(local.model.provider === SUBSCRIPTION_PROVIDER
+                  ? []
+                  : [
+                      {
+                        kind: 'key',
+                        provider: local.model.provider,
+                        role: 'agent',
+                      } satisfies VoiceNeed,
+                    ]),
                 ...ttsNeeds(local.tts.backend),
               ]
             : [{ kind: 'key', provider: backend, role: 'agent' }];

@@ -291,6 +291,24 @@ describe('Voice calls: the voice agent', () => {
     });
   });
 
+  it('Local sends the Claude subscription group to AI accounts when the account has no Claude sign-in', async () => {
+    setAccountKeys({ openai: true });
+    seedSettings();
+    useSettingsStore.setState((st) => ({
+      data: {
+        ...st.data!,
+        preferences: {
+          ...st.data!.preferences,
+          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
+        },
+      },
+    }));
+    const r = renderRN(<VoicePage />);
+    expect(textOf(findHost(r.root, byTestId('voice-local-model-claude-subscription-addkey')))).toBe(
+      'Sign in a Claude account in AI accounts',
+    );
+  });
+
   it('Local offers the models of each provider the account holds a key for, Anthropic and Groq included', async () => {
     setAccountKeys({ openai: true, anthropic: true, groq: true });
     seedSettings();
@@ -669,6 +687,8 @@ describe('Voice calls: key status', () => {
         monthCalls: 2,
         allUsd: 2,
         allCalls: 5,
+        monthSubscriptionTokens: 2500,
+        allSubscriptionTokens: 2500,
         monthTokens: 1000,
         monthCredits: 2000,
         elevenLabsPlan: { used: 41304, limit: 185575 },
@@ -676,14 +696,22 @@ describe('Voice calls: key status', () => {
     });
     reportHost('hetzner', {
       hostName: 'hetzner',
-      voiceUsage: { monthUsd: 0, monthCalls: 1, allUsd: 0, allCalls: 1, monthTokens: 500 },
+      voiceUsage: {
+        monthUsd: 0,
+        monthCalls: 1,
+        allUsd: 0,
+        allCalls: 1,
+        monthSubscriptionTokens: 0,
+        allSubscriptionTokens: 0,
+        monthTokens: 500,
+      },
     });
     seedSettings();
     const r = renderRN(<VoicePage />);
     expect(textOf(findHost(r.root, byTestId('voice-usage-summary')))).toBe('3 calls this month');
     await open(r, 'voice-usage');
     expect(textOf(findHost(r.root, byTestId('voice-usage-month')))).toContain(
-      '3 calls · 1,500 tokens · 2,000 ElevenLabs credits',
+      '3 calls · 1,500 tokens · 2,000 ElevenLabs credits · 2,500 Claude subscription tokens',
     );
     expect(textOf(findHost(r.root, byTestId('voice-usage-plan')))).toContain(
       '41,304 of 185,575 credits used',

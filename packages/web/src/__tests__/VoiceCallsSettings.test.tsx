@@ -190,7 +190,46 @@ describe('Voice agent', () => {
       'Gemini',
       'Anthropic',
       'Groq',
+      'Claude (subscription)',
     ]);
+  });
+
+  it('Local offers the Claude subscription models, and writes the choice, when the account has a Claude sign-in', async () => {
+    const server = setup();
+    setAccountKeys({ openai: true });
+    const shared = usePreferencesStore.getState().shared!;
+    usePreferencesStore.setState({
+      shared: {
+        ...shared,
+        secrets: {
+          ...shared.secrets,
+          claude: [{ id: 'a1', label: 'Default', connected: true }],
+        },
+      },
+    });
+    useLocal();
+    renderSettings('/settings/voice');
+    await screen.findByTestId('voice-local-model');
+    expect(shownModels('claude-subscription')).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+    expect(screen.queryByTestId('voice-local-model-claude-subscription-addkey')).toBeNull();
+    fireEvent.click(screen.getByTestId('voice-local-model-claude-subscription-claude-sonnet-5-5'));
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    expect(agentWrite(server.writes[0]!).setups.local).toMatchObject({
+      model: { provider: 'claude-subscription', id: 'claude-sonnet-5-5' },
+    });
+  });
+
+  it('Local sends the Claude subscription group to AI accounts when the account has no Claude sign-in', async () => {
+    setup();
+    setAccountKeys({ openai: true });
+    useLocal();
+    renderSettings('/settings/voice');
+    await screen.findByTestId('voice-local-model');
+    const row = screen.getByTestId('voice-local-model-claude-subscription-addkey');
+    expect(row).toHaveTextContent('Sign in a Claude account in AI accounts');
+    const request = vi.spyOn(useUiStore.getState(), 'requestSettingsPage');
+    fireEvent.click(row);
+    expect(request).toHaveBeenCalledWith('usage');
   });
 
   it('Local shows a provider with no key as a row that opens Connected services, not as absent', async () => {

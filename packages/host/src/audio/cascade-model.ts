@@ -8,7 +8,7 @@
 // one as the shared provider-limit error (providerLimits.ts), and a stream that
 // ends with neither words nor a tool call is a failure, never an empty reply.
 
-import type { LocalModelProvider } from '@patch/wire/audio';
+import type { KeyedLocalProvider } from '@patch/wire/audio';
 import { providerKeyInfo } from '@patch/wire';
 import { readKey, type KeySource } from './keySource.js';
 import { throwIfProviderLimit } from './providerLimits.js';
@@ -57,7 +57,7 @@ export interface CascadeModel {
   stream(req: ModelRequest): AsyncIterable<ModelEvent>;
 }
 
-const ENDPOINTS: Record<Exclude<LocalModelProvider, 'anthropic'>, string> = {
+const ENDPOINTS: Record<Exclude<KeyedLocalProvider, 'anthropic'>, string> = {
   openai: 'https://api.openai.com/v1/chat/completions',
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   groq: 'https://api.groq.com/openai/v1/chat/completions',
@@ -65,7 +65,7 @@ const ENDPOINTS: Record<Exclude<LocalModelProvider, 'anthropic'>, string> = {
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 
 export interface OpenAiChatModelOptions {
-  provider: Exclude<LocalModelProvider, 'anthropic'>;
+  provider: Exclude<KeyedLocalProvider, 'anthropic'>;
   model: string;
   /** The effort that keeps a spoken turn quick (`LOCAL_MODELS`), for a model that reasons. */
   reasoningEffort?: 'none' | 'low' | undefined;
@@ -93,7 +93,7 @@ interface ChatChunk {
   } | null;
 }
 
-async function refusal(provider: LocalModelProvider, res: Response): Promise<never> {
+async function refusal(provider: KeyedLocalProvider, res: Response): Promise<never> {
   const body = await res.text().catch(() => '');
   let detail = body.slice(0, 300);
   let errorCode: string | undefined;
@@ -118,7 +118,7 @@ async function refusal(provider: LocalModelProvider, res: Response): Promise<nev
 }
 
 /** The refusal for a model whose provider the account holds no key for. */
-function missingKey(provider: LocalModelProvider): string {
+function missingKey(provider: KeyedLocalProvider): string {
   return `The account has no ${providerKeyInfo(provider).label} key. Add it in Settings → Connected services.`;
 }
 
@@ -408,7 +408,7 @@ export function anthropicChatModel(opts: AnthropicChatModelOptions): CascadeMode
 
 /** The text model for a Local voice agent's choice: the provider's own protocol, the account's key. */
 export function chatModel(opts: {
-  provider: LocalModelProvider;
+  provider: KeyedLocalProvider;
   model: string;
   reasoningEffort?: 'none' | 'low' | undefined;
   apiKey: KeySource;

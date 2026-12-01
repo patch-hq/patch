@@ -103,6 +103,8 @@ export interface CascadeDeps {
   model: CascadeModel;
   modelProvider: VoiceProvider;
   modelId: string;
+  /** The model runs on the account's Claude subscriptions: its tokens are counted, never priced. */
+  subscription?: boolean;
   /** Smart Turn, when this host has it: a pause that sounds unfinished is waited out. */
   turnDetector?: TurnDetector | null;
   onFatal?: (message: string) => void;
@@ -246,6 +248,7 @@ export class CascadeSession implements VoiceSessionLike {
       backend: 'cascade',
       model: this.d.modelId,
       tokens: this.tokens,
+      ...(this.d.subscription ? { subscription: true as const } : {}),
       stt: billsStt
         ? {
             requests: this.sttRequests,

@@ -13,13 +13,15 @@ import {
   CATALOG_PROVIDER_LABEL,
   CatalogProvider,
   GEMINI_VOICES,
+  LOCAL_MODELS,
+  SUBSCRIPTION_PROVIDER,
   OPENAI_TTS_VOICES,
   OPENAI_VOICES,
   VOICE_AGENT_ENGINES,
   hostedAgent,
   localAgent,
   localModelLabel,
-  type LocalModelProvider,
+  type KeyedLocalProvider,
   type LocalSetup,
   type CatalogItem,
   type VoiceAgentSetting,
@@ -89,7 +91,7 @@ const OPENAI_RESPONSES_ONLY = /-pro(?:-\d|$)/;
  * else by the provider's own name for it, sorted by that name.
  */
 export function localChatModels(
-  provider: LocalModelProvider,
+  provider: KeyedLocalProvider,
   listed: Iterable<{ id: string; label?: string | undefined }>,
 ): CatalogItem[] {
   const out: CatalogItem[] = [];
@@ -386,6 +388,11 @@ function localChoiceRefusal(
   catalog: VoiceCatalogEntry | undefined,
 ): string | null {
   const { provider, id } = setup.model;
+  if (provider === SUBSCRIPTION_PROVIDER) {
+    return LOCAL_MODELS.some((m) => m.provider === provider && m.id === id)
+      ? null
+      : `The Local voice agent's model ${id} is not offered on the Claude subscription. Choose another in Settings → Voice calls.`;
+  }
   if (catalog?.localModels !== undefined && !catalog.localModels.some((m) => m.id === id)) {
     return `The Local voice agent's model ${id} is no longer offered by ${CATALOG_PROVIDER_LABEL[provider]}. Choose another in Settings → Voice calls.`;
   }

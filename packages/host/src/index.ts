@@ -194,6 +194,7 @@ import {
   setClaudeInstallGate,
   setClaudeEnsure,
   type SdkBackend,
+  type VoiceTurnBackend,
 } from './sdkBackend.js';
 import { makeGoalDrafter } from './goalDraft.js';
 import { makeTitleGenerator } from './titleGen.js';
@@ -766,7 +767,7 @@ async function startHost(
   // 2. SDK backend selection. The mock writes a real JSONL transcript into the
   // SAME projects root the host's HistoryReader reads, so patch_history
   // paginates genuine persisted older events on the live stack.
-  const rawSdkBackend: SdkBackend =
+  const rawSdkBackend: SdkBackend & VoiceTurnBackend =
     config.sdkBackend === 'real'
       ? createRealSdkBackend()
       : createMockSdkBackend({
@@ -7478,6 +7479,12 @@ async function startHost(
     geminiApiKey: () => providerKeys.get('gemini'),
     groqApiKey: () => providerKeys.get('groq'),
     anthropicApiKey: () => providerKeys.get('anthropic'),
+    // The Local voice agent's Claude subscription models: Claude Code on the account gate, as chats run.
+    claudeSubscription: {
+      backend: rawSdkBackend,
+      runOnAccountWithCredit,
+      cwd: config.patchHome,
+    },
     deepgramApiKey: () => providerKeys.get('deepgram'),
     elevenlabsApiKey: () => providerKeys.get('elevenlabs'),
     ...(liveRecognizer ? { liveRecognizer } : {}),

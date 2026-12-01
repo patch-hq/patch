@@ -199,6 +199,37 @@ describe('a direct call', () => {
   });
 });
 
+describe('a Local call on a Claude subscription', () => {
+  const engine: EngineCosting = {
+    backend: 'cascade',
+    model: 'claude-haiku-5-5',
+    subscription: true,
+    tokens: { ...ZERO_TOKENS, textIn: 1200, cachedIn: 300, textOut: 80 },
+    stt: null,
+    tts: { backend: 'kokoro', characters: 100, audioSeconds: 5 },
+  };
+
+  it('costs no dollars for its tokens, and says they are subscription usage', () => {
+    const c = costCall({ ...base, engine, handoffs: 0 });
+    expect(c.engineUsd).toBe(0);
+    const line = callSummaryLine(c);
+    expect(line).toContain('Local Claude Haiku 5.5 (Claude subscription)');
+    expect(line).toContain('1,500 subscription tokens in / 80 out');
+    expect(liveCallCost(engine).usd).toBe(0);
+  });
+
+  it('is counted on the ledger as subscription tokens, apart from paid ones', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'patch-ledger-')), 'voice-usage.jsonl');
+    const ledger = createVoiceLedger(path);
+    ledger.record(costCall({ ...base, engine, handoffs: 0 }));
+    const t = createVoiceLedger(path).totals(base.endedAt);
+    expect(t.allSubscriptionTokens).toBe(1580);
+    expect(t.monthSubscriptionTokens).toBe(1580);
+    expect(t.allTokens).toBe(0);
+    expect(t.allUsd).toBe(0);
+  });
+});
+
 describe('voice ledger', () => {
   it("keeps every call on disk and totals this month's and all-time spend", () => {
     const path = join(mkdtempSync(join(tmpdir(), 'patch-ledger-')), 'voice-usage.jsonl');

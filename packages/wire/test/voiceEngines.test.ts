@@ -21,6 +21,7 @@ import {
   voiceCatalogView,
   LOCAL_MODELS,
   localModelGroups,
+  hasClaudeSubscription,
   addKeyRowText,
   snapshotAlias,
   localModelOf,
@@ -293,8 +294,8 @@ describe('the Local voice agent setting', () => {
   });
 
   test('every model offered has a price and is found by its provider and id', () => {
-    for (const m of LOCAL_MODELS) {
-      expect(m.usdPerMTok.input).toBeGreaterThan(0);
+    for (const m of LOCAL_MODELS.filter((x) => x.provider !== 'claude-subscription')) {
+      expect(m.usdPerMTok!.input).toBeGreaterThan(0);
       expect(localModelOf({ ...local, model: { provider: m.provider, id: m.id } })).toBe(m);
     }
     expect(localModelOf({ ...local, model: { provider: 'openai', id: 'gpt-nope' } })).toBeNull();
@@ -338,6 +339,39 @@ describe('telling a Local voice agent from a hosted one', () => {
   });
 });
 
+describe('the Claude subscription group of the Thinking model picker', () => {
+  const chosen = { provider: 'openai' as const, id: 'gpt-6-luna' };
+
+  test('lists the table’s two Claude models under its own heading, with no key or catalog read', () => {
+    const { groups } = localModelGroups([], {}, chosen, true);
+    const g = groups.find((x) => x.provider === 'claude-subscription')!;
+    expect(g.label).toBe('Claude (subscription)');
+    expect(g.keyed).toBe(true);
+    expect(g.recommended.map((m) => m.id)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+  });
+
+  test('is a setup row to AI accounts when the account holds no Claude sign-in', () => {
+    const g = localModelGroups([], {}, chosen, false).groups.find(
+      (x) => x.provider === 'claude-subscription',
+    )!;
+    expect(g.keyed).toBe(false);
+    expect(g.setup.page).toBe('usage');
+  });
+
+  test('counts a connected sign-in, not an API key or a Bedrock account', () => {
+    expect(hasClaudeSubscription([{ connected: true }])).toBe(true);
+    expect(hasClaudeSubscription([{ connected: false }])).toBe(false);
+    expect(hasClaudeSubscription([{ connected: true, kind: 'apiKey' }])).toBe(false);
+    expect(hasClaudeSubscription([{ connected: true, bedrock: {} }])).toBe(false);
+  });
+
+  test('has no price: tokens only', () => {
+    for (const m of LOCAL_MODELS.filter((x) => x.provider === 'claude-subscription')) {
+      expect(m.usdPerMTok).toBeUndefined();
+    }
+  });
+});
+
 describe('Local models from the providers’ own lists', () => {
   const chosen = { provider: 'openai' as const, id: 'gpt-6-luna' };
   const host = (voiceCatalog: Record<string, unknown>) => [
@@ -349,12 +383,14 @@ describe('Local models from the providers’ own lists', () => {
     keys: Parameters<typeof localModelGroups>[1],
     pick: Parameters<typeof localModelGroups>[2],
   ) => {
-    const { groups, notes } = localModelGroups(hosts, keys, pick);
+    const { groups, notes } = localModelGroups(hosts, keys, pick, true);
     return {
       notes,
-      models: groups.flatMap((g) =>
-        [...g.recommended, ...g.rest].sort((a, b) => a.label.localeCompare(b.label)),
-      ),
+      models: groups
+        .filter((g) => g.provider !== 'claude-subscription')
+        .flatMap((g) =>
+          [...g.recommended, ...g.rest].sort((a, b) => a.label.localeCompare(b.label)),
+        ),
     };
   };
   const listing = (...ids: string[]) => ({
@@ -465,15 +501,19 @@ describe('Local models from the providers’ own lists', () => {
       host({ openai: listing('gpt-6-luna') }),
       { openai: true },
       chosen,
+      false,
     );
     expect(groups.map((g) => [g.provider, g.keyed])).toEqual([
       ['openai', true],
       ['gemini', false],
       ['anthropic', false],
       ['groq', false],
+      ['claude-subscription', false],
     ]);
     expect(
-      groups.filter((g) => !g.keyed).every((g) => g.recommended.length + g.rest.length === 0),
+      groups
+        .filter((g) => !g.keyed && g.provider !== 'claude-subscription')
+        .every((g) => g.recommended.length + g.rest.length === 0),
     ).toBe(true);
     expect(addKeyRowText('anthropic')).toBe('Add an Anthropic key in Connected services');
     expect(addKeyRowText('gemini')).toBe('Add a Gemini key in Connected services');
@@ -484,6 +524,7 @@ describe('Local models from the providers’ own lists', () => {
       host({ openai: listing('gpt-6-luna', 'gpt-5.4-nano', 'gpt-4o', 'gpt-4.1-2025-04-14') }),
       { openai: true },
       chosen,
+      false,
     );
     const openai = groups.find((g) => g.provider === 'openai')!;
     expect(openai.recommended.map((m) => m.id)).toEqual(['gpt-5.4-nano', 'gpt-6-luna']);
@@ -496,6 +537,7 @@ describe('Local models from the providers’ own lists', () => {
       host({ openai: listing('gpt-6-luna', 'gpt-4o') }),
       { openai: true },
       pick,
+      false,
     );
     expect(groups[0]!.recommended.map((m) => m.id)).toContain('gpt-4o');
   });
@@ -509,15 +551,17 @@ describe('Local models from the providers’ own lists', () => {
   });
 
   test('every model in the price table has a price', () => {
-    for (const m of LOCAL_MODELS) {
-      expect(m.usdPerMTok.input).toBeGreaterThan(0);
-      expect(m.usdPerMTok.output).toBeGreaterThan(0);
-      expect(m.usdPerMTok.cachedInput).toBeLessThanOrEqual(m.usdPerMTok.input);
+    for (const m of LOCAL_MODELS.filter((x) => x.provider !== 'claude-subscription')) {
+      expect(m.usdPerMTok!.input).toBeGreaterThan(0);
+      expect(m.usdPerMTok!.output).toBeGreaterThan(0);
+      expect(m.usdPerMTok!.cachedInput).toBeLessThanOrEqual(m.usdPerMTok!.input);
     }
     expect(new Set(LOCAL_MODELS.map((m) => m.provider))).toEqual(
-      new Set(['openai', 'gemini', 'anthropic', 'groq']),
+      new Set(['openai', 'gemini', 'anthropic', 'groq', 'claude-subscription']),
     );
-    expect(new Set(LOCAL_MODELS.map((m) => m.id)).size).toBe(LOCAL_MODELS.length);
+    expect(new Set(LOCAL_MODELS.map((m) => `${m.provider}/${m.id}`)).size).toBe(
+      LOCAL_MODELS.length,
+    );
   });
 
   test('the current Claude models are offered, not the 4.5 generation', () => {
