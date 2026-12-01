@@ -12,15 +12,15 @@ export function isAskOutstanding(row: ChatRow | undefined): boolean {
   return row !== undefined && threadRowState(row) === 'question';
 }
 
-export function pressAskReject(chatId: string): void {
+export function pressAskReject(chatId: string, comment?: string): void {
   void api
-    .askReject(chatId)
+    .askReject(chatId, comment)
     .catch((e: Error) => useUiStore.getState().pushError(failed('reject'), undefined, e.message));
 }
 
-export function pressAskDone(chatId: string): void {
+export function pressAskDone(chatId: string, comment?: string): void {
   void api
-    .askDone(chatId)
+    .askDone(chatId, comment)
     .catch((e: Error) =>
       useUiStore.getState().pushError(failed('mark done'), undefined, e.message),
     );

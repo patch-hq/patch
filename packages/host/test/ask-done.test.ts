@@ -84,6 +84,20 @@ describe('resolveAsk', () => {
     daemon.shutdown();
   });
 
+  it('a note from the user is passed on to the agent', async () => {
+    const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
+    const send = vi.spyOn(daemon, 'sendInput');
+    await daemon.resolveAsk(chatId, 'user', false, 'used the front port');
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatId,
+        message: expect.stringContaining('\nThe user adds: used the front port'),
+      }),
+    );
+    release();
+    daemon.shutdown();
+  });
+
   it('the user rejecting sends "Rejected: <task>"', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
     const send = vi.spyOn(daemon, 'sendInput');

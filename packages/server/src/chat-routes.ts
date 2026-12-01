@@ -2677,6 +2677,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     return reply.code(200).send({ ok: true });
   });
 
+  const AskAnswerBody = z
+    .object({ comment: z.string().trim().min(1).max(2000).optional() })
+    .strict();
+
   // ---- POST /api/chats/:id/ask-done ----
   // spec/04 § Current status. The user did what the chat's `patch_ask_human`
   // asked: the host clears the ask, tells the agent and restores the snooze.
@@ -2690,6 +2694,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
         .code((e as Error & { statusCode?: number }).statusCode ?? 401)
         .send({ error: (e as Error).message });
     }
+    const parsed = AskAnswerBody.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid comment' });
     const chat = deps.chatRegistry.get(req.params.id);
     if (!chat) {
       return sendUnknownChat(reply, req.params.id);
@@ -2700,6 +2706,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     deps.hostLink.send(auth.surfaceId, {
       type: 'chat.ask_done_request',
       chatId: req.params.id,
+      ...(parsed.data.comment !== undefined ? { comment: parsed.data.comment } : {}),
     });
     return reply.code(200).send({ ok: true });
   });
@@ -2716,6 +2723,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
         .code((e as Error & { statusCode?: number }).statusCode ?? 401)
         .send({ error: (e as Error).message });
     }
+    const parsed = AskAnswerBody.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid comment' });
     const chat = deps.chatRegistry.get(req.params.id);
     if (!chat) {
       return sendUnknownChat(reply, req.params.id);
@@ -2727,6 +2736,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       type: 'chat.ask_done_request',
       chatId: req.params.id,
       rejected: true,
+      ...(parsed.data.comment !== undefined ? { comment: parsed.data.comment } : {}),
     });
     return reply.code(200).send({ ok: true });
   });

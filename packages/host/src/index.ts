@@ -9280,7 +9280,7 @@ export async function handleServerEvent(
       }
       case 'chat.ask_done_request': {
         // spec/04 § Current status — the user did what `patch_ask_human` asked.
-        await daemon.resolveAsk(event.chatId, 'user', event.rejected === true);
+        await daemon.resolveAsk(event.chatId, 'user', event.rejected === true, event.comment);
         return;
       }
       case 'chat.hide_request': {

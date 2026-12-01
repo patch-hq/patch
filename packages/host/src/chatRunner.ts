@@ -6190,7 +6190,12 @@ export class Daemon {
    * agent saw it had happened itself and is already running, so nothing is sent.
    * Throws when nothing is outstanding (NO FALLBACK: a stale Done says so).
    */
-  async resolveAsk(chatId: string, by: 'user' | 'agent', rejected = false): Promise<void> {
+  async resolveAsk(
+    chatId: string,
+    by: 'user' | 'agent',
+    rejected = false,
+    comment?: string,
+  ): Promise<void> {
     const state = this.chatState.get(chatId);
     if (!state) throw new ChatNotFoundError(chatId);
     if (!this.isAskingQuestion(state) || state.declaredStatus === null) {
@@ -6219,9 +6224,11 @@ export class Daemon {
     if (by === 'user') {
       await this.sendInput({
         chatId,
-        message: rejected
-          ? `Rejected: ${task}`
-          : `The user says they have done this: ${task}. Check it has taken effect, then continue.`,
+        message:
+          (rejected
+            ? `Rejected: ${task}`
+            : `The user says they have done this: ${task}. Check it has taken effect, then continue.`) +
+          (comment ? `\nThe user adds: ${comment}` : ''),
         localId: randomUUID(),
       });
     }

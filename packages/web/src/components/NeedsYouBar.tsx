@@ -3,14 +3,15 @@
 // what, in the words the agent gave. It is read straight off the chat's row, so
 // it goes the moment the ask is resolved or the user replies.
 
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { Hand } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
-import { ActionText } from './AskHumanCard.js';
+import { ActionText, AskNote } from './AskHumanCard.js';
 
 export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null {
   const row = useChatStore((s) => s.chats[chatId]);
+  const [note, setNote] = useState('');
   if (!row || !isAskOutstanding(row) || !row.statusSummary) return null;
   return (
     <div className="needs-you-wrap">
@@ -26,13 +27,14 @@ export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null 
           <p className="ask-human-task" data-testid="needs-you-text">
             <ActionText text={row.statusSummary} />
           </p>
+          <AskNote value={note} onChange={setNote} />
         </div>
         <div className="ask-human-actions">
           <button
             type="button"
             className="ask-human-done needs-you-primary"
             data-testid="needs-you-done"
-            onClick={() => pressAskDone(chatId)}
+            onClick={() => pressAskDone(chatId, note.trim() || undefined)}
           >
             I&rsquo;ve done it
           </button>
@@ -40,7 +42,7 @@ export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null 
             type="button"
             className="ask-human-done"
             data-testid="needs-you-reject"
-            onClick={() => pressAskReject(chatId)}
+            onClick={() => pressAskReject(chatId, note.trim() || undefined)}
           >
             Reject
           </button>

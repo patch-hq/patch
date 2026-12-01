@@ -54,6 +54,28 @@ function CopyCode({ code }: { code: string }): JSX.Element {
   );
 }
 
+/** Optional free-text that rides along with Done / Reject. */
+export function AskNote({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}): JSX.Element {
+  return (
+    <input
+      type="text"
+      className="ask-human-note"
+      data-testid="ask-human-note"
+      aria-label="Add a note"
+      placeholder="Add a note (optional)"
+      maxLength={2000}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
 export function AskHumanCard({
   task,
   why,
@@ -69,6 +91,7 @@ export function AskHumanCard({
     const row = chatId ? s.chats[chatId] : undefined;
     return isAskOutstanding(row) && row?.statusSummary === task;
   });
+  const [note, setNote] = useState('');
   return (
     <div
       className="ask-human-card"
@@ -86,6 +109,7 @@ export function AskHumanCard({
             <ActionText text={why} />
           </p>
         ) : null}
+        {outstanding && chatId ? <AskNote value={note} onChange={setNote} /> : null}
       </div>
       {outstanding && chatId ? (
         <div className="ask-human-actions">
@@ -93,7 +117,7 @@ export function AskHumanCard({
             type="button"
             className="ask-human-done"
             data-testid="ask-human-done"
-            onClick={() => pressAskDone(chatId)}
+            onClick={() => pressAskDone(chatId, note.trim() || undefined)}
           >
             I&rsquo;ve done it
           </button>
@@ -101,7 +125,7 @@ export function AskHumanCard({
             type="button"
             className="ask-human-done"
             data-testid="ask-human-reject"
-            onClick={() => pressAskReject(chatId)}
+            onClick={() => pressAskReject(chatId, note.trim() || undefined)}
           >
             Reject
           </button>

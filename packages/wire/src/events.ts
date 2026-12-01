@@ -5733,6 +5733,8 @@ export const ChatAskDoneRequestEvent = z
     chatId: z.string().min(1),
     /** The user is declining the task rather than reporting it done. */
     rejected: z.boolean().optional(),
+    /** The user's own words: how they did it differently, or why they won't. */
+    comment: z.string().trim().min(1).max(2000).optional(),
   })
   .strict();
 export type ChatAskDoneRequestEvent = z.infer<typeof ChatAskDoneRequestEvent>;
