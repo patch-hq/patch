@@ -680,7 +680,6 @@ export default function JobEditor(): React.ReactElement {
                 { value: 'recurrence', label: 'recurrence' },
                 { value: 'webhook', label: 'webhook' },
                 { value: 'follows', label: 'follows' },
-                { value: 'todoist', label: 'todoist' },
               ]}
             />
           </Field>

@@ -1043,8 +1043,8 @@ test('hooks list --json: todoist jobs all report the ONE shared job-less URL', a
           status: 200,
           body: {
             jobs: [
-              { id: 'j_td1', name: 'td one', trigger: { type: 'todoist' } },
-              { id: 'j_td2', name: 'td two', trigger: { type: 'todoist' } },
+              { id: 'j_td1', name: 'td one', trigger: { type: 'webhook', scheme: 'todoist' } },
+              { id: 'j_td2', name: 'td two', trigger: { type: 'webhook', scheme: 'todoist' } },
               {
                 id: 'j_td3',
                 name: 'td three',

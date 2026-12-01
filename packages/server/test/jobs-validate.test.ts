@@ -265,7 +265,11 @@ describe('assertValidJobBody', () => {
     expect(() =>
       assertValidJobBody(baseBody({ trigger: { type: 'webhook', scheme: 'none' } })),
     ).not.toThrow();
-    expect(() => assertValidJobBody(baseBody({ trigger: { type: 'todoist' } }))).not.toThrow();
+    expect(() =>
+      assertValidJobBody(
+        baseBody({ trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' } }),
+      ),
+    ).not.toThrow();
   });
 
   it('a patch body with no trigger at all skips trigger validation entirely', () => {

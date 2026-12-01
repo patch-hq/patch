@@ -22,7 +22,7 @@ function makeJob(overrides: Partial<Job> = {}): Job {
     id: JOB_ID,
     name: 'night',
     enabled: true,
-    trigger: { type: 'todoist' },
+    trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
     filter: null,
     action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
     window: { start: '07:00', end: '09:00', timezone: 'UTC' },
@@ -81,7 +81,7 @@ describe('RunWindow schema', () => {
     const window = { start: '07:00', end: '09:00', timezone: 'UTC' };
     const create = JobCreateBody.safeParse({
       name: 'x',
-      trigger: { type: 'todoist' },
+      trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'p' },
       window,
     });
@@ -124,13 +124,13 @@ describe('dispatcher run window', () => {
 
   it('inside the window a fire goes straight out', () => {
     now = at(8);
-    expect(disp.dispatch(makeJob(), {}, 'todoist').status).toBe('sent');
+    expect(disp.dispatch(makeJob(), {}, 'webhook').status).toBe('sent');
     expect(spawns(link)).toBe(1);
     expect(existsSync(join(dir, 'held'))).toBe(false);
   });
 
   it('outside the window a fire is held, then runs when the window opens', () => {
-    expect(disp.dispatch(makeJob(), { n: 1 }, 'todoist').status).toBe('queued');
+    expect(disp.dispatch(makeJob(), { n: 1 }, 'webhook').status).toBe('queued');
     expect(spawns(link)).toBe(0);
     expect(disp.heldCount(JOB_ID)).toBe(1);
 
@@ -146,9 +146,9 @@ describe('dispatcher run window', () => {
   });
 
   it('releases held fires in arrival order', () => {
-    disp.dispatch(makeJob(), { n: 1 }, 'todoist');
+    disp.dispatch(makeJob(), { n: 1 }, 'webhook');
     now += 1000;
-    disp.dispatch(makeJob(), { n: 2 }, 'todoist');
+    disp.dispatch(makeJob(), { n: 2 }, 'webhook');
     now = at(7, 0, 8);
     disp.releaseHeld();
     const prompts = link.sent.map((s) => JSON.stringify(s.event));
@@ -156,7 +156,7 @@ describe('dispatcher run window', () => {
   });
 
   it('a held fire survives a restart', () => {
-    disp.dispatch(makeJob(), {}, 'todoist');
+    disp.dispatch(makeJob(), {}, 'webhook');
     disp.close();
     disp = build();
     expect(disp.heldCount(JOB_ID)).toBe(1);
@@ -171,7 +171,7 @@ describe('dispatcher run window', () => {
   });
 
   it('a window removed while held releases on the next check', () => {
-    disp.dispatch(makeJob(), {}, 'todoist');
+    disp.dispatch(makeJob(), {}, 'webhook');
     stored.set(JOB_ID, makeJob({ window: undefined }));
     disp.releaseHeld();
     expect(spawns(link)).toBe(1);
@@ -182,7 +182,7 @@ describe('dispatcher run window', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'hi {{payload.x' },
     });
     stored.set(JOB_ID, bad);
-    disp.dispatch(bad, { x: 1 }, 'todoist');
+    disp.dispatch(bad, { x: 1 }, 'webhook');
     expect(disp.heldCount(JOB_ID)).toBe(1);
     now = at(7, 30, 8);
     expect(() => disp.releaseHeld()).not.toThrow();
@@ -190,7 +190,7 @@ describe('dispatcher run window', () => {
   });
 
   it('a job deleted or disabled while held drops its held fires, loudly', () => {
-    disp.dispatch(makeJob(), {}, 'todoist');
+    disp.dispatch(makeJob(), {}, 'webhook');
     stored.delete(JOB_ID);
     now = at(7, 30, 8);
     expect(disp.releaseHeld()).toEqual({ released: 0 });
@@ -199,7 +199,7 @@ describe('dispatcher run window', () => {
   });
 
   it('a job archived while held drops its held fires too, even though it is still enabled', () => {
-    disp.dispatch(makeJob(), {}, 'todoist');
+    disp.dispatch(makeJob(), {}, 'webhook');
     stored.set(JOB_ID, makeJob({ archived: true }));
     now = at(7, 30, 8);
     expect(disp.releaseHeld()).toEqual({ released: 0 });
@@ -221,7 +221,7 @@ describe('dispatcher run window', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
     });
     stored.set(JOB_ID, job);
-    for (let n = 0; n < 40; n++) disp.dispatch(job, { n }, 'todoist');
+    for (let n = 0; n < 40; n++) disp.dispatch(job, { n }, 'webhook');
     now = at(7, 0, 8);
     expect(disp.releaseHeld()).toEqual({ released: 40 });
     const order = link.sent.map((s) => {
@@ -234,7 +234,7 @@ describe('dispatcher run window', () => {
 
   it('holds a fire that has a gate too — the window comes first', () => {
     const job = makeJob({ gate: { command: 'true', hostId: 'd1' } as Job['gate'] });
-    expect(disp.dispatch(job, {}, 'todoist').status).toBe('queued');
+    expect(disp.dispatch(job, {}, 'webhook').status).toBe('queued');
     expect(link.sent).toHaveLength(0);
   });
 });

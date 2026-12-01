@@ -2,15 +2,15 @@
 // through the server, with nothing about verification faked:
 //   - boots the SAME `buildAll` server used in production (real Fastify, real
 //     todoist webhook route, real createHmac signature verification),
-//   - creates a Todoist-trigger job whose clientSecret is a fresh random secret
+//   - creates a todoist-scheme webhook job whose secret is a fresh random secret
 //     (this is how the secret is wired per-job in deployment),
 //   - signs a genuine Todoist `item:added` payload with Todoist's HMAC scheme
 //     (HMAC-SHA256 of the raw body, base64, in X-Todoist-Hmac-SHA256),
-//   - POSTs it to /api/webhooks/todoist/<jobId> and asserts the signature
+//   - POSTs it to /api/webhooks/todoist and asserts the signature
 //     check passes, the matching task fires the job, a run is logged, and the
 //     spawned action receives the task as its first turn.
 //
-// It used to read one deployment's real TODOIST_WEBHOOK_SECRET from deploy/.env.
+// It used to read one deployment's real Todoist client secret from deploy/.env.
 // The HMAC check is the same code whatever the key, so that proved nothing more
 // and meant the test could only run on that one host. What it cannot do is
 // have Todoist's servers originate the push (they deliver only to a public
@@ -153,13 +153,7 @@ describe('D2-int-2 — real Todoist HMAC secret [running server]', () => {
 
     const created = await api('POST', '/api/jobs', {
       name: 'todoist @claude tasks (real secret)',
-      trigger: {
-        type: 'todoist',
-        auth: 'token-ref',
-        // Todoist-native task scoping (applied by Todoist on its side).
-        filter: "labels contains 'claude'",
-        clientSecret: realSecret, // the REAL deployment webhook secret
-      },
+      trigger: { type: 'webhook', scheme: 'todoist', secret: realSecret },
       // The server-side JSONata gate (spec/08 ## Filter) evaluated on the
       // inbound task payload — this is what fires/rejects the action.
       filter: "'claude' in payload.event_data.labels",
@@ -173,7 +167,7 @@ describe('D2-int-2 — real Todoist HMAC secret [running server]', () => {
     expect(created.status).toBe(201);
     const jobId: string = created.json.id;
 
-    const url = `/api/webhooks/todoist/${jobId}`;
+    const url = '/api/webhooks/todoist';
     // A genuine Todoist webhook payload shape (item:added event_data is the task).
     const rawBody = JSON.stringify({
       event_name: 'item:added',
@@ -202,7 +196,7 @@ describe('D2-int-2 — real Todoist HMAC secret [running server]', () => {
     const before = h.hostLink.sent.length;
     const ok = await postWebhook(url, rawBody, { 'x-todoist-hmac-sha256': goodSig });
     expect(ok.status).toBe(200);
-    expect(ok.json.status).toBe('sent');
+    expect(ok.json.results).toMatchObject([{ jobId, status: 'sent' }]);
 
     // The dispatched action carries the task as its first turn.
     const ev = h.hostLink.sent.slice(before).find((s) => s.event.type === 'chat.spawn_request')!
@@ -212,9 +206,10 @@ describe('D2-int-2 — real Todoist HMAC secret [running server]', () => {
     expect(ev.prompt).toMatch(/^\/todoist-handler\n\n/);
     expect(ev.prompt).toContain('"content": "review the PR"');
 
-    // 3) The webhooks.jsonl firehose logged BOTH the failure and the success.
+    // 3) The webhooks.jsonl firehose logged the success; the rejected post is
+    // not attributable to any job, so it is not in a job's log.
     const webhooks = readJsonl(join(dir, 'webhooks', `${jobId}.jsonl`));
-    expect(webhooks.some((w) => w.signature === 'fail' && w.status === 401)).toBe(true);
+    expect(webhooks.some((w) => w.signature === 'fail')).toBe(false);
     expect(
       webhooks.some((w) => w.signature === 'ok' && w.filter === 'pass' && w.status === 200),
     ).toBe(true);
@@ -223,7 +218,7 @@ describe('D2-int-2 — real Todoist HMAC secret [running server]', () => {
     // The run is written from the host's own answer (spec/08 step 6).
     hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
-    expect(runs.at(-1)).toMatchObject({ jobId, status: 'ok', trigger: 'todoist' });
+    expect(runs.at(-1)).toMatchObject({ jobId, status: 'ok', trigger: 'webhook' });
 
     // 5) A NON-matching task (no 'claude' label) → filter-rejected, no dispatch.
     const nonMatchBody = JSON.stringify({
@@ -234,7 +229,7 @@ describe('D2-int-2 — real Todoist HMAC secret [running server]', () => {
     const beforeNm = h.hostLink.sent.length;
     const nm = await postWebhook(url, nonMatchBody, { 'x-todoist-hmac-sha256': nonMatchSig });
     expect(nm.status).toBe(200);
-    expect(nm.json.status).toBe('filter-rejected');
+    expect(nm.json.results).toMatchObject([{ jobId, status: 'filter-rejected' }]);
     expect(
       h.hostLink.sent.slice(beforeNm).filter((s) => s.event.type === 'chat.spawn_request').length,
     ).toBe(0);

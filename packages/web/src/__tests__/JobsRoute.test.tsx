@@ -832,7 +832,7 @@ const SORTABLE = {
       id: 'mike',
       name: 'mike todoist',
       enabled: true,
-      trigger: { type: 'todoist', filter: null },
+      trigger: { type: 'follows', jobId: 'alpha' },
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '~/p', skill: 'mike' },
       createdAt: 200,
@@ -964,7 +964,7 @@ describe('JobsRoute sort and filter', () => {
     expect(rowOrder()).toEqual(['alpha']);
     choose('jobs-filter-trigger', 'webhook');
     expect(rowOrder()).toEqual(['zulu']);
-    choose('jobs-filter-trigger', 'todoist');
+    choose('jobs-filter-trigger', 'follows');
     expect(rowOrder()).toEqual(['mike']);
   });
 
@@ -972,7 +972,7 @@ describe('JobsRoute sort and filter', () => {
     renderJobs();
     await waitFor(() => expect(screen.getByTestId('job-alpha')).toBeInTheDocument());
     choose('jobs-filter-status', 'enabled');
-    choose('jobs-filter-trigger', 'todoist');
+    choose('jobs-filter-trigger', 'follows');
     expect(rowOrder()).toEqual(['mike']);
   });
 
@@ -994,7 +994,7 @@ describe('JobsRoute sort and filter', () => {
     renderJobs();
     await waitFor(() => expect(screen.getByTestId('job-alpha')).toBeInTheDocument());
     choose('jobs-filter-status', 'disabled');
-    choose('jobs-filter-trigger', 'todoist');
+    choose('jobs-filter-trigger', 'follows');
     const none = screen.getByTestId('jobs-no-matches');
     expect(none).toHaveTextContent('No jobs match the filter');
     // Not reported as an empty query, and not the empty-account graphic.

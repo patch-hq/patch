@@ -52,15 +52,11 @@ describe('verifySignature: todoist scheme', () => {
 
 describe('todoist-scheme webhook jobs', () => {
   let dir: string;
-  let prevSecret: string | undefined;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-todoist-scheme-'));
-    prevSecret = process.env['TODOIST_WEBHOOK_SECRET'];
-    delete process.env['TODOIST_WEBHOOK_SECRET'];
   });
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
-    if (prevSecret !== undefined) process.env['TODOIST_WEBHOOK_SECRET'] = prevSecret;
   });
 
   const BODY = JSON.stringify({ event_name: 'item:added', event_data: { id: '1' } });

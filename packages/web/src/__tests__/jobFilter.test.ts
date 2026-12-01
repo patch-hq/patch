@@ -23,7 +23,7 @@ const ALL = [
   job('cron-on', true, 'cron'),
   job('cron-off', false, 'cron'),
   job('hook-on', true, 'webhook'),
-  job('todoist-off', false, 'todoist'),
+  job('follows-off', false, 'follows'),
 ];
 
 const names = (jobs: Array<{ name: string }>): string[] => jobs.map((j) => j.name);
@@ -75,21 +75,21 @@ describe('filterJobs', () => {
   it('narrows to disabled jobs', () => {
     expect(names(filterJobs(ALL, filter({ status: 'disabled' })))).toEqual([
       'cron-off',
-      'todoist-off',
+      'follows-off',
     ]);
   });
 
   it('narrows to each trigger type', () => {
     expect(names(filterJobs(ALL, filter({ trigger: 'cron' })))).toEqual(['cron-on', 'cron-off']);
     expect(names(filterJobs(ALL, filter({ trigger: 'webhook' })))).toEqual(['hook-on']);
-    expect(names(filterJobs(ALL, filter({ trigger: 'todoist' })))).toEqual(['todoist-off']);
+    expect(names(filterJobs(ALL, filter({ trigger: 'follows' })))).toEqual(['follows-off']);
   });
 
   it('composes the two axes by AND', () => {
     expect(names(filterJobs(ALL, { status: 'disabled', trigger: 'cron', model: 'all' }))).toEqual([
       'cron-off',
     ]);
-    expect(filterJobs(ALL, { status: 'enabled', trigger: 'todoist', model: 'all' })).toEqual([]);
+    expect(filterJobs(ALL, { status: 'enabled', trigger: 'follows', model: 'all' })).toEqual([]);
   });
 
   it('composes with a search that has already been applied (AND over both)', () => {
@@ -133,7 +133,6 @@ describe('filter options', () => {
       'recurrence',
       'follows',
       'webhook',
-      'todoist',
     ]);
     expect(JOB_TRIGGER_FILTERS[0]?.label).toBe('Any trigger');
   });

@@ -274,18 +274,16 @@ describe('archived jobs', () => {
     });
 
     it('the shared Todoist fan-out skips an archived job and still fires a live one', async () => {
-      const prev = process.env['TODOIST_WEBHOOK_SECRET'];
-      process.env['TODOIST_WEBHOOK_SECRET'] = 'fake-secret';
       const { built } = await setup();
       try {
         const live = built.jobs.create({
           name: 'live',
-          trigger: { type: 'todoist' },
+          trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
           action: ACTION,
         });
         const away = built.jobs.create({
           name: 'away',
-          trigger: { type: 'todoist' },
+          trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
           action: ACTION,
         });
         built.jobs.patch(away.id, { archived: true });
@@ -296,9 +294,7 @@ describe('archived jobs', () => {
           url: '/api/webhooks/todoist',
           headers: {
             'content-type': 'application/json',
-            'x-todoist-hmac-sha256': createHmac('sha256', 'fake-secret')
-              .update(raw)
-              .digest('base64'),
+            'x-todoist-hmac-sha256': createHmac('sha256', 's3cret').update(raw).digest('base64'),
           },
           payload: raw,
         });
@@ -311,8 +307,6 @@ describe('archived jobs', () => {
         expect(ids).not.toContain(away.id);
       } finally {
         await built.app.close();
-        if (prev === undefined) delete process.env['TODOIST_WEBHOOK_SECRET'];
-        else process.env['TODOIST_WEBHOOK_SECRET'] = prev;
       }
     });
   });

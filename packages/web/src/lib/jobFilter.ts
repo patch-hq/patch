@@ -6,7 +6,7 @@
 // function, the way jobGroups.ts holds the grouping rule.
 
 export type JobStatusFilter = 'all' | 'enabled' | 'disabled';
-export type JobTriggerFilter = 'all' | 'cron' | 'recurrence' | 'follows' | 'webhook' | 'todoist';
+export type JobTriggerFilter = 'all' | 'cron' | 'recurrence' | 'follows' | 'webhook';
 
 /**
  * 'all', a model id, or `UNSET_MODEL` — the jobs whose action stores no model
@@ -37,7 +37,6 @@ export const JOB_TRIGGER_FILTERS: ReadonlyArray<{ value: JobTriggerFilter; label
   { value: 'recurrence', label: 'Recurrence' },
   { value: 'follows', label: 'Follows' },
   { value: 'webhook', label: 'Incoming request' },
-  { value: 'todoist', label: 'Todoist' },
 ];
 
 /** Narrows nothing. */

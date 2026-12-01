@@ -408,7 +408,7 @@ describe('jobs REST routes', () => {
     try {
       const job = built.jobs.create({
         name: 'serialised',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
         concurrency: 1,
       });
@@ -425,8 +425,8 @@ describe('jobs REST routes', () => {
       expect(idle.json()).toEqual({ concurrency: 1, inFlight: [], queued: [] });
 
       // One fire goes out and takes the only slot; the next waits behind it.
-      expect(built.jobDispatcher.dispatch(job, { n: 1 }, 'todoist').status).toBe('sent');
-      expect(built.jobDispatcher.dispatch(job, { n: 2 }, 'todoist').status).toBe('queued');
+      expect(built.jobDispatcher.dispatch(job, { n: 1 }, 'webhook').status).toBe('sent');
+      expect(built.jobDispatcher.dispatch(job, { n: 2 }, 'webhook').status).toBe('queued');
 
       const res = await built.app.inject({
         method: 'GET',
@@ -443,7 +443,7 @@ describe('jobs REST routes', () => {
       expect(body.inFlight).toHaveLength(1);
       expect(body.queued).toHaveLength(1);
       expect(body.inFlight[0]).toMatchObject({
-        trigger: 'todoist',
+        trigger: 'webhook',
         actionType: 'spawn',
         hostId: 'd1',
         folder: '/x',
@@ -451,7 +451,7 @@ describe('jobs REST routes', () => {
       expect(typeof body.inFlight[0]?.chatId).toBe('string');
       expect(typeof body.inFlight[0]?.startedAt).toBe('number');
       expect(body.queued[0]).toMatchObject({
-        trigger: 'todoist',
+        trigger: 'webhook',
         actionType: 'spawn',
         hostId: 'd1',
         folder: '/x',
@@ -479,7 +479,7 @@ describe('jobs REST routes', () => {
     try {
       const job = built.jobs.create({
         name: 'bounded',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
         concurrency: 1,
       });
@@ -503,10 +503,10 @@ describe('jobs REST routes', () => {
     try {
       const job = built.jobs.create({
         name: 'unlimited',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
       });
-      built.jobDispatcher.dispatch(job, { n: 1 }, 'todoist');
+      built.jobDispatcher.dispatch(job, { n: 1 }, 'webhook');
       const res = await built.app.inject({
         method: 'GET',
         url: `/api/jobs/${job.id}/queue`,

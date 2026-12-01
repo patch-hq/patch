@@ -837,7 +837,7 @@ describe('JobEditorRoute (single-page form)', () => {
         id: 'j_test1',
         name: 'Patch Updates',
         enabled: true,
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
         filter: null,
         action: {
           type: 'continue',
@@ -892,7 +892,7 @@ describe('JobEditorRoute (single-page form)', () => {
         id: 'j_test1',
         name: 'Triage',
         enabled: true,
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
         filter: null,
         action: {
           type: 'continue',
@@ -949,7 +949,7 @@ describe('JobEditorRoute (single-page form)', () => {
           id: 'j_test1',
           name: 'Triage',
           enabled: true,
-          trigger: { type: 'todoist' },
+          trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
           filter: null,
           concurrency: 2,
           action: { type: 'spawn', hostId: 'd1', folder: '/tmp', skill: 'app-update' },
@@ -1002,7 +1002,7 @@ describe('JobEditorRoute (single-page form)', () => {
           id: 'j_test1',
           name: 'Triage',
           enabled: true,
-          trigger: { type: 'todoist' },
+          trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
           filter: null,
           concurrency: 1,
           timeoutMinutes: 90,
@@ -1052,7 +1052,7 @@ describe('JobEditorRoute (single-page form)', () => {
         id: 'j_test1',
         name: 'Patch Updates',
         enabled: true,
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
         filter: null,
         action: {
           type: 'continue',
@@ -1603,7 +1603,7 @@ describe('JobEditorRoute (single-page form)', () => {
         id: 'j_test1',
         name: 'Patch Updates',
         enabled: true,
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
         filter: null,
         action,
         createdAt: 1,
@@ -2121,7 +2121,7 @@ describe('JobEditorRoute (single-page form)', () => {
         id: 'j_test1',
         name: 'per-task thread',
         enabled: true,
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
         filter: null,
         action: {
           type: 'continue',
@@ -3090,11 +3090,11 @@ describe('JobEditorRoute (single-page form)', () => {
       updatedAt: 1,
     };
     const runs = [
-      { ts: 5, jobId: 'j_test1', status: 'ok', trigger: 'todoist' },
-      { ts: 4, jobId: 'j_test1', status: 'filter-rejected', trigger: 'todoist' },
-      { ts: 3, jobId: 'j_test1', status: 'filter-rejected', trigger: 'todoist' },
+      { ts: 5, jobId: 'j_test1', status: 'ok', trigger: 'webhook' },
+      { ts: 4, jobId: 'j_test1', status: 'filter-rejected', trigger: 'webhook' },
+      { ts: 3, jobId: 'j_test1', status: 'filter-rejected', trigger: 'webhook' },
       // A filter that THREW is a fault, not a decision — it is never hidden.
-      { ts: 2, jobId: 'j_test1', status: 'filter-error', trigger: 'todoist' },
+      { ts: 2, jobId: 'j_test1', status: 'filter-error', trigger: 'webhook' },
     ];
     const fetchMock = vi.fn(async (url: string) => {
       if (String(url).includes('/runs')) {
@@ -3145,7 +3145,7 @@ describe('JobEditorRoute (single-page form)', () => {
       if (String(url).includes('/runs')) {
         return new Response(
           JSON.stringify({
-            runs: [{ ts: 1, jobId: 'j_test1', status: 'filter-rejected', trigger: 'todoist' }],
+            runs: [{ ts: 1, jobId: 'j_test1', status: 'filter-rejected', trigger: 'webhook' }],
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
@@ -3213,7 +3213,7 @@ describe('JobEditorRoute (single-page form)', () => {
       id: 'j_test1',
       name: 'serialised',
       enabled: true,
-      trigger: { type: 'todoist' },
+      trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/tmp', prompt: 'go' },
       concurrency: 1,
@@ -3230,7 +3230,7 @@ describe('JobEditorRoute (single-page form)', () => {
               chatId: 'c-running',
               localId: 'l1',
               startedAt: 1,
-              trigger: 'todoist',
+              trigger: 'webhook',
               actionType: 'spawn',
               hostId: 'd1',
             },
@@ -3240,7 +3240,7 @@ describe('JobEditorRoute (single-page form)', () => {
               fireId: 'f2',
               queuedAt: 2,
               chatId: 'c-waiting',
-              trigger: 'todoist',
+              trigger: 'webhook',
               actionType: 'spawn',
               hostId: 'd1',
             },
@@ -3274,7 +3274,7 @@ describe('JobEditorRoute (single-page form)', () => {
       id: 'j_test1',
       name: 'serialised',
       enabled: true,
-      trigger: { type: 'todoist' },
+      trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/tmp', prompt: 'go' },
       concurrency: 2,
@@ -3302,7 +3302,7 @@ describe('JobEditorRoute (single-page form)', () => {
       id: 'j_test1',
       name: 'unlimited',
       enabled: true,
-      trigger: { type: 'todoist' },
+      trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/tmp', prompt: 'go' },
       createdAt: 1,

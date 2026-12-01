@@ -31,7 +31,7 @@ const JOBS = [
     id: 'td',
     name: 'app updates',
     enabled: true,
-    trigger: { type: 'todoist', filter: null },
+    trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
     filter: null,
     action: { type: 'spawn', hostId: 'd1', folder: '~/projects/portfolio', skill: 'app-update' },
     createdAt: 1,

@@ -3046,10 +3046,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     dispatcher: jobDispatcher,
     logs: jobLogs,
     logger: log.child({ component: 'todoist' }),
-    // The Todoist app's client secret, backing the SHARED ingress
-    // (spec/08 § Todoist › Shared ingress, spec/11 § Env). Absent → that route
-    // refuses; it never accepts unverified posts.
-    webhookSecret: process.env['TODOIST_WEBHOOK_SECRET'],
   });
 
   // ---- message hooks (spec/20-hooks.md) ----

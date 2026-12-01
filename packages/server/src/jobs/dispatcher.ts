@@ -2047,12 +2047,11 @@ export class JobDispatcher {
     const hasSkill = action.skill !== undefined && action.skill.length > 0;
     const hasPrompt = action.prompt !== undefined && action.prompt.length > 0;
     const view = renderView(payload, gated);
-    // A todoist/webhook event carries fields no template thought to pick out (a
+    // A webhook event carries fields no template thought to pick out (a
     // comment's `file_attachment`), so the whole event follows the prompt. A
     // cron/recurrence payload is only `firedAt`, and `includePayload: false` is
     // the job's own opt-out (spec/08 § Action).
-    const appendEvent =
-      (triggerType === 'todoist' || triggerType === 'webhook') && action.includePayload !== false;
+    const appendEvent = triggerType === 'webhook' && action.includePayload !== false;
     const eventJson = `Trigger event:\n\`\`\`json\n${JSON.stringify(view, null, 2)}\n\`\`\``;
     const renderedPrompt = hasPrompt
       ? `${Mustache.render(action.prompt as string, view, {}, NO_ESCAPE)}${appendEvent ? `\n\n${eventJson}` : ''}`

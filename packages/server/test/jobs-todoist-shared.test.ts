@@ -2,8 +2,9 @@
 //
 // spec/08-triggers-and-jobs.md § Todoist › Shared ingress. A Todoist app has
 // exactly ONE callback URL, so per-job URLs cap the server at a single Todoist
-// job. This endpoint verifies the HMAC once against TODOIST_WEBHOOK_SECRET and
-// fans the event out to every enabled todoist-trigger job whose filter passes.
+// job. This endpoint verifies the HMAC against each todoist-scheme webhook job's
+// own secret and fans the event out to every enabled job that verifies and
+// whose filter passes.
 //
 // Uses a FAKE secret (no real Todoist credential) — the real-secret path lives
 // in jobs-todoist-real-secret.test.ts.
@@ -29,17 +30,12 @@ interface FanoutResult {
 
 describe('shared todoist webhook ingress', () => {
   let dir: string;
-  let prevSecret: string | undefined;
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-todoist-shared-'));
-    prevSecret = process.env['TODOIST_WEBHOOK_SECRET'];
-    process.env['TODOIST_WEBHOOK_SECRET'] = SECRET;
   });
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
-    if (prevSecret === undefined) delete process.env['TODOIST_WEBHOOK_SECRET'];
-    else process.env['TODOIST_WEBHOOK_SECRET'] = prevSecret;
   });
 
   async function setup() {
@@ -90,25 +86,21 @@ describe('shared todoist webhook ingress', () => {
     event_data: { id: '1', content: 'buy milk', labels: ['claude'] },
   };
 
-  it('refuses loudly with 503 when TODOIST_WEBHOOK_SECRET is unset — never accepts unverified', async () => {
-    // NO FALLBACK (spec/08 § Shared ingress): an unconfigured server must not
-    // treat "no secret" as "no verification needed".
-    delete process.env['TODOIST_WEBHOOK_SECRET'];
+  it('refuses loudly with 503 when no todoist job has a secret — never accepts unverified', async () => {
+    // NO FALLBACK (spec/08 § Shared ingress): nothing to verify against must
+    // not be treated as "no verification needed".
     const { built, link } = await setup();
     try {
       const job = built.jobs.create({
         name: 'todoist-unconfigured',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist' },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
       });
       const { raw } = signed(ADDED);
-      // Signed with nothing at all — and even a "correct" signature can't help,
-      // because there is no configured secret to be correct against.
       const res = await post(built, raw, 'anything');
       expect(res.statusCode).toBe(503);
-      expect((res.json() as { error: string }).error).toMatch(/TODOIST_WEBHOOK_SECRET/);
+      expect((res.json() as { error: string }).error).toMatch(/secret/);
       expect(link.sent.find((s) => s.event.type === 'chat.spawn_request')).toBeUndefined();
-      // Unverified caller must not be able to mint a write into a job's log.
       expect(webhookLines(job.id)).toEqual([]);
     } finally {
       await built.app.close();
@@ -118,6 +110,11 @@ describe('shared todoist webhook ingress', () => {
   it('returns 401 when the signature header is missing', async () => {
     const { built } = await setup();
     try {
+      built.jobs.create({
+        name: 'todoist-nosig',
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
+        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
+      });
       const { raw } = signed(ADDED);
       const res = await post(built, raw);
       expect(res.statusCode).toBe(401);
@@ -132,7 +129,7 @@ describe('shared todoist webhook ingress', () => {
     try {
       const job = built.jobs.create({
         name: 'todoist-badsig',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
       });
       const { raw } = signed(ADDED, 'not-the-app-secret');
@@ -160,7 +157,7 @@ describe('shared todoist webhook ingress', () => {
       try {
         const job = built.jobs.create({
           name: 'todoist-junksig',
-          trigger: { type: 'todoist' },
+          trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
           action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
         });
         const { raw, sig } = signed(ADDED);
@@ -182,13 +179,13 @@ describe('shared todoist webhook ingress', () => {
     try {
       const a = built.jobs.create({
         name: 'fanout-a',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         filter: "'claude' in payload.event_data.labels",
         action: { type: 'message', chatId: 'c_a', prompt: 'A: {{payload.event_data.content}}' },
       });
       const b = built.jobs.create({
         name: 'fanout-b',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         filter: 'payload.event_name = "item:added"',
         action: { type: 'message', chatId: 'c_b', prompt: 'B: {{payload.event_data.content}}' },
       });
@@ -235,7 +232,7 @@ describe('shared todoist webhook ingress', () => {
         expect(runLines(job.id).at(-1)).toMatchObject({
           jobId: job.id,
           status: 'ok',
-          trigger: 'todoist',
+          trigger: 'webhook',
         });
       }
     } finally {
@@ -248,13 +245,13 @@ describe('shared todoist webhook ingress', () => {
     try {
       const hit = built.jobs.create({
         name: 'matcher',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         filter: 'payload.event_name = "item:added"',
         action: { type: 'message', chatId: 'c_hit', prompt: 'go' },
       });
       const miss = built.jobs.create({
         name: 'non-matcher',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         filter: 'payload.event_name = "item:completed"',
         action: { type: 'message', chatId: 'c_miss', prompt: 'go' },
       });
@@ -284,14 +281,14 @@ describe('shared todoist webhook ingress', () => {
     try {
       const boom = built.jobs.create({
         name: 'filter-throws',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         // Compiles at create time, throws at evaluation.
         filter: '$assert(false, "boom")',
         action: { type: 'message', chatId: 'c_boom', prompt: 'go' },
       });
       const ok = built.jobs.create({
         name: 'still-fires',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         filter: 'payload.event_name = "item:added"',
         action: { type: 'message', chatId: 'c_ok', prompt: 'go' },
       });
@@ -322,13 +319,13 @@ describe('shared todoist webhook ingress', () => {
     try {
       const broken = built.jobs.create({
         name: 'template-throws',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         // An unclosed mustache section throws when the prompt is rendered.
         action: { type: 'message', chatId: 'c_broken', prompt: 'hi {{#event_name}}' },
       });
       const ok = built.jobs.create({
         name: 'still-fires',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         action: { type: 'message', chatId: 'c_ok', prompt: 'go' },
       });
 
@@ -343,7 +340,7 @@ describe('shared todoist webhook ingress', () => {
       expect(byJob.get(ok.id)?.status).toBe('sent');
       expect(runLines(broken.id).at(-1)).toMatchObject({
         status: 'dispatch-error',
-        trigger: 'todoist',
+        trigger: 'webhook',
         error: expect.stringMatching(/Unclosed section/),
       });
 
@@ -360,15 +357,14 @@ describe('shared todoist webhook ingress', () => {
     try {
       const off = built.jobs.create({
         name: 'disabled',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         action: { type: 'message', chatId: 'c_off', prompt: 'go' },
       });
       built.jobs.disable(off.id);
 
       const { raw, sig } = signed(ADDED);
       const res = await post(built, raw, sig);
-      expect(res.statusCode).toBe(200);
-      expect((res.json() as { results: FanoutResult[] }).results).toEqual([]);
+      expect(res.statusCode).toBe(503);
       expect(link.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(0);
       expect(webhookLines(off.id)).toEqual([]);
     } finally {
@@ -392,21 +388,19 @@ describe('shared todoist webhook ingress', () => {
 
       const { raw, sig } = signed(ADDED);
       const res = await post(built, raw, sig);
-      expect(res.statusCode).toBe(200);
-      expect((res.json() as { results: FanoutResult[] }).results).toEqual([]);
+      expect(res.statusCode).toBe(503);
       expect(link.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(0);
     } finally {
       await built.app.close();
     }
   });
 
-  it('zero todoist jobs is a normal 200 with an empty result list', async () => {
+  it('zero todoist jobs refuses with 503 — nothing to verify against', async () => {
     const { built, link } = await setup();
     try {
       const { raw, sig } = signed(ADDED);
       const res = await post(built, raw, sig);
-      expect(res.statusCode).toBe(200);
-      expect((res.json() as { results: FanoutResult[] }).results).toEqual([]);
+      expect(res.statusCode).toBe(503);
       // The settings import a host gets on connect is not work.
       expect(link.sent.filter((s) => !s.event.type.startsWith('settings.'))).toHaveLength(0);
     } finally {
@@ -419,7 +413,7 @@ describe('shared todoist webhook ingress', () => {
     try {
       const job = built.jobs.create({
         name: 'no-filter',
-        trigger: { type: 'todoist' },
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
         action: { type: 'spawn', hostId: 'd1', folder: '/work', skill: 'todoist-handler' },
       });
       const { raw, sig } = signed(ADDED);
@@ -440,50 +434,40 @@ describe('shared todoist webhook ingress', () => {
     }
   });
 
-  it('the shared route does not shadow the legacy per-job route (both still work)', async () => {
+  it('only fans out to jobs whose own secret verifies the signature', async () => {
     const { built, link } = await setup();
     try {
-      // Legacy job: verified against its OWN clientSecret, which is NOT the app secret.
-      const legacy = built.jobs.create({
-        name: 'legacy-per-job',
-        trigger: { type: 'todoist', clientSecret: 'its-own-secret' },
-        action: { type: 'message', chatId: 'c_legacy', prompt: 'legacy' },
+      const mine = built.jobs.create({
+        name: 'mine',
+        trigger: { type: 'webhook', scheme: 'todoist', secret: SECRET },
+        action: { type: 'message', chatId: 'c_mine', prompt: 'mine' },
       });
-
-      const { raw } = signed(ADDED);
-      const legacySig = createHmac('sha256', 'its-own-secret').update(raw).digest('base64');
-      const perJob = await built.app.inject({
-        method: 'POST',
-        url: `/api/webhooks/todoist/${legacy.id}`,
-        headers: { 'content-type': 'application/json', 'x-todoist-hmac-sha256': legacySig },
-        payload: raw,
+      built.jobs.create({
+        name: 'other-app',
+        trigger: { type: 'webhook', scheme: 'todoist', secret: 'a-different-todoist-app' },
+        action: { type: 'message', chatId: 'c_other', prompt: 'other' },
       });
-      expect(perJob.statusCode).toBe(200);
-      expect((perJob.json() as { status: string }).status).toBe('sent');
-
-      // The shared route is still reachable and verifies against the APP secret.
-      const sharedSig = createHmac('sha256', SECRET).update(raw).digest('base64');
-      const shared = await post(built, raw, sharedSig);
-      expect(shared.statusCode).toBe(200);
-      // The legacy job is a todoist job, so the shared route fans out to it too.
-      expect((shared.json() as { results: FanoutResult[] }).results).toMatchObject([
-        { jobId: legacy.id, status: 'sent' },
+      const { raw, sig } = signed(ADDED);
+      const res = await post(built, raw, sig);
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as { results: FanoutResult[] }).results).toMatchObject([
+        { jobId: mine.id, status: 'sent' },
       ]);
-      expect(link.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(2);
+      expect(link.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
     } finally {
       await built.app.close();
     }
   });
 
-  it('a malformed jobId still 400s on the per-job route (shared route did not swallow it)', async () => {
+  it('there is no per-job todoist route any more', async () => {
     const { built } = await setup();
     try {
       const res = await built.app.inject({
         method: 'POST',
-        url: '/api/webhooks/todoist/not-a-valid-id',
+        url: '/api/webhooks/todoist/j_01ABCDEFGHJKMNPQRSTVWXYZ00',
         payload: { event_name: 'item:added' },
       });
-      expect(res.statusCode).toBe(400);
+      expect(res.statusCode).toBe(404);
     } finally {
       await built.app.close();
     }

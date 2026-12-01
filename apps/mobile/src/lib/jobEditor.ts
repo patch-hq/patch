@@ -379,9 +379,6 @@ export function formToBody(form: FormState): JobCreateBody {
         ...(form.webhookSecret ? { secret: form.webhookSecret } : {}),
       };
       break;
-    case 'todoist':
-      trigger = { type: 'todoist' };
-      break;
     case 'follows':
       trigger = {
         type: 'follows',

@@ -37,7 +37,7 @@ describe('the app after a restart', () => {
         localId: 'fire1',
         acquiredAt: ACQUIRED,
         concurrency: 1,
-        trigger: 'todoist',
+        trigger: 'webhook',
         actionType: 'spawn',
         hostId: 'd1',
       }),

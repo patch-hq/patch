@@ -6,7 +6,7 @@
 // off", "which of these are webhooks" — and composes with it by AND.
 
 export type JobStatusFilter = 'all' | 'enabled' | 'disabled';
-export type JobTriggerFilter = 'all' | 'cron' | 'recurrence' | 'webhook' | 'todoist';
+export type JobTriggerFilter = 'all' | 'cron' | 'recurrence' | 'webhook';
 
 export interface JobFilter {
   status: JobStatusFilter;
@@ -26,7 +26,6 @@ export const JOB_TRIGGER_FILTERS: ReadonlyArray<{ value: JobTriggerFilter; label
   { value: 'cron', label: 'Cron' },
   { value: 'recurrence', label: 'Recurrence' },
   { value: 'webhook', label: 'Webhook' },
-  { value: 'todoist', label: 'Todoist' },
 ];
 
 /** Narrows nothing. */

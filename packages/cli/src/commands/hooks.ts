@@ -36,8 +36,8 @@ function ingressUrl(serverUrl: string, job: JobShape): string | null {
   const base = serverUrl.replace(/\/$/, '');
   // A Todoist app has exactly ONE callback URL, so every todoist job is driven
   // by the same job-less endpoint — reporting a per-job URL here would hand the
-  // user a URL that 401s for any job wired the normal way (no clientSecret).
-  if (type === 'todoist' || (type === 'webhook' && job.trigger?.scheme === 'todoist')) {
+  // user a URL that 401s for any job wired the normal way (the shared one carries each job's own secret).
+  if (type === 'webhook' && job.trigger?.scheme === 'todoist') {
     return `${base}${TODOIST_INGRESS}`;
   }
   const prefix = INGRESS_PREFIX[type];

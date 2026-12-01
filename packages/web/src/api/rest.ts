@@ -776,7 +776,7 @@ export const api = {
           // error is the gate broken.
           | 'gate-held'
           | 'gate-error';
-        trigger: 'cron' | 'recurrence' | 'follows' | 'webhook' | 'todoist' | 'manual';
+        trigger: 'cron' | 'recurrence' | 'follows' | 'webhook' | 'manual';
         error?: string;
         action?: {
           type: 'spawn' | 'message' | 'continue' | 'script';
@@ -801,7 +801,7 @@ export const api = {
         chatId: string;
         localId: string;
         startedAt: number;
-        trigger: 'cron' | 'recurrence' | 'follows' | 'webhook' | 'todoist' | 'manual';
+        trigger: 'cron' | 'recurrence' | 'follows' | 'webhook' | 'manual';
         actionType: 'spawn' | 'message' | 'continue';
         hostId: string | null;
         folder?: string;
@@ -810,7 +810,7 @@ export const api = {
         fireId: string;
         queuedAt: number;
         chatId: string;
-        trigger: 'cron' | 'recurrence' | 'follows' | 'webhook' | 'todoist' | 'manual';
+        trigger: 'cron' | 'recurrence' | 'follows' | 'webhook' | 'manual';
         actionType: 'spawn' | 'message' | 'continue';
         hostId: string | null;
         folder?: string;

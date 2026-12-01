@@ -33,13 +33,9 @@ describe('triggerLabel', () => {
     expect(triggerLabel({ type: 'webhook' })).toBe('unsigned webhook');
   });
 
-  it('phrases a todoist trigger, with or without a filter', () => {
-    expect(triggerLabel({ type: 'todoist' })).toBe('Todoist task tagged @claude');
-    expect(triggerLabel({ type: 'todoist', filter: "labels contains 'agent'" })).toBe(
-      "Todoist task labels contains 'agent'",
-    );
+  it('phrases a todoist webhook', () => {
+    expect(triggerLabel({ type: 'webhook', scheme: 'todoist' })).toBe('todoist webhook');
   });
-
   it('falls back to the raw type, or the literal "trigger", for anything else', () => {
     expect(triggerLabel({ type: 'manual' })).toBe('manual');
     expect(triggerLabel(undefined)).toBe('trigger');

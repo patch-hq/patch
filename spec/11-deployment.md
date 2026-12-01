@@ -313,9 +313,6 @@ PATCH_PUBLIC_URL=https://patch.<your-domain>
 # carries its own zone thereafter (see 08-triggers-and-jobs.md).
 TZ=Europe/London
 
-# Providers
-TODOIST_WEBHOOK_SECRET=...
-
 # Push (Android) — nothing to set here. The server posts to Expo's push API,
 # which takes no server-side credential; the FCM V1 credentials that actually
 # reach the device are a one-time upload to the EAS project (see § Mobile updates).

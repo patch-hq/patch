@@ -109,29 +109,6 @@ export const RecurrenceTrigger = z
   .strict();
 export type RecurrenceTrigger = z.infer<typeof RecurrenceTrigger>;
 
-export const TodoistTrigger = z
-  .object({
-    type: z.literal('todoist'),
-    /**
-     * Todoist-native task filter (spec/08 ## Todoist example: `filter` lives
-     * ON the trigger). This is a Todoist query string (e.g.
-     * "labels contains 'agent'"), distinct from the job-level JSONata `filter`.
-     * Used to scope which Todoist tasks the integration considers.
-     */
-    filter: z.string().min(1).optional(),
-    /**
-     * Reference to a stored Todoist credential — no plaintext token here.
-     * Spec/08 writes this as `auth: "token-ref"`; `auth` is accepted as an
-     * alias on input and normalised to `authRef`.
-     */
-    authRef: z.string().min(1).optional(),
-    auth: z.string().min(1).optional(),
-    /** Webhook client secret for HMAC verification. */
-    clientSecret: z.string().min(1).optional(),
-  })
-  .strict();
-export type TodoistTrigger = z.infer<typeof TodoistTrigger>;
-
 /**
  * Fires when another job's run settles (spec/08 § Follows). `jobId` is the job
  * being followed; `on` picks which outcomes count — `success` (the default,
@@ -150,7 +127,6 @@ export type FollowsTrigger = z.infer<typeof FollowsTrigger>;
 export const JobTrigger = z.discriminatedUnion('type', [
   CronTrigger,
   WebhookTrigger,
-  TodoistTrigger,
   RecurrenceTrigger,
   FollowsTrigger,
 ]);
