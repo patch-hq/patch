@@ -19,6 +19,10 @@ check(
     await s.reconnect();
     s.follow(chat);
     await st.waitHostOnline(90_000);
+    // Still mid-turn: the chat must read running, not idle, for as long as it is.
+    await sleep(3_000);
+    c.note('status while the turn is still held', s.status(chat));
+    expect(s.status(chat)).toBe('running');
     st.release('s1');
     await until('the turn to finish and the surface to read idle', 60_000, async () => {
       await sleep(0);
