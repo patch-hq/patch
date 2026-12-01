@@ -426,4 +426,34 @@ describe('one-shot calls and backgroundAccount', () => {
     expect(r.out).toBeNull();
     expect(r.calls).toEqual([]);
   });
+
+  it('subscription-only skips Bedrock and API-key accounts even when first in order', async () => {
+    const mixed: ClaudeStoredAccount[] = [
+      { id: 'k1', label: 'Key', credential: { accessToken: 'sk-ant-api03-x' } },
+      { id: 'b1', label: 'Work AWS', credential: null, bedrock: bedrockFields },
+      { id: 'c1', label: 'Claude', credential: { accessToken: 'tok-c1' } },
+    ];
+    const d = { ...deps(), accounts: () => mixed };
+    const calls: string[] = [];
+    const out = await runClaudeOneShot(
+      d,
+      'voice agent',
+      async (token) => {
+        calls.push(token);
+        return 'ok';
+      },
+      undefined,
+      true,
+    );
+    expect(out).toBe('ok');
+    expect(calls).toEqual(['tok-c1']);
+    const none = await runClaudeOneShot(
+      { ...d, accounts: () => mixed.slice(0, 2) },
+      'voice agent',
+      async () => 'ok',
+      undefined,
+      true,
+    );
+    expect(none).toBeNull();
+  });
 });

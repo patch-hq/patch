@@ -87,7 +87,7 @@ class Relay<T> {
 }
 
 const NO_ACCOUNT =
-  'No Claude account is available to run the voice agent. Sign one in under Settings → AI accounts, or choose another Thinking model.';
+  'No Claude subscription account is available to run the voice agent (API-key and Bedrock accounts are never used). Sign one in under Settings → AI accounts, or choose another Thinking model.';
 
 export function claudeSubscriptionModel(opts: ClaudeSubscriptionModelOptions): CascadeModel {
   return {
@@ -96,54 +96,58 @@ export function claudeSubscriptionModel(opts: ClaudeSubscriptionModelOptions): C
       const relay = new Relay<ModelEvent>();
       let spoke = false;
       const run = opts
-        .runOnAccountWithCredit('voice agent', async (accessToken, bedrock) => {
-          const attempt = new AbortController();
-          const onAbort = (): void => attempt.abort();
-          req.signal.addEventListener('abort', onAbort, { once: true });
-          try {
-            for await (const ev of opts.backend.voiceTurn({
-              prompt,
-              systemPrompt: system,
-              model: opts.model,
-              effort: 'low',
-              tools: req.tools,
-              cwd: opts.cwd,
-              abortController: attempt,
-              ...sdkCredential({ accessToken, bedrock }),
-            })) {
-              if (ev.type === 'text') {
-                spoke = true;
-                relay.push(ev);
-              } else if (ev.type === 'tool_calls') {
-                spoke = true;
-                relay.push(ev);
-              } else {
-                relay.push({
-                  type: 'usage',
-                  tokens: {
-                    textIn: ev.tokens.input + ev.tokens.cacheWrite,
-                    audioIn: 0,
-                    imageIn: 0,
-                    cachedIn: ev.tokens.cacheRead,
-                    textOut: ev.tokens.output,
-                    audioOut: 0,
-                  },
-                });
+        .runOnAccountWithCredit(
+          'voice agent',
+          async (accessToken, bedrock) => {
+            const attempt = new AbortController();
+            const onAbort = (): void => attempt.abort();
+            req.signal.addEventListener('abort', onAbort, { once: true });
+            try {
+              for await (const ev of opts.backend.voiceTurn({
+                prompt,
+                systemPrompt: system,
+                model: opts.model,
+                effort: 'low',
+                tools: req.tools,
+                cwd: opts.cwd,
+                abortController: attempt,
+                ...sdkCredential({ accessToken, bedrock }),
+              })) {
+                if (ev.type === 'text') {
+                  spoke = true;
+                  relay.push(ev);
+                } else if (ev.type === 'tool_calls') {
+                  spoke = true;
+                  relay.push(ev);
+                } else {
+                  relay.push({
+                    type: 'usage',
+                    tokens: {
+                      textIn: ev.tokens.input + ev.tokens.cacheWrite,
+                      audioIn: 0,
+                      imageIn: 0,
+                      cachedIn: ev.tokens.cacheRead,
+                      textOut: ev.tokens.output,
+                      audioOut: 0,
+                    },
+                  });
+                }
               }
+            } catch (err) {
+              // Words already spoken: another account would say the reply again from the start.
+              if (spoke) {
+                throw new CascadeModelError(
+                  `Claude stopped part-way through a reply: ${(err as Error).message}`,
+                  { cause: err },
+                );
+              }
+              throw err;
+            } finally {
+              req.signal.removeEventListener('abort', onAbort);
             }
-          } catch (err) {
-            // Words already spoken: another account would say the reply again from the start.
-            if (spoke) {
-              throw new CascadeModelError(
-                `Claude stopped part-way through a reply: ${(err as Error).message}`,
-                { cause: err },
-              );
-            }
-            throw err;
-          } finally {
-            req.signal.removeEventListener('abort', onAbort);
-          }
-        })
+          },
+          { subscriptionOnly: true },
+        )
         .then((ran) => {
           if (ran === null) throw new CascadeModelError(NO_ACCOUNT);
         })

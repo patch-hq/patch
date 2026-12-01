@@ -19,6 +19,7 @@ import {
 } from './accountFailover.js';
 import type { BedrockRun, LimitFacts } from './sdkBackend.js';
 import { bedrockRunOf } from './bedrockAccounts.js';
+import { isAnthropicApiKey } from '@patch/wire';
 
 type Resolved = { ok: true; accessToken: string } | { ok: false; reason: string };
 
@@ -53,8 +54,20 @@ export async function runClaudeOneShot<T>(
   label: string,
   run: OneShotRun<T>,
   only?: string,
+  subscriptionOnly = false,
 ): Promise<T | null> {
-  const stored = deps.accounts();
+  const all = deps.accounts();
+  // A subscription-only call never bills dollars: Bedrock and API-key accounts
+  // are not candidates, however the account order ranks them.
+  const stored =
+    all !== null && subscriptionOnly
+      ? all.filter(
+          (a) =>
+            a.bedrock === undefined &&
+            a.credential !== null &&
+            !isAnthropicApiKey(a.credential.accessToken),
+        )
+      : all;
   if (stored === null || stored.length === 0) {
     if (only !== undefined) {
       deps.logger.warn({ label, account: only }, 'ai call: the named account is not held here');
@@ -63,6 +76,10 @@ export async function runClaudeOneShot<T>(
     const resolved = await deps.resolveOAuth();
     if (!resolved.ok) {
       deps.logger.warn({ label, reason: resolved.reason }, 'ai call: OAuth unavailable');
+      return null;
+    }
+    if (subscriptionOnly && isAnthropicApiKey(resolved.accessToken)) {
+      deps.logger.warn({ label }, 'ai call: only an API key is held; subscription accounts only');
       return null;
     }
     return await run(resolved.accessToken);

@@ -111,7 +111,9 @@ describe('claudeSubscriptionModel', () => {
       runOnAccountWithCredit: () => Promise.resolve(null),
       cwd: '/tmp',
     });
-    await expect(collect(model.stream(req()))).rejects.toThrow(/No Claude account is available/);
+    await expect(collect(model.stream(req()))).rejects.toThrow(
+      /No Claude subscription account is available/,
+    );
   });
 
   it('lets the gate switch accounts when the first fails before any words', async () => {
