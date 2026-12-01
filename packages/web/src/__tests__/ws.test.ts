@@ -1828,11 +1828,13 @@ describe('PatchWs — server refuses the hello as too old', () => {
     expect(usePresenceStore.getState().updateNeeded).toBe('bundle');
   });
 
-  it('a desktop shell too old to state its identity shows Update Patch without sending a hello', async () => {
+  it('a desktop shell from before identities still connects, saying who it is like a browser', async () => {
     (window as unknown as { patch: unknown }).patch = {};
     const { fake } = await connectAndOpen();
-    expect(fake.sent).toHaveLength(0);
-    expect(reload).not.toHaveBeenCalled();
-    expect(usePresenceStore.getState().updateNeeded).toBe('shell');
+    expect(fake.sent).toHaveLength(1);
+    const hello = JSON.parse(fake.sent[0] as string) as { type: string; deviceId?: string };
+    expect(hello.type).toBe('hello');
+    expect(hello.deviceId?.length).toBeGreaterThan(0);
+    expect(usePresenceStore.getState().updateNeeded).not.toBe('shell');
   });
 });

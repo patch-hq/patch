@@ -193,7 +193,7 @@ describe('auth REST routes', () => {
     }
   });
 
-  it('pair/complete tells a released client that sends no deviceId (≤ 1.1.2049) to update, in words it shows as they are', async () => {
+  it('pair/complete serves a released client that sends no deviceId (desktop/Android ≤ 1.1.2049)', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(31));
     const device = generateUserKeypair(() => new Uint8Array(32).fill(32));
     const registry = Registry.load(dir);
@@ -218,11 +218,11 @@ describe('auth REST routes', () => {
           label: 'Mac mini',
         },
       });
-      expect(res.statusCode).toBe(400);
-      // The 1.1.2049 desktop shows `error` verbatim, so it must be the whole story.
-      expect((res.json() as { error: string }).error).toMatch(
-        /too old to join this server\. Update it/,
-      );
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { surfaceId: string };
+      const surface = registry.getSurface(body.surfaceId);
+      expect(surface?.surfaceKind).toBe('desktop');
+      expect(surface?.deviceId).toBeUndefined();
     } finally {
       await app.close();
     }
