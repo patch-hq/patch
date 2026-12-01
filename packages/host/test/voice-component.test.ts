@@ -46,7 +46,7 @@ describe('voiceLocations', () => {
   it('an installed host without the component throws, naming it — no fallback', () => {
     const dir = join(tmp, 'components', 'voice');
     expect(() => voiceLocations(dir, true)).toThrow(VoiceComponentMissingError);
-    expect(() => voiceLocations(dir, true)).toThrow(/voice component is not installed/);
+    expect(() => voiceLocations(dir, true)).toThrow(/Voice is not set up on this host/);
   });
 
   it('payload with no verified install record does not count as installed', () => {

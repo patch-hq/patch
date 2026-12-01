@@ -19,6 +19,8 @@ import { api, endCallOnPageClose } from '../api/rest.js';
 import { useVoiceStore, type VoiceNoteGesture } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { ensureVoiceReady } from './voiceReadiness.js';
+import { openFeatureSetup } from './featureSetup.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { addressWordOrNull, usePreferencesStore } from '../stores/preferencesStore.js';
 import type { PauseReason } from '../stores/voiceStore.js';
@@ -89,22 +91,29 @@ function speakerFor(chatId: string): string {
 
 /**
  * Turn an audio-plane error string (`<code>: <message>`) into a user-facing
- * toast. The host plays the agent's replies back as TTS via Kokoro; when that
- * backend isn't running on the agent host it fails the turn with
- * `tts_unavailable` — the call then has no talk-back, which is exactly the
- * "call doesn't speak" symptom. Report the INFRA dependency precisely (NO
- * FALLBACK / no faked speech) instead of a cryptic code, so it's actionable.
+ * toast. `tts_unavailable` is handled before this (`onTtsUnavailable`): it
+ * means read aloud is not set up, which is a setup window, not an error.
  */
 export function describeCallError(m: string): string {
-  if (m.includes('tts_unavailable')) {
-    return (
-      'voice call: text-to-speech is unavailable — the TTS provider failed, so replies can’t be spoken. ' +
-      'For the local engine, start the kokoro-sidecar (KOKORO_BACKEND=real needs KOKORO_MODEL_PATH set to ' +
-      'the kokoro-onnx model on disk; the host serves it on 127.0.0.1:5019). ' +
-      `Original error — ${m}`
-    );
-  }
   return `voice call: ${m}`;
+}
+
+/**
+ * The host could not speak the agent's replies. When the read-aloud voice has
+ * simply not been downloaded there, that is first use: the setup window opens
+ * (spec/07 § First use). When it is installed and still failed, that is a real
+ * failure and is reported as one — nothing substitutes another voice.
+ */
+function onTtsUnavailable(detail: string): void {
+  const chatId = useVoiceStore.getState().call?.chatId;
+  const hostId = chatId !== undefined ? useChatStore.getState().chats[chatId]?.hostId : undefined;
+  const host = hostId !== undefined ? usePresenceStore.getState().hosts[hostId] : undefined;
+  const kokoro = host?.host?.components.find((c) => c.id === 'kokoro');
+  if (kokoro?.state === 'installed') {
+    useUiStore.getState().pushError(`voice call: read aloud failed on this host: ${detail}`);
+    return;
+  }
+  openFeatureSetup('readAloud', { hostId });
 }
 
 // --------------------------------------------------------------------------
@@ -509,7 +518,8 @@ function onLinePhase(next: CallLinePhase, prev: CallLinePhase, reason?: string):
     return;
   }
   // failed — loud, and the call is over. NO FALLBACK.
-  useUiStore.getState().pushError(describeCallError(reason as string));
+  if ((reason as string).includes('tts_unavailable')) onTtsUnavailable(reason as string);
+  else useUiStore.getState().pushError(describeCallError(reason as string));
   playCallSound('failed');
   endVoiceCall({ silent: true });
 }

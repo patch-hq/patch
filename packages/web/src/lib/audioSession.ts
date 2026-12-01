@@ -30,6 +30,7 @@ import {
 } from '@patch/wire/audio';
 import { api } from '../api/rest.js';
 import { loadCredential, decodeSurfaceClaims } from './credential.js';
+import { openFeatureSetup } from './featureSetup.js';
 import { createPcm16Downsampler, MIC_SAMPLE_RATE } from './pcmDownsample.js';
 import { holdAudio } from './audioHold.js';
 import { silentAudioContext } from './silentAudioContext.js';
@@ -617,6 +618,8 @@ function dispatchFrame(frame: AudioEvent, cb: AudioSessionCallbacks, stopTts: ()
       cb.onChatSwitched?.(frame.chatId);
       return;
     case 'audio.error':
+      // The host has no voice component: first use, so the setup window opens.
+      if (frame.code === 'voice_component_missing') openFeatureSetup('voice');
       if (AUDIO_NOTICE_CODES.has(frame.code)) {
         cb.onNotice?.(frame.message);
         return;
@@ -624,7 +627,7 @@ function dispatchFrame(frame: AudioEvent, cb: AudioSessionCallbacks, stopTts: ()
       // Some messages are already the whole sentence (what is wrong, where to
       // fix it); every other code keeps its code prefix.
       cb.onError(
-        AUDIO_WHOLE_SENTENCE_CODES.has(frame.code)
+        AUDIO_WHOLE_SENTENCE_CODES.has(frame.code) || frame.code === 'voice_component_missing'
           ? frame.message
           : `${frame.code}: ${frame.message}`,
       );

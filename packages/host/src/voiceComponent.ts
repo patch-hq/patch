@@ -8,7 +8,8 @@
 //   node_modules/sherpa-onnx-node + sherpa-onnx-<os>-<arch>
 //   silero_vad.onnx, smart_turn.onnx
 //
-// NO FALLBACK: an installed host without the component says so, by name, to
+// NO FALLBACK: an installed host without the component says so, in words
+// (the surface answers with its first-use setup window, spec/07 § First use), to
 // whoever asked for voice. Nothing substitutes a mock or skips detection. A
 // source checkout is a different program (it has the workspace dependencies
 // and names its models through env), and answers for itself.
@@ -24,10 +25,7 @@ export const VOICE_SENTINEL = 'silero_vad.onnx';
 export class VoiceComponentMissingError extends Error {
   readonly code = 'voice_component_missing' as const;
   constructor(detail?: string) {
-    super(
-      `The voice component is not installed on this host${detail ? ` (${detail})` : ''}. ` +
-        'Install it in Settings → Hosts → Components.',
-    );
+    super(`Voice is not set up on this host${detail ? ` (${detail})` : ''}.`);
     this.name = 'VoiceComponentMissingError';
   }
 }

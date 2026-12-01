@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vite
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Composer } from '../components/Composer.js';
+import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import {
@@ -1921,7 +1922,7 @@ describe('Composer', () => {
       usePresenceStore.getState().setHostOnline('d1', true);
     });
 
-    it('greys out the mic with the reason when dictation needs a key the account lacks', () => {
+    it('opens the dictation setup window when dictation needs a key the account lacks', () => {
       const prefs = usePreferencesStore.getState().preferences;
       const prevHosts = usePresenceStore.getState().hosts;
       usePreferencesStore.setState({
@@ -1949,11 +1950,13 @@ describe('Composer', () => {
         <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={onStartVoiceNote} />,
       );
       const mic = screen.getByTestId('voice-note-btn') as HTMLButtonElement;
-      expect(mic.disabled).toBe(true);
-      expect(mic.getAttribute('title')).toBe('Dictation needs a Deepgram key.');
+      expect(mic.disabled).toBe(false);
+      expect(mic.getAttribute('title')).toBe('Set up dictation');
       fireEvent.mouseDown(mic);
       fireEvent.mouseUp(mic);
       expect(onStartVoiceNote).not.toHaveBeenCalled();
+      expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'dictation' });
+      useFeatureSetupStore.getState().close();
       usePresenceStore.setState({ hosts: prevHosts });
       usePreferencesStore.setState({ preferences: prefs });
     });

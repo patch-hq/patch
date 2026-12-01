@@ -14,10 +14,10 @@ describe('composer dictation and call buttons', () => {
     reportAccount('d1', true);
   });
 
-  it('are absent while experimental features are off', () => {
+  it('keep calls behind experimental features, but dictation is for everyone', () => {
     usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
     render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-    expect(screen.queryByTestId('voice-note-btn')).toBeNull();
+    expect(screen.getByTestId('voice-note-btn')).toBeInTheDocument();
     expect(screen.queryByTestId('call-btn')).toBeNull();
   });
 

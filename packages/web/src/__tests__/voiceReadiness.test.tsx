@@ -11,6 +11,7 @@ import { setAppNavigate } from '../lib/appNavigate.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { clearHosts, reportHost } from './presenceHelpers.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -24,13 +25,14 @@ function host(over: Parameters<typeof reportHost>[1] = {}): void {
 
 describe('voice readiness is checked when the user engages', () => {
   beforeEach(() => {
+    useFeatureSetupStore.getState().close();
     clearHosts();
     useUiStore.setState({ errors: [] });
     useVoiceStore.getState().endCall?.();
     usePreferencesStore.setState({ loaded: true });
   });
 
-  it('turning on Auto-notify with no usable speech voice invites setup, not an error', () => {
+  it('turning on Auto-notify with no usable speech voice opens the setup window, not an error', () => {
     host({ voiceLocal: { whisper: true, parakeet: true, kokoro: false } });
     const update = vi.fn().mockResolvedValue(undefined);
     usePreferencesStore.setState({ update } as never);
@@ -42,14 +44,9 @@ describe('voice readiness is checked when the user engages', () => {
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByTestId('reach-switch'));
-    const [toast] = useUiStore.getState().errors;
-    expect(toast).toMatchObject({
-      level: 'info',
-      message: 'Spoken alerts need a speech voice on the Mac.',
-    });
-    expect(toast!.action?.label).toBe('Set up');
-    toast!.action!.run();
-    expect(navigate).toHaveBeenCalledWith('/settings/hosts');
+    expect(useUiStore.getState().errors).toEqual([]);
+    expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'readAloud' });
+    setAppNavigate(navigate);
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -80,10 +77,10 @@ describe('voice readiness is checked when the user engages', () => {
     await startVoiceCall('c1');
     expect(opener).not.toHaveBeenCalled();
     expect(useVoiceStore.getState().call).toBeNull();
-    const [toast] = useUiStore.getState().errors;
-    expect(toast).toMatchObject({ level: 'info' });
-    expect(toast!.message).toMatch(/^Calls need an? (Gemini|OpenAI) key\.$/);
-    expect(toast!.action?.label).toBe('Set up');
+    expect(useUiStore.getState().errors).toEqual([]);
+    const req = useFeatureSetupStore.getState().request;
+    expect(req).toMatchObject({ feature: 'calls' });
+    expect(req?.gap?.message).toMatch(/^Calls need an? (Gemini|OpenAI) key\.$/);
   });
 
   it('a spoken alert that cannot be spoken is an invitation, not "failed, try again"', async () => {
@@ -92,10 +89,8 @@ describe('voice readiness is checked when the user engages', () => {
     __setSpeakOpenerForTests(opener as never);
     await speakInterrupt('call1', 'c1', 'The build finished.');
     expect(opener).not.toHaveBeenCalled();
-    const errors = useUiStore.getState().errors;
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ level: 'info' });
-    expect(errors[0]!.message).not.toMatch(/failed|try again/i);
+    expect(useUiStore.getState().errors).toEqual([]);
+    expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'readAloud' });
     __setSpeakOpenerForTests(null);
   });
 });

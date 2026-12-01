@@ -51,6 +51,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { startDirectCall } from '../lib/direct/directCall.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { api } from '../api/rest.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { DictationPreviewCallbacks } from '../lib/dictationPreview.js';
@@ -821,16 +822,15 @@ describe('voiceController', () => {
     expect(useUiStore.getState().errors[0]?.message).toBe('voice call: mic denied');
   });
 
-  it('D3: a tts_unavailable audio error reports the TTS infra dependency and ends the call', async () => {
+  it('D3: a tts_unavailable audio error opens read-aloud setup and ends the call', async () => {
     useUiStore.getState().clearToasts();
     await startVoiceCall('c1');
     lastCallbacks?.onError('tts_unavailable: ECONNREFUSED 127.0.0.1:5019');
     expect(useVoiceStore.getState().call).toBeNull();
     expect(endSpy).toHaveBeenCalledWith('ended');
-    const msg = useUiStore.getState().errors[0]?.message ?? '';
-    expect(msg).toContain('text-to-speech is unavailable');
-    expect(msg).toContain('kokoro-sidecar');
-    expect(msg).toContain('127.0.0.1:5019');
+    expect(useUiStore.getState().errors).toEqual([]);
+    expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'readAloud' });
+    useFeatureSetupStore.getState().close();
   });
 
   it('a non-TTS onError from the call session pushes the generic toast and ends the call', async () => {
@@ -947,14 +947,6 @@ describe('voiceController', () => {
   });
 
   // ========================= D3 error mapping =============================
-
-  it('describeCallError names the Kokoro TTS infra dependency for tts_unavailable', () => {
-    const out = describeCallError('tts_unavailable: connect ECONNREFUSED 127.0.0.1:5019');
-    expect(out).toContain('text-to-speech is unavailable');
-    expect(out).toContain('KOKORO_MODEL_PATH');
-    expect(out).toContain('127.0.0.1:5019');
-    expect(out).toContain('ECONNREFUSED');
-  });
 
   it('describeCallError passes through a generic error unchanged (prefixed)', () => {
     expect(describeCallError('concurrency_cap: too many sessions')).toBe(
