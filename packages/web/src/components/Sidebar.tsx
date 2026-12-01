@@ -3,7 +3,7 @@
 // Sections (top → bottom) per spec/14 ## Sidebar:
 //   1. Brand row (`patch` Fraunces italic) + its superscript connection dot.
 //   2. Manager (always pinned top).
-//   3. Pinned chats (sorted by pinnedAt desc).
+//   3. Pinned chats (drag order; newly pinned on top).
 //   4. Folders (collapsible, ordered by recent activity).
 //   5. Channels box (collapsed default — Speakers).
 //   6. Archived row (collapsed default).
@@ -857,7 +857,7 @@ function RegularSidebar({
           />
         ) : (
           <>
-            {/* Pinned chats — sorted by pinnedAt desc. */}
+            {/* Pinned chats — drag order, newly pinned on top. */}
             {!showSidebarSkeleton && view.pinned.length > 0 ? (
               <section className="sb-pinned" data-testid="pinned-section">
                 {view.pinned.map((c) => (
@@ -2670,7 +2670,7 @@ const ChatRowView = memo(function ChatRowView({
   // only tooltip a row gets.
   const manualSort = useUiStore((s) => s.chatSort === 'manual');
   const reorderable =
-    manualSort && !special && !pinned && !archived && !deleted && !snoozed && !hidden && !to;
+    (manualSort || pinned) && !special && !archived && !deleted && !snoozed && !hidden && !to;
   const [dropOver, setDropOver] = useState(false);
   // Any chat row can be dragged onto a group or into the gap between groups
   // (spec/14 § Groups); a manually sorted row also takes drops from its siblings.

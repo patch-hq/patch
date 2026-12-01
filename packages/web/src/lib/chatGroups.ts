@@ -330,7 +330,17 @@ export function groupChats(
   // to Object.values() insertion order, which shifts as the store merges /
   // re-adds rows — so the same data rendered twice could differ (todo Bugs:
   // "Order not consistent in conversation list"). NO FALLBACK to array order.
-  pinned.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || cmpId(a, b));
+  // Pinned chats follow the user's drag order whatever the chat sort; a chat
+  // pinned since (not yet placed) sits on top, most recently pinned first.
+  const pinPos = new Map((ordering.manualOrder ?? []).map((id, i) => [id, i] as const));
+  pinned.sort((a, b) => {
+    const pa = pinPos.get(a.chatId);
+    const pb = pinPos.get(b.chatId);
+    if (pa !== undefined && pb !== undefined) return pa - pb;
+    if (pa !== undefined) return 1;
+    if (pb !== undefined) return -1;
+    return (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || cmpId(a, b);
+  });
   // Folders ordered by most-recent USER activity within folder (spec/14 §
   // Sidebar ordering) — the user's own last send on each chat, or its
   // creation, never an agent reply, a status change, a job tick or a
