@@ -224,6 +224,15 @@ button {
   color: var(--ui-ink);
   font-weight: 600;
 }
+.screens button span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.screens button b,
+.screens button i {
+  flex: none;
+}
 .screens button b {
   font-size: 14px;
   background: var(--accent);
@@ -819,6 +828,7 @@ iframe {
   background: #e5484d;
   display: inline-block;
   margin-left: auto;
+  flex: none;
 }
 
 .pad-tooltip {

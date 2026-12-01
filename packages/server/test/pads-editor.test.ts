@@ -163,6 +163,34 @@ describe('pad editor in a browser', () => {
     await ctx.close();
   });
 
+  it('desktop: a long screen name wraps and leaves the dot and count in place', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    await page.frameLocator('#frame').locator('#t').waitFor();
+    await expect.poll(() => page.locator('#screens button:not(.add-screen)').count()).toBe(2);
+    const fit = await page.evaluate(() => {
+      const btn = document.querySelector('#screens button:not(.add-screen)') as HTMLElement;
+      btn.querySelector('span')!.textContent =
+        'A very long screen title that has to wrap onto two lines';
+      const out: Record<string, boolean> = {};
+      for (const tag of ['i', 'b']) {
+        btn.querySelector('i,b')?.remove();
+        const m = document.createElement(tag);
+        if (tag === 'i') m.className = 'new-dot';
+        else m.textContent = '3';
+        btn.appendChild(m);
+        const r = m.getBoundingClientRect();
+        const br = btn.getBoundingClientRect();
+        out[tag] = r.right <= br.right && r.left >= br.left && (tag === 'b' || r.width === 8);
+      }
+      return out;
+    });
+    expect(fit).toEqual({ i: true, b: true });
+    await ctx.close();
+  });
+
   it('desktop: + adds a blank screen, opens it, and every device sees it', async () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
