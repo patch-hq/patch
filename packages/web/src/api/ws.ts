@@ -8,7 +8,7 @@
 //   - exposes `send(event)` for outbound (chat.input, chat.permission_response,
 //     chat.archive_request, chat.pin_request, chat.call_response, etc.)
 
-import { deviceIdentity, ShellTooOldError } from '../lib/deviceIdentity.js';
+import { deviceIdentity } from '../lib/deviceIdentity.js';
 import { reloadForCurrentBundle, __resetReloadGuardForTests } from '../lib/clientTooOld.js';
 import {
   FEED_CATCH_UP_REQUEST_ID,
@@ -669,14 +669,7 @@ export class PatchWs {
       // Report the bundle THIS surface booted from (spec/11 § Version reporting),
       // so the server can tell a surface still running an old bundle from one
       // that's picked up the current deploy.
-      let identity;
-      try {
-        identity = deviceIdentity();
-      } catch (err) {
-        if (!(err instanceof ShellTooOldError)) throw err;
-        this.endClientTooOld('shell');
-        return;
-      }
+      const identity = deviceIdentity();
       const hello: WireEvent = {
         type: 'hello',
         clientType: 'surface-web',

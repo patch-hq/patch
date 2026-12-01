@@ -85,7 +85,7 @@ describe('device identity', () => {
     }
   });
 
-  it('a pairing with no device id is refused', async () => {
+  it('a pairing with no device id (an app from before identities) is served with a fresh entry', async () => {
     const h = await setup();
     try {
       const start = await h.app.inject({
@@ -104,7 +104,7 @@ describe('device identity', () => {
           clientType: 'surface-mobile',
         },
       });
-      expect(done.statusCode).toBe(400);
+      expect(done.statusCode).toBe(200);
     } finally {
       await h.app.close();
     }

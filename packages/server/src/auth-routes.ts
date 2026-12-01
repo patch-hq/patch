@@ -103,30 +103,17 @@ const DeviceIdSchema = z.string().min(1).max(128);
 
 /**
  * Apps released before devices had an identity (desktop and Android up to
- * 1.1.2049) pair without a `deviceId`. The server no longer serves them — their
- * `hello` is closed as too old — so pairing refuses them too, but in words they
- * show as they are, rather than the schema's bare "invalid body".
+ * 1.1.2049) pair and create the account without a `deviceId`. They are still
+ * served: such a device gets a fresh entry, as it always did, and its identity
+ * arrives with its first `hello`.
  */
-export const PAIRING_CLIENT_TOO_OLD =
-  'This version of Patch is too old to join this server. Update it to the latest release, then pair again.';
-
-/** A pairing body that is whole but for the `deviceId` an old app never sends. */
-function lacksDeviceId(body: unknown): boolean {
-  return (
-    typeof body === 'object' &&
-    body !== null &&
-    'nonce' in body &&
-    'devicePublicKey' in body &&
-    'clientType' in body &&
-    !('deviceId' in body)
-  );
-}
+const LegacyDeviceIdSchema = DeviceIdSchema.optional();
 
 const AccountBootstrapBody = z
   .object({
     clientType: ClientTypeSchema,
     devicePublicKey: z.string().min(1),
-    deviceId: DeviceIdSchema,
+    deviceId: LegacyDeviceIdSchema,
     label: z.string().min(1).optional(),
   })
   .strict();
@@ -136,7 +123,7 @@ const PairCompleteBody = z
     nonce: z.string().min(1),
     devicePublicKey: z.string().min(1),
     clientType: ClientTypeSchema,
-    deviceId: DeviceIdSchema,
+    deviceId: LegacyDeviceIdSchema,
     label: z.string().min(1).optional(),
   })
   .strict();
@@ -441,7 +428,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         throw new Error('bootstrapAccount succeeded but no account private key is available');
       }
       const label = parsed.data.label ?? surfaceKind;
-      const surfaceId = deps.registry.surfaceIdForDevice(parsed.data.deviceId) ?? ulid();
+      const surfaceId =
+        (parsed.data.deviceId !== undefined
+          ? deps.registry.surfaceIdForDevice(parsed.data.deviceId)
+          : undefined) ?? ulid();
       const credential = await mintSurfaceCredential({
         userPrivateKey: accountPrivateKey,
         surfaceId,
@@ -454,7 +444,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         surfaceKind,
         label,
         issuedAt: Math.floor(now() / 1000),
-        deviceId: parsed.data.deviceId,
+        ...(parsed.data.deviceId !== undefined ? { deviceId: parsed.data.deviceId } : {}),
       });
       deps.logger.info(
         { accountId: account.accountId, surfaceId, surfaceKind },
@@ -519,9 +509,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!account) {
         return reply.code(400).send({ error: 'no account bootstrapped' });
       }
-      if (lacksDeviceId(req.body)) {
-        return reply.code(400).send({ error: PAIRING_CLIENT_TOO_OLD });
-      }
       const parsed = PairCompleteBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -542,7 +529,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         throw new Error('account exists but no account private key is available');
       }
       const label = parsed.data.label ?? surfaceKind;
-      const surfaceId = deps.registry.surfaceIdForDevice(parsed.data.deviceId) ?? ulid();
+      const surfaceId =
+        (parsed.data.deviceId !== undefined
+          ? deps.registry.surfaceIdForDevice(parsed.data.deviceId)
+          : undefined) ?? ulid();
       // Bad client input (expired/unknown nonce, malformed device key) → 400.
       // Anything else (I/O failure, internal bug) is NOT a bad request: rethrow
       // so it surfaces as a real 500 via the app error handler rather than being
@@ -568,7 +558,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         surfaceKind,
         label,
         issuedAt: Math.floor(now() / 1000),
-        deviceId: parsed.data.deviceId,
+        ...(parsed.data.deviceId !== undefined ? { deviceId: parsed.data.deviceId } : {}),
       });
       deps.logger.info({ surfaceId: result.surfaceId, surfaceKind }, 'surface paired');
       return reply.code(200).send({
