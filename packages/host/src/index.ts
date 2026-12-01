@@ -4990,6 +4990,21 @@ async function startHost(
       }
       return runTool('node', [script, ...args], 'calendar');
     },
+    archiveChat: async (chatId) => {
+      if (daemon.chatState.has(chatId)) {
+        await daemon.setArchived(chatId, true);
+        return;
+      }
+      // Another host's chat: the server knows the owner and forwards.
+      const ans = await serverApiClient.request({
+        method: 'POST',
+        path: `/api/chats/${encodeURIComponent(chatId)}/archive`,
+        body: { archived: true },
+      });
+      if (ans.status < 200 || ans.status >= 300) {
+        throw new Error(`The Patch server refused to archive the chat (status ${ans.status}).`);
+      }
+    },
     askAgent: async (request) => {
       await daemon.submitInput({
         chatId: MANAGER_CHAT_ID,

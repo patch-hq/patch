@@ -33,7 +33,14 @@ import {
   stringParamsSchema,
   type VoiceToolSpec,
 } from './voiceAgent.js';
-import { ChatLookupError, LIST_LIMIT, words, type ChatLookup } from './chatLookup.js';
+import {
+  ChatLookupError,
+  displayName,
+  LIST_LIMIT,
+  MANAGER_CHAT_ID,
+  words,
+  type ChatLookup,
+} from './chatLookup.js';
 
 const READ_LIMIT = 25;
 
@@ -63,6 +70,7 @@ export const REMOVE_FROM_SCREEN_TOOL_NAME = 'remove_from_screen';
 export const SHOW_CARD_TOOL_NAME = 'show_card';
 export const LIST_CARDS_TOOL_NAME = 'list_cards';
 export const DISMISS_CARD_TOOL_NAME = 'dismiss_card';
+export const ARCHIVE_CHAT_TOOL_NAME = 'archive_chat';
 export const TV_STATUS_TOOL_NAME = 'tv_status';
 export const TV_OPEN_TOOL_NAME = 'tv_open';
 export const TV_CONTROL_TOOL_NAME = 'tv_control';
@@ -335,6 +343,16 @@ export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
     ),
   },
   {
+    name: ARCHIVE_CHAT_TOOL_NAME,
+    description:
+      'Archive a chat, by its name or id, when the user asks to archive it. It stops anything the ' +
+      'chat is running and takes it off the list; a later message to it brings it back. Answers ' +
+      'at once. If several chats match it says so: ask the user which.',
+    schema: stringParamsSchema({ chat: "The chat's name (as the user said it) or its id." }, [
+      'chat',
+    ]),
+  },
+  {
     name: ASK_AGENT_TOOL_NAME,
     description:
       "Hand real work to the Manager's own agent: research, changes to code or files, anything that " +
@@ -396,7 +414,7 @@ export const MANAGER_TOOLS_RULE =
   `sets a new one. To put something on a screen call ${SHOW_ON_SCREEN_TOOL_NAME}, to change it ` +
   `${UPDATE_SCREEN_TOOL_NAME}, to take it off ${REMOVE_FROM_SCREEN_TOOL_NAME}, and to see the ` +
   `screens ${LIST_SCREENS_TOOL_NAME}; for a short note on the idle screens call ` +
-  `${SHOW_CARD_TOOL_NAME}, to see them ${LIST_CARDS_TOOL_NAME}, to take one down ${DISMISS_CARD_TOOL_NAME}. For the TV: ${TV_STATUS_TOOL_NAME} says what is on, ${TV_OPEN_TOOL_NAME} opens an app or link, ${TV_CONTROL_TOOL_NAME} plays, pauses, seeks, sets the volume, puts it on standby or wakes it, ${TV_SHOW_TOOL_NAME} puts a note on it and ${TV_LIMITS_TOOL_NAME} reads or changes its bedtime. A request to log, add or remind is one of these ` +
+  `${SHOW_CARD_TOOL_NAME}, to see them ${LIST_CARDS_TOOL_NAME}, to take one down ${DISMISS_CARD_TOOL_NAME}. To archive a chat call ${ARCHIVE_CHAT_TOOL_NAME} with its name. For the TV: ${TV_STATUS_TOOL_NAME} says what is on, ${TV_OPEN_TOOL_NAME} opens an app or link, ${TV_CONTROL_TOOL_NAME} plays, pauses, seeks, sets the volume, puts it on standby or wakes it, ${TV_SHOW_TOOL_NAME} puts a note on it and ${TV_LIMITS_TOOL_NAME} reads or changes its bedtime. A request to log, add or remind is one of these ` +
   `— never go looking for a chat for it. The call started with every open chat listed; to find a chat call ${FIND_CHATS_TOOL_NAME}, and for a fresh or longer list call ${LIST_OPEN_CHATS_TOOL_NAME}; to say how ` +
   `one is getting on call ${CHAT_STATUS_TOOL_NAME}; to tell or ask an existing chat something call ` +
   `${SEND_TO_CHAT_TOOL_NAME} with the chat and the message, phrased for that chat. Only when the ` +
@@ -456,6 +474,8 @@ export interface ManagerVoiceHostDeps {
   timers(req: TimerRequest): Promise<string>;
   /** Screens are kept by the server; resolves with what to tell the user, rejects on a refusal. */
   screens(req: ScreenRequest): Promise<string>;
+  /** Archive a chat on this host or any other; rejects when it could not be archived. */
+  archiveChat(chatId: string): Promise<void>;
   /** Hand a request to the Manager chat's own agent; resolves once it has it. */
   askAgent(request: string): Promise<void>;
   /** A quiet `[call]` line in the Manager chat. */
@@ -775,6 +795,14 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
         name === TV_LIMITS_TOOL_NAME
       ) {
         return deps.screens(tvRequest(name, args));
+      }
+      if (name === ARCHIVE_CHAT_TOOL_NAME) {
+        const target = await deps.lookup.resolve(need('chat'), MANAGER_CHAT_ID);
+        const label = displayName(target);
+        if (target.status === 'archived') return `"${label}" is already archived.`;
+        await deps.archiveChat(target.chatId);
+        deps.recordNote(`chat archived: ${label}`);
+        return `Archived "${label}".`;
       }
       if (name === ASK_AGENT_TOOL_NAME) {
         const request = need('request');

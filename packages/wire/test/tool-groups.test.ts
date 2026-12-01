@@ -81,7 +81,7 @@ describe('voice tool switches', () => {
     expect(voiceToolCount([{ ...server, voiceOff: ['TurnOff'] }], [], { home: read })).toBe(
       base + 2,
     );
-    expect(voiceToolCount([], ['chats'], {})).toBe(base - 4);
+    expect(voiceToolCount([], ['chats'], {})).toBe(base - 5);
   });
   it('groups the built-in tools', () => {
     expect(toolGroupOf('set_timer')).toBe('timers');
