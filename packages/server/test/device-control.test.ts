@@ -26,7 +26,9 @@ class Log {
     ws.on('message', (d: Buffer) => this.frames.push(JSON.parse(d.toString('utf8'))));
     ws.on('close', (code) => (this.closeCode = code));
   }
-  async waitFor(pred: () => boolean, ms = 3000): Promise<void> {
+  // A frame arrives over a real socket after the server boots a whole app; on a busy
+  // CI runner that can take longer than three seconds. A wait only costs time when it fails.
+  async waitFor(pred: () => boolean, ms = 10_000): Promise<void> {
     const start = Date.now();
     while (!pred()) {
       if (Date.now() - start > ms) throw new Error('timeout');
