@@ -56,7 +56,7 @@ patch_notify({
 })
 ```
 
-**An agent knows two things: what it has to say, and how much it matters.** It does not choose a channel, and there is no channel argument. Which surface a notification reaches is a fact about where the user is standing, and the server is the only thing that knows it: **desktop when he is at a computer, phone when he is not.** Every rung goes by the same rule, `urgent` included: urgent is normal with a more urgent sound, not a different destination.
+**An agent knows two things: what it has to say, and how much it matters.** It does not choose a channel, and there is no channel argument. Which surface a notification reaches is a fact about where the user is standing, and the server is the only thing that knows it: **desktop when he is at a computer, phone when he is not.** Every rung goes by the same rule, except `urgent`, which goes to every device — every computer and every phone — whatever the user is doing, with a more urgent sound.
 
 Speaking out loud is a different act, not a delivery option, so it is its own tool:
 
@@ -372,7 +372,7 @@ Implemented in the server (see `01-server.md`). The question is whether the user
 - A computer is active when it reported within the last 45s, did not report `away`, and its `idleMs` is under the away threshold. The threshold is the account setting `Send to my phone after` (`01-server.md` § Settings): 1 minute (the default), 5 minutes, or `Only when I lock`, which never lets idle time alone make a computer inactive. Page-scope evidence uses 5 minutes whenever the setting is 1 minute, because time away from one browser tab is not time away from the host.
 - `isComputerActive(account)`: any web or desktop surface is active. A terminal surface never reports.
 - Phones still use `surface.heartbeat`, sent every 10s while the app is in the foreground. `isActive(account)` is `isComputerActive` or a phone heartbeat within 30s.
-- Push routing reads one or the other before dispatching: `patch_notify` uses `isActive`, and the notifications the server raises itself use `isComputerActive`. At the computer, a notification is a desktop toast and the phone stays quiet; away from it, it's a push with its own message and deep link. Urgent follows the same rule. A notification shown on a computer counts as seen: there is no catching up, bundling or second delivery when the user later leaves.
+- Push routing reads one or the other before dispatching: `patch_notify` uses `isActive`, and the notifications the server raises itself use `isComputerActive`. At the computer, a notification is a desktop toast and the phone stays quiet; away from it, it's a push with its own message and deep link. Urgent is the exception and goes to all devices. A notification shown on a computer counts as seen: there is no catching up, bundling or second delivery when the user later leaves.
 - Every routing decision is logged with the evidence it rested on (which computer, `away`, or how long idle), and Settings → Hosts & devices shows each computer's current presence: active with the time since input, away and why, or not reporting.
 
 ## Delivery failure

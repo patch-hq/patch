@@ -1234,6 +1234,7 @@ export class PatchWs {
             body: stripMarkdown(event.message),
             chatId: event.chatId,
             ...(event.kind ? { kind: event.kind } : {}),
+            ...(event.priority ? { priority: event.priority } : {}),
           });
         } catch (err) {
           useUiStore.getState().pushError(err instanceof Error ? err.message : String(err));
