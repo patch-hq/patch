@@ -120,7 +120,7 @@ describe('Settings — Account', () => {
     saveCredential(jwt({ sub: 'acct-1', surface_id: 'surf-1', surface_kind: 'mobile', label: '' }));
     const r = renderRN(<AccountSection />);
     expect(textOf(findHost(r.root, byTestId('account-id')))).toBe('acct-1');
-    expect(textOf(findHost(r.root, byTestId('account-this-device')))).toBe('Phone');
+    expect(textOf(findHost(r.root, byTestId('account-this-device')))).toBe('Mobile');
     expect(findAllHost(r.root, byLabel('Loading'))).toHaveLength(0);
   });
 
@@ -176,7 +176,7 @@ describe('Settings — Account', () => {
     const r = renderRN(<AccountSection />);
     await flush();
     expect(textOf(findHost(r.root, byTestId('account-id')))).toBe('acct-1');
-    expect(textOf(findHost(r.root, byTestId('account-this-device')))).toBe('Phone');
+    expect(textOf(findHost(r.root, byTestId('account-this-device')))).toBe('Mobile');
   });
 
   it('a failed /me refresh with nothing seeded says Unavailable, never a bare dash', async () => {
