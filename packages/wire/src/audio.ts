@@ -45,6 +45,13 @@ export const AudioSurfaceKind = z.enum(['web', 'desktop', 'mobile', 'device']);
 export type AudioSurfaceKind = z.infer<typeof AudioSurfaceKind>;
 
 /**
+ * The surfaces that open a voice agent provider's session themselves (spec/07 §
+ * Direct provider sessions); every other surface is relayed by the host. Phase 1
+ * is the browser and the desktop app, on OpenAI.
+ */
+export const DIRECT_PROVIDER_SURFACES: readonly AudioSurfaceKind[] = ['web', 'desktop'];
+
+/**
  * Mode of a sustained session (spec/07 § Session modes). Both hold the mic open
  * for the session's whole length and differ only in what an utterance means:
  *   call        — every utterance is a turn. The phone call.
@@ -60,6 +67,87 @@ export type AudioSessionMode = z.infer<typeof AudioSessionMode>;
 /** True when the mode only takes utterances addressed to Patch. */
 export function modeRequiresAddress(mode: AudioSessionMode): boolean {
   return mode === 'hands-free';
+}
+
+/** Address word an address-gated session listens for when the account sets none. */
+export const DEFAULT_ADDRESS_WORD = 'patch';
+
+/**
+ * How long after Patch stops speaking an utterance still counts as addressed
+ * to it (spec/07 § Session modes). This is what lets the user answer an
+ * interrupt, and carry on that exchange, without saying the address word.
+ */
+export const FOLLOW_UP_WINDOW_MS = 30_000;
+
+/**
+ * Whether an utterance heard in an address-gated session was addressed to Patch,
+ * and so becomes a user turn rather than being discarded (spec/07 § Session
+ * modes).
+ *
+ * Two ways to address it: open with the address word — optionally behind a
+ * greeting ("hey patch", "ok patch") and with any punctuation after it — or
+ * speak inside the follow-up window that opens when Patch finishes speaking.
+ * `msSinceSpoke` is undefined when it has not spoken in this session yet.
+ */
+export function isAddressed(
+  text: string,
+  addressWord: string,
+  msSinceSpoke: number | undefined,
+): boolean {
+  if (msSinceSpoke !== undefined && msSinceSpoke <= FOLLOW_UP_WINDOW_MS) return true;
+  const word = addressWord.trim().toLowerCase();
+  if (word === '') return false;
+  const spoken = text
+    .trim()
+    .toLowerCase()
+    .replace(/^[^\p{L}\p{N}]+/u, '');
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (
+    new RegExp(`^(?:(?:hey|hi|hello|ok|okay|yo)\\b[^\\p{L}\\p{N}]*)?${escaped}\\b`, 'u').test(
+      spoken,
+    )
+  )
+    return true;
+  // STT regularly mishears the address word by one consonant ("Patch" →
+  // "Hatch"/"Catch"), and an exact match then drops a deliberately addressed
+  // utterance — the user watches their words appear greyed and gets silence
+  // (caught live by scripts/electron-ear-live.mjs, 2026-08-25). So the leading
+  // word (behind the same optional greeting) also addresses the session when it
+  // is within edit distance 1 of the address word. Only for address words of
+  // 4+ characters, where a 1-char slip still leaves the word unmistakable.
+  if (word.length < 4) return false;
+  const m = /^(?:(?:hey|hi|hello|ok|okay|yo)\b[^\p{L}\p{N}]+)?([\p{L}\p{N}]+)/u.exec(spoken);
+  const first = m?.[1];
+  if (first === undefined || Math.abs(first.length - word.length) > 1) return false;
+  return editDistanceAtMost1(first, word);
+}
+
+/** True when `a` and `b` are within Levenshtein distance 1. */
+function editDistanceAtMost1(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (long.length - short.length > 1) return false;
+  if (short.length === long.length) {
+    let diff = 0;
+    for (let i = 0; i < short.length; i++) if (short[i] !== long[i]) diff++;
+    return diff <= 1;
+  }
+  // Lengths differ by one: allow a single insertion.
+  let i = 0;
+  let j = 0;
+  let skipped = false;
+  while (i < short.length && j < long.length) {
+    if (short[i] === long[j]) {
+      i++;
+      j++;
+    } else if (skipped) {
+      return false;
+    } else {
+      skipped = true;
+      j++;
+    }
+  }
+  return true;
 }
 
 // --- voice config (spec/07) -------------------------------------------------
@@ -1299,6 +1387,111 @@ export class AnnouncementLog {
   }
 }
 
+// --- direct provider sessions (spec/07 § Direct provider sessions) ----------
+
+/**
+ * Host → surface: the call runs straight between this surface and the provider.
+ * The host minted a short-lived client secret from the account's key with the
+ * model, voice, instructions and tools already fixed in it; the surface opens
+ * the provider session with it and sends the host nothing but what the chat
+ * needs (tool calls, transcript, usage). No audio crosses the host.
+ */
+export const AudioDirectSessionEvent = z
+  .object({
+    type: z.literal('audio.direct_session'),
+    sessionId: z.string().min(1),
+    provider: z.literal('openai'),
+    model: z.string().min(1),
+    /** The client secret. Short-lived and good for one session; never the account's key. */
+    clientSecret: z.string().min(1),
+    /** ms since epoch when the secret stops being accepted for opening a session. */
+    expiresAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type AudioDirectSessionEvent = z.infer<typeof AudioDirectSessionEvent>;
+
+/** Surface → host: the provider called one of the voice agent's tools; the host runs it. */
+export const AudioDirectToolCallEvent = z
+  .object({
+    type: z.literal('audio.direct_tool_call'),
+    sessionId: z.string().min(1),
+    callId: z.string().min(1),
+    name: z.string().min(1),
+    /** The arguments exactly as the provider gave them (a JSON string). */
+    arguments: z.string(),
+  })
+  .strict();
+export type AudioDirectToolCallEvent = z.infer<typeof AudioDirectToolCallEvent>;
+
+/** Host → surface: what a tool answered; the surface hands it to the provider. */
+export const AudioDirectToolResultEvent = z
+  .object({
+    type: z.literal('audio.direct_tool_result'),
+    sessionId: z.string().min(1),
+    callId: z.string().min(1),
+    output: z.string(),
+  })
+  .strict();
+export type AudioDirectToolResultEvent = z.infer<typeof AudioDirectToolResultEvent>;
+
+/**
+ * Host → surface: something for the voice to say. `verbatim: false` is a push
+ * (an answer to speak about, sent when nobody is talking); `true` reads the text
+ * out as written, outside the conversation.
+ */
+export const AudioDirectSayEvent = z
+  .object({
+    type: z.literal('audio.direct_say'),
+    sessionId: z.string().min(1),
+    text: z.string().min(1),
+    verbatim: z.boolean(),
+  })
+  .strict();
+export type AudioDirectSayEvent = z.infer<typeof AudioDirectSayEvent>;
+
+/**
+ * Surface → host: words of the conversation, for the chat's record. `text` is the
+ * whole turn so far; `final` closes it. `cut` (assistant only): the user spoke over
+ * it and `text` is what the provider says was heard.
+ */
+export const AudioDirectTranscriptEvent = z
+  .object({
+    type: z.literal('audio.direct_transcript'),
+    sessionId: z.string().min(1),
+    role: z.enum(['user', 'assistant']),
+    itemId: z.string().min(1),
+    text: z.string(),
+    final: z.boolean(),
+    cut: z.boolean().optional(),
+  })
+  .strict();
+export type AudioDirectTranscriptEvent = z.infer<typeof AudioDirectTranscriptEvent>;
+
+/** Surface → host: the usage the provider reported for one response, as it came, for the call's cost. */
+export const AudioDirectUsageEvent = z
+  .object({
+    type: z.literal('audio.direct_usage'),
+    sessionId: z.string().min(1),
+    usage: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type AudioDirectUsageEvent = z.infer<typeof AudioDirectUsageEvent>;
+
+/**
+ * Surface → host: the provider reported an error on the session the surface
+ * opened. The host judges it as it does a provider it holds itself (out of
+ * credits is remembered, anything else ends the call loudly).
+ */
+export const AudioDirectErrorEvent = z
+  .object({
+    type: z.literal('audio.direct_error'),
+    sessionId: z.string().min(1),
+    code: z.string().optional(),
+    message: z.string(),
+  })
+  .strict();
+export type AudioDirectErrorEvent = z.infer<typeof AudioDirectErrorEvent>;
+
 // --- union -----------------------------------------------------------------
 
 export const AudioEvent = z.discriminatedUnion('type', [
@@ -1323,6 +1516,13 @@ export const AudioEvent = z.discriminatedUnion('type', [
   AudioVideoFrameEvent,
   AudioVideoStateEvent,
   AudioCostWarningEvent,
+  AudioDirectSessionEvent,
+  AudioDirectToolCallEvent,
+  AudioDirectToolResultEvent,
+  AudioDirectSayEvent,
+  AudioDirectTranscriptEvent,
+  AudioDirectUsageEvent,
+  AudioDirectErrorEvent,
 ]);
 export type AudioEvent = z.infer<typeof AudioEvent>;
 export type AudioEventType = AudioEvent['type'];
@@ -1349,6 +1549,13 @@ export const AUDIO_EVENT_SCHEMAS = {
   'audio.video_frame': AudioVideoFrameEvent,
   'audio.video_state': AudioVideoStateEvent,
   'audio.cost_warning': AudioCostWarningEvent,
+  'audio.direct_session': AudioDirectSessionEvent,
+  'audio.direct_tool_call': AudioDirectToolCallEvent,
+  'audio.direct_tool_result': AudioDirectToolResultEvent,
+  'audio.direct_say': AudioDirectSayEvent,
+  'audio.direct_transcript': AudioDirectTranscriptEvent,
+  'audio.direct_usage': AudioDirectUsageEvent,
+  'audio.direct_error': AudioDirectErrorEvent,
 } as const satisfies Record<AudioEventType, z.ZodTypeAny>;
 
 export function encodeAudio(event: AudioEvent): string {

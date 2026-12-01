@@ -38,6 +38,7 @@ import {
   CALL_RESUME_WINDOW_MS,
   DEFAULT_VOICE_AGENT,
   VOICE_AGENT_ENGINES,
+  DIRECT_PROVIDER_SURFACES,
   modeRequiresAddress,
   soundConfig,
   toneFor,
@@ -84,6 +85,7 @@ import { isManagerCall } from './chatLookup.js';
 import type { ManagerVoiceTools } from './managerVoice.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import { OpenAIRealtimeSession, type OpenAIWsCtor } from './openai-realtime.js';
+import { OpenAIDirectSession, isDirectSession } from './openai-direct.js';
 import {
   ElevenLabsAgentSession,
   type ElevenLabsWsCtor,
@@ -414,6 +416,10 @@ export interface AudioServerOptions {
   geminiWsUrl?: string;
   /** Test hook: substitute the WebSocket constructor for OpenAI Realtime. */
   openaiWsCtor?: OpenAIWsCtor;
+  /** Test seam: the fetch that mints an OpenAI client secret for a surface's direct session. */
+  openaiFetch?: typeof fetch;
+  /** Test seam: override the OpenAI client secrets URL. */
+  openaiSecretsUrl?: string;
   /** Test hook: override the OpenAI Realtime connect URL. */
   openaiWsUrl?: string;
 }
@@ -1475,6 +1481,22 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             });
           }
           if (backend === 'cascade') return openCascade(init, common, extra);
+          if (backend === 'openai' && DIRECT_PROVIDER_SURFACES.includes(init.surfaceKind)) {
+            // The surface opens the provider session itself; the host mints its secret.
+            const { sendBinary: _relayAudio, onSessionEnded: _relayLimit, ...direct } = common;
+            return new OpenAIDirectSession(
+              init,
+              {
+                ...direct,
+                apiKey: readKey(opts.openaiApiKey)!,
+                model: setup!.model!,
+                extra,
+                ...(opts.openaiFetch ? { fetchImpl: opts.openaiFetch } : {}),
+                ...(opts.openaiSecretsUrl ? { secretsUrl: opts.openaiSecretsUrl } : {}),
+              },
+              carry,
+            );
+          }
           if (backend === 'openai') {
             return new OpenAIRealtimeSession(init, {
               ...common,
@@ -1769,6 +1791,30 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           if (target !== undefined && takesVideo(target)) target.onVideoState(parsed.on);
           break;
         }
+        case 'audio.state':
+        case 'audio.direct_tool_call':
+        case 'audio.direct_transcript':
+        case 'audio.direct_usage':
+        case 'audio.direct_error': {
+          // A call the surface runs with the provider itself reports to the host
+          // (spec/07 § Direct provider sessions); a relayed session has nothing to hear.
+          if (parsed.sessionId !== urlSessionId) {
+            rejectConn(ws, 'invalid_frame', `${parsed.type} sessionId mismatch with this session`);
+            return;
+          }
+          const target = current();
+          if (target === undefined || !isDirectSession(target)) {
+            send(ws, {
+              type: 'audio.error',
+              code: 'invalid_frame',
+              message: `${parsed.type} is only for a call the surface runs with the provider itself`,
+              sessionId: urlSessionId,
+            });
+            break;
+          }
+          target.onDirectFrame(parsed);
+          break;
+        }
         case 'audio.speak': {
           // spec/07 § Speaking with no session open — an `auto-notify` interrupt
           // on a surface that is not in a conversation. No chat turn, no reply
@@ -1899,7 +1945,14 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       if (active === undefined || active.link.socket !== ws) return;
       // A call whose connection dropped is held for its device to resume; one
       // closed on purpose, or any other session, is over.
-      if (active.call !== undefined && active.surfaceKind !== 'device' && !closedHere.has(ws)) {
+      // A call run by the surface with the provider has no session here to hold: the
+      // provider session went with the connection, and redialling starts from the chat.
+      if (
+        active.call !== undefined &&
+        active.surfaceKind !== 'device' &&
+        !closedHere.has(ws) &&
+        !isDirectSession(active.session)
+      ) {
         hold(active);
         return;
       }

@@ -98,6 +98,47 @@ const FIXTURES: { [K in AudioEventType]: Extract<AudioEvent, { type: K }> } = {
     passedUsd: 1,
     endsAtUsd: 5,
   },
+  'audio.direct_session': {
+    type: 'audio.direct_session',
+    sessionId: 'sess1',
+    provider: 'openai',
+    model: 'gpt-realtime',
+    clientSecret: 'ek_test',
+    expiresAt: 1_700_000_120_000,
+  },
+  'audio.direct_tool_call': {
+    type: 'audio.direct_tool_call',
+    sessionId: 'sess1',
+    callId: 'call_1',
+    name: 'pass_to_agent',
+    arguments: '{"request":"x"}',
+  },
+  'audio.direct_tool_result': {
+    type: 'audio.direct_tool_result',
+    sessionId: 'sess1',
+    callId: 'call_1',
+    output: '{"result":"received"}',
+  },
+  'audio.direct_say': { type: 'audio.direct_say', sessionId: 'sess1', text: 'hi', verbatim: false },
+  'audio.direct_transcript': {
+    type: 'audio.direct_transcript',
+    sessionId: 'sess1',
+    role: 'assistant',
+    itemId: 'item_1',
+    text: 'Hello',
+    final: false,
+  },
+  'audio.direct_usage': {
+    type: 'audio.direct_usage',
+    sessionId: 'sess1',
+    usage: { input_tokens: 10 },
+  },
+  'audio.direct_error': {
+    type: 'audio.direct_error',
+    sessionId: 'sess1',
+    code: 'insufficient_quota',
+    message: 'no credits',
+  },
 };
 
 describe('@patch/wire/audio codec', () => {

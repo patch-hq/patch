@@ -33,7 +33,7 @@ import type { TtsBackend, TtsSynthesis } from './tts.js';
 import type { TurnDetector } from './smartTurn.js';
 import { SMART_TURN_SAMPLE_RATE } from './smartTurn.js';
 import type { SessionInit, SessionState } from './session.js';
-import { DEFAULT_ADDRESS_WORD, isAddressed } from './session.js';
+import { DEFAULT_ADDRESS_WORD, isAddressed } from '@patch/wire/audio';
 import type { VoiceSessionLike, VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import {

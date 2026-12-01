@@ -53,12 +53,8 @@ import { mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
 import type { VoiceTimeline, VoiceSessionLike } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import { ZERO_TOKENS, type EngineCosting } from './voiceCost.js';
-import {
-  DEFAULT_ADDRESS_WORD,
-  isAddressed,
-  type SessionInit,
-  type SessionState,
-} from './session.js';
+import { DEFAULT_ADDRESS_WORD, isAddressed } from '@patch/wire/audio';
+import type { SessionInit, SessionState } from './session.js';
 import { isNoiseTranscript, voiceAgentInstructions, type VoiceAgentLink } from './voiceAgent.js';
 import { VoiceAgentCall, type CallCarry, type DeclaredTool } from './voiceAgentCall.js';
 import type { VoiceToolbox } from './voiceTools.js';

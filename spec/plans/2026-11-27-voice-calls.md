@@ -39,3 +39,4 @@ sounds) and `design/voice-state-model/` (who knows what, today and proposed).
 15. **Silence timeout**: an option to pause the call after a set time with nothing said.
 16. **Fixed timings review**: every fixed timing in the voice code either becomes a real signal, a setting, or gets a written reason.
 17. **Interruption**: when the user interrupts, the voice agent's record of its own reply is cut to what was actually heard.
+18. **Direct provider sessions** (Tom, 1 Dec): the device connects straight to the voice provider with a short-lived secret Patch mints; the host keeps the tools, pushes, chat record and cost. Phase 1 (OpenAI on web and desktop) is built; the later phases are in `07-voice-app.md` § Direct provider sessions.
