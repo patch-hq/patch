@@ -683,6 +683,7 @@ export interface HostOptions {
     chatModel?: string;
     /** Second opinion on an "impossible" verdict (spec/04 § Goals — impossible). */
     reviewImpossible?: { reason: string };
+    needsYouClaim?: { items: string };
   }) => Promise<{
     verdict: 'met' | 'not_met' | 'refused' | 'blocked' | 'waiting' | 'impossible';
     reason: string;
@@ -5931,6 +5932,65 @@ export class Daemon {
     }
     this.settleGoalEvaluation(chatId, condition, turnsEvaluated, result);
     return { accepted: true, verdict: result.verdict, reason: result.reason };
+  }
+
+  /**
+   * The agent says its goal is blocked on the user and lists what only they can
+   * supply. The judge validates the claim and nothing more: each item must be a
+   * decision the user reserved or a physical action only they can do, and no
+   * work an agent could do (or agent still running) may be left. Accepted, the
+   * goal is held as Needs you exactly like a `blocked` verdict; otherwise it
+   * stays running and the judge's reason goes back to the agent. NO FALLBACK:
+   * a judge that cannot answer refuses the claim.
+   */
+  async claimGoalNeedsYou(
+    chatId: string,
+    items: ReadonlyArray<{ kind: 'decision' | 'action'; what: string; evidence: string }>,
+  ): Promise<{ accepted: boolean; verdict?: string; reason: string }> {
+    const state = this.chatState.get(chatId);
+    if (!state) throw new ChatNotFoundError(chatId);
+    const condition = state.goal;
+    if (condition === null) return { accepted: false, reason: 'This chat has no goal set.' };
+    const evaluator = this.opts.evaluateGoal;
+    if (!evaluator) {
+      return { accepted: false, reason: 'No goal judge is configured, so nothing was checked.' };
+    }
+    const turnsEvaluated = (state.goalProgress?.turnsEvaluated ?? 0) + 1;
+    const listed = items
+      .map((it, i) => `${i + 1}. [${it.kind}] ${it.what}\n   Evidence: ${it.evidence}`)
+      .join('\n');
+    const result = await evaluator({
+      chatId,
+      condition,
+      transcript: renderGoalTranscript(state.lastMessages),
+      turnsEvaluated,
+      folder: state.folder,
+      ...(state.model ? { chatModel: state.model } : {}),
+      background: this.describeBackgroundForGoal(chatId),
+      recentTools: this.goalToolSummary(chatId),
+      userScope: renderUserScope(state.lastMessages),
+      agentStatement: renderAgentStatement(state.lastMessages),
+      needsYouClaim: { items: listed },
+    });
+    if (result === null) {
+      return {
+        accepted: false,
+        reason: 'The goal judge gave no answer, so nothing was moved to Needs you. Try again.',
+      };
+    }
+    if (result.verdict !== 'blocked') {
+      return {
+        accepted: false,
+        verdict: result.verdict,
+        reason: `Not accepted as Needs you, carry on: ${result.reason}`,
+      };
+    }
+    // The user sees the agent's own list; the judge only vouched for it.
+    const shown = items
+      .map((it) => `${it.kind === 'decision' ? 'Decide' : 'Do'}: ${it.what}`)
+      .join(' · ');
+    this.settleGoalEvaluation(chatId, condition, turnsEvaluated, { ...result, reason: shown });
+    return { accepted: true, verdict: 'blocked', reason: shown };
   }
 
   /**

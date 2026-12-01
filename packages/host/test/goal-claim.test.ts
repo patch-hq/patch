@@ -54,3 +54,32 @@ describe('claimGoalOutcome', () => {
     expect(daemon.chatState.get(chatId)?.goal).toBe('Ship it');
   });
 });
+
+describe('claimGoalNeedsYou', () => {
+  const items = [
+    { kind: 'decision' as const, what: 'pick the vendor', evidence: '"I will choose"' },
+  ];
+
+  it('holds the goal as waiting on the user when the judge accepts the claim', async () => {
+    const { daemon, chatId } = await setup({ verdict: 'blocked' as never, reason: 'ok' });
+    const out = await daemon.claimGoalNeedsYou(chatId, items);
+    expect(out.accepted).toBe(true);
+    expect(out.reason).toContain('pick the vendor');
+    const state = daemon.chatState.get(chatId);
+    expect(state?.goal).toBe('Ship it');
+    expect(state?.goalProgress?.waitingOnUser).toBe(true);
+  });
+
+  it('sends the agent back when the judge rejects the claim', async () => {
+    const { daemon, chatId } = await setup({ verdict: 'not_met', reason: 'you can research it' });
+    const out = await daemon.claimGoalNeedsYou(chatId, items);
+    expect(out.accepted).toBe(false);
+    expect(out.reason).toContain('you can research it');
+    expect(daemon.chatState.get(chatId)?.goalProgress?.waitingOnUser).not.toBe(true);
+  });
+
+  it('refuses when the judge gives no answer', async () => {
+    const { daemon, chatId } = await setup(null);
+    expect((await daemon.claimGoalNeedsYou(chatId, items)).accepted).toBe(false);
+  });
+});

@@ -82,6 +82,12 @@ export interface GoalEvalInput {
    * supply (or time passing), `impossible` when no one could ever meet the goal.
    */
   reviewImpossible?: { reason: string };
+  /**
+   * The agent's claim that it is blocked on the user (`patch_goal_needs_you`):
+   * the rendered items with their evidence. The reply is `blocked` only when
+   * every item is really the user's and nothing else is left to do.
+   */
+  needsYouClaim?: { items: string };
 }
 
 export interface GoalJudgeSettings {
@@ -196,8 +202,61 @@ function buildReviewPrompt(input: GoalEvalInput, reason: string): string {
   ].join('\n');
 }
 
+/**
+ * Standing rules the user gave mid-chat bind the agent and outrank the goal's
+ * push to carry on. Kept here, not in the editable default prompt, so a saved
+ * custom prompt cannot lose it.
+ */
+export const STANDING_RULES_SECTION = [
+  "STANDING RULES: the user's messages below may set rules that hold for the rest of the chat " +
+    '("plan first", "propose before building", "ask before X", "don\'t do Y without me"). Treat each as ' +
+    'pinned to the goal. A decision a rule reserves for the user is theirs: the agent doing it ' +
+    'itself is a breach, and telling it to "decide for itself" is wrong. When the agent has done ' +
+    'everything short of such a decision, judge blocked and name the decision; never not_met.',
+  '',
+];
+
+export const NEEDS_YOU_CLAIM_PROMPT = `The agent says its GOAL is not met and it is blocked on the user, and lists
+what only the user can supply. You only check the claim; you do not judge the goal.
+Answer "blocked" only if ALL hold:
+- every item is a decision the user really reserved for themselves (a standing rule or an
+  explicit message says so, and the evidence checks out against the conversation) or a
+  physical or personal action only the user can do;
+- nothing the agent or another agent could do is left, and no delegated agent, watch or
+  wake is still running (see BACKGROUND TASKS);
+- the items are what stops the goal, not a preference or a way to avoid work.
+Otherwise answer "not_met" and say which item fails and what the agent should do instead.`;
+
+function buildNeedsYouPrompt(input: GoalEvalInput, claim: { items: string }): string {
+  return [
+    NEEDS_YOU_CLAIM_PROMPT,
+    '',
+    `GOAL: ${input.condition}`,
+    '',
+    ...STANDING_RULES_SECTION,
+    'WHAT THE USER ASKED FOR AND SAID (oldest first):',
+    input.userScope,
+    '',
+    'BACKGROUND TASKS (verified by the host, not the agent):',
+    input.background,
+    '',
+    "ITEMS THE AGENT SAYS ARE THE USER'S:",
+    claim.items,
+    '',
+    "THE AGENT'S LATEST MESSAGE:",
+    input.agentStatement,
+    '',
+    ...(input.recentTools ? ['RECENT TOOL ACTIVITY:', input.recentTools, ''] : []),
+    'CONVERSATION SO FAR (oldest first):',
+    input.transcript,
+    '',
+    'Reply with ONLY a JSON object of the shape {"verdict":"blocked"|"not_met","reason":"..."}. No prose outside the JSON.',
+  ].join('\n');
+}
+
 function buildPrompt(input: GoalEvalInput, instructions: string, level: GoalStringency): string {
   if (input.reviewImpossible) return buildReviewPrompt(input, input.reviewImpossible.reason);
+  if (input.needsYouClaim) return buildNeedsYouPrompt(input, input.needsYouClaim);
   return [
     instructions.trim(),
     '',
@@ -211,6 +270,7 @@ function buildPrompt(input: GoalEvalInput, instructions: string, level: GoalStri
       'when one is listed above as running or pending. If none is, the wait is invalid: judge not_met and tell ' +
       "the agent to check the finished task's output and carry on.",
     '',
+    ...STANDING_RULES_SECTION,
     'WHAT THE USER ASKED FOR (this, and only this, is the scope of the work; it is complete even if the conversation below is cut short):',
     input.userScope,
     '',
@@ -319,7 +379,7 @@ export function makeGoalEvaluator(
 /** The user's own messages, oldest first, bounded from the front so the latest always survive. */
 export function renderUserScope(
   messages: ReadonlyArray<{ role: 'user' | 'assistant' | 'system'; content: string }>,
-  maxChars = 3000,
+  maxChars = 8000,
 ): string {
   const text = messages
     .filter((m) => m.role === 'user')
