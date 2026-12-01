@@ -1,4 +1,4 @@
-// Settings → Chats: the title and status switches, which are not usage settings.
+// Settings → Chats: the automatic AI job switches, which are not usage settings.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 
 describe('mobile Settings → Chats', () => {
-  it('title and status generation toggles write the shared settings', async () => {
+  it('each automatic AI job has a switch that writes the whole autoJobs setting', async () => {
     vi.mocked(api.setPreferences).mockImplementation(async (patch) => ({
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
     }));
@@ -34,17 +34,16 @@ describe('mobile Settings → Chats', () => {
     mounted.push(r);
     await flush();
     const get = (id: string) => findHost(r.root, byTestId(id));
-    expect(get('title-generation').props.value).toBe(true);
+    expect(get('auto-job-title').props.value).toBe(true);
+    expect(get('auto-job-toolRunLabels').props.value).toBe(true);
+    expect(get('auto-job-sendBackSummary').props.value).toBe(false);
     await actAsync(async () => {
-      get('title-generation').props.onValueChange(false);
+      get('auto-job-sendBackSummary').props.onValueChange(true);
       await flush();
     });
-    expect(api.setPreferences).toHaveBeenCalledWith({ titleGenerationEnabled: false });
-    await actAsync(async () => {
-      get('status-generation').props.onValueChange(false);
-      await flush();
+    expect(api.setPreferences).toHaveBeenCalledWith({
+      autoJobs: { title: true, toolRunLabels: true, sendBackSummary: true },
     });
-    expect(api.setPreferences).toHaveBeenCalledWith({ statusGenerationEnabled: false });
   });
 
   it('snooze hours default to 9 and 17, and a changed hour writes the shared settings', async () => {
@@ -69,7 +68,7 @@ describe('mobile Settings → Chats', () => {
   });
 });
 
-describe('mobile Settings → Chats — Account for titles and status', () => {
+describe('mobile Settings → Chats — Account for automatic jobs', () => {
   it('offers Automatic and every Claude account by label, and writes backgroundAccount', async () => {
     seedSettings({
       shared: {

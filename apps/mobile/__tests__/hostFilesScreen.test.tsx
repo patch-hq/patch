@@ -28,6 +28,8 @@ function reportHost(): void {
     type: 'host.host',
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
+    autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+    autoJobUsage: [],
     hostId: 'd1',
     hostName: 'hetzner',
     platform: 'linux',

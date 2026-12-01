@@ -101,6 +101,8 @@ describe('voice device control on the server', () => {
       type: 'host.host',
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
+      autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+      autoJobUsage: [],
       hostId: HOST_ID,
       hostName: 'Netcup',
       platform: 'linux',

@@ -59,6 +59,8 @@ describe('host.host', () => {
       components: [],
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
+      autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+      autoJobUsage: [],
     };
     expect(HostInfoEvent.safeParse(host).success).toBe(true);
     expect(

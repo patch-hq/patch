@@ -16,7 +16,6 @@ describe('harness traits', () => {
   it('reads traits by model', () => {
     expect(harnessTraitsForModel('openai/gpt-5').backendId).toBe('codex');
     expect(harnessTraitsForModel('claude-opus-5').rateLimitSweeps).toBe(true);
-    expect(harnessTraitsForModel(undefined).generatesStatus).toBe(true);
   });
 
   it('each provider recognises its own lost session and refused credential', () => {
@@ -66,10 +65,9 @@ describe('the chat core does not branch on a provider name', () => {
     expect(src.match(/[!=]==\s*'(claude|codex|local)'/g) ?? []).toEqual([]);
   });
 
-  it('a Claude chat on a model endpoint has no account to retry on or sweep, nor a status line', () => {
+  it('a Claude chat on a model endpoint has no account to retry on or sweep', () => {
     const t = harnessTraitsForModel('claude/endpoint/router/x');
     expect(t.backendId).toBe(HARNESS_TRAITS.claude.backendId);
-    expect(t.generatesStatus).toBe(false);
     expect(t.rateLimitSweeps).toBe(false);
     expect(t.hostCreditAggregate).toBe(false);
     expect(t.turnRetrySafe(new Error('x'))).toBe(false);

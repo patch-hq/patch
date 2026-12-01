@@ -16,6 +16,8 @@ import type { ElevenLabsTtsModel } from './audio/elevenlabs.js';
 import { platform, arch } from 'node:os';
 import { CLAUDE_BACKEND_ID, type HostTtsVoices, type TtsBackendId } from '@patch/wire';
 import type {
+  AutoJobSettings,
+  AutoJobUsageRow,
   AwsProfileInfo,
   HostInfoEvent,
   HostBackend,
@@ -105,8 +107,8 @@ export interface HostDescriptionInput {
    * periodic regen; absent means 0 (name only from first message).
    */
   chatNameInterval?: number | undefined;
-  titleGenerationEnabled?: boolean | undefined;
-  statusGenerationEnabled?: boolean | undefined;
+  autoJobs: AutoJobSettings;
+  autoJobUsage: AutoJobUsageRow[];
   /** Whether this host auto-resumes turns blocked by a rate limit. */
   autoResumeRateLimit?: boolean | undefined;
   /**
@@ -194,12 +196,8 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.voiceUsage !== undefined ? { voiceUsage: input.voiceUsage } : {}),
     ...(input.voiceLimits !== undefined ? { voiceLimits: input.voiceLimits } : {}),
     ...(input.chatNameInterval !== undefined ? { chatNameInterval: input.chatNameInterval } : {}),
-    ...(input.titleGenerationEnabled !== undefined
-      ? { titleGenerationEnabled: input.titleGenerationEnabled }
-      : {}),
-    ...(input.statusGenerationEnabled !== undefined
-      ? { statusGenerationEnabled: input.statusGenerationEnabled }
-      : {}),
+    autoJobs: input.autoJobs,
+    autoJobUsage: input.autoJobUsage,
     ...(input.autoResumeRateLimit !== undefined
       ? { autoResumeRateLimit: input.autoResumeRateLimit }
       : {}),

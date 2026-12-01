@@ -161,7 +161,12 @@ import {
  */
 const retiredLocalHistoryDir = (patchHome: string): string => join(patchHome, 'local-history');
 import type { ChatInputEvent, GoalStringency } from '@patch/wire';
-import { DEFAULT_SMALL_JOB_MODELS } from '@patch/wire';
+import {
+  DEFAULT_AUTO_JOBS,
+  DEFAULT_SMALL_JOB_MODELS,
+  type AutoJobSettings,
+  type AutoJobUsageRow,
+} from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import { readAccountExhaustion, writeAccountExhaustion } from './accountAvailabilityStore.js';
 import {
@@ -206,7 +211,7 @@ import {
   withBedrockSpend,
 } from './bedrockAccounts.js';
 import { runClaudeOneShot, type ClaudeOneShotDeps } from './claudeOneShot.js';
-import { makeStatusGenerator } from './statusGen.js';
+import { createAutoJobLog, meteredBackend } from './autoJobUsage.js';
 import { MeetingManager, MeetingNotice, type MeetingPrompts } from './meeting.js';
 import {
   makeMeetingAnalyser,
@@ -1078,14 +1083,21 @@ async function startHost(
   });
   // spec/07 § Call cost — every costed call, and this host's totals.
   const voiceLedger = createVoiceLedger(join(config.patchHome, 'voice-usage.jsonl'));
+  // What the host's own AI jobs have used (autoJobUsage.ts), reported with the host's info.
+  const autoJobLog = createAutoJobLog(join(config.patchHome, 'auto-job-usage.jsonl'), () =>
+    publishHost(),
+  );
+  const autoJobRows = (): AutoJobUsageRow[] => [
+    ...autoJobLog.rows(Date.now()),
+    ...voiceLedger.speechRows(Date.now()),
+  ];
   /**
    * How many user messages between auto-regen of the chat name.
    * 0 = disabled (title only from first message).
    */
   let chatNameInterval: number = persistedHostState.chatNameInterval ?? 0;
-  /** Whether the AI title / status one-shots run (Settings → token use). On unless turned off. */
-  let titleGenerationEnabled = persistedHostState.titleGenerationEnabled ?? true;
-  let statusGenerationEnabled = persistedHostState.statusGenerationEnabled ?? true;
+  /** Which automatic AI jobs run (Settings → Chats). */
+  let autoJobs: AutoJobSettings = persistedHostState.autoJobs ?? { ...DEFAULT_AUTO_JOBS };
   /**
    * The Manager's bounded context window (spec/06 § Bounded context).
    * A generous built-in default so a host that hasn't yet heard the
@@ -1713,8 +1725,8 @@ async function startHost(
       },
       voiceLimits: providerLimits.list(),
       chatNameInterval,
-      titleGenerationEnabled,
-      statusGenerationEnabled,
+      autoJobs,
+      autoJobUsage: autoJobRows(),
       autoResumeRateLimit: autoResumeRateLimit || undefined,
       // Both stated UNCONDITIONALLY. `|| undefined` would erase a deliberate
       // `false`, and Settings reads the absence of these two as "this host
@@ -2773,15 +2785,10 @@ async function startHost(
       chatNameInterval = shared.chatNameInterval;
       hostStateStore.update({ chatNameInterval });
     }
-    if (shared.titleGenerationEnabled !== titleGenerationEnabled) {
-      titleGenerationEnabled = shared.titleGenerationEnabled;
-      daemon.setTitleGenerationEnabled(titleGenerationEnabled);
-      hostStateStore.update({ titleGenerationEnabled });
-    }
-    if (shared.statusGenerationEnabled !== statusGenerationEnabled) {
-      statusGenerationEnabled = shared.statusGenerationEnabled;
-      daemon.setStatusGenerationEnabled(statusGenerationEnabled);
-      hostStateStore.update({ statusGenerationEnabled });
+    if (JSON.stringify(shared.autoJobs) !== JSON.stringify(autoJobs)) {
+      autoJobs = shared.autoJobs;
+      daemon.setAutoJobs(autoJobs);
+      hostStateStore.update({ autoJobs });
     }
     if (shared.autoResumeRateLimit !== autoResumeRateLimit) {
       autoResumeRateLimit = shared.autoResumeRateLimit;
@@ -3109,8 +3116,7 @@ async function startHost(
             ),
             ...(state.elevenLabsModel ? { elevenLabsModel: state.elevenLabsModel } : {}),
             chatNameInterval,
-            titleGenerationEnabled,
-            statusGenerationEnabled,
+            autoJobs,
             autoResumeRateLimit,
             limitBehaviour,
             questionExpiry,
@@ -5923,23 +5929,19 @@ async function startHost(
     // once, after the first response — a cheap one-shot Haiku call. Fired async
     // + non-blocking inside the host; a failure leaves the chat unnamed.
     generateTitle: makeTitleGenerator({
-      sdkBackend,
+      sdkBackend: meteredBackend(sdkBackend, 'title', autoJobLog),
       // On the shared `backgroundAccount` (spec/10 § Choosing an account).
       runOnAccountWithCredit: runOnBackgroundAccount,
       smallJobModels: () => smallJobModels,
       // A Codex chat is titled on its own model, like its goal check (below).
-      codex: { sdkBackend: routedBackend, resolveOAuth: resolveModelOAuth },
-      endpoint: { sdkBackend: routedBackend, resolveOAuth: resolveModelOAuth },
-      logger,
-    }),
-    // patch/todo.md § Features to add — "Current status": after each turn
-    // settles, summarise the thread's current status + whether it's paused on a
-    // user question or merely complete. Cheap one-shot Haiku, fired async +
-    // non-blocking; a failure leaves the previous status unchanged.
-    generateStatus: makeStatusGenerator({
-      sdkBackend,
-      runOnAccountWithCredit: runOnBackgroundAccount,
-      smallJobModels: () => smallJobModels,
+      codex: {
+        sdkBackend: meteredBackend(routedBackend, 'title', autoJobLog),
+        resolveOAuth: resolveModelOAuth,
+      },
+      endpoint: {
+        sdkBackend: meteredBackend(routedBackend, 'title', autoJobLog),
+        resolveOAuth: resolveModelOAuth,
+      },
       logger,
     }),
     // spec/04 § Goals: after each turn settles on a chat with an active goal,
@@ -5947,7 +5949,7 @@ async function startHost(
     // `resolveModelOAuth` (same pair `hook.check_request`'s prompt check uses)
     // so a Codex chat's goal is judged on ITS OWN model, not borrowed Haiku.
     evaluateGoal: makeGoalEvaluator({
-      sdkBackend: routedBackend,
+      sdkBackend: meteredBackend(routedBackend, 'goalCheck', autoJobLog),
       resolveOAuth: resolveModelOAuth,
       settings: () => ({ prompt: goalEvalPrompt, model: goalModel, stringency: goalStringency }),
       logger,
@@ -5966,7 +5968,7 @@ async function startHost(
     // for ("Set up the project locally"). Cheap one-shot Haiku, async; a
     // failure is stamped on the run rather than hidden.
     summarizeToolRun: makeToolRunSummarizer({
-      sdkBackend,
+      sdkBackend: meteredBackend(sdkBackend, 'toolRunLabels', autoJobLog),
       runOnAccountWithCredit,
       smallJobModels: () => smallJobModels,
       logger,
@@ -5974,7 +5976,7 @@ async function startHost(
     // spec/04 § Send back — the one-line summary a side branch's conclusion
     // carries into its parent track. Cheap one-shot Haiku, async.
     summarizeBranchSendBack: makeBranchSendBackSummarizer({
-      sdkBackend,
+      sdkBackend: meteredBackend(sdkBackend, 'sendBackSummary', autoJobLog),
       runOnAccountWithCredit,
       smallJobModels: () => smallJobModels,
       logger,
@@ -6288,8 +6290,7 @@ async function startHost(
   });
   // Apply persisted auto-resume setting before hydrate so any in-flight chats
   // restored from disk get the right setting immediately.
-  daemon.setTitleGenerationEnabled(titleGenerationEnabled);
-  daemon.setStatusGenerationEnabled(statusGenerationEnabled);
+  daemon.setAutoJobs(autoJobs);
   daemon.setLimitBehaviour(limitBehaviour);
   daemon.setQuestionExpiry({
     enabled: questionExpiry,

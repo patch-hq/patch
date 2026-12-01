@@ -31,6 +31,7 @@ import type { Logger } from 'pino';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import {
   DEFAULT_SHARED_SETTINGS,
+  DEFAULT_AUTO_JOBS,
   EMPTY_SHARED_SECRETS,
   PROVIDER_KEY_MIN_LENGTH,
   MIGRATED_LOCAL_ENDPOINT_ID,
@@ -90,8 +91,7 @@ const HOST_HELD_KEYS = [
   'elevenLabsModel',
   'permissionModeDefault',
   'chatNameInterval',
-  'titleGenerationEnabled',
-  'statusGenerationEnabled',
+  'autoJobs',
   'autoResumeRateLimit',
   'limitBehaviour',
   'questionExpiry',
@@ -482,6 +482,16 @@ export class SharedSettingsService {
     // host's own file (spec/02 § Claude Code settings), so the retired key is
     // dropped on read and gone from the file at the next write.
     delete raw['claudeSettings'];
+    // Chat titles and status lines were two switches. The status line is gone,
+    // and the title switch is now `autoJobs.title`, keeping what it was set to.
+    delete raw['statusGenerationEnabled'];
+    if ('titleGenerationEnabled' in raw) {
+      const title = raw['titleGenerationEnabled'];
+      delete raw['titleGenerationEnabled'];
+      if (typeof title === 'boolean' && raw['autoJobs'] === undefined) {
+        raw['autoJobs'] = { ...DEFAULT_AUTO_JOBS, title };
+      }
+    }
     // An earlier Manager redesign retired the stall threshold
     // and changed what the sweep prompt must return. A file that still has the
     // threshold predates it: the sweep goes back to off (its new default) and

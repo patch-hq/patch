@@ -23,6 +23,8 @@ describe('host.host from a host that predates the audio relay', () => {
     components: [{ id: 'kokoro', label: 'Kokoro TTS', bytes: 340_000_000, state: 'installed' }],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
+    autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+    autoJobUsage: [],
   };
 
   it('decodes without an audioRelayHost', () => {

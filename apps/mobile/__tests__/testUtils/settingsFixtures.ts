@@ -104,6 +104,8 @@ export function reportHost(
     type: 'host.host',
     voiceLocal: { whisper: true, parakeet: true, kokoro: true },
     voiceCatalog: {},
+    autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+    autoJobUsage: [],
     hostId,
     hostName: hostId,
     platform: 'darwin',

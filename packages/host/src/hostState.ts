@@ -22,6 +22,7 @@ import {
 import { join } from 'node:path';
 import { z } from 'zod';
 import {
+  AutoJobSettings,
   LimitBehaviour,
   McpServerList,
   PermissionMode,
@@ -110,8 +111,7 @@ const HostStateFile = z
      * usage/rate limit. When true the host parks the pending user message and
      * re-queues it once the limit resets (or after a 60-second backoff).
      */
-    titleGenerationEnabled: z.boolean().optional(),
-    statusGenerationEnabled: z.boolean().optional(),
+    autoJobs: AutoJobSettings.optional(),
     autoResumeRateLimit: z.boolean().optional(),
     /** The shared `limitBehaviour` as last applied (spec/10 § When an account hits a limit). */
     limitBehaviour: LimitBehaviour.optional(),

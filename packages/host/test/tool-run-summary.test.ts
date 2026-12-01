@@ -8,7 +8,7 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { ChatToolRunSummaryEvent, WireEvent } from '@patch/wire';
+import { DEFAULT_AUTO_JOBS, type ChatToolRunSummaryEvent, type WireEvent } from '@patch/wire';
 import { Daemon, type HostOptions } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
@@ -62,6 +62,25 @@ const allSummaries = (events: WireEvent[]) =>
   events.filter((e): e is ChatToolRunSummaryEvent => e.type === 'chat.tool_run_summary');
 const summaries = (events: WireEvent[]) => allSummaries(events).filter((e) => e.live !== true);
 const narrations = (events: WireEvent[]) => allSummaries(events).filter((e) => e.live === true);
+
+describe('tool run labels switch', () => {
+  it('is on by default, and off it asks nothing and stamps nothing', async () => {
+    const { daemon, sdk, events, folder, asked, askedLive } = setup(async () => 'Label');
+    daemon.setAutoJobs({ ...DEFAULT_AUTO_JOBS, toolRunLabels: false });
+    sdk.enqueue([
+      call('a', 'Grep'),
+      call('b', 'Read'),
+      result('a', 'Grep'),
+      result('b', 'Read'),
+      { type: 'result', sessionId: 's1' },
+    ]);
+    await daemon.spawnChat({ folder, prompt: 'go' });
+    await settle();
+    expect(asked).toHaveLength(0);
+    expect(askedLive).toHaveLength(0);
+    expect(allSummaries(events)).toHaveLength(0);
+  });
+});
 
 describe('tool run summaries', () => {
   it('labels each closed run, keyed by its call ids, with the prose around it', async () => {

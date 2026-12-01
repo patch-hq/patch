@@ -34,6 +34,7 @@ import {
 import { NoticeRow } from './HostSwitcher';
 import { SettingsPage } from './SettingsPage';
 import { UsageHistorySection } from './UsageHistorySection';
+import { AutoJobUsageSection } from './AutoJobUsageSection';
 import { AcpAccountsSections } from './AcpAccountsSection';
 import { AutoCheckbox, BedrockForm, BedrockLines, BedrockTag } from './bedrock';
 import { PROVIDERS, type ProviderSpec, type SharedRow } from './providers';
@@ -49,6 +50,7 @@ export function UsagePage(): React.ReactElement {
   const error = useSettingsStore((s) => s.error);
   return (
     <SettingsPage title="Usage" testID="settings-page-usage">
+      <AutoJobUsageSection />
       <UsageHistorySection />
       {shared === null ? (
         <SettingsSection title="Accounts">

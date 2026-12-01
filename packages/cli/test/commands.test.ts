@@ -198,13 +198,21 @@ test('usage --json: returns the server usage report', async () => {
           },
         };
       }
+      if (req.url === '/api/hosts' && req.method === 'GET') {
+        return { status: 200, body: { hosts: [{ hostId: 'H1', hostName: 'h', online: true }] } };
+      }
       return { status: 404, body: { error: 'not found' } };
     },
     async (env) => {
       const r = await runCli(['usage', '--json'], env);
       assert.equal(r.code, 0, `stderr=${r.stderr}`);
-      const parsed = JSON.parse(r.stdout) as { chats: Array<{ tokens: number }> };
+      const parsed = JSON.parse(r.stdout) as {
+        chats: Array<{ tokens: number }>;
+        autoJobUsage: Array<{ job: string; month: string }>;
+      };
       assert.equal(parsed.chats[0]?.tokens, 1234);
+      assert.equal(parsed.autoJobUsage.length, 5);
+      assert.equal(parsed.autoJobUsage[0]?.month, 'not run');
     },
   );
 });
@@ -1456,4 +1464,32 @@ test('chats list --json: over the host socket it works from a plain terminal, wi
     await new Promise<void>((ok) => server.close(() => ok()));
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('patch usage lines every automatic AI job from the hosts', async () => {
+  const { autoJobLines } = await import('../src/commands/usage.js');
+  const lines = autoJobLines([
+    {
+      hostId: 'h',
+      hostName: 'h',
+      online: true,
+      autoJobUsage: [
+        {
+          job: 'title',
+          billing: 'subscription',
+          monthRuns: 2,
+          allRuns: 2,
+          monthFailed: 0,
+          allFailed: 0,
+          monthTokens: 300,
+          allTokens: 300,
+          monthUsd: null,
+          allUsd: null,
+        },
+      ],
+    },
+  ]);
+  assert.equal(lines.length, 5);
+  assert.match(lines[0]!, /Chat titles: this month 2 runs · 300 tokens · subscription/);
+  assert.match(lines[1]!, /Tool-run labels: this month not run/);
 });

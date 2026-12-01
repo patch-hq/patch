@@ -7,7 +7,7 @@ import { tmpdir, homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { DEFAULT_AUTO_JOBS, SPECIAL_THREAD_IDS } from '@patch/wire';
 import {
   Daemon,
   OUT_OF_BAND_SEQ,
@@ -1591,60 +1591,8 @@ describe('Host ChatRunner', () => {
     });
   });
 
-  // patch/todo.md § Features to add — "Current status" (the optional
-  // `generateStatus` DI). The host summarises the thread after EACH turn
-  // settles and re-emits it on chat.state, distinguishing a `question` from a
-  // `complete` thread.
-  describe('AI status generation (Current status)', () => {
-    function setupStatus(
-      generateStatus: (input: {
-        chatId: string;
-        lastUserMessage: string;
-        assistantReply: string;
-        folder: string;
-      }) => Promise<{ kind: 'question' | 'complete'; summary: string } | null>,
-    ) {
-      const home = mkdtempSync(join(tmpdir(), 'patch-status-'));
-      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-status-folder-')));
-      mkdirSync(folder, { recursive: true });
-      const metaStore = createMetaStore(home);
-      const events: WireEvent[] = [];
-      const sdk = createMockSdkBackend();
-      let id = 0;
-      const daemon = new Daemon({
-        hostId: 'd1',
-        metaStore,
-        sdkBackend: sdk,
-        oauthAccessToken: 'fake-token',
-        emit: (e) => events.push(e),
-        logger: silent,
-        now: () => 1_700_000_000_000,
-        generateChatId: () => `chat-${++id}`,
-        generateStatus,
-      });
-      return { daemon, sdk, events, folder, metaStore };
-    }
-
-    it('setStatusGenerationEnabled(false) stops the status call; true resumes it', async () => {
-      let calls = 0;
-      const { daemon, sdk, folder } = setupStatus(async () => {
-        calls += 1;
-        return { kind: 'complete', summary: 'ok' };
-      });
-      daemon.setStatusGenerationEnabled(false);
-      sdk.enqueue([{ type: 'assistant', content: 'a', sessionId: 's1' }]);
-      const chatId = await daemon.spawnChat({ folder, prompt: 'one' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(calls).toBe(0);
-      expect(daemon.chatState.get(chatId)?.statusSummary ?? null).toBeNull();
-      daemon.setStatusGenerationEnabled(true);
-      sdk.enqueue([{ type: 'assistant', content: 'b', sessionId: 's2' }]);
-      await daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(calls).toBe(1);
-    });
-
-    it('setTitleGenerationEnabled(false) stops the title call; true resumes it', async () => {
+  describe('automatic AI job switches', () => {
+    it('the title switch off stops the title call; on resumes it', async () => {
       let calls = 0;
       const home = mkdtempSync(join(tmpdir(), 'patch-titleoff-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-titleoff-folder-')));
@@ -1664,182 +1612,18 @@ describe('Host ChatRunner', () => {
           return 'A Title';
         },
       });
-      daemon.setTitleGenerationEnabled(false);
+      daemon.setAutoJobs({ ...DEFAULT_AUTO_JOBS, title: false });
       sdk.enqueue([{ type: 'assistant', content: 'a', sessionId: 's1' }]);
       const chatId = await daemon.spawnChat({ folder, prompt: 'one' });
       await new Promise((r) => setTimeout(r, 30));
       expect(calls).toBe(0);
       expect(daemon.chatState.get(chatId)?.name ?? null).toBeNull();
-      daemon.setTitleGenerationEnabled(true);
+      daemon.setAutoJobs({ ...DEFAULT_AUTO_JOBS, title: true });
       sdk.enqueue([{ type: 'assistant', content: 'b', sessionId: 's2' }]);
       await daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
       await new Promise((r) => setTimeout(r, 30));
       expect(calls).toBe(1);
       expect(daemon.chatState.get(chatId)?.name).toBe('A Title');
-    });
-
-    it('sets + emits the status summary + kind after a turn settles', async () => {
-      const calls: { lastUserMessage: string; assistantReply: string }[] = [];
-      const { daemon, sdk, events, folder } = setupStatus(async (input) => {
-        calls.push({
-          lastUserMessage: input.lastUserMessage,
-          assistantReply: input.assistantReply,
-        });
-        return { kind: 'complete', summary: 'Refactor finished, tests green' };
-      });
-      sdk.enqueue([{ type: 'assistant', content: 'All done.', sessionId: 'sess-S' }]);
-      const chatId = await daemon.spawnChat({ folder, prompt: 'refactor auth' });
-      await new Promise((r) => setTimeout(r, 30));
-
-      expect(daemon.chatState.get(chatId)?.statusSummary).toBe('Refactor finished, tests green');
-      expect(daemon.chatState.get(chatId)?.statusKind).toBe('complete');
-      // chat.state carried the summary + kind to surfaces.
-      const withStatus = events.filter(
-        (e) =>
-          e.type === 'chat.state' &&
-          e.statusSummary === 'Refactor finished, tests green' &&
-          e.statusKind === 'complete',
-      );
-      expect(withStatus.length).toBeGreaterThan(0);
-      // The generator saw the latest exchange (user message + assistant reply).
-      expect(calls).toHaveLength(1);
-      expect(calls[0]?.lastUserMessage).toBe('refactor auth');
-      expect(calls[0]?.assistantReply).toBe('All done.');
-    });
-
-    it('regenerates the status on EVERY turn (unlike the once-only title)', async () => {
-      let n = 0;
-      const { daemon, sdk, folder } = setupStatus(async () => {
-        n += 1;
-        return n === 1
-          ? { kind: 'complete', summary: `done ${n}` }
-          : { kind: 'question', summary: `need input ${n}` };
-      });
-      sdk.enqueue([{ type: 'assistant', content: 'a', sessionId: 'sess-1' }]);
-      const chatId = await daemon.spawnChat({ folder, prompt: 'first' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(daemon.chatState.get(chatId)?.statusKind).toBe('complete');
-      expect(daemon.chatState.get(chatId)?.statusSummary).toBe('done 1');
-
-      sdk.enqueue([{ type: 'assistant', content: 'b', sessionId: 'sess-1' }]);
-      await daemon.sendInput({ chatId, message: 'second', localId: 'L2' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(n).toBe(2);
-      expect(daemon.chatState.get(chatId)?.statusKind).toBe('question');
-      expect(daemon.chatState.get(chatId)?.statusSummary).toBe('need input 2');
-    });
-
-    it('writes no fabricated status when the generator returns null', async () => {
-      let n = 0;
-      const { daemon, sdk, folder } = setupStatus(async () => {
-        n += 1;
-        return n === 1 ? { kind: 'complete', summary: 'first done' } : null;
-      });
-      sdk.enqueue([{ type: 'assistant', content: 'a', sessionId: 'sess-1' }]);
-      const chatId = await daemon.spawnChat({ folder, prompt: 'first' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(daemon.chatState.get(chatId)?.statusSummary).toBe('first done');
-
-      sdk.enqueue([{ type: 'assistant', content: 'b', sessionId: 'sess-1' }]);
-      await daemon.sendInput({ chatId, message: 'second', localId: 'L2' });
-      await new Promise((r) => setTimeout(r, 30));
-      // The new message cleared the stale status (spec/04 § Current status) and
-      // the failed generation wrote nothing over it — no fabricated summary, and
-      // no resurrection of the summary that described the PREVIOUS turn.
-      expect(daemon.chatState.get(chatId)?.statusSummary).toBeNull();
-      expect(daemon.chatState.get(chatId)?.statusKind).toBeNull();
-    });
-
-    // patch/todo.md — "the status update for a chat is out of date as soon as
-    // you send a new message, it should clear that".
-    it('clears the status the moment a new user message is accepted', async () => {
-      let n = 0;
-      const { daemon, sdk, events, folder } = setupStatus(async () => {
-        n += 1;
-        // The 2nd generation never settles, so the only thing that can null the
-        // status is the send-time clear.
-        return n === 1
-          ? { kind: 'complete', summary: 'first done' }
-          : new Promise(() => {
-              /* pending forever */
-            });
-      });
-      sdk.enqueue([{ type: 'assistant', content: 'a', sessionId: 'sess-1' }]);
-      const chatId = await daemon.spawnChat({ folder, prompt: 'first' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(daemon.chatState.get(chatId)?.statusSummary).toBe('first done');
-
-      events.length = 0;
-      sdk.enqueue([{ type: 'assistant', content: 'b', sessionId: 'sess-1' }]);
-      await daemon.sendInput({ chatId, message: 'second', localId: 'L2' });
-      await new Promise((r) => setTimeout(r, 30));
-
-      expect(daemon.chatState.get(chatId)?.statusSummary).toBeNull();
-      expect(daemon.chatState.get(chatId)?.statusKind).toBeNull();
-      // Surfaces were told: a chat.state carrying the cleared status was emitted.
-      const cleared = asServerSees(events).filter(
-        (e) => e.type === 'chat.state' && e.statusSummary === null && e.statusKind === null,
-      );
-      expect(cleared.length).toBeGreaterThan(0);
-    });
-
-    it('clears at ACCEPT time, before the new turn has produced anything', async () => {
-      const { daemon, sdk, folder } = setupStatus(async () => ({
-        kind: 'complete',
-        summary: 'first done',
-      }));
-      sdk.enqueue([{ type: 'assistant', content: 'a', sessionId: 'sess-1' }]);
-      const chatId = await daemon.spawnChat({ folder, prompt: 'first' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(daemon.chatState.get(chatId)?.statusSummary).toBe('first done');
-
-      sdk.enqueue([{ type: 'assistant', content: 'b', sessionId: 'sess-1' }]);
-      // Not awaited: the clear must have happened by the time sendInput yields,
-      // i.e. it is driven by the send, not by the turn settling.
-      const running = daemon.sendInput({ chatId, message: 'second', localId: 'L2' });
-      expect(daemon.chatState.get(chatId)?.statusSummary).toBeNull();
-      expect(daemon.chatState.get(chatId)?.statusKind).toBeNull();
-      await running;
-    });
-
-    it('does not generate a status for a special thread (Manager)', async () => {
-      let called = false;
-      const { daemon, sdk, folder, metaStore } = setupStatus(async () => {
-        called = true;
-        return { kind: 'complete', summary: 'x' };
-      });
-      // Hydrate a manager thread from disk, then drive a turn on it.
-      sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'sess-M' }]);
-      metaStore.write({
-        chatId: 'thread_manager',
-        folder,
-        name: 'manager',
-        nextSeq: 0,
-        createdAt: 1,
-        updatedAt: 2,
-      });
-      daemon.hydrate();
-      await daemon.sendInput({ chatId: 'thread_manager', message: 'status?', localId: 'L1' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(called).toBe(false);
-      expect(daemon.chatState.get('thread_manager')?.statusSummary ?? null).toBeNull();
-    });
-
-    // Regression: same root cause as the title-generation case above — the
-    // status summariser must authenticate as the CHAT's pinned account, not
-    // the host's active one (spec/10-auth.md § Backend credentials).
-    it('is told nothing about an account — a chat has none (spec/10 § Backend credentials)', async () => {
-      const inputs: Record<string, unknown>[] = [];
-      const { daemon, sdk, folder } = setupStatus(async (input) => {
-        inputs.push(input as unknown as Record<string, unknown>);
-        return { kind: 'complete', summary: 'done' };
-      });
-      sdk.enqueue([{ type: 'assistant', content: 'a', sessionId: 'sess-acct' }]);
-      const chatId = await daemon.spawnChat({ folder, prompt: 'first' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(inputs).toHaveLength(1);
-      expect(inputs[0]).not.toHaveProperty('accountId');
-      expect(daemon.chatState.get(chatId)).not.toHaveProperty('accountId');
     });
   });
 

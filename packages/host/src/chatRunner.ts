@@ -73,6 +73,7 @@ import {
   ChatErrorCode,
   heldMessageExpiredText,
   DEFAULT_LIMIT_BEHAVIOUR,
+  DEFAULT_AUTO_JOBS,
   isOutboxEvent,
   isAnthropicApiKey,
   type LimitBehaviour,
@@ -101,7 +102,7 @@ import type {
   ChatBranchesEvent,
   HookAgentResponseOutcomeEvent,
   PendingWake,
-  StatusKind,
+  AutoJobSettings,
   TodoItem,
   TurnOrigin,
   RateLimitWindow,
@@ -624,18 +625,6 @@ export interface HostOptions {
     chatModel?: string;
   }) => Promise<string | null>;
   /**
-   * Optional AI "current status" summariser (patch/todo.md § Features to add —
-   * "Current status"). When set, the host fires it after EACH turn settles
-   * (not just the first) — asynchronously and non-blocking — to produce a
-   * one-line status of the thread plus a KIND distinguishing a thread paused on
-   * a user `question` from one that has merely stopped (`complete`). On success
-   * the host sets `state.statusSummary`/`state.statusKind` and re-emits
-   * `chat.state`; on null/failure nothing is written (the status stays as it is
-   * — which, after a fresh user message, means the cleared `null`). Like
-   * `generateTitle` it is OPTIONAL and defaults to undefined, so existing host
-   * tests never touch the SDK for a status and are unaffected.
-   */
-  /**
    * spec/14 § Tool runs — when a run of more than one groupable tool call
    * closes, the host asks this for a one-line label of what the run was for
    * and stamps it as `chat.tool_run_summary`. It THROWS on failure, and the
@@ -649,12 +638,6 @@ export interface HostOptions {
     /** The run is still open: narrate what is happening now, not what happened. */
     live?: boolean;
   }) => Promise<string>;
-  generateStatus?: (input: {
-    chatId: string;
-    lastUserMessage: string;
-    assistantReply: string;
-    folder: string;
-  }) => Promise<{ kind: StatusKind; summary: string } | null>;
   /**
    * Optional goal evaluator (spec/04 § Goals; `goalEval.ts`). When set, the
    * host fires it after EACH turn settles on a chat with an active goal —
@@ -2717,9 +2700,8 @@ export class Daemon {
    * run their turn again (decision 25); the surface offers Continue.
    */
   private readonly creditReturned = new Set<string>();
-  /** Settings → token use: whether the one-shot title / status summaries run at all. */
-  private titleGenerationEnabled = true;
-  private statusGenerationEnabled = true;
+  /** Settings → Chats: which automatic AI jobs run at all (spec/02 § Automatic AI jobs). */
+  private autoJobs: AutoJobSettings = { ...DEFAULT_AUTO_JOBS };
 
   /**
    * This host's question-expiry setting (spec/02 § Questions are not
@@ -3131,14 +3113,9 @@ export class Daemon {
     return offered;
   }
 
-  /** Settings: turn the AI chat-title one-shot on or off; takes effect on the next message. */
-  setTitleGenerationEnabled(enabled: boolean): void {
-    this.titleGenerationEnabled = enabled;
-  }
-
-  /** Settings: turn the AI per-turn status summary on or off; takes effect after the next turn. */
-  setStatusGenerationEnabled(enabled: boolean): void {
-    this.statusGenerationEnabled = enabled;
+  /** Settings → Chats: which automatic AI jobs run; takes effect on the next one. */
+  setAutoJobs(jobs: AutoJobSettings): void {
+    this.autoJobs = jobs;
   }
 
   setLimitBehaviour(behaviour: LimitBehaviour): void {
@@ -10743,7 +10720,7 @@ export class Daemon {
     const lastAssistantText = this.sideBranchLastAssistantText.get(key) ?? '';
 
     let summary: string;
-    const gen = this.opts.summarizeBranchSendBack;
+    const gen = this.autoJobs.sendBackSummary ? this.opts.summarizeBranchSendBack : undefined;
     if (gen) {
       try {
         summary = await gen({
@@ -12096,22 +12073,11 @@ export class Daemon {
         // spec/09 § What the message says — stamp the turn's own closing words
         // onto the state BEFORE the settling frame goes out, so the frame the
         // server's doorbell fires on already carries them. This is the whole
-        // point of the field: `maybeGenerateStatus` below produces a nicer line
-        // but does it in a separate model call that lands on a later frame, by
-        // which time the notification has already been sent.
+        // point of the field: the frame the doorbell fires on is the one that
+        // already carries the turn's closing words.
         this.stampTurnSummary(chatId, assistantSeqBeforeTurn);
         this.chatState.setActivity(chatId, 'idle');
         this.emitState(chatId);
-        // patch/todo.md § Features to add — "Current status": summarise the
-        // thread's current status after EACH turn settles (not just the first).
-        // Fire-and-forget — the assistant response was already emitted, so this
-        // never delays the surface. Skipped mid-queue with the idle transition
-        // above: the summary describes a SETTLED turn (`maybeGenerateStatus`
-        // discards it unless the chat is still idle when it lands), so firing it
-        // between queued turns only spends a model call on a line that is thrown
-        // away — the last turn of the drain generates the one that sticks.
-        if (harnessTraitsForModel(state.model).generatesStatus)
-          this.maybeGenerateStatus(chatId, prompt);
         // A first title that failed every attempt (host busy at deploy time,
         // provider timeout) cleared its guard; the settled turn is the next
         // chance, so a chat is never left "New chat" while turns keep landing.
@@ -12128,8 +12094,7 @@ export class Daemon {
         // re-selected from fresh state when the last queued turn settles.
         this.maybeAdvanceTodos(chatId);
         // spec/20-hooks.md § On the agent's response — fire the check for
-        // EVERY turn, Claude and Codex alike (unlike `maybeGenerateStatus`
-        // above, this is not an extra model call of its own unless the hook
+        // EVERY turn, Claude and Codex alike (this is not an extra model call of its own unless the hook
         // itself is a `prompt` one, and that is the user's own hook config,
         // not this host's choice to make on a model's behalf).
         this.maybeCheckAgentResponseHooks(chatId);
@@ -12895,7 +12860,7 @@ export class Daemon {
   private maybeGenerateTitle(chatId: string, userPrompt: string): void {
     const gen = this.opts.generateTitle;
     if (!gen) return;
-    if (!this.titleGenerationEnabled) return;
+    if (!this.autoJobs.title) return;
     if (isReservedSpecialThread(chatId)) return;
     const state = this.chatState.get(chatId);
     if (!state) return;
@@ -12984,75 +12949,6 @@ export class Daemon {
     const reply = lastAssistantMessage(state);
     state.turnSummary =
       reply && reply.seq > assistantSeqBeforeTurn ? toTurnSummary(reply.content) : null;
-  }
-
-  /**
-   * patch/todo.md § Features to add — "Current status". After a turn settles,
-   * summarise the thread's current status into a one-line `{ kind, summary }`
-   * and re-emit it on `chat.state`. Fired asynchronously so it never blocks the
-   * assistant response (already emitted). Runs after EVERY turn (the status
-   * reflects the latest exchange), but never for a special thread. On
-   * null/failure the previous summary is left unchanged (NO FALLBACK to a stale
-   * or fabricated status).
-   */
-  private maybeGenerateStatus(chatId: string, userPrompt: string): void {
-    const gen = this.opts.generateStatus;
-    if (!gen) return;
-    if (!this.statusGenerationEnabled) return;
-    if (isReservedSpecialThread(chatId)) return;
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-
-    // The reply half of the exchange — the most recent assistant text.
-    const assistantReply =
-      [...state.lastMessages].reverse().find((m) => m.role === 'assistant')?.content ?? '';
-
-    // Strip the folded [Attachments] block so a pasted image never leaks a raw
-    // path into the status prompt; an attachment-only turn passes a short note.
-    const parsed = parseAttachmentBlock(userPrompt);
-    const lastUserMessage = parsed
-      ? parsed.text.trim() !== ''
-        ? parsed.text.trim()
-        : '(image attachment)'
-      : userPrompt;
-
-    const folder = state.folder;
-    void (async () => {
-      try {
-        const status = await gen({
-          chatId,
-          lastUserMessage,
-          assistantReply,
-          folder,
-        });
-        if (status === null) {
-          this.opts.logger.warn(
-            { chatId },
-            'status generation produced nothing; leaving previous status unchanged',
-          );
-          return;
-        }
-        const cur = this.chatState.get(chatId);
-        if (!cur) return;
-        // A newer turn may have started meanwhile — only apply if the chat is
-        // still idle (this summary describes a settled turn, not a running one).
-        if (cur.activity !== 'idle') return;
-        // A status the AGENT declared outranks one a model inferred. The agent
-        // said it is blocked on the user; a summariser reading the transcript a
-        // moment later is not entitled to decide it is `complete` and drop the
-        // chat back out of the list.
-        if (cur.declaredStatus !== null) return;
-        cur.statusSummary = status.summary;
-        cur.statusKind = status.kind;
-        this.emitState(chatId);
-        this.opts.logger.info({ chatId, kind: status.kind }, 'chat status summary generated');
-      } catch (err) {
-        this.opts.logger.warn(
-          { chatId, err },
-          'status generation failed; leaving status unchanged',
-        );
-      }
-    })();
   }
 
   /** Write the task list to meta.json so it survives a host restart. */
@@ -16976,8 +16872,12 @@ export class Daemon {
    * two calls (a message, an edit, a Monitor, a view_file, a permission card,
    * an artifact) closes it, as does the end of the turn.
    */
+  private toolRunLabelsOn(): boolean {
+    return this.autoJobs.toolRunLabels && this.opts.summarizeToolRun !== undefined;
+  }
+
   private trackToolRun(event: WireEvent): void {
-    if (!this.opts.summarizeToolRun) return;
+    if (!this.toolRunLabelsOn()) return;
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId !== 'string' || !this.chatState.has(chatId)) return;
     let run = this.toolRuns.get(chatId);
@@ -17025,7 +16925,7 @@ export class Daemon {
    * single follow-up, so a long run costs a handful of queries, not one per call.
    */
   private narrateToolRun(chatId: string, run: ToolRunState): void {
-    const gen = this.opts.summarizeToolRun;
+    const gen = this.autoJobs.toolRunLabels ? this.opts.summarizeToolRun : undefined;
     const state = this.chatState.get(chatId);
     if (!gen || !state) return;
     if (run.narrating) {
@@ -17075,7 +16975,7 @@ export class Daemon {
    * the reason there is none) stamped into the stream, keyed by its call ids.
    */
   private closeToolRun(chatId: string): void {
-    const gen = this.opts.summarizeToolRun;
+    const gen = this.autoJobs.toolRunLabels ? this.opts.summarizeToolRun : undefined;
     const run = this.toolRuns.get(chatId);
     if (!gen || !run || run.calls.length === 0) return;
     const calls = run.calls;

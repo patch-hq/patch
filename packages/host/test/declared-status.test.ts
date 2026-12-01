@@ -92,53 +92,6 @@ describe('a declared status survives what would erase a generated one', () => {
     expect(daemon.chatState.get(chatId)?.declaredStatus).toBeNull();
   });
 
-  it('outranks the per-turn summariser, which cannot demote it to complete', async () => {
-    // The real path: a turn settles, the generator reads the exchange and says
-    // `complete`, and the host applies it. A declared status has to make that
-    // apply a no-op — otherwise the agent says "I am blocked on you" and a model
-    // reading the transcript a second later drops the chat back out of the list.
-    const home = mkdtempSync(join(tmpdir(), 'patch-declared-gen-'));
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-declared-gen-folder-')));
-    mkdirSync(folder, { recursive: true });
-    let id = 0;
-    let generated = 0;
-    const sdk = createMockSdkBackend();
-    const daemon = new Daemon({
-      hostId: 'd1',
-      metaStore: createMetaStore(home),
-      sdkBackend: sdk,
-      oauthAccessToken: 'tok',
-      emit: () => {},
-      logger: silent,
-      now: () => NOW,
-      generateChatId: () => `chat-${++id}`,
-      generateStatus: () => {
-        generated += 1;
-        return Promise.resolve({ kind: 'complete' as const, summary: 'all done here' });
-      },
-    });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.declareStatus(chatId, 'question', 'plug the drive in');
-
-    sdk.enqueue([
-      { type: 'assistant', content: 'carrying on with what I can' },
-      { type: 'result', sessionId: 'sess-1' },
-    ]);
-    await daemon.sendInput({
-      chatId,
-      message: '[wake] anything else possible?',
-      localId: 'm1',
-      origin: 'machine',
-    });
-    // The generator is fired async off the settle; give it a turn of the loop.
-    await new Promise((r) => setTimeout(r, 50));
-
-    const state = daemon.chatState.get(chatId);
-    expect(generated, 'the generator still runs — this is a guard on the WRITE').toBeGreaterThan(0);
-    expect(state?.statusKind).toBe('question');
-    expect(state?.statusSummary).toBe('plug the drive in');
-  });
-
   it('a report on an already-active chat still lands, without an un-archive', async () => {
     const { daemon, folder } = await setup();
     const activeChat = await daemon.spawnChat({ folder });

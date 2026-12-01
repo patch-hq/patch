@@ -3890,6 +3890,8 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
     type: 'host.host' as const,
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
+    autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+    autoJobUsage: [],
     hostId: 'host-a',
     hostName: 'host-a',
     platform: 'darwin',

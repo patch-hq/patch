@@ -1,7 +1,8 @@
 // `patch usage` — the account allowance history and the chats which consumed it.
 
 import { Command } from 'commander';
-import type { ChatTokenUsage, UsageSample } from '@patch/wire';
+import { autoJobUsageLines, type ChatTokenUsage, type UsageSample } from '@patch/wire';
+import type { HostSummary } from './hosts.js';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 
@@ -13,6 +14,13 @@ interface UsageReport {
   at: number;
   samples: (UsageSample & { hostId: string })[];
   chats: (ChatTokenUsage & { hostId: string })[];
+}
+
+/** Every automatic AI job's use across the hosts, as the same lines Settings → Usage shows. */
+export function autoJobLines(hosts: readonly HostSummary[]): string[] {
+  return autoJobUsageLines(hosts.flatMap((h) => (h.autoJobUsage ? [h.autoJobUsage] : []))).map(
+    (l) => `${l.label}: this month ${l.month}; in all ${l.all}`,
+  );
 }
 
 function parsePeriod(raw: string): Period {
@@ -34,10 +42,21 @@ export function registerUsageCommand(program: Command): void {
         const report = await getTransport({ ...opts, remote: true }).get<UsageReport>(
           `/api/usage-report?period=${period}`,
         );
+        const { hosts } = await getTransport({ ...opts, remote: true }).get<{
+          hosts: HostSummary[];
+        }>('/api/hosts');
         if (opts.json) {
-          emitJson(report);
+          emitJson({
+            ...report,
+            autoJobUsage: autoJobUsageLines(
+              hosts.flatMap((h) => (h.autoJobUsage ? [h.autoJobUsage] : [])),
+            ),
+          });
           return;
         }
+        emitText('Automatic AI jobs:');
+        for (const line of autoJobLines(hosts)) emitText(`  ${line}`);
+        emitText('');
         emitText(
           `Usage ${new Date(report.since).toISOString()} to ${new Date(report.until).toISOString()} (read ${new Date(report.at).toISOString()})`,
         );

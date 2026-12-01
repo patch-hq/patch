@@ -10,6 +10,7 @@ import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { DEFAULT_AUTO_JOBS } from '@patch/wire';
 import type { ChatBranchesEvent, ChatMessageEvent, ChatStateEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
@@ -363,6 +364,43 @@ describe('spec/04 § Branching — parallel branches', () => {
     expect(metaStore.read(chatId)!.branches!.find((b) => b.branchId === sideBranchId)!.name).toBe(
       'My Own Name',
     );
+  });
+});
+
+describe('spec/04 § Send back summary switch', () => {
+  it("off by default: the row carries the branch's own last words and the summariser is never asked", async () => {
+    let asked = 0;
+    const { daemon, events, folder } = setup({
+      summarizeBranchSendBack: async () => {
+        asked += 1;
+        return 'A summary';
+      },
+    });
+    const chatId = await daemon.spawnChat({ folder });
+    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const firstTurn = replies(replay(daemon, chatId))[0]!;
+    await daemon.sideChat({ chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
+    const sideBranchId = lastBranches(events).branches[1]!.branchId;
+    await daemon.sendBackToParent(chatId, sideBranchId);
+    expect(asked).toBe(0);
+  });
+
+  it('on, the summariser writes the line', async () => {
+    let asked = 0;
+    const { daemon, events, folder } = setup({
+      summarizeBranchSendBack: async () => {
+        asked += 1;
+        return 'A summary';
+      },
+    });
+    daemon.setAutoJobs({ ...DEFAULT_AUTO_JOBS, sendBackSummary: true });
+    const chatId = await daemon.spawnChat({ folder });
+    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const firstTurn = replies(replay(daemon, chatId))[0]!;
+    await daemon.sideChat({ chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
+    const sideBranchId = lastBranches(events).branches[1]!.branchId;
+    await daemon.sendBackToParent(chatId, sideBranchId);
+    expect(asked).toBe(1);
   });
 });
 
