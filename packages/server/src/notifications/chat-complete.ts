@@ -93,6 +93,7 @@ export class ChatCompletionNotifier {
   hostLinkLost(chatId: string): void {
     this.lastActivity.set(chatId, 'errored');
     this.owed.delete(chatId);
+    this.expired.delete(chatId);
   }
 
   /** Observe the chat stream and notify on each completed or failed turn. */
@@ -248,6 +249,9 @@ export class ChatCompletionNotifier {
     const chatId = event.chatId;
     this.owed.delete(chatId);
     if (event.turnRetrying === true) return;
+    // The turn an expired question was silencing has ended here, so the mark
+    // goes with it rather than muting whatever the user sends next.
+    this.expired.delete(chatId);
     if (isTransientChatError(event.lastError?.code)) return;
     if (event.turnOrigin === 'machine') return;
     if (event.turnStopped === true) return;
