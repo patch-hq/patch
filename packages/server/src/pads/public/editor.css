@@ -196,6 +196,28 @@ button {
 .screens[hidden] {
   display: none;
 }
+.screens-grip {
+  width: 6px;
+  margin: 0 -3px;
+  flex: none;
+  position: relative;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+.screens-grip:hover,
+.screens-grip.drag,
+.screens-grip:focus-visible {
+  background: var(--ui-line);
+}
+.screens[hidden] + .screens-grip {
+  display: none;
+}
+@media (max-width: 760px) {
+  .screens-grip {
+    display: none;
+  }
+}
 .screens h2 {
   font-size: 14px;
   text-transform: uppercase;
