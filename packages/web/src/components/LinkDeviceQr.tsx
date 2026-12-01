@@ -29,15 +29,18 @@ function buildPairingPayload(issued: { nonce: string; uri?: string }): string {
  * pressed, and `onClose` unmounts it.
  */
 export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element {
+  // Phone scans a QR; Computer types six characters (spec/10 § Surface linking).
+  const [target, setTarget] = useState<'phone' | 'computer'>('phone');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
 
   // Mint the nonce. Re-mint ~30s before the 5-min nonce TTL elapses so the QR
   // stays scannable while the panel is open.
   const { data, error, refetch, isFetching } = useQuery({
-    queryKey: ['surface-pair-nonce'],
-    queryFn: () => api.surfacePairStart(),
-    refetchInterval: 4.5 * 60 * 1000,
+    queryKey: ['surface-pair-nonce', target],
+    queryFn: () => api.surfacePairStart(target === 'computer'),
+    // A typed code is re-made the moment it runs out (below); a QR a little early.
+    refetchInterval: target === 'phone' ? 4.5 * 60 * 1000 : false,
     refetchOnWindowFocus: false,
   });
 
@@ -58,6 +61,38 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
     };
   }, [payload]);
 
+  const [left, setLeft] = useState<number | null>(null);
+  const expiresAt = target === 'computer' ? (data?.expiresAt ?? null) : null;
+  useEffect(() => {
+    if (expiresAt === null) return;
+    const tick = (): void => {
+      const ms = expiresAt - Date.now();
+      setLeft(Math.max(0, Math.ceil(ms / 1000)));
+      if (ms <= 0) void refetch();
+    };
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [expiresAt, refetch]);
+
+  const switcher = (
+    <div className="set-seg" role="tablist" data-testid="link-device-target">
+      {(['phone', 'computer'] as const).map((t) => (
+        <button
+          key={t}
+          type="button"
+          role="tab"
+          aria-selected={target === t}
+          className={target === t ? 'on' : ''}
+          data-testid={`link-device-${t}`}
+          onClick={() => setTarget(t)}
+        >
+          {t === 'phone' ? 'Phone' : 'Computer'}
+        </button>
+      ))}
+    </div>
+  );
+
   const close = (
     <div className="set-actions">
       <button
@@ -74,6 +109,7 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
   if (error) {
     return (
       <div className="set-pair" data-testid="link-device">
+        {switcher}
         <p className="set-error" data-testid="link-device-error">
           Could not issue a pairing code: {(error as Error).message}
           <button type="button" className="set-btn" onClick={() => refetch()}>
@@ -87,7 +123,18 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
 
   return (
     <div className="set-pair" data-testid="link-device">
-      {!data ? (
+      {switcher}
+      {target === 'computer' && data ? (
+        <div className="set-typed" data-testid="link-device-typed">
+          <div className="set-bigcode" data-testid="link-device-short">
+            {data.code ?? ''}
+          </div>
+          <p className="muted" data-testid="link-device-waiting">
+            Waiting · expires in {Math.floor((left ?? 0) / 60)}:
+            {String((left ?? 0) % 60).padStart(2, '0')}
+          </p>
+        </div>
+      ) : !data ? (
         <p className="muted" data-testid="link-device-loading">
           {/* v8 ignore next -- defensive only: this branch only renders once `open` gates the query on, at which point react-query begins fetching synchronously with no cached data, so `isFetching` is always true here (and not errored). */}
           {isFetching ? 'Issuing a pairing code…' : 'Preparing…'}

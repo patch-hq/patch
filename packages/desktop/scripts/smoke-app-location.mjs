@@ -185,7 +185,7 @@ if (mode === 'move') {
   );
   await setup.getByTestId('move').waitFor({ state: 'visible', timeout: 15_000 });
   log(`asked: "${(await setup.locator('#move h1').textContent())?.trim()}"`);
-  if (await setup.getByTestId('choose-local').isVisible())
+  if (await setup.getByTestId('choose-setup').isVisible())
     fail('the first-run question shows before the move is answered');
   if (shots) await setup.screenshot({ path: join(shots, '0-move.png') });
   await setup.getByTestId('move-yes').click();

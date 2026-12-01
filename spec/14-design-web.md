@@ -1342,8 +1342,10 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
   desktop surface showing its current presence (`09-notifications.md` §
   Presence heuristic): active with the time since input, away and why, or not
   reporting; with a
-  Link a device QR (`POST /api/auth/pair/start`; `10-auth.md` § Surface
-  linking) drawing the code the server issued — its public address, or its
+  Link a device panel with a `Phone | Computer` switch (`POST
+/api/auth/pair/start`; `10-auth.md` § Surface linking): Computer shows the
+  six-character code large with `Waiting · expires in m:ss`; Phone is a QR
+  drawing the code the server issued — its public address, or its
   relay (`05-surfaces.md` § Canonical QR payload), with the code as text and a
   Copy code button that reads `Copied` once it has copied, until the code is
   renewed. Available from any surface. The registered Android-device count is

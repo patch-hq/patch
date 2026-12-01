@@ -98,6 +98,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
     ui: env.ui,
     label: env.label,
     deviceId: env.deviceId,
+    relayUrl: env.relayUrl,
     installHost: async (origin, credential, name) => {
       const started = await post(origin, '/api/auth/daemon/pair/start', {}, credential);
       if (started.status !== 200 || !started.json.nonce) {

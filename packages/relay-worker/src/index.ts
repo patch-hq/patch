@@ -14,10 +14,21 @@
 // server, 4429 channel full, 4503 server went away, 1009 message too large.
 
 import { DurableObject } from 'cloudflare:workers';
-import { channelFor, fromBase64Url } from '@patch/relay';
+import {
+  badPairSlotClaim,
+  channelFor,
+  fromBase64Url,
+  PAIR_SLOT_MAX_SERVERS,
+  PAIR_SLOT_RE,
+  type PairSlotClaim,
+} from '@patch/relay';
 
 export interface Env {
   CHANNEL: DurableObjectNamespace<Channel>;
+  /** One object per pairing-code slot (spec/10 § Surface linking). */
+  SLOTS: DurableObjectNamespace<PairSlots>;
+  /** Pairing-code lookups one slot answers a minute. */
+  SLOT_LOOKUPS_PER_MINUTE?: string;
   /** Devices allowed on one channel at once. */
   MAX_CLIENTS_PER_CHANNEL?: string;
   /** Largest message the relay forwards. */
@@ -61,6 +72,27 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === '/healthz') {
       return Response.json({ ok: true, limits: limits(env) });
+    }
+    if (url.pathname === '/v1/pair-slot' && req.method === 'PUT') {
+      const text = await req.text();
+      if (text.length > 2048) return Response.json({ error: 'too large' }, { status: 413 });
+      let claim: PairSlotClaim;
+      try {
+        claim = JSON.parse(text) as PairSlotClaim;
+      } catch {
+        return Response.json({ error: 'not json' }, { status: 400 });
+      }
+      const bad = badPairSlotClaim(claim, Date.now());
+      if (bad) return Response.json({ error: bad }, { status: 400 });
+      return env.SLOTS.get(env.SLOTS.idFromName(claim.slot)).fetch(
+        new Request('https://slot/claim', { method: 'PUT', body: text }),
+      );
+    }
+    const asked = /^\/v1\/pair-slot\/([^/]+)$/.exec(url.pathname);
+    if (asked && req.method === 'GET') {
+      const slot = decodeURIComponent(asked[1] as string);
+      if (!PAIR_SLOT_RE.test(slot)) return Response.json({ error: 'bad slot' }, { status: 400 });
+      return env.SLOTS.get(env.SLOTS.idFromName(slot)).fetch(new Request('https://slot/lookup'));
     }
     if (url.pathname !== '/v1/connect') return new Response('not found', { status: 404 });
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
@@ -325,5 +357,57 @@ export class Channel extends DurableObject<Env> {
       client.serializeAttachment(null);
       closeQuietly(client, 4503, 'server went away');
     }
+  }
+}
+
+/**
+ * The servers holding one pairing-code slot: channel → public key and expiry.
+ * Only public facts live here (a claim is signed by the server's own key); the
+ * secret half of a code and the pairing nonce never reach the relay. Lookups are
+ * counted per slot, so guessing slots one at a time is slow.
+ */
+export class PairSlots extends DurableObject<Env> {
+  private windowStart = 0;
+  private count = 0;
+
+  override async fetch(req: Request): Promise<Response> {
+    const now = Date.now();
+    const held = await this.live(now);
+    if (req.method === 'PUT') {
+      const claim = (await req.json()) as PairSlotClaim;
+      const channel = channelFor(fromBase64Url(claim.publicKey));
+      held.delete(channel);
+      while (held.size >= PAIR_SLOT_MAX_SERVERS) held.delete(held.keys().next().value as string);
+      held.set(channel, { serverKey: claim.publicKey, expiresAt: claim.expiresAt });
+      await this.ctx.storage.put('held', [...held]);
+      await this.ctx.storage.setAlarm(Math.max(...[...held.values()].map((v) => v.expiresAt)));
+      return new Response(null, { status: 204 });
+    }
+    if (now - this.windowStart >= 60_000) {
+      this.windowStart = now;
+      this.count = 0;
+    }
+    this.count += 1;
+    const max = Number(this.env.SLOT_LOOKUPS_PER_MINUTE || 60);
+    if (this.count > max) return Response.json({ error: 'slow down' }, { status: 429 });
+    return Response.json({
+      servers: [...held].map(([channel, v]) => ({ channel, serverKey: v.serverKey })),
+    });
+  }
+
+  override async alarm(): Promise<void> {
+    await this.live(Date.now());
+  }
+
+  private async live(now: number): Promise<Map<string, { serverKey: string; expiresAt: number }>> {
+    const stored =
+      (await this.ctx.storage.get<[string, { serverKey: string; expiresAt: number }][]>('held')) ??
+      [];
+    const held = new Map(stored.filter(([, v]) => v.expiresAt > now));
+    if (held.size !== stored.length) {
+      if (held.size === 0) await this.ctx.storage.deleteAll();
+      else await this.ctx.storage.put('held', [...held]);
+    }
+    return held;
   }
 }

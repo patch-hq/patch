@@ -84,3 +84,61 @@ export function parsePairingUri(raw: string): PairingPayload {
   const scheme = q.get('s') === 'http' ? 'http' : 'https';
   return { nonce, server: `${scheme}://${host}`, relay: null };
 }
+
+// ---- The short pairing code (spec/10 § Surface linking) ----
+//
+// A person types it on the new device, so it is six characters from an alphabet
+// with no look-alikes, shown `XXX–XXX`. The halves do different jobs. The first
+// three (the SLOT) are public: the server tells the relay which slot it is
+// holding, and a device asks the relay which servers hold that slot. The last
+// three (the SECRET) never leave the two devices: the typed code is sent only
+// through the end-to-end encrypted session to the server named by the slot, so
+// the relay never sees what proves possession, nor the nonce it unlocks.
+
+/** No 0/O, 1/I/L: what a person reads off one screen and types on another. */
+export const SHORT_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+export const SHORT_CODE_HALF = 3;
+
+export interface ShortCode {
+  /** The public half, which the relay indexes. */
+  slot: string;
+  /** The half that proves possession; never sent to the relay. */
+  secret: string;
+}
+
+/** A short code from random bytes (at least six), uniformly over the alphabet. */
+export function shortCodeFromBytes(bytes: Uint8Array): ShortCode {
+  const n = SHORT_CODE_HALF * 2;
+  if (bytes.length < n) throw new Error(`A short code needs ${n} random bytes`);
+  // Bytes of 248 and over are skipped: 248 is the largest multiple of 31 under 256, so the rest are uniform.
+  let out = '';
+  for (let i = 0; i < bytes.length && out.length < n; i++) {
+    const b = bytes[i] as number;
+    if (b < 248) out += SHORT_CODE_ALPHABET[b % SHORT_CODE_ALPHABET.length];
+  }
+  if (out.length < n) throw new Error('Not enough usable random bytes for a short code');
+  return { slot: out.slice(0, SHORT_CODE_HALF), secret: out.slice(SHORT_CODE_HALF) };
+}
+
+/** How a person is shown a short code: `7KQ–M4X`. */
+export function formatShortCode(code: ShortCode): string {
+  return `${code.slot}–${code.secret}`;
+}
+
+/** What a person typed, as a code: case, spaces and dashes of any kind ignored. Throws in words when it cannot be one. */
+export function parseShortCode(raw: string): ShortCode {
+  const clean = raw.toUpperCase().replace(/[\s\-–—]/g, '');
+  const n = SHORT_CODE_HALF * 2;
+  if (clean.length !== n) throw new Error('A code is six characters, like 7KQ–M4X.');
+  for (const ch of clean) {
+    if (!SHORT_CODE_ALPHABET.includes(ch)) {
+      throw new Error('That code has a character Patch never uses (no 0, O, 1, I or L).');
+    }
+  }
+  return { slot: clean.slice(0, SHORT_CODE_HALF), secret: clean.slice(SHORT_CODE_HALF) };
+}
+
+/** True when `raw` is shaped like a short code rather than a full pairing code. */
+export function looksLikeShortCode(raw: string): boolean {
+  return !raw.trim().startsWith('patch-pair://');
+}

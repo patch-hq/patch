@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import {
   channelFor,
+  claimPairSlot,
   fromBase64Url,
   generateServerIdentity,
   identityFromSecret,
@@ -70,6 +71,11 @@ export class RelayService {
       channel: channelFor(this.identity.publicKey),
       serverKey: toBase64Url(this.identity.publicKey),
     };
+  }
+
+  /** Hold a pairing-code slot at the relay, so a device that types the code can find this server (spec/10 § Surface linking). */
+  claimSlot(slot: string, expiresAt: number): Promise<void> {
+    return claimPairSlot(this.opts.url, this.identity, slot, expiresAt);
   }
 
   status(): RelayHostStatus {

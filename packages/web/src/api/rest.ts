@@ -1411,10 +1411,12 @@ export const api = {
   setTvBedtime: (start: string, end: string | null) =>
     request<{ ok: true }>('/api/tv/bedtime', { method: 'PUT', body: { start, end } }),
   setTvPin: (pin: string) => request<{ ok: true }>('/api/tv/pin', { method: 'PUT', body: { pin } }),
-  surfacePairStart: () =>
-    request<{ nonce: string; expiresAt: number; uri?: string }>('/api/auth/pair/start', {
-      method: 'POST',
-    }),
+  // `short` also asks for the six-character code a person types on a new computer.
+  surfacePairStart: (short?: boolean) =>
+    request<{ nonce: string; expiresAt: number; uri?: string; code?: string }>(
+      '/api/auth/pair/start',
+      short ? { method: 'POST', body: { short: true } } : { method: 'POST' },
+    ),
   // spec/14 `/settings` add-daemon QR: mint a genuine, single-use,
   // server-issued daemon-registration nonce for the QR the host scans.
   hostPairStart: () =>

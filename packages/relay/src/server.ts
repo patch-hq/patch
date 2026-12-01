@@ -26,6 +26,7 @@ import { ed25519 } from '@noble/curves/ed25519';
 import { randomBytes } from '@noble/hashes/utils';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
 import { channelFor, fromBase64Url, toBase64Url } from './crypto.js';
+import { badPairSlotClaim, PAIR_SLOT_RE, PairSlotDirectory } from './pair-slots.js';
 
 export interface RelayServerOptions {
   port: number;
@@ -38,6 +39,10 @@ export interface RelayServerOptions {
   helloTimeoutMs?: number;
   /** Ping interval; a socket that misses the next pong is closed. */
   pingIntervalMs?: number;
+  /** Pairing-code lookups one address may make a minute (spec/10 § Surface linking). */
+  slotLookupsPerMinute?: number;
+  /** Clock, for tests. */
+  now?: () => number;
   /**
    * Told of every frame the relay forwards, exactly as the relay holds it. For
    * metering — and for the test that proves the relay holds nothing readable.
@@ -70,11 +75,65 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
   const helloTimeout = opts.helloTimeoutMs ?? 10_000;
   const pingEvery = opts.pingIntervalMs ?? 30_000;
   const channels = new Map<string, Channel>();
+  const now = opts.now ?? Date.now;
+  const slots = new PairSlotDirectory();
+  const lookupLimit = opts.slotLookupsPerMinute ?? 30;
+  const lookups = new Map<string, { windowStart: number; count: number }>();
+
+  /** One more lookup from `ip`; false when it has used its minute. */
+  function allowLookup(ip: string): boolean {
+    const t = now();
+    const seen = lookups.get(ip);
+    if (!seen || t - seen.windowStart >= 60_000) {
+      lookups.set(ip, { windowStart: t, count: 1 });
+      return true;
+    }
+    seen.count += 1;
+    return seen.count <= lookupLimit;
+  }
+
+  const json = (res: import('node:http').ServerResponse, status: number, body: unknown): void => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
 
   const http: Server = createServer((req, res) => {
-    if (req.url === '/healthz') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, ...stats() }));
+    const url = new URL(req.url ?? '/', 'http://relay');
+    if (url.pathname === '/healthz') {
+      json(res, 200, { ok: true, ...stats() });
+      return;
+    }
+    // A server claims a pairing-code slot, signed with its own key.
+    if (url.pathname === '/v1/pair-slot' && req.method === 'PUT') {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      req.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size <= 2048) chunks.push(c);
+      });
+      req.on('end', () => {
+        if (size > 2048) return json(res, 413, { error: 'too large' });
+        let claim: unknown;
+        try {
+          claim = JSON.parse(Buffer.concat(chunks).toString());
+        } catch {
+          return json(res, 400, { error: 'not json' });
+        }
+        const bad = badPairSlotClaim(claim, now());
+        if (bad) return json(res, 400, { error: bad });
+        slots.claim(claim as Parameters<PairSlotDirectory['claim']>[0], now());
+        res.writeHead(204).end();
+      });
+      return;
+    }
+    // A device asks which servers hold a slot. Rate-limited per address.
+    const asked = /^\/v1\/pair-slot\/([^/]+)$/.exec(url.pathname);
+    if (asked && req.method === 'GET') {
+      if (!allowLookup(req.socket.remoteAddress ?? ''))
+        return json(res, 429, { error: 'slow down' });
+      const slot = decodeURIComponent(asked[1] as string);
+      if (!PAIR_SLOT_RE.test(slot)) return json(res, 400, { error: 'bad slot' });
+      json(res, 200, { servers: slots.lookup(slot, now()) });
       return;
     }
     res.writeHead(404).end();
@@ -215,6 +274,8 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     ws.on('pong', () => alive.set(ws, true));
   });
   const pinger = setInterval(() => {
+    slots.sweep(now());
+    for (const [ip, w] of lookups) if (now() - w.windowStart >= 60_000) lookups.delete(ip);
     for (const ws of wss.clients) {
       if (alive.get(ws) === false) {
         ws.terminate();

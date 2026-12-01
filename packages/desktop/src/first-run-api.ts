@@ -5,6 +5,7 @@
 
 export type SetupChoice =
   | { kind: 'local'; name: string }
+  | { kind: 'code'; code: string; host: { name: string } }
   | { kind: 'remote'; input: string; host?: { name: string } };
 
 export interface FirstRunApi {
