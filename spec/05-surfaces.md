@@ -199,12 +199,20 @@ On a Mac, a first run opened from anywhere but Applications (Downloads, the disk
 5. Keep running, only for Set up Patch (§ Keep running).
 6. Connect your phone, in two parts so the two codes are never on screen together to be scanned the wrong way round. First a QR code that the phone's camera opens as the Android app's download (iPhone not available yet), with "I have the app" and "No phone, skip". Then the pairing QR for this server (§ QR-code linking), to scan from the app, with Done. Back from the pairing code returns to the download.
 
-Steps 2 to 6 are pages of the app itself, opened on the server step 1 chose, with Back on every step but the first of them. Their progress bar has one mark per step that page asks, so it counts three to five; step 1 draws none. Finishing, or skipping the phone, opens a new chat ready to type into.
+On This computer, the app's own pages open with Where should agents run? (§ Adding a computer or server) before the AI step, and the progress bar counts it. Steps 2 to 6 are pages of the app itself, opened on the server step 1 chose, with Back on every step but the first of them. Their progress bar has one mark per step that page asks, so it counts three to five; step 1 draws none. Finishing, or skipping the phone, opens a new chat ready to type into.
 
 - Set up Patch. The app installs a Patch server and a host on this computer, each as its own OS service (`11-deployment.md`), and nothing else has to be installed. The server is the release the app carries, listening on a loopback port chosen once and kept; its data lives in its one server folder (`11-deployment.md`). The app makes the account, and sets this computer up as a machine with the host build the app carries, served from that server's own download channel like any other (`11-deployment.md` § Host installation). The server holds a relay channel (`10-auth.md` § Relay) so a phone can join it by QR from anywhere. Choosing Set up Patch again after Switch Server… picks the same account up. This app takes no updates from a server it runs itself; a newer app is installed over it.
 - Add to my Patch. A typed code pairs through the relay and loads the web app from a loopback listener on this computer that carries every request and WebSocket through the encrypted session (`10-auth.md` § Relay), so the page cannot tell. A full code naming a server's address pairs with it directly and loads its web app; one naming a relay pairs as a typed code does. The app's updates come from the feed the connected server publishes.
 
 The page the shell loads receives the credential in the URL fragment (`/app/#credential=…`), which is never sent anywhere and is taken only inside the shell.
+
+#### Adding a computer or server
+
+Where should agents run? lists this device, marked Always, and below it a dashed Add a computer or server row (Optional) with Continue. It appears only on This computer, where the server is this app's own. Adding is optional and nothing else on the step is.
+
+Add shows two numbered parts. 1, Run this on it: one command with a Copy button that answers Copied, and "Works once, for 15 minutes". 2, It appears here: a wait, "Waiting for it to connect". The command is the server's (`10-auth.md` § Host registration): it carries a single-use code and is the only authorisation, so there is no pasting a code back and no approve step. When the other machine runs it, the list row shows the stages the installer reports (`11-deployment.md` § Host installation): Connected, Download Patch with its size in MB, Start agents. Continue in background returns to the list, which goes on showing the machine installing; when it is done the machine is on the list, Connected. A command that has expired says so and offers a new one; a failed install shows the installer's own words. Nothing on the step says or assumes the other machine is always on. The account stays on this device, so a machine added this way, like a phone, reaches Patch only while this device is on.
+
+Settings → Hosts → Add shows this same command and these same stages (`14-design-web.md` § Settings).
 
 #### Keep running
 

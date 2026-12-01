@@ -1329,11 +1329,13 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
     opens Settings → Manager (`06-threads-manager-speakers.md` § Where special
     threads run).
 
-  Above the list, Add host asks the server for a daemon-registration nonce
-  (`10-auth.md` § Host registration) and shows it as a QR and a short code,
-  with the one-line install command for the target OS (`02-host.md`
-  § Installation); the installer on the new host is what redeems it, and the
-  screen resolves when that host registers. On the desktop app, a host with
+  Above the list, Add host asks the server for a join code
+  (`10-auth.md` § Host registration) and shows the one command that carries it
+  (`02-host.md` § Installation), with a Copy button and, below it, the stages the
+  installer on the new machine reports (Connected, Download Patch with its
+  size, Start agents). It is the command the desktop first run shows
+  (`05-surfaces.md` § Adding a computer or server); the screen resolves when
+  that machine has registered. On the desktop app, a host with
   no host also offers Run a host on this Mac, which installs the OS service
   and hands it a nonce fetched the same way (`02-host.md` § Desktop app and
   the local host).

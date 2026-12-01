@@ -2773,6 +2773,17 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     speechEngines,
     ...(opts.internalToken ? { internalToken: opts.internalToken } : {}),
     ...(opts.relay ? { relay: opts.relay } : {}),
+    joinHost: {
+      publicUrl: () => process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? '',
+      // The same manifest the artifacts are served from, so a command can never
+      // name a build that is not published.
+      hostVersion: () => {
+        const path = join(downloadsDir, 'host-latest.json');
+        if (!existsSync(path)) return null;
+        const v = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }).version;
+        return typeof v === 'string' && v.length > 0 ? v : null;
+      },
+    },
     hostLink,
     ...(accountSettings ? { accountSettings } : {}),
     // A changed default model reaches every host that is up; one that is down

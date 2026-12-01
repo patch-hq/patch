@@ -20073,3 +20073,245 @@ a.drop-target,
 .fs-later:hover {
   background: var(--bg-soft);
 }
+/* Where should agents run? and Add a computer or server (spec/05 § Desktop first run). */
+.machine-list {
+  display: grid;
+  gap: 8px;
+}
+.machine-row {
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 12px 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.machine-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--bg-soft);
+  color: var(--accent-strong);
+}
+.machine-name {
+  font-weight: 600;
+}
+.machine-meta,
+.machine-muted {
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.machine-muted {
+  margin: 0;
+}
+.machine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent-strong);
+  background: var(--accent-tint);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.machine-add {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.machine-add:hover {
+  border-color: var(--accent);
+}
+.machine-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+  counter-reset: machine-step;
+}
+.machine-steps > li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
+  counter-increment: machine-step;
+}
+.machine-steps > li::before {
+  content: counter(machine-step);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.machine-step-title {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 26px;
+}
+.machine-step-body {
+  grid-column: 2;
+  display: grid;
+  gap: 8px;
+  margin-top: -4px;
+  min-width: 0;
+}
+.machine-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  min-width: 0;
+}
+.machine-copy code {
+  flex: 1;
+  min-width: 0;
+  font:
+    13px/1.4 'JetBrains Mono Variable',
+    ui-monospace,
+    monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.machine-copy-btn {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 74px;
+  justify-content: center;
+}
+.machine-copy-btn.copied {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--accent-tint);
+}
+.machine-waiting,
+.machine-searching {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-3);
+  padding: 4px 2px;
+}
+.machine-spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: machine-spin 0.8s linear infinite;
+  flex: none;
+  box-sizing: border-box;
+}
+@keyframes machine-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.machine-stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.machine-stages li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  color: var(--ink-3);
+}
+.machine-stages li.active,
+.machine-stages li[data-state='done'] {
+  color: var(--ink);
+}
+.machine-stages .machine-stage-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.machine-tick {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+  flex: none;
+}
+.machine-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  box-sizing: border-box;
+  flex: none;
+}
+.machine-link {
+  font: inherit;
+  font-size: 14px;
+  color: var(--accent-strong);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.machine-error {
+  font-size: 14px;
+  color: var(--ink);
+}
+.machine-error strong {
+  color: var(--danger);
+  font-weight: 600;
+}
+.machine-secondary {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+  margin-left: auto;
+}
+.machine-secondary:hover {
+  background: var(--bg-soft);
+}
+.machine-stages .machine-spin {
+  width: 16px;
+  height: 16px;
+}

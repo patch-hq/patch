@@ -368,6 +368,9 @@ importers:
       '@patch/auth':
         specifier: workspace:*
         version: link:../auth
+      '@patch/relay':
+        specifier: workspace:*
+        version: link:../relay
       '@patch/wire':
         specifier: workspace:*
         version: link:../wire

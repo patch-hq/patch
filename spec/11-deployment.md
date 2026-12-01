@@ -229,6 +229,20 @@ download, so the target cannot be built. Requirements on the result:
 - It reports its version, which drives the stale-host indicator in Settings →
   Hosts and the host's self-update against the server's manifest.
 
+The command that adds a machine is `curl -fsSL <install.sh> | sh -s -- --join <code>`
+(`10-auth.md` § Host registration). The server is its only source. With a
+public address, `<install.sh>` is the server's own `/api/daemon/install.sh` and
+the build comes from the server. Without one (a server run by the desktop app is
+on loopback with a relay channel), the machine cannot reach the server to ask,
+so the command fetches the release's own `install-host.sh` from the project's
+releases (published in every release beside the server installer), the code
+carries the relay and the release, and the script downloads that release's host
+build and verifies it against its manifest before the installer registers the
+machine through the relay and leaves the host dialling its server through it
+(`02-host.md` § Installation). The script hands the installer the size of the
+download, and the installer reports its stages (connected, download, start) to
+the server for the surface to show.
+
 The agent backend, the large voice weights (Kokoro TTS, local Whisper) and Python
 stay outside the artifact and are provisioned on the host (`02-host.md`). Voice
 is optional at install, but the first meeting on a host with no speech set up

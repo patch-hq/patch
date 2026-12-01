@@ -513,26 +513,32 @@ describe('Settings → Hosts', () => {
     expect(screen.getByTestId('add-host')).toHaveTextContent('Add a host');
   });
 
-  it('Add a host opens the add-host panel, and Close closes it', async () => {
-    vi.spyOn(api, 'hostManifest').mockResolvedValue({
-      version: '1.2.3',
-      artifacts: [{ target: 'darwin-arm64' }, { target: 'linux-x64' }],
+  it('Add a host shows the server’s one command with Copy, and Close closes it', async () => {
+    vi.spyOn(api, 'hostJoinStart').mockResolvedValue({
+      code: 'C1',
+      expiresAt: Date.now() + 900_000,
+      via: 'public',
+      command: 'curl -fsSL https://patch.example/api/daemon/install.sh | sh -s -- --join C1',
     });
-    vi.spyOn(api, 'hostInstallCommand').mockResolvedValue({
-      os: 'macos',
-      version: '1.2.3',
-      targets: ['darwin-arm64'],
-      command: 'curl -fsSL https://patch.example/install | sh',
+    vi.spyOn(api, 'hostJoinStatus').mockResolvedValue({
+      stage: 'waiting',
+      expiresAt: Date.now() + 900_000,
     });
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText: write } });
     renderPage('hosts');
     expect(screen.queryByTestId('add-host-panel')).toBeNull();
     fireEvent.click(screen.getByTestId('add-host'));
     expect(screen.getByTestId('add-host-panel')).toBeInTheDocument();
     expect(screen.getByTestId('add-host')).toBeDisabled();
-    expect(await screen.findByTestId('add-host-command')).toHaveTextContent(
-      'curl -fsSL https://patch.example/install | sh',
+    expect(await screen.findByTestId('add-machine-command')).toHaveTextContent(
+      'curl -fsSL https://patch.example/api/daemon/install.sh | sh -s -- --join C1',
     );
-    expect(screen.getByTestId('add-host-platforms')).toHaveTextContent('macOS, Linux');
+    fireEvent.click(screen.getByTestId('add-machine-copy'));
+    expect(write).toHaveBeenCalledWith(
+      'curl -fsSL https://patch.example/api/daemon/install.sh | sh -s -- --join C1',
+    );
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('add-host-close'));
     expect(screen.queryByTestId('add-host-panel')).toBeNull();
     expect(screen.getByTestId('add-host')).toBeEnabled();

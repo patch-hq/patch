@@ -23,6 +23,7 @@ import {
   type SurfaceKind,
 } from '@patch/auth';
 import { AccountConflictError, type Registry } from './registry.js';
+import { RELEASE_REPO } from './release-channel.js';
 import type { PresenceTracker } from './presence.js';
 import type { SpeechEngineStore } from './speech-engines.js';
 import {
@@ -164,6 +165,18 @@ const RevokeBody = z
   })
   .strict();
 
+const JoinProgressBody = z
+  .object({
+    code: z.string().min(1),
+    stage: z.enum(['connected', 'download', 'start', 'done', 'failed']),
+    bytes: z.number().int().nonnegative().optional(),
+    total: z.number().int().nonnegative().optional(),
+    hostId: z.string().min(1).optional(),
+    name: z.string().min(1).optional(),
+    message: z.string().max(500).optional(),
+  })
+  .strict();
+
 const HostRegisterCompleteBody = z
   .object({
     nonce: z.string().min(1),
@@ -184,6 +197,8 @@ const HostRegisterCompleteBody = z
  * (5 min) so the QR-scan window matches the surface linking flow.
  */
 const HOST_REGISTER_NONCE_TTL_MS = 5 * 60 * 1000;
+/** How long the single-use code inside an Add a computer or server command stays good (spec/10 § Host registration). */
+const HOST_JOIN_CODE_TTL_MS = 15 * 60 * 1000;
 /** How long a slot is kept past its expiry, so a late attempt hears "expired" or "used", not "unknown". */
 const HOST_REGISTER_SLOT_KEEP_MS = 60 * 60 * 1000;
 
@@ -279,6 +294,58 @@ class HostRegisterStore {
   }
 }
 
+/** What a joining machine's installer reports, in the order it happens (spec/10 § Host registration). */
+export type JoinStage = 'waiting' | 'connected' | 'download' | 'start' | 'done' | 'failed';
+
+const JOIN_STAGE_ORDER: Record<JoinStage, number> = {
+  waiting: 0,
+  connected: 1,
+  download: 2,
+  start: 3,
+  done: 4,
+  failed: 4,
+};
+
+export interface JoinProgress {
+  stage: JoinStage;
+  /** Bytes of the host build fetched, and its size, once the download is reported. */
+  bytes?: number;
+  total?: number;
+  hostId?: string;
+  name?: string;
+  message?: string;
+  expiresAt: number;
+}
+
+/** What each command's installer has said so far, keyed by the join code. Re-derivable, so never fatal. */
+class JoinProgressStore {
+  private readonly entries = new Map<string, JoinProgress>();
+
+  open(code: string, expiresAt: number): void {
+    this.entries.set(code, { stage: 'waiting', expiresAt });
+  }
+
+  get(code: string, nowMs: number): (JoinProgress & { expired: boolean }) | undefined {
+    for (const [c, e] of this.entries) {
+      if (e.expiresAt + HOST_REGISTER_SLOT_KEEP_MS <= nowMs) this.entries.delete(c);
+    }
+    const e = this.entries.get(code);
+    return e === undefined
+      ? undefined
+      : { ...e, expired: e.stage === 'waiting' && e.expiresAt <= nowMs };
+  }
+
+  /** Move forward only: a late, repeated or reordered report never walks the stages back. */
+  report(code: string, next: Omit<JoinProgress, 'expiresAt'>): boolean {
+    const e = this.entries.get(code);
+    if (e === undefined) return false;
+    if (e.stage === 'done' || e.stage === 'failed') return true;
+    if (JOIN_STAGE_ORDER[next.stage] < JOIN_STAGE_ORDER[e.stage]) return true;
+    this.entries.set(code, { ...e, ...next, expiresAt: e.expiresAt });
+    return true;
+  }
+}
+
 export interface AuthRoutesDeps {
   logger: Logger;
   /**
@@ -319,6 +386,12 @@ export interface AuthRoutesDeps {
     /** Hold a pairing-code slot at the relay until `expiresAt` (spec/10 § Surface linking). */
     claimSlot(slot: string, expiresAt: number): Promise<void>;
   };
+  /**
+   * What a new machine's install command needs from the server's own surroundings
+   * (spec/11 § Host installation): its public address, and the version of the
+   * host build it serves (null when none is published).
+   */
+  joinHost?: { publicUrl(): string; hostVersion(): string | null };
   /**
    * Tell every signed-in surface about a sign-in request (and its answer).
    * Production wires `WsHub.sendToAll`; without it requests are still stored,
@@ -402,6 +475,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   const nonceStore = deps.nonceStore ?? new InMemoryPairingNonceStore();
   const hostRegisterStore = new HostRegisterStore();
   const shortCodes = new ShortCodeStore();
+  const joinProgress = new JoinProgressStore();
   const now = (): number => (deps.nowMs ? deps.nowMs() : Date.now());
 
   // ---- POST /api/auth/account ----
@@ -1192,6 +1266,120 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     },
   );
 
+  // ---- POST /api/auth/daemon/join/start ----
+  // Add a computer or server (spec/10 § Host registration): one command a
+  // person runs on the other machine. It carries a single-use code, good for 15
+  // minutes, that is the whole authorisation — no paste, no approve. Where the
+  // machine fetches from depends on how it can reach this server: its public
+  // address when it has one, else the relay (the server is then on a laptop, and
+  // the machine registers and dials in through the relay, `10-auth.md` § Relay).
+  app.post(
+    '/api/auth/daemon/join/start',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      try {
+        await requireAuth(req, deps.registry);
+      } catch (e) {
+        return (
+          reply
+            /* v8 ignore next */
+            .code((e as Error & { statusCode?: number }).statusCode ?? 401)
+            .send({ error: (e as Error).message })
+        );
+      }
+      const publicUrl = (deps.joinHost?.publicUrl() ?? '').replace(/\/+$/, '');
+      const version = deps.joinHost?.hostVersion() ?? null;
+      if (!publicUrl && !deps.relay) {
+        // NO FALLBACK: a command naming no address would fail on the other
+        // machine with nothing to say why.
+        return reply.code(409).send({
+          error: 'no_address',
+          message:
+            'this server has no public address and no relay, so another machine has no way to reach it',
+        });
+      }
+      if (version === null) {
+        return reply.code(409).send({
+          error: 'nothing_published',
+          message: 'no host build has been published yet, so there is no install command to give',
+        });
+      }
+      const created = createPairingNonce({ nowMs: now() });
+      const expiresAt = now() + HOST_JOIN_CODE_TTL_MS;
+      hostRegisterStore.putPending(created.nonce, expiresAt, now());
+      joinProgress.open(created.nonce, expiresAt);
+      deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'host join code issued');
+      const command = publicUrl
+        ? `curl -fsSL ${publicUrl}/api/daemon/install.sh | sh -s -- --join ${created.nonce}`
+        : `curl -fsSL https://github.com/${RELEASE_REPO}/releases/download/dev-${version}/install-host.sh | sh -s -- --join '${encodePairingUri(
+            {
+              nonce: created.nonce,
+              relay: (deps.relay as { info(): PairingRelay }).info(),
+              release: `dev-${version}`,
+            },
+          )}'`;
+      return reply.code(200).send({
+        code: created.nonce,
+        expiresAt,
+        via: publicUrl ? 'public' : 'relay',
+        command,
+      });
+    },
+  );
+
+  // ---- GET /api/auth/daemon/join/status?code=<code> ----
+  // What the machine running the command has reported so far, for the surface
+  // that showed it.
+  app.get('/api/auth/daemon/join/status', async (req, reply) => {
+    try {
+      await requireAuth(req, deps.registry);
+    } catch (e) {
+      return (
+        reply
+          /* v8 ignore next */
+          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
+          .send({ error: (e as Error).message })
+      );
+    }
+    const code = (req.query as { code?: unknown })?.code;
+    if (typeof code !== 'string' || code.length === 0) {
+      return reply.code(400).send({ error: 'code query param required' });
+    }
+    const entry = joinProgress.get(code, now());
+    if (entry === undefined) return reply.code(404).send({ error: 'unknown code' });
+    return reply.code(200).send({
+      stage: entry.expired ? 'expired' : entry.stage,
+      ...(entry.bytes !== undefined ? { bytes: entry.bytes } : {}),
+      ...(entry.total !== undefined ? { total: entry.total } : {}),
+      ...(entry.hostId !== undefined ? { hostId: entry.hostId } : {}),
+      ...(entry.name !== undefined ? { name: entry.name } : {}),
+      ...(entry.message !== undefined ? { message: entry.message } : {}),
+      expiresAt: entry.expiresAt,
+    });
+  });
+
+  // ---- POST /api/auth/daemon/join/progress ----
+  // The installer on the new machine says where it has got to. Unauthenticated
+  // like register/complete: the machine has no credential yet, and the code it
+  // holds is what names the command it belongs to. A report for a code that was
+  // never issued is refused, so this opens nothing.
+  app.post(
+    '/api/auth/daemon/join/progress',
+    { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const parsed = JoinProgressBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const { code, ...rest } = parsed.data;
+      const entry = joinProgress.get(code, now());
+      if (entry === undefined)
+        return reply.code(404).send({ error: 'unknown code', code: 'nonce_unknown' });
+      joinProgress.report(code, rest);
+      return reply.code(200).send({ ok: true });
+    },
+  );
+
   // ---- POST /api/auth/daemon/register/complete ----
   // The host scanned the QR shown by a linked surface (the ONLY way a
   // registration window is opened — see `daemon/pair/start`, requireAuth-gated)
@@ -1290,6 +1478,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         reported: false,
       });
       hostRegisterStore.complete(parsed.data.nonce, entry, daemonKey, now());
+      joinProgress.report(parsed.data.nonce, {
+        stage: 'connected',
+        hostId: parsed.data.hostId,
+        name: parsed.data.label,
+      });
       deps.logger.info({ hostId: parsed.data.hostId }, 'host registered');
       return reply.code(200).send({ ok: true });
     },

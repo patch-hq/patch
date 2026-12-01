@@ -2,7 +2,13 @@
 # Install route 1 (spec/02 § Installation): a single shell command, on any
 # host that has a shell.
 #
-#   curl -fsSL https://<server>/api/daemon/install.sh | sh -s -- --code <code>
+#   curl -fsSL https://<server>/api/daemon/install.sh | sh -s -- --join <code>
+#
+# `--join` is the code in an Add a computer or server command. When the server
+# has no public address the code names a relay instead, and this script is the
+# release's own copy (`.../releases/download/<release>/install-host.sh`): it
+# fetches the host build from that release, and the installer then registers
+# and keeps connecting through the relay.
 #
 # It works out what host it is on, fetches that host's artifact from the
 # server that served this script, verifies the artifact against the digest in
@@ -14,13 +20,32 @@
 set -eu
 
 SERVER_URL="${PATCH_SERVER_URL:-@@PATCH_SERVER_URL@@}"
-ARGS=""
+RELEASE_REPO="patch-hq/patch"
+JOIN=""
 for a in "$@"; do
   case "$a" in
     --server) NEXT_IS_SERVER=1 ;;
-    *) if [ "${NEXT_IS_SERVER:-0}" = "1" ]; then SERVER_URL="$a"; NEXT_IS_SERVER=0; fi ;;
+    --join) NEXT_IS_JOIN=1 ;;
+    *)
+      if [ "${NEXT_IS_SERVER:-0}" = "1" ]; then SERVER_URL="$a"; NEXT_IS_SERVER=0; fi
+      if [ "${NEXT_IS_JOIN:-0}" = "1" ]; then JOIN="$a"; NEXT_IS_JOIN=0; fi
+      ;;
   esac
 done
+
+# A code that names a relay carries the release to fetch from (`rel=`); the
+# host build then comes from that release rather than from the server.
+RELEASE=""
+case "$JOIN" in
+  patch-pair://*relay=*)
+    RELEASE=$(printf '%s' "$JOIN" | sed -n 's/.*[?&]rel=\([^&]*\).*/\1/p')
+    if [ -z "$RELEASE" ]; then
+      echo "patch install: this code names no release to install from. Copy a fresh command." >&2
+      exit 64
+    fi
+    SERVER_URL="relay"
+    ;;
+esac
 
 case "$SERVER_URL" in
   @@*|'') echo "patch install: no server URL. Pass --server <url> or set PATCH_SERVER_URL." >&2; exit 64 ;;
@@ -52,8 +77,15 @@ fetch() {
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-echo "patch install: this host is $TARGET; asking $SERVER_URL what to install"
-fetch "$SERVER_URL/api/host/host-latest.json" "$TMP/manifest.json"
+if [ -n "$RELEASE" ]; then
+  BASE="https://github.com/$RELEASE_REPO/releases/download/$RELEASE"
+  echo "patch install: this host is $TARGET; installing $RELEASE"
+  fetch "$BASE/host-latest-$TARGET.json" "$TMP/manifest.json"
+else
+  BASE="$SERVER_URL/api/daemon"
+  echo "patch install: this host is $TARGET; asking $SERVER_URL what to install"
+  fetch "$SERVER_URL/api/host/host-latest.json" "$TMP/manifest.json"
+fi
 
 FILE=$(awk -v t="$TARGET" '
   /"target"/ { intgt = (index($0, "\"" t "\"") > 0) }
@@ -73,7 +105,7 @@ if [ -z "$DIGEST" ]; then
 fi
 
 echo "patch install: downloading $FILE"
-fetch "$SERVER_URL/api/daemon/$FILE" "$TMP/$FILE"
+fetch "$BASE/$FILE" "$TMP/$FILE"
 
 if command -v shasum >/dev/null 2>&1; then
   GOT=$(shasum -a 256 "$TMP/$FILE" | cut -d' ' -f1)
@@ -98,4 +130,9 @@ if [ -z "$UNPACKED" ]; then
   exit 65
 fi
 
+PATCH_JOIN_DOWNLOAD_BYTES=$(wc -c < "$TMP/$FILE" | tr -d ' ')
+export PATCH_JOIN_DOWNLOAD_BYTES
+if [ -n "$RELEASE" ]; then
+  exec "$UNPACKED/install" "$@"
+fi
 exec "$UNPACKED/install" --server "$SERVER_URL" "$@"

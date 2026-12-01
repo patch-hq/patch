@@ -89,5 +89,17 @@ describe('short pairing code (spec/10 § Surface linking)', () => {
     const { parseShortCode } = await import('../src/pairing.js');
     expect(() => parseShortCode('7KQ')).toThrow(/six characters/);
     expect(() => parseShortCode('7KQ-M40')).toThrow(/never uses/);
+describe('the release a joining machine fetches from', () => {
+  const relay = { url: 'wss://relay.example', channel: 'ch', serverKey: 'pk' };
+  it('rides a relayed code and comes back out', () => {
+    const uri = encodePairingUri({ nonce: 'n', relay, release: 'dev-1.2.3' });
+    expect(parsePairingUri(uri)).toEqual({ nonce: 'n', server: null, relay, release: 'dev-1.2.3' });
+  });
+  it('rides a direct code', () => {
+    const uri = encodePairingUri({ nonce: 'n', server: 'https://p.example', release: 'dev-1.2.3' });
+    expect(parsePairingUri(uri).release).toBe('dev-1.2.3');
+  });
+  it('is absent when none was named', () => {
+    expect('release' in parsePairingUri(encodePairingUri({ nonce: 'n', relay }))).toBe(false);
   });
 });

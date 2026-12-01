@@ -55,6 +55,14 @@ import { fileURLToPath } from 'node:url';
 import { loadOrCreateHostIdentity } from '../identity.js';
 import { readDaemonKey, writeDaemonKey } from '../registration.js';
 import { redeemPairingCode } from './pairing.js';
+import {
+  freePort,
+  makeReporter,
+  parseJoinCode,
+  relayFetch,
+  type JoinRelay,
+  type JoinStage,
+} from './join.js';
 import { provisionSandbox, SandboxProvisionError } from './sandbox.js';
 import { versionDirsInUse } from '../durableTurn.js';
 import {
@@ -133,6 +141,12 @@ export interface InstallerContext {
   loginShellPath?: () => string;
   /** Delay between service-state polls — test hook, so a dead service does not make a unit test wait ~20s. */
   runStatePollMs?: number;
+  /** Set by a `--join` run: the relay this host reaches its server through, and the loopback port it dials. */
+  relay?: JoinRelay & { port: number };
+  /** Told when the install reaches a stage a surface shows (spec/10 § Host registration). */
+  onStage?: (stage: JoinStage, extra?: Record<string, unknown>) => void;
+  /** Relay session override for `--join` — test hook. */
+  relayConnect?: Parameters<typeof relayFetch>[1];
 }
 
 /**
@@ -227,6 +241,7 @@ export function authorityNotice(user: string, host: string, home: string): strin
 
 interface Args {
   code?: string;
+  join?: string;
   serverUrl?: string;
   internalToken?: string;
   hostName?: string;
@@ -245,6 +260,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv): Args {
       return v;
     };
     if (a === '--code') args.code = next();
+    else if (a === '--join') args.join = next();
     else if (a === '--server') args.serverUrl = next();
     else if (a === '--internal-token') args.internalToken = next();
     else if (a === '--host-name') args.hostName = next();
@@ -268,6 +284,8 @@ const USAGE = `patch host installer
   --server <url>            the patch server this host reports to
   --internal-token <token>  the server's voice-session secret (default: sent at pairing)
   --code <code>             the pairing code from a linked surface's Add host
+  --join <code>             the code in an Add a computer or server command (same as --code,
+                            and it reports progress; a relayed server is reached through its relay)
   --host-name <name>        what to call this host (default: the computer's own name)
   --non-interactive         never prompt; used when a surface runs the install
   -h, --help                this
@@ -411,6 +429,8 @@ export interface MachineSettings {
   internalToken?: string;
   hostName?: string;
   env?: Record<string, string>;
+  /** Set when the server is reached through a relay: the host dials a loopback bridge to it. */
+  relay?: JoinRelay & { port: number };
 }
 
 export function machineSettingsPath(patchHome: string): string {
@@ -468,7 +488,7 @@ function cdHash(file: string): string {
   return m[1]!;
 }
 
-export async function runInstaller(ctx: InstallerContext): Promise<InstallResult> {
+async function runInstallerCore(ctx: InstallerContext): Promise<InstallResult> {
   const { io } = ctx;
   let args: Args;
   try {
@@ -701,13 +721,16 @@ export async function runInstaller(ctx: InstallerContext): Promise<InstallResult
     io.out(`  registered with ${serverUrl} as ${result.hostId}`);
   }
 
+  ctx.onStage?.('start');
   // ---- 6. Register with the host's own service manager ---------------
   const machineEnv = { ...stored.env, ...passThroughEnv(ctx.env) };
+  const relay = ctx.relay ?? stored.relay;
   writeMachineSettings(patchHome, {
     serverUrl,
     internalToken,
     hostName: host,
     env: machineEnv,
+    ...(relay ? { relay } : {}),
   });
 
   const manager = serviceManagerFor(ctx.platform);
@@ -739,6 +762,14 @@ export async function runInstaller(ctx: InstallerContext): Promise<InstallResult
       PATCH_SERVER_URL: serverUrl,
       PATCH_SERVER_WS_URL: wsUrlFor(serverUrl),
       PATCH_HOST_NAME: host,
+      ...(relay
+        ? {
+            PATCH_RELAY_URL: relay.url,
+            PATCH_RELAY_CHANNEL: relay.channel,
+            PATCH_RELAY_SERVER_KEY: relay.serverKey,
+            PATCH_RELAY_BRIDGE_PORT: String(relay.port),
+          }
+        : {}),
       // The one agent backend patch drives. The backend's own install is
       // provisioned on the host, not carried in the artifact (spec/11).
       // Trust the OS certificate store and honour the proxy environment, so a
@@ -900,6 +931,103 @@ export async function runInstaller(ctx: InstallerContext): Promise<InstallResult
   if (ctx.platform === 'darwin') rmSync(join(runtimeDir, 'patch-host'), { force: true });
   rmSync(join(patchHome, 'node'), { force: true });
   return { code: 0 };
+}
+
+/**
+ * Run the installer. A `--join` run first turns its code into an ordinary
+ * `--code` run: against the server's own address, or, for a server with none,
+ * against a loopback address the relay session stands behind. It then reports
+ * its stages to the surface that showed the command.
+ */
+export async function runInstaller(ctx: InstallerContext): Promise<InstallResult> {
+  const joinAt = ctx.argv.indexOf('--join');
+  if (joinAt === -1) return runInstallerCore(ctx);
+  const { io } = ctx;
+  const rest = ctx.argv.filter((_, i) => i !== joinAt && i !== joinAt + 1);
+  let code;
+  try {
+    code = parseJoinCode(ctx.argv[joinAt + 1] ?? '');
+  } catch (err) {
+    io.err(`patch install: ${(err as Error).message}`);
+    return { code: 64 };
+  }
+  const named = rest.indexOf('--server');
+  const serverArg = named === -1 ? ctx.env['PATCH_SERVER_URL'] : rest[named + 1];
+  const withoutServer = rest.filter((_, i) => i !== named && i !== named + 1);
+
+  let fetchImpl = ctx.fetchImpl ?? fetch;
+  let serverUrl: string;
+  let relay: (JoinRelay & { port: number }) | undefined;
+  let closeRelay: (() => void) | undefined;
+  if (code.relay) {
+    io.out('  Connecting to your Patch through the relay…');
+    try {
+      const opened = await relayFetch(code.relay, ctx.relayConnect);
+      fetchImpl = opened.fetchImpl;
+      closeRelay = opened.close;
+    } catch (err) {
+      io.err(
+        `patch install: could not reach your Patch through the relay — ${(err as Error).message}`,
+      );
+      io.err(
+        '  Check that Patch is open on the computer that showed this command, then run it again.',
+      );
+      return { code: 75 };
+    }
+    relay = { ...code.relay, port: await freePort() };
+    serverUrl = `http://127.0.0.1:${relay.port}`;
+  } else {
+    const direct = code.server ?? serverArg;
+    if (direct === undefined || direct.length === 0) {
+      io.err(
+        'patch install: --join needs --server <url>, or a code that names where the server is.',
+      );
+      return { code: 64 };
+    }
+    serverUrl = direct;
+  }
+
+  const report = makeReporter(fetchImpl, serverUrl, code.nonce, (l) => io.err(l));
+  let lastError = '';
+  const loud = {
+    ...io,
+    err: (line: string) => {
+      lastError = line;
+      io.err(line);
+    },
+  };
+  try {
+    if (!(await report('connected'))) {
+      io.err(
+        'patch install: the server does not recognise this code. It may have expired — copy a fresh command.',
+      );
+      return { code: 75 };
+    }
+    io.out('  Connected.');
+    const size = Number(ctx.env['PATCH_JOIN_DOWNLOAD_BYTES']);
+    if (Number.isFinite(size) && size > 0) {
+      await report('download', { bytes: size, total: size });
+    }
+    const result = await runInstallerCore({
+      ...ctx,
+      io: loud,
+      fetchImpl,
+      argv: [...withoutServer, '--server', serverUrl, '--code', code.nonce, '--non-interactive'],
+      ...(relay ? { relay } : {}),
+      onStage: (stage, extra) => void report(stage, extra),
+    });
+    if (result.code === 0) {
+      const id = loadOrCreateHostIdentity(join(ctx.env['HOME'] ?? '', '.patch')).hostId;
+      await report('done', { hostId: id });
+    } else {
+      await report('failed', {
+        message: (lastError || `the install stopped (exit ${result.code})`).slice(0, 480),
+      });
+    }
+    return result;
+  } finally {
+    closeRelay?.();
+  }
 }
 
 /** The controlling terminal, when this process has one. */
