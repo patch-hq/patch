@@ -26,8 +26,9 @@ export interface AnchoredMenuItem {
   selected?: boolean;
   /** Test/automation handle for the row. */
   testID?: string;
-  /** Drawn before the label. */
+  /** Drawn before the label, or after it with `iconAfter` (a Next button's arrow). */
   icon?: LucideIcon;
+  iconAfter?: boolean;
 }
 
 /** A divider line, or several items sharing one row at equal widths (a Previous / Next pair). */
@@ -85,6 +86,9 @@ export function AnchoredMenu({
 
   const renderItem = (item: AnchoredMenuItem, half: boolean): React.ReactElement => {
     const Icon = item.icon;
+    const icon = Icon ? (
+      <Icon size={half ? 16 : 18} color={item.disabled ? colors.inkFaint : colors.ink3} />
+    ) : null;
     const ink = item.disabled ? colors.inkFaint : item.destructive ? colors.red : colors.ink;
     return (
       <Pressable
@@ -113,9 +117,7 @@ export function AnchoredMenu({
           selected: item.selected === true,
         }}
       >
-        {Icon ? (
-          <Icon size={half ? 16 : 18} color={item.disabled ? colors.inkFaint : colors.ink3} />
-        ) : null}
+        {Icon && !item.iconAfter ? icon : null}
         <View style={half ? undefined : { flex: 1 }}>
           <Text style={{ color: ink, fontSize: 15, fontFamily: fonts.bodyMedium }}>
             {item.label}
@@ -126,6 +128,7 @@ export function AnchoredMenu({
             </Text>
           ) : null}
         </View>
+        {Icon && item.iconAfter ? icon : null}
         {item.selected ? <Check size={16} color={colors.leaf} /> : null}
       </Pressable>
     );

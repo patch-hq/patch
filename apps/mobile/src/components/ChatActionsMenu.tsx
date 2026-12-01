@@ -115,6 +115,7 @@ export function ChatActionsMenu({
           id: 'Next chat',
           label: 'Next',
           icon: ChevronRight,
+          iconAfter: true,
           testID: 'chat-next',
           disabled: neighbours.next === null,
         },
