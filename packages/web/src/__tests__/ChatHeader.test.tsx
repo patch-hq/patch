@@ -412,6 +412,15 @@ describe('ChatHeader', () => {
     expect(screen.getByTestId('waiting-on-you')).toBeInTheDocument();
   });
 
+  it('shows no waiting-on-you pill while the server says the chat is running', () => {
+    render(
+      <ChatHeader
+        row={row({ awaitingPermission: true, chatStatus: { state: 'running', since: 0 } })}
+      />,
+    );
+    expect(screen.queryByTestId('waiting-on-you')).not.toBeInTheDocument();
+  });
+
   // A `running` chat used to also draw an orange dot here, but that was a
   // third copy of the same signal the sidebar badge and the transcript's own
   // "Thinking…" dots already show — dropped (see ChatHeader.tsx).
