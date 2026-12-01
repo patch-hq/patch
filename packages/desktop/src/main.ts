@@ -102,7 +102,7 @@ import { KOKORO_WARM_INTERVAL_MS, LocalTtsController, SherpaKokoroEngine } from 
 import { SystemPresence } from './system-presence';
 import { loadFirstRun, type SetupChoice } from './first-run-api';
 import { NotificationsMaster } from './notificationsMaster';
-import { toastSound, type NotifyPriority } from './toastSound';
+import { toastSound, URGENT_TOAST_SOUND, type NotifyPriority } from './toastSound';
 import { RING_REPEAT_MS, TimerRinger, type RingingTimer } from './timer-ring';
 import {
   MeetingDetector,
@@ -1445,6 +1445,17 @@ function showNativeNotification(opts: {
     ...toastSound(opts.priority),
     ...extras,
   });
+  // The toast's own sound depends on the user's macOS Notification Centre
+  // settings and is silently dropped when they mute it; an urgent one must be
+  // heard, so play the system sound directly as well.
+  if (opts.priority === 'urgent' && process.platform === 'darwin') {
+    const player = spawn('afplay', [`/System/Library/Sounds/${URGENT_TOAST_SOUND}.aiff`], {
+      stdio: 'ignore',
+    });
+    player.on('error', (err) =>
+      logDesktopEvent({ type: 'notification:sound-error', payload: { error: err.message } }),
+    );
+  }
   n.on('click', () => {
     logDesktopEvent({
       type: 'notification:click',

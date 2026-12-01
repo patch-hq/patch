@@ -11,6 +11,7 @@ export interface BrowserNotifyPayload {
   body: string;
   chatId: string;
   kind?: string;
+  priority?: 'silent' | 'normal' | 'urgent';
 }
 
 /** Notification kinds whose `chatId` is a real chat a click can open. */
@@ -42,10 +43,31 @@ export function showBrowserNotification(payload: BrowserNotifyPayload): void {
   if (state !== 'granted') {
     throw new Error(`browser notifications are ${state}; allow them in Settings → Notifications`);
   }
-  const n = new Notification('Patch', { body: payload.body, tag: payload.chatId });
+  const n = new Notification('Patch', {
+    body: payload.body,
+    tag: payload.chatId,
+    silent: payload.priority === 'silent',
+  });
+  if (payload.priority === 'urgent') playUrgentTone();
   n.onclick = (): void => {
     window.focus();
     if (CHAT_KINDS.has(payload.kind) && payload.chatId) openChat(payload.chatId);
     n.close();
   };
+}
+
+/** A web Notification cannot choose its sound, so an urgent one is chimed here. */
+function playUrgentTone(): void {
+  const Ctx = window.AudioContext;
+  if (!Ctx) throw new Error('urgent tone: AudioContext unavailable');
+  const ctx = new Ctx();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.frequency.value = 880;
+  gain.gain.setValueAtTime(0.3, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + 0.8);
+  osc.onended = () => void ctx.close();
 }
