@@ -24,7 +24,7 @@ async function onMac(page: Page) {
 }
 
 const ASSETS = [
-  { name: 'Patch-mac-arm64.dmg', size: 389_100_215 },
+  { name: 'Patch-mac-arm64.dmg', size: 389_100_215 }, // 371 MB counted as the browser counts (2^20 bytes)
   { name: 'Patch-mac-arm64.zip', size: 382_015_953 },
   { name: 'Patch-linux-x86_64.AppImage', size: 201_000_000 },
   { name: 'Patch-android.apk', size: 98_000_000 },
@@ -48,7 +48,7 @@ for (const viewport of [
 
       const primary = page.locator('.hero [data-download]');
       await expect(primary).toHaveAttribute('href', `${LATEST}Patch-mac-arm64.dmg`);
-      await expect(primary).toHaveText('Download for Mac389 MB');
+      await expect(primary).toHaveText('Download for Mac371 MB');
       await expect(page.locator('.hero [data-no-build]')).toBeHidden();
 
       // One diagram per width: the wide one on a desktop, the tall one on a phone.
@@ -73,7 +73,7 @@ for (const viewport of [
       await expect(page.locator('body')).not.toContainText('harness');
 
       const mac = page.locator('.platforms [data-os="mac"]');
-      await expect(mac.locator('.p-meta')).toHaveText('Apple Silicon · 389 MB');
+      await expect(mac.locator('.p-meta')).toHaveText('Apple Silicon · 371 MB');
       await expect(mac.getByRole('link', { name: '.dmg' })).toHaveAttribute(
         'href',
         `${LATEST}Patch-mac-arm64.dmg`,
