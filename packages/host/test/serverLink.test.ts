@@ -827,7 +827,13 @@ describe('serverLink', () => {
         socket.emit(
           'message',
           Buffer.from(
-            JSON.stringify({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 'd' }),
+            JSON.stringify({
+              type: 'auth.ok',
+              protocol: 2,
+              hosts: [],
+              accountId: 'a',
+              surfaceId: 'd',
+            }),
           ),
         );
         expect(() =>
