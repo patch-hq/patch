@@ -360,7 +360,8 @@ export interface MockSdkBackendOptions {
   claudeProjectsRoot?: string;
   /**
    * How long (ms) the mock holds the `working` state per turn AFTER emitting
-   * its content but BEFORE returning. This is an abortable wait: a `patch_stop`
+   * its content but BEFORE its result (a turn is over when the result lands).
+   * This is an abortable wait: a `patch_stop`
    * on the chat aborts the controller and the run unwinds immediately. It gives
    * the live stack a genuine running-query window so stop-a-running-query is
    * exercisable (not just stop-an-idle-chat). The real SDK has such a window
@@ -982,6 +983,12 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
         if (runOpts.abortController.signal.aborted) return;
         // Yield asynchronously so consumers see real microtask boundaries.
         await Promise.resolve();
+        // Hold the working window so stop-a-running-query is exercisable. It sits
+        // before the result: a turn is over when its result lands (the stream
+        // closing straight after, as Claude Code's does), so a hold after the
+        // result would be cut short. The run stays `running` (-> `working`) for
+        // the whole wait; a `patch_stop` abort resolves it immediately.
+        if (ev.type === 'result') await abortableDelay(turnDelayMs, runOpts.abortController.signal);
         // A scripted result carrying the SDK's `total_cost_usd` reports it as the real loops do.
         const cost = resultCostUsd(ev.raw);
         if (cost !== undefined) runOpts.onResultCost?.(cost);
@@ -997,12 +1004,6 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
             : ev;
         }
       }
-
-      // Hold the working window so stop-a-running-query is exercisable. This
-      // sits AFTER content but the run only settles to idle once it returns,
-      // so `activity` stays `running` (-> `working`) for the whole wait. A
-      // `patch_stop` abort resolves the wait immediately.
-      await abortableDelay(turnDelayMs, runOpts.abortController.signal);
     },
   };
 }
