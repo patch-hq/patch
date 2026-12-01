@@ -93,6 +93,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   const router = useRouter();
   const close = useSnoozeSheetStore((s) => s.close);
   const chats = useChatStore((s) => s.chats);
+  const delegateUpdates = useChatStore((s) => s.delegateUpdates);
   const prefs = useSettingsStore((s) => s.data?.preferences);
   // Until the account's settings have answered, the shipped defaults stand in.
   React.useEffect(() => {
@@ -119,7 +120,13 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   // A chat needs work to wait for; a project waits for the whole project, so
   // one busy chat is enough. The host refuses the rest.
   const hasWork = (c: ChatRow): boolean =>
-    isRunning(c) || c.goal !== null || (c.pendingWake != null && c.pendingWake.every === undefined);
+    isRunning(c) ||
+    c.goal !== null ||
+    (c.pendingWake != null && c.pendingWake.every === undefined) ||
+    // An agent the chat started that is still going: the host waits on it too.
+    Object.values(delegateUpdates[c.chatId] ?? {}).some(
+      (d) => d.status === 'running' || d.status === 'awaiting-permission',
+    );
   const canUntilComplete =
     targets.length > 0 && (isProject ? targets.some(hasWork) : targets.every(hasWork));
   const presets = [...distinctPresets(allPresets), UNTIL_COMPLETE_PRESET];

@@ -231,6 +231,21 @@ describe('the Snooze sheet', () => {
     expect(uc().props.accessibilityState).toMatchObject({ disabled: true });
   });
 
+  it('enables Until complete for an idle chat with a running agent, not once it has returned', () => {
+    seedThree();
+    const set = (status: 'running' | 'done') =>
+      useChatStore.setState({
+        delegateUpdates: { c: { d1: { label: 'agent', status, since: NOW } as never } },
+      });
+    set('running');
+    const r = renderRN(<SnoozeSheet />);
+    actSync(() => showSnoozeSheet({ kind: 'chat', chatId: 'c' }));
+    const uc = () => findAllHost(r.root, byTestId('snooze-sheet-preset-until-complete'))[0]!;
+    expect(uc().props.accessibilityState).toMatchObject({ disabled: false });
+    actSync(() => set('done'));
+    expect(uc().props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
   it('a chat: title, name, presets with wake times, run box for a running chat, rule, disabled Snooze', () => {
     seedThree();
     const r = renderRN(<SnoozeSheet />);
