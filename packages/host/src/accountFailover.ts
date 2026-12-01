@@ -836,4 +836,6 @@ export class AccountRotation {
 export type RunOnAccountWithCredit = <T>(
   label: string,
   run: (accessToken: string, bedrock?: BedrockRun) => Promise<T>,
+  /** `subscriptionOnly`: skip Bedrock and API-key accounts (they bill dollars); null if none is left. */
+  opts?: { subscriptionOnly?: boolean },
 ) => Promise<T | null>;

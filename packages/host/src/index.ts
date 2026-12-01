@@ -5651,8 +5651,8 @@ async function startHost(
     onMarked: () => emit(buildAccountReport()),
     logger,
   };
-  const runOnAccountWithCredit: RunOnAccountWithCredit = (label, run) =>
-    runClaudeOneShot(claudeOneShot, label, run);
+  const runOnAccountWithCredit: RunOnAccountWithCredit = (label, run, o) =>
+    runClaudeOneShot(claudeOneShot, label, run, undefined, o?.subscriptionOnly === true);
   /**
    * Chat titles and status summaries (spec/10 § Choosing an account): on the
    * account the shared `backgroundAccount` names, or the way any one-shot
