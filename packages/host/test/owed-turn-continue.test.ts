@@ -332,3 +332,11 @@ describe('an owed turn after a host restart', () => {
     second.shutdown();
   });
 });
+
+describe('continueOwedTurnMessage', () => {
+  it('quotes the end of what the user received so the agent resumes from it', () => {
+    const m = continueOwedTurnMessage('error', 'a slow romance about');
+    expect(m).toContain('cut off by an error');
+    expect(m).toContain('"…a slow romance about"');
+  });
+});

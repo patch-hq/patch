@@ -1106,9 +1106,16 @@ const OWED_TURN_CAUSE_TEXT: Record<OwedTurnCause, string> = {
  * § A turn is owed until it settles, plan decision 22): an ordinary visible
  * message, never the prompt again.
  */
-export function continueOwedTurnMessage(cause: OwedTurnCause): string {
-  return `Continue — the last turn was cut off by ${OWED_TURN_CAUSE_TEXT[cause]}.`;
+export function continueOwedTurnMessage(cause: OwedTurnCause, deliveredTail?: string): string {
+  const base = `Continue — the last turn was cut off by ${OWED_TURN_CAUSE_TEXT[cause]}.`;
+  if (deliveredTail === undefined) return base;
+  // The agent's own transcript can hold more than the user was shown; what
+  // the user actually received is the only reliable place to resume from.
+  return `${base} The user only received your reply up to: "…${deliveredTail}". Continue from that point.`;
 }
+
+/** How much of the delivered reply's end an owed-turn continue quotes. */
+const DELIVERED_TAIL_CHARS = 200;
 
 /** Longest stretch of one message a handover note carries. */
 const MANAGER_HANDOVER_MESSAGE_CHARS = 4_000;
@@ -3936,7 +3943,32 @@ export class Daemon {
       { chatId, anchorSeq, cause },
       'owed turn: the provider already has its prompt — continuing with a visible message instead of re-sending it',
     );
-    return { message: continueOwedTurnMessage(cause), continued: true };
+    return {
+      message: continueOwedTurnMessage(cause, this.deliveredTail(chatId, anchorSeq)),
+      continued: true,
+    };
+  }
+
+  /** The end of the last assistant message recorded after `anchorSeq`: what the user actually saw. */
+  private deliveredTail(chatId: string, anchorSeq: number): string | undefined {
+    const meta = this.opts.metaStore.read(chatId);
+    if (!meta) return undefined;
+    const records = readTrackRecords(
+      this.chatLog,
+      chatId,
+      meta,
+      meta.activeBranchId ?? this.branchIdFor(chatId),
+      anchorSeq - 1,
+    );
+    let text: string | undefined;
+    for (const record of records) {
+      if (record.seq <= anchorSeq) continue;
+      const ev = record.rec.k === 'event' ? record.rec.event : undefined;
+      if (ev?.type === 'chat.message' && ev.role === 'assistant' && ev.content.trim() !== '') {
+        text = ev.content;
+      }
+    }
+    return text === undefined ? undefined : text.trimEnd().slice(-DELIVERED_TAIL_CHARS);
   }
 
   /** Does the chat's current session already hold the turn drawn at `anchorSeq`? */
