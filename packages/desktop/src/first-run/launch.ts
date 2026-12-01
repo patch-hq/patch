@@ -45,6 +45,8 @@ export interface Launch {
   mode: 'local' | 'remote' | 'relay';
   /** This launch answered the first-run question; the welcome steps follow. */
   firstRun: boolean;
+  /** This launch installed a host on this computer (joining with a host). */
+  installedHost?: true;
   /** Everything started for it, stopped. */
   stop(): Promise<void>;
 }
@@ -151,7 +153,11 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
         }
       }
       writeSaved(opts.file, joined);
-      return { ...launched, firstRun: true };
+      return {
+        ...launched,
+        firstRun: true,
+        ...(choice.host ? { installedHost: true as const } : {}),
+      };
     } catch (e) {
       opts.ui.fail(e instanceof Error ? e.message : String(e));
     }
