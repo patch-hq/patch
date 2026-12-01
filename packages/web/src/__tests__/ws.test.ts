@@ -947,6 +947,18 @@ describe('PatchWs dispatch — auth events', () => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
   });
 
+  it('auth.ok while the document is hidden tells the server the window is hidden', async () => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    try {
+      const { fake } = await connectAndOpen();
+      fake.sent.length = 0;
+      fake.receive({ type: 'auth.ok', hosts: [], accountId: 'acc-1', surfaceId: 'web-1' });
+      expect(fake.sent.some((s) => s.includes('surface.backgrounded'))).toBe(true);
+    } finally {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    }
+  });
+
   it('auth.revoked signs the surface out — a dead credential is not a toast', async () => {
     // Terminal, not a notice to dismiss: the credential can never work again,
     // so the shell drops it and shows sign-in with the reason (main.tsx listens

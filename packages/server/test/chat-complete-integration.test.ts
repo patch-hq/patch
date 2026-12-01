@@ -337,6 +337,34 @@ describe('chat completion — real server, real desktop socket', () => {
     expect(focused.count('notify')).toBe(0);
   });
 
+  // A chat left open in a window that is hidden behind another app is not being
+  // looked at. The user is at the computer, so the push is held back; if the
+  // toast is withheld too the finish is announced nowhere at all.
+  it('toasts a surface whose window is hidden, even with the chat open in it', async () => {
+    const hidden = await connectDesktop(0, 'srf-desktop');
+    hidden.send({ type: 'chat.focus_change', chatId: 'c-behind' });
+    hidden.send({ type: 'surface.backgrounded' });
+    await new Promise((r) => setTimeout(r, 50));
+
+    completeATurn('c-behind');
+
+    await hidden.waitForCount('notify', 1);
+    expect(pushed).toHaveLength(0);
+  });
+
+  it('withholds the toast again once the hidden window is brought back', async () => {
+    const win = await connectDesktop(0, 'srf-desktop');
+    win.send({ type: 'chat.focus_change', chatId: 'c-back' });
+    win.send({ type: 'surface.backgrounded' });
+    win.send({ type: 'surface.foregrounded' });
+    await new Promise((r) => setTimeout(r, 50));
+
+    completeATurn('c-back');
+
+    for (let i = 0; i < 25; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(win.count('notify')).toBe(0);
+  });
+
   // The same suppression must not leak onto a DIFFERENT chat settling — only
   // the exact chat the surface has open is withheld.
   it('still toasts a focused surface when a DIFFERENT chat settles', async () => {

@@ -934,6 +934,11 @@ export class PatchWs {
       // hidden (visibility handler will resume on foreground).
       if (typeof document === 'undefined' || !document.hidden) {
         this.startHeartbeat();
+      } else {
+        // A fresh connection is read as visible; one made while the window is
+        // hidden (a reconnect behind another app) has to say so, or the chat
+        // open in it is taken as being looked at and its toasts are withheld.
+        this.safeSend({ type: 'surface.backgrounded' });
       }
       // Unlike the heartbeat, input reports carry on while the window is
       // hidden: typing in another app is exactly what they exist to see.
