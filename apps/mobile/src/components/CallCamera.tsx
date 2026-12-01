@@ -58,9 +58,16 @@ function CameraPreview(): React.ReactElement | null {
   const facing = video?.facing;
   const pictureSize = sized !== null && sized.facing === facing ? sized.size : undefined;
 
-  // The size the camera takes pictures at, nearest the sharpness; a change of
-  // sharpness or camera asks again.
+  // The camera is ready to take a picture only once it has opened with the size
+  // chosen for it: naming that size rebinds the camera, and a picture asked for
+  // mid-rebind is aborted. The first open finds the sizes and names the nearest
+  // the sharpness; the open after the rebind is the one that starts the pictures.
+  const [ready, setReady] = React.useState<string | null>(null);
   const onReady = (): void => {
+    if (pictureSize !== undefined) {
+      setReady(`${facing}:${pictureSize}`);
+      return;
+    }
     camera.current
       ?.getAvailablePictureSizesAsync()
       .then((sizes) => {
@@ -74,7 +81,8 @@ function CameraPreview(): React.ReactElement | null {
   };
 
   React.useEffect(() => {
-    if (facing === undefined || pictureSize === undefined) return;
+    if (facing === undefined || pictureSize === undefined || ready !== `${facing}:${pictureSize}`)
+      return;
     const support = callVideoSupport();
     if (!support.supported) return;
     let stopped = false;
@@ -111,7 +119,7 @@ function CameraPreview(): React.ReactElement | null {
     return () => {
       stopped = true;
     };
-  }, [facing, pictureSize, spec.quality]);
+  }, [facing, pictureSize, ready, spec.quality]);
 
   if (video === null) return null;
 
