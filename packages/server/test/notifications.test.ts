@@ -2178,6 +2178,18 @@ describe('NotificationRouter — a notification must land somewhere', () => {
     expect(push.sent).toHaveLength(0);
   });
 
+  // patch_ask_human: the agent is blocked on a person. At the computer the
+  // toast is what they see; the phone still buzzes in case they have stepped away.
+  it('a blocked-on-you ask with no channel reaches the computer and the phone both', async () => {
+    const { router, push, toasts } = setup(undefined);
+    await router.route(
+      { type: 'notify', chatId: 'c1', kind: 'ask', message: 'plug in the drive' },
+      { suppressOn: 'chat-open', agentSent: true },
+    );
+    expect(toasts).toHaveLength(1);
+    expect(push.sent).toHaveLength(1);
+  });
+
   it('routed to the phone because nobody is at a computer, it is not dropped for the app being open', async () => {
     const { router, push, toasts, presence } = setup(undefined);
     presence.input(ACCOUNT.publicKey, 'mac', 10 * 60_000, T);

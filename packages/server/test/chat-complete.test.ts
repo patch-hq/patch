@@ -222,6 +222,25 @@ describe('ChatCompletionNotifier', () => {
       expect(channels()).toEqual(['desktop', 'push']);
     });
 
+    // The silence belongs to the turn that carried on unanswered. If that turn
+    // fails instead of finishing, the next turn the user sends must still ring.
+    test('an expiry whose turn then fails does not mute the next turn', () => {
+      seedRunning('c1');
+      feed({
+        type: 'chat.permission_response',
+        chatId: 'c1',
+        requestId: 'r1',
+        approve: false,
+        decision: 'deny',
+        by: 'expiry',
+      } as WireEvent);
+      feed(state('c1', { activity: 'errored', lastError: { code: 'sdk_error', message: 'boom' } }));
+      routed.length = 0;
+      feed(state('c1', { activity: 'running' }));
+      feed(state('c1', { activity: 'idle' }));
+      expect(channels()).toEqual(['desktop', 'push']);
+    });
+
     test('a turn that really finished still rings it', () => {
       seedRunning('c1');
       feed(state('c1', { activity: 'idle', turnStopped: false }));

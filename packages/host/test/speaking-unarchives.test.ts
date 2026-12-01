@@ -119,7 +119,8 @@ describe('a chat that reaches for the user leaves Archived', () => {
       expect(state?.statusSummary).toBe('the backup has been failing silently since Tuesday');
       expect(state?.declaredStatus).toMatchObject({ kind: 'report' });
       expect(
-        events.find((e) => e.type === 'notify' && e.channel === 'push'),
+        // No channel: the server routes it to where the user is.
+        events.find((e) => e.type === 'notify' && e.channel === undefined),
         'surfacing a chat tells the user',
       ).toMatchObject({ chatId, message: expect.stringContaining('failing silently') });
     } finally {
@@ -160,7 +161,9 @@ describe('a chat that reaches for the user leaves Archived', () => {
       expect(daemon.chatState.get(chatId)?.status).toBe('active');
       const notify = events.find((e) => e.type === 'notify');
       expect(notify, 'blocked on a human must leave the host').toBeDefined();
-      expect(notify).toMatchObject({ channel: 'push', kind: 'ask', priority: 'normal' });
+      expect(notify).toMatchObject({ kind: 'ask', priority: 'normal' });
+      // No channel: the server puts it where the user is, not on the phone alone.
+      expect(notify).not.toHaveProperty('channel');
       expect((notify as { message: string }).message).toContain(
         'grant Screen Recording to Foreman Observer',
       );

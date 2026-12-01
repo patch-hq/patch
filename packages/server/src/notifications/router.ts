@@ -204,8 +204,14 @@ export class NotificationRouter {
     // Urgent is the one rung that is never left to presence: the user asked to
     // be reached, so it goes to the computer and the phone both, even while
     // they are at one of them.
-    if (!event.channel && event.priority === 'urgent') {
-      this.deps.logger.info({ chatId: event.chatId }, 'notify urgent: desktop and push both');
+    //
+    // An agent blocked on a person (`patch_ask_human`) is the same: the toast is
+    // for a user at the desk, the push for one who has stepped away from it.
+    if (!event.channel && (event.priority === 'urgent' || event.kind === 'ask')) {
+      this.deps.logger.info(
+        { chatId: event.chatId, kind: event.kind },
+        'notify urgent or ask: desktop and push both',
+      );
       await this.route({ ...event, channel: 'desktop' }, opts);
       await this.route({ ...event, channel: 'push' }, opts);
       return;
@@ -229,6 +235,7 @@ export class NotificationRouter {
           this.routeDesktop(
             routed,
             event.priority !== 'urgent' &&
+              event.kind !== 'ask' &&
               (opts.skipDesktopIfFocused ?? opts.suppressOn === 'chat-open'),
           );
           break;
