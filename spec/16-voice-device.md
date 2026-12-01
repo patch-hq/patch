@@ -153,7 +153,7 @@ A card is `text` (120 characters), an optional `detail` (a short line under it, 
 
 **Drawing.** On the idle layout the cards sit under the clock and weekday, each a small rounded card with a dot, the text and any detail; tapping one dismisses it. With a page showing (not full screen) the same cards are a thin strip under the page box. A timer filling the screen, the alarm and a full-screen page show no cards. The web and desktop app and the Android app show them as a line of text with a cross under the timers bar.
 
-**On Android.** The Patch app can make a device a screen: Settings → Devices → Screens → Use this device as a screen adds it as a screen, keeps its token and from then on opens full-screen onto the display page in a WebView (the device stays awake; Back asks before leaving; the app's own timer bar is not shown). It needs the direct route to the server, since a WebView cannot use a relay. On a computer the same page opens in a browser or a window from Settings → Devices → Screens.
+**On Android.** The Patch app can make a device a screen: Settings → Devices → Screens → Use this device as a screen adds it as a screen, keeps its token and from then on opens full-screen onto the display page in a WebView (the device stays awake and follows the sensor between portrait and landscape, while the rest of the app stays portrait; Back asks before leaving; the app's own timer bar is not shown, and neither are the call strip, the call-in-progress pill or Continue from: a screen is a display, so it takes no part in handing a call or a position between devices). It needs the direct route to the server, since a WebView cannot use a relay. On a computer the same page opens in a browser or a window from Settings → Devices → Screens.
 
 ## TV
 

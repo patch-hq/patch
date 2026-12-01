@@ -112,7 +112,11 @@ const config: ExpoConfig = {
   // 0.2.10: expo-application and expo-device — pairing sends the phone's
   // app-scoped id and its own name, and throws when the modules are missing, so
   // this JS must not reach a 0.2.9 APK.
-  runtimeVersion: '0.2.10',
+  //
+  // 0.2.11: expo-screen-orientation — a screen follows the sensor over the
+  // manifest's portrait (app/screen.tsx) and throws when the module is missing,
+  // so this JS must not reach a 0.2.10 APK.
+  runtimeVersion: '0.2.11',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
