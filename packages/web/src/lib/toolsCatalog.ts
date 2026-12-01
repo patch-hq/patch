@@ -374,7 +374,8 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     label: 'patch_loop',
     category: 'patch',
     description: 'Wakes the agent again with a message every fixed interval until cancelled.',
-    params: 'message: string, every: string | number, notAfter?: string',
+    params:
+      'message: string, every: string | number, notAfter?: string, startAt?: string, startIn?: string | number',
   },
   {
     name: patchToolId('patch_doc_suggest'),
