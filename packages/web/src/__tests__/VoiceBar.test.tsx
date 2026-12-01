@@ -293,6 +293,33 @@ describe('voice bar — video and spend warnings', () => {
     expect(screen.getByTestId('voice-bar-preview')).toBeTruthy();
   });
 
+  it('the preview floats as a small window, snaps to a corner on drag and resizes on a click', () => {
+    open('call', { video: { source: 'camera', facing: 'user', stream: {} as MediaStream } });
+    render(<VoiceBar />);
+    const win = screen.getByTestId('voice-bar-video');
+    expect(win.parentElement).toBe(document.body);
+    expect(win.getAttribute('data-corner')).toBe('bottom-right');
+    expect(parseInt(win.style.width, 10)).toBeLessThanOrEqual(180);
+    fireEvent.pointerDown(win, { clientX: 900, clientY: 600, pointerId: 1 });
+    fireEvent.pointerUp(win, { clientX: 20, clientY: 20, pointerId: 1 });
+    expect(win.getAttribute('data-corner')).toBe('top-left');
+    fireEvent.pointerDown(win, { clientX: 20, clientY: 20, pointerId: 1 });
+    fireEvent.pointerUp(win, { clientX: 20, clientY: 20, pointerId: 1 });
+    expect(win.getAttribute('data-size')).toBe('large');
+  });
+
+  it('a camera can be switched from the preview and from the call bar; a share cannot', () => {
+    open('call', { video: { source: 'camera', facing: 'user', stream: {} as MediaStream } });
+    render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-preview-flip')).toBeTruthy();
+    expect(screen.getByTestId('voice-bar-flip')).toBeTruthy();
+    cleanup();
+    open('call', { video: { source: 'screen', facing: 'user', stream: {} as MediaStream } });
+    render(<VoiceBar />);
+    expect(screen.queryByTestId('voice-bar-preview-flip')).toBeNull();
+    expect(screen.queryByTestId('voice-bar-flip')).toBeNull();
+  });
+
   it('a share says Sharing', () => {
     open('call', { video: { source: 'screen', facing: 'user', stream: {} as MediaStream } });
     render(<VoiceBar />);

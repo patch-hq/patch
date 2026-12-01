@@ -2,33 +2,71 @@
 // the "Camera on" chip, and the loop that takes a small JPEG every interval and
 // sends it up the call. It mounts only while the camera is on, so unmounting is
 // what turns the camera off. Nothing is analysed or stored.
+//
+// The preview floats over the conversation as a small rounded window: drag it
+// and it snaps to the nearest corner, tap it and it grows or shrinks, and its
+// flip button swaps front and back at once. It lives below the call bar and
+// above the composer and the system navigation bar, so it covers neither.
 
 import React from 'react';
-import { Text, View } from 'react-native';
+import { PanResponder, Pressable, Text, View } from 'react-native';
 import { CameraView } from 'expo-camera';
-import { VIDEO_SHARPNESS } from '@patch/wire/audio';
+import { SwitchCamera } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  VIDEO_SHARPNESS,
+  nearestPreviewCorner,
+  previewBox,
+  previewOrigin,
+  type PreviewCorner,
+  type PreviewSize,
+} from '@patch/wire/audio';
 import { useVoiceStore } from '../stores/voiceStore';
 import { useUiStore } from '../stores/uiStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import { callVideoSupport, stopCallVideo } from '../lib/callVideo';
+import { callVideoSupport, flipCallCamera, stopCallVideo } from '../lib/callVideo';
 import { sendVideoFrame } from '../lib/voiceCall';
 import { frameFits, pickPictureSize } from '../lib/videoFrames';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
 
+/** The room kept above the system navigation bar for the composer, which every chat screen ends in. */
+export const COMPOSER_CLEARANCE = 96;
+/** A touch that moves less than this is a tap, not a drag. */
+const TAP_SLOP = 8;
+
+/** Mounted only while the camera is on and the call is live: unmounting is what turns the camera off. */
 export function CallCamera(): React.ReactElement | null {
+  const on = useVoiceStore((s) => s.callVideo) !== null;
+  const paused = useVoiceStore((s) => s.callPaused) !== null;
+  const failed = useVoiceStore((s) => s.callError) !== null;
+  return on && !paused && !failed ? <CameraPreview /> : null;
+}
+
+function CameraPreview(): React.ReactElement | null {
   const video = useVoiceStore((s) => s.callVideo);
   const sharpness = useSettingsStore((s) => s.data?.preferences.videoSharpness ?? 'low');
+  const insets = useSafeAreaInsets();
+  const [area, setArea] = React.useState<{ width: number; height: number } | null>(null);
+  const [corner, setCorner] = React.useState<PreviewCorner>('top-right');
+  const [size, setSize] = React.useState<PreviewSize>('small');
+  const [drag, setDrag] = React.useState<{ dx: number; dy: number } | null>(null);
+
   const camera = React.useRef<CameraView>(null);
-  const [pictureSize, setPictureSize] = React.useState<string | undefined>(undefined);
+  // The size is the one the camera of this facing reported; the other camera is asked again.
+  const [sized, setSized] = React.useState<{ facing: string; size: string } | null>(null);
   const spec = VIDEO_SHARPNESS[sharpness];
   const facing = video?.facing;
+  const pictureSize = sized !== null && sized.facing === facing ? sized.size : undefined;
 
   // The size the camera takes pictures at, nearest the sharpness; a change of
   // sharpness or camera asks again.
   const onReady = (): void => {
     camera.current
       ?.getAvailablePictureSizesAsync()
-      .then((sizes) => setPictureSize(pickPictureSize(sizes, spec.maxSide)))
+      .then((sizes) => {
+        const picked = pickPictureSize(sizes, spec.maxSide);
+        if (facing !== undefined && picked !== undefined) setSized({ facing, size: picked });
+      })
       .catch((e: unknown) => {
         useUiStore.getState().pushError(`Camera: ${String(e)}`);
         stopCallVideo();
@@ -76,36 +114,105 @@ export function CallCamera(): React.ReactElement | null {
   }, [facing, pictureSize, spec.quality]);
 
   if (video === null) return null;
+
+  const box = area === null ? null : previewBox(area.width, size);
+  const origin = area === null || box === null ? null : previewOrigin(corner, area, box, space.sm);
+  const left = origin === null ? 0 : origin.x + (drag?.dx ?? 0);
+  const top = origin === null ? 0 : origin.y + (drag?.dy ?? 0);
+
+  const pan = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderMove: (_e, g) => setDrag({ dx: g.dx, dy: g.dy }),
+    onPanResponderRelease: (_e, g) => {
+      setDrag(null);
+      if (area === null || box === null || origin === null) return;
+      if (Math.abs(g.dx) < TAP_SLOP && Math.abs(g.dy) < TAP_SLOP) {
+        setSize((s) => (s === 'small' ? 'large' : 'small'));
+        return;
+      }
+      setCorner(
+        nearestPreviewCorner(
+          { x: origin.x + g.dx + box.width / 2, y: origin.y + g.dy + box.height / 2 },
+          area,
+        ),
+      );
+    },
+    onPanResponderTerminate: () => setDrag(null),
+  });
+
   return (
     <View
-      testID="call-camera"
-      style={{ width: 120, height: 160, borderRadius: radii.md, overflow: 'hidden' }}
+      testID="call-camera-area"
+      pointerEvents="box-none"
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        setArea({ width, height: Math.max(0, height - insets.bottom - COMPOSER_CLEARANCE) });
+      }}
+      style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
     >
-      <CameraView
-        ref={camera}
-        style={{ flex: 1 }}
-        facing={video.facing}
-        animateShutter={false}
-        {...(pictureSize !== undefined ? { pictureSize } : {})}
-        onCameraReady={onReady}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          top: space.xs,
-          left: space.xs,
-          paddingHorizontal: space.sm,
-          borderRadius: 999,
-          backgroundColor: fixed.stripAccent,
-        }}
-      >
-        <Text
-          testID="call-camera-chip"
-          style={{ color: fixed.stripGround, fontFamily: fonts.bodyMedium, fontSize: textMin }}
+      {box === null ? null : (
+        <View
+          testID="call-camera"
+          {...pan.panHandlers}
+          style={{
+            position: 'absolute',
+            left,
+            top,
+            width: box.width,
+            height: box.height,
+            borderRadius: radii.md,
+            overflow: 'hidden',
+            backgroundColor: fixed.stripGround,
+          }}
         >
-          Camera on
-        </Text>
-      </View>
+          <CameraView
+            key={video.facing}
+            ref={camera}
+            style={{ flex: 1 }}
+            facing={video.facing}
+            animateShutter={false}
+            {...(pictureSize !== undefined ? { pictureSize } : {})}
+            onCameraReady={onReady}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              top: space.xs,
+              left: space.xs,
+              paddingHorizontal: space.sm,
+              borderRadius: 999,
+              backgroundColor: fixed.stripAccent,
+            }}
+          >
+            <Text
+              testID="call-camera-chip"
+              style={{ color: fixed.stripGround, fontFamily: fonts.bodyMedium, fontSize: textMin }}
+            >
+              Camera on
+            </Text>
+          </View>
+          <Pressable
+            testID="call-camera-preview-flip"
+            onPress={flipCallCamera}
+            accessibilityRole="button"
+            accessibilityLabel="Switch camera"
+            hitSlop={6}
+            style={{
+              position: 'absolute',
+              right: space.xs,
+              bottom: space.xs,
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: fixed.stripButton,
+            }}
+          >
+            <SwitchCamera size={18} color={fixed.stripOn} />
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }

@@ -429,3 +429,34 @@ describe("a call bar's running cost", () => {
     ).toThrow();
   });
 });
+
+describe('the call self-preview', () => {
+  test('is about 28% of a phone screen wide, larger on a tap, portrait', async () => {
+    const { previewBox } = await import('../src/audio.js');
+    expect(previewBox(400, 'small')).toEqual({ width: 112, height: 149 });
+    expect(previewBox(400, 'large')).toEqual({ width: 168, height: 224 });
+  });
+
+  test('stays a corner window on a wide screen', async () => {
+    const { previewBox } = await import('../src/audio.js');
+    expect(previewBox(1600, 'small').width).toBe(180);
+    expect(previewBox(1600, 'large').width).toBe(260);
+  });
+
+  test('snaps to the corner nearest where it was let go', async () => {
+    const { nearestPreviewCorner } = await import('../src/audio.js');
+    const area = { width: 400, height: 800 };
+    expect(nearestPreviewCorner({ x: 50, y: 100 }, area)).toBe('top-left');
+    expect(nearestPreviewCorner({ x: 300, y: 100 }, area)).toBe('top-right');
+    expect(nearestPreviewCorner({ x: 50, y: 700 }, area)).toBe('bottom-left');
+    expect(nearestPreviewCorner({ x: 300, y: 700 }, area)).toBe('bottom-right');
+  });
+
+  test('places each corner inside the margin', async () => {
+    const { previewOrigin } = await import('../src/audio.js');
+    const area = { width: 400, height: 800 };
+    const box = { width: 112, height: 149 };
+    expect(previewOrigin('top-left', area, box, 8)).toEqual({ x: 8, y: 8 });
+    expect(previewOrigin('bottom-right', area, box, 8)).toEqual({ x: 280, y: 643 });
+  });
+});
