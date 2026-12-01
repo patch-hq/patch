@@ -32,6 +32,7 @@ export interface FirstRunApi {
     appUrl: string;
     mode: 'local' | 'remote' | 'relay';
     firstRun: boolean;
+    installedHost?: true;
     stop(): Promise<void>;
   }>;
   welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string;

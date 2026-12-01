@@ -2596,7 +2596,8 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     console.log(`[patch] start: ${launched.mode} server at ${new URL(launched.appUrl).origin}`);
     // A computer that joined an existing Patch always runs a host too, so it
     // has something to keep running as well (spec/05 § Keep running).
-    const runsHost = localHostStatus(app.getPath('home')).installed;
+    const runsHost =
+      launched.installedHost === true || localHostStatus(app.getPath('home')).installed;
     if (launched.mode === 'local' || runsHost) {
       startKeepRunning(userData, launched.mode === 'local');
     }
