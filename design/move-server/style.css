@@ -1,0 +1,30 @@
+@import url(base.css);
+body{display:block;height:auto;min-height:100%}
+.page{padding:0 0 24px;position:relative;min-height:100vh}
+.sec{padding:16px 16px 4px;font-size:12px;color:var(--faint);text-transform:uppercase;letter-spacing:.04em}
+.card{background:var(--raised);border:1px solid var(--line);border-radius:14px;margin:6px 16px;overflow:hidden}
+.r{display:flex;align-items:center;gap:12px;padding:13px 16px;border-top:1px solid var(--line)}
+.r:first-child{border-top:0}
+.r .t{flex:1;min-width:0}.r .t b{display:block;font-weight:600}.r .t small{display:block;color:var(--ink3);font-size:13px;margin-top:2px}
+.chip{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--ink3);background:var(--paper)}
+.chip.on{color:var(--leaf);border-color:var(--leaf)}.chip.off{color:var(--red);border-color:var(--red)}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--line);background:var(--raised);font-size:15px;color:var(--ink)}
+.btn.main{background:var(--leaf);border-color:var(--leaf);color:#fff;font-weight:600}
+.btn.main.off{background:var(--line);border-color:var(--line);color:var(--faint)}
+.btn.danger{color:var(--red)}
+.pad{padding:12px 16px 0}
+.p{color:var(--ink2);line-height:1.45;margin:16px 16px 10px}
+.radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);flex:0 0 auto}
+.radio.sel{border-color:var(--leaf);background:radial-gradient(var(--leaf) 45%,transparent 50%)}
+.bar{height:6px;background:var(--line);border-radius:3px;margin:8px 0 0;overflow:hidden}.bar i{display:block;height:100%;background:var(--leaf)}
+.step{display:flex;gap:12px;align-items:center;padding:10px 16px;color:var(--ink3)}
+.step.done{color:var(--ink)}.step.now{color:var(--ink);font-weight:600}
+.step .d{width:18px;height:18px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;flex:0 0 auto}
+.step.done .d{background:var(--leaf);border-color:var(--leaf)}.step.done .d svg{width:12px;height:12px;stroke:#fff;stroke-width:3}
+.step.now .d{border-color:var(--leaf)}
+.title{font-family:Fraunces,Georgia,serif;font-size:21px;font-weight:600}
+.err{color:var(--red)}
+.dim{position:fixed}
+.sheet{position:fixed;left:0;right:0;bottom:0;padding:6px 16px 20px}
+.sheet h3{font-family:Fraunces,Georgia,serif;font-size:20px;margin:8px 0 6px}
+.acts{display:flex;gap:10px;margin-top:16px}.acts .btn{flex:1}
