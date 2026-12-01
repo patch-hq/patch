@@ -2659,7 +2659,7 @@ async function offerMoveToApplications(ui: {
   }
 }
 
-/** The relay a phone reaches this Mac's own server through, unless PATCH_RELAY_URL says otherwise. Same address as `DEFAULT_RELAY_URL` in `@patch/wire`, not imported: this file loads before anything is bundled. */
+/** The relay a phone reaches this Mac's own server through, unless PATCH_RELAY_URL says otherwise. */
 const DEFAULT_RELAY_URL = 'wss://relay.patchhq.dev';
 
 /** App menu → Switch Server…: forget the server this app uses, then ask again on relaunch. */
