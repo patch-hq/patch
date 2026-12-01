@@ -7,7 +7,6 @@ import pino from 'pino';
 import { VoiceToolbox } from '../../src/audio/voiceTools.js';
 import type {
   SendToChatOutcome,
-  StartContext,
   SwitchOutcome,
   VoiceAgentLink,
 } from '../../src/audio/voiceAgent.js';
@@ -27,7 +26,7 @@ export const FAKE_START_CONTEXT =
 
 export function fakeVoiceAgentLink(
   opts: {
-    startContext?: () => StartContext;
+    startContext?: () => string;
     relay?: () => VoiceRelayInstructions;
     switchChat?: () => Promise<SwitchOutcome>;
     passToAgent?: VoiceAgentLink['passToAgent'];
@@ -44,9 +43,7 @@ export function fakeVoiceAgentLink(
   const calls: string[] = [];
   const afterHangup: Array<{ chatId: string; text: string; deviceId?: string }> = [];
   const link: VoiceAgentLink = {
-    startContext: vi.fn(async () =>
-      (opts.startContext ?? ((): StartContext => ({ text: FAKE_START_CONTEXT, catchUp: null })))(),
-    ),
+    startContext: vi.fn(async () => (opts.startContext ?? (() => FAKE_START_CONTEXT))()),
     relayInstructions: opts.relay ?? (() => relayFrom(DEFAULT_SHARED_SETTINGS)),
     passToAgent: vi.fn((req) => {
       calls.push(`pass:${req.request}`);

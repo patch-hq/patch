@@ -353,8 +353,8 @@ import {
 } from './audio/chatLookup.js';
 import { createSmartTurnDetector, pcmFromWav, type TurnDetector } from './audio/smartTurn.js';
 import { createChatVoice, voiceLocalId, voiceTag } from './audio/chatVoice.js';
-import type { StartMessage } from './audio/voiceAgent.js';
-import { makeVoiceCatchUp } from './audio/voiceCatchUp.js';
+import { START_RECENT_MESSAGES } from './audio/voiceAgent.js';
+import { createVoiceSummaries, makeSummaryWriter } from './audio/voiceSummary.js';
 import {
   fetchConversationBreakdown,
   fetchConversationCharge,
@@ -4780,11 +4780,18 @@ async function startHost(
   // spec/07 § Keeping voice and text as one conversation / § Call cost.
   // `daemon` and `audioServer` are read lazily: both exist by the time a
   // voice session or a chat message reaches this.
-  // spec/07 § Keeping voice and text as one conversation — a call's catch-up, a small job.
-  const voiceCatchUp = (chatId: string, earlier: StartMessage[]): Promise<string> =>
-    makeVoiceCatchUp({
+  // spec/07 § Keeping voice and text as one conversation — the summary of a chat's older
+  // history, kept ready on disk and refreshed after an agent turn ends.
+  const voiceSummaries = createVoiceSummaries({
+    dirForChat: (chatId) => dirname(metaStore.pathFor(chatId)),
+    isActive: (chatId) => {
+      const state = daemon.chatState.get(chatId);
+      return state !== undefined && state.status === 'active' && !state.hidden;
+    },
+    earlier: (chatId) => daemon.voiceStartFacts(chatId, START_RECENT_MESSAGES).earlier,
+    write: makeSummaryWriter({
       sdkBackend,
-      runOnAccountWithCredit: runOnAnyAccount,
+      runOnAccountWithCredit: (label, run) => runOnAnyAccount(label, run),
       smallJobModels: () => smallJobModels,
       folderOf: (id) => {
         const state = daemon.chatState.get(id);
@@ -4792,7 +4799,9 @@ async function startHost(
         return state.folder;
       },
       logger,
-    })(chatId, earlier);
+    }),
+    logger: logger.child({ component: 'voice-summary' }),
+  });
   const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
   // The whole account, as patch_list_chats lists it: a list missing other hosts' chats
   // would read as "there is no such chat". The status is the server's, for every
@@ -4875,7 +4884,7 @@ async function startHost(
     },
     sessionsOnChat: (chatId) => audioServer?.sessionsOnChat(chatId) ?? [],
     sessionById: (sessionId) => audioServer?.sessionById(sessionId),
-    catchUp: (chatId, earlier) => voiceCatchUp(chatId, earlier),
+    storedSummary: (chatId) => voiceSummaries.read(chatId),
     lookup: chatLookup,
     deliver: ({ callerChatId, chatId, message, localId }) =>
       deliverToChat({ callerChatId, chatId, message, localId, revealTarget: true }),
@@ -6074,7 +6083,8 @@ async function startHost(
     managerContextWindow,
     openChatsRoster: () => chatLookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: reportUsage,
-    onTurnEnd: (_chatId, accountId) => {
+    onTurnEnd: (chatId, accountId) => {
+      voiceSummaries.turnEnded(chatId);
       if (accountId !== undefined) void accountUsage?.refreshAfterTurn(accountId);
     },
     // Computer use is off until granted; Always allow persists to host.json.
@@ -7531,6 +7541,7 @@ async function startHost(
   // 9. Graceful shutdown.
   const shutdownSpeakerId = (): Promise<void> => speakerId.close();
   const shutdown = async (): Promise<void> => {
+    voiceSummaries.stop();
     // spec/12 § Chat status — every stop of the host is one it chose (a
     // self-update, a service restart, a signal), so the server hears it first
     // and shows this host's working chats as Host restarting, not Host offline.

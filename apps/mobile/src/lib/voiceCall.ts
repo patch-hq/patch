@@ -586,7 +586,7 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       break;
     }
     case 'audio.error': {
-      // A failure the call carries on through (a catch-up, a voice tool, a silent
+      // A failure the call carries on through (a voice tool, a silent
       // microphone): said, not fatal.
       if (AUDIO_NOTICE_CODES.has(frame.code)) {
         console.log(`[patch-voice] call notice ${frame.code}: ${frame.message}`);

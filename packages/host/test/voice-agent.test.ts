@@ -77,20 +77,29 @@ describe('start context', () => {
   };
 
   test('name, goal, open questions, the last messages with their times, and look back', () => {
-    const text = startContextText(facts, at + 120_000);
+    const text = startContextText(facts, 'They are planning a trip to Leeds.', at + 120_000);
     expect(text).toContain('Chat: Train times');
     expect(text).toContain('Goal: Get to Leeds by noon');
     expect(text).toContain('Questions to the user still open:\n- Which day?');
     expect(text).toMatch(/\] User: when is my train\n\[.*\] Agent: the 09:14/);
-    expect(text).toContain('catch-up');
+    expect(text).toContain(
+      'Catch-up on everything before the last messages: They are planning a trip to Leeds.',
+    );
     expect(text).toContain('look_back');
-    // The earlier messages go to the catch-up, not in full here.
+    // The earlier messages go to the summary, not in full here.
     expect(text).not.toContain('plan a trip');
+  });
+
+  test('a chat with no stored summary yet says nothing of one', () => {
+    const text = startContextText(facts, null, at);
+    expect(text).not.toContain('Catch-up');
+    expect(text).not.toContain('arrives');
   });
 
   test('a giant message is cut, and says where to find the rest', () => {
     const big = startContextText(
       { ...facts, recent: [{ role: 'assistant', text: 'x'.repeat(20_000), at }], earlier: [] },
+      null,
       at,
     );
     expect(big.length).toBeLessThan(10_000);
@@ -198,15 +207,13 @@ describe('VoiceAgentCall', () => {
     });
     let idle = true;
     const spoken: string[] = [];
-    const context: string[] = [];
     const engine: VoiceAgentEngine = {
-      addContext: (t) => context.push(t),
       speakAbout: (t) => spoken.push(t),
       isIdle: () => idle,
       playbackLeftMs: () => 0,
       reloadTools: () => null,
     };
-    return { call, events, engine, spoken, context, setIdle: (v: boolean) => (idle = v) };
+    return { call, events, engine, spoken, setIdle: (v: boolean) => (idle = v) };
   }
 
   test("an agent's call: its reason ends the start context, and the voice opens with it first", async () => {
@@ -404,7 +411,6 @@ describe('VoiceAgentCall', () => {
     });
     const spoken: string[] = [];
     next.attach({
-      addContext: () => undefined,
       speakAbout: (t) => spoken.push(t),
       isIdle: () => true,
       playbackLeftMs: () => 0,
@@ -475,20 +481,6 @@ describe('VoiceAgentCall', () => {
     expect(call.openHandoffs()).toBe(0);
   });
 
-  test('a catch-up written before the session is up is added once it is', async () => {
-    const { link } = fakeVoiceAgentLink({
-      startContext: () => ({ text: 'CTX', catchUp: Promise.resolve('caught up') }),
-    });
-    const { call, engine, context } = makeCall(link);
-    expect(await call.startContext()).toBe('CTX');
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(context).toEqual([]);
-    call.attach(engine);
-    expect(context).toHaveLength(1);
-    expect(context[0]).toContain('caught up');
-  });
-
   test('end call waits for the reply to end, which the engine signals by flushing', async () => {
     const { link } = fakeVoiceAgentLink();
     const { call, engine, setIdle } = makeCall(link);
@@ -539,7 +531,7 @@ describe('VoiceAgentCall', () => {
         ok: true,
         chatId: 'chat-2',
         name: 'Garden',
-        context: { text: 'Chat: Garden', catchUp: null },
+        context: 'Chat: Garden',
       }),
     });
     const { call } = makeCall(link);

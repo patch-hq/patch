@@ -486,7 +486,6 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     for (const b of queued) this.sendMic(b);
     this.call.attach({
       // `contextual_update` informs the agent without prompting a reply.
-      addContext: (text) => this.sendJson({ type: 'contextual_update', text }),
       // `user_message` is a turn the agent answers.
       speakAbout: (text) => this.sendJson({ type: 'user_message', text }),
       isIdle: () => this.setupDone && !this.audioOpen && this.state === 'listening',

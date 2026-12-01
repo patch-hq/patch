@@ -579,7 +579,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
     this.deps.device?.warm?.();
     for (const b64 of queued) this.sendJson({ type: 'input_audio_buffer.append', audio: b64 });
     this.call.attach({
-      addContext: (text) => this.sendJson(userText(text)),
       speakAbout: (text) => {
         this.sendJson(userText(text));
         this.askForReply();

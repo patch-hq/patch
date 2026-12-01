@@ -645,21 +645,6 @@ describe('ElevenLabsAgentSession — conversation', () => {
     expect(session.stats().turns).toBe(1);
   });
 
-  test('a catch-up goes in as a contextual_update, which asks for no reply', async () => {
-    let write!: (text: string) => void;
-    const { link } = fakeVoiceAgentLink({
-      startContext: () => ({
-        text: FAKE_START_CONTEXT,
-        catchUp: new Promise<string>((r) => (write = r)),
-      }),
-    });
-    const { deps, last } = makeDeps({ link });
-    const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
-    write('The plan is done.');
-    await vi.waitFor(() => expect(ws.ofType('contextual_update')).toHaveLength(1));
-    expect(String(ws.ofType('contextual_update')[0]!['text'])).toContain('The plan is done.');
-  });
-
   test('the provider closing the socket is fatal', async () => {
     const { deps, events, onFatal, last } = makeDeps();
     const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);

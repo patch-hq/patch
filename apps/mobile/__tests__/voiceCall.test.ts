@@ -577,19 +577,19 @@ describe('audio WS message dispatch', () => {
     );
   });
 
-  it('a failed catch-up is said, but the call carries on: no call error', async () => {
+  it('a failed voice tool is said, but the call carries on: no call error', async () => {
     const sock = await openCall();
     sock.emitMessage(
       JSON.stringify({
         type: 'audio.error',
-        code: 'catch_up_failed',
-        message: 'the catch-up could not be written',
+        code: 'voice_tool_failed',
+        message: 'the tool could not run',
         sessionId: 'sess-1',
       }),
     );
     expect(useVoiceStore.getState().callError).toBeNull();
     expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('catch-up could not be written')),
+      useUiStore.getState().errors.some((e) => e.message.includes('the tool could not run')),
     ).toBe(true);
   });
 

@@ -318,18 +318,18 @@ describe('audioSession', () => {
     expect(onChatSwitched).toHaveBeenCalledWith('c2');
   });
 
-  it('a failed catch-up or voice tool is a notice the call carries on through, not an error', async () => {
+  it('a failed voice tool is a notice the call carries on through, not an error', async () => {
     const onError = vi.fn();
     const onNotice = vi.fn();
     const { ws } = await open(noopCallbacks({ onError, onNotice }));
-    for (const code of ['catch_up_failed', 'voice_tool_failed']) {
+    for (const code of ['voice_tool_failed', 'voice_mcp_unavailable']) {
       ws.emit('message', {
         data: JSON.stringify({ type: 'audio.error', code, message: `${code} happened` }),
       });
     }
     expect(onNotice.mock.calls).toEqual([
-      ['catch_up_failed happened'],
       ['voice_tool_failed happened'],
+      ['voice_mcp_unavailable happened'],
     ]);
     expect(onError).not.toHaveBeenCalled();
   });

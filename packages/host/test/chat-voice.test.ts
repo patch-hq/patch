@@ -22,7 +22,6 @@ import { createChatVoice } from '../src/audio/chatVoice.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 import type { VoiceSessionLike } from '../src/audio/voice-session-like.js';
 import type { SessionInit } from '../src/audio/session.js';
-import type { StartMessage } from '../src/audio/voiceAgent.js';
 import { createChatLookup, type ChatEntry } from '../src/audio/chatLookup.js';
 import { costDirectCall, ZERO_TOKENS, type RealCharge } from '../src/audio/voiceCost.js';
 
@@ -83,9 +82,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
   const ledger = createVoiceLedger(join(home, 'voice-usage.jsonl'));
   const onCosted = vi.fn();
   const byId = new Map<string, VoiceSessionLike>();
-  const catchUp = vi.fn(
-    async (_chatId: string, earlier: StartMessage[]) => `caught up on ${earlier.length} messages`,
-  );
+  const storedSummary = vi.fn((_chatId: string): string | null => null);
   const retargeted: Array<[string, string]> = [];
   const listing: ChatEntry[] = [];
   const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
@@ -115,7 +112,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
     daemon,
     sessionsOnChat: (chatId) => open.filter((s) => s.getCurrentChatId() === chatId),
     sessionById: (sessionId) => byId.get(sessionId),
-    catchUp,
+    storedSummary,
     lookup: createChatLookup({
       listChats: async () => listing,
       listOpenChats: async () => listing.filter((c) => c.status !== 'archived'),
@@ -145,7 +142,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
     holdTurns,
     releaseTurns: () => release(),
     byId,
-    catchUp,
+    storedSummary,
     retargeted,
     listing,
     peekChat,
@@ -631,26 +628,28 @@ describe('chat voice glue', () => {
     ).toMatchObject({ ok: true });
   });
 
-  it('start context: the last messages in full, and a catch-up written from the rest', async () => {
-    const { daemon, folder, glue, catchUp } = setup();
+  it('start context: the last messages in full and the stored summary of the rest, with no waiting', async () => {
+    const { daemon, folder, glue, storedSummary } = setup();
     const chatId = await daemon.spawnChat({ folder });
     for (const m of ['one', 'two', 'three']) {
       await daemon.sendInput({ chatId, message: m, localId: randomUUID() });
     }
+    storedSummary.mockReturnValue('They sent one and two.');
     const context = await glue.link.startContext(chatId);
-    expect(context.text).toContain('User: three');
+    expect(context).toContain('User: three');
     // Every open chat rides along with the chat's own state.
-    expect(context.text).toContain('ACTIVE CHATS (');
-    expect(context.text).not.toContain('User: one');
-    expect(await context.catchUp).toBe('caught up on 2 messages');
-    expect(catchUp.mock.calls[0]![1].map((m) => m.text)).toEqual(['one', 'agent says hi']);
+    expect(context).toContain('ACTIVE CHATS (');
+    expect(context).not.toContain('User: one');
+    expect(context).toContain(
+      'Catch-up on everything before the last messages: They sent one and two.',
+    );
+    expect(storedSummary).toHaveBeenCalledWith(chatId);
   });
 
-  it('a chat with nothing before its last messages needs no catch-up', async () => {
-    const { daemon, folder, glue, catchUp } = setup();
+  it('a chat with no stored summary yet starts without one', async () => {
+    const { daemon, folder, glue } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    expect((await glue.link.startContext(chatId)).catchUp).toBeNull();
-    expect(catchUp).not.toHaveBeenCalled();
+    expect(await glue.link.startContext(chatId)).not.toContain('Catch-up');
   });
 
   it('costs a call on its voice engine alone, leaves the line in the chat, and records it', async () => {

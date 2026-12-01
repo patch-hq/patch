@@ -932,12 +932,6 @@ export const AudioErrorCode = z.enum([
   /** The same, for dictation on the `elevenlabs` (Scribe) engine. */
   'elevenlabs_unavailable',
   /**
-   * The catch-up on a chat's earlier messages, written by a small job while a
-   * voice agent call connects (spec/07 § Keeping voice and text as one
-   * conversation), failed. The call carries on without it; the surface shows it.
-   */
-  'catch_up_failed',
-  /**
    * One of the voice agent's tools failed (a request could not be passed to
    * the chat's agent, a chat could not be read). The voice agent is told too;
    * the call carries on.
@@ -969,7 +963,6 @@ export type AudioErrorCode = z.infer<typeof AudioErrorCode>;
  * to end the call. Every other `audio.error` ends it.
  */
 export const AUDIO_NOTICE_CODES: ReadonlySet<AudioErrorCode> = new Set([
-  'catch_up_failed',
   'voice_tool_failed',
   'voice_mcp_unavailable',
   'mic_silent',

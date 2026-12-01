@@ -39,9 +39,7 @@ import {
   relayPush,
   START_RECENT_MESSAGES,
   startContextText,
-  type StartContext,
   type StartFacts,
-  type StartMessage,
   type SendToChatOutcome,
   type SwitchOutcome,
   type VoiceAgentLink,
@@ -207,8 +205,8 @@ export function createChatVoice(deps: {
   sessionsOnChat: (chatId: string) => VoiceSessionLike[];
   /** One open session by id; undefined once it has closed. */
   sessionById?: (sessionId: string) => VoiceSessionLike | undefined;
-  /** The catch-up small job: everything before the last messages, summarised. */
-  catchUp?: (chatId: string, earlier: StartMessage[]) => Promise<string>;
+  /** The stored summary of a chat's messages before the last ones, or null when none is written yet. Never waits. */
+  storedSummary: (chatId: string) => string | null;
   /** Finding, reading and naming the account's chats: find chats, chat status and switch chat. */
   lookup: ChatLookup;
   /** Deliver a message as `patch_send_to` does; resolves once the chat has it. */
@@ -425,20 +423,11 @@ export function createChatVoice(deps: {
     }
   };
 
-  async function startContext(chatId: string): Promise<StartContext> {
+  async function startContext(chatId: string): Promise<string> {
     const facts = daemon.voiceStartFacts(chatId, START_RECENT_MESSAGES);
     // Every open chat, from the server's registry: a call that cannot read it fails loudly.
     const roster = await deps.lookup.openChatsRoster(chatId);
-    const text = `${startContextText(facts, now())}\n\n${roster}`;
-    if (facts.earlier.length === 0) return { text, catchUp: null };
-    if (!deps.catchUp) {
-      return { text, catchUp: Promise.reject(new Error('this host cannot write a catch-up')) };
-    }
-    const catchUp = deps.catchUp(chatId, facts.earlier);
-    // Observed here so an unawaited failure never takes the host down; the
-    // session reports it on the call bar.
-    catchUp.catch(() => undefined);
-    return { text, catchUp };
+    return `${startContextText(facts, deps.storedSummary(chatId), now())}\n\n${roster}`;
   }
 
   function chatNowLines(chatId: string): string[] {

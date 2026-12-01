@@ -148,7 +148,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
       peekChat: async () => ({}),
     }),
     endCall: (sessionId) => server!.endSession(sessionId),
-    catchUp: async (_chatId, earlier) => `caught up on ${earlier.length} messages`,
+    storedSummary: () => 'caught up on the first two messages',
     ledger: createVoiceLedger(join(home, 'voice-usage.jsonl')),
     logger: silent,
     onCosted: () => undefined,
@@ -454,7 +454,7 @@ describe('a voice call, end to end', () => {
     expect(results(c)[1]).toContain('typed work');
   });
 
-  it('the call opens with the chat as it stands, and the catch-up follows as context', async () => {
+  it('the call opens with the chat as it stands and the stored summary, and no context is added later', async () => {
     const chatId = await begin();
     for (const m of ['first', 'second', 'third']) {
       await w.daemon.sendInput({ chatId, message: m, localId: randomUUID() });
@@ -467,7 +467,12 @@ describe('a voice call, end to end', () => {
     expect(instructions.startsWith(DEFAULT_VOICE_INSTRUCTIONS)).toBe(true);
     expect(instructions).toContain('User: third');
     expect(instructions).not.toContain('User: first');
-    await vi.waitFor(() => expect(results(c).some((t) => t.includes('caught up on'))).toBe(true));
+    expect(instructions).toContain('caught up on the first two messages');
+    // The summary is in the instructions at second 0: nothing is added to the call afterwards.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      c.gemini.frames().filter((f) => (f as { clientContent?: unknown }).clientContent),
+    ).toEqual([]);
   });
 
   it('the voice says goodbye and ends the call: a clean end, after the goodbye has played', async () => {

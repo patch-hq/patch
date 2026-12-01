@@ -6,8 +6,8 @@
 // owns its socket and its audio; this owns everything about the chat:
 //
 //   - which chat the call is on, and the start context its instructions end
-//     with, including the catch-up, which is added to the conversation when
-//     the small job writing it finishes (the call never waits for it);
+//     with, including the stored summary of the chat's older history (the
+//     call never waits for it);
 //   - the voice agent's tools that the host answers (pass to agent, check
 //     status, look back, switch chat);
 //   - the pushes: what the host has for the voice agent to speak about (a
@@ -30,7 +30,6 @@ import type { AudioEvent } from '@patch/wire/audio';
 import type { VoiceTurnSource } from './session.js';
 import {
   callOpening,
-  catchUpMessage,
   CHAT_STATUS_TOOL_NAME,
   CHECK_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
@@ -46,7 +45,6 @@ import {
   END_CALL_TOOL_NAME,
   switchedMessage,
   relayPush,
-  type StartContext,
   type VoiceAgentLink,
   type VoiceToolSpec,
   voiceAgentTools,
@@ -64,8 +62,6 @@ const VOICE_SERVER = 'voice';
 
 /** What a provider session does for its call. */
 export interface VoiceAgentEngine {
-  /** Add `text` to the voice agent's conversation without asking it to speak. */
-  addContext(text: string): void;
   /** Add `text` and have the voice agent speak about it. Only called when {@link isIdle}. */
   speakAbout(text: string): void;
   /** The session is open, nobody is talking, and the voice agent is not mid-reply. */
@@ -125,15 +121,14 @@ export class VoiceAgentCall {
   private readonly opts: VoiceAgentCallOptions;
   private chat: string;
   private engine?: VoiceAgentEngine;
-  /** The session is set up: context and pushes can be sent. */
+  /** The session is set up: pushes can be sent. */
   private live = false;
   private closed = false;
   /** The device's line is up. While it is not, nothing is pushed to be spoken. */
   private lineIsUp = true;
   /** Waiting for the line to go quiet after the voice's goodbye (`untilGoodbyeHeard`). */
   private goodbyeWaiter: (() => void) | null = null;
-  /** Catch-ups that arrived before the session was set up. */
-  private pendingContext: string[] = [];
+  /** Pushes that arrived before the session was set up. */
   private readonly pushes: Push[] = [];
   /** Hand-offs passed on whose answer has not been pushed yet. */
   private open = 0;
@@ -287,20 +282,18 @@ export class VoiceAgentCall {
   }
 
   /**
-   * The start context for the instructions, read now; its catch-up is added
-   * to the conversation when it is written. Throws when the chat cannot be
+   * The start context for the instructions, read now. Throws when the chat cannot be
    * read: the session fails loudly rather than opening on nothing.
    */
   async startContext(): Promise<string> {
     const context = await this.opts.link.startContext(this.chat);
-    this.log('start context', { chars: context.text.length, catchUp: context.catchUp !== null });
-    this.followCatchUp(context, this.chat);
+    this.log('start context', { chars: context.length });
     // An agent's call: the reason it rang ends the start context, and is what the voice opens with.
-    if (this.opts.callReason === undefined) return context.text;
-    return `${context.text}\nThe chat's agent called the user: ${this.opts.callReason.trim()}`;
+    if (this.opts.callReason === undefined) return context;
+    return `${context}\nThe chat's agent called the user: ${this.opts.callReason.trim()}`;
   }
 
-  /** The provider session is set up: from here context and pushes can be sent. */
+  /** The provider session is set up: from here pushes can be sent. */
   attach(engine: VoiceAgentEngine): void {
     this.engine = engine;
     this.live = true;
@@ -308,9 +301,6 @@ export class VoiceAgentCall {
     this.stopWatching = this.opts.toolbox.onToolsChanged((server) => {
       void this.refreshTools(server);
     });
-    const pending = this.pendingContext;
-    this.pendingContext = [];
-    for (const text of pending) engine.addContext(text);
     if (this.opts.callReason !== undefined)
       this.pushes.unshift({
         text: callOpening(this.opts.callReason),
@@ -500,8 +490,7 @@ export class VoiceAgentCall {
         const outcome = await link.switchChat(sessionId, this.chat, arg('chat'));
         if (!outcome.ok) return outcome.message;
         this.chat = outcome.chatId;
-        this.followCatchUp(outcome.context, outcome.chatId, outcome.name);
-        return switchedMessage(outcome.name, outcome.context.text);
+        return switchedMessage(outcome.name, outcome.context);
       }
       case END_CALL_TOOL_NAME:
         await this.untilGoodbyeHeard();
@@ -592,34 +581,6 @@ export class VoiceAgentCall {
           ),
           { handoffSettled: true, afterHangup: `${name} could not answer: ${err.message}` },
         );
-      },
-    );
-  }
-
-  /** Add a start context's catch-up once it is written; show its failure on the call bar. */
-  private followCatchUp(context: StartContext, chatId: string, name?: string): void {
-    if (context.catchUp === null) return;
-    const startedAt = Date.now();
-    context.catchUp.then(
-      (text) => {
-        if (this.closed) return;
-        this.log('catch-up written', { chatId, ms: Date.now() - startedAt, chars: text.length });
-        const message = catchUpMessage(text, name ?? null);
-        if (this.live && this.engine) this.engine.addContext(message);
-        else this.pendingContext.push(message);
-      },
-      (err: Error) => {
-        if (this.closed) return;
-        this.opts.logger.error(
-          { sessionId: this.opts.sessionId, chatId, err: err.message },
-          'voice: the catch-up for the call could not be written',
-        );
-        this.opts.sendAudio({
-          type: 'audio.error',
-          code: 'catch_up_failed',
-          message: `The catch-up on this chat could not be written, so the call has only its last messages: ${err.message}`,
-          sessionId: this.opts.sessionId,
-        });
       },
     );
   }
