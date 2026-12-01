@@ -169,7 +169,7 @@ describe('PaneArea — one pane, several tabs', () => {
     expect(root.tabs.map((t) => cid(t.descriptor))).toEqual(['c1']);
   });
 
-  it('right-click on a chat tab offers Open here, in a new group, in a new window, or close', () => {
+  it('right-click on a chat tab offers Open here, in a new group, in a new window, duplicate, or close', () => {
     const pane = seedTwoTabs();
     renderPanes();
     const firstTabId = pane.tabs[0]!.id;
@@ -178,7 +178,13 @@ describe('PaneArea — one pane, several tabs', () => {
       (n) => n.textContent,
     );
     // A chat is shown by a group, so "Open to the side" is not offered for one.
-    expect(items).toEqual(['Open here', 'Open in new group', 'Open in new window', 'Close tab']);
+    expect(items).toEqual([
+      'Open here',
+      'Open in new group',
+      'Open in new window',
+      'Duplicate chat',
+      'Close tab',
+    ]);
   });
 
   it('right-click on a page tab also offers Open to the side', () => {

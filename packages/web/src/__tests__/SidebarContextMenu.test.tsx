@@ -116,6 +116,7 @@ describe('sidebar row context menu', () => {
       'Open in new group',
       'Open in new window',
       'Rename',
+      'Duplicate chat',
       'Pin',
       'Set goal',
       'Snooze',
@@ -149,6 +150,22 @@ describe('sidebar row context menu', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(spy).toHaveBeenCalledWith('c1', 'new name'));
     expect(useChatStore.getState().chats['c1']?.name ?? null).toBe('new name');
+  });
+
+  it('Duplicate chat creates a new chat on the same host, folder, model and account', async () => {
+    useChatStore.getState().hydrate([rowFixture({ model: 'm1', preferredAccountId: 'acct' })]);
+    const create = vi.spyOn(api, 'createChat').mockResolvedValue({ chatId: 'c2' } as never);
+    const rename = vi.spyOn(api, 'renameChat').mockResolvedValue(undefined as never);
+    renderSidebar();
+    rightClick(screen.getByTestId('chat-row-c1'));
+    fireEvent.click(screen.getByText('Duplicate chat'));
+    await waitFor(() => expect(rename).toHaveBeenCalledWith('c2', 'a chat (copy)'));
+    expect(create).toHaveBeenCalledWith({
+      hostId: 'd1',
+      folder: '~/proj',
+      model: 'm1',
+      preferredAccountId: 'acct',
+    });
   });
 
   it('Set goal prompts seeded with the current goal and sets it optimistically', async () => {
