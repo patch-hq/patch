@@ -618,8 +618,10 @@ function VoiceUsageRows({ usages }: { usages: NonNullable<VoiceUsage>[] }): Reac
   const sum = (f: (u: NonNullable<VoiceUsage>) => number | undefined): number =>
     usages.reduce((n, u) => n + (f(u) ?? 0), 0);
   const plan = usages.find((u) => u.elevenLabsPlan !== undefined)?.elevenLabsPlan;
-  const line = (c: number, t: number, cr: number): string =>
-    `${c} ${c === 1 ? 'call' : 'calls'} · ${fmtInt(t)} tokens · ${fmtInt(cr)} ElevenLabs credits`;
+  const line = (c: number, t: number, cr: number, sub: number): string =>
+    `${c} ${c === 1 ? 'call' : 'calls'} · ${fmtInt(t)} tokens · ${fmtInt(cr)} ElevenLabs credits${
+      sub > 0 ? ` · ${fmtInt(sub)} Claude subscription tokens` : ''
+    }`;
   return (
     <>
       <Row
@@ -629,6 +631,7 @@ function VoiceUsageRows({ usages }: { usages: NonNullable<VoiceUsage>[] }): Reac
           sum((u) => u.monthCalls),
           sum((u) => u.monthTokens),
           sum((u) => u.monthCredits),
+          sum((u) => u.monthSubscriptionTokens),
         )}
       />
       <Row
@@ -638,6 +641,7 @@ function VoiceUsageRows({ usages }: { usages: NonNullable<VoiceUsage>[] }): Reac
           sum((u) => u.allCalls),
           sum((u) => u.allTokens),
           sum((u) => u.allCredits),
+          sum((u) => u.allSubscriptionTokens),
         )}
       />
       {plan ? (

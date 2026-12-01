@@ -4,7 +4,7 @@
 // single disabled row that opens Settings → Connected services.
 
 import { useState, type JSX } from 'react';
-import { addKeyRowText, type LocalModelGroup, type LocalModelChoice } from '@patch/wire/audio';
+import { type LocalModelGroup, type LocalModelChoice } from '@patch/wire/audio';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Pills } from './ui.js';
 
@@ -74,15 +74,20 @@ export function ThinkingModelPicker({
           data-testid={`voice-local-model-group-${g.provider}`}
         >
           <span className="set-models-name">{g.label}</span>
+          {g.note === null ? null : (
+            <span className="set-sub-line" data-testid={`voice-local-model-${g.provider}-note`}>
+              {g.note}
+            </span>
+          )}
           <GroupModels group={g} chosen={chosen} disabled={disabled} onSelect={onSelect} />
           {g.keyed ? null : (
             <button
               type="button"
               className="set-link set-models-addkey"
               data-testid={`voice-local-model-${g.provider}-addkey`}
-              onClick={() => useUiStore.getState().requestSettingsPage('providers')}
+              onClick={() => useUiStore.getState().requestSettingsPage(g.setup.page)}
             >
-              {addKeyRowText(g.provider)}
+              {g.setup.text}
             </button>
           )}
         </div>

@@ -51,6 +51,8 @@ const TOKEN_PRICES: Record<string, EngineTokens> = {};
 
 // The Local voice agent's text models (wire LOCAL_MODELS): text only, no audio tokens.
 for (const m of LOCAL_MODELS) {
+  // A subscription model has no price; its calls are costed as `subscription` (tokens only).
+  if (m.usdPerMTok === undefined) continue;
   TOKEN_PRICES[m.id] = {
     textIn: m.usdPerMTok.input,
     audioIn: 0,
@@ -199,6 +201,8 @@ export interface EngineCosting {
   tts?: CascadeSpeech;
   model: string;
   tokens: EngineTokens | null;
+  /** Local calls only: the text model ran on the account's Claude subscriptions, so its tokens cost no dollars. */
+  subscription?: true;
   stt: SttUsage | null;
   /** Local calls only: the speech to text model `stt` was billed on; absent for an engine with no price. */
   sttModel?: string;
@@ -298,6 +302,8 @@ export interface CallCosting {
   tts?: CascadeSpeech;
   model: string;
   tokens: EngineTokens | null;
+  /** A Local call whose text model ran on Claude subscriptions: its tokens are subscription usage, not dollars. */
+  subscription?: true;
   stt: SttUsage | null;
   agentSeconds?: number;
   conversationIds?: string[];
@@ -358,7 +364,12 @@ export function costDirectCall(args: {
  * `engine.model` is the text model; the speech to text is priced by its own model.
  */
 function cascadeUsd(engine: EngineCosting): number | null {
-  const llm = engine.tokens ? engineCostUsd(engine.model, engine.tokens) : 0;
+  // A subscription's tokens are used up, not paid for: the call's dollars are its speech alone.
+  const llm = engine.subscription
+    ? 0
+    : engine.tokens
+      ? engineCostUsd(engine.model, engine.tokens)
+      : 0;
   const stt = engine.stt ? sttCostUsd(engine.stt, engine.sttModel ?? '') : 0;
   const tts = engine.tts ? cascadeSpeechUsd(engine.tts) : 0;
   return llm === null || stt === null || tts === null ? null : llm + stt + tts;
@@ -394,6 +405,7 @@ export function costCall(args: {
     backend: engine.backend,
     model: engine.model,
     tokens: engine.tokens,
+    ...(engine.subscription ? { subscription: true as const } : {}),
     stt: engine.stt,
     ...(engine.tts !== undefined ? { tts: engine.tts } : {}),
     ...(engine.agentSeconds !== undefined ? { agentSeconds: engine.agentSeconds } : {}),
@@ -420,8 +432,10 @@ function engineName(c: CallCosting): string {
       tts: { engine: c.direct.tts.engine },
     });
   }
-  if (c.backend === 'cascade')
-    return `Local ${LOCAL_MODELS.find((m) => m.id === c.model)?.label ?? c.model}`;
+  if (c.backend === 'cascade') {
+    const label = LOCAL_MODELS.find((m) => m.id === c.model)?.label ?? c.model;
+    return c.subscription ? `Local ${label} (Claude subscription)` : `Local ${label}`;
+  }
   if (c.backend === 'local') return c.model === 'scribe_v2' ? 'ElevenLabs Scribe' : 'Local';
   if (c.backend === 'elevenlabs') return `ElevenLabs ${elevenLabsLlmName(c.model)}`;
   return ENGINE_NAMES[modelKey(c.model)] ?? modelKey(c.model);
@@ -472,7 +486,9 @@ export function callSummaryLine(c: CallCosting, owed = 0): string {
     const tout = c.tokens.textOut + c.tokens.audioOut;
     // An engine that reports no tokens says nothing, not "0 tokens".
     if (tin + tout > 0) {
-      parts.push(`${tin.toLocaleString('en-GB')} tokens in / ${tout.toLocaleString('en-GB')} out`);
+      parts.push(
+        `${tin.toLocaleString('en-GB')} ${c.subscription ? 'subscription tokens' : 'tokens'} in / ${tout.toLocaleString('en-GB')} out`,
+      );
     }
   }
   const running = stillRunning(owed);

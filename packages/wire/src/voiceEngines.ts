@@ -328,8 +328,24 @@ export type EngineSetup = z.infer<typeof EngineSetup>;
 // --- the Local voice agent (a cascade run by the host) ----------------------
 
 /** The providers whose text models a Local voice agent can run on; each is called with the account's key for that provider. */
-export const LocalModelProvider = z.enum(['openai', 'gemini', 'anthropic', 'groq']);
+export const LocalModelProvider = z.enum([
+  'openai',
+  'gemini',
+  'anthropic',
+  'groq',
+  'claude-subscription',
+]);
 export type LocalModelProvider = z.infer<typeof LocalModelProvider>;
+
+/**
+ * The provider whose turns run through the account's Claude subscriptions, the way
+ * Patch's chats do (account order, limits and switching), not through a key. Its models are
+ * `LOCAL_MODELS`' alone, and its usage is counted in tokens, never dollars.
+ */
+export const SUBSCRIPTION_PROVIDER = 'claude-subscription' satisfies LocalModelProvider;
+
+/** A Local model provider that is called with the account's key for it. */
+export type KeyedLocalProvider = Exclude<LocalModelProvider, typeof SUBSCRIPTION_PROVIDER>;
 
 /**
  * A fast, cheap text model with tool calling, and what it costs in US dollars per
@@ -349,7 +365,8 @@ export interface LocalModel {
    * a spoken turn quick, for the providers that take one. Absent: the model has none.
    */
   reasoningEffort?: 'none' | 'low';
-  usdPerMTok: { input: number; cachedInput: number; output: number };
+  /** Absent for a subscription model: its usage is tokens on the subscription, never dollars. */
+  usdPerMTok?: { input: number; cachedInput: number; output: number };
 }
 
 /**
@@ -405,6 +422,19 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     label: 'Claude Sonnet 5.5',
     reasoningEffort: 'low',
     usdPerMTok: { input: 2, cachedInput: 0.1, output: 10 },
+  },
+  // The same two Claude models on the account's Claude subscriptions: no price, tokens only.
+  {
+    provider: 'claude-subscription',
+    id: 'claude-haiku-5-5',
+    label: 'Claude Haiku 5.5',
+    reasoningEffort: 'low',
+  },
+  {
+    provider: 'claude-subscription',
+    id: 'claude-sonnet-5-5',
+    label: 'Claude Sonnet 5.5',
+    reasoningEffort: 'low',
   },
   // Groq's hosted open models answer in a fraction of a second.
   {

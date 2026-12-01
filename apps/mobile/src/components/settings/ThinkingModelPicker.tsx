@@ -5,8 +5,8 @@
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
-import { addKeyRowText, type LocalModelChoice, type LocalModelGroup } from '@patch/wire/audio';
+import { useRouter } from 'expo-router';
+import { type LocalModelChoice, type LocalModelGroup } from '@patch/wire/audio';
 import { space, typography, useTheme } from '../../lib/theme';
 import { Chips } from './ui';
 
@@ -74,17 +74,27 @@ export function ThinkingModelPicker({
       {groups.map((g) => (
         <View key={g.provider} testID={`voice-local-model-group-${g.provider}`} style={{ gap: 6 }}>
           <Text style={{ ...typography.meta, color: colors.ink3 }}>{g.label}</Text>
+          {g.note === null ? null : (
+            <Text
+              testID={`voice-local-model-${g.provider}-note`}
+              style={{ ...typography.meta, color: colors.ink3 }}
+            >
+              {g.note}
+            </Text>
+          )}
           <GroupModels group={g} chosen={chosen} disabled={disabled} onSelect={onSelect} />
           {g.keyed ? null : (
             <Pressable
               testID={`voice-local-model-${g.provider}-addkey`}
               accessibilityRole="link"
-              onPress={() => router.push('/settings/providers' as Href)}
+              onPress={() =>
+                router.push({ pathname: '/settings/[page]', params: { page: g.setup.page } })
+              }
             >
               <Text
                 style={{ ...typography.meta, color: colors.ink3, textDecorationLine: 'underline' }}
               >
-                {addKeyRowText(g.provider)}
+                {g.setup.text}
               </Text>
             </Pressable>
           )}

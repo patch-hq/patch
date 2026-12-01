@@ -12,7 +12,12 @@
 // surface voice modules import this file.
 
 import { z } from 'zod';
-import { LOCAL_MODELS, LocalModelProvider, type VoiceAgentSetting } from './voiceEngines.js';
+import {
+  LOCAL_MODELS,
+  LocalModelProvider,
+  SUBSCRIPTION_PROVIDER,
+  type VoiceAgentSetting,
+} from './voiceEngines.js';
 import type { ProviderKeyId } from './provider-keys.js';
 import { LimitedProvider } from './providerLimit.js';
 import { MAX_VIDEO_FRAME_BASE64, VideoSource } from './voiceVideo.js';
@@ -429,7 +434,12 @@ export interface LocalModelChoice {
 export interface LocalModelGroup {
   provider: LocalModelProvider;
   label: string;
+  /** Holds what the provider needs: the account's key, or for the subscription group a signed-in Claude account. */
   keyed: boolean;
+  /** What a group that is not `keyed` offers instead: the row's text and the Settings page it opens. */
+  setup: { text: string; page: 'providers' | 'usage' };
+  /** A short note under the group's name, or null. */
+  note: string | null;
   recommended: LocalModelChoice[];
   rest: LocalModelChoice[];
 }
@@ -477,10 +487,31 @@ export function localModelGroups(
   hosts: ReadonlyArray<CatalogHost>,
   accountKeys: VoiceKeys,
   chosen: { provider: LocalModelProvider; id: string },
+  /** The account holds a signed-in Claude subscription (Settings → AI accounts). */
+  claudeSubscription: boolean,
 ): { groups: LocalModelGroup[]; notes: string[] } {
   const groups: LocalModelGroup[] = [];
   const notes: string[] = [];
   for (const provider of LocalModelProvider.options) {
+    if (provider === SUBSCRIPTION_PROVIDER) {
+      // Its models are the table's own: nothing to read from a provider.
+      const models: LocalModelChoice[] = LOCAL_MODELS.filter((m) => m.provider === provider).map(
+        (m) => ({ provider, id: m.id, label: m.label, offered: true }),
+      );
+      if (chosen.provider === provider && !models.some((m) => m.id === chosen.id)) {
+        models.push({ provider, id: chosen.id, label: chosen.id, offered: false });
+      }
+      groups.push({
+        provider,
+        label: SUBSCRIPTION_GROUP_LABEL,
+        keyed: claudeSubscription,
+        setup: { text: 'Sign in a Claude account in AI accounts', page: 'usage' },
+        note: null,
+        recommended: models,
+        rest: [],
+      });
+      continue;
+    }
     let models: LocalModelChoice[] = [];
     const view = voiceCatalogView(provider, hosts, accountKeys);
     const name = CATALOG_PROVIDER_LABEL[provider];
@@ -521,12 +552,24 @@ export function localModelGroups(
       provider,
       label: name,
       keyed,
+      setup: { text: addKeyRowText(provider), page: 'providers' },
+      note: null,
       recommended: models.filter(recommends),
       rest: models.filter((m) => !recommends(m)),
     });
   }
   return { groups, notes };
 }
+
+/** Whether the account holds a connected Claude sign-in (not an API key or Bedrock account): what the subscription models run on. */
+export function hasClaudeSubscription(
+  claude: ReadonlyArray<{ connected: boolean; kind?: 'apiKey' | undefined; bedrock?: unknown }>,
+): boolean {
+  return claude.some((a) => a.connected && a.kind !== 'apiKey' && a.bedrock === undefined);
+}
+
+/** The Thinking model group for the account's Claude subscriptions. */
+export const SUBSCRIPTION_GROUP_LABEL = 'Claude (subscription)';
 
 /** `gpt-5.4-nano-2026-03-17` → `gpt-5.4-nano`, `claude-x-20250929` → `claude-x`; null when the id is not a dated snapshot. */
 export function snapshotAlias(id: string): string | null {

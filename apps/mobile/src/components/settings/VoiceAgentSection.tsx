@@ -21,6 +21,7 @@ import {
   ttsVoiceChoices,
   defaultTtsVoice,
   localModelGroups,
+  hasClaudeSubscription,
   CALL_ROW,
   type GroupedCatalogItem,
   SpeechToTextEngine,
@@ -588,6 +589,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
       : undefined;
   const voice = local.tts.voice ?? (voices && defaultTtsVoice(voices)?.id);
   const keys = useAccountKeys();
+  const shared = useSettingsStore((s) => s.data?.shared ?? null);
   const { groups, notes } = localModelGroups(
     Object.values(hosts).flatMap((h) =>
       h.host
@@ -596,6 +598,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
     ),
     keys ?? {},
     local.model,
+    hasClaudeSubscription(shared?.secrets.claude ?? []),
   );
   return (
     <>

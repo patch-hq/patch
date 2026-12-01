@@ -48,7 +48,6 @@ import {
   localAgent,
   localModelOf,
   type CatalogProvider,
-  type LocalModelProvider,
   type VoiceAgentSetting,
   type VoiceCatalogEntry,
   type VoiceTones,
@@ -74,6 +73,7 @@ import type { TurnDetector } from './smartTurn.js';
 import { GeminiLiveSession, type GeminiLiveDeps } from './gemini-live.js';
 import { CascadeSession, optionalTurnDetector } from './cascade.js';
 import { chatModel } from './cascade-model.js';
+import { claudeSubscriptionModel, type ClaudeSubscriptionModelOptions } from './cascade-claude.js';
 import type { VoiceAgentLink } from './voiceAgent.js';
 import { voiceAgentChoiceRefusal } from './voiceCatalog.js';
 import { isManagerCall } from './chatLookup.js';
@@ -108,6 +108,7 @@ import {
   type TtsBackendId,
   type VoiceProfile,
 } from '@patch/wire';
+import { SUBSCRIPTION_PROVIDER, type KeyedLocalProvider } from '@patch/wire/audio';
 import { appSpeakerInstruction, type DeviceVoiceDeps } from './deviceVoice.js';
 
 const AUDIO_PATH_PREFIX = '/audio/';
@@ -280,6 +281,8 @@ export interface AudioServerOptions {
   loadTurnDetector?: () => Promise<TurnDetector>;
   /** Test seam: the network the Local voice agent's text model is reached over. */
   cascadeFetch?: typeof fetch;
+  /** What the Local voice agent's Claude subscription models run on: Claude Code, through the host's account gate. */
+  claudeSubscription?: Omit<ClaudeSubscriptionModelOptions, 'model'>;
   /** The permanent ElevenLabs agents calls run on (elevenlabs-registry.ts). Required with an ElevenLabs key. */
   elevenLabsAgents?: ElevenLabsAgentRegistry;
   elevenLabsFetch?: ElevenLabsFetch;
@@ -1375,8 +1378,16 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // naming it, never swapped (spec/07 § The voice agent). Checked once
         // the key is known to be here, so a missing key is what is reported.
         const refuseChoice = (): boolean => {
-          const listed = localAgent(agent)?.model.provider ?? hostedAgent(agent)!.provider;
-          const refusal = voiceAgentChoiceRefusal(agent, opts.getVoiceCatalog?.(listed));
+          const chosen = localAgent(agent)?.model;
+          // The subscription's models are the table's own: there is no provider list to read.
+          const listed =
+            chosen?.provider === SUBSCRIPTION_PROVIDER
+              ? undefined
+              : (chosen?.provider ?? hostedAgent(agent)!.provider);
+          const refusal = voiceAgentChoiceRefusal(
+            agent,
+            listed === undefined ? undefined : opts.getVoiceCatalog?.(listed),
+          );
           if (refusal === null) return false;
           rejectConn(ws, `${agent.provider}_unavailable`, refusal);
           return true;
@@ -1408,13 +1419,21 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // `carry`; null when a refusal has already been sent.
         // The Local voice agent: this host's own speech to text, text model and text to speech
         // (cascade.ts), each the engine `setups.local` names. Its text model is named, never swapped.
-        const localModelKey = (provider: LocalModelProvider): KeySource =>
+        const localModelKey = (provider: KeyedLocalProvider): KeySource =>
           ({
             openai: opts.openaiApiKey,
             gemini: opts.geminiApiKey,
             groq: opts.groqApiKey,
             anthropic: opts.anthropicApiKey,
           })[provider];
+        const requireClaudeSubscription = (): Omit<ClaudeSubscriptionModelOptions, 'model'> => {
+          if (!opts.claudeSubscription) {
+            throw new Error(
+              'audio server: a Claude subscription voice agent needs claudeSubscription',
+            );
+          }
+          return opts.claudeSubscription;
+        };
         const openCascade = (
           init: SessionInit,
           common: ReturnType<typeof voiceAgentDeps> & {
@@ -1449,15 +1468,24 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             tts: opts.ttsFor(local.tts.backend),
             ttsBackend: local.tts.backend,
             ...(local.tts.voice !== undefined ? { voice: local.tts.voice } : {}),
-            model: chatModel({
-              provider: local.model.provider,
-              model: local.model.id,
-              reasoningEffort: priced?.reasoningEffort,
-              apiKey: localModelKey(local.model.provider),
-              ...(opts.cascadeFetch ? { fetchImpl: opts.cascadeFetch } : {}),
-            }),
-            modelProvider: local.model.provider,
+            model:
+              local.model.provider === SUBSCRIPTION_PROVIDER
+                ? claudeSubscriptionModel({
+                    model: local.model.id,
+                    ...requireClaudeSubscription(),
+                  })
+                : chatModel({
+                    provider: local.model.provider,
+                    model: local.model.id,
+                    reasoningEffort: priced?.reasoningEffort,
+                    apiKey: localModelKey(local.model.provider),
+                    ...(opts.cascadeFetch ? { fetchImpl: opts.cascadeFetch } : {}),
+                  }),
+            // Tools are declared in the schema dialect of the model family: Claude's, on the subscription.
+            modelProvider:
+              local.model.provider === SUBSCRIPTION_PROVIDER ? 'anthropic' : local.model.provider,
             modelId: local.model.id,
+            ...(local.model.provider === SUBSCRIPTION_PROVIDER ? { subscription: true } : {}),
             ...(opts.loadTurnDetector
               ? { turnDetector: optionalTurnDetector(opts.loadTurnDetector, sessionLog) }
               : {}),

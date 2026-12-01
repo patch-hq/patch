@@ -349,11 +349,47 @@ export interface SdkBackend {
   run(opts: SdkRunOptions): AsyncIterable<SdkEnvelope>;
 }
 
+/**
+ * What a Claude backend adds for a Local voice call's text model
+ * (audio/cascade-claude.ts): one round's words as they stream, the tool calls
+ * the voice's toolbox is to run, and the tokens used.
+ */
+export interface VoiceTurnBackend {
+  voiceTurn(opts: VoiceTurnOptions): AsyncIterable<VoiceTurnEvent>;
+}
+
+/** One round of a voice call's text model run through Claude Code. */
+export interface VoiceTurnOptions {
+  /** The conversation so far, as the one prompt this round answers. */
+  prompt: string;
+  systemPrompt: string;
+  model: string;
+  effort: EffortLevel;
+  /** The voice's tools, with their JSON schemas as the model is to see them. */
+  tools: { name: string; description: string; parameters: Record<string, unknown> }[];
+  cwd: string;
+  abortController: AbortController;
+  oauthAccessToken: string;
+  bedrock?: BedrockRun | undefined;
+}
+
+export type VoiceTurnEvent =
+  | { type: 'text'; delta: string }
+  | { type: 'tool_calls'; calls: { id: string; name: string; args: string }[] }
+  | {
+      type: 'usage';
+      /** Input read, cache reads and cache writes counted apart; output written. */
+      tokens: { input: number; cacheRead: number; cacheWrite: number; output: number };
+    };
+
 /** A controllable backend used by tests. Push events; iterate; close. */
-export interface MockSdkBackend extends SdkBackend {
+export interface MockSdkBackend extends SdkBackend, VoiceTurnBackend {
   /** Configure the next run's event stream. Each `run()` consumes one queued script. */
   enqueue(events: SdkEnvelope[]): void;
   lastOptions(): SdkRunOptions | undefined;
+  /** The next `voiceTurn()`'s events; a thrown error is an `Error` entry. */
+  enqueueVoiceTurn(events: Array<VoiceTurnEvent | Error>): void;
+  voiceTurns(): VoiceTurnOptions[];
 }
 
 export interface MockSdkBackendOptions {
@@ -595,6 +631,8 @@ function chunkForStreaming(text: string): string[] {
 
 export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkBackend {
   const queue: SdkEnvelope[][] = [];
+  const voiceQueue: Array<Array<VoiceTurnEvent | Error>> = [];
+  const voiceSeen: VoiceTurnOptions[] = [];
   let last: SdkRunOptions | undefined;
   // Only persist a transcript when a root is explicitly configured. Unit tests
   // construct the mock with no options => no on-disk writes, pure echo.
@@ -612,6 +650,21 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
     },
     lastOptions() {
       return last;
+    },
+    enqueueVoiceTurn(events) {
+      voiceQueue.push(events);
+    },
+    voiceTurns() {
+      return voiceSeen;
+    },
+    async *voiceTurn(turn) {
+      voiceSeen.push(turn);
+      const events = voiceQueue.shift();
+      if (events === undefined) throw new Error('mock sdk backend: no voice turn queued');
+      for (const e of events) {
+        if (e instanceof Error) throw e;
+        yield e;
+      }
     },
     async *run(runOpts) {
       last = runOpts;
@@ -1021,10 +1074,13 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
  * Lazy real backend — imports the SDK on first run. Fails loudly if the
  * package or OAuth is missing (NO FALLBACKS).
  */
-export function createRealSdkBackend(): SdkBackend {
+export function createRealSdkBackend(): SdkBackend & VoiceTurnBackend {
   return {
     run(opts: SdkRunOptions) {
       return realRun(opts);
+    },
+    voiceTurn(opts: VoiceTurnOptions) {
+      return realVoiceTurn(opts);
     },
   };
 }
@@ -2807,6 +2863,149 @@ async function* realRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
     if (problem !== undefined) throw new Error(problem);
   }
   yield* oneShotRun(opts);
+}
+
+/** The server name the voice's tools are offered under; Claude Code prefixes tool names with `mcp__<server>__`. */
+const VOICE_TOOLS_SERVER = 'voice';
+const VOICE_TOOL_PREFIX = `mcp__${VOICE_TOOLS_SERVER}__`;
+
+/**
+ * One round of a Local voice call's text model, run through Claude Code on a
+ * Claude account (spec/07 § The voice agent). Bare: no Claude Code tools,
+ * settings, skills, memory or session file; the voice's own tools are offered
+ * through an in-process tool server with their JSON schemas as given. The round
+ * ends when the model's message does: a tool call is handed back for the voice's
+ * toolbox to run (never run here), so the query is stopped there, and the next
+ * round is a new query with the results in its prompt.
+ */
+async function* realVoiceTurn(opts: VoiceTurnOptions): AsyncGenerator<VoiceTurnEvent> {
+  if (claudeInstallGate) {
+    await claudeInstallGate;
+    forgetClaudeExecutable();
+  }
+  if (claudeEnsure) {
+    const problem = await claudeEnsure();
+    if (problem !== undefined) throw new Error(problem);
+  }
+  const { query } = await loadSdk();
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+  const { ListToolsRequestSchema, CallToolRequestSchema } =
+    await import('@modelcontextprotocol/sdk/types.js');
+  const runOpts: SdkRunOptions = {
+    prompt: opts.prompt,
+    inferenceProfile: 'classifier',
+    cwd: opts.cwd,
+    abortController: opts.abortController,
+    oauthAccessToken: opts.oauthAccessToken,
+    bedrock: opts.bedrock,
+    model: opts.model,
+  };
+  const { env } = buildSdkEnv(runOpts);
+  const settings = sdkFlagSettings(runOpts);
+  // The voice's tools, as the model should see them. Never called: the round stops at the call.
+  const tools = new McpServer({ name: VOICE_TOOLS_SERVER, version: '1.0.0' });
+  tools.server.registerCapabilities({ tools: {} });
+  tools.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: opts.tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: { type: 'object' as const, ...t.parameters },
+    })),
+  }));
+  tools.server.setRequestHandler(CallToolRequestSchema, () => ({
+    content: [{ type: 'text' as const, text: '' }],
+  }));
+  const stop = new AbortController();
+  const onAbort = (): void => stop.abort();
+  if (opts.abortController.signal.aborted) stop.abort();
+  else opts.abortController.signal.addEventListener('abort', onAbort, { once: true });
+  const q = query({
+    prompt: opts.prompt,
+    options: {
+      cwd: opts.cwd,
+      abortController: stop,
+      model: opts.model,
+      effort: opts.effort,
+      permissionMode: 'bypassPermissions',
+      ...SHARED_OPTS,
+      ...hostOpts(runOpts),
+      env,
+      settings,
+      tools: [],
+      allowedTools: [`${VOICE_TOOL_PREFIX}*`],
+      skills: [],
+      settingSources: [],
+      systemPrompt: opts.systemPrompt,
+      thinking: { type: 'disabled' },
+      maxTurns: 1,
+      persistSession: false,
+      mcpServers: {
+        [VOICE_TOOLS_SERVER]: { type: 'sdk', name: VOICE_TOOLS_SERVER, instance: tools },
+      },
+    },
+  });
+  const limitEvents = createLimitEventMemory();
+  const calls: { id: string; name: string; args: string }[] = [];
+  const usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+  let ended = false;
+  let sawOutput = false;
+  try {
+    for await (const msg of q) {
+      limitEvents.note(msg);
+      limitEvents.assertNotAnError(msg);
+      const m = msg as {
+        type?: string;
+        event?: {
+          type?: string;
+          message?: { usage?: Record<string, number> };
+          usage?: Record<string, number>;
+          delta?: { type?: string; text?: string };
+        };
+        message?: { content?: { type?: string; id?: string; name?: string; input?: unknown }[] };
+      };
+      if (m.type === 'stream_event' && m.event) {
+        const ev = m.event;
+        if (ev.type === 'message_start') {
+          const u = ev.message?.usage ?? {};
+          usage.input += u['input_tokens'] ?? 0;
+          usage.cacheRead += u['cache_read_input_tokens'] ?? 0;
+          usage.cacheWrite += u['cache_creation_input_tokens'] ?? 0;
+          usage.output += u['output_tokens'] ?? 0;
+        } else if (ev.type === 'message_delta') {
+          // `output_tokens` here is the message's total, and message_start's was a placeholder.
+          usage.output = ev.usage?.['output_tokens'] ?? usage.output;
+        } else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
+          if (ev.delta.text) {
+            sawOutput = true;
+            yield { type: 'text', delta: ev.delta.text };
+          }
+        } else if (ev.type === 'message_stop') {
+          ended = true;
+          break;
+        }
+      } else if (m.type === 'assistant') {
+        for (const b of m.message?.content ?? []) {
+          if (b.type === 'tool_use' && b.name?.startsWith(VOICE_TOOL_PREFIX)) {
+            sawOutput = true;
+            calls.push({
+              id: b.id ?? '',
+              name: b.name.slice(VOICE_TOOL_PREFIX.length),
+              args: JSON.stringify(b.input ?? {}),
+            });
+          }
+        }
+      }
+    }
+  } finally {
+    opts.abortController.signal.removeEventListener('abort', onAbort);
+    // The round is over: stop the process, which would otherwise carry on into its own next step.
+    stop.abort();
+  }
+  if (!ended && !sawOutput) {
+    throw new Error(`Claude ${opts.model} answered with nothing`);
+  }
+  yield { type: 'usage', tokens: usage };
+  if (calls.length > 0) yield { type: 'tool_calls', calls };
 }
 
 /**

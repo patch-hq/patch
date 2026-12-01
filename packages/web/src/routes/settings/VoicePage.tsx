@@ -486,10 +486,13 @@ function UsageRows({ usages }: { usages: NonNullable<Usage>[] }): JSX.Element {
   const sum = (f: (u: NonNullable<Usage>) => number | undefined): number =>
     usages.reduce((n, u) => n + (f(u) ?? 0), 0);
   const plan = usages.find((u) => u.elevenLabsPlan !== undefined)?.elevenLabsPlan;
-  const line = (callsN: number, tokens: number, credits: number): string =>
-    [calls(callsN), `${fmtInt(tokens)} tokens`, `${fmtInt(credits)} ElevenLabs credits`].join(
-      ' · ',
-    );
+  const line = (callsN: number, tokens: number, credits: number, subscription: number): string =>
+    [
+      calls(callsN),
+      `${fmtInt(tokens)} tokens`,
+      `${fmtInt(credits)} ElevenLabs credits`,
+      ...(subscription > 0 ? [`${fmtInt(subscription)} Claude subscription tokens`] : []),
+    ].join(' · ');
   return (
     <>
       <Row title="This month" testid="voice-usage-month">
@@ -498,6 +501,7 @@ function UsageRows({ usages }: { usages: NonNullable<Usage>[] }): JSX.Element {
             sum((u) => u.monthCalls),
             sum((u) => u.monthTokens),
             sum((u) => u.monthCredits),
+            sum((u) => u.monthSubscriptionTokens),
           )}
         </span>
       </Row>
@@ -507,6 +511,7 @@ function UsageRows({ usages }: { usages: NonNullable<Usage>[] }): JSX.Element {
             sum((u) => u.allCalls),
             sum((u) => u.allTokens),
             sum((u) => u.allCredits),
+            sum((u) => u.allSubscriptionTokens),
           )}
         </span>
       </Row>

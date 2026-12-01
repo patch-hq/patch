@@ -20,6 +20,9 @@ export interface VoiceUsageTotals {
   /** Gemini and OpenAI tokens, as the providers reported them. */
   monthTokens: number;
   allTokens: number;
+  /** Tokens of Local calls run on Claude subscriptions, kept apart from the paid ones above. */
+  monthSubscriptionTokens: number;
+  allSubscriptionTokens: number;
   /** ElevenLabs credits: what each call was charged, plus speech (and direct calls' speech) at its per-character rate. */
   monthCredits: number;
   allCredits: number;
@@ -112,21 +115,27 @@ export function createVoiceLedger(path: string): VoiceLedger {
         allCalls: 0,
         monthTokens: 0,
         allTokens: 0,
+        monthSubscriptionTokens: 0,
+        allSubscriptionTokens: 0,
         monthCredits: 0,
         allCredits: 0,
       };
       for (const e of entries) {
         const usd = callTotalUsd(e);
-        const tokens = callTokens(e);
+        // A subscription's tokens are counted on their own line, not with the paid ones.
+        const tokens = e.subscription ? 0 : callTokens(e);
+        const subscriptionTokens = e.subscription ? callTokens(e) : 0;
         const credits = callCredits(e);
         t.allUsd += usd;
         t.allCalls += 1;
         t.allTokens += tokens;
+        t.allSubscriptionTokens += subscriptionTokens;
         t.allCredits += credits;
         if (monthOf(e.endedAt) === month) {
           t.monthUsd += usd;
           t.monthCalls += 1;
           t.monthTokens += tokens;
+          t.monthSubscriptionTokens += subscriptionTokens;
           t.monthCredits += credits;
         }
       }

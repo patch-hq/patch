@@ -4064,6 +4064,9 @@ export const HostInfoEvent = z
         /** Gemini and OpenAI tokens, as the providers reported them. Absent on an older host. */
         monthTokens: z.number().int().nonnegative().optional(),
         allTokens: z.number().int().nonnegative().optional(),
+        /** Tokens of Local calls run on the account's Claude subscriptions (not in the counts above). */
+        monthSubscriptionTokens: z.number().int().nonnegative(),
+        allSubscriptionTokens: z.number().int().nonnegative(),
         /** ElevenLabs credits, as ElevenLabs charged them (calls and speech). Absent on an older host. */
         monthCredits: z.number().nonnegative().optional(),
         allCredits: z.number().nonnegative().optional(),
