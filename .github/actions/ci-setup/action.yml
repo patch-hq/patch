@@ -53,14 +53,18 @@ runs:
           # .deb download (kernel.org, 2026-11-15), so also fetch a real package file.
           # Download to a file first: piping into awk-with-exit makes zcat die of
           # SIGPIPE, and under pipefail that reads as a failed mirror.
-          deb=
-          if curl -4 -fsS --max-time 60 -o /tmp/apt-Packages.gz "${m}dists/${codename}/main/binary-amd64/Packages.gz"; then
-            deb=$(zcat /tmp/apt-Packages.gz | awk '/^Filename: /{print $2; exit}' || true)
-          fi
-          # Playwright's fonts live in universe, so a mirror must serve that index too
-          # (2026-11-30: azure passed the main probe, then "Unable to locate package fonts-unifont").
-          if [ -n "$deb" ] && curl -4 -fsS --max-time 20 -o /dev/null "${m}${deb}" \
-            && curl -4 -fsS --max-time 60 -o /dev/null "${m}dists/${codename}/universe/binary-amd64/Packages.gz"; then mirror=$m; break; fi
+          # Playwright's fonts live in universe, so probe a universe .deb as well
+          # (2026-12-01: azure served main and the universe index, then timed out on
+          # every universe .deb).
+          ok=1
+          for comp in main universe; do
+            deb=
+            if curl -4 -fsS --max-time 60 -o /tmp/apt-Packages.gz "${m}dists/${codename}/${comp}/binary-amd64/Packages.gz"; then
+              deb=$(zcat /tmp/apt-Packages.gz | awk '/^Filename: /{print $2; exit}' || true)
+            fi
+            if [ -z "$deb" ] || ! curl -4 -fsS --max-time 20 -o /dev/null "${m}${deb}"; then ok=0; break; fi
+          done
+          if [ "$ok" = 1 ]; then mirror=$m; break; fi
           echo "::warning::apt mirror unreachable: $m"
         done
         [ -n "$mirror" ] || { echo "::error::no apt mirror reachable"; exit 1; }
