@@ -1849,7 +1849,7 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/loop forwards a one-shot `at` (scheduled send) and rejects every+at together', async () => {
+  it('POST /api/chats/:id/loop forwards a one-shot `at` (scheduled send), accepts every+at as a start time, and rejects a misplaced `in`', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
@@ -1867,13 +1867,28 @@ describe('chat REST routes', () => {
         message: 'later',
         at: '2030-01-01T10:00:00.000Z',
       });
-      const both = await built.app.inject({
+      // every+at is a recurring loop with a chosen first fire; `in` needs `every`
+      // and cannot be combined with `at`.
+      for (const loop of [
+        { message: 'x', in: '5m', at: '2030-01-01T10:00:00.000Z' },
+        { message: 'x', in: '5m' },
+        { message: 'x', every: '5m', in: '5m', at: '2030-01-01T10:00:00.000Z' },
+      ]) {
+        const bad = await built.app.inject({
+          method: 'POST',
+          url: '/api/chats/c1/loop',
+          headers: { authorization: `Bearer ${jwt}` },
+          payload: { loop },
+        });
+        expect(bad.statusCode).toBe(400);
+      }
+      const start = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/loop',
         headers: { authorization: `Bearer ${jwt}` },
         payload: { loop: { message: 'x', every: '5m', at: '2030-01-01T10:00:00.000Z' } },
       });
-      expect(both.statusCode).toBe(400);
+      expect(start.statusCode).toBe(200);
     } finally {
       await built.app.close();
     }
