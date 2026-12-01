@@ -19,8 +19,10 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    a failed PR check, a refused merge, a red run on `main` or a new issue to
    the maintainer's own agents to fix. A fork or a self-hosted copy needs its
    own equivalent, or merges by hand; nothing in `.github/` merges anything.
-1. **GitHub Actions** (`.github/workflows/release.yml`) builds every surface
-   alongside main's tests and waits for that commit's `tests` check: the
+1. **GitHub Actions** (`.github/workflows/release.yml`) starts when a test run on
+   main finishes green and builds that commit, so a release never waits on tests
+   and is never for an untested commit; releases are one at a time, and those
+   that queue meanwhile collapse into one for the newest tested commit: the
    server and web release, the Linux and macOS hosts, the signed and notarised
    desktop app, the APK and the phone's over-the-air update. When all of it
    builds, it is published as the prerelease `dev-<version>`.

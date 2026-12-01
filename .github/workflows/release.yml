@@ -1,7 +1,7 @@
 # Builds Patch and publishes it as a GitHub Release. This is the only way a
 # change reaches anyone, the developer included.
 #
-#   dev      every push to main whose tests (test.yml) pass, published as a prerelease tagged dev-<version>
+#   dev      every commit on main whose tests (test.yml) pass, published as a prerelease tagged dev-<version>
 #   stable   `node scripts/promote.mjs <version>` re-publishes a dev release,
 #            unchanged, as v<version>
 #
@@ -29,98 +29,47 @@
 name: release
 
 on:
-  push:
-    branches: [main]
+  workflow_run:
+    workflows: [test]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: write
   checks: read
 
+# One release runs at a time and is never cancelled. Of the green test runs
+# that finish meanwhile only the newest waits (GitHub replaces a waiting run
+# with a newer one), so the release that follows is always for the newest
+# tested commit and everything in between is collapsed into it.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
+# The commit being released: the one whose tests passed (a workflow_run
+# workflow runs from the default branch, so github.sha is not it).
+env:
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
 jobs:
-  # The tests are their own workflow (test.yml), run on every push to main, so a
-  # release does not re-run them. This job only waits for that commit's result:
-  # the builds below run alongside it, and `publish` needs it.
-  #
-  # Test runs on main queue, and a waiting run is replaced by a newer push's
-  # (test.yml explains). A commit whose run was replaced is superseded: newer
-  # main contains it and is tested and released instead, so this run builds
-  # but does not publish, and is not a failure. A cancelled run on the commit
-  # that is still main's tip is not superseded, and fails here.
-  tests:
-    name: wait for tests
-    if: github.repository == 'patch-hq/patch'
+  # The tests are their own workflow (test.yml). This workflow starts when a
+  # test run on main finishes green, so it only ever builds a commit whose full
+  # gate has passed, and never waits on a test run. A red or cancelled run
+  # starts nothing. A manual dispatch builds the branch it is run on.
+  gate:
+    name: tested commit
+    if: >-
+      github.repository == 'patch-hq/patch' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    permissions:
-      checks: read
-      actions: read
-    outputs:
-      publish: ${{ steps.wait.outputs.publish }}
     steps:
-      - id: wait
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # gh api now and then returns a truncated body ("unexpected end of JSON
-          # input"). Retry a few times; a call that keeps failing still fails the job.
-          api() {
-            for attempt in 1 2 3 4 5; do
-              gh api "$@" && return 0
-              echo "gh api failed (attempt $attempt of 5)" >&2
-              sleep $((attempt * 5))
-            done
-            return 1
-          }
-          superseded() {
-            # The newest test.yml run for this commit was cancelled, and main has moved on.
-            run=$(api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=20" \
-              --jq '.workflow_runs | sort_by(.id) | last | if . == null then "none" else .status + "/" + (.conclusion // "") end') || return 2
-            [ "$run" = completed/cancelled ] || return 1
-            tip=$(api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) || return 2
-            [ "$tip" != "$GITHUB_SHA" ]
-          }
-          while true; do
-            # The newest check run named "tests" on this commit (a re-run adds a new one).
-            state=$(api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
-              --jq '[.check_runs[] | select(.name == "tests")] | sort_by(.id) | last | if . == null then "missing" elif .status != "completed" then "running" else .conclusion end') || {
-              # api() already retried; a call that still fails says nothing about the
-              # tests, so ask again. A lasting outage ends at the job's timeout.
-              echo "::warning::could not read the check runs; asking again in 60s"
-              sleep 60
-              continue
-            }
-            echo "tests for $GITHUB_SHA: $state"
-            case "$state" in
-              success) echo "publish=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
-              missing|running|cancelled)
-                rc=0
-                superseded || rc=$?
-                if [ "$rc" = 0 ]; then
-                  echo "::notice::superseded: a newer commit on main is tested and released instead; nothing is published for $GITHUB_SHA"
-                  echo "publish=false" >> "$GITHUB_OUTPUT"
-                  exit 0
-                fi
-                if [ "$rc" = 2 ]; then
-                  echo "::warning::could not check whether main moved on; asking again in 60s"
-                  sleep 60
-                  continue
-                fi
-                if [ "$state" = cancelled ]; then
-                  echo "the tests for this commit were cancelled and it is still main's tip; nothing is published" >&2
-                  exit 1
-                fi
-                sleep 60 ;;
-              *) echo "the tests for this commit did not pass ($state); nothing is published" >&2; exit 1 ;;
-            esac
-          done
+      - run: echo "releasing $RELEASE_SHA"
 
   server:
+    needs: [gate]
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     outputs:
@@ -129,6 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0 # the patch component of the version is the commit count
       - uses: actions/setup-node@v4
         with:
@@ -152,6 +102,7 @@ jobs:
             dist/server/install.sh
 
   host:
+    needs: [gate]
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     strategy:
@@ -161,6 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -210,6 +162,7 @@ jobs:
             ${{ runner.temp }}/out/host-latest-*.json
 
   android:
+    needs: [gate]
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     outputs:
@@ -217,6 +170,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -324,11 +278,13 @@ jobs:
   # its own version code and a `tv-latest.json` sidecar the TV reads to update
   # itself, the way the phone reads android-latest.json.
   tv:
+    needs: [gate]
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -402,6 +358,7 @@ jobs:
   # this release carries the last build forward unchanged, so every running
   # copy is not asked to restart for a release that changed nothing in it.
   mac:
+    needs: [gate]
     if: github.repository == 'patch-hq/patch'
     runs-on: macos-15
     # Normally ~10 minutes. Without a limit a hung step held the release queue
@@ -411,6 +368,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -649,12 +607,13 @@ jobs:
   # the last build is carried forward (desktop-linux-latest.json names it).
   linux-desktop:
     if: github.repository == 'patch-hq/patch'
-    needs: [host]
+    needs: [gate, host]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -754,11 +713,13 @@ jobs:
   # (spec/11 § Mobile updates). Servers mirror its manifest and serve it to the
   # phones paired to them; the files it names stay here, on the release.
   mobile-update:
+    needs: [gate]
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -790,13 +751,14 @@ jobs:
   # main deploys: a run dispatched on another branch must not put that branch live.
   #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
   relay:
-    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main' && needs.tests.outputs.publish == 'true'
-    needs: [tests]
+    if: github.repository == 'patch-hq/patch' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
+    needs: [gate]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
       # Compared with the commit the newest dev release was built from, not the
       # previous push: a superseded commit (see the tests job) publishes nothing
@@ -808,11 +770,11 @@ jobs:
           set -euo pipefail
           # Not this commit's own release, which may publish before this job runs.
           read -r last BEFORE < <(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq "[.[] | select((.tag_name | startswith(\"dev-\")) and .target_commitish != \"$GITHUB_SHA\")] | sort_by(.created_at) | last | \"\(.tag_name // \"\") \(.target_commitish // \"\")\"" || true)
+            --jq "[.[] | select((.tag_name | startswith(\"dev-\")) and .target_commitish != \"$RELEASE_SHA\")] | sort_by(.created_at) | last | \"\(.tag_name // \"\") \(.target_commitish // \"\")\"" || true)
           echo "last dev release: ${last:-none} at ${BEFORE:-unknown}"
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- packages/relay-worker packages/relay/src; then
+          elif git diff --quiet "$BEFORE" "$RELEASE_SHA" -- packages/relay-worker packages/relay/src; then
             echo "the relay did not change; not deploying"
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           else
@@ -848,8 +810,8 @@ jobs:
   # notarises and checks everything, and publishes nothing — how a change to the
   # release itself is proved before it merges.
   publish:
-    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main' && needs.tests.outputs.publish == 'true'
-    needs: [tests, server, host, mac, linux-desktop, android, tv, mobile-update]
+    if: github.repository == 'patch-hq/patch' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
+    needs: [gate, server, host, mac, linux-desktop, android, tv, mobile-update]
     runs-on: ubuntu-latest
     steps:
       # Each artifact into its own folder, then only the release's own into
@@ -879,9 +841,9 @@ jobs:
           tag="dev-$VERSION"
           # Asset upload can time out on the runner's network; retry from a clean slate.
           for attempt in 1 2 3; do
-            if gh release create "$tag" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            if gh release create "$tag" assets/* --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
               --title "Patch $VERSION" --prerelease \
-              --notes "Development build $VERSION of ${GITHUB_SHA::8}."; then
+              --notes "Development build $VERSION of ${RELEASE_SHA::8}."; then
               break
             fi
             [ "$attempt" = 3 ] && exit 1

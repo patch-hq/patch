@@ -13,7 +13,8 @@
 # busy day backed up for hours. Main is tested instead. Runs on main queue
 # behind each other: one runs, and of the pushes that land meanwhile only the
 # newest waits, so one run covers every PR merged while the last one ran. A
-# commit whose run was skipped that way is superseded; release.yml skips it.
+# commit whose run was skipped that way is never released on its own; the next
+# tested commit contains it. release.yml starts from each green run on main.
 # A red main stops releases until a fix lands (deploy.md: who fixes it).
 #
 # scripts/ci-plan.mjs decides the slices: one runner each for the cheap layers,
@@ -34,7 +35,7 @@ permissions:
   contents: read
 
 # A newer push to a PR makes the older run pointless, so it is cancelled. Main
-# is never cancelled mid-run (release.yml is waiting on it); pushes queue.
+# is never cancelled mid-run; pushes queue, and release.yml starts from each green run.
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
