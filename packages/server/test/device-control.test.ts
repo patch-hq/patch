@@ -26,7 +26,9 @@ class Log {
     ws.on('message', (d: Buffer) => this.frames.push(JSON.parse(d.toString('utf8'))));
     ws.on('close', (code) => (this.closeCode = code));
   }
-  async waitFor(pred: () => boolean, ms = 3000): Promise<void> {
+  // A frame arrives over a real socket after the server boots a whole app; on a busy
+  // CI runner that can take longer than three seconds. A wait only costs time when it fails.
+  async waitFor(pred: () => boolean, ms = 10_000): Promise<void> {
     const start = Date.now();
     while (!pred()) {
       if (Date.now() - start > ms) throw new Error('timeout');
@@ -435,16 +437,12 @@ describe('voice device control on the server', () => {
 
   // The TV's bedtime is 22:00 to 07:00 London time, so every test that commands the
   // TV fixes the clock rather than reading the wall clock.
-  // Device tokens are minted on the real clock, and the server rejects one issued
-  // after its own (pinned) clock — so each pinned instant is the next occurrence of
-  // that UTC time, never a fixed date that the real clock will eventually pass.
-  const nextUtc = (hour: number, minute: number): number => {
-    const d = new Date();
-    d.setUTCHours(hour, minute, 0, 0);
-    return d.getTime() > Date.now() ? d.getTime() : d.getTime() + 86_400_000;
-  };
-  const AFTERNOON = nextUtc(12, 0);
-  const MIDNIGHT = nextUtc(23, 30);
+  // The server's clock is faked, but device tokens are minted at the real time and refused if
+  // issued after the server's "now". So the fake clock must not be in the past: tomorrow, at an
+  // afternoon and a late-night hour that are outside and inside bedtime in London all year.
+  const TOMORROW = new Date(Date.now() + 24 * 3600_000).toISOString().slice(0, 10);
+  const AFTERNOON = Date.parse(`${TOMORROW}T15:00:00Z`);
+  const MIDNIGHT = Date.parse(`${TOMORROW}T23:30:00Z`);
 
   it('a TV is a screen that is also given its bedtime and commands, and answers them', async () => {
     await start({ managerChat: true, timezone: 'Europe/London', nowMs: () => AFTERNOON });
