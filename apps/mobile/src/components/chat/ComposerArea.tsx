@@ -1,11 +1,9 @@
 import React from 'react';
-import { BrowserLiveCard } from '../browser/BrowserLiveCard';
 import { Composer } from '../Composer';
-import { DelegateStrip } from '../DelegateStrip';
 import { Text, View } from 'react-native';
 import { space, typography, useTheme } from '../../lib/theme';
 
-/** The read-only mirror line, or the browser card, delegate strip and composer. */
+/** The read-only mirror line, or the composer. */
 export function ComposerArea({
   chatId,
   folder,
@@ -33,10 +31,6 @@ export function ComposerArea({
       </Text>
     </View>
   ) : (
-    <>
-      <BrowserLiveCard chatId={chatId} />
-      <DelegateStrip chatId={chatId} />
-      <Composer key={chatId} chatId={chatId} folder={folder} />
-    </>
+    <Composer key={chatId} chatId={chatId} folder={folder} />
   );
 }

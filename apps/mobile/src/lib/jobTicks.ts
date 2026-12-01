@@ -9,7 +9,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { describeRecurrence } from '@patch/wire';
 import type { ChatJobTick } from '@patch/wire/jobs';
 import { api } from '../api/rest';
-import { formatWakeCountdown } from '../components/WakeBar';
+import { formatWakeCountdown } from './snooze';
 
 export interface JobTickState {
   jobs: ChatJobTick[];
@@ -95,13 +95,7 @@ export function tickSchedule(job: ChatJobTick): string {
   return job.schedule;
 }
 
-/** 0..1 of the way from the previous fire to the next, null when the period is unknown. */
-export function tickProgress(job: ChatJobTick, now: number): number | null {
-  if (job.nextFireAt === null || job.periodMs === null || job.periodMs <= 0) return null;
-  return Math.min(1, Math.max(0, 1 - (job.nextFireAt - now) / job.periodMs));
-}
-
-/** The job that fires soonest — the one the header chip counts down to. */
+/** The job that fires soonest — the one whose fire time the status refetches after. */
 export function soonestTick(jobs: ChatJobTick[]): ChatJobTick | null {
   let best: ChatJobTick | null = null;
   for (const j of jobs) {

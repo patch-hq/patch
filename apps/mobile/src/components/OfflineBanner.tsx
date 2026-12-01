@@ -12,17 +12,24 @@ import { useUiStore } from '../stores/uiStore';
 import { offlineBannerText } from '../lib/connection';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
-export function OfflineBanner(): React.ReactElement | null {
-  const colors = useTheme();
+/** The reconnecting banner's text, or null while the link is fine (also read by the chat's status lines). */
+export function useOfflineBanner(): { label: string; restarting: boolean } | null {
   const conn = usePresenceStore((s) => s.connection);
   const outageVisible = usePresenceStore((s) => s.outageVisible);
   const serverLost = usePresenceStore((s) => s.serverLost);
-  const setDiagnosticsOpen = useUiStore((s) => s.setDiagnosticsOpen);
   const restarting = usePresenceStore((s) => s.restarting);
   // "Update automatically" off: the restart is not into a new version, so say only Restarting.
   const autoUpdate = useSettingsStore((s) => s.data?.preferences.autoUpdateHosts !== false);
   const label = offlineBannerText(conn, outageVisible, serverLost, restarting, autoUpdate);
-  if (label === null) return null;
+  return label === null ? null : { label, restarting: restarting !== null };
+}
+
+export function OfflineBanner(): React.ReactElement | null {
+  const colors = useTheme();
+  const setDiagnosticsOpen = useUiStore((s) => s.setDiagnosticsOpen);
+  const banner = useOfflineBanner();
+  if (banner === null) return null;
+  const { label, restarting } = banner;
   return (
     <View
       testID="offline-banner"

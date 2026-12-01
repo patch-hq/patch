@@ -1,7 +1,7 @@
 // The mobile limit bar says what happens next for a paused chat, and offers
 // Continue only where the user is the one who has to act (decision 25).
 import { describe, expect, it } from 'vitest';
-import { limitBarText } from '../src/components/chatBars/LimitBar';
+import { limitText as limitBarText } from '../src/components/chat/status/useAwareItems';
 import { creditPause } from '../src/lib/queueLabel';
 
 describe('limitBarText', () => {

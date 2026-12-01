@@ -1,6 +1,6 @@
-// The agent's browser on the phone (spec/15 § Browser): the bar at the top of
-// the chat, the live card above the composer, the browser open over the whole
-// screen, and the sign-in card.
+// The agent's browser on the phone (spec/15 § Browser): the live card (reached from the status
+// sheet's browser row), the browser open over the whole screen, and the sign-in card. The row
+// itself is covered in ChatStatus.running.test.tsx.
 
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -21,7 +21,6 @@ import type { WireEvent } from '@patch/wire';
 const ws = vi.hoisted(() => ({ safeSend: vi.fn(), send: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 
-import { BrowserHandoffBar } from '../src/components/chatBars/BrowserHandoffBar';
 import { BrowserLiveCard } from '../src/components/browser/BrowserLiveCard';
 
 const frame = {
@@ -73,52 +72,6 @@ beforeEach(() => {
   useChatStore.getState()._reset();
   useBrowserHandoffStore.getState().reset();
   ws.safeSend.mockReset();
-});
-
-describe('the bar', () => {
-  it('renders nothing for a chat with no browser open', () => {
-    const r = renderRN(<BrowserHandoffBar chatId="c1" />);
-    expect(r.toJSON()).toBeNull();
-  });
-
-  it('says what the agent is using the browser for and for how long, and Stop tells the host', () => {
-    useChatStore.setState((s) => ({
-      timelines: {
-        ...s.timelines,
-        c1: [
-          { kind: 'tool_call', tool: 'mcp__patch__patch_browser_open', callId: 'k', seq: 1 },
-        ] as never,
-      },
-      toolRunSummaries: {
-        ...s.toolRunSummaries,
-        c1: { k: { callIds: ['k'], summary: 'Comparing Saturday trains…', live: true } },
-      },
-    }));
-    act(() =>
-      useBrowserHandoffStore.getState().applyStatus(status({ since: Date.now() - 61_000 })),
-    );
-    const r = renderRN(<BrowserHandoffBar chatId="c1" />);
-    expect(textOf(queryHost(r.root, byTestId('browser-status'))!)).toBe(
-      'Comparing Saturday trains',
-    );
-    expect(textOf(queryHost(r.root, byTestId('browser-elapsed'))!)).toBe('1:01');
-    act(() => queryHost(r.root, byTestId('browser-stop'))!.props.onPress());
-    expect(sentOfType('patch.browser_view.stop')).toEqual([
-      { type: 'patch.browser_view.stop', chatId: 'c1' },
-    ]);
-    // A tap brings the card up, and the bar steps aside for it.
-    act(() => queryHost(r.root, byTestId('browser-status'))!.props.onPress());
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('card');
-    expect(r.toJSON()).toBeNull();
-  });
-
-  it('goes when nothing is open any more', () => {
-    act(() => useBrowserHandoffStore.getState().applyStatus(status()));
-    const r = renderRN(<BrowserHandoffBar chatId="c1" />);
-    expect(queryHost(r.root, byTestId('browser-watch-bar'))).not.toBeNull();
-    act(() => useBrowserHandoffStore.getState().applyStatus(status({ active: false, tabs: [] })));
-    expect(r.toJSON()).toBeNull();
-  });
 });
 
 describe('the live card', () => {

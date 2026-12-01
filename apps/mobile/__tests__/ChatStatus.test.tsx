@@ -1,0 +1,511 @@
+// The chat status (spec/15 § Chat detail → Status): the full-width lines, the slim icon line and
+// the sheet, with each old bar's gating and actions now reached through them. Exercised through the
+// real chat store, so a write is proven to land on the row the screen renders from.
+
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { TodoItem } from '@patch/wire';
+import {
+  renderRN,
+  findHost,
+  findAllHost,
+  queryHost,
+  byTestId,
+  hasText,
+  actSync,
+  actAsync,
+} from './testUtils/render';
+import { useChatStore } from '../src/stores/chatStore';
+import { usePresenceStore } from '../src/stores/presenceStore';
+import { useUiStore } from '../src/stores/uiStore';
+import { routerMock } from './stubs/expo-router';
+import { openRow, openSheet } from './testUtils/status';
+
+const wsSend = vi.hoisted(() => vi.fn());
+vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend, safeSend: vi.fn() }) }));
+
+const apiMocks = vi.hoisted(() => ({
+  setGoal: vi.fn(async () => undefined),
+  setReminder: vi.fn(async () => undefined),
+  setTodos: vi.fn(async () => undefined),
+  archiveChat: vi.fn(async () => undefined),
+  hideChat: vi.fn(async (): Promise<unknown> => undefined),
+  watchList: vi.fn(async () => ({ tasks: [] })),
+  getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+  strayProcesses: vi.fn(async () => ({ processes: [] })),
+  getJob: vi.fn(async () => ({ name: 'Nightly' })),
+}));
+vi.mock('../src/api/rest', () => ({ api: apiMocks }));
+
+const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
+const { useSettingsStore } = await import('../src/stores/settingsStore');
+
+const review = vi.fn();
+
+function Harness(): React.ReactElement {
+  const row = useChatStore((s) => s.chats['c1']);
+  return <ChatStatus chatId="c1" row={row} onReviewPending={review} />;
+}
+
+function seed(extra: Record<string, unknown> = {}): void {
+  useChatStore.getState().hydrate([
+    {
+      chatId: 'c1',
+      name: 'Chat',
+      hostId: 'd1',
+      folder: '/home/tom/p',
+      chatStatus: { state: 'idle', since: 0 },
+      permissionMode: 'auto',
+      status: 'active',
+      pinned: false,
+      pinnedAt: null,
+      lastUpdated: 1,
+      ...extra,
+    },
+  ]);
+}
+
+const TODOS: TodoItem[] = [
+  { text: 'Read the spec', status: 'completed' },
+  { text: 'Rebuild the index', status: 'in_progress' },
+  { text: 'Ship it', status: 'pending' },
+];
+
+const flush = async (): Promise<void> => {
+  await Promise.resolve();
+  await Promise.resolve();
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useChatStore.getState()._reset();
+  useUiStore.setState({ errors: [] });
+  usePresenceStore.setState({ hosts: {} });
+  usePresenceStore.getState().setConnection('connected');
+  usePresenceStore.getState().setHost('online');
+});
+
+describe('ChatStatus — an ordinary chat', () => {
+  it('renders no line, no sheet and nothing else when there is nothing to say', () => {
+    seed();
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
+    expect(findAllHost(r.root, (i) => i.props.testID?.startsWith('status-aware')).length).toBe(0);
+    expect(queryHost(r.root, byTestId('status-sheet'))).toBeNull();
+  });
+});
+
+describe('ChatStatus — tiers', () => {
+  it('compresses about-items into one icon line, in a fixed order, and lists them in the sheet', () => {
+    seed({ goal: 'Ship it', todos: TODOS, reminder: 'Careful', status: 'archived' });
+    const r = renderRN(<Harness />);
+    const ids = findAllHost(r.root, (i) =>
+      String(i.props.testID ?? '').startsWith('status-icon-'),
+    ).map((i) => i.props.testID);
+    expect(ids).toEqual([
+      'status-icon-goal',
+      'status-icon-tasks',
+      'status-icon-reminder',
+      'status-icon-archived',
+    ]);
+    expect(hasText(findHost(r.root, byTestId('status-icon-tasks')), '1/3')).toBe(true);
+    expect(queryHost(r.root, byTestId('status-running'))).toBeNull();
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-sheet')), 'About this chat')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-sheet')), 'Running')).toBe(false);
+  });
+
+  it('a waiting permission is a full-width line whose action takes the user to the card', () => {
+    seed({ awaitingPermission: true });
+    const r = renderRN(<Harness />);
+    expect(hasText(findHost(r.root, byTestId('status-permission')), 'Waiting on you')).toBe(true);
+    actSync(() => findHost(r.root, byTestId('status-permission-action')).props.onPress());
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
+  });
+
+  it('aware lines sit above the icon line, most urgent first', () => {
+    seed({ awaitingPermission: true, goal: 'g' });
+    usePresenceStore.getState().setConnection('offline');
+    const r = renderRN(<Harness />);
+    const order = findAllHost(
+      r.root,
+      (i) => i.props.testID === 'status-permission' || i.props.testID === 'status-line',
+    ).map((i) => i.props.testID);
+    expect(order).toEqual(['status-permission', 'status-line']);
+  });
+});
+
+describe('Goal', () => {
+  it('reads the goal on one line, and opens to the full editable text', () => {
+    seed({ goal: 'Get the bus tracker working' });
+    const r = renderRN(<Harness />);
+    openSheet(r);
+    const row = findHost(r.root, byTestId('status-goal-open'));
+    expect(hasText(row, 'Get the bus tracker working')).toBe(true);
+    expect(queryHost(r.root, byTestId('goal-bar-text'))).toBeNull();
+    actSync(() => row.props.onPress());
+    expect(queryHost(r.root, byTestId('goal-bar-text'))).not.toBeNull();
+  });
+
+  it('editing commits through the same route as web and lands on the row', async () => {
+    seed({ goal: 'old goal' });
+    const r = renderRN(<Harness />);
+    openRow(r, 'status-goal');
+    actSync(() => findHost(r.root, byTestId('goal-bar-text')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('goal-bar-text-input')).props.onChangeText('new goal'));
+    actSync(() => findHost(r.root, byTestId('goal-bar-text-input')).props.onSubmitEditing());
+    await flush();
+    expect(apiMocks.setGoal).toHaveBeenCalledWith('c1', 'new goal');
+    expect(useChatStore.getState().chats['c1']!.goal).toBe('new goal');
+  });
+
+  it('an unchanged edit writes nothing', async () => {
+    seed({ goal: 'same' });
+    const r = renderRN(<Harness />);
+    openRow(r, 'status-goal');
+    actSync(() => findHost(r.root, byTestId('goal-bar-text')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('goal-bar-text-input')).props.onBlur());
+    await flush();
+    expect(apiMocks.setGoal).not.toHaveBeenCalled();
+  });
+
+  it('Clear goal clears it; a refused clear puts it back and says so', async () => {
+    seed({ goal: 'keep me' });
+    apiMocks.setGoal.mockRejectedValueOnce(new Error('host offline'));
+    const r = renderRN(<Harness />);
+    openRow(r, 'status-goal');
+    actSync(() => findHost(r.root, byTestId('status-goal-clear')).props.onPress());
+    await flush();
+    expect(apiMocks.setGoal).toHaveBeenCalledWith('c1', null);
+    expect(useChatStore.getState().chats['c1']!.goal).toBe('keep me');
+    expect(useUiStore.getState().errors.at(-1)?.message).toBe('clearing goal failed: host offline');
+  });
+});
+
+describe('Tasks', () => {
+  it('with no list yet: nothing until the menu summons it, then the sheet opens on the add row', () => {
+    seed();
+    useUiStore.getState().setTaskAddChatId(null);
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
+    actSync(() => useUiStore.getState().setTaskAddChatId('c1'));
+    expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'Add tasks')).toBe(true);
+    expect(queryHost(r.root, byTestId('task-add-input'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('status-icon-tasks'))).not.toBeNull();
+    actSync(() => findHost(r.root, byTestId('status-sheet-backdrop')).props.onPress());
+    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
+    expect(useUiStore.getState().taskAddChatId).toBeNull();
+  });
+
+  it('queues tasks as a draft and only writes the list on Done', async () => {
+    seed({ todos: TODOS });
+    const r = renderRN(<Harness />);
+    openRow(r, 'status-tasks');
+    for (const t of ['x', 'y', 'z']) {
+      actSync(() => findHost(r.root, byTestId('task-add-input')).props.onChangeText(t));
+      actSync(() => findHost(r.root, byTestId('task-add-input')).props.onSubmitEditing());
+    }
+    await flush();
+    expect(apiMocks.setTodos).not.toHaveBeenCalled();
+    expect(findAllHost(r.root, byTestId('task-draft-row'))).toHaveLength(3);
+    expect(hasText(findHost(r.root, byTestId('status-tasks-open')), '3 queued')).toBe(true);
+
+    actSync(() => findAllHost(r.root, byTestId('task-draft-delete-btn'))[1]!.props.onPress());
+    actSync(() => findHost(r.root, byTestId('task-draft-done')).props.onPress());
+    await flush();
+    expect(apiMocks.setTodos).toHaveBeenCalledTimes(1);
+    expect(apiMocks.setTodos).toHaveBeenCalledWith('c1', [
+      ...TODOS,
+      { text: 'x', status: 'pending' },
+      { text: 'z', status: 'pending' },
+    ]);
+    expect(queryHost(r.root, byTestId('task-draft-row'))).toBeNull();
+  });
+
+  it('collapsed: the item in progress and done/total', () => {
+    seed({ todos: TODOS });
+    const r = renderRN(<Harness />);
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'Rebuild the index')).toBe(
+      true,
+    );
+    expect(hasText(findHost(r.root, byTestId('status-icon-tasks')), '1/3')).toBe(true);
+    expect(queryHost(r.root, byTestId('task-bar-list'))).toBeNull();
+  });
+
+  it('reads "All tasks done" once everything is complete', () => {
+    seed({ todos: [{ text: 'a', status: 'completed' }] });
+    const r = renderRN(<Harness />);
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'All tasks done')).toBe(true);
+  });
+
+  it('expanded: cycling a status sends the WHOLE list', async () => {
+    seed({ todos: TODOS });
+    const r = renderRN(<Harness />);
+    openRow(r, 'status-tasks');
+    expect(findAllHost(r.root, byTestId('task-row'))).toHaveLength(3);
+    actSync(() => findAllHost(r.root, byTestId('task-status-btn'))[2]!.props.onPress());
+    await flush();
+    expect(apiMocks.setTodos).toHaveBeenCalledWith('c1', [
+      TODOS[0],
+      TODOS[1],
+      { text: 'Ship it', status: 'in_progress' },
+    ]);
+  });
+
+  it('expanded: delete, rename and add each write the whole list', async () => {
+    seed({ todos: TODOS });
+    const r = renderRN(<Harness />);
+    openRow(r, 'status-tasks');
+
+    actSync(() => findAllHost(r.root, byTestId('task-delete-btn'))[0]!.props.onPress());
+    await flush();
+    expect(apiMocks.setTodos).toHaveBeenLastCalledWith('c1', [TODOS[1], TODOS[2]]);
+
+    actSync(() => findAllHost(r.root, byTestId('task-text'))[0]!.props.onPress());
+    actSync(() => findHost(r.root, byTestId('task-text-input')).props.onChangeText('Rebuild it'));
+    actSync(() => findHost(r.root, byTestId('task-text-input')).props.onSubmitEditing());
+    await flush();
+    expect(apiMocks.setTodos).toHaveBeenLastCalledWith('c1', [
+      { text: 'Rebuild it', status: 'in_progress' },
+      TODOS[2],
+    ]);
+
+    actSync(() => findHost(r.root, byTestId('task-add-input')).props.onChangeText('  Tell Tom '));
+    actSync(() => findHost(r.root, byTestId('task-add-input')).props.onSubmitEditing());
+    actSync(() => findHost(r.root, byTestId('task-draft-done')).props.onPress());
+    await flush();
+    expect(apiMocks.setTodos).toHaveBeenLastCalledWith('c1', [
+      { text: 'Rebuild it', status: 'in_progress' },
+      TODOS[2],
+      { text: 'Tell Tom', status: 'pending' },
+    ]);
+  });
+
+  it('a refused edit reverts the list and raises a toast', async () => {
+    seed({ todos: TODOS });
+    apiMocks.setTodos.mockRejectedValueOnce(new Error('nope'));
+    const r = renderRN(<Harness />);
+    openRow(r, 'status-tasks');
+    actSync(() => findAllHost(r.root, byTestId('task-delete-btn'))[0]!.props.onPress());
+    await flush();
+    expect(useChatStore.getState().chats['c1']!.todos).toEqual(TODOS);
+    expect(useUiStore.getState().errors.at(-1)?.message).toBe('updating tasks failed: nope');
+  });
+});
+
+describe('Reminder', () => {
+  it('one line at rest, the full reminder on tap, Clear reminder clears', async () => {
+    seed({ reminder: 'Do not touch prod' });
+    const r = renderRN(<Harness />);
+    openSheet(r);
+    expect(queryHost(r.root, byTestId('reminder-full-text'))).toBeNull();
+    expect(
+      findHost(r.root, byTestId('status-reminder-open')).findAll((i) => i.props.numberOfLines === 1)
+        .length,
+    ).toBeGreaterThan(0);
+    tapRowLocal(r);
+    expect(hasText(findHost(r.root, byTestId('reminder-full-text')), 'Do not touch prod')).toBe(
+      true,
+    );
+    actSync(() => findHost(r.root, byTestId('status-reminder-clear')).props.onPress());
+    await flush();
+    expect(apiMocks.setReminder).toHaveBeenCalledWith('c1', null);
+    expect(queryHost(r.root, byTestId('status-icon-reminder'))).toBeNull();
+  });
+
+  it('shows the cadence only for a periodic reminder', () => {
+    seed({ reminder: 'Principles', reminderEvery: { unit: 'turns', n: 10 } });
+    const r = renderRN(<Harness />);
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-reminder-open')), 'every 10 turns')).toBe(
+      true,
+    );
+    seed({ reminder: 'Principles', reminderEvery: null });
+    const plain = renderRN(<Harness />);
+    openSheet(plain);
+    expect(hasText(findHost(plain.root, byTestId('status-reminder-open')), 'every')).toBe(false);
+  });
+});
+
+function tapRowLocal(r: ReturnType<typeof renderRN>): void {
+  actSync(() => findHost(r.root, byTestId('status-reminder-open')).props.onPress());
+}
+
+describe('Archived', () => {
+  it('names the state and Unarchive restores it through the row-tools toggle', async () => {
+    seed({ status: 'archived' });
+    const r = renderRN(<Harness />);
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-archived')), 'Archived')).toBe(true);
+    actSync(() => findHost(r.root, byTestId('status-archived-unarchive')).props.onPress());
+    await flush();
+    expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false);
+    expect(queryHost(r.root, byTestId('status-icon-archived'))).toBeNull();
+  });
+});
+
+describe('Hidden', () => {
+  it('names the state and Show moves the chat into the active list', async () => {
+    seed({ hidden: true });
+    const r = renderRN(<Harness />);
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-hidden')), 'Hidden')).toBe(true);
+    actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
+    await flush();
+    expect(apiMocks.hideChat).toHaveBeenCalledWith('c1', false);
+    expect(useChatStore.getState().chats['c1']?.hidden).toBe(false);
+    expect(queryHost(r.root, byTestId('status-icon-hidden'))).toBeNull();
+  });
+
+  it('a refused Show puts the chat back in Hidden and says so', async () => {
+    apiMocks.hideChat.mockRejectedValueOnce(new Error('host offline'));
+    seed({ hidden: true });
+    const r = renderRN(<Harness />);
+    openSheet(r);
+    actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
+    await actAsync(async () => {});
+    expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
+    expect(queryHost(r.root, byTestId('status-icon-hidden'))).not.toBeNull();
+    expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
+      'show failed: host offline',
+    );
+  });
+
+  it('an archived chat that keeps the flag shows Archived, not Hidden', () => {
+    seed({ hidden: true, status: 'archived' });
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-icon-hidden'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-icon-archived'))).not.toBeNull();
+  });
+});
+
+function accounts(
+  claude: boolean[],
+  codex: { connected: boolean; kind: 'chatgpt' | 'apiKey' }[] = [],
+): void {
+  useSettingsStore.setState({
+    data: {
+      preferences: {},
+      shared: {
+        version: 1,
+        secrets: {
+          claude: claude.map((connected, i) => ({ id: `c${i}`, label: `c${i}`, connected })),
+          codex: codex.map((a, i) => ({ id: `o${i}`, label: `o${i}`, ...a })),
+          providerKeys: [],
+        },
+        hosts: [],
+      },
+    } as never,
+  });
+}
+
+describe('Signed out (no account connected)', () => {
+  it('shows a broken line when no shared account is connected, and links to Settings', () => {
+    seed();
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
+    actSync(() => accounts([false]));
+    const line = findHost(r.root, byTestId('status-signed-out'));
+    expect(hasText(line, 'Not signed in to Claude')).toBe(true);
+    findHost(r.root, byTestId('status-signed-out-action')).props.onPress();
+    expect(routerMock.push).toHaveBeenCalledWith('/(tabs)/settings');
+    actSync(() => accounts([false, true]));
+    expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
+  });
+
+  it('what a host reports does not matter: accounts are not tied to a host', () => {
+    seed();
+    actSync(() => accounts([true]));
+    usePresenceStore.getState().setHostAccount({
+      type: 'host.account',
+      hostId: 'd1',
+      backendId: 'claude-code',
+      connected: false,
+    });
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
+  });
+
+  it('says nothing before the settings have loaded', () => {
+    seed();
+    useSettingsStore.setState({ data: null });
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
+  });
+});
+
+describe('Signed out (chat waiting for sign-in)', () => {
+  it('a chat waiting for sign-in carries a Sign in action that goes to Settings', () => {
+    accounts([true, false]);
+    seed({ chatStatus: { state: 'waiting_for_sign_in', since: 1 } });
+    const r = renderRN(<Harness />);
+    expect(hasText(findHost(r.root, byTestId('status-signed-out')), 'Signed out of Claude')).toBe(
+      true,
+    );
+    findHost(r.root, byTestId('status-signed-out-action')).props.onPress();
+    expect(routerMock.push).toHaveBeenCalledWith('/(tabs)/settings');
+  });
+
+  it('is absent on a chat in any other state', () => {
+    accounts([true]);
+    seed({ chatStatus: { state: 'idle', since: 1 } });
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
+  });
+
+  it('with no account connected it is the one line, not two', () => {
+    accounts([false]);
+    seed({ chatStatus: { state: 'waiting_for_sign_in', since: 1 } });
+    const r = renderRN(<Harness />);
+    expect(findAllHost(r.root, byTestId('status-signed-out'))).toHaveLength(1);
+    expect(hasText(findHost(r.root, byTestId('status-signed-out')), 'Not signed in')).toBe(true);
+  });
+});
+
+describe('Usage limit', () => {
+  it('is a waiting line; Continue re-sends the owed turn only where the user has to act', () => {
+    seed({ limitNext: 'ask', resumeKind: 'rate_limit' });
+    const r = renderRN(<Harness />);
+    expect(hasText(findHost(r.root, byTestId('status-limit')), 'Out of credit')).toBe(true);
+    actSync(() => findHost(r.root, byTestId('status-limit-action')).props.onPress());
+    expect(wsSend).toHaveBeenCalledWith({ type: 'chat.resume_now_request', chatId: 'c1' });
+  });
+
+  it('a chat that resumes by itself shows no button, and an ordinary chat no line', () => {
+    seed({ limitNext: 'resume_at_reset', resumeKind: 'rate_limit' });
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-limit'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('status-limit-action'))).toBeNull();
+    seed();
+    const plain = renderRN(<Harness />);
+    expect(queryHost(plain.root, byTestId('status-limit'))).toBeNull();
+  });
+});
+
+describe('Connection', () => {
+  it('a dropped link is a broken line that opens diagnostics; nothing shows while connected', () => {
+    seed();
+    const ok = renderRN(<Harness />);
+    expect(queryHost(ok.root, byTestId('offline-banner'))).toBeNull();
+    usePresenceStore.getState().setConnection('offline');
+    usePresenceStore.setState({ outageVisible: true });
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('offline-banner'))).not.toBeNull();
+    actSync(() => findHost(r.root, byTestId('offline-banner-action')).props.onPress());
+    expect(useUiStore.getState().diagnosticsOpen).toBe(true);
+  });
+
+  it('an offline host is a line with Diagnose; tapping it opens Settings', () => {
+    seed();
+    usePresenceStore.getState().setHost('offline');
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('daemon-offline-banner'))).not.toBeNull();
+    actSync(() => findHost(r.root, byTestId('daemon-offline-banner')).props.onPress());
+    expect(routerMock.push).toHaveBeenCalledWith('/(tabs)/settings');
+    actSync(() => findHost(r.root, byTestId('daemon-offline-banner-action')).props.onPress());
+    expect(useUiStore.getState().diagnosticsOpen).toBe(true);
+  });
+});

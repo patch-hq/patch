@@ -26,6 +26,7 @@ import {
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __pressBack } from './stubs/react-native';
+import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 
 const apiMocks = vi.hoisted(() => ({
@@ -813,7 +814,8 @@ describe('chat-detail — kebab menu', () => {
     seedChat('c1', { snoozedUntil: Date.now() + 60 * 60_000 });
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(findHost(r.root, byTestId('snoozed-banner')), 'Snoozed until')).toBe(true);
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-snoozed')), 'Snoozed until')).toBe(true);
   });
 
   it('mounts the status bars above the transcript (goal, tasks, archived)', () => {
@@ -835,16 +837,17 @@ describe('chat-detail — kebab menu', () => {
     ]);
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(findHost(r.root, byTestId('goal-bar')), 'Ship the bars')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('task-bar')), 'Port TaskBar')).toBe(true);
-    expect(findHost(r.root, byTestId('archived-bar'))).toBeTruthy();
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-goal')), 'Ship the bars')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-tasks')), 'Port TaskBar')).toBe(true);
+    expect(findHost(r.root, byTestId('status-archived'))).toBeTruthy();
   });
 
   it('an unsnoozed chat has no banner', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(() => findHost(r.root, byTestId('snoozed-banner'))).toThrow();
+    expect(() => findHost(r.root, byTestId('status-snoozed'))).toThrow();
   });
 });
 

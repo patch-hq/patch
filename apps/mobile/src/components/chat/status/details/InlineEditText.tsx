@@ -8,7 +8,7 @@
 
 import React, { useRef, useState, type ReactElement } from 'react';
 import { Pressable, Text, TextInput, type TextStyle } from 'react-native';
-import { useTheme } from '../../lib/theme';
+import { useTheme } from '../../../../lib/theme';
 
 export function InlineEditText({
   value,

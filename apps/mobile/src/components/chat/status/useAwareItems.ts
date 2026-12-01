@@ -1,0 +1,162 @@
+// The things the user must act on or that are wrong: each becomes a full-width line.
+// (spec/15 § Chat detail → Status). One hook per old bar, merged by `useAwareItems`.
+
+import { useRouter } from 'expo-router';
+import {
+  AlarmClock,
+  CircleAlert,
+  Hand,
+  KeyRound,
+  CirclePause,
+  WifiOff,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { modelAccountConnected, providerLabelForModel } from '@patch/wire';
+import { getWs } from '../../../api/ws';
+import { useSettingsStore } from '../../../stores/settingsStore';
+import { useUiStore } from '../../../stores/uiStore';
+import type { ChatRow } from '../../../stores/types';
+import { useOfflineBanner } from '../../OfflineBanner';
+import { useHostOfflineBanner } from '../../HostOfflineBanner';
+import type { StatusItem } from './types';
+
+/** The limit line's text, or null when the chat has no limit to speak about. */
+export function limitText(
+  row: Pick<ChatRow, 'limitNext' | 'creditReturned' | 'resumeKind'>,
+): { text: string; canContinue: boolean } | null {
+  if (row.creditReturned === true) {
+    return { text: 'Credit available again', canContinue: true };
+  }
+  if (row.resumeKind === 'overloaded') return null;
+  switch (row.limitNext) {
+    case 'resume_at_reset':
+      return { text: 'Usage limit · resumes when it resets', canContinue: false };
+    case 'other_account':
+      return { text: 'Usage limit · continues on the next account with room', canContinue: false };
+    case 'switch_provider':
+      return { text: 'Usage limit · switch provider from the model menu', canContinue: true };
+    case 'ask':
+      return { text: 'Out of credit · nothing runs until you continue', canContinue: true };
+    default:
+      return null;
+  }
+}
+
+export function usePermissionItem(
+  row: ChatRow | undefined,
+  onReview: () => void,
+): StatusItem | null {
+  if (!row?.awaitingPermission) return null;
+  const icon: LucideIcon = Hand;
+  return {
+    id: 'permission',
+    tier: 'aware',
+    tone: 'waiting',
+    icon,
+    summary: 'Waiting on you',
+    actions: [{ id: 'review', label: 'Review', onPress: onReview }],
+    onPress: onReview,
+    testID: 'status-permission',
+  };
+}
+
+export function useOfflineItem(): StatusItem | null {
+  const banner = useOfflineBanner();
+  const diagnose = useUiStore((s) => s.setDiagnosticsOpen);
+  if (banner === null) return null;
+  return {
+    id: 'offline',
+    tier: 'aware',
+    tone: 'broken',
+    icon: WifiOff,
+    summary: banner.label,
+    actions: banner.restarting
+      ? undefined
+      : [{ id: 'diagnose', label: 'Diagnose', onPress: () => diagnose(true) }],
+    testID: 'offline-banner',
+  };
+}
+
+export function useHostOfflineItem(): StatusItem | null {
+  const router = useRouter();
+  const banner = useHostOfflineBanner();
+  const diagnose = useUiStore((s) => s.setDiagnosticsOpen);
+  if (banner === null) return null;
+  const why = banner.updating || banner.why === '' ? '' : ` ${banner.why}.`;
+  return {
+    id: 'host-offline',
+    tier: 'aware',
+    tone: banner.updating ? 'waiting' : 'broken',
+    icon: WifiOff,
+    summary: `${banner.text}${why}`,
+    actions: banner.updating
+      ? undefined
+      : [{ id: 'diagnose', label: 'Diagnose', onPress: () => diagnose(true) }],
+    onPress: () => router.push('/(tabs)/settings'),
+    testID: 'daemon-offline-banner',
+  };
+}
+
+/** Signed out of this chat's provider: no account connected at all, or the chat waits on a signed-out one. */
+export function useSignedOutItem(row: ChatRow | undefined): StatusItem | null {
+  const router = useRouter();
+  const secrets = useSettingsStore((s) => s.data?.shared?.secrets);
+  if (!row) return null;
+  const label = providerLabelForModel(row.model);
+  let summary: string | null = null;
+  if (secrets && !modelAccountConnected(secrets, row.model)) {
+    summary = `Not signed in to ${label}. Chats can’t run.`;
+  } else if (row.chatStatus?.state === 'waiting_for_sign_in') {
+    summary = `Signed out of ${label}. This chat is waiting.`;
+  }
+  if (summary === null) return null;
+  return {
+    id: 'signed-out',
+    tier: 'aware',
+    tone: 'broken',
+    icon: KeyRound,
+    summary,
+    actions: [{ id: 'sign-in', label: 'Sign in', onPress: () => router.push('/(tabs)/settings') }],
+    testID: 'status-signed-out',
+  };
+}
+
+export function useLimitItem(row: ChatRow | undefined): StatusItem | null {
+  const shown = row ? limitText(row) : null;
+  if (!row || shown === null) return null;
+  return {
+    id: 'limit',
+    tier: 'aware',
+    tone: 'waiting',
+    icon: shown.canContinue ? CirclePause : AlarmClock,
+    summary: shown.text,
+    actions: shown.canContinue
+      ? [
+          {
+            id: 'continue',
+            label: 'Continue',
+            onPress: () => getWs().send({ type: 'chat.resume_now_request', chatId: row.chatId }),
+          },
+        ]
+      : undefined,
+    testID: 'status-limit',
+  };
+}
+
+/** A load failure of something the status line depends on: shown, never swallowed. */
+export function errorItem(id: string, summary: string): StatusItem {
+  return { id, tier: 'aware', tone: 'broken', icon: CircleAlert, summary, testID: `status-${id}` };
+}
+
+export function useAwareItems(
+  row: ChatRow | undefined,
+  onReviewPending: () => void,
+): Array<StatusItem | null> {
+  return [
+    usePermissionItem(row, onReviewPending),
+    useOfflineItem(),
+    useHostOfflineItem(),
+    useSignedOutItem(row),
+    useLimitItem(row),
+  ];
+}

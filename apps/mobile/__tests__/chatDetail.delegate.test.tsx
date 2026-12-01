@@ -17,6 +17,7 @@ import {
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams, routerMock, __resetRouterMock } from './stubs/expo-router';
+import { openSheet } from './testUtils/status';
 
 const getDelegateHistory = vi.fn(async () => ({
   events: [
@@ -226,7 +227,7 @@ describe('patch_delegate tool row', () => {
   });
 });
 
-describe('running delegates strip', () => {
+describe('running delegates in the status sheet', () => {
   function update(id: string, label: string, status: 'running' | 'done', seq: number): void {
     actSync(() => {
       useChatStore.getState().applyEvent({
@@ -240,24 +241,18 @@ describe('running delegates strip', () => {
     });
   }
 
-  function expand(r: ReturnType<typeof renderRN>): void {
-    actSync(() => {
-      findHost(r.root, byTestId('delegate-strip-chip')).props.onPress();
-    });
-  }
+  const rows = (r: ReturnType<typeof renderRN>) => findAllHost(r.root, byTestId('status-delegate'));
 
-  it('is collapsed to a count chip by default and expands on tap', () => {
+  it('counts live workers under the one Running spinner and lists each in the sheet', () => {
     const r = renderRN(<ChatDetailScreen />);
+    expect(findAllHost(r.root, byTestId('status-running'))).toHaveLength(0);
     update('sub-1', 'draft the email', 'running', 1);
     update('sub-2', 'build the design', 'running', 2);
-    expect(findAllHost(r.root, byTestId('delegate-strip-item'))).toHaveLength(0);
-    expect(hasText(findHost(r.root, byTestId('delegate-strip-chip')), '2 workers')).toBe(true);
-    expand(r);
-    expect(findAllHost(r.root, byTestId('delegate-strip-item'))).toHaveLength(2);
-    actSync(() => {
-      findHost(r.root, byTestId('delegate-strip-collapse')).props.onPress();
-    });
-    expect(findAllHost(r.root, byTestId('delegate-strip-item'))).toHaveLength(0);
+    expect(hasText(findHost(r.root, byTestId('status-running')), '2')).toBe(true);
+    openSheet(r);
+    expect(rows(r)).toHaveLength(2);
+    expect(hasText(rows(r)[0]!, 'draft the email')).toBe(true);
+    expect(hasText(rows(r)[0]!, 'agent')).toBe(true);
   });
 
   it('hides a "running" subagent that has been silent for hours', () => {
@@ -275,10 +270,9 @@ describe('running delegates strip', () => {
         seq: 1,
       });
     });
-    expect(findAllHost(r.root, byTestId('delegate-strip'))).toHaveLength(0);
-    expect(findAllHost(r.root, byTestId('header-workers'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('status-line'))).toHaveLength(0);
     update('sub-2', 'alive', 'running', 2);
-    expect(hasText(findHost(r.root, byTestId('delegate-strip-chip')), '1 worker')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-running')), '1')).toBe(true);
   });
 
   it('shows how long ago a running subagent last did anything', () => {
@@ -296,27 +290,20 @@ describe('running delegates strip', () => {
         seq: 1,
       });
     });
-    expand(r);
-    expect(
-      hasText(findAllHost(r.root, byTestId('delegate-strip-activity'))[0]!, 'active 2:0'),
-    ).toBe(true);
+    openSheet(r);
+    expect(hasText(rows(r)[0]!, 'active 2m')).toBe(true);
   });
 
-  it('lists running subagents with label and running time, and drops them when done', () => {
+  it('drops them from the line and the sheet when done', () => {
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('delegate-strip'))).toHaveLength(0);
     update('sub-1', 'draft the email', 'running', 1);
     update('sub-2', 'build the design', 'running', 2);
-    expand(r);
-    expect(findAllHost(r.root, byTestId('delegate-strip-item'))).toHaveLength(2);
-    expect(
-      hasText(findAllHost(r.root, byTestId('delegate-strip-item'))[0]!, 'draft the email'),
-    ).toBe(true);
-    expect(findAllHost(r.root, byTestId('delegate-strip-time'))[0]).toBeDefined();
+    openSheet(r);
     update('sub-1', 'draft the email', 'done', 3);
-    expect(findAllHost(r.root, byTestId('delegate-strip-item'))).toHaveLength(1);
+    expect(rows(r)).toHaveLength(1);
     update('sub-2', 'build the design', 'done', 4);
-    expect(findAllHost(r.root, byTestId('delegate-strip'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('status-line'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('status-sheet'))).toHaveLength(0);
   });
 
   it('shows "out of credit until <time>" for a parked subagent and running time again once it resumes', () => {
@@ -332,34 +319,18 @@ describe('running delegates strip', () => {
         seq: 1,
       });
     });
-    expand(r);
-    expect(
-      hasText(findAllHost(r.root, byTestId('delegate-strip-time'))[0]!, 'out of credit until'),
-    ).toBe(true);
+    openSheet(r);
+    expect(hasText(rows(r)[0]!, 'out of credit until')).toBe(true);
     update('sub-1', 'draft the email', 'running', 2);
-    expect(hasText(findAllHost(r.root, byTestId('delegate-strip-time'))[0]!, 'out of credit')).toBe(
-      false,
-    );
+    expect(hasText(rows(r)[0]!, 'out of credit')).toBe(false);
   });
 
-  it('shows a workers pill in the header while subagents run', () => {
-    const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('header-workers'))).toHaveLength(0);
-    update('sub-1', 'draft the email', 'running', 1);
-    update('sub-2', 'build the design', 'running', 2);
-    expect(hasText(findHost(r.root, byTestId('header-workers')), '2 workers')).toBe(true);
-    update('sub-1', 'draft the email', 'done', 3);
-    expect(hasText(findHost(r.root, byTestId('header-workers')), '1 worker')).toBe(true);
-    update('sub-2', 'build the design', 'done', 4);
-    expect(findAllHost(r.root, byTestId('header-workers'))).toHaveLength(0);
-  });
-
-  it('opens the read-only transcript from the strip', async () => {
+  it('opens the read-only transcript from the row', async () => {
     const r = renderRN(<ChatDetailScreen />);
     update('sub-1', 'draft the email', 'running', 1);
-    expand(r);
+    openSheet(r);
     await actAsync(async () => {
-      findHost(r.root, byTestId('delegate-strip-open')).props.onPress();
+      findHost(r.root, byTestId('status-delegate-open')).props.onPress();
       await flush();
     });
     expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
