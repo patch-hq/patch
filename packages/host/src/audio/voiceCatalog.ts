@@ -73,11 +73,15 @@ const isPricedCallModel = (id: string, ...described: (string | undefined)[]): bo
 /**
  * Models that cannot hold a text conversation: embeddings, speech in or out,
  * image and video generation, moderation and safety classifiers, realtime and
- * audio-only models, and completion-only ones. Price plays no part: a model
+ * audio-only models, completion-only ones, music generators, agent previews, search-only
+ * variants and the Responses-API-only codex and pro models. Price plays no part: a model
  * with no price in wire's `LOCAL_MODELS` is still offered (its calls cost "unknown").
  */
 const NOT_A_CHAT_MODEL =
-  /embed|tts|text-to-speech|speech|whisper|transcri|realtime|audio|live|image|imagen|dall-e|veo|sora|moderation|guard|safeguard|aqa|orpheus|instruct|davinci|babbage|robotics|genie|translat|deep-research|computer-use/i;
+  /embed|tts|text-to-speech|speech|whisper|transcri|realtime|audio|live|image|imagen|dall-e|veo|sora|moderation|guard|safeguard|aqa|orpheus|instruct|davinci|babbage|robotics|genie|translat|deep-research|computer-use|lyria|banana|antigravity|search|codex/i;
+
+/** OpenAI's pro models answer on the Responses API only, which the Local agent does not speak. */
+const OPENAI_RESPONSES_ONLY = /-pro(?:-\d|$)/;
 
 /**
  * The Local voice agent's models a provider's list holds: every one that can
@@ -89,8 +93,11 @@ export function localChatModels(
   listed: Iterable<{ id: string; label?: string | undefined }>,
 ): CatalogItem[] {
   const out: CatalogItem[] = [];
+  const seen = new Set<string>();
   for (const m of listed) {
-    if (NOT_A_CHAT_MODEL.test(m.id)) continue;
+    if (NOT_A_CHAT_MODEL.test(m.id) || seen.has(m.id)) continue;
+    if (provider === 'openai' && OPENAI_RESPONSES_ONLY.test(m.id)) continue;
+    seen.add(m.id);
     out.push({ id: m.id, label: localModelLabel(provider, m.id, m.label) });
   }
   return out.sort(byLabel);

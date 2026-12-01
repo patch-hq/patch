@@ -205,8 +205,8 @@ export function createChatVoice(deps: {
   sessionsOnChat: (chatId: string) => VoiceSessionLike[];
   /** One open session by id; undefined once it has closed. */
   sessionById?: (sessionId: string) => VoiceSessionLike | undefined;
-  /** The stored summary of a chat's messages before the last ones, or null when none is written yet. Never waits. */
-  storedSummary: (chatId: string) => string | null;
+  /** The summary of a chat's messages before the last ones: the stored one, or written now when the chat has none (the call waits for that). */
+  summaryForCall: (chatId: string) => Promise<string | null>;
   /** Finding, reading and naming the account's chats: find chats, chat status and switch chat. */
   lookup: ChatLookup;
   /** Deliver a message as `patch_send_to` does; resolves once the chat has it. */
@@ -426,8 +426,11 @@ export function createChatVoice(deps: {
   async function startContext(chatId: string): Promise<string> {
     const facts = daemon.voiceStartFacts(chatId, START_RECENT_MESSAGES);
     // Every open chat, from the server's registry: a call that cannot read it fails loudly.
-    const roster = await deps.lookup.openChatsRoster(chatId);
-    return `${startContextText(facts, deps.storedSummary(chatId), now())}\n\n${roster}`;
+    const [roster, summary] = await Promise.all([
+      deps.lookup.openChatsRoster(chatId),
+      deps.summaryForCall(chatId),
+    ]);
+    return `${startContextText(facts, summary, now())}\n\n${roster}`;
   }
 
   function chatNowLines(chatId: string): string[] {

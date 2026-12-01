@@ -19,7 +19,8 @@ import {
   voiceCatalogView,
   LOCAL_MODELS,
   localModelChoices,
-  localModelChoiceLabel,
+  localModelOptions,
+  snapshotAlias,
   localModelOf,
   setupVoice,
   hostedAgent,
@@ -393,7 +394,11 @@ describe('Local models from the providers’ own lists', () => {
       ['gpt-5.4-nano', false],
       ['gpt-6-luna', true],
     ]);
-    expect(localModelChoiceLabel(models[0]!)).toBe('OpenAI · gpt-5.4-nano (no longer offered)');
+    expect(localModelOptions(models)[0]).toEqual({
+      id: 'openai:gpt-5.4-nano',
+      label: 'gpt-5.4-nano (no longer offered)',
+      group: 'OpenAI',
+    });
   });
 
   test('a model with no price is offered under the provider’s own name', () => {
@@ -403,10 +408,46 @@ describe('Local models from the providers’ own lists', () => {
       chosen,
     );
     expect(models.map((m) => m.id)).toEqual(['gpt-6-luna', 'gpt-9-unpriced']);
-    expect(models.map((m) => localModelChoiceLabel(m))).toEqual([
-      'OpenAI · GPT-6 Luna',
-      'OpenAI · gpt-9-unpriced',
+    expect(localModelOptions(models).map((o) => [o.group, o.label])).toEqual([
+      ['OpenAI', 'GPT-6 Luna'],
+      ['OpenAI', 'gpt-9-unpriced'],
     ]);
+  });
+
+  test('a dated snapshot collapses into its alias, unless it is the stored choice', () => {
+    const list = host({
+      openai: listing('gpt-5.4-nano', 'gpt-5.4-nano-2026-03-17', 'gpt-4o', 'gpt-4o-2024-08-06'),
+    });
+    expect(localModelChoices(list, { openai: true }, chosen).models.map((m) => m.id)).toEqual([
+      'gpt-4o',
+      'gpt-5.4-nano',
+      'gpt-6-luna',
+    ]);
+    const snap = { provider: 'openai' as const, id: 'gpt-5.4-nano-2026-03-17' };
+    expect(
+      localModelChoices(list, { openai: true }, snap).models.map((m) => [m.id, m.offered]),
+    ).toEqual([
+      ['gpt-4o', true],
+      ['gpt-5.4-nano', true],
+      ['gpt-5.4-nano-2026-03-17', true],
+    ]);
+  });
+
+  test('a snapshot with no alias in the list stays, and a duplicate id shows once', () => {
+    const { models } = localModelChoices(
+      host({ openai: listing('gpt-6-luna', 'gpt-6-luna', 'gpt-4.1-2025-04-14') }),
+      { openai: true },
+      chosen,
+    );
+    expect(models.map((m) => m.id)).toEqual(['gpt-4.1-2025-04-14', 'gpt-6-luna']);
+  });
+
+  test('snapshotAlias reads the three date shapes and nothing else', () => {
+    expect(snapshotAlias('gpt-5.4-nano-2026-03-17')).toBe('gpt-5.4-nano');
+    expect(snapshotAlias('claude-sonnet-4-5-20250929')).toBe('claude-sonnet-4-5');
+    expect(snapshotAlias('antigravity-preview-05-2026')).toBe('antigravity-preview');
+    expect(snapshotAlias('gpt-5.4-nano')).toBeNull();
+    expect(snapshotAlias('gemini-2.5-flash')).toBeNull();
   });
 
   test('every model in the price table has a price', () => {

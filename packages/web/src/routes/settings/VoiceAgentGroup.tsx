@@ -18,14 +18,14 @@ import {
   voiceChoices,
   engineSetupLine,
   localModelChoices,
-  localModelChoiceLabel,
+  localModelOptions,
+  type GroupedCatalogItem,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
   hostedAgent,
   type HostedVoiceAgentProvider,
   type LocalSetup,
   voiceToneKey,
-  type CatalogItem,
   type CatalogProvider,
   type SliderControl,
   type SoundValue,
@@ -151,7 +151,7 @@ function CatalogSelect({
   onChange,
 }: {
   label: string;
-  items: CatalogItem[] | undefined;
+  items: GroupedCatalogItem[] | undefined;
   value: string | undefined;
   placeholder: string;
   disabled: boolean;
@@ -159,6 +159,18 @@ function CatalogSelect({
   onChange: (id: string) => void;
 }): JSX.Element {
   const list = items ?? [];
+  // Consecutive items of one group sit under one optgroup; the rest are plain options.
+  const runs: { group: string | undefined; items: GroupedCatalogItem[] }[] = [];
+  for (const i of list) {
+    const last = runs[runs.length - 1];
+    if (last && last.group === i.group) last.items.push(i);
+    else runs.push({ group: i.group, items: [i] });
+  }
+  const option = (i: GroupedCatalogItem): JSX.Element => (
+    <option key={i.id} value={i.id}>
+      {i.label}
+    </option>
+  );
   const missing = value !== undefined && items !== undefined && !list.some((i) => i.id === value);
   return (
     <select
@@ -174,11 +186,15 @@ function CatalogSelect({
       {value !== undefined && (items === undefined || missing) ? (
         <option value={value}>{missing ? `${value} (no longer offered)` : value}</option>
       ) : null}
-      {list.map((i) => (
-        <option key={i.id} value={i.id}>
-          {i.label}
-        </option>
-      ))}
+      {runs.map((r) =>
+        r.group === undefined ? (
+          r.items.map(option)
+        ) : (
+          <optgroup key={r.group} label={r.group}>
+            {r.items.map(option)}
+          </optgroup>
+        ),
+      )}
     </select>
   );
 }
@@ -594,7 +610,7 @@ function LocalAgentRows(): JSX.Element {
       >
         <CatalogSelect
           label="Answers with"
-          items={models.map((m) => ({ id: modelKey(m), label: localModelChoiceLabel(m) }))}
+          items={localModelOptions(models)}
           value={modelKey(local.model)}
           placeholder=""
           disabled={!loaded}

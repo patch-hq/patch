@@ -16,6 +16,8 @@ import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 export interface OptionPickerOption {
   id: string;
   label: string;
+  /** A heading the option sits under; shown once above each run of options sharing it. */
+  group?: string;
 }
 
 export function OptionPicker({
@@ -121,37 +123,53 @@ export function OptionPicker({
               </Text>
             ) : (
               <ScrollView>
-                {options.map((o) => {
+                {options.map((o, n) => {
                   const active = o.id === selectedId;
+                  const heading = o.group !== undefined && o.group !== options[n - 1]?.group;
                   return (
-                    <Pressable
-                      key={o.id}
-                      testID={`${testID}-option-${o.id === '' ? 'default' : o.id}`}
-                      onPress={() => {
-                        setOpen(false);
-                        onSelect(o.id);
-                      }}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        paddingVertical: space.sm,
-                        paddingHorizontal: space.md,
-                        backgroundColor: pressed ? colors.accentTint : 'transparent',
-                      })}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          color: active ? colors.leaf : colors.ink,
-                          fontFamily: fonts.body,
-                          flex: 1,
-                          fontSize: 15,
+                    <React.Fragment key={o.id}>
+                      {heading ? (
+                        <Text
+                          testID={`${testID}-group-${o.group}`}
+                          style={{
+                            color: colors.ink3,
+                            fontFamily: fonts.body,
+                            fontSize: textMin,
+                            paddingHorizontal: space.md,
+                            paddingTop: space.sm,
+                          }}
+                        >
+                          {o.group}
+                        </Text>
+                      ) : null}
+                      <Pressable
+                        testID={`${testID}-option-${o.id === '' ? 'default' : o.id}`}
+                        onPress={() => {
+                          setOpen(false);
+                          onSelect(o.id);
                         }}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          paddingVertical: space.sm,
+                          paddingHorizontal: space.md,
+                          backgroundColor: pressed ? colors.accentTint : 'transparent',
+                        })}
                       >
-                        {o.label}
-                      </Text>
-                      {active ? <Check size={16} color={colors.leaf} /> : null}
-                    </Pressable>
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            color: active ? colors.leaf : colors.ink,
+                            fontFamily: fonts.body,
+                            flex: 1,
+                            fontSize: 15,
+                          }}
+                        >
+                          {o.label}
+                        </Text>
+                        {active ? <Check size={16} color={colors.leaf} /> : null}
+                      </Pressable>
+                    </React.Fragment>
                   );
                 })}
               </ScrollView>

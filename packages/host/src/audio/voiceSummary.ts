@@ -4,11 +4,12 @@
 // ready on disk beside the chat, so a call has it at second 0 and never waits
 // on it.
 //
-// The host refreshes it after an agent turn ends on a chat that is active (not
-// hidden, not archived), debounced so a burst of turns makes one job, and only
-// when the chat has grown beyond what the stored summary covers. A failed job
-// is logged at error level and the stored summary stays as it was: the next
-// turn tries again, and no call is ever held up or shown a half-state.
+// The host refreshes it after an agent turn ends on a chat that is likely to be
+// called (active, and pinned, the Manager, or called in the last 7 days),
+// debounced so a burst of turns makes one job, and only when the chat has grown
+// beyond what the stored summary covers. Any other chat gets its summary
+// written when a call starts on it, and that call waits only if none exists.
+// A failed job is logged at error level and the stored summary stays as it was.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,6 +30,9 @@ const PER_MESSAGE_CHARS = 3_000;
 
 /** A turn ending starts this wait; another turn ending inside it restarts it, so a burst makes one job. */
 export const SUMMARY_DEBOUNCE_MS = 60_000;
+
+/** A chat called within this long ago is kept ready, like a pinned one. */
+export const SUMMARY_CALLED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function summaryPrompt(earlier: StartMessage[]): string {
   const lines: string[] = [];
@@ -131,6 +135,8 @@ export interface VoiceSummariesDeps {
   dirForChat(chatId: string): string;
   /** True while the chat is active: on this host, not hidden, not archived. */
   isActive(chatId: string): boolean;
+  /** True for a chat likely to be called: pinned, the Manager, or called in the last 7 days. */
+  isLikelyCalled(chatId: string): boolean;
   /** The chat's messages before the recent window, oldest first. */
   earlier(chatId: string): StartMessage[];
   write(chatId: string, earlier: StartMessage[]): Promise<WrittenSummary>;
@@ -141,10 +147,14 @@ export interface VoiceSummariesDeps {
 }
 
 export interface VoiceSummaries {
-  /** The stored summary of the chat, or null when none has been written yet. Never waits. */
-  read(chatId: string): string | null;
   /** An agent turn ended on the chat: refresh its summary after the debounce. */
   turnEnded(chatId: string): void;
+  /**
+   * A call is starting on the chat: its stored summary, or when none exists
+   * the one written now (the call waits for it). Null when the chat has no
+   * earlier messages or the write failed (logged at error).
+   */
+  forCall(chatId: string): Promise<string | null>;
   /** Stop every pending refresh (host shutdown). */
   stop(): void;
 }
@@ -154,7 +164,7 @@ export function createVoiceSummaries(deps: VoiceSummariesDeps): VoiceSummaries {
   const setTimer = deps.setTimer ?? ((cb, ms) => setTimeout(cb, ms));
   const clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t));
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  const running = new Set<string>();
+  const running = new Map<string, Promise<void>>();
   /** A turn ended while a job was running: go again once it is done. */
   const again = new Set<string>();
 
@@ -197,18 +207,13 @@ export function createVoiceSummaries(deps: VoiceSummariesDeps): VoiceSummaries {
     renameSync(tmp, path);
   }
 
-  async function refresh(chatId: string): Promise<void> {
-    if (running.has(chatId)) {
-      again.add(chatId);
-      return;
-    }
-    if (!deps.isActive(chatId)) return;
-    const earlier = deps.earlier(chatId);
-    if (earlier.length === 0) return;
+  /** Write and store the summary of `earlier`; logs how long it took and what it cost. */
+  async function write(
+    chatId: string,
+    earlier: StartMessage[],
+    trigger: 'turn' | 'call',
+  ): Promise<void> {
     const lastAt = earlier[earlier.length - 1]!.at;
-    const stored = readStored(chatId);
-    if (stored && stored.earlierCount === earlier.length && stored.lastAt === lastAt) return;
-    running.add(chatId);
     const startedAt = now();
     try {
       const written = await deps.write(chatId, earlier);
@@ -221,6 +226,7 @@ export function createVoiceSummaries(deps: VoiceSummariesDeps): VoiceSummaries {
       deps.logger.info(
         {
           chatId,
+          trigger,
           ms: now() - startedAt,
           chars: written.text.length,
           messages: earlier.length,
@@ -230,9 +236,27 @@ export function createVoiceSummaries(deps: VoiceSummariesDeps): VoiceSummaries {
       );
     } catch (err) {
       deps.logger.error(
-        { chatId, err: (err as Error).message },
+        { chatId, trigger, ms: now() - startedAt, err: (err as Error).message },
         'voice summary: could not refresh, the stored summary stays as it was',
       );
+    }
+  }
+
+  async function refresh(chatId: string): Promise<void> {
+    if (running.has(chatId)) {
+      again.add(chatId);
+      return;
+    }
+    if (!deps.isActive(chatId) || !deps.isLikelyCalled(chatId)) return;
+    const earlier = deps.earlier(chatId);
+    if (earlier.length === 0) return;
+    const lastAt = earlier[earlier.length - 1]!.at;
+    const stored = readStored(chatId);
+    if (stored && stored.earlierCount === earlier.length && stored.lastAt === lastAt) return;
+    const job = write(chatId, earlier, 'turn');
+    running.set(chatId, job);
+    try {
+      await job;
     } finally {
       running.delete(chatId);
       if (again.delete(chatId)) schedule(chatId);
@@ -251,13 +275,30 @@ export function createVoiceSummaries(deps: VoiceSummariesDeps): VoiceSummaries {
   }
 
   return {
-    read(chatId) {
-      return readStored(chatId)?.text ?? null;
-    },
     turnEnded(chatId) {
-      // Only active chats are kept ready: a hidden or archived one is not called.
-      if (!deps.isActive(chatId)) return;
+      // Only chats likely to be called are kept ready; the rest are written when a call starts.
+      if (!deps.isActive(chatId) || !deps.isLikelyCalled(chatId)) return;
       schedule(chatId);
+    },
+    async forCall(chatId) {
+      const stored = readStored(chatId);
+      if (stored) return stored.text;
+      // A refresh already writing it: wait for that one rather than start a second.
+      const inFlight = running.get(chatId);
+      if (inFlight) {
+        await inFlight;
+        return readStored(chatId)?.text ?? null;
+      }
+      const earlier = deps.earlier(chatId);
+      if (earlier.length === 0) return null;
+      const job = write(chatId, earlier, 'call');
+      running.set(chatId, job);
+      try {
+        await job;
+      } finally {
+        running.delete(chatId);
+      }
+      return readStored(chatId)?.text ?? null;
     },
     stop() {
       for (const t of timers.values()) clearTimer(t);

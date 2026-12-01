@@ -148,7 +148,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
       peekChat: async () => ({}),
     }),
     endCall: (sessionId) => server!.endSession(sessionId),
-    storedSummary: () => 'caught up on the first two messages',
+    summaryForCall: async () => 'caught up on the first two messages',
     ledger: createVoiceLedger(join(home, 'voice-usage.jsonl')),
     logger: silent,
     onCosted: () => undefined,
