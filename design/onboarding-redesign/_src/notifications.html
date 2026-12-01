@@ -1,0 +1,13 @@
+
+    <div id="root"><div class="app-shell bare" data-testid="app-shell-bare" style="height: 100vh;"><div class="welcome" data-testid="welcome" data-step="notifications"><div class="welcome-drag"></div><main class="welcome-card"><ol class="welcome-dots" data-testid="welcome-dots" aria-label="Step 4 of 6"><li class="done"></li><li class="done"></li><li class="done"></li><li class="done"></li><li class=""></li><li class=""></li></ol><section class="welcome-step" data-testid="welcome-notifications"><h1>Get told when a chat needs you</h1><p class="welcome-lead">Patch can notify you when an agent finishes or is waiting for an answer. macOS will ask you to allow this.</p><div class="welcome-footer"><button type="button" class="welcome-back" data-testid="welcome-back">Back</button><button type="button" class="welcome-skip" data-testid="welcome-skip">Not now</button><button type="button" class="welcome-primary" data-testid="welcome-next">Turn on notifications</button></div></section></main></div></div></div>
+    <!--
+      DEV-ONLY visual harness. Mounts the REAL Sidebar + ChatRoute components
+      against hydrated mock stores so the spec/06 presentational behaviours
+      (Channels section collapsed by default; Speakers read-only
+      mirror composer) can be verified in a real browser with a screenshot,
+      without standing up the full server+host+pairing stack. Not part of the
+      production bundle (only `index.html` is the app entry).
+    -->
+    <script type="module" src="/app/src/dev-harness.tsx"></script>
+  
+
