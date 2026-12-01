@@ -35,6 +35,15 @@ describe('ChatLogStore.searchMessages', () => {
     expect(fresh.searchMessages('nope', terms('boiler'))).toBeNull();
   });
 
+  it('hasRecord answers from the file without loading the transcript', () => {
+    const store = new ChatLogStore({ dataDir: dir, logger });
+    store.commit(msg('c1', 0, 'user', 'boiler'));
+    const fresh = new ChatLogStore({ dataDir: dir, logger });
+    expect(fresh.hasRecord('c1')).toBe(true);
+    expect(fresh.hasRecord('nope')).toBe(false);
+    expect((fresh as unknown as { chats: Map<string, unknown> }).chats.has('c1')).toBe(false);
+  });
+
   it('dates each snippet with the message’s own createdAt', () => {
     const store = new ChatLogStore({ dataDir: dir, logger });
     store.commit({ ...msg('c1', 0, 'user', 'boiler'), createdAt: 1_700_000_000_123 } as WireEvent);

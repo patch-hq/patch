@@ -715,6 +715,19 @@ export class ChatLogStore {
     return join(this.dir as string, `${fileName(chatId)}.jsonl`);
   }
 
+  /** True when the server holds a record for the chat, without reading it. */
+  hasRecord(chatId: string): boolean {
+    const held = this.chats.get(chatId);
+    if (held && held.size > 0) return true;
+    if (this.dir === null) return false;
+    try {
+      return statSync(this.pathOf(chatId)).size > 0;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw err;
+    }
+  }
+
   /** True when the server holds anything for the chat. */
   has(chatId: string): boolean {
     return this.load(chatId).size > 0;

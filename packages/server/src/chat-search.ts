@@ -4,13 +4,11 @@
 // A chat the server holds no transcript for is searched by metadata only, and
 // the answer says how many those were, so a miss is never read as "not there".
 
-import { folderName } from '@patch/wire';
+import { folderName, parseSearchQuery } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import type { ChatLogStore } from './chat-log-store.js';
 
 export const SEARCH_DEFAULT_LIMIT = 20;
-const EXCERPTS_PER_CHAT = 3;
-const EXCERPT_RADIUS = 80;
 
 export type SearchField = 'name' | 'folder' | 'summary' | 'messages';
 
@@ -33,12 +31,6 @@ export interface ChatSearchAnswer {
   chatsWithoutLog: number;
 }
 
-function excerptOf(text: string, at: number, len: number): string {
-  const start = Math.max(0, at - EXCERPT_RADIUS);
-  const end = Math.min(text.length, at + len + EXCERPT_RADIUS);
-  return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
-}
-
 /**
  * Reading a transcript is synchronous, so a search across a large account would
  * hold the server's event loop for seconds, and every live call relayed through
@@ -49,7 +41,8 @@ export async function searchChats(
   query: string,
   limit: number = SEARCH_DEFAULT_LIMIT,
 ): Promise<ChatSearchAnswer> {
-  const needle = query.toLowerCase();
+  const terms = parseSearchQuery(query);
+  const needle = terms.join(' ');
   const hits: Array<ChatSearchResult & { score: number; active: boolean }> = [];
   let chatsWithoutLog = 0;
   for (const chat of deps.chatRegistry.list({
@@ -63,25 +56,20 @@ export async function searchChats(
     if (chat.folder.toLowerCase().includes(needle)) matchedIn.push('folder');
     if (chat.statusSummary?.toLowerCase().includes(needle)) matchedIn.push('summary');
     const excerpts: ChatSearchResult['excerpts'] = [];
-    if (!deps.chatLogStore.has(chat.chatId)) {
+    if (!deps.chatLogStore.hasRecord(chat.chatId)) {
       chatsWithoutLog += 1;
     } else {
-      let messageHits = 0;
-      for (const ev of deps.chatLogStore.read(chat.chatId, -1)) {
-        if (ev.type !== 'chat.message') continue;
-        const at = ev.content.toLowerCase().indexOf(needle);
-        if (at < 0) continue;
-        messageHits += 1;
-        if (excerpts.length < EXCERPTS_PER_CHAT) {
-          excerpts.push({
-            seq: ev.seq,
-            role: ev.role,
-            text: excerptOf(ev.content, at, needle.length),
-            ts: typeof ev.createdAt === 'number' ? ev.createdAt : null,
-          });
-        }
+      // Incremental, cached per file: never loads a whole transcript.
+      const found = deps.chatLogStore.searchMessages(chat.chatId, terms);
+      if (found) {
+        matchedIn.push('messages');
+        excerpts.push({
+          seq: found.snippet.seq ?? -1,
+          role: found.snippet.role,
+          text: found.snippet.text,
+          ts: found.snippet.createdAt,
+        });
       }
-      if (messageHits > 0) matchedIn.push('messages');
     }
     if (matchedIn.length === 0) continue;
     hits.push({
