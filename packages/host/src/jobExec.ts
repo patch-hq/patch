@@ -21,7 +21,7 @@
 // nothing.
 
 import { tailCodePoints } from '@patch/wire';
-import { type ChildProcess, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import {
   closeSync,
   existsSync,
@@ -41,7 +41,7 @@ import { z } from 'zod';
 import type { JobExecRequestEvent, WireEvent } from '@patch/wire';
 import { SCRIPT_ACTION_OUTPUT_LIMIT } from '@patch/wire/jobs';
 import { expandHome } from './expandHome.js';
-import { defaultBootTime, defaultIsAlive, defaultProcessStart } from './watch.js';
+import { DetachedProcesses, readExitCode } from './detachedProcess.js';
 import { inWorkSlice } from './workSlice.js';
 
 /**
@@ -52,13 +52,6 @@ import { inWorkSlice } from './workSlice.js';
  */
 const HELD_BYTES = 64 * 1024;
 const DEFAULT_POLL_MS = 1_000;
-
-/**
- * Runs the command, then records its exit code in a sidecar file. If the whole
- * group is killed (a timeout, a reboot) the wrapper dies with it and no sidecar
- * appears; that absence is how a killed run is told from a finished one.
- */
-const WRAPPER = 'f="$1"; shift; "$@"; c=$?; echo $c > "$f.tmp" && mv "$f.tmp" "$f"; exit $c';
 
 /** A script run in flight, persisted at `<runDir>/<key>.json`. */
 export const JobRunRecord = z
@@ -129,9 +122,7 @@ function keyOf(fireId: string): string {
 
 export class JobRuns {
   private readonly now: () => number;
-  private readonly isAlive: (pid: number) => boolean;
-  private readonly processStart: (pid: number) => string | undefined;
-  private readonly bootTime: () => number | undefined;
+  private readonly detached: DetachedProcesses;
   /** Runs this process started: their exit arrives as an event. */
   private readonly live = new Map<string, ChildProcess>();
   /** Runs a previous host started: only their pid is known, so they are polled. */
@@ -141,9 +132,11 @@ export class JobRuns {
 
   constructor(private readonly deps: JobRunsDeps) {
     this.now = deps.now ?? Date.now;
-    this.isAlive = deps.isAlive ?? defaultIsAlive;
-    this.processStart = deps.processStart ?? defaultProcessStart;
-    this.bootTime = deps.bootTime ?? defaultBootTime;
+    this.detached = new DetachedProcesses({
+      ...(deps.isAlive ? { isAlive: deps.isAlive } : {}),
+      ...(deps.processStart ? { processStart: deps.processStart } : {}),
+      ...(deps.bootTime ? { bootTime: deps.bootTime } : {}),
+    });
   }
 
   private paths(key: string): {
@@ -263,7 +256,9 @@ export class JobRuns {
     const errFd = openSync(p.err, 'a');
     let child: ChildProcess;
     try {
-      child = spawn('/bin/sh', ['-c', WRAPPER, 'sh', p.exit, launch.command, ...launch.args], {
+      child = this.detached.launch({
+        argv: [launch.command, ...launch.args],
+        exitFile: p.exit,
         cwd: folder,
         env: {
           ...process.env,
@@ -272,9 +267,6 @@ export class JobRuns {
           PATCH_FIRE_ID: event.fireId,
           ...payloadEnv,
         },
-        // Its own process group: the host can kill the whole run on a timeout,
-        // and the host's own exit reaches none of it.
-        detached: true,
         stdio: ['ignore', outFd, errFd],
       });
     } finally {
@@ -291,7 +283,7 @@ export class JobRuns {
       refuse(`command failed: ${err.message}`);
     });
     if (child.pid === undefined) return; // the 'error' event reports it
-    const pidStart = this.processStart(child.pid);
+    const pidStart = this.detached.startOf(child.pid);
     const rec: JobRunRecord = {
       jobId: event.jobId,
       fireId: event.fireId,
@@ -364,7 +356,7 @@ export class JobRuns {
         this.adopted.delete(key);
         continue;
       }
-      if (this.isOurs(rec)) {
+      if (this.detached.isOurs(rec)) {
         if (!rec.timedOut && this.now() - rec.startedAt > rec.timeoutMs) this.timeOut(rec);
         continue;
       }
@@ -375,11 +367,6 @@ export class JobRuns {
       clearInterval(this.poll);
       this.poll = undefined;
     }
-  }
-
-  private isOurs(rec: JobRunRecord): boolean {
-    if (!this.isAlive(rec.pid)) return false;
-    return rec.pidStart === undefined || this.processStart(rec.pid) === rec.pidStart;
   }
 
   private armDeadline(rec: JobRunRecord): void {
@@ -401,14 +388,12 @@ export class JobRuns {
     const key = keyOf(rec.fireId);
     this.deadlines.delete(key);
     const child = this.live.get(key);
-    const alive = child ? child.exitCode === null && child.signalCode === null : this.isOurs(rec);
+    const alive = child
+      ? child.exitCode === null && child.signalCode === null
+      : this.detached.isOurs(rec);
     if (!alive) return;
     this.write({ ...rec, timedOut: true });
-    try {
-      process.kill(-rec.pid, 'SIGKILL');
-    } catch {
-      // Already gone.
-    }
+    this.detached.killGroup(rec, child);
   }
 
   /** The run has ended: report it once and forget it. */
@@ -419,8 +404,7 @@ export class JobRuns {
     const p = this.paths(key);
     const stdout = readTail(p.out);
     const stderr = readTail(p.err);
-    const sidecar = existsSync(p.exit) ? Number.parseInt(readFileSync(p.exit, 'utf8'), 10) : NaN;
-    const exitCode = Number.isNaN(sidecar) ? null : sidecar;
+    const exitCode = readExitCode(p.exit) ?? null;
     let error: string | undefined;
     if (rec.timedOut) error = `command killed after its ${rec.timeoutMs}ms timeout`;
     else if (exitCode !== null && exitCode !== 0) error = `command failed: exit code ${exitCode}`;
@@ -451,8 +435,7 @@ export class JobRuns {
   }
 
   private cause(rec: JobRunRecord): string {
-    const boot = this.bootTime();
-    if (boot !== undefined && boot > rec.startedAt)
+    if (this.detached.rebootedSince(rec.startedAt))
       return process.platform === 'darwin' ? 'the Mac restarted' : 'the machine restarted';
     return 'its process was killed while the host was down';
   }

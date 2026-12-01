@@ -201,6 +201,7 @@ describe('a durable turn', () => {
     const second = new DurableTurn({
       config: cfg,
       chatId: 'c3',
+      localId: 'L3',
       attach: { consumed: null },
       log,
     });
@@ -228,7 +229,13 @@ describe('a durable turn', () => {
     writeFileSync(join(cwd, 'go'), '');
     for (let i = 0; i < 200 && inspectTurn(cfg, 'c3w')?.state !== 'exited'; i++) await sleep(25);
 
-    const second = new DurableTurn({ config: cfg, chatId: 'c3w', attach: { consumed: null }, log });
+    const second = new DurableTurn({
+      config: cfg,
+      chatId: 'c3w',
+      localId: 'L3w',
+      attach: { consumed: null },
+      log,
+    });
     const proc = second.spawn({ ...spawnOpts, cwd });
     const d2 = drive(proc);
     d2.send(initialize('NEW'));
@@ -499,7 +506,13 @@ describe('runner protocol version', () => {
       JSON.stringify({ pid: process.pid, protocol: 999, claudePid: null }),
     );
     writeFileSync(join(dir, 's'), '');
-    const turn = new DurableTurn({ config: cfg, chatId: 'p3', attach: { consumed: null }, log });
+    const turn = new DurableTurn({
+      config: cfg,
+      chatId: 'p3',
+      localId: 'Lp3',
+      attach: { consumed: null },
+      log,
+    });
     expect(() => turn.spawn({ ...spawnOpts, cwd })).toThrow(/protocol 999/);
   });
 });

@@ -142,11 +142,10 @@ describe('resuming a turn that outlived the host', () => {
     },
   );
 
-  // A job-fired chat's first turn is its spawn prompt, which carries no
-  // localId. 2026-11-05: the re-send was given a fresh random id, the marker
-  // (undefined) never matched it, and the reattach was dropped as stale — eight
-  // times, each cutting the turn off.
-  it('reattaches to a spawn-prompt turn that has no localId', async () => {
+  // A job-fired chat's first turn is its spawn prompt. It is given its id when
+  // it is accepted, the same on the owed-turn record and in the turn directory,
+  // so a restart matches it like any other turn.
+  it('reattaches to a spawn-prompt turn by the id it was accepted under', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
     const cfg: DurableTurnConfig = {
@@ -161,7 +160,9 @@ describe('resuming a turn that outlived the host', () => {
     const first = host(home, firstBackend, cfg);
     const chatId = await first.daemon.spawnChat({ folder, prompt: 'job prompt' });
     await tick();
-    leaveTurn(cfg, chatId, undefined, 'live', { offset: 7, envelopes: -1 });
+    const owedId = first.metaStore.read(chatId)?.pendingTurns?.[0]?.localId;
+    expect(owedId).toBeDefined();
+    leaveTurn(cfg, chatId, owedId, 'live', { offset: 7, envelopes: -1 });
 
     const seen: SdkRunOptions[] = [];
     const second = host(
@@ -178,6 +179,7 @@ describe('resuming a turn that outlived the host', () => {
     await tick(60);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.prompt).toBe('job prompt');
+    expect(seen[0]?.durableTurn?.localId).toBe(owedId);
     expect(seen[0]?.durableTurn?.attach).toEqual({ consumed: { offset: 7, envelopes: -1 } });
   });
 
