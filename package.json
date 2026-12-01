@@ -12,6 +12,8 @@
     "lint": "turbo run lint",
     "test": "turbo run test --concurrency=1 --env-mode=loose",
     "test:e2e": "pnpm --filter @patch/server exec vitest run test/e2e",
+    "// test:realstack": "The real-stack restart checklist (packages/server/test/realstack): a real server and host as separate OS processes, a scripted fake claude, faults injected (SIGKILL, SIGSTOP, held acks). A standing acceptance list — expected to fail until the work it checks lands, so it is NOT part of verify. Prints a pass/fail table with evidence and writes .report/report.md.",
+    "test:realstack": "node scripts/realstack.mjs",
     "test:integration": "pnpm --filter @patch/web test:integration",
     "mock-check": "node scripts/mock-check.mjs",
     "test:scripts": "node --test scripts/*.test.mjs",
