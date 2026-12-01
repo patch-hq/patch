@@ -20111,7 +20111,7 @@ a.drop-target,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-min);
   font-weight: 500;
   color: var(--accent-strong);
   background: var(--accent-tint);
@@ -20156,7 +20156,7 @@ a.drop-target,
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 13px;
+  font-size: var(--text-min);
   font-weight: 600;
   background: var(--accent-tint);
   color: var(--accent-strong);
@@ -20196,7 +20196,7 @@ a.drop-target,
 }
 .machine-copy-btn {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-min);
   font-weight: 500;
   padding: 6px 10px;
   border-radius: 7px;
