@@ -109,8 +109,8 @@ describe('running tool call', () => {
     } as never);
     useChatStore.getState().applyEvent({ ...call, startedAt: NOW - 5_000 });
     renderChat();
-    expect(screen.getByTestId('tool-running-elapsed').textContent).toBe('5s');
-    expect(screen.getByTestId('tool-running-turn').textContent).toBe('working for 25m 00s');
+    expect(screen.getByTestId('tool-running-elapsed').textContent).toBe('this step 5s');
+    expect(screen.getByTestId('tool-running-turn').textContent).toBe('whole turn 25m 00s');
   });
 
   it('shows the spinner but no clock when the start time is unknown', () => {

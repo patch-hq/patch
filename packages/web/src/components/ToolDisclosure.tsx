@@ -56,10 +56,13 @@ function ToolRunning({
   return (
     <span className="tool-running" data-testid="tool-running">
       {since !== undefined ? (
-        <span data-testid="tool-running-elapsed">{formatElapsed(since, now)}</span>
+        <span data-testid="tool-running-elapsed">
+          {turnSince !== undefined ? 'this step ' : ''}
+          {formatElapsed(since, now)}
+        </span>
       ) : null}
       {turnSince !== undefined ? (
-        <span data-testid="tool-running-turn">working for {formatElapsed(turnSince, now)}</span>
+        <span data-testid="tool-running-turn">whole turn {formatElapsed(turnSince, now)}</span>
       ) : null}
     </span>
   );

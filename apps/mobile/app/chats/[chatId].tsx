@@ -1909,9 +1909,10 @@ function ToolElapsed({
       testID="tool-running-elapsed"
       style={{ ...typography.meta, color: colors.ink3, marginLeft: space.sm }}
     >
+      {turnSince !== undefined ? 'this step ' : ''}
       {formatToolElapsed(since, now)}
       {turnSince !== undefined ? (
-        <Text testID="tool-running-turn"> · working for {formatToolElapsed(turnSince, now)}</Text>
+        <Text testID="tool-running-turn"> · whole turn {formatToolElapsed(turnSince, now)}</Text>
       ) : null}
     </Text>
   );
