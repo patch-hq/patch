@@ -245,6 +245,7 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
     if (u === '/api/settings') {
       return json({
         preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+        devices: [],
       });
     }
     return json({});
