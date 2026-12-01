@@ -130,13 +130,6 @@ export const CLIENT_TOO_OLD_REASON = 'client too old, update';
  */
 export const CLOSE_SERVER_RESTARTING = 4503;
 
-/**
- * Server closes a host's link because it would not record a frame from the host's
- * outbox (a conflict with the record, a thread the host does not own). The frame
- * is not acknowledged, so the host keeps it and says why in its own log.
- */
-export const CLOSE_RECORD_REFUSED = 4505;
-
 /** Close reason for CLOSE_SERVER_RESTARTING; carries the version when it is known. */
 export function restartingReason(version?: string | null): string {
   return version ? `server restarting into ${version}` : 'server restarting';
@@ -467,6 +460,9 @@ export const ChatErrorCode = z.enum([
   // spec/01 § Host inbox — the server could not write a message to its disk, so
   // it did not accept it. Nothing was sent; the sender may try again.
   'input_not_saved',
+  // spec/01 § Host outbox — the server would not record an entry a host sent for this
+  // chat; it was set aside in the server's dead-letter file and the chat carries on.
+  'record_refused',
 ]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 

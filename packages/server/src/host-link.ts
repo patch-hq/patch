@@ -19,7 +19,6 @@ import { HOST_PING_INTERVAL_MS, HOST_SILENCE_TIMEOUT_MS } from './host-away.js';
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
 import {
-  CLOSE_RECORD_REFUSED,
   decode,
   encode,
   heldMessageExpiredText,
@@ -60,9 +59,10 @@ export interface HostLink {
   /**
    * Send an event to ONE named host. An inbox event (`isInboxEvent`) is written
    * to the server's disk first and throws if that fails; any other event is sent
-   * now, or logged as not sent when the host is not linked.
+   * now. Returns whether it went (or is held): false means it was not sent
+   * because the host is not linked, and the caller says so to whoever asked.
    */
-  sendTo(hostId: string, surfaceId: string, event: WireEvent): void;
+  sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
   onHostStatus(handler: (hostId: string, status: 'online' | 'offline') => void): () => void;
   /**
@@ -70,7 +70,7 @@ export interface HostLink {
    * frame names, else the host the frame's chat lives on, else the host
    * running the Manager.
    */
-  send(surfaceId: string, event: WireEvent): void;
+  send(surfaceId: string, event: WireEvent): boolean;
   /**
    * Subscribe to events arriving from any host. The handler is told WHICH
    * host sent the frame — a cross-host relay has to know the source to avoid
@@ -359,13 +359,50 @@ export class InboundHostLink implements HostLink {
       ackTimer = setTimeout(sendAck, OUTBOX_ACK_DELAY_MS);
       ackTimer.unref();
     };
-    /** A frame the server would not take: said loudly, not acknowledged, link closed. */
-    const refuse = (why: string, extra: Record<string, unknown>): void => {
+    /**
+     * A frame the record would not take, set aside whole in the host's dead-letter
+     * file and said loudly, in the chat it was about. Only that frame is refused:
+     * its position is acknowledged so the host's outbox moves on, and nothing else
+     * on the link is touched. A link closed over one bad frame would be redialled
+     * and refused again, taking every other chat of the host down with it.
+     */
+    const setAside = (
+      why: string,
+      position: number,
+      raw: unknown,
+      event: WireEvent | null,
+    ): void => {
       this.opts.logger.error(
-        { hostId, ...extra },
-        `host frame refused (${why}); not acknowledging and closing the link`,
+        { hostId, position, type: event?.type, why },
+        'host frame refused: set aside in the dead-letter file and acknowledged, the host carries on',
       );
-      socket.close(CLOSE_RECORD_REFUSED, why.slice(0, 120));
+      try {
+        this.opts.ingest.deadLetter(hostId, position, raw, why);
+      } catch (err) {
+        // Not on disk: it must not be acknowledged, or it is lost without a trace.
+        this.opts.logger.error(
+          { err: (err as Error).message, hostId, position },
+          'host frame refused and could not be set aside; not acknowledging, dropping the link',
+        );
+        socket.close(1011, 'dead-letter write failed');
+        return;
+      }
+      const chatId = (event as { chatId?: unknown } | null)?.chatId;
+      if (typeof chatId === 'string' && chatId.length > 0) {
+        const notice: WireEvent = {
+          type: 'chat.error',
+          chatId,
+          error: {
+            code: 'record_refused',
+            message: `The server would not record an entry from ${this.opts.hostName?.(hostId) ?? hostId} (${why}). It was set aside and the chat carries on.`,
+          },
+          seq: OUT_OF_BAND_SEQ,
+        };
+        fanOut(this.eventHandlers, notice, null, (err) =>
+          this.opts.logger.error({ err: err.message, type: notice.type }, 'event handler threw'),
+        );
+      }
+      noteRecorded(position);
     };
 
     socket.on('close', () => {
@@ -380,12 +417,12 @@ export class InboundHostLink implements HostLink {
       const buf = Array.isArray(raw) ? Buffer.concat(raw) : (raw as Buffer);
       let event: WireEvent;
       let outboxPosition: number | null = null;
+      let rawInner: unknown = null;
       try {
         event = decode(buf);
         if (event.type === 'host.outbox') {
-          // The wrapped event is a frame in its own right: validated as one.
           outboxPosition = event.position;
-          event = decode(JSON.stringify(event.event));
+          rawInner = event.event;
         }
       } catch (err) {
         this.opts.logger.warn(
@@ -394,6 +431,22 @@ export class InboundHostLink implements HostLink {
         );
         return;
       }
+      if (outboxPosition !== null) {
+        // The wrapped event is a frame in its own right: validated as one.
+        try {
+          event = decode(JSON.stringify(rawInner));
+        } catch (err) {
+          if (this.opts.ingest.alreadyTaken(hostId, outboxPosition)) noteRecorded(outboxPosition);
+          else
+            setAside(
+              `not a valid frame: ${(err as Error).message}`,
+              outboxPosition,
+              rawInner,
+              null,
+            );
+          return;
+        }
+      }
       if (event.type === 'host.inbox_ack') {
         this.opts.inbox.ack(hostId, event.epoch, event.through);
         return;
@@ -401,8 +454,12 @@ export class InboundHostLink implements HostLink {
       if (outboxPosition === null) {
         if (isOutboxEvent(event)) {
           // The outbox is the only way a transcript event reaches the record
-          // (spec/01 § Host outbox): one sent bare would be kept by nobody.
-          refuse('transcript event outside the outbox', { type: event.type });
+          // (spec/01 § Host outbox): one sent bare would be kept by nobody. It has
+          // no position to acknowledge; it is refused and the link carries on.
+          this.opts.logger.error(
+            { hostId, type: event.type },
+            'host sent a transcript event outside its outbox; refused',
+          );
           return;
         }
         this.handleHostFrame(event, hostId);
@@ -416,7 +473,7 @@ export class InboundHostLink implements HostLink {
       }
       const verdict = this.handleHostFrame(event, hostId);
       if (verdict !== 'taken') {
-        refuse(verdict, { type: event.type, position: outboxPosition });
+        setAside(verdict, outboxPosition, event, event);
         return;
       }
       noteRecorded(outboxPosition);
@@ -489,18 +546,16 @@ export class InboundHostLink implements HostLink {
     );
   }
 
-  send(surfaceId: string, event: WireEvent): void {
+  send(surfaceId: string, event: WireEvent): boolean {
     const named = (event as { hostId?: unknown }).hostId;
     if (typeof named === 'string' && named.length > 0) {
-      this.sendTo(named, surfaceId, event);
-      return;
+      return this.sendTo(named, surfaceId, event);
     }
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string' && chatId.length > 0) {
       const host = this.opts.resolveChatHost?.(chatId) ?? null;
       if (host !== null && host.length > 0) {
-        this.sendTo(host, surfaceId, event);
-        return;
+        return this.sendTo(host, surfaceId, event);
       }
       // The server does not know this chat's host. With ONE host ever registered
       // the Manager-host answer below IS that chat's host. With more, a guess can
@@ -510,7 +565,8 @@ export class InboundHostLink implements HostLink {
       const registered = this.opts.registeredHostIds?.() ?? [];
       if (registered.length > 1) {
         this.tellChatHostUnknown(chatId, surfaceId, event);
-        return;
+        // The surface was told in the chat already.
+        return true;
       }
     }
     const fallback = this.hostId();
@@ -519,9 +575,9 @@ export class InboundHostLink implements HostLink {
         { type: event.type, surfaceId },
         'host-link: no host to route this frame to; not sent',
       );
-      return;
+      return false;
     }
-    this.sendTo(fallback, surfaceId, event);
+    return this.sendTo(fallback, surfaceId, event);
   }
 
   /**
@@ -580,7 +636,7 @@ export class InboundHostLink implements HostLink {
     }
   }
 
-  sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
+  sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
     const link = this.linkFor(hostId);
     if (isInboxEvent(event)) {
       // On disk before anyone is told it was accepted. A throw here means it was
@@ -595,16 +651,17 @@ export class InboundHostLink implements HostLink {
       ) {
         this.opts.onHeld?.(event.chatId, event.localId);
       }
-      return;
+      return true;
     }
     if (link.socket && link.status === 'online') {
       link.socket.send(encode(event));
-      return;
+      return true;
     }
     this.opts.logger.warn(
       { hostId, surfaceId, type: event.type },
       'host-link: host not linked; frame not sent',
     );
+    return false;
   }
 
   onEvent(handler: HostEventHandler): () => void {

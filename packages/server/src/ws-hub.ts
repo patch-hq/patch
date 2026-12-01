@@ -98,6 +98,17 @@ function closeSide(socket: WebSocket, code: number): 'server' | 'peer' | 'transp
   return code === 1006 ? 'transport' : 'peer';
 }
 
+/** Requests about a live turn: sent now or not at all, and the sender is told which. */
+const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
+  'chat.stop_request',
+  'chat.continue_request',
+  'chat.tool_cancel_request',
+  'chat.unqueue_request',
+  'chat.resume_now_request',
+  'chat.promote_request',
+  'chat.edit_queued_request',
+]);
+
 export const CLOSE_HELLO_TIMEOUT = 4408;
 export const CLOSE_BUFFER_OVERFLOW = 4413;
 
@@ -2164,7 +2175,26 @@ export class WsHub {
         if ('chatId' in event && typeof event.chatId === 'string') {
           conn.watchedChats.add(event.chatId);
         }
-        this.deps.hostLink.send(conn.surfaceId, event);
+        const went = this.deps.hostLink.send(conn.surfaceId, event);
+        // A stop or a queue operation that did not reach its host is said to the
+        // person who pressed it: it did nothing, and nothing will do it later.
+        if (
+          !went &&
+          'chatId' in event &&
+          typeof event.chatId === 'string' &&
+          LIVE_CHAT_REQUESTS.has(event.type)
+        ) {
+          this.sendToConns(conn.surfaceId, {
+            type: 'chat.error',
+            chatId: event.chatId,
+            error: {
+              code: 'daemon_unavailable',
+              message:
+                "This chat's host is offline, so that did not reach it. Try again when it is back.",
+            },
+            seq: OUT_OF_BAND_SEQ,
+          });
+        }
         return;
       }
       case 'patch.terminal.open': {

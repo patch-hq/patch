@@ -173,8 +173,9 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
     entry.readyTimer = null;
   };
 
-  const sendToHost = (hostId: string, event: WireEvent): void =>
+  const sendToHost = (hostId: string, event: WireEvent): void => {
     deps.hostLink.sendTo(hostId, AUDIO_RELAY_BRIDGE_SURFACE_ID, event);
+  };
 
   const unsubEvent = deps.hostLink.onEvent((event, fromHostId) => {
     if (fromHostId === null) return;
