@@ -400,7 +400,7 @@ describe('computeDrift', () => {
       }),
     );
     const c = drift.find((d) => d.kind === 'client-behind');
-    expect(c?.detail).toContain('your phone');
+    expect(c?.detail).toContain('your mobile device');
     expect(c?.remedy).toContain('APK');
   });
 

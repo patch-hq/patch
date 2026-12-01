@@ -309,7 +309,7 @@ export function computeDrift(input: DriftInput): VersionDrift[] {
     const cmp = compareVersions(c.version, target.version);
     // Name the DEVICE, not its surfaceId — "mobile \"srf_01J9…\"" told the user
     // nothing they could act on.
-    const who = c.surfaceKind === 'mobile' ? 'your phone' : `a ${c.surfaceKind} window`;
+    const who = c.surfaceKind === 'mobile' ? 'your mobile device' : `a ${c.surfaceKind} window`;
     if (cmp === null) {
       drift.push({
         kind: 'client-version-unknown',

@@ -31,7 +31,7 @@ export const LINKED_DEVICES_TITLE = 'Linked devices';
 // never a raw surface id as the primary label. Maps a surfaceKind (and optional
 // custom label) to a readable name.
 const DEVICE_KIND_NAMES: Record<string, string> = {
-  mobile: 'Phone',
+  mobile: 'Mobile',
   tablet: 'Tablet',
   desktop: 'Desktop',
   web: 'Web',
@@ -81,7 +81,7 @@ export function friendlyDeviceName(surfaceKind: string, label?: string): string 
   const trimmed = label?.trim() ?? '';
   // A custom label is shown only when it adds information — i.e. it is not just
   // a restatement of the kind ("mobile" label on a "mobile" surface → just
-  // "Phone", never "mobile · mobile").
+  // "Mobile", never "mobile · mobile").
   if (trimmed.length > 0 && trimmed.toLowerCase() !== surfaceKind.toLowerCase()) {
     return trimmed;
   }
