@@ -82,6 +82,7 @@ function makeHost(overrides: Partial<ManagerVoiceHostDeps> = {}) {
     closeTask: vi.fn(async () => undefined),
     deleteTask: vi.fn(async () => undefined),
     calendar: vi.fn(async () => '[{"title":"Dentist"}]'),
+    archiveChat: vi.fn(async () => undefined),
     askAgent: vi.fn(async () => undefined),
     timers: vi.fn(async () => 'ok'),
     screens: vi.fn(async () => 'ok'),
@@ -90,6 +91,47 @@ function makeHost(overrides: Partial<ManagerVoiceHostDeps> = {}) {
   };
   return { deps, notes, tools: createManagerVoiceTools(deps) };
 }
+
+describe('archive_chat', () => {
+  test('archives the chat the name picks out and notes it', async () => {
+    const { deps, notes, tools } = makeHost();
+    const out = await tools.quick('archive_chat', { chat: 'garden' });
+    expect(deps.archiveChat).toHaveBeenCalledWith('c-garden');
+    expect(out).toBe('Archived "Garden planning".');
+    expect(notes).toContain('chat archived: Garden planning');
+  });
+
+  test('a name that fits no chat archives nothing', async () => {
+    const { deps, tools } = makeHost();
+    await expect(tools.quick('archive_chat', { chat: 'nonesuch' })).rejects.toThrow(
+      /No chat matches/,
+    );
+    expect(deps.archiveChat).not.toHaveBeenCalled();
+  });
+
+  test('an archived chat is reported, not archived again', async () => {
+    const { deps, tools } = makeHost({
+      lookup: createChatLookup({
+        now: () => NOW,
+        listChats: async () => [
+          { chatId: 'c-old', name: 'Old', folder: '/p/old', status: 'archived' },
+        ],
+        peekChat: async () => ({}),
+      }),
+    });
+    expect(await tools.quick('archive_chat', { chat: 'old' })).toBe('"Old" is already archived.');
+    expect(deps.archiveChat).not.toHaveBeenCalled();
+  });
+
+  test('a failed archive is not reported as done', async () => {
+    const { tools } = makeHost({
+      archiveChat: vi.fn(async () => {
+        throw new Error('refused');
+      }),
+    });
+    await expect(tools.quick('archive_chat', { chat: 'garden' })).rejects.toThrow('refused');
+  });
+});
 
 describe('timer tools', () => {
   test('set_timer asks the server for a timer on the device the call is on', async () => {
