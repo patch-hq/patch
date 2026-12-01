@@ -70,8 +70,9 @@ export class InProcessHostLink implements HostLink {
     return this.onlineHostIds().includes(hostId);
   }
 
-  sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
+  sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
     this.sent.push({ surfaceId, event, hostId });
+    return true;
   }
 
   onHostStatus(handler: (hostId: string, s: 'online' | 'offline') => void): () => void {
@@ -81,8 +82,9 @@ export class InProcessHostLink implements HostLink {
     };
   }
 
-  send(surfaceId: string, event: WireEvent): void {
+  send(surfaceId: string, event: WireEvent): boolean {
     this.sent.push({ surfaceId, event });
+    return true;
   }
 
   /** Test helper: push an event from the host to the server. */

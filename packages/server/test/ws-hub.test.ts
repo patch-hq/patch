@@ -1861,6 +1861,33 @@ describe('WS hub host gate', () => {
     }
   });
 
+  it('a stop sent to a chat whose host is away is said not to have reached it', async () => {
+    const { registry, user } = bootstrappedRegistry(71);
+    registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
+    registry.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'b', issuedAt: 1 });
+    const h = await startRealServer(registry);
+    try {
+      const surfaceJwt = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'srf-1',
+        surfaceKind: 'web',
+        label: 'b',
+      });
+      const surface = new WireTestClient({ url: h.url, auth: surfaceJwt });
+      await surface.connect();
+      await surface.waitFor('host.offline');
+      const told = surface.waitFor('chat.error', undefined, 2000);
+      surface.send({ type: 'chat.stop_request', chatId: 'c1' });
+      expect(await told).toMatchObject({
+        chatId: 'c1',
+        error: { code: 'daemon_unavailable' },
+      });
+      await surface.close();
+    } finally {
+      await h.close();
+    }
+  });
+
   it('revoking the host id terminates the live host socket and rejects future hellos', async () => {
     const { registry, user } = bootstrappedRegistry(67);
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });

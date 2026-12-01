@@ -375,12 +375,13 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     if (event.type === 'screens.request') {
       if (fromHostId === null) return;
       const caller = fromHostId;
-      const reply = (outcome: { ok: boolean; message: string }): void =>
+      const reply = (outcome: { ok: boolean; message: string }): void => {
         hostLink.sendTo(caller, BRIDGE_SURFACE_ID, {
           type: 'screens.response',
           requestId: event.requestId,
           ...outcome,
         });
+      };
       if (event.action.startsWith('tv_')) {
         // The TV answers over the network, so this reply comes later.
         void (

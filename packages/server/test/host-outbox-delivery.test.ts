@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import pino from 'pino';
 import WebSocket from 'ws';
 import { generateUserKeypair, mintDaemonKey } from '@patch/auth';
-import { CLOSE_RECORD_REFUSED, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { createServerLink, type ServerLink } from '../../host/src/serverLink.js';
@@ -184,17 +184,18 @@ describe('host outbox delivery', () => {
     return { frames, ws };
   }
 
-  it('closes the link on a transcript event sent outside the outbox, and records nothing', async () => {
+  it('refuses a transcript event sent outside the outbox, records nothing, and keeps the link', async () => {
     const built = await startServer();
-    const { ws } = await silentHost();
-    const closed = new Promise<number>((resolve) => ws.once('close', (code) => resolve(code)));
+    const { ws, frames } = await silentHost();
     ws.send(JSON.stringify({ type: 'chat.spawned', hostId: HOST_ID, chatId: CHAT, folder: '/w' }));
     ws.send(JSON.stringify(say(0)));
-    expect(await closed).toBe(CLOSE_RECORD_REFUSED);
+    await new Promise((r) => setTimeout(r, 300));
     expect(built.chatLogStore.has(CHAT)).toBe(false);
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+    expect(frames.some((f) => f.type === 'host.outbox_ack')).toBe(false);
   });
 
-  it('does not acknowledge an outbox event that contradicts the record: the link closes and the host keeps it', async () => {
+  it('an outbox event that contradicts the record is set aside and acknowledged, and the host stays connected', async () => {
     const built = await startServer();
     const host = startHost();
     host.link.start();
@@ -212,9 +213,39 @@ describe('host outbox delivery', () => {
       args: {},
       callId: 'k',
     } as WireEvent);
-    await new Promise((r) => setTimeout(r, 400));
-    expect(host.outbox.pending()).toHaveLength(1);
-    expect(recorded(built)).toEqual([0]);
+    // A good entry behind it still goes.
+    host.link.send(say(1));
+    await waitFor(() => host.outbox.pending().length === 0);
+    expect(recorded(built)).toEqual([0, 1]);
+    expect(host.link.isOnline()).toBe(true);
+    const letters = readFileSync(join(dataDir, 'host-dead-letter', `${HOST_ID}.jsonl`), 'utf8')
+      .trim()
+      .split('\n');
+    expect(letters).toHaveLength(1);
+    expect(JSON.parse(letters[0]!)).toMatchObject({ frame: { type: 'chat.tool_call', seq: 0 } });
+  });
+
+  it('a planted bad frame does not make the host reconnect: one refusal, no redial loop', async () => {
+    const built = await startServer();
+    let connections = 0;
+    built.hostLink.onStatus((s) => {
+      if (s === 'online') connections += 1;
+    });
+    const host = startHost();
+    host.link.start();
+    await waitFor(() => host.link.isOnline());
+    host.link.send(say(0));
+    host.link.send({
+      type: 'chat.tool_call',
+      chatId: CHAT,
+      seq: 0,
+      tool: 'Bash',
+      args: {},
+      callId: 'k',
+    } as WireEvent);
+    await waitFor(() => host.outbox.pending().length === 0);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(connections).toBe(1);
   });
 
   it('server killed between taking an event and acknowledging it: no loss, no duplicate', async () => {

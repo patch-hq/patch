@@ -1455,11 +1455,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Tap surface→host `chat.input` to capture source metadata for replies.
   // We piggy-back on the hostLink.send path by wrapping it.
   const originalSend = hostLink.send.bind(hostLink);
-  hostLink.send = (surfaceId: string, event: unknown): void => {
+  hostLink.send = (surfaceId: string, event: unknown): boolean => {
     if ((event as { type?: string }).type === 'chat.input') {
       replyRouter.observeInput(event as ChatInputEvent);
     }
-    originalSend(surfaceId, event as never);
+    return originalSend(surfaceId, event as never);
   };
 
   // Tear everything down on Fastify close so port-0 tests don't leak handles.

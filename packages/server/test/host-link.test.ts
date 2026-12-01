@@ -5,12 +5,15 @@
 // host goes through the numbered, persisted inbox.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer, type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { EventEmitter } from 'node:events';
 import { WebSocketServer, WebSocket as WsClient, type WebSocket } from 'ws';
 import pino from 'pino';
-import { CLOSE_RECORD_REFUSED, encode, decode, type WireEvent } from '@patch/wire';
+import { encode, decode, type WireEvent } from '@patch/wire';
 import { InboundHostLink } from '../src/host-link.js';
 import {
   HOST_AWAY_DEADLINE_MS,
@@ -248,23 +251,6 @@ describe('InboundHostLink', () => {
     expect(acks).toEqual([{ type: 'host.outbox_ack', through: 1 }]);
   });
 
-  it('drops an outbox frame whose event is not a valid frame, without acknowledging it', async () => {
-    link = newLink();
-    const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
-    const { server, client } = await makePair(wss, url);
-    sockets.push(client);
-    const acks: unknown[] = [];
-    client.on('message', (raw) => acks.push(JSON.parse(String(raw))));
-    link.attach(server, 'd1', EPOCH);
-    client.send(
-      JSON.stringify({ type: 'host.outbox', position: 0, event: { type: 'chat.message' } }),
-    );
-    await new Promise((r) => setTimeout(r, 250));
-    expect(received).toEqual([]);
-    expect(acks).toEqual([]);
-  });
-
   it('sends a live request to an attached host as it is, outside the inbox', async () => {
     link = newLink();
     const { server, client } = await makePair(wss, url);
@@ -333,17 +319,18 @@ describe('InboundHostLink', () => {
   }
 
   describe('host outbox: what is acknowledged', () => {
-    it('closes the link on a transcript event sent outside the outbox, and says so', async () => {
+    it('refuses a transcript event sent outside the outbox without closing the link', async () => {
       link = newLink();
       const received: WireEvent[] = [];
-      link.onEvent((e) => received.push(e));
+      link.onEvent((e) => void received.push(e));
       const { client } = await attached(link);
-      const closed = new Promise<number>((resolve) =>
-        client.once('close', (code) => resolve(code)),
-      );
       client.send(JSON.stringify(say(1)));
-      expect(await closed).toBe(CLOSE_RECORD_REFUSED);
-      expect(received).toEqual([]);
+      client.send(
+        JSON.stringify({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 2, delta: 'y' }),
+      );
+      await waitFor(() => received.length === 1, 1000);
+      expect(received.map((e) => e.type)).toEqual(['chat.message_delta']);
+      expect(link.isOnline('d1')).toBe(true);
     });
 
     it('lets a live-only frame through on its own', async () => {
@@ -358,55 +345,104 @@ describe('InboundHostLink', () => {
       expect(received.map((e) => e.type)).toEqual(['chat.message_delta']);
     });
 
-    it('does not acknowledge a frame the record refuses, and closes the link instead', async () => {
-      link = newLink();
+    /** Sets up a link whose dead letters go to a folder; returns what was set aside. */
+    function withDeadLetters() {
+      const dir = mkdtempSync(join(tmpdir(), 'patch-dead-'));
+      const chatLogStore = new ChatLogStore({ logger: silentLogger });
+      const ingest = new HostIngest({
+        chatLogStore,
+        chatRegistry: new ChatRegistry({ logger: silentLogger }),
+        logger: silentLogger,
+        dataDir: dir,
+        managerHostId: () => 'd-manager',
+      });
+      const aside = (host: string): Array<{ position: number; why: string; frame: unknown }> => {
+        const f = join(dir, 'host-dead-letter', `${host}.jsonl`);
+        return existsSync(f)
+          ? readFileSync(f, 'utf8')
+              .trim()
+              .split('\n')
+              .map((l) => JSON.parse(l))
+          : [];
+      };
+      return { ingest, aside, dir };
+    }
+
+    it('sets aside a frame the record refuses, acknowledges its position, and the link carries on', async () => {
+      const { ingest, aside, dir } = withDeadLetters();
+      link = newLink({ ingest });
       link.onEvent((e) => ((e as { seq?: number }).seq === 2 ? 'refused' : undefined));
+      const events: WireEvent[] = [];
+      link.onEvent((e) => void events.push(e));
       const { client, frames } = await attached(link);
-      const closed = new Promise<number>((resolve) =>
-        client.once('close', (code) => resolve(code)),
-      );
       client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
       client.send(JSON.stringify({ type: 'host.outbox', position: 1, event: say(2) }));
-      expect(await closed).toBe(CLOSE_RECORD_REFUSED);
-      // Position 0 was recorded, but the acknowledgement was still waiting to be
-      // sent when the link closed: nothing says position 1 was kept.
-      expect(
-        frames.filter((f) => f.type === 'host.outbox_ack' && (f.through as number) >= 1),
-      ).toEqual([]);
-    });
-
-    it('does not acknowledge a frame a handler threw on', async () => {
-      link = newLink();
-      link.onEvent(() => {
-        throw new Error('boom');
-      });
-      const { client, frames } = await attached(link);
-      const closed = new Promise<number>((resolve) =>
-        client.once('close', (code) => resolve(code)),
+      client.send(JSON.stringify({ type: 'host.outbox', position: 2, event: say(3) }));
+      await waitFor(
+        () => frames.some((f) => f.type === 'host.outbox_ack' && (f.through as number) === 2),
+        2000,
       );
-      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
-      expect(await closed).toBe(CLOSE_RECORD_REFUSED);
-      expect(frames).toEqual([]);
+      expect(link.isOnline('d1')).toBe(true);
+      expect(aside('d1')).toHaveLength(1);
+      expect(aside('d1')[0]).toMatchObject({ position: 1, frame: { seq: 2 } });
+      // The chat is told, in words, that an entry was set aside.
+      const told = events.find((e) => e.type === 'chat.error') as
+        | Extract<WireEvent, { type: 'chat.error' }>
+        | undefined;
+      expect(told?.error.code).toBe('record_refused');
+      expect(told?.chatId).toBe('c1');
+      rmSync(dir, { recursive: true, force: true });
     });
 
-    it('does not acknowledge a thread this host does not run', async () => {
-      link = newLink({ managerHostId: () => 'd-manager' });
-      const received: WireEvent[] = [];
-      link.onEvent((e) => received.push(e));
+    it('does not refuse the same frame again when the host resends it', async () => {
+      const { ingest, aside, dir } = withDeadLetters();
+      link = newLink({ ingest });
+      link.onEvent((e) => ((e as { seq?: number }).seq === 2 ? 'refused' : undefined));
+      const { client, frames } = await attached(link);
+      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(2) }));
+      await waitFor(() => frames.some((f) => f.type === 'host.outbox_ack'), 1000);
+      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(2) }));
+      await waitFor(() => frames.filter((f) => f.type === 'host.outbox_ack').length === 2, 1000);
+      expect(aside('d1')).toHaveLength(1);
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('sets aside a frame a handler threw on, and a thread this host does not run, each acknowledged', async () => {
+      const { ingest, aside, dir } = withDeadLetters();
+      link = newLink({ ingest, managerHostId: () => 'd-manager' });
+      link.onEvent((e) => {
+        if ((e as { content?: string }).content === 'boom') throw new Error('boom');
+      });
       const { client, frames } = await attached(link, 'd-other');
-      const closed = new Promise<number>((resolve) =>
-        client.once('close', (code) => resolve(code)),
+      client.send(
+        JSON.stringify({ type: 'host.outbox', position: 0, event: { ...say(1), content: 'boom' } }),
       );
       client.send(
         JSON.stringify({
           type: 'host.outbox',
-          position: 0,
-          event: { ...say(1), chatId: 'thread_manager' },
+          position: 1,
+          event: { ...say(2), chatId: 'thread_manager' },
         }),
       );
-      expect(await closed).toBe(CLOSE_RECORD_REFUSED);
-      expect(received).toEqual([]);
-      expect(frames).toEqual([]);
+      await waitFor(
+        () => frames.some((f) => f.type === 'host.outbox_ack' && (f.through as number) === 1),
+        2000,
+      );
+      expect(aside('d-other').map((a) => a.position)).toEqual([0, 1]);
+      expect(link.isOnline('d-other')).toBe(true);
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('sets aside an outbox frame that is not a valid event, and acknowledges it', async () => {
+      const { ingest, aside, dir } = withDeadLetters();
+      link = newLink({ ingest });
+      const { client, frames } = await attached(link);
+      client.send(
+        JSON.stringify({ type: 'host.outbox', position: 0, event: { type: 'chat.message' } }),
+      );
+      await waitFor(() => frames.some((f) => f.type === 'host.outbox_ack'), 1000);
+      expect(aside('d1')).toHaveLength(1);
+      rmSync(dir, { recursive: true, force: true });
     });
 
     it('says a resent position was recorded without running it again', async () => {

@@ -17,6 +17,7 @@ import {
   readFileSync,
   renameSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
@@ -130,6 +131,33 @@ export class HostIngest {
       this.handled.delete(hostId);
       throw err;
     }
+  }
+
+  /**
+   * Keep a frame the record would not take, whole, with why, in
+   * `host-dead-letter/<host>.jsonl` (fsynced): nothing a host sent is discarded
+   * without a trace. Throws when it cannot be kept.
+   */
+  deadLetter(hostId: string, position: number, frame: unknown, why: string): void {
+    if (this.opts.dataDir === undefined) {
+      this.opts.logger.error(
+        { hostId, position, why },
+        'host ingest: no data dir; dead letter only logged',
+      );
+      return;
+    }
+    const dir = join(this.opts.dataDir, 'host-dead-letter');
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, `${encodeURIComponent(hostId)}.jsonl`);
+    const fresh = !existsSync(path);
+    const fd = openSync(path, 'a');
+    try {
+      writeSync(fd, `${JSON.stringify({ at: Date.now(), position, why, frame })}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    if (fresh) fsyncDir(dir);
   }
 
   /** Is this one of the Manager's or Speakers' threads, said by a host that does not run them? */
