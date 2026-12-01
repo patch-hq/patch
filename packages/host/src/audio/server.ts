@@ -10,6 +10,7 @@
 // Concurrency cap (per spec/07): 4 on Groq, 3 on local Whisper. The 5th
 // session is closed with an `audio.error { code: 'concurrency_cap' }`.
 
+import { DeviceAudioSink } from './deviceAudioSink.js';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -60,13 +61,7 @@ import {
   type VoiceBackend,
   type VoiceConfig,
 } from '@patch/wire/audio';
-import {
-  StreamingUpsampler48k,
-  VoiceSession,
-  type SessionDeps,
-  type SessionInit,
-  type SessionState,
-} from './session.js';
+import { VoiceSession, type SessionDeps, type SessionInit, type SessionState } from './session.js';
 import { VoiceComponentMissingError } from '../voiceComponent.js';
 import { limitAudioError, type ProviderLimits } from './providerLimits.js';
 import { RECONNECT_BURST, RECONNECT_BURST_WINDOW_MS } from './providerClose.js';
@@ -525,6 +520,8 @@ interface ActiveSession {
    * so everything the session sends goes through this.
    */
   link: { socket: WebSocket };
+  /** A voice device's reply audio, paced to its buffer (spec/16 § Audio WSS). */
+  audioSink?: DeviceAudioSink;
   /** Set while the device's line is down and the session waits for it to resume. */
   held?: { since: number; timer: NodeJS.Timeout };
   /** The session was ended on purpose (the user, the agent, a transfer, an error, shutdown): not a drop. */
@@ -655,6 +652,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     if (active.held !== undefined) clearTimeout(active.held.timer);
     active.heartbeat?.stop();
     active.costGuard?.stop();
+    active.audioSink?.stop();
     if (surfaceIndex.get(active.surfaceId) === active.id) surfaceIndex.delete(active.surfaceId);
     announceCall(active, false);
     void active.session.close(reason).catch(() => undefined);
@@ -722,6 +720,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   // spec/07 § The agent ends the call — a clean hang-up, never read as a drop.
   const hangUpByAgent = (active: ActiveSession): void => {
     if (active.callAnnounced === true) announceCall(active, false);
+    // What the agent said last is still waiting to be sent to a device: let it go before the line closes.
+    active.audioSink?.drain();
     endHere(active, CLOSE_NORMAL, END_BY_AGENT);
   };
 
@@ -1256,6 +1256,15 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         });
         // Everything the session sends goes to the connection it is on now.
         const link = { socket: ws };
+        const deviceSink =
+          voiceSurface === 'device'
+            ? new DeviceAudioSink({
+                sendBinary: (pcm) =>
+                  link.socket.send(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength), {
+                    binary: true,
+                  }),
+              })
+            : null;
         const sendAudioFn = (ev: AudioEvent): void => {
           if (ev.type === 'audio.error' && !AUDIO_NOTICE_CODES.has(ev.code)) {
             failures.set(start.sessionId, ev.message);
@@ -1270,19 +1279,27 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               );
             }
           }
+          // A device's reply audio is paced (DeviceAudioSink), so the events that
+          // describe it travel in order with it, and a barge-in drops what waits.
+          if (deviceSink !== null) {
+            if (ev.type === 'audio.tts_chunk' || ev.type === 'audio.tts_end') {
+              deviceSink.event(() => send(link.socket, ev));
+              return;
+            }
+            if (ev.type === 'audio.barge_in') deviceSink.flush();
+          }
           send(link.socket, ev);
         };
         const sendBinaryFn = (pcm: Int16Array): void =>
           link.socket.send(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength), {
             binary: true,
           });
-        // Hosted engines speak 24 kHz; a voice device plays 48 kHz (spec/16
-        // § Audio WSS), so their audio to a device is upsampled as it streams.
-        // (VoiceSession upsamples its own device audio.)
-        const deviceUpsampler = voiceSurface === 'device' ? new StreamingUpsampler48k() : null;
+        // A voice device plays 48 kHz (spec/16 § Audio WSS) out of a small buffer:
+        // every engine's reply audio goes to it through one paced sink.
+        // Hosted engines speak 24 kHz; VoiceSession already makes 48 kHz.
         const hostedSendBinary = (pcm24: Int16Array): void => {
-          const pcm = deviceUpsampler ? deviceUpsampler.push(pcm24) : pcm24;
-          if (pcm.length > 0) sendBinaryFn(pcm);
+          if (deviceSink !== null) deviceSink.push24(pcm24);
+          else sendBinaryFn(pcm24);
         };
 
         // The VAD comes from the voice component, which an installed host may
@@ -1657,7 +1674,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             tts: opts.tts,
             logger: sessionLog,
             sendAudio: sendAudioFn,
-            sendBinary: sendBinaryFn,
+            sendBinary: deviceSink ? (pcm) => deviceSink.push48(pcm) : sendBinaryFn,
             submitUserTurn: opts.submitUserTurn,
             ...(opts.getPendingPermission
               ? { getPendingPermission: opts.getPendingPermission }
@@ -1682,6 +1699,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           accountId: start.accountId,
           surfaceKind: start.surfaceKind,
           role: start.role,
+          ...(deviceSink ? { audioSink: deviceSink } : {}),
           ...(start.surfaceKind === 'device' && start.deviceId !== undefined
             ? { deviceId: start.deviceId }
             : {}),
