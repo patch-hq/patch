@@ -518,7 +518,7 @@ export function localModelGroups(
         label: SUBSCRIPTION_GROUP_LABEL,
         keyed: claudeSubscription,
         setup: { text: 'Sign in a Claude account in AI accounts', page: 'usage' },
-        note: null,
+        note: SUBSCRIPTION_GROUP_NOTE,
         recommended: models,
         rest: [],
       });
@@ -572,6 +572,9 @@ export function localModelGroups(
   }
   return { groups, notes };
 }
+
+/** Every reply starts a Claude Code query: about twice as long to first audio as an API model (docs/voice-bench.md). */
+export const SUBSCRIPTION_GROUP_NOTE = 'Slower to start';
 
 /** The Thinking model group for the account's Claude subscriptions. */
 export const SUBSCRIPTION_GROUP_LABEL = 'Claude (subscription)';

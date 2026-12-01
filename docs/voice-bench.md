@@ -56,6 +56,8 @@ node scripts/voice-bench.mjs --server <server url> --host <host name> \
   choices for the run; any left out is the account's own Local setup. Pick engines
   the call line can price (Groq or on-host speech to text; a Scribe call has no
   price and the run stops on it), so the cost is real.
+- `--chat <id> --chat-title <title>` calls into an existing chat (its title must match exactly) instead of a
+  throwaway one, and does not archive it.
 - `--trace` prints every event of every call, for working out a failure.
 
 It prints the table below, and `--out` keeps every call's raw numbers.
@@ -111,3 +113,23 @@ Notes:
   sentence, with the reason (for example a missing OpenAI voice, which needs
   `--local-voice marin`, or a Whisper sidecar that cannot start); it never waits
   in silence.
+
+### Local on a Claude subscription
+
+1 December 2026, release 1.1.2551, Mac host, speech to text on Groq, speech by Kokoro, two calls of three turns
+each, throwaway chat.
+
+| Model                            | First audio, median | First audio, p90 | Cost per call | Context at first turn (tokens) |
+| -------------------------------- | ------------------- | ---------------- | ------------- | ------------------------------ |
+| claude-haiku-5-5 (subscription)  | 7.2 s               | 9.9 s            | $0.0003       | 9,573                          |
+| claude-sonnet-5-5 (subscription) | 7.7 s               | 32.4 s           | $0.0003       | 9,624                          |
+
+- The cost is the speech alone; the model's tokens are subscription usage.
+- No API model could be run alongside it on the same setup: the account's OpenAI key had no credits, Gemini's
+  speech was at its daily free limit and its model refused the request, there is no Anthropic key, and Groq's
+  free tier (8,000 tokens a minute) rejects a call's 4,500-token start context. The reference is the Local row
+  above: `gpt-6-luna` with a 2.4 to 2.8 s Whisper read, about 4 s of model and speech, so about 3 s without
+  Whisper's wait. The subscription is roughly twice as long to first audio, because every reply starts a Claude
+  Code process. The picker says "Slower to start".
+- On the Netcup host Kokoro takes about 35 s a sentence, which hides any model difference; run the bench on a
+  host with a quick speech engine.
