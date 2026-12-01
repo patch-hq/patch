@@ -230,7 +230,6 @@ describe('a server changing its tools during a call', () => {
       .map((t) => t.name);
   const attach = (call: VoiceAgentCall, reloadTools: () => string | null): void =>
     call.attach({
-      addContext: () => undefined,
       speakAbout: () => undefined,
       isIdle: () => true,
       playbackLeftMs: () => 0,

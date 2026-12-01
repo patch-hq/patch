@@ -243,27 +243,6 @@ describe('OpenAIRealtimeSession', () => {
     expect(ws.ofType('conversation.item.create')).toHaveLength(0);
   });
 
-  test('a catch-up is added to the conversation when it is written, without asking for a reply', async () => {
-    let write!: (text: string) => void;
-    const { link } = fakeVoiceAgentLink({
-      startContext: () => ({
-        text: FAKE_START_CONTEXT,
-        catchUp: new Promise<string>((r) => (write = r)),
-      }),
-    });
-    const { deps, last } = makeDeps({ link });
-    const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
-    write('They chose the 09:14.');
-    await vi.waitFor(() => expect(ws.ofType('conversation.item.create')).toHaveLength(1));
-    const item = ws.ofType('conversation.item.create')[0]!['item'] as {
-      role: string;
-      content: Array<{ text: string }>;
-    };
-    expect(item.role).toBe('user');
-    expect(item.content[0]!.text).toContain('They chose the 09:14.');
-    expect(ws.ofType('response.create')).toHaveLength(0);
-  });
-
   test('a full turn: partial words, final transcript, audio out, tts_end, back to listening', async () => {
     const { deps, last, events, binary, timeline } = makeDeps();
     const session = new OpenAIRealtimeSession(makeInit(), deps);
@@ -866,7 +845,7 @@ describe('a voice device session', () => {
       },
       extra: ['SPOKEN ALOUD RULES'],
       link: fakeVoiceAgentLink({
-        startContext: () => ({ text: 'User: my bank balance is private', catchUp: null }),
+        startContext: () => 'User: my bank balance is private',
       }).link,
       ...extra,
     });
@@ -965,7 +944,7 @@ describe('a voice device session', () => {
     const passed: Array<{ request: string }> = [];
     const { deps, last } = deviceDeps([TOM, ELEANOR], {
       link: fakeVoiceAgentLink({
-        startContext: () => ({ text: 'User: my bank balance is private', catchUp: null }),
+        startContext: () => 'User: my bank balance is private',
         passToAgent: (req) => passed.push(req),
       }).link,
     });

@@ -330,44 +330,6 @@ describe('GeminiLiveSession — connect + setup', () => {
     expect(session.getState()).not.toBe('listening');
   });
 
-  test('a catch-up written while the call connects is added to the conversation without a reply', async () => {
-    let write!: (text: string) => void;
-    const catchUp = new Promise<string>((r) => (write = r));
-    const { link } = fakeVoiceAgentLink({
-      startContext: () => ({ text: FAKE_START_CONTEXT, catchUp }),
-    });
-    const { deps, lastWs } = makeDeps({ link });
-    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
-    write('They are planning a trip to Leeds.');
-    await vi.waitFor(() => expect(clientTurns(ws)).toHaveLength(1));
-    expect(clientTurns(ws)[0]).toContain('They are planning a trip to Leeds.');
-    const frame = (ws.sentJson() as Array<{ clientContent?: { turnComplete: boolean } }>).find(
-      (f) => f.clientContent,
-    );
-    expect(frame?.clientContent?.turnComplete).toBe(false);
-  });
-
-  test('a catch-up that fails is shown on the call bar and the call carries on', async () => {
-    const { link } = fakeVoiceAgentLink({
-      startContext: () => ({
-        text: FAKE_START_CONTEXT,
-        catchUp: Promise.reject(new Error('every small-job model failed')),
-      }),
-    });
-    const { deps, lastWs, audioEvents } = makeDeps({ link });
-    const session = new GeminiLiveSession(makeInit(), deps);
-    await openSession(session, lastWs);
-    await vi.waitFor(() =>
-      expect(
-        audioEvents.some(
-          (e) =>
-            e.type === 'audio.error' && e.code === 'catch_up_failed' && /small-job/.test(e.message),
-        ),
-      ).toBe(true),
-    );
-    expect(session.getState()).toBe('listening');
-  });
-
   test('emits gemini_unavailable and never sets state=listening when the socket errors before open', async () => {
     const { deps, audioEvents, lastWs } = makeDeps();
     const session = new GeminiLiveSession(makeInit(), deps);
@@ -715,7 +677,7 @@ describe('GeminiLiveSession — pass to agent', () => {
         ok: true,
         chatId: 'chat-2',
         name: 'Garden',
-        context: { text: 'THE CHAT AS IT STANDS\nChat: Garden', catchUp: null },
+        context: 'THE CHAT AS IT STANDS\nChat: Garden',
       }),
     });
     const { deps, lastWs, timeline } = makeDeps({ link });

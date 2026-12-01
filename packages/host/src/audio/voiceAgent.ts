@@ -265,20 +265,8 @@ export function voiceAgentInstructions(parts: {
     .join('\n\n');
 }
 
-/** The start context of a call, or of a chat the call switched to. */
-export interface StartContext {
-  /** Everything known at once: name, goal, open questions, the last messages. */
-  text: string;
-  /**
-   * The catch-up on everything before the last messages, written by a small
-   * job while the call connects. Null when there is nothing before them.
-   * Rejects when the job failed; the call says so and carries on without it.
-   */
-  catchUp: Promise<string> | null;
-}
-
 export type SwitchOutcome =
-  | { ok: true; chatId: string; name: string; context: StartContext }
+  | { ok: true; chatId: string; name: string; context: string }
   | { ok: false; message: string };
 
 export type SendToChatOutcome =
@@ -292,7 +280,7 @@ export interface VoiceAgentLink {
    * The chat as it stands, for the start of a call. Throws when the chat
    * cannot be read: a voice that knows nothing of its chat is a failure.
    */
-  startContext(chatId: string): Promise<StartContext>;
+  startContext(chatId: string): Promise<string>;
   /** The user's four relay instructions, read afresh for each push. */
   relayInstructions(): VoiceRelayInstructions;
   /**
@@ -374,22 +362,25 @@ export interface StartFacts {
   openQuestions: string[];
   /** The last {@link START_RECENT_MESSAGES} messages, oldest first. */
   recent: StartMessage[];
-  /** Everything before them, oldest first: what the catch-up is written from. */
+  /** Everything before them, oldest first: what the summary is written from. */
   earlier: StartMessage[];
 }
 
 /** The instant part of the start context. */
-export function startContextText(facts: StartFacts, now: number): string {
+export function startContextText(
+  facts: StartFacts,
+  /** The stored summary of `facts.earlier` (voiceSummary.ts); null when none has been written yet. */
+  summary: string | null,
+  now: number,
+): string {
   const lines = ['THE CHAT AS IT STANDS', `It is now ${spokenNow(now, accountTimeZone())}.`];
   lines.push(`Chat: ${facts.name ?? 'not named yet'}`);
   if (facts.goal) lines.push(`Goal: ${facts.goal}`);
   if (facts.openQuestions.length > 0) {
     lines.push('Questions to the user still open:', ...facts.openQuestions.map((q) => `- ${q}`));
   }
-  if (facts.earlier.length > 0) {
-    lines.push(
-      'A catch-up on everything before the last messages arrives as a message once it is written.',
-    );
+  if (summary !== null) {
+    lines.push(`Catch-up on everything before the last messages: ${summary}`);
   }
   if (facts.recent.length === 0) {
     lines.push('The chat has no messages yet.');
@@ -419,11 +410,6 @@ export function callOpening(reason: string): string {
     "The chat's agent called the user and they have just answered. Open the call by telling " +
     `them why it called, in a sentence or two, then wait for their answer: "${reason.trim()}"`
   );
-}
-
-/** The catch-up as it is added to the call. */
-export function catchUpMessage(text: string, chatName: string | null): string {
-  return `Catch-up on ${chatName ? `the chat "${chatName}"` : 'this chat'}, everything before its last messages: ${text}`;
 }
 
 /** What the voice is told when the call has moved to another chat. */

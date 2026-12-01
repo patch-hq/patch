@@ -655,12 +655,6 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     this.gateQueue = [];
     for (const f of gated) this.sendRawFrame(f);
     this.call.attach({
-      addContext: (text) =>
-        this.sendFrame(
-          { clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: false } },
-          'context added',
-          { chars: text.length },
-        ),
       speakAbout: (text) => {
         this.relaying = true;
         this.relayHadOutput = false;
