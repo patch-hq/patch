@@ -7,7 +7,7 @@ import { Pressable, Text, View } from 'react-native';
 import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
 import { getWs } from '../../../api/ws';
 import { presentFailure } from '../../../lib/usage';
-import { fonts, radii, space, textMin, typography, useTheme } from '../../../lib/theme';
+import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
 import { retrySource, retryTurn, sendMessage } from '../../../lib/sendQueue';
 import { showMessageActions } from '../../MessageActions';
 import { taskNotificationSummary } from '@patch/wire';
@@ -71,7 +71,7 @@ export function HostWasOfflineLine({
       }}
     >
       <Text style={{ fontSize: textMin, color: colors.ink3 }}>{hostName} was offline</Text>
-      <Text style={{ fontSize: textMin, color: colors.ink3, fontFamily: fonts.mono }}>{span}</Text>
+      <Text style={{ fontSize: textMin, color: colors.ink3 }}>{span}</Text>
     </View>
   );
 }

@@ -12,6 +12,7 @@ import {
   queryHost,
   byTestId,
   hasText,
+  textOf,
   actSync,
   actAsync,
 } from './testUtils/render';
@@ -498,14 +499,19 @@ describe('Connection', () => {
     expect(useUiStore.getState().diagnosticsOpen).toBe(true);
   });
 
-  it('an offline host is a line with Diagnose; tapping it opens Settings', () => {
+  it('a chat the server says is offline is one line naming the host and when it was last seen', () => {
+    seed({
+      chatStatus: { state: 'host_offline', since: new Date(2026, 10, 30, 16, 41).getTime() },
+    });
+    const r = renderRN(<Harness />);
+    expect(textOf(findHost(r.root, byTestId('host-banner')))).toContain('is offline');
+    expect(textOf(findHost(r.root, byTestId('host-banner')))).toContain('Last seen 16:41');
+  });
+
+  it('host presence alone says nothing about a chat', () => {
     seed();
     usePresenceStore.getState().setHost('offline');
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('daemon-offline-banner'))).not.toBeNull();
-    actSync(() => findHost(r.root, byTestId('daemon-offline-banner')).props.onPress());
-    expect(routerMock.push).toHaveBeenCalledWith('/(tabs)/settings');
-    actSync(() => findHost(r.root, byTestId('daemon-offline-banner-action')).props.onPress());
-    expect(useUiStore.getState().diagnosticsOpen).toBe(true);
+    expect(queryHost(r.root, byTestId('host-banner'))).toBeNull();
   });
 });
