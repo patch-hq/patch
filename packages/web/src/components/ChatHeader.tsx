@@ -26,7 +26,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { SPECIAL_THREAD_IDS, compactModelLabel } from '@patch/wire';
-import { isHidden } from '../stores/types.js';
+import { isHidden, statusOf } from '../stores/types.js';
 import {
   Edit3,
   Archive,
@@ -500,7 +500,10 @@ export function ChatHeader({
               its foot — so a third copy right beside the title was one too
               many of the same signal on screen together. Dropped; `permission`
               keeps its pill since that's the only place it shows at all. */}
-            {row.awaitingPermission ? (
+            {/* The flag can lag the server's status (a permission_request event sets it
+              before the next chat.state clears it), so a chat the server says is
+              running is working, not waiting on the user. */}
+            {row.awaitingPermission && statusOf(row) !== 'running' ? (
               <span
                 className="waiting-pill"
                 data-testid="waiting-on-you"
