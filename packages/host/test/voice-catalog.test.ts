@@ -222,6 +222,48 @@ describe('readVoiceCatalog', () => {
     expect(fetchImpl.calls[0]).toContain('"authorization":"Bearer q-key"');
   });
 
+  test('Local agent models leave out music, image, agent-preview, search-only and Responses-only models, and list a model once', async () => {
+    const openai = await readVoiceCatalog('openai', 'o', {
+      fetchImpl: fakeFetch({
+        '/v1/models': {
+          data: [
+            { id: 'gpt-5.4' },
+            { id: 'gpt-5.4' },
+            { id: 'gpt-5.4-pro' },
+            { id: 'gpt-5.2-pro-2025-12-11' },
+            { id: 'gpt-5.3-codex' },
+            { id: 'gpt-5-search-api' },
+          ],
+        },
+      }),
+    });
+    expect(openai.localModels?.map((m) => m.id)).toEqual(['gpt-5.4']);
+
+    const gemini = await readVoiceCatalog('gemini', 'g', {
+      fetchImpl: fakeFetch({
+        '/v1beta/models?pageSize=1000': {
+          models: [
+            'gemini-2.5-pro',
+            'gemini-pro-latest',
+            'lyria-3.5',
+            'nano-banana-pro-preview',
+            'gemini-nano-banana-2.1',
+            'antigravity-preview-latest',
+            'gemma-4-31b-it',
+          ].map((n) => ({
+            name: `models/${n}`,
+            supportedGenerationMethods: ['generateContent'],
+          })),
+        },
+      }),
+    });
+    expect(gemini.localModels?.map((m) => m.id).sort()).toEqual([
+      'gemini-2.5-pro',
+      'gemini-pro-latest',
+      'gemma-4-31b-it',
+    ]);
+  });
+
   test('Local agent models: every text chat model each provider’s own list returns, priced or not', async () => {
     const openai = await readVoiceCatalog('openai', 'o', {
       fetchImpl: fakeFetch({

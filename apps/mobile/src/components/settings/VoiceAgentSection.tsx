@@ -19,7 +19,8 @@ import {
   setupVoice,
   voiceChoices,
   localModelChoices,
-  localModelChoiceLabel,
+  localModelOptions,
+  type GroupedCatalogItem,
   engineSetupLine,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
@@ -27,7 +28,6 @@ import {
   type HostedVoiceAgentProvider,
   type LocalSetup,
   voiceToneKey,
-  type CatalogItem,
   type CatalogProvider,
   type SliderControl,
   type SoundValue,
@@ -123,7 +123,7 @@ function CatalogPicker({
   testID,
   onSelect,
 }: {
-  items: CatalogItem[] | undefined;
+  items: GroupedCatalogItem[] | undefined;
   value: string | undefined;
   placeholder: string;
   disabled: boolean;
@@ -135,7 +135,9 @@ function CatalogPicker({
     value === undefined
       ? placeholder
       : found
-        ? found.label
+        ? found.group !== undefined
+          ? `${found.group} · ${found.label}`
+          : found.label
         : items === undefined
           ? value
           : `${value} (no longer offered)`;
@@ -631,7 +633,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
         stack
       >
         <CatalogPicker
-          items={models.map((m) => ({ id: modelKey(m), label: localModelChoiceLabel(m) }))}
+          items={localModelOptions(models)}
           value={modelKey(local.model)}
           placeholder=""
           disabled={false}

@@ -82,7 +82,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
   const ledger = createVoiceLedger(join(home, 'voice-usage.jsonl'));
   const onCosted = vi.fn();
   const byId = new Map<string, VoiceSessionLike>();
-  const storedSummary = vi.fn((_chatId: string): string | null => null);
+  const storedSummary = vi.fn(async (_chatId: string): Promise<string | null> => null);
   const retargeted: Array<[string, string]> = [];
   const listing: ChatEntry[] = [];
   const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
@@ -112,7 +112,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
     daemon,
     sessionsOnChat: (chatId) => open.filter((s) => s.getCurrentChatId() === chatId),
     sessionById: (sessionId) => byId.get(sessionId),
-    storedSummary,
+    summaryForCall: storedSummary,
     lookup: createChatLookup({
       listChats: async () => listing,
       listOpenChats: async () => listing.filter((c) => c.status !== 'archived'),
@@ -634,7 +634,7 @@ describe('chat voice glue', () => {
     for (const m of ['one', 'two', 'three']) {
       await daemon.sendInput({ chatId, message: m, localId: randomUUID() });
     }
-    storedSummary.mockReturnValue('They sent one and two.');
+    storedSummary.mockResolvedValue('They sent one and two.');
     const context = await glue.link.startContext(chatId);
     expect(context).toContain('User: three');
     // Every open chat rides along with the chat's own state.

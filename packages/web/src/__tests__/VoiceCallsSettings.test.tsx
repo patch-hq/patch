@@ -165,6 +165,25 @@ describe('Voice agent', () => {
     });
   });
 
+  it('Local groups the models by provider, one optgroup each', async () => {
+    setup();
+    setAccountKeys({ openai: true, anthropic: true, groq: true });
+    usePreferencesStore.setState((s) => ({
+      preferences: {
+        ...s.preferences,
+        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
+      },
+    }));
+    renderSettings('/settings/voice');
+    const picker = await screen.findByTestId('voice-local-model');
+    const groups = Array.from(picker.querySelectorAll('optgroup'));
+    expect(groups.map((g) => g.label)).toEqual(['OpenAI', 'Anthropic', 'Groq']);
+    expect(picker.querySelectorAll(':scope > option')).toHaveLength(0);
+    expect(Array.from(groups[1]!.querySelectorAll('option')).map((o) => o.value)).toEqual(
+      expect.arrayContaining(['anthropic:claude-haiku-5-5']),
+    );
+  });
+
   it('Local names the account key its chosen model needs when it is gone', async () => {
     setup();
     setAccountKeys({ openai: false, anthropic: true });
@@ -261,9 +280,7 @@ describe('Voice agent', () => {
     renderSettings('/settings/voice');
     const picker = (await screen.findByTestId('voice-local-model')) as HTMLSelectElement;
     expect(picker.value).toBe('openai:gpt-5.4-nano');
-    expect(picker.selectedOptions[0]!.textContent).toBe(
-      'OpenAI · gpt-5.4-nano (no longer offered)',
-    );
+    expect(picker.selectedOptions[0]!.textContent).toBe('gpt-5.4-nano (no longer offered)');
   });
 
   it('lists the models a host read, and reveals Voice then How it sounds', async () => {

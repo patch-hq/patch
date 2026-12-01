@@ -354,7 +354,11 @@ import {
 import { createSmartTurnDetector, pcmFromWav, type TurnDetector } from './audio/smartTurn.js';
 import { createChatVoice, voiceLocalId, voiceTag } from './audio/chatVoice.js';
 import { START_RECENT_MESSAGES } from './audio/voiceAgent.js';
-import { createVoiceSummaries, makeSummaryWriter } from './audio/voiceSummary.js';
+import {
+  createVoiceSummaries,
+  makeSummaryWriter,
+  SUMMARY_CALLED_WITHIN_MS,
+} from './audio/voiceSummary.js';
 import {
   fetchConversationBreakdown,
   fetchConversationCharge,
@@ -4788,6 +4792,11 @@ async function startHost(
       const state = daemon.chatState.get(chatId);
       return state !== undefined && state.status === 'active' && !state.hidden;
     },
+    isLikelyCalled: (chatId) => {
+      if (chatId === MANAGER_CHAT_ID || daemon.chatState.get(chatId)?.pinned === true) return true;
+      const lastCall = voiceLedger.lastCallEndedAt(chatId);
+      return lastCall !== null && Date.now() - lastCall <= SUMMARY_CALLED_WITHIN_MS;
+    },
     earlier: (chatId) => daemon.voiceStartFacts(chatId, START_RECENT_MESSAGES).earlier,
     write: makeSummaryWriter({
       sdkBackend,
@@ -4884,7 +4893,7 @@ async function startHost(
     },
     sessionsOnChat: (chatId) => audioServer?.sessionsOnChat(chatId) ?? [],
     sessionById: (sessionId) => audioServer?.sessionById(sessionId),
-    storedSummary: (chatId) => voiceSummaries.read(chatId),
+    summaryForCall: (chatId) => voiceSummaries.forCall(chatId),
     lookup: chatLookup,
     deliver: ({ callerChatId, chatId, message, localId }) =>
       deliverToChat({ callerChatId, chatId, message, localId, revealTarget: true }),

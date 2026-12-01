@@ -44,6 +44,8 @@ export interface VoiceLedger {
    */
   recordSpeech(u: SpeechUsage): void;
   totals(now: number): VoiceUsageTotals;
+  /** When a call on the chat last ended (meeting transcription is not a call), or null if none has. */
+  lastCallEndedAt(chatId: string): number | null;
 }
 
 /** Calendar month of `ms` in UTC, e.g. `2026-10`. */
@@ -72,6 +74,14 @@ export function createVoiceLedger(path: string): VoiceLedger {
       mkdirSync(dirname(path), { recursive: true });
       appendFileSync(path, `${JSON.stringify(u)}\n`);
       speech.push(u);
+    },
+    lastCallEndedAt(chatId: string): number | null {
+      let last: number | null = null;
+      for (const e of entries) {
+        if (e.chatId !== chatId || e.surfaceKind === 'meeting') continue;
+        if (last === null || e.endedAt > last) last = e.endedAt;
+      }
+      return last;
     },
     totals(now: number): VoiceUsageTotals {
       const month = monthOf(now);

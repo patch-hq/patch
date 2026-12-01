@@ -337,11 +337,6 @@ export function localModelLabel(provider: LocalModelProvider, id: string, listed
   return LOCAL_MODELS.find((m) => m.provider === provider && m.id === id)?.label ?? listed ?? id;
 }
 
-/** A choice as a picker shows it: the provider groups it, and a stored model its provider no longer lists says so. */
-export function localModelChoiceLabel(m: LocalModelChoice): string {
-  return `${CATALOG_PROVIDER_LABEL[m.provider]} · ${m.label}${m.offered ? '' : ' (no longer offered)'}`;
-}
-
 /**
  * The models Settings offers the Local voice agent: for each provider the
  * account holds a key for, every text chat model that provider's own list
@@ -360,14 +355,19 @@ export function localModelChoices(
   const models: LocalModelChoice[] = [];
   const notes: string[] = [];
   for (const provider of LocalModelProvider.options) {
-    const group: LocalModelChoice[] = [];
+    let group: LocalModelChoice[] = [];
     const view = voiceCatalogView(provider, hosts, accountKeys);
     const name = CATALOG_PROVIDER_LABEL[provider];
     if (accountKeys[provider] === true) {
       if (view.state === 'failed') notes.push(`Could not read ${name}'s models: ${view.message}`);
       else if (view.state === 'loading') notes.push(`Loading ${name}'s models…`);
       else if (view.state === 'ready') {
+        const isChosen = (id: string): boolean => chosen.provider === provider && chosen.id === id;
+        const ids = new Set((view.entry.localModels ?? []).map((m) => m.id));
         for (const m of view.entry.localModels ?? []) {
+          // A dated snapshot is its alias, which the list also holds, unless it is the stored choice.
+          const alias = snapshotAlias(m.id);
+          if (alias !== null && ids.has(alias) && !isChosen(m.id)) continue;
           group.push({
             provider,
             id: m.id,
@@ -375,6 +375,7 @@ export function localModelChoices(
             offered: true,
           });
         }
+        group = group.filter((m, i) => group.findIndex((x) => x.id === m.id) === i);
       }
     }
     if (chosen.provider === provider && !group.some((m) => m.id === chosen.id)) {
@@ -388,6 +389,26 @@ export function localModelChoices(
     models.push(...group.sort((a, b) => a.label.localeCompare(b.label)));
   }
   return { models, notes };
+}
+
+/** `gpt-5.4-nano-2026-03-17` → `gpt-5.4-nano`, `claude-x-20250929` → `claude-x`; null when the id is not a dated snapshot. */
+export function snapshotAlias(id: string): string | null {
+  const m = /^(.+?)-(?:\d{4}-\d{2}-\d{2}|\d{2}-\d{4}|\d{8})$/.exec(id);
+  return m ? m[1]! : null;
+}
+
+/** A picker option: models carry their provider as `group` so a dropdown can sectionise them. */
+export interface GroupedCatalogItem extends CatalogItem {
+  group?: string;
+}
+
+/** The Local agent's choices as picker options, grouped by provider (the choices are already in provider order). */
+export function localModelOptions(models: ReadonlyArray<LocalModelChoice>): GroupedCatalogItem[] {
+  return models.map((m) => ({
+    id: `${m.provider}:${m.id}`,
+    label: `${m.label}${m.offered ? '' : ' (no longer offered)'}`,
+    group: CATALOG_PROVIDER_LABEL[m.provider],
+  }));
 }
 
 /** What a voice session is (spec/07): dictation, a voice device, a call in either mode, or a spoken alert. */
