@@ -582,6 +582,24 @@ const GoalFinishBody = z
   })
   .strict();
 
+// patch_goal_needs_you: the agent's list of things only the user can do, for the judge to validate.
+const GoalNeedsYouBody = z
+  .object({
+    chatId: z.string().min(1),
+    items: z
+      .array(
+        z
+          .object({
+            kind: z.enum(['decision', 'action']),
+            what: z.string().min(1),
+            evidence: z.string().min(1),
+          })
+          .strict(),
+      )
+      .min(1),
+  })
+  .strict();
+
 // patch_watch. The MCP child bakes `chatId` from PATCH_CHAT_ID, same as wake —
 // a watch always belongs to the chat that started it.
 const WatchStartBody = z
@@ -2617,6 +2635,30 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         ok: false,
         err: code,
       });
+      return reply
+        .code(code === 'chat_not_found' ? 404 : 400)
+        .send({ error: code, message: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // patch_goal_needs_you — the agent says it is blocked on the user; the judge
+  // validates the claim and the goal moves to Needs you, or it is sent back.
+  app.post('/internal/goal/needs-you', async (req, reply) => {
+    const start = Date.now();
+    if (require503(reply)) return;
+    const parsed = GoalNeedsYouBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
+    }
+    const { chatId, items } = parsed.data;
+    const tool = 'patch_goal_needs_you';
+    try {
+      const out = await opts.daemon!.claimGoalNeedsYou(chatId, items);
+      toolLog({ tool, callerChatId: chatId, durationMs: Date.now() - start, ok: true });
+      return { ok: out.accepted, ...out };
+    } catch (err) {
+      const code = err instanceof ChatNotFoundError ? 'chat_not_found' : 'invalid_input';
+      toolLog({ tool, callerChatId: chatId, durationMs: Date.now() - start, ok: false, err: code });
       return reply
         .code(code === 'chat_not_found' ? 404 : 400)
         .send({ error: code, message: err instanceof Error ? err.message : String(err) });

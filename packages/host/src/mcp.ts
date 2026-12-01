@@ -886,6 +886,47 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
   );
 
+  // ---- patch_goal_needs_you -------------------------------------------------
+  server.registerTool(
+    'patch_goal_needs_you',
+    {
+      description:
+        "Say THIS chat's goal is not met and you are blocked on the user. List each item the user alone " +
+        'must supply: a decision they reserved for themselves, or a physical action only they can do. ' +
+        'Give each item evidence (for a reserved decision, quote the message where they kept it for ' +
+        "themselves). The goal judge only checks the claim: the items must be really the user's, with no " +
+        'work you or another agent could do left over and no agents still running. If it agrees the goal ' +
+        'moves to Needs you; if not you get its reason back and carry on. Do not use this for anything ' +
+        'you can decide, research or do yourself.',
+      inputSchema: {
+        items: z
+          .array(
+            z.object({
+              kind: z
+                .enum(['decision', 'action'])
+                .describe('A decision the user reserved, or a physical action only they can do.'),
+              what: z.string().min(1).describe('Exactly what the user must decide or do.'),
+              evidence: z
+                .string()
+                .min(1)
+                .describe(
+                  'Why it is theirs: a quote of them reserving the decision, or why only a person can do it.',
+                ),
+            }),
+          )
+          .min(1),
+      },
+    },
+    async ({ items }) => {
+      const res = await uds<unknown>({
+        method: 'POST',
+        path: '/internal/goal/needs-you',
+        body: { chatId: callerChatId, items },
+      });
+      return toolResult(res);
+    },
+  );
+
   // ---- patch_watch ----------------------------------------------------------
   server.registerTool(
     'patch_watch',
