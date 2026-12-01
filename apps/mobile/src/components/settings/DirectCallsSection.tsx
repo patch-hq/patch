@@ -1,6 +1,7 @@
-// Settings → Voice calls with the chat's agent, on the phone, at parity with web
-// (spec/07 § Direct calls, spec/14 § Voice): one setup for every device. Each
-// step is On device (each device runs its own engine) or a cloud engine the
+// Settings → Voice calls → Call with the chat's agent, on the phone, at parity
+// with web (spec/07 § Direct calls, spec/14 § Voice): one setup for every device,
+// read like the voice agent's: Speech to text, Agent (the chat's own,
+// read-only), Text to speech. Each engine is On device (each device runs its own engine) or a cloud engine the
 // account has a key for, and nothing is chosen until the user picks it. The
 // steps come from the same wire helpers web uses, and how it sounds is the
 // shared engine-description renderer.
@@ -17,13 +18,14 @@ import {
   type DirectTtsEngine,
   type SpeechEngineReport,
 } from '@patch/wire/direct-call';
-import type { CatalogProvider } from '@patch/wire/audio';
+import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
+import { compactModelLabel } from '@patch/wire';
 import type { AccountPreferences, LinkedDevice } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
-import { SettingsSection } from '../SettingsSection';
+import { useChatStore } from '../../stores/chatStore';
 import { patchShared } from './sharedWrite';
-import { Chips, Disclosure, Muted, Row, SettingsButton, WithSettings } from './ui';
+import { Chips, Disclosure, Muted, Row, SettingsButton } from './ui';
 import {
   catalogText,
   refreshVoiceCatalog,
@@ -129,6 +131,22 @@ function ProviderRefresh({
   );
 }
 
+/** The Agent row: the chat's own agent. Its model is set per chat, so it is shown for the chat open, if any. */
+function AgentRow(): React.ReactElement {
+  const colors = useTheme();
+  const model = useChatStore((s) => {
+    const id = s.activeChatId;
+    return id === null ? null : (s.chats[id]?.model ?? null);
+  });
+  return (
+    <Row title={CALL_ROW.agent} testID="direct-agent-row" stack>
+      <Text testID="direct-agent" style={{ ...typography.meta, color: colors.ink3 }}>
+        {model === null ? CHATS_OWN_AGENT : `${CHATS_OWN_AGENT} · ${compactModelLabel(model)}`}
+      </Text>
+    </Row>
+  );
+}
+
 function Steps({
   report,
   preferences,
@@ -148,117 +166,111 @@ function Steps({
   const tts = steps.tts.engine;
   const sttCloud = stt !== undefined && stt !== 'device';
   const ttsCloud = tts !== undefined && tts !== 'device';
-  const sttDone = stt === 'device' || (sttCloud && steps.sttModel.value !== undefined);
   const label = (options: { engine: string; label: string }[]) => (e: string) =>
     options.find((o) => o.engine === e)!.label;
   const sounds =
-    sttDone &&
     ttsCloud &&
     steps.voice.value !== undefined &&
     DIRECT_TTS_ENGINES[tts as DirectTtsEngine].controls.length > 0;
   return (
     <>
-      <SettingsSection title="Speech to text" testID="settings-direct-stt">
-        {steps.problem ? (
-          <View style={{ paddingHorizontal: space.md + 2, paddingTop: space.sm }}>
-            <Muted testID={`${id}-problem`}>{steps.problem}</Muted>
-          </View>
-        ) : null}
-        <Row title="Hear me with" testID={`${id}-stt-row`} stack>
-          <Chips
-            options={steps.stt.options.map((o) => o.engine)}
-            selected={stt}
-            labelOf={label(steps.stt.options)}
-            testIDPrefix={`${id}-stt`}
-            labelPrefix="Hear me with"
-            onSelect={(engine) => change({ step: 'stt', engine })}
+      {steps.problem ? (
+        <View style={{ paddingHorizontal: space.md + 2, paddingTop: space.sm }}>
+          <Muted testID={`${id}-problem`}>{steps.problem}</Muted>
+        </View>
+      ) : null}
+      <Row title={CALL_ROW.speechToText} testID={`${id}-stt-row`} stack>
+        <Chips
+          options={steps.stt.options.map((o) => o.engine)}
+          selected={stt}
+          labelOf={label(steps.stt.options)}
+          testIDPrefix={`${id}-stt`}
+          labelPrefix={CALL_ROW.speechToText}
+          onSelect={(engine) => change({ step: 'stt', engine })}
+        />
+      </Row>
+      {!sttCloud ? null : (
+        <Row
+          title={CALL_ROW.model}
+          testID={`${id}-stt-model-row`}
+          {...listSubtitle('stt', stt as DirectSttEngine, `${id}-stt-model`)}
+          stack
+        >
+          <ListPicker
+            options={steps.sttModel.options}
+            value={steps.sttModel.value}
+            testID={`${id}-stt-model`}
+            onSelect={(model) => change({ step: 'sttModel', model })}
+          />
+          <ListRefresh step="stt" engine={stt as DirectSttEngine} testID={`${id}-stt-model`} />
+        </Row>
+      )}
+      <AgentRow />
+      <Row title={CALL_ROW.textToSpeech} testID={`${id}-tts-row`} stack>
+        <Chips
+          options={steps.tts.options.map((o) => o.engine)}
+          selected={tts}
+          labelOf={label(steps.tts.options)}
+          testIDPrefix={`${id}-tts`}
+          labelPrefix={CALL_ROW.textToSpeech}
+          onSelect={(engine) => change({ step: 'tts', engine })}
+        />
+      </Row>
+      {!ttsCloud ? null : (
+        <Row
+          title={CALL_ROW.model}
+          testID={`${id}-tts-model-row`}
+          {...listSubtitle('tts', tts as DirectTtsEngine, `${id}-tts-model`)}
+          stack
+        >
+          <ListPicker
+            options={steps.ttsModel.options}
+            value={steps.ttsModel.value}
+            testID={`${id}-tts-model`}
+            onSelect={(model) => change({ step: 'ttsModel', model })}
+          />
+          <ListRefresh step="tts" engine={tts as DirectTtsEngine} testID={`${id}-tts-model`} />
+        </Row>
+      )}
+      {!ttsCloud || steps.ttsModel.value === undefined ? null : (
+        <Row title={CALL_ROW.voice} testID={`${id}-voice-row`} stack>
+          <ListPicker
+            options={steps.voice.options}
+            value={steps.voice.value}
+            {...(tts === 'elevenlabs' ? { labelOf: voiceName } : {})}
+            testID={`${id}-voice`}
+            onSelect={(voice) => change({ step: 'voice', voice })}
           />
         </Row>
-        {!sttCloud ? null : (
-          <Row
-            title="Model"
-            testID={`${id}-stt-model-row`}
-            {...listSubtitle('stt', stt as DirectSttEngine, `${id}-stt-model`)}
-            stack
-          >
-            <ListPicker
-              options={steps.sttModel.options}
-              value={steps.sttModel.value}
-              testID={`${id}-stt-model`}
-              onSelect={(model) => change({ step: 'sttModel', model })}
-            />
-            <ListRefresh step="stt" engine={stt as DirectSttEngine} testID={`${id}-stt-model`} />
-          </Row>
-        )}
-      </SettingsSection>
-      {!sttDone ? null : (
-        <SettingsSection title="Text to speech" testID="settings-direct-tts">
-          <Row title="Speak with" testID={`${id}-tts-row`} stack>
-            <Chips
-              options={steps.tts.options.map((o) => o.engine)}
-              selected={tts}
-              labelOf={label(steps.tts.options)}
-              testIDPrefix={`${id}-tts`}
-              labelPrefix="Speak with"
-              onSelect={(engine) => change({ step: 'tts', engine })}
-            />
-          </Row>
-          {!ttsCloud ? null : (
-            <Row
-              title="Model"
-              testID={`${id}-tts-model-row`}
-              {...listSubtitle('tts', tts as DirectTtsEngine, `${id}-tts-model`)}
-              stack
-            >
-              <ListPicker
-                options={steps.ttsModel.options}
-                value={steps.ttsModel.value}
-                testID={`${id}-tts-model`}
-                onSelect={(model) => change({ step: 'ttsModel', model })}
-              />
-              <ListRefresh step="tts" engine={tts as DirectTtsEngine} testID={`${id}-tts-model`} />
-            </Row>
-          )}
-          {!ttsCloud || steps.ttsModel.value === undefined ? null : (
-            <Row title="Voice" testID={`${id}-voice-row`} stack>
-              <ListPicker
-                options={steps.voice.options}
-                value={steps.voice.value}
-                {...(tts === 'elevenlabs' ? { labelOf: voiceName } : {})}
-                testID={`${id}-voice`}
-                onSelect={(voice) => change({ step: 'voice', voice })}
-              />
-            </Row>
-          )}
-          {sounds ? (
-            <Disclosure
-              title="How it sounds"
-              summary={Object.keys(steps.sound).length > 0 ? 'Custom' : 'Default'}
-              testID={`${id}-sound`}
-            >
-              <SoundControls
-                engine={DIRECT_TTS_ENGINES[tts as DirectTtsEngine]}
-                stored={steps.sound}
-                voice={steps.voice.value as string}
-                tones={preferences.voiceTones}
-                catalog={undefined}
-                disabled={false}
-                testID={id}
-                onChange={(sound) => change({ step: 'sound', sound })}
-              />
-            </Disclosure>
-          ) : null}
-        </SettingsSection>
       )}
+      {sounds ? (
+        <Disclosure
+          title="How it sounds"
+          summary={Object.keys(steps.sound).length > 0 ? 'Custom' : 'Default'}
+          testID={`${id}-sound`}
+        >
+          <SoundControls
+            engine={DIRECT_TTS_ENGINES[tts as DirectTtsEngine]}
+            stored={steps.sound}
+            voice={steps.voice.value as string}
+            tones={preferences.voiceTones}
+            catalog={undefined}
+            disabled={false}
+            testID={id}
+            onChange={(sound) => change({ step: 'sound', sound })}
+          />
+        </Disclosure>
+      ) : null}
     </>
   );
 }
 
 /**
- * The one setup, checked against this phone: its own engines and the
- * account's cloud ones, as it last reported them.
+ * The one setup's rows, checked against this phone: its own engines and the
+ * account's cloud ones, as it last reported them. A phone that has not
+ * reported says so in their place.
  */
-function DirectCallRows({
+export function DirectCallRows({
   devices,
   preferences,
 }: {
@@ -269,20 +281,8 @@ function DirectCallRows({
   return report ? (
     <Steps report={report} preferences={preferences} />
   ) : (
-    <SettingsSection testID="settings-direct-calls">
-      <View style={{ paddingHorizontal: space.md + 2, paddingVertical: space.md }}>
-        <Muted testID="direct-unreported">
-          This phone has not reported its speech engines yet.
-        </Muted>
-      </View>
-    </SettingsSection>
-  );
-}
-
-export function DirectCallsSection(): React.ReactElement {
-  return (
-    <WithSettings testID="direct-calls">
-      {(data) => <DirectCallRows devices={data.devices} preferences={data.preferences} />}
-    </WithSettings>
+    <View style={{ paddingHorizontal: space.md + 2, paddingVertical: space.md }}>
+      <Muted testID="direct-unreported">This phone has not reported its speech engines yet.</Muted>
+    </View>
   );
 }

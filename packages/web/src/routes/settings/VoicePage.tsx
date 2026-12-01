@@ -19,7 +19,7 @@ import {
   VoiceRelayRows,
   useVoiceCatalog,
 } from './VoiceAgentGroup.js';
-import { DirectCallsGroup } from './DirectCallsGroup.js';
+import { DirectCallRows } from './DirectCallsGroup.js';
 import { Disclosure, Group, Pills, Row, SettingsPage } from './ui.js';
 import {
   PAUSE_WHEN_QUIET_CHOICES,
@@ -43,7 +43,6 @@ const calls = (n: number): string => `${n} ${n === 1 ? 'call' : 'calls'}`;
 type Section = 'devices' | 'speakers';
 
 export function VoicePage(): JSX.Element {
-  const callMode = usePreferencesStore((s) => s.preferences.callMode);
   const [open, setOpen] = useState<Set<Section>>(new Set());
   const toggle = (s: Section): void =>
     setOpen((cur) => {
@@ -54,7 +53,8 @@ export function VoicePage(): JSX.Element {
   return (
     <SettingsPage title="Voice calls" testid="settings-voice">
       <CallGroup />
-      {callMode === 'direct' ? <DirectCallsGroup /> : null}
+      <VideoGroup />
+      <CostGroup />
       {open.has('devices') ? (
         <Group
           label="Voice devices"
@@ -96,8 +96,7 @@ function CallGroup(): JSX.Element {
           onChange={(next) => void patchShared('call mode', { callMode: next })}
         />
       </Row>
-      {callMode === 'proxy' ? <VoiceAgentRows /> : null}
-      <VideoAndSpendRows />
+      {callMode === 'proxy' ? <VoiceAgentRows /> : <DirectCallRows />}
       <Row title="Pause when quiet for" testid="pause-when-quiet-row">
         <Pills
           label="Pause when quiet for"
@@ -117,12 +116,12 @@ function CallGroup(): JSX.Element {
   );
 }
 
-/** How sharp a video call's frames are, and what a call may cost before it warns or ends (spec/07 § Video on a call, § Spend guards). */
-function VideoAndSpendRows(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
+/** How sharp a video call's frames are (spec/07 § Video on a call). */
+function VideoGroup(): JSX.Element {
+  const sharpness = usePreferencesStore((s) => s.preferences.videoSharpness);
   const loaded = usePreferencesStore((s) => s.loaded);
   return (
-    <>
+    <Group label="Video" testid="settings-video">
       <Row title="Video sharpness" testid="video-sharpness-row" className="stack set-row-choices">
         <Pills
           label="Video sharpness"
@@ -132,12 +131,22 @@ function VideoAndSpendRows(): JSX.Element {
               VideoSharpness.options.map((o) => [o, VIDEO_SHARPNESS[o].label]),
             ) as Record<VideoSharpness, string>
           }
-          value={prefs.videoSharpness}
+          value={sharpness}
           disabled={!loaded}
           testid="video-sharpness"
           onChange={(next) => void patchShared('video sharpness', { videoSharpness: next })}
         />
       </Row>
+    </Group>
+  );
+}
+
+/** What any call may cost before it warns or ends (spec/07 § Spend guards). */
+function CostGroup(): JSX.Element {
+  const prefs = usePreferencesStore((s) => s.preferences);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  return (
+    <Group label="Cost" testid="settings-cost">
       <Row title="Warn when a call costs" testid="call-cost-warn-row">
         <PositiveNumberInput
           value={prefs.callCostWarnUsd}
@@ -168,7 +177,7 @@ function VideoAndSpendRows(): JSX.Element {
           <span className="set-unit">USD</span>
         </Row>
       ) : null}
-    </>
+    </Group>
   );
 }
 
@@ -393,9 +402,9 @@ function SpokenSpeechRows(): JSX.Element {
       summary={TTS_BACKEND_LABEL[ttsBackend]}
       testid="settings-spoken-speech"
     >
-      <Row title="Speak with" testid="voice-local-tts" className="stack set-row-choices">
+      <Row title="Text to speech" testid="voice-local-tts" className="stack set-row-choices">
         <Pills
-          label="Speak with"
+          label="Text to speech"
           value={ttsBackend}
           options={TtsBackendId.options}
           labels={TTS_BACKEND_LABEL}

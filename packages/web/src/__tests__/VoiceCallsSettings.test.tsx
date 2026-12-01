@@ -9,6 +9,7 @@ import type { WireEvent } from '@patch/wire';
 import type { VoiceCatalog } from '@patch/wire/audio';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
 import { reportHost, setAccountKeys } from './presenceHelpers.js';
 import {
@@ -86,8 +87,29 @@ afterEach(() => {
   setActiveWs(null);
 });
 
-const modelValues = (picker: HTMLElement): string[] =>
-  [...(picker as HTMLSelectElement).options].map((o) => o.value);
+/** The models shown under one provider of the Thinking model picker, by id. */
+const shownModels = (provider: string): string[] =>
+  [...screen.getByTestId(`voice-local-model-group-${provider}`).querySelectorAll('button')]
+    .map((b) => b.getAttribute('data-testid') ?? '')
+    .filter(
+      (t) =>
+        t.startsWith(`voice-local-model-${provider}-`) &&
+        !t.endsWith('-all') &&
+        !t.endsWith('-addkey'),
+    )
+    .map((t) => t.slice(`voice-local-model-${provider}-`.length));
+const selectedModel = (): string | undefined =>
+  screen
+    .getByTestId('voice-local-model')
+    .querySelector('button[aria-pressed="true"]')
+    ?.getAttribute('data-testid') ?? undefined;
+const useLocal = (): void =>
+  usePreferencesStore.setState((s) => ({
+    preferences: {
+      ...s.preferences,
+      voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
+    },
+  }));
 
 describe('Voice agent', () => {
   it('provider writes only the provider', async () => {
@@ -120,6 +142,7 @@ describe('Voice agent', () => {
     }));
     // No provider model or voice lists: Local's own rows instead.
     expect(await screen.findByTestId('voice-local-stt')).toBeInTheDocument();
+    setAccountKeys({ openai: true, gemini: true });
     expect(screen.queryByTestId('voice-agent-model')).toBeNull();
     fireEvent.click(screen.getByTestId('voice-local-stt-parakeet'));
     await waitFor(() => expect(server.writes).toHaveLength(2));
@@ -128,9 +151,10 @@ describe('Voice agent', () => {
       model: { provider: 'openai', id: 'gpt-6-luna' },
       tts: { backend: 'kokoro' },
     });
-    fireEvent.change(screen.getByTestId('voice-local-model'), {
-      target: { value: 'gemini:gemini-3.5-flash-lite' },
-    });
+    expect(screen.getByTestId('voice-local-stt-row')).toHaveTextContent('Speech to text');
+    expect(screen.getByTestId('voice-local-model-row')).toHaveTextContent('Thinking model');
+    expect(screen.getByTestId('voice-local-tts-row')).toHaveTextContent('Text to speech');
+    fireEvent.click(screen.getByTestId('voice-local-model-gemini-gemini-3.5-flash-lite'));
     await waitFor(() => expect(server.writes).toHaveLength(3));
     expect(agentWrite(server.writes[2]!).setups.local).toMatchObject({
       model: { provider: 'gemini', id: 'gemini-3.5-flash-lite' },
@@ -140,65 +164,95 @@ describe('Voice agent', () => {
   it('Local offers the models of each provider the account holds a key for, Anthropic and Groq included', async () => {
     const server = setup();
     setAccountKeys({ openai: true, anthropic: true, groq: true });
-    usePreferencesStore.setState((s) => ({
-      preferences: {
-        ...s.preferences,
-        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
-      },
-    }));
+    useLocal();
     renderSettings('/settings/voice');
-    const picker = await screen.findByTestId('voice-local-model');
-    expect(modelValues(picker)).toEqual(
-      expect.arrayContaining([
-        'anthropic:claude-haiku-5-5',
-        'anthropic:claude-sonnet-5-5',
-        'groq:openai/gpt-oss-20b',
-      ]),
+    await screen.findByTestId('voice-local-model');
+    expect(shownModels('anthropic')).toEqual(
+      expect.arrayContaining(['claude-haiku-5-5', 'claude-sonnet-5-5']),
     );
-    // No Gemini key on the account: no Gemini model to pick.
-    expect(modelValues(picker).some((v) => v.startsWith('gemini:'))).toBe(false);
-    expect(screen.queryByTestId('voice-local-model-key')).toBeNull();
-    fireEvent.change(picker, { target: { value: 'anthropic:claude-haiku-5-5' } });
+    expect(shownModels('groq')).toEqual(['openai/gpt-oss-20b']);
+    expect(selectedModel()).toBe('voice-local-model-openai-gpt-6-luna');
+    fireEvent.click(screen.getByTestId('voice-local-model-anthropic-claude-haiku-5-5'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(agentWrite(server.writes[0]!).setups.local).toMatchObject({
       model: { provider: 'anthropic', id: 'claude-haiku-5-5' },
     });
   });
 
-  it('Local groups the models by provider, one optgroup each', async () => {
+  it('Local lists every provider, one group each, in order', async () => {
     setup();
     setAccountKeys({ openai: true, anthropic: true, groq: true });
-    usePreferencesStore.setState((s) => ({
-      preferences: {
-        ...s.preferences,
-        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
-      },
-    }));
+    useLocal();
     renderSettings('/settings/voice');
     const picker = await screen.findByTestId('voice-local-model');
-    const groups = Array.from(picker.querySelectorAll('optgroup'));
-    expect(groups.map((g) => g.label)).toEqual(['OpenAI', 'Anthropic', 'Groq']);
-    expect(picker.querySelectorAll(':scope > option')).toHaveLength(0);
-    expect(Array.from(groups[1]!.querySelectorAll('option')).map((o) => o.value)).toEqual(
-      expect.arrayContaining(['anthropic:claude-haiku-5-5']),
-    );
+    expect([...picker.querySelectorAll('.set-models-name')].map((n) => n.textContent)).toEqual([
+      'OpenAI',
+      'Gemini',
+      'Anthropic',
+      'Groq',
+    ]);
   });
 
-  it('Local names the account key its chosen model needs when it is gone', async () => {
+  it('Local shows a provider with no key as a row that opens Connected services, not as absent', async () => {
+    setup();
+    setAccountKeys({ openai: true });
+    useLocal();
+    renderSettings('/settings/voice');
+    await screen.findByTestId('voice-local-model');
+    for (const p of ['gemini', 'anthropic', 'groq']) {
+      expect(shownModels(p)).toEqual([]);
+    }
+    const addKey = screen.getByTestId('voice-local-model-anthropic-addkey');
+    expect(addKey).toHaveTextContent('Add an Anthropic key in Connected services');
+    expect(screen.getByTestId('voice-local-model-gemini-addkey')).toHaveTextContent(
+      'Add a Gemini key in Connected services',
+    );
+    expect(screen.queryByTestId('voice-local-model-openai-addkey')).toBeNull();
+    const request = vi.spyOn(useUiStore.getState(), 'requestSettingsPage');
+    fireEvent.click(addKey);
+    expect(request).toHaveBeenCalledWith('providers');
+  });
+
+  it('Local folds a provider to its recommended models and expands with Show all', async () => {
+    setup();
+    setAccountKeys({ openai: true, anthropic: true });
+    reportHost('d1', {
+      hostName: 'hetzner',
+      voiceKeys: { openai: true, anthropic: true },
+      voiceCatalog: {
+        ...CATALOG,
+        openai: {
+          at: 2,
+          localModels: [
+            { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+            { id: 'gpt-4o', label: 'gpt-4o' },
+            { id: 'gpt-4.1', label: 'gpt-4.1' },
+          ],
+        },
+      },
+    });
+    useLocal();
+    renderSettings('/settings/voice');
+    await screen.findByTestId('voice-local-model');
+    expect(shownModels('openai')).toEqual(['gpt-6-luna']);
+    const all = screen.getByTestId('voice-local-model-openai-all');
+    expect(all).toHaveTextContent('Show all 3');
+    fireEvent.click(all);
+    expect(shownModels('openai')).toEqual(['gpt-6-luna', 'gpt-4.1', 'gpt-4o']);
+    // A provider whose list is all recommended has no Show all.
+    expect(screen.queryByTestId('voice-local-model-anthropic-all')).toBeNull();
+  });
+
+  it('Local keeps the chosen model shown when its provider has no key', async () => {
     setup();
     setAccountKeys({ openai: false, anthropic: true });
-    usePreferencesStore.setState((s) => ({
-      preferences: {
-        ...s.preferences,
-        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
-      },
-    }));
+    useLocal();
     renderSettings('/settings/voice');
-    // The chosen OpenAI model stays listed, marked as needing its key.
-    expect(modelValues(await screen.findByTestId('voice-local-model'))).toContain(
-      'openai:gpt-6-luna',
+    await screen.findByTestId('voice-local-model');
+    expect(selectedModel()).toBe('voice-local-model-openai-gpt-6-luna');
+    expect(screen.getByTestId('voice-local-model-openai-addkey')).toHaveTextContent(
+      'Add an OpenAI key in Connected services',
     );
-    expect(screen.getByTestId('voice-local-model-key')).toHaveTextContent('Needs an OpenAI key.');
   });
 
   it('Local says why a provider’s models are missing, and offers none of that provider’s', async () => {
@@ -212,19 +266,13 @@ describe('Voice agent', () => {
         anthropic: { at: 2, error: 'Anthropic model list failed: HTTP 401' },
       },
     });
-    usePreferencesStore.setState((s) => ({
-      preferences: {
-        ...s.preferences,
-        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
-      },
-    }));
+    useLocal();
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('voice-local-model-status')).toHaveTextContent(
       "Could not read Anthropic's models: hetzner: Anthropic model list failed: HTTP 401",
     );
-    const values = modelValues(screen.getByTestId('voice-local-model'));
-    expect(values).toContain('openai:gpt-6-luna');
-    expect(values.some((v) => v.startsWith('anthropic:'))).toBe(false);
+    expect(shownModels('openai')).toContain('gpt-6-luna');
+    expect(shownModels('anthropic')).toEqual([]);
   });
 
   it('Local with a text to speech engine and no voice chosen shows that engine’s first voice as "<voice> (default)"', async () => {
@@ -277,18 +325,14 @@ describe('Voice agent', () => {
         },
       },
     });
-    usePreferencesStore.setState((s) => ({
-      preferences: {
-        ...s.preferences,
-        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
-      },
-    }));
+    useLocal();
     renderSettings('/settings/voice');
-    const picker = await screen.findByTestId('voice-local-model');
-    const values = modelValues(picker);
-    expect(values).toContain('anthropic:claude-haiku-5-5');
-    expect(values).toContain('anthropic:claude-future-9');
-    expect(values).not.toContain('anthropic:claude-sonnet-5-5');
+    await screen.findByTestId('voice-local-model');
+    fireEvent.click(screen.getByTestId('voice-local-model-anthropic-all'));
+    const ids = shownModels('anthropic');
+    expect(ids).toContain('claude-haiku-5-5');
+    expect(ids).toContain('claude-future-9');
+    expect(ids).not.toContain('claude-sonnet-5-5');
   });
 
   it('Local keeps a stored model its provider no longer lists selected, marked no longer offered', async () => {
@@ -311,9 +355,12 @@ describe('Voice agent', () => {
       },
     }));
     renderSettings('/settings/voice');
-    const picker = (await screen.findByTestId('voice-local-model')) as HTMLSelectElement;
-    expect(picker.value).toBe('openai:gpt-4-retired');
-    expect(picker.selectedOptions[0]!.textContent).toBe('gpt-4-retired (no longer offered)');
+    await screen.findByTestId('voice-local-model');
+    const selected = document.querySelector(
+      '[data-testid="voice-local-model-openai-gpt-4-retired"]',
+    );
+    expect(selected).toHaveAttribute('aria-pressed', 'true');
+    expect(selected).toHaveTextContent('gpt-4-retired (no longer offered)');
   });
 
   it('lists the models a host read, and reveals Voice then How it sounds', async () => {
@@ -388,7 +435,7 @@ describe('Voice agent', () => {
       'Call with',
       'Voice agent',
       // ElevenLabs' model is the one behind the voice, not the voice itself.
-      'Model behind the voice',
+      'Model',
       'Voice',
       'How it sounds',
       'Speech model',
@@ -398,11 +445,13 @@ describe('Voice agent', () => {
       'Similarity',
       'Speed',
       'Reply eagerness',
-      'Video sharpness',
-      'Warn when a call costs',
-      'End a call at a cost',
       'Pause when quiet for',
     ]);
+    // Video is a section of its own; the cost guards apply to every call.
+    const rows = (id: string) =>
+      [...screen.getByTestId(id).querySelectorAll('.set-row-title')].map((t) => t.textContent);
+    expect(rows('settings-video')).toEqual(['Video sharpness']);
+    expect(rows('settings-cost')).toEqual(['Warn when a call costs', 'End a call at a cost']);
     expect(screen.getByTestId('voice-agent-stability-value')).toHaveTextContent('0.5');
     expect(screen.getByTestId('voice-agent-speed-value')).toHaveTextContent('1×');
     expect(screen.getByTestId('voice-agent-stability-row')).toHaveTextContent('Expressive');

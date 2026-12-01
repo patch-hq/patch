@@ -20,10 +20,9 @@ import {
   voiceChoices,
   ttsVoiceChoices,
   defaultTtsVoice,
-  localModelChoices,
-  localModelOptions,
+  localModelGroups,
+  CALL_ROW,
   type GroupedCatalogItem,
-  engineSetupLine,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
   hostedAgent,
@@ -53,6 +52,8 @@ import { usePresenceStore } from '../../stores/presenceStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
+import { ThinkingModelPicker } from './ThinkingModelPicker';
+import { DirectCallRows } from './DirectCallsSection';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
 import { TextPromptLink } from './PromptRows';
@@ -480,7 +481,7 @@ function HostedAgentRows({
   const customSound =
     Object.keys(setup.sound).length > 0 ||
     toneFor(preferences.voiceTones, provider, voice) !== undefined;
-  const modelTitle = provider === 'elevenlabs' ? 'Model behind the voice' : 'Model';
+  const modelTitle = CALL_ROW.model;
   return (
     <>
       <ProviderRow
@@ -533,7 +534,7 @@ function HostedAgentRows({
         )}
       </Row>
       {setup.model === undefined ? null : (
-        <Row title="Voice" testID="voice-agent-voice-row" stack>
+        <Row title={CALL_ROW.voice} testID="voice-agent-voice-row" stack>
           <CatalogPicker
             items={entry?.voices && voiceChoices(provider, entry.voices)}
             value={voice}
@@ -584,9 +585,8 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
       ? ttsVoiceChoices(list.voices.map((v) => ({ id: v.id, label: v.name })))
       : undefined;
   const voice = local.tts.voice ?? (voices && defaultTtsVoice(voices)?.id);
-  const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
   const keys = useAccountKeys();
-  const { models, notes } = localModelChoices(
+  const { groups, notes } = localModelGroups(
     Object.values(hosts).flatMap((h) =>
       h.host
         ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
@@ -595,32 +595,25 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
     keys ?? {},
     local.model,
   );
-  const modelKeyGap =
-    keys === null
-      ? null
-      : engineSetupLine({ kind: 'key', provider: local.model.provider, role: 'agent' }, keys);
   return (
     <>
       <ProviderRow preferences={preferences} />
-      <Row title="Hear me with" testID="voice-local-stt-row" stack>
+      <Row title={CALL_ROW.speechToText} testID="voice-local-stt-row" stack>
         <Chips
           options={SpeechToTextEngine.options}
           selected={local.stt.engine}
           labelOf={(e) => SPEECH_TO_TEXT_LABEL[e]}
           testIDPrefix="voice-local-stt"
-          labelPrefix="Hear me with"
+          labelPrefix={CALL_ROW.speechToText}
           onSelect={(engine) => write({ ...local, stt: { engine } })}
         />
       </Row>
       <Row
-        title="Answers with"
+        title={CALL_ROW.thinkingModel}
         testID="voice-local-model-row"
         subtitle={
-          modelKeyGap === null && notes.length === 0 ? undefined : (
+          notes.length === 0 ? undefined : (
             <>
-              {modelKeyGap === null ? null : (
-                <SetupLine text={modelKeyGap} testID="voice-local-model-key" />
-              )}
               {notes.map((note) => (
                 <Text
                   key={note}
@@ -635,29 +628,24 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
         }
         stack
       >
-        <CatalogPicker
-          items={localModelOptions(models)}
-          value={modelKey(local.model)}
-          placeholder=""
+        <ThinkingModelPicker
+          groups={groups}
+          chosen={local.model}
           disabled={false}
-          testID="voice-local-model"
-          onSelect={(k) => {
-            const m = models.find((x) => modelKey(x) === k)!;
-            write({ ...local, model: { provider: m.provider, id: m.id } });
-          }}
+          onSelect={(m) => write({ ...local, model: { provider: m.provider, id: m.id } })}
         />
       </Row>
-      <Row title="Speak with" testID="voice-local-tts-row" stack>
+      <Row title={CALL_ROW.textToSpeech} testID="voice-local-tts-row" stack>
         <Chips
           options={TtsBackendId.options}
           selected={local.tts.backend}
           labelOf={(b) => TTS_BACKEND_LABEL[b]}
           testIDPrefix="voice-local-tts"
-          labelPrefix="Speak with"
+          labelPrefix={CALL_ROW.textToSpeech}
           onSelect={(backend) => write({ ...local, tts: { backend } })}
         />
       </Row>
-      <Row title="Voice" testID="voice-local-voice-row" stack>
+      <Row title={CALL_ROW.voice} testID="voice-local-voice-row" stack>
         <CatalogPicker
           items={voices}
           value={voice}
@@ -741,8 +729,9 @@ export function CallSection(): React.ReactElement {
             </Row>
             {data.preferences.callMode === 'proxy' ? (
               <VoiceAgentRows preferences={data.preferences} />
-            ) : null}
-            <VideoAndSpendRows preferences={data.preferences} />
+            ) : (
+              <DirectCallRows devices={data.devices} preferences={data.preferences} />
+            )}
             <Row title="Pause when quiet for" testID="pause-when-quiet-row" stack>
               <Chips
                 options={QUIET_OPTIONS}
@@ -800,24 +789,42 @@ function UsdField({
   );
 }
 
-/** How sharp a video call's frames are, and what a call may cost before it warns or ends (spec/07 § Video on a call, § Spend guards). */
-function VideoAndSpendRows({
-  preferences,
-}: {
-  preferences: AccountPreferences;
-}): React.ReactElement {
+/** How sharp a video call's frames are (spec/07 § Video on a call). */
+export function VideoSection(): React.ReactElement {
+  return (
+    <SettingsSection title="Video" testID="settings-video">
+      <WithSettings testID="video">
+        {(data) => (
+          <Row title="Video sharpness" testID="video-sharpness-row" stack>
+            <Chips
+              options={VideoSharpness.options}
+              selected={data.preferences.videoSharpness}
+              labelOf={(o) => VIDEO_SHARPNESS[o].label}
+              testIDPrefix="video-sharpness"
+              labelPrefix="Video sharpness"
+              onSelect={(o) => void patchShared('Video sharpness', { videoSharpness: o })}
+            />
+          </Row>
+        )}
+      </WithSettings>
+    </SettingsSection>
+  );
+}
+
+/** What any call may cost before it warns or ends (spec/07 § Spend guards). */
+export function CostSection(): React.ReactElement {
+  return (
+    <SettingsSection title="Cost" testID="settings-cost">
+      <WithSettings testID="cost">
+        {(data) => <CostRows preferences={data.preferences} />}
+      </WithSettings>
+    </SettingsSection>
+  );
+}
+
+function CostRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
   return (
     <>
-      <Row title="Video sharpness" testID="video-sharpness-row" stack>
-        <Chips
-          options={VideoSharpness.options}
-          selected={preferences.videoSharpness}
-          labelOf={(o) => VIDEO_SHARPNESS[o].label}
-          testIDPrefix="video-sharpness"
-          labelPrefix="Video sharpness"
-          onSelect={(o) => void patchShared('Video sharpness', { videoSharpness: o })}
-        />
-      </Row>
       <Row
         title="Warn when a call costs"
         testID="call-cost-warn-row"

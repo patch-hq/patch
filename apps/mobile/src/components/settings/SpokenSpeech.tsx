@@ -87,13 +87,13 @@ export function SpokenSpeechRows(): React.ReactElement {
             summary={TTS_BACKEND_LABEL[engine]}
             testID="settings-spoken-speech"
           >
-            <Row title="Speak with" testID="voice-local-tts" stack>
+            <Row title="Text to speech" testID="voice-local-tts" stack>
               <Chips
                 options={TtsBackendId.options}
                 selected={engine}
                 labelOf={(t) => TTS_BACKEND_LABEL[t]}
                 testIDPrefix="tts-backend"
-                labelPrefix="Speak with"
+                labelPrefix="Text to speech"
                 onSelect={(t) => void patchShared('Speech engine', { ttsBackend: t })}
               />
             </Row>

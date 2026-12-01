@@ -18,9 +18,8 @@ import {
   voiceChoices,
   ttsVoiceChoices,
   defaultTtsVoice,
-  engineSetupLine,
-  localModelChoices,
-  localModelOptions,
+  localModelGroups,
+  CALL_ROW,
   type GroupedCatalogItem,
   SpeechToTextEngine,
   SPEECH_TO_TEXT_LABEL,
@@ -45,6 +44,7 @@ import { patchShared } from './sharedWrite.js';
 import { sendToHost } from './hostWrite.js';
 import { Disclosure, Pills, Row } from './ui.js';
 import { PromptRow } from './PromptRow.js';
+import { ThinkingModelPicker } from './ThinkingModelPicker.js';
 import {
   DEFAULT_VOICE_INSTRUCTIONS,
   DEFAULT_VOICE_RELAY_CHAT_REPLY,
@@ -485,7 +485,7 @@ function HostedAgentRows({
     <>
       {providerRow(keyLines)}
       <Row
-        title={provider === 'elevenlabs' ? 'Model behind the voice' : 'Model'}
+        title={CALL_ROW.model}
         sub={
           view.state === 'ready' ? undefined : (
             <CatalogLine
@@ -500,7 +500,7 @@ function HostedAgentRows({
         testid="voice-agent-model-row"
       >
         <CatalogSelect
-          label={provider === 'elevenlabs' ? 'Model behind the voice' : 'Model'}
+          label={CALL_ROW.model}
           items={entry?.models}
           value={setup.model}
           placeholder="Choose a model"
@@ -510,7 +510,7 @@ function HostedAgentRows({
         />
       </Row>
       {setup.model === undefined ? null : (
-        <Row title="Voice" testid="voice-agent-voice-row">
+        <Row title={CALL_ROW.voice} testid="voice-agent-voice-row">
           <CatalogSelect
             label="Voice"
             items={entry?.voices && voiceChoices(provider, entry.voices)}
@@ -561,9 +561,8 @@ function LocalAgentRows(): JSX.Element {
       ? ttsVoiceChoices(list.voices.map((v) => ({ id: v.id, label: v.name })))
       : undefined;
   const voice = local.tts.voice ?? (voices && defaultTtsVoice(voices)?.id);
-  const modelKey = (m: { provider: string; id: string }): string => `${m.provider}:${m.id}`;
   const keys = useAccountKeys();
-  const { models, notes } = localModelChoices(
+  const { groups, notes } = localModelGroups(
     Object.values(hosts).flatMap((h) =>
       h.host
         ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
@@ -572,15 +571,15 @@ function LocalAgentRows(): JSX.Element {
     keys ?? {},
     local.model,
   );
-  const modelKeyGap =
-    keys === null
-      ? null
-      : engineSetupLine({ kind: 'key', provider: local.model.provider, role: 'agent' }, keys);
   return (
     <>
-      <Row title="Hear me with" testid="voice-local-stt-row">
+      <Row
+        title={CALL_ROW.speechToText}
+        testid="voice-local-stt-row"
+        className="stack set-row-choices"
+      >
         <Pills
-          label="Hear me with"
+          label={CALL_ROW.speechToText}
           options={SpeechToTextEngine.options}
           labels={SPEECH_TO_TEXT_LABEL}
           value={local.stt.engine}
@@ -590,14 +589,11 @@ function LocalAgentRows(): JSX.Element {
         />
       </Row>
       <Row
-        title="Answers with"
+        title={CALL_ROW.thinkingModel}
         sub={
-          modelKeyGap === null && notes.length === 0 ? undefined : (
-            <>
-              {modelKeyGap === null ? null : (
-                <SetupLine text={modelKeyGap} testid="voice-local-model-key" />
-              )}
-              {notes.map((note) => (
+          notes.length === 0
+            ? undefined
+            : notes.map((note) => (
                 <span
                   key={note}
                   className="set-sub-line set-sub-error"
@@ -605,28 +601,25 @@ function LocalAgentRows(): JSX.Element {
                 >
                   {note}
                 </span>
-              ))}
-            </>
-          )
+              ))
         }
         testid="voice-local-model-row"
+        className="stack set-row-choices"
       >
-        <CatalogSelect
-          label="Answers with"
-          items={localModelOptions(models)}
-          value={modelKey(local.model)}
-          placeholder=""
+        <ThinkingModelPicker
+          groups={groups}
+          chosen={local.model}
           disabled={!loaded}
-          testid="voice-local-model"
-          onChange={(next) => {
-            const m = models.find((x) => modelKey(x) === next)!;
-            write({ ...local, model: { provider: m.provider, id: m.id } });
-          }}
+          onSelect={(m) => write({ ...local, model: { provider: m.provider, id: m.id } })}
         />
       </Row>
-      <Row title="Speak with" testid="voice-local-tts-row">
+      <Row
+        title={CALL_ROW.textToSpeech}
+        testid="voice-local-tts-row"
+        className="stack set-row-choices"
+      >
         <Pills
-          label="Speak with"
+          label={CALL_ROW.textToSpeech}
           options={TtsBackendId.options}
           labels={TTS_BACKEND_LABEL}
           value={local.tts.backend}
@@ -636,12 +629,12 @@ function LocalAgentRows(): JSX.Element {
         />
       </Row>
       <Row
-        title="Voice"
+        title={CALL_ROW.voice}
         sub={list !== undefined && 'error' in list ? list.error : undefined}
         testid="voice-local-voice-row"
       >
         <CatalogSelect
-          label="Voice"
+          label={CALL_ROW.voice}
           items={voices}
           value={voice}
           placeholder="Engine default"

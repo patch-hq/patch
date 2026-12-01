@@ -304,23 +304,20 @@ describe('Voice calls: the voice agent', () => {
       },
     }));
     const r = renderRN(<VoicePage />);
-    await actAsync(() => findHost(r.root, byTestId('voice-local-model')).props.onPress());
     expect(
-      queryHost(r.root, byTestId('voice-local-model-option-anthropic:claude-haiku-5-5')),
+      queryHost(r.root, byTestId('voice-local-model-anthropic-claude-haiku-5-5')),
     ).not.toBeNull();
+    expect(queryHost(r.root, byTestId('voice-local-model-groq-openai/gpt-oss-20b'))).not.toBeNull();
+    // No Gemini key on the account: no Gemini model to pick, a row to add the key instead.
     expect(
-      queryHost(r.root, byTestId('voice-local-model-option-groq:openai/gpt-oss-20b')),
-    ).not.toBeNull();
-    // No Gemini key on the account: no Gemini model to pick.
-    expect(
-      queryHost(r.root, byTestId('voice-local-model-option-gemini:gemini-3.5-flash-lite')),
+      queryHost(r.root, byTestId('voice-local-model-gemini-gemini-3.5-flash-lite')),
     ).toBeNull();
-    expect(queryHost(r.root, byTestId('voice-local-model-key'))).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('voice-local-model-gemini-addkey')))).toBe(
+      'Add a Gemini key in Connected services',
+    );
+    expect(queryHost(r.root, byTestId('voice-local-model-anthropic-addkey'))).toBeNull();
     await actAsync(async () => {
-      findHost(
-        r.root,
-        byTestId('voice-local-model-option-anthropic:claude-haiku-5-5'),
-      ).props.onPress();
+      findHost(r.root, byTestId('voice-local-model-anthropic-claude-haiku-5-5')).props.onPress();
       await flush();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({
@@ -351,10 +348,13 @@ describe('Voice calls: the voice agent', () => {
       },
     }));
     const r = renderRN(<VoicePage />);
-    // The chosen OpenAI model stays selected, marked as needing its key.
-    expect(textOf(findHost(r.root, byTestId('voice-local-model')))).toContain('GPT-6 Luna');
-    expect(textOf(findHost(r.root, byTestId('voice-local-model-key')))).toBe(
-      'Needs an OpenAI key.',
+    // The chosen OpenAI model stays selected, with a row to add its key.
+    expect(
+      findHost(r.root, byTestId('voice-local-model-openai-gpt-6-luna')).props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(textOf(findHost(r.root, byTestId('voice-local-model-openai-addkey')))).toBe(
+      'Add an OpenAI key in Connected services',
     );
   });
 
@@ -383,13 +383,45 @@ describe('Voice calls: the voice agent', () => {
     expect(textOf(findHost(r.root, byTestId('voice-local-model-status')))).toBe(
       "Could not read Anthropic's models: laptop: Anthropic model list failed: HTTP 401",
     );
-    await actAsync(() => findHost(r.root, byTestId('voice-local-model')).props.onPress());
-    expect(
-      queryHost(r.root, byTestId('voice-local-model-option-openai:gpt-6-luna')),
-    ).not.toBeNull();
-    expect(
-      queryHost(r.root, byTestId('voice-local-model-option-anthropic:claude-haiku-5-5')),
-    ).toBeNull();
+    expect(queryHost(r.root, byTestId('voice-local-model-openai-gpt-6-luna'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('voice-local-model-anthropic-claude-haiku-5-5'))).toBeNull();
+  });
+
+  it('Local folds a provider to its recommended models and expands with Show all', async () => {
+    setAccountKeys({ openai: true });
+    reportHost('home', {
+      hostName: 'laptop',
+      runsManager: true,
+      voiceKeys: { openai: true },
+      voiceCatalog: {
+        ...CATALOG,
+        openai: {
+          at: 2,
+          localModels: [
+            { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+            { id: 'gpt-4o', label: 'gpt-4o' },
+          ],
+        },
+      },
+    });
+    seedSettings();
+    useSettingsStore.setState((st) => ({
+      data: {
+        ...st.data!,
+        preferences: {
+          ...st.data!.preferences,
+          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
+        },
+      },
+    }));
+    const r = renderRN(<VoicePage />);
+    expect(queryHost(r.root, byTestId('voice-local-model-openai-gpt-4o'))).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('voice-local-model-openai-all')))).toBe('Show all 2');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-local-model-openai-all')).props.onPress();
+      await flush();
+    });
+    expect(queryHost(r.root, byTestId('voice-local-model-openai-gpt-4o'))).not.toBeNull();
   });
 
   it('lists the models a host read, shows the default voice in use and lets another be picked', async () => {
@@ -1239,7 +1271,12 @@ describe('Voice page: frame', () => {
     });
     const r = renderRN(<VoicePage />);
     expect(queryHost(r.root, byTestId('voice-provider'))).toBeNull();
-    expect(findHost(r.root, byTestId('settings-direct-stt'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('direct-stt-row'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('direct-agent-row'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('direct-tts-row'))).toBeTruthy();
+    // Video is a section of its own, and the cost guards apply to every call.
+    expect(findHost(r.root, byTestId('settings-video'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('settings-cost'))).toBeTruthy();
   });
 
   it('Dictation is its own page: engines and when to send; Meetings has its own', () => {

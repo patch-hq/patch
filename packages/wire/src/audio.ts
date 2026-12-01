@@ -420,33 +420,72 @@ export interface LocalModelChoice {
   offered: boolean;
 }
 
+/**
+ * One provider in the Thinking model picker. With a key it holds its models:
+ * `recommended` (the ones `LOCAL_MODELS` names, and the stored choice) and the
+ * `rest` of the provider's own list. Without one it has none, and the picker
+ * shows a single row sending the user to Connected services.
+ */
+export interface LocalModelGroup {
+  provider: LocalModelProvider;
+  label: string;
+  keyed: boolean;
+  recommended: LocalModelChoice[];
+  rest: LocalModelChoice[];
+}
+
 /** What a model is called: its name in `LOCAL_MODELS` when it has one, else the provider's own name for it. */
 export function localModelLabel(provider: LocalModelProvider, id: string, listed?: string): string {
   return LOCAL_MODELS.find((m) => m.provider === provider && m.id === id)?.label ?? listed ?? id;
 }
 
+/** The row text for a provider the account holds no key for. */
+export function addKeyRowText(provider: CatalogProvider): string {
+  const name = CATALOG_PROVIDER_LABEL[provider];
+  return `Add ${/^[AEIOU]/i.test(name) ? 'an' : 'a'} ${name} key in Connected services`;
+}
+
 /**
- * The models Settings offers the Local voice agent: for each provider the
- * account holds a key for, every text chat model that provider's own list
- * returned, in the provider's order of `LocalModelProvider.options`, each
- * provider's models sorted by name. A provider whose list is loading or failed
- * contributes no model and says why in `notes`. The model already chosen stays
- * listed (marked not offered when a read that succeeded no longer lists it), so
- * a revoked key or a retired model shows as the choice that needs attention,
- * never as a silent switch.
+ * The row titles of Settings → Voice calls, one set for every path (a direct
+ * call, the Local voice agent) and every surface (spec/14 § Voice).
  */
-export function localModelChoices(
+export const CALL_ROW = {
+  speechToText: 'Speech to text',
+  agent: 'Agent',
+  thinkingModel: 'Thinking model',
+  textToSpeech: 'Text to speech',
+  model: 'Model',
+  voice: 'Voice',
+} as const;
+
+/** What the Agent row reads on a direct call: its model is set per chat. */
+export const CHATS_OWN_AGENT = "The chat's own agent";
+
+/**
+ * The Thinking model choices Settings offers the Local voice agent, one group
+ * per provider in the order of `LocalModelProvider.options`. A provider the
+ * account holds a key for lists every text chat model its own list returned,
+ * sorted by name, the ones `LOCAL_MODELS` recommends apart from the rest; one
+ * it holds no key for is a group with no models, so it shows as something
+ * Settings can do rather than being absent. A provider whose list is loading
+ * or failed contributes no model and says why in `notes`. The model already
+ * chosen stays listed (marked not offered when a read that succeeded no longer
+ * lists it), so a revoked key or a retired model shows as the choice that
+ * needs attention, never as a silent switch.
+ */
+export function localModelGroups(
   hosts: ReadonlyArray<CatalogHost>,
   accountKeys: VoiceKeys,
   chosen: { provider: LocalModelProvider; id: string },
-): { models: LocalModelChoice[]; notes: string[] } {
-  const models: LocalModelChoice[] = [];
+): { groups: LocalModelGroup[]; notes: string[] } {
+  const groups: LocalModelGroup[] = [];
   const notes: string[] = [];
   for (const provider of LocalModelProvider.options) {
-    let group: LocalModelChoice[] = [];
+    let models: LocalModelChoice[] = [];
     const view = voiceCatalogView(provider, hosts, accountKeys);
     const name = CATALOG_PROVIDER_LABEL[provider];
-    if (accountKeys[provider] === true) {
+    const keyed = accountKeys[provider] === true;
+    if (keyed) {
       if (view.state === 'failed') notes.push(`Could not read ${name}'s models: ${view.message}`);
       else if (view.state === 'loading') notes.push(`Loading ${name}'s models…`);
       else if (view.state === 'ready') {
@@ -456,27 +495,37 @@ export function localModelChoices(
           // A dated snapshot is its alias, which the list also holds, unless it is the stored choice.
           const alias = snapshotAlias(m.id);
           if (alias !== null && ids.has(alias) && !isChosen(m.id)) continue;
-          group.push({
+          models.push({
             provider,
             id: m.id,
             label: localModelLabel(provider, m.id, m.label),
             offered: true,
           });
         }
-        group = group.filter((m, i) => group.findIndex((x) => x.id === m.id) === i);
+        models = models.filter((m, i) => models.findIndex((x) => x.id === m.id) === i);
       }
     }
-    if (chosen.provider === provider && !group.some((m) => m.id === chosen.id)) {
-      group.push({
+    if (chosen.provider === provider && !models.some((m) => m.id === chosen.id)) {
+      models.push({
         provider,
         id: chosen.id,
         label: localModelLabel(provider, chosen.id),
         offered: view.state !== 'ready',
       });
     }
-    models.push(...group.sort((a, b) => a.label.localeCompare(b.label)));
+    models.sort((a, b) => a.label.localeCompare(b.label));
+    const recommends = (m: LocalModelChoice): boolean =>
+      (chosen.provider === provider && chosen.id === m.id) ||
+      LOCAL_MODELS.some((l) => l.provider === provider && l.id === m.id);
+    groups.push({
+      provider,
+      label: name,
+      keyed,
+      recommended: models.filter(recommends),
+      rest: models.filter((m) => !recommends(m)),
+    });
   }
-  return { models, notes };
+  return { groups, notes };
 }
 
 /** `gpt-5.4-nano-2026-03-17` → `gpt-5.4-nano`, `claude-x-20250929` → `claude-x`; null when the id is not a dated snapshot. */
@@ -488,15 +537,6 @@ export function snapshotAlias(id: string): string | null {
 /** A picker option: models carry their provider as `group` so a dropdown can sectionise them. */
 export interface GroupedCatalogItem extends CatalogItem {
   group?: string;
-}
-
-/** The Local agent's choices as picker options, grouped by provider (the choices are already in provider order). */
-export function localModelOptions(models: ReadonlyArray<LocalModelChoice>): GroupedCatalogItem[] {
-  return models.map((m) => ({
-    id: `${m.provider}:${m.id}`,
-    label: `${m.label}${m.offered ? '' : ' (no longer offered)'}`,
-    group: CATALOG_PROVIDER_LABEL[m.provider],
-  }));
 }
 
 /** What a voice session is (spec/07): dictation, a voice device, a call in either mode, or a spoken alert. */

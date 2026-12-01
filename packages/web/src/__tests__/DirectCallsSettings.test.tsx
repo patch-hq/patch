@@ -8,6 +8,7 @@ import type { SpeechEngineReport } from '@patch/wire/direct-call';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportHost } from './presenceHelpers.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { useChatStore } from '../stores/chatStore.js';
 import {
   makeFetch,
   preferencesServer,
@@ -119,9 +120,34 @@ describe('Direct calls', () => {
         .map((b) => b.textContent),
     ).toEqual(['On device', 'Groq Whisper']);
     expect(screen.getByTestId('direct-stt-device')).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.queryByTestId('direct-tts')).toBeNull();
+    // Speech to text, the agent and text to speech all show from the start, nothing chosen.
+    const titles = [...screen.getByTestId('settings-calls').querySelectorAll('.set-row-title')].map(
+      (t) => t.textContent,
+    );
+    expect(titles).toEqual([
+      'Call with',
+      'Speech to text',
+      'Agent',
+      'Text to speech',
+      'Pause when quiet for',
+    ]);
+    expect(screen.getByTestId('direct-tts-device')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('direct-agent')).toHaveTextContent("The chat's own agent");
     // No list of devices: the setting is the account's.
     expect(screen.queryByTestId('direct-mac-2-row')).toBeNull();
+  });
+
+  it('Agent names the model of the chat open beside Settings', async () => {
+    setup();
+    useChatStore.setState({
+      activeChatId: 'c1',
+      chats: { c1: { model: 'claude-opus-5-5' } as never },
+    });
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('direct-agent')).toHaveTextContent(
+      "The chat's own agent · Opus 5.5",
+    );
+    useChatStore.setState({ activeChatId: null, chats: {} });
   });
 
   it('On device needs no model or voice', async () => {
