@@ -102,7 +102,7 @@ describe('audio server — voice component missing', () => {
     expect(await recvOne(ws)).toMatchObject({
       type: 'audio.error',
       code: 'voice_component_missing',
-      message: expect.stringContaining('voice component is not installed'),
+      message: expect.stringContaining('Voice is not set up on this host'),
     });
     ws.close();
   });

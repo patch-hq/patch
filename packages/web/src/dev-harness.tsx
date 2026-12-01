@@ -41,6 +41,10 @@ import { PromptModal } from './components/PromptModal.js';
 import { DevErrorOverlay } from './components/DevErrorOverlay.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
+import { FeatureSetupModal } from './components/FeatureSetupModal.js';
+import { useAppTasksStore } from './stores/appTasksStore.js';
+import { useFeatureSetupStore } from './stores/featureSetupStore.js';
+import { startComponentTaskSync } from './lib/componentTasks.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useBatchStore } from './stores/batchStore.js';
@@ -2871,6 +2875,10 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 // collapse/expand (the same call the real ⌘/ toggle makes) to prove the
 // auto-collapse effect doesn't fight it.
 (window as unknown as { __uiStore?: typeof useUiStore }).__uiStore = useUiStore;
+(window as unknown as { __appTasks?: typeof useAppTasksStore }).__appTasks = useAppTasksStore;
+(window as unknown as { __featureSetup?: typeof useFeatureSetupStore }).__featureSetup =
+  useFeatureSetupStore;
+startComponentTaskSync();
 // Exposed so the scroll-band spec can save a draft the way the composer does
 // (`create` then `update`), which is the case where new sidebar content appears
 // without the user expanding anything.
@@ -4495,6 +4503,7 @@ function Harness(): JSX.Element {
             (spec/12 § Principles), so e2e can see what a failure actually
             looks like instead of asserting against a stand-in. */}
         <ErrorToasts />
+        <FeatureSetupModal />
         <SnoozeSheet />
         <TooltipHost />
         <DevErrorOverlay />

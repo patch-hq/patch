@@ -42,6 +42,7 @@ import { ErrorToasts } from './components/ErrorToasts.js';
 import { TimeZoneOffer } from './components/TimeZoneOffer.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
 import { SpeechSetupModal } from './components/SpeechSetupModal.js';
+import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { ChatPaneRoute } from './routes/ChatPaneRoute.js';
@@ -108,6 +109,7 @@ import { initNotificationActionBridge } from './lib/notificationActionBridge.js'
 import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { setAppNavigate } from './lib/appNavigate.js';
+import { startComponentTaskSync } from './lib/componentTasks.js';
 import { useNotificationLevelSync } from './lib/useNotificationLevelSync.js';
 import { failed } from './lib/errorCopy.js';
 import { loadChatList, saveChatList } from './lib/chatListCache.js';
@@ -147,6 +149,8 @@ export function AppShell(): JSX.Element {
     setAppNavigate(navigate);
     return () => setAppNavigate(null);
   }, [navigate]);
+  // Optional component downloads on any host show in the bell (spec/09).
+  useEffect(() => startComponentTaskSync(), []);
   const location = useLocation();
   // A chat the new-chat screen created and the user left empty is deleted
   // (spec/14 § New chat drafts).
@@ -879,6 +883,7 @@ export function AppShell(): JSX.Element {
       <SnoozeSheet />
       <ConfirmModal />
       <SpeechSetupModal />
+      <FeatureSetupModal />
       <PromptModal />
       <TooltipHost />
     </div>

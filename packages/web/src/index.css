@@ -15022,6 +15022,82 @@ select.permission-mode.is-pending {
   padding: 16px 12px;
   color: var(--ink-3);
 }
+/* Background work: rows at the top of the bell panel, a ring on the bell while any runs. */
+.notif-spin {
+  position: absolute;
+  inset: 1px;
+  border: 2px solid transparent;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: notif-spin 0.9s linear infinite;
+}
+@keyframes notif-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.notif-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.notif-task {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  font-size: var(--text-min);
+}
+.notif-task-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+.notif-task-figure {
+  color: var(--ink-3);
+}
+.notif-task-error {
+  color: var(--danger);
+}
+.notif-task-x {
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.notif-task-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+.notif-task-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+.notif-task-bar > span.indeterminate {
+  width: 35%;
+  animation: notif-slide 1.2s ease-in-out infinite;
+}
+@keyframes notif-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notif-spin,
+  .notif-task-bar > span.indeterminate {
+    animation: none;
+  }
+}
 
 /* ---- Meeting mode (components/MeetingPanel.tsx) ---- */
 .mm-contents {
@@ -19889,4 +19965,99 @@ a.drop-target,
   padding: 0 14px 10px 54px;
   color: var(--ink-2);
   overflow-wrap: anywhere;
+}
+
+/* First-use setup window (components/FeatureSetupModal.tsx, spec/07 § First use). */
+.fs-modal {
+  position: relative;
+  width: min(480px, 92vw);
+  box-sizing: border-box;
+  display: grid;
+  gap: 20px;
+  padding: 28px 28px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+}
+.fs-modal h2 {
+  margin: 0;
+  font:
+    500 24px/1.2 'Fraunces Variable',
+    Georgia,
+    serif;
+  font-variation-settings:
+    'opsz' 144,
+    'SOFT' 30;
+}
+.fs-choices {
+  display: grid;
+  gap: 10px;
+}
+.fs-choice {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.fs-choice input[type='radio'] {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+.fs-choice.checked {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.fs-choice.off {
+  opacity: 0.55;
+  cursor: default;
+}
+.fs-choice-title {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+}
+.fs-hint {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.fs-key {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+.fs-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -28px;
+  padding: 16px 28px 0;
+  border-top: 1px solid var(--line);
+}
+.fs-later {
+  font: inherit;
+  font-size: 16px;
+  padding: 10px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.fs-later:hover {
+  background: var(--bg-soft);
 }

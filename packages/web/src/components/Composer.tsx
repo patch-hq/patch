@@ -97,6 +97,9 @@ import {
   usePreferencesStore,
 } from '../stores/preferencesStore.js';
 import { ownDictationEngine } from '../lib/ownDictation.js';
+import { openFeatureSetup } from '../lib/featureSetup.js';
+import { useAppTasksStore } from '../stores/appTasksStore.js';
+import { LOCAL_DICTATION_TASK } from '../lib/localDictationModel.js';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -139,10 +142,7 @@ import {
   type MicDevice,
 } from '../lib/micDevice.js';
 import { startDictationMode, type DictationMode } from '../lib/dictationMode.js';
-import {
-  LOCAL_ENGINE_DESKTOP_ONLY,
-  startLocalDictationPreview,
-} from '../lib/localDictationPreview.js';
+import { startLocalDictationPreview } from '../lib/localDictationPreview.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { smoothLevel } from '../lib/smoothLevel.js';
 import { LevelBar } from './LevelBar.js';
@@ -578,13 +578,29 @@ export const Composer = forwardRef(function Composer(
   const computerDictationEngine = usePreferencesStore((s) => ownDictationEngine(s.preferences));
   // The gap below reads the account's keys: re-render when they change.
   useAccountKeys();
-  const dictationBlockedReason =
+  // The local engine's models: unknown (null) until the desktop app answers.
+  const [localModelsInstalled, setLocalModelsInstalled] = useState<boolean | null>(null);
+  const localTasks = useAppTasksStore((s) => s.tasks.some((t) => t.id === LOCAL_DICTATION_TASK));
+  useEffect(() => {
+    const stt = getDesktopBridge()?.localStt;
+    if (computerDictationEngine !== 'local' || !stt) return;
+    let live = true;
+    void stt.status().then(
+      (st) => live && setLocalModelsInstalled(st.installed),
+      (e: Error) =>
+        useUiStore.getState().pushError(`Could not read the speech model: ${e.message}`),
+    );
+    return () => {
+      live = false;
+    };
+  }, [computerDictationEngine, localTasks]);
+  // Dictation that is not set up opens the setup window on press instead of
+  // failing (spec/07 § First use); the mic stays pressable.
+  const dictationNeedsSetup =
     computerDictationEngine === 'local'
-      ? getDesktopBridge()?.localStt
-        ? null
-        : LOCAL_ENGINE_DESKTOP_ONLY
-      : (voiceGap({ feature: 'dictation', engine: computerDictationEngine }, hostId ?? undefined)
-          ?.message ?? null);
+      ? !getDesktopBridge()?.localStt || localModelsInstalled === false
+      : voiceGap({ feature: 'dictation', engine: computerDictationEngine }, hostId ?? undefined) !==
+        null;
   // A missing Claude credential is NOT like daemon-offline. Daemon-offline queues
   // the text and delivers it on reconnect, so sending stays enabled; with no
   // credential the turn can never run, so accepting the message would be a lie.
@@ -1732,14 +1748,11 @@ export const Composer = forwardRef(function Composer(
     if (discard) setDictPending(0);
   }
   function startDictMode(): void {
-    if (
-      voiceDisabled ||
-      dictationBlockedReason !== null ||
-      noteMode ||
-      noteActive ||
-      micState !== 'idle'
-    )
+    if (voiceDisabled || noteMode || noteActive || micState !== 'idle') return;
+    if (dictationNeedsSetup) {
+      openFeatureSetup('dictation', { hostId: hostId ?? undefined });
       return;
+    }
     if (dictModeRef.current) {
       stopDictationMode();
       return;
@@ -1795,7 +1808,11 @@ export const Composer = forwardRef(function Composer(
       return;
     }
     /* v8 ignore next -- defensive only: the mic button carries `disabled={voiceDisabled}`, and React suppresses onMouseDown dispatch entirely on a disabled form control (verified: fireEvent.mouseDown on a disabled button never invokes the handler), so `onMicDown` can never actually run while `voiceDisabled` is true. */
-    if (voiceDisabled || dictationBlockedReason !== null) return;
+    if (voiceDisabled) return;
+    if (dictationNeedsSetup) {
+      openFeatureSetup('dictation', { hostId: hostId ?? undefined });
+      return;
+    }
     // A note already in flight (sidebar row, ⌘⇧D/⌃Space hotkey, or the new-chat
     // mic whose note survives the navigation into the chat it created) is ENDED
     // by this press — never shadowed by a second, overlapping recording
@@ -2951,7 +2968,7 @@ export const Composer = forwardRef(function Composer(
             />
             {/* Dictate sits inside the field, bottom-right, so the action row
                 below keeps its room for the settings (spec/14 § Composer). */}
-            {experimental ? (
+            {
               <button
                 type="button"
                 className={`voice-note-btn ${noteActive || micState !== 'idle' || dictModeOn ? 'active' : ''}${micState === 'transcribing' ? ' busy' : ''}`}
@@ -2961,8 +2978,8 @@ export const Composer = forwardRef(function Composer(
                 title={
                   !offline && !hostOnline
                     ? 'Voice unavailable while the host is offline (audio can’t be queued)'
-                    : dictationBlockedReason !== null
-                      ? dictationBlockedReason
+                    : dictationNeedsSetup
+                      ? 'Set up dictation'
                       : noteMode
                         ? shortcutTitle('Voice note', chordGlyphs(dictateChord))
                         : micState === 'transcribing'
@@ -2981,7 +2998,7 @@ export const Composer = forwardRef(function Composer(
                 onContextMenu={(e) => {
                   if (
                     voiceDisabled ||
-                    dictationBlockedReason !== null ||
+                    dictationNeedsSetup ||
                     noteMode ||
                     noteActive ||
                     micState !== 'idle' ||
@@ -2996,13 +3013,11 @@ export const Composer = forwardRef(function Composer(
                   // Pointer left while holding: commit (release-sends / release-dictates).
                   if (pressAt.current !== null) onMicUp(e.timeStamp);
                 }}
-                disabled={
-                  voiceDisabled || dictationBlockedReason !== null || micState === 'transcribing'
-                }
+                disabled={voiceDisabled || micState === 'transcribing'}
               >
                 <Mic size={ICON_SIZE} aria-hidden />
               </button>
-            ) : null}
+            }
             {/* + (spec/14 § Composer): the things that go INTO the message —
                 a file or image, or a sketch — sit in the field with it, at
                 its bottom-left. Call and meeting stay on the row below: they

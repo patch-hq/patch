@@ -9,6 +9,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { appNavigate } from './appNavigate.js';
+import { openFeatureSetup } from './featureSetup.js';
 
 /**
  * What stops `feature` running now. `hostId` names the host it would run on (a
@@ -25,9 +26,25 @@ export function voiceGap(feature: VoiceFeature, hostId?: string): VoiceGap | nul
   return firstGap(feature, { config: voiceConfig, agent: voiceAgent, callMode, voiceKeys }, hosts);
 }
 
-/** The invitation: what is missing, and a button that opens the fix. */
-export function inviteSetup(gap: VoiceGap): void {
+/**
+ * The invitation: what is missing, and the one step that fixes it. A missing
+ * key or on-device engine opens the setup window (spec/07 § First use); a gap
+ * with nowhere to fix it here says what is missing.
+ */
+export function inviteSetup(gap: VoiceGap, feature?: VoiceFeature, hostId?: string): void {
   const fix = gap.fix;
+  if (
+    fix !== null &&
+    (fix.page === 'providers' || fix.page === 'hosts' || fix.page === 'dictation')
+  ) {
+    if (feature?.feature === 'dictation') {
+      openFeatureSetup('dictation', { hostId });
+      return;
+    }
+    const kokoro = gap.need.kind === 'engine' && gap.need.engine === 'kokoro';
+    openFeatureSetup(kokoro ? 'readAloud' : 'calls', { hostId, gap });
+    return;
+  }
   useUiStore
     .getState()
     .pushNotice(
@@ -42,6 +59,6 @@ export function inviteSetup(gap: VoiceGap): void {
 export function ensureVoiceReady(feature: VoiceFeature, hostId?: string): boolean {
   const gap = voiceGap(feature, hostId);
   if (gap === null) return true;
-  inviteSetup(gap);
+  inviteSetup(gap, feature, hostId);
   return false;
 }

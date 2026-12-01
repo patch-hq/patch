@@ -11,6 +11,8 @@ import { hostLabel } from '../routes/settings/hostScope.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useSpeechSetupStore } from '../stores/speechSetupStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useAppTasksStore } from '../stores/appTasksStore.js';
+import { componentTaskId } from '../lib/componentTasks.js';
 import { ModalOverlay } from './ModalOverlay.js';
 
 /** The components the local route downloads (about 1.9 GB together). */
@@ -33,13 +35,15 @@ export function SpeechSetupModal(): JSX.Element | null {
   const progress = LOCAL_COMPONENTS.map((id) => components.find((c) => c.id === id)).filter(
     (c) => c !== undefined,
   );
+  // Progress is the bell's: the same task rows the host's reports feed.
+  const tasks = useAppTasksStore((s) => s.tasks);
   const overall =
-    progress.length === 0
+    progress.length === 0 || !host
       ? 0
-      : progress.reduce(
-          (n, c) => n + (c.state === 'installed' ? 1 : (c.progress ?? 0)) * c.bytes,
-          0,
-        ) /
+      : progress.reduce((n, c) => {
+          const t = tasks.find((x) => x.id === componentTaskId(host.hostId, c.id));
+          return n + (c.state === 'installed' ? 1 : (t?.progress ?? 0)) * c.bytes;
+        }, 0) /
         Math.max(
           1,
           progress.reduce((n, c) => n + c.bytes, 0),

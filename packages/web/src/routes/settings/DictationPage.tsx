@@ -31,6 +31,11 @@ import { patchShared } from './sharedWrite.js';
 import { useDevices, type LinkedDevice } from './DevicesPage.js';
 import { Disclosure, Group, Note, Pills, Row, SettingsPage } from './ui.js';
 import { failed } from '../../lib/errorCopy.js';
+import { useAppTasksStore } from '../../stores/appTasksStore.js';
+import {
+  LOCAL_DICTATION_TASK,
+  downloadLocalDictationModel,
+} from '../../lib/localDictationModel.js';
 
 export function DictationPage(): JSX.Element {
   return (
@@ -303,12 +308,14 @@ function ShortcutGroup(): JSX.Element {
 function LocalSttStatus(): JSX.Element {
   const stt = getDesktopBridge()?.localStt;
   const [status, setStatus] = useState<{ installed: boolean; downloadBytes: number } | null>(null);
-  const [progress, setProgress] = useState<{ received: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The download is a background task (the bell shows it too); this line reads the same one.
+  const task = useAppTasksStore((s) => s.tasks.find((t) => t.id === LOCAL_DICTATION_TASK));
+  const taskGone = task === undefined;
   useEffect(() => {
     if (!stt) return;
     stt.status().then(setStatus, (e: Error) => setError(e.message));
-  }, [stt]);
+  }, [stt, taskGone]);
   if (!stt) {
     return (
       <span className="set-sub-line set-sub-error" data-testid="dictation-local-status">
@@ -318,20 +325,15 @@ function LocalSttStatus(): JSX.Element {
   }
   const download = (): void => {
     setError(null);
-    setProgress({ received: 0, total: status?.downloadBytes ?? 0 });
-    stt
-      .download(setProgress)
-      .then(() => stt.status())
-      .then(setStatus)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setProgress(null));
+    void downloadLocalDictationModel();
   };
   const mb = (n: number): string => `${Math.round(n / 1_000_000)} MB`;
   return (
     <span className="set-sub-line" data-testid="dictation-local-status">
       {error !== null ? <span className="set-sub-error">{error} </span> : null}
-      {progress !== null ? (
-        `Downloading ${mb(progress.received)} of ${mb(progress.total)}`
+      {task?.state === 'failed' ? <span className="set-sub-error">{task.error} </span> : null}
+      {task?.state === 'running' ? (
+        `Downloading ${task.figure ?? ''}`.trim()
       ) : status === null ? (
         'Checking this computer…'
       ) : status.installed ? (

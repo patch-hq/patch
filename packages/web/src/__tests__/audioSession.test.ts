@@ -10,6 +10,7 @@ import {
   type AudioSessionCallbacks,
 } from '../lib/audioSession.js';
 import { clearCredential, saveCredential } from '../lib/credential.js';
+import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 
 // --- fakes -----------------------------------------------------------------
 
@@ -367,6 +368,21 @@ describe('audioSession', () => {
       }),
     });
     expect(onError).toHaveBeenCalledWith('concurrency_cap: too many sessions');
+  });
+
+  it('a host without the voice component opens first-use setup and reports a plain sentence', async () => {
+    const onError = vi.fn();
+    const { ws } = await open(noopCallbacks({ onError }));
+    ws.emit('message', {
+      data: JSON.stringify({
+        type: 'audio.error',
+        code: 'voice_component_missing',
+        message: 'Voice is not set up on this host.',
+      }),
+    });
+    expect(onError).toHaveBeenCalledWith('Voice is not set up on this host.');
+    expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'voice' });
+    useFeatureSetupStore.getState().close();
   });
 
   it('a silent microphone reaches onNotice as the plain sentence and is not an error', async () => {
