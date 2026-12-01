@@ -650,3 +650,35 @@ test('Call Patch rings the Manager', async ({ page }) => {
   // A refused call is said on the screen, never dropped.
   await expect(page.locator('.status')).toContainText('no host in this test');
 });
+
+test('a long chat title stays inside its card, and a list longer than the screen scrolls', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 2000, height: 1200 });
+  const many = Array.from({ length: 8 }, (_, i) =>
+    chatOf(`i${i}`, `Idle chat number ${i}`, 'idle'),
+  );
+  const s = await open(page, {
+    chats: [
+      chatOf('w', 'Patch setup UX redesign feedback and a very long working title', 'running'),
+      chatOf('c1', 'Delivery Monitor Setup', 'waiting_for_user'),
+      ...many,
+    ],
+  });
+  s.screen([], null);
+  await page.locator('.edge').click();
+  await expect(page.locator('.row')).toBeVisible();
+  const overflow = await page.locator('.row').evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    const t = row.querySelector('.tt')!.getBoundingClientRect();
+    return { below: Math.max(0, t.bottom - box.bottom), right: Math.max(0, t.right - box.right) };
+  });
+  expect(overflow).toEqual({ below: 0, right: 0 });
+  await page.screenshot({ path: info.outputPath('long-title.png') });
+  const scrolls = await page
+    .locator('.lst2')
+    .evaluate(
+      (el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto',
+    );
+  expect(scrolls).toBe(true);
+});

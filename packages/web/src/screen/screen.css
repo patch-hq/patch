@@ -1759,3 +1759,13 @@ button:disabled {
     padding: 0 1.2vmin 0 2.4vmin;
   }
 }
+
+/* the chat list keeps every card as tall as its content and scrolls when there are more than fit */
+.lst2 {
+  grid-auto-rows: min-content;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.row .tt {
+  overflow-wrap: anywhere;
+}
