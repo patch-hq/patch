@@ -678,8 +678,9 @@ function RegularSidebar({
   // A cold-storage icon is drawn once its section has something in it (or is
   // open): five icons for five empty sections tell a newcomer nothing. A count
   // not loaded yet draws the icon, so a full section is never hidden.
+  // Snoozed is the exception: it is always drawn, even at 0.
   const lifecycleShown = (kind: keyof SectionCounts, open: boolean): boolean =>
-    open || sectionCounts === null || sectionCounts[kind] > 0;
+    kind === 'snoozed' || open || sectionCounts === null || sectionCounts[kind] > 0;
   const anyLifecycleShown =
     (['hidden', 'archived', 'snoozed', 'deleted', 'automations'] as const).some((k) =>
       lifecycleShown(k, false),
