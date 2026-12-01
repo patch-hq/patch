@@ -15,7 +15,11 @@ async function shot(page: Page, name: string): Promise<void> {
 
 test('Getting started: card, panel, dropping a step, hiding for good', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
-  const server = await stubSettingsApi(page);
+  // The dictation step is done once dictation can run on this device; an engine
+  // that needs a key the account lacks (Deepgram) keeps the step open.
+  const server = await stubSettingsApi(page, {
+    preferences: { voiceConfig: { dictation: { phone: 'deepgram', computer: 'deepgram', tidy: false } } },
+  });
   await page.goto(HARNESS);
   const card = page.getByTestId('getting-started-card');
   await expect(card).toBeVisible();
