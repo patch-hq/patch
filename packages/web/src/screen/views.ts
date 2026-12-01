@@ -196,9 +196,11 @@ export function chatsView(p: ChatsProps): View {
       const t = el('div', 'disp', chatTitle(r));
       t.style.fontSize = '5.4vmin';
       left.append(t);
-      const st = el('div', 'st', r.chatStatus?.message ?? stateLabel(r));
-      st.style.cssText = 'font-size:3.2vmin;color:var(--ink-3);margin-top:.8vmin';
-      left.append(st);
+      if (r.chatStatus?.message) {
+        const st = el('div', 'st', r.chatStatus.message);
+        st.style.cssText = 'font-size:3.2vmin;color:var(--ink-3);margin-top:.8vmin';
+        left.append(st);
+      }
       const open = button('btn pri', 'Open', () => p.open(r.chatId));
       open.style.background = 'var(--permission)';
       open.style.borderColor = 'var(--permission)';
