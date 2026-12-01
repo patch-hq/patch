@@ -332,7 +332,8 @@ export interface DesktopEvent {
     | 'meeting:prompt-shown'
     | 'meeting:auto-ended'
     | 'server-watch:error'
-    | 'host-watchdog:restart';
+    | 'host-watchdog:restart'
+    | 'notification:sound-error';
   ts: number;
   payload?: Record<string, unknown>;
 }
