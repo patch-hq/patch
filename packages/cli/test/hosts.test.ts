@@ -169,6 +169,16 @@ test('pickHost: a name matches ignoring case, and an exact name wins over a fold
   assert.equal(pickHost(both, 'netcup'), 'd-ghi');
 });
 
+test('pickHost: two hosts differing only by name case are ambiguous, never resolved by id prefix', async () => {
+  const { pickHost } = await import('../src/commands/hosts.js');
+  const hosts = [
+    { hostId: 'd-abc', hostName: 'Netcup', online: true },
+    { hostId: 'd-def', hostName: 'NETCUP', online: true },
+    { hostId: 'netcup-123', hostName: 'other', online: true },
+  ];
+  assert.throws(() => pickHost(hosts, 'netcup'), /ambiguous.*d-abc.*d-def/);
+});
+
 test('pickHost: a hostId prefix matches ignoring case, and an ambiguous prefix still errors', async () => {
   const { pickHost } = await import('../src/commands/hosts.js');
   const hosts = [
