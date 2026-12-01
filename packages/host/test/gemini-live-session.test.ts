@@ -214,7 +214,7 @@ describe('GeminiLiveSession — connect + setup', () => {
     expect(first.setup.systemInstruction.parts[0]!.text).toMatch(/unfinished|fragment/i);
   });
 
-  test("bounds the live context with Gemini's own sliding-window compression", async () => {
+  test("turns on sliding-window compression with no trigger or target, so Google's defaults apply", async () => {
     const { deps, lastWs } = makeDeps();
     const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
     const [first] = ws.sentJson() as [{ setup: { contextWindowCompression: unknown } }];

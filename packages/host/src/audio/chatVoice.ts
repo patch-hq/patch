@@ -199,9 +199,6 @@ interface ChatNow {
   handoffs: Map<string, number>;
 }
 
-/** The longest pushed answer: the voice says the gist, and the whole text is in the chat. */
-const PUSH_MAX_CHARS = 6_000;
-
 /** The longest an answer is when it reaches the user after hang-up: said or shown, not read out in full. */
 const RESULT_MAX_CHARS = 600;
 
@@ -345,7 +342,7 @@ export function createChatVoice(deps: {
     settleOwed(h.sessionId);
     const session = deps.sessionById?.(h.sessionId);
     const where = session ? chatFact(session, r.chatId) : [];
-    const answer = 'answer' in outcome ? cap(outcome.answer, PUSH_MAX_CHARS) : '';
+    const answer = 'answer' in outcome ? outcome.answer.trim() : '';
     publish(
       h,
       'answer' in outcome
@@ -430,7 +427,7 @@ export function createChatVoice(deps: {
         relayPush(
           deps.relayInstructions().unprompted,
           [`Replied: ${spokenTime(now(), now(), accountTimeZone())}`],
-          cap(reply, PUSH_MAX_CHARS),
+          reply.trim(),
         ),
       );
     }

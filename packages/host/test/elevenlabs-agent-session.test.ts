@@ -234,7 +234,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
       agent['platform_settings'].overrides.conversation_config_override.agent.prompt.prompt,
     ).toBe(true);
     expect(agent['conversation_config'].agent.first_message).toBe('');
-    // ElevenLabs Agents has no context setting (voiceContext.ts): nothing is sent to bound it.
+    // ElevenLabs Agents has no context setting (spec/07 § Call cost): nothing is sent to bound it.
     expect(JSON.stringify(agent)).not.toMatch(/truncat|compress|context_window|retention/i);
     expect(agent['conversation_config'].conversation.max_duration_seconds).toBe(3600);
     // The end of a reply is only sent when asked for, and naming events replaces

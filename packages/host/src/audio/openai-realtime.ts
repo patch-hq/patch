@@ -78,7 +78,6 @@ import { MIN_VOICEPRINT_SECONDS } from './speakerId.js';
 import type { VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
-import { OPENAI_TRUNCATION } from './voiceContext.js';
 import {
   DEFAULT_ADDRESS_WORD,
   isAddressed,
@@ -500,7 +499,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
       type: 'realtime',
       ...this.speakerConfig(),
       output_modalities: ['audio'],
-      truncation: OPENAI_TRUNCATION,
       audio: {
         input: {
           format: { type: 'audio/pcm', rate: 24000 },

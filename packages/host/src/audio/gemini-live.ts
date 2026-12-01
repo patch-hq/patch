@@ -89,7 +89,6 @@ import type {
 } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
-import { GEMINI_CONTEXT_COMPRESSION } from './voiceContext.js';
 import {
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
@@ -202,7 +201,7 @@ interface GeminiSetupMessage {
     };
     inputAudioTranscription: Record<string, never>;
     outputAudioTranscription: Record<string, never>;
-    contextWindowCompression: typeof GEMINI_CONTEXT_COMPRESSION;
+    contextWindowCompression: { slidingWindow: Record<string, never> };
   };
 }
 interface GeminiFunctionDeclaration {
@@ -301,7 +300,8 @@ function buildSetupMessage(
       },
       inputAudioTranscription: {},
       outputAudioTranscription: {},
-      contextWindowCompression: GEMINI_CONTEXT_COMPRESSION,
+      // Needed only so a call outlasts Gemini's audio session cap; no trigger or target is set, so Google's defaults apply (spec/07 § Call cost).
+      contextWindowCompression: { slidingWindow: {} },
     },
   };
   return { setup: mergeConfig(message.setup, sound) };
