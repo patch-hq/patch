@@ -270,7 +270,7 @@ describe('readVoiceCatalog', () => {
         '/v1/models': {
           data: [
             { id: 'gpt-6-luna' },
-            { id: 'gpt-5.4-mini' },
+            { id: 'gpt-5-unpriced' },
             { id: 'gpt-9-x' },
             { id: 'text-embedding-3-small' },
             { id: 'gpt-4o-mini-tts' },
@@ -283,7 +283,7 @@ describe('readVoiceCatalog', () => {
       }),
     });
     expect(openai.localModels).toEqual([
-      { id: 'gpt-5.4-mini', label: 'gpt-5.4-mini' },
+      { id: 'gpt-5-unpriced', label: 'gpt-5-unpriced' },
       { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
       { id: 'gpt-9-x', label: 'gpt-9-x' },
     ]);
