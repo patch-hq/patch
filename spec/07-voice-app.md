@@ -230,7 +230,8 @@ The account has one direct-call setup, used by every device: a speech to text en
 
 - End of turn. The device cuts the microphone into utterances and decides the user has finished with Smart Turn run on the device itself, on the same rule as dictation mode (§ Dictation mode → Knowing when the speaker has finished). The model is the same pinned `smart_turn.onnx` the host runs, served by the server with the app (`/app/models/smart_turn.onnx`) and checked against its checksum before it loads.
 - While the chat's agent works, the call plays the agent-working sound (§ Call sounds) and the bar says `Agent working · 0:42`. Anything the user says meanwhile is sent as a queued message, as typing would be.
-- Barge-in. Speech while a reply is being read stops the reading; the rest of that reply is not read.
+- The reply is read as it streams. The device follows the chat's own live view of the agent's reply (the assistant text deltas every surface already receives, `chat.message_delta`, and the final `chat.message`), cuts it at sentence boundaries (`.`/`!`/`?` and a space, or a line end; a list's `1.` and an unfinished code block are not boundaries), sends each whole sentence to the chosen speech engine as soon as it is complete, and plays the clips strictly in order, making at most two ahead of the one playing. Every assistant message of the turn is read, so a progress sentence written before a tool runs is spoken when it is written; tool calls and their results are never read. The same code does this on web, desktop and Android.
+- Barge-in. Speech while a reply is being read stops the reading, discards the sentences already made, and drops the rest of that message; the agent's next message is read.
 - A failed engine (it could not load, a cloud request failed) shows on the call bar naming the engine, and the call stays open to retry. It is never answered by another engine.
 
 ## Host speech engines

@@ -12,6 +12,7 @@ import {
   type ResolvedDirectCall,
 } from '@patch/wire/direct-call';
 import {
+  feedAgentReply,
   newDirectCallMeter,
   reportDirectCallEnd,
   reportDirectCallStart,
@@ -28,7 +29,6 @@ import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 import { isRunning } from '../../stores/types.js';
-import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { getDesktopBridge } from '../desktopBridge.js';
 import { startRecording, type VoiceRecording } from '../voiceRecorder.js';
 import { buildSpeechToText, buildTextToSpeech, currentSpeechEngines } from './engines.js';
@@ -53,46 +53,23 @@ interface Active {
 
 let active: Active | null = null;
 
-/** The newest agent message in a timeline after `afterSeq`. */
-function latestReply(
-  list: readonly ChatEventEntry[] | undefined,
-  afterSeq: number,
-): ChatEventEntry | undefined {
-  if (!list) return undefined;
-  for (let i = list.length - 1; i >= 0; i--) {
-    const e = list[i]!;
-    if (e.seq <= afterSeq) return undefined;
-    if (e.kind === 'message' && e.role === 'assistant' && (e.content ?? '').trim() !== '') return e;
-  }
-  return undefined;
-}
-
-function lastSeq(list: readonly ChatEventEntry[] | undefined): number {
+function lastSeq(list: readonly { seq: number }[] | undefined): number {
   return list && list.length > 0 ? list[list.length - 1]!.seq : 0;
 }
 
 /**
- * The agent's state and replies, from this surface's own view of the chat.
- * The reply read aloud is the agent's last message once its turn has ended;
- * progress messages written while it works are not read (spec/07).
+ * The agent's state and reply, from this surface's own view of the chat. The
+ * reply is read as it streams in: every assistant message after the call began,
+ * a sentence at a time; tool calls are other entries and are never read.
  */
 function followChat(chatId: string, runtime: DirectCall): () => void {
-  let baseline = lastSeq(useChatStore.getState().timelines[chatId]);
-  let wasRunning = isRunning(useChatStore.getState().chats[chatId]);
-  let replyOwed = false;
+  const baseline = lastSeq(useChatStore.getState().timelines[chatId]);
   const check = (): void => {
     const s = useChatStore.getState();
     const row = s.chats[chatId];
     const running = isRunning(row);
     runtime.setAgentWorking(running, running ? row?.chatStatus?.since : undefined);
-    if (wasRunning && !running) replyOwed = true;
-    wasRunning = running;
-    if (running || !replyOwed) return;
-    const reply = latestReply(s.timelines[chatId], baseline);
-    if (!reply) return;
-    replyOwed = false;
-    baseline = reply.seq;
-    runtime.agentReplied(reply.content ?? '');
+    feedAgentReply(runtime, s.timelines[chatId], baseline);
   };
   check();
   return useChatStore.subscribe(check);

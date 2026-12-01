@@ -478,6 +478,29 @@ export function speakablePieces(markdown: string): string[] {
   return pieces;
 }
 
+/**
+ * How much of a reply that is still arriving can be read aloud now: the end of
+ * its last whole sentence or line. Text after it may still change (a sentence
+ * half written, a code fence not yet closed), so it waits for more. A numbered
+ * list's `1.` is a marker, not the end of a sentence.
+ */
+export function completeSentencesEnd(raw: string): number {
+  const fence = raw.search(/```(?![\s\S]*```)/);
+  const fenceOpen = (raw.match(/```/g)?.length ?? 0) % 2 === 1;
+  const limit = fenceOpen && fence >= 0 ? fence : raw.length;
+  const head = raw.slice(0, limit);
+  let end = 0;
+  for (const m of head.matchAll(/[.!?]["')\]]*\s|\n/g)) {
+    const at = m.index!;
+    if (m[0] !== '\n') {
+      const lineStart = head.lastIndexOf('\n', at) + 1;
+      if (/^\s*\d+$/.test(head.slice(lineStart, at))) continue;
+    }
+    end = at + m[0].length;
+  }
+  return end;
+}
+
 /** A device's on-device engines and the account's cloud engines, as one report. */
 export function mergeSpeechEngines(
   device: SpeechEngineReport,

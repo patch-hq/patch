@@ -26,6 +26,7 @@ import {
   bytesToBase64,
   cloudSpeechToText,
   cloudTextToSpeech,
+  feedAgentReply,
   newDirectCallMeter,
   reportDirectCallEnd,
   reportDirectCallStart,
@@ -41,7 +42,7 @@ import {
 import { SMART_TURN_MODEL } from '@patch/wire/smart-turn';
 import { api } from '../api/rest';
 import { apiUrl } from '../config';
-import { useChatStore, type ChatEventEntry } from '../stores/chatStore';
+import { useChatStore } from '../stores/chatStore';
 import { usePresenceStore } from '../stores/presenceStore';
 import { accountKeys } from './accountKeys';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -239,38 +240,19 @@ interface Spec {
 let call: Spec | null = null;
 let line: { runtime: DirectCall; unsubscribe: () => void; deps: DirectCallDeps } | null = null;
 
-function latestReply(
-  list: readonly ChatEventEntry[] | undefined,
-  afterSeq: number,
-): ChatEventEntry | undefined {
-  if (!list) return undefined;
-  for (let i = list.length - 1; i >= 0; i--) {
-    const e = list[i]!;
-    if (e.seq <= afterSeq) return undefined;
-    if (e.kind === 'message' && e.role === 'assistant' && (e.content ?? '').trim() !== '') return e;
-  }
-  return undefined;
-}
-
-/** The agent's state and its turn-ending reply, from this phone's view of the chat. */
+/**
+ * The agent's state and reply, from this phone's view of the chat. The reply is
+ * read as it streams in, a sentence at a time; tool calls are never read.
+ */
 function followChat(chatId: string, runtime: DirectCall): () => void {
   const first = useChatStore.getState().timelines[chatId];
-  let baseline = first && first.length > 0 ? first[first.length - 1]!.seq : 0;
-  let wasRunning = isRunning(useChatStore.getState().chats[chatId]);
-  let replyOwed = false;
+  const baseline = first && first.length > 0 ? first[first.length - 1]!.seq : 0;
   const check = (): void => {
     const s = useChatStore.getState();
     const row = s.chats[chatId];
     const running = isRunning(row);
     runtime.setAgentWorking(running, running ? row?.chatStatus?.since : undefined);
-    if (wasRunning && !running) replyOwed = true;
-    wasRunning = running;
-    if (running || !replyOwed) return;
-    const reply = latestReply(s.timelines[chatId], baseline);
-    if (!reply) return;
-    replyOwed = false;
-    baseline = reply.seq;
-    runtime.agentReplied(reply.content ?? '');
+    feedAgentReply(runtime, s.timelines[chatId], baseline);
   };
   check();
   return useChatStore.subscribe(check);

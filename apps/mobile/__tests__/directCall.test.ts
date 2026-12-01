@@ -160,6 +160,40 @@ describe('a direct call on the phone', () => {
       },
     ]);
   });
+
+  it('reads the reply a sentence at a time as its text streams in', async () => {
+    const { mod, calls } = fakeModule();
+    const { mic } = fakeMic();
+    await startDirectCall('c1', {
+      mod,
+      mic,
+      post: (async () => ({})) as never,
+    });
+    const first = 'The build is green and every check has passed.';
+    const delta = (d: string) =>
+      useChatStore
+        .getState()
+        .applyEvent({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 4, delta: d } as never);
+    delta('The build is gr');
+    delta('een and every check has passed. The deploy is sl');
+    await flush();
+    expect(calls.speak).toEqual([first]);
+    expect(useChatStore.getState().timelines['c1']).toHaveLength(1);
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 4,
+      role: 'assistant',
+      content: `${first} The deploy is slow though.`,
+    } as never);
+    await flush();
+    expect(calls.speak).toEqual([first, 'The deploy is slow though.']);
+    // The finished message replaced the streamed one in place.
+    expect(useChatStore.getState().timelines['c1']).toEqual([
+      expect.objectContaining({ seq: 4, streaming: false }),
+    ]);
+    await endDirectCall();
+  });
 });
 
 describe('direct call refusals and pause', () => {

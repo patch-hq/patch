@@ -130,6 +130,52 @@ describe('direct call', () => {
     expect(openTab).toHaveBeenCalledWith({ kind: 'page', page: 'settings' });
   });
 
+  it('reads the reply a sentence at a time as it streams in, and never a tool call', async () => {
+    const mic = fakeRecorder();
+    const spoken: string[] = [];
+    const post = vi.fn(async (path: string, body: object) => {
+      if (path.endsWith('/speak')) spoken.push((body as { text: string }).text);
+      return path.endsWith('/speak') ? { pcmBase64: 'AAAA', sampleRate: 24000 } : { ok: true };
+    }) as never;
+    await startDirectCall('c1', {
+      recorder: async () => mic.rec,
+      turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
+      post,
+      player: () => ({
+        prepare: (): PreparedSpeech => ({ play: async () => {}, stop: () => {} }),
+        close: () => {},
+      }),
+    });
+    const first = 'The build is green and every check has passed.';
+    const entry = (content: string, streaming: boolean) => ({
+      seq: 9,
+      at: 1,
+      kind: 'message' as const,
+      role: 'assistant' as const,
+      content,
+      streaming,
+    });
+    const tool = { seq: 8, at: 1, kind: 'tool_call' as const, content: 'Bash: ls' };
+    act(() => useChatStore.setState({ timelines: { c1: [tool, entry('The build is gr', true)] } }));
+    await flush();
+    expect(spoken).toEqual([]);
+    act(() =>
+      useChatStore.setState({
+        timelines: { c1: [tool, entry(`${first} The deploy is sl`, true)] },
+      }),
+    );
+    await flush();
+    expect(spoken).toEqual([first]);
+    act(() =>
+      useChatStore.setState({
+        timelines: { c1: [tool, entry(`${first} The deploy is slow though.`, false)] },
+      }),
+    );
+    await flush();
+    expect(spoken).toEqual([first, 'The deploy is slow though.']);
+    endVoiceCall({ silent: true });
+  });
+
   it('reads speech with the cloud engine, sends it as a voice turn, and reads the reply aloud', async () => {
     const mic = fakeRecorder();
     const posts: [string, Record<string, unknown>][] = [];
