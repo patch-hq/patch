@@ -155,7 +155,9 @@ describe('ws desktop notify → native toast', () => {
       stubNotification('granted');
       const { fake, close } = await connect();
       fake.receive(notifyFrame({ message: '**done**' }));
-      expect(created).toEqual([{ title: 'Patch', options: { body: 'done', tag: 'c1' } }]);
+      expect(created).toEqual([
+        { title: 'Patch', options: { body: 'done', tag: 'c1', silent: false } },
+      ]);
       expect(notify).not.toHaveBeenCalled();
       close();
     });
