@@ -34,6 +34,20 @@ test('an installed host reports its service and identity', () => {
   assert.deepEqual(localHostStatus(home, 'darwin'), { installed: true, hostId: 'D1' });
 });
 
+test('a damaged identity file still reports the service, and says the identity is unreadable', () => {
+  // It threw: the quit handler then skipped stopping the server child, and
+  // every "is a host installed" check failed with it.
+  const home = mkdtempSync(join(tmpdir(), 'patch-home-'));
+  mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true });
+  writeFileSync(join(home, 'Library', 'LaunchAgents', `${HOST_SERVICE_LABEL}.plist`), '');
+  mkdirSync(join(home, '.patch'));
+  writeFileSync(join(home, '.patch', 'daemon-identity.json'), '{"hostId": "D');
+  const status = localHostStatus(home, 'darwin');
+  assert.equal(status.installed, true);
+  assert.equal(status.hostId, null);
+  assert.match(status.identityError ?? '', /daemon-identity\.json/);
+});
+
 test('on Linux the host is its systemd user unit, not a launchd plist', () => {
   const home = mkdtempSync(join(tmpdir(), 'patch-home-'));
   mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true });

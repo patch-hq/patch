@@ -2,7 +2,14 @@
 // virtual clock + injected timers so firing is deterministic.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -77,6 +84,11 @@ function harness() {
     }
   }
   const at = (ms: number): number => now + ms;
+  // The machine sleeps: the wall clock moves on, a timer's clock does not.
+  const sleep = (ms: number): void => {
+    now += ms;
+    for (const t of timers) t.at += ms;
+  };
   const setBusy = (v: boolean): void => {
     busy = v;
   };
@@ -84,6 +96,7 @@ function harness() {
     limited = v;
   };
   return {
+    sleep,
     setLimited,
     sched,
     deps,
@@ -103,6 +116,38 @@ function rec(chatId: string, fireAt: number, extra: Partial<WakeRecord> = {}): W
 }
 
 describe('WakeScheduler', () => {
+  it('after the machine sleeps, a wake that came due fires at once and a later one keeps its time', async () => {
+    const h = harness();
+    h.sched.schedule(rec('due', h.at(60 * 60_000)));
+    h.sched.schedule(rec('later', h.at(10 * 60 * 60_000)));
+    h.sleep(8 * 60 * 60_000);
+    h.sched.afterSleep();
+    await h.advance(0);
+    expect(h.delivered.map((d) => d.chatId)).toEqual(['due']);
+    await h.advance(2 * 60 * 60_000);
+    expect(h.delivered.map((d) => d.chatId)).toEqual(['due', 'later']);
+  });
+
+  it('a wake that cannot be written when it fires is logged, not left to crash the host', async () => {
+    const h = harness();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (r: unknown): void => {
+      unhandled.push(r);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      h.setLimited(true);
+      h.sched.schedule(rec('c1', h.at(10_000)));
+      chmodSync(h.dirForChat('c1'), 0o500);
+      await h.advance(10_000);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(unhandled).toEqual([]);
+    } finally {
+      chmodSync(h.dirForChat('c1'), 0o700);
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('a replaced wake never fires from the old timer, and fires exactly once', async () => {
     const h = harness();
     h.sched.schedule(rec('c1', h.at(10_000), { message: 'old' }));

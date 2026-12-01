@@ -447,6 +447,71 @@ describe('GET /api/link-preview', () => {
 });
 
 describe('GET /api/link-preview/image', () => {
+  // The image proxy fetched with redirect: 'follow', so an image URL that
+  // 302s to the cloud metadata address or the server's own loopback was
+  // fetched anyway, the same hole the page fetch had closed.
+  it('does not follow a redirect into a blocked host', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: { redirect?: string }) => {
+        calls.push(String(url));
+        if (String(url).includes('evil.example')) {
+          if (init?.redirect === 'follow')
+            throw new Error('followed the redirect into a blocked host');
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'http://127.0.0.1:8080/x.png' },
+          });
+        }
+        throw new Error('followed the redirect into a blocked host');
+      }),
+    );
+    const { app, jwt } = await boot();
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/link-preview/image?url=' + encodeURIComponent('http://evil.example/x.png'),
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe('blocked_host');
+      expect(calls).toEqual(['http://evil.example/x.png']);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('follows a redirect to another public host', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('cdn-a.example')) {
+          return new Response(null, {
+            status: 301,
+            headers: { location: 'https://cdn-b.example/x.png' },
+          });
+        }
+        return new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        });
+      }),
+    );
+    const { app, jwt } = await boot();
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/link-preview/image?url=' + encodeURIComponent('https://cdn-a.example/x.png'),
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toBe('image/png');
+    } finally {
+      await app.close();
+    }
+  });
+
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-link-preview-image-'));

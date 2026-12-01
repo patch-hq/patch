@@ -1740,7 +1740,23 @@ export class WsHub {
 
   // ---- surface → host ----
 
+  /**
+   * One frame the server fails to handle is that frame's failure, logged with
+   * its type. Thrown from the socket's message handler it exited the server,
+   * and the surface resending the same frame on reconnect did it again.
+   */
   private handleSurfaceEvent(conn: ConnectedSurface, event: WireEvent, log: Logger): void {
+    try {
+      this.dispatchSurfaceEvent(conn, event, log);
+    } catch (err) {
+      log.error(
+        { err, type: event.type, surfaceId: conn.surfaceId },
+        'ws: handling a surface frame failed',
+      );
+    }
+  }
+
+  private dispatchSurfaceEvent(conn: ConnectedSurface, event: WireEvent, log: Logger): void {
     const slog = log.child({
       accountId: conn.accountId,
       surfaceId: conn.surfaceId,

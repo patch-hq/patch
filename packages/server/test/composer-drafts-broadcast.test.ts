@@ -5,7 +5,7 @@
 // for one that connects after the draft already exists.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -14,6 +14,8 @@ import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from '../src/host-link.js';
+import { ComposerDraftStore } from '../src/composer-drafts.js';
+import pino from 'pino';
 
 interface TestCtx {
   dir: string;
@@ -26,7 +28,7 @@ interface TestCtx {
   restJwt: () => Promise<string>;
 }
 
-async function setUp(): Promise<TestCtx> {
+async function setUp(opts: { draftsDir?: string } = {}): Promise<TestCtx> {
   const dir = mkdtempSync(join(tmpdir(), 'patch-composer-drafts-e2e-'));
   const user = generateUserKeypair(() => new Uint8Array(32).fill(31));
   const registry = Registry.load(dir);
@@ -42,7 +44,19 @@ async function setUp(): Promise<TestCtx> {
   });
   registry.setDaemonKey({ hostId: 'd1', publicKey: user.publicKey, issuedAt: 1 });
   const hostLink = new InProcessHostLink();
-  const built = await buildAll({ logger: false, registry, hostLink });
+  const built = await buildAll({
+    logger: false,
+    registry,
+    hostLink,
+    ...(opts.draftsDir
+      ? {
+          composerDrafts: new ComposerDraftStore({
+            dataDir: opts.draftsDir,
+            logger: pino({ level: 'silent' }),
+          }),
+        }
+      : {}),
+  });
   await built.app.listen({ port: 0, host: '127.0.0.1' });
   const addr = built.app.server.address() as AddressInfo;
   const url = `ws://127.0.0.1:${addr.port}/ws`;
@@ -79,6 +93,29 @@ async function cleanUp(ctx: TestCtx): Promise<void> {
 }
 
 describe('composer drafts — surface → server → every other surface', () => {
+  it('a draft the server cannot write to disk still reaches the other surfaces, and the server stays up', async () => {
+    // A full disk or a lost permission made the write throw out of the socket
+    // handler, which exited the server; the client resent its draft on
+    // reconnect and took it down again.
+    const draftsDir = mkdtempSync(join(tmpdir(), 'patch-drafts-blocked-'));
+    mkdirSync(join(draftsDir, 'composer-drafts.json.tmp'));
+    const ctx = await setUp({ draftsDir });
+    try {
+      const a = await ctx.clientFor('srf-a');
+      const b = await ctx.clientFor('srf-b');
+      try {
+        const gotOnB = b.waitFor('composer_draft.updated');
+        a.send({ type: 'composer_draft.set', chatId: 'c1', text: 'not saved' });
+        expect(await gotOnB).toMatchObject({ chatId: 'c1', text: 'not saved' });
+      } finally {
+        a.close();
+        b.close();
+      }
+    } finally {
+      await cleanUp(ctx);
+    }
+  });
+
   it('a set from one surface reaches another as composer_draft.updated', async () => {
     const ctx = await setUp();
     try {

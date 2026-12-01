@@ -57,7 +57,6 @@ export function registerLogsCommands(program: Command): void {
               ),
             );
           }
-          let count = 0;
           const ws = new PatchWsClient({
             url,
             bearer,
@@ -78,21 +77,9 @@ export function registerLogsCommands(program: Command): void {
             'host.offline',
             'notify',
           ] as const;
-          await new Promise<void>((resolve, reject) => {
-            for (const t of eventTypes) {
-              ws.on(t, (event) => {
-                count++;
-                if (opts.json) emitJson(event);
-                else emitText(`${event.type} ${JSON.stringify(event)}`);
-                if (count >= limit) {
-                  ws.close().then(resolve, reject);
-                }
-              });
-            }
-            ws.connect().catch(reject);
-            process.on('SIGINT', () => {
-              ws.close().then(resolve, reject);
-            });
+          await tailEvents(ws, eventTypes, limit, (event) => {
+            if (opts.json) emitJson(event);
+            else emitText(`${event.type} ${JSON.stringify(event)}`);
           });
         });
       },
@@ -157,4 +144,53 @@ function wsUrl(httpUrl: string): string {
   if (u.protocol === 'https:') u.protocol = 'wss:';
   else if (u.protocol === 'http:') u.protocol = 'ws:';
   return u.toString();
+}
+
+/** What `tailEvents` needs of the socket client. */
+export interface TailSocket {
+  on(type: string, cb: (event: { type: string }) => void): unknown;
+  onState(cb: (s: string) => void): unknown;
+  connect(): Promise<unknown>;
+  close(): Promise<unknown>;
+}
+
+/**
+ * Print events until `limit` have come, or Ctrl-C. The socket does not
+ * reconnect, so a drop ends the tail as a failure: before, the wait simply
+ * never settled, the event loop drained, and the command exited 0 with
+ * nothing said.
+ */
+export function tailEvents(
+  ws: TailSocket,
+  eventTypes: readonly string[],
+  limit: number,
+  print: (event: { type: string }) => void,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let count = 0;
+    let ending = false;
+    let connected = false;
+    const end = (): void => {
+      if (ending) return;
+      ending = true;
+      ws.close().then(() => resolve(), reject);
+    };
+    for (const t of eventTypes) {
+      ws.on(t, (event) => {
+        if (ending) return;
+        count++;
+        print(event);
+        if (count >= limit) end();
+      });
+    }
+    ws.onState((state) => {
+      if (state === 'connected') connected = true;
+      if (state === 'offline' && connected && !ending) {
+        ending = true;
+        reject(new Error('lost the connection to the server'));
+      }
+    });
+    ws.connect().catch(reject);
+    process.once('SIGINT', end);
+  });
 }

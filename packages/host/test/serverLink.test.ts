@@ -766,6 +766,50 @@ describe('serverLink', () => {
       expect(frames[0]).toEqual(stateEvent('newer-server'));
     });
 
+    // A handler that fails on one frame (a job run that cannot start, a bad
+    // run dir) used to escape as an unhandled rejection or an uncaught throw
+    // from the socket emitter, which exits the host and every chat on it.
+    it('a frame handler that throws or rejects is logged, and the link carries on', async () => {
+      const socket = new FakeSocket();
+      const errors: string[] = [];
+      const logger = pino({ level: 'error' }, { write: (l: string) => errors.push(l) });
+      const unhandled: unknown[] = [];
+      const onUnhandled = (r: unknown): void => {
+        unhandled.push(r);
+      };
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        let n = 0;
+        const link = linked(socket, {
+          logger,
+          onFrame: () => {
+            n += 1;
+            if (n === 1) throw new Error('sync boom');
+            return Promise.reject(new Error('async boom'));
+          },
+        });
+        link.start();
+        socket.emit('open');
+        socket.emit(
+          'message',
+          Buffer.from(
+            JSON.stringify({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 'd' }),
+          ),
+        );
+        expect(() =>
+          socket.emit('message', Buffer.from(JSON.stringify(stateEvent('one')))),
+        ).not.toThrow();
+        socket.emit('message', Buffer.from(JSON.stringify(stateEvent('two'))));
+        await new Promise((r) => setTimeout(r, 10));
+        expect(unhandled).toEqual([]);
+        expect(errors.join('')).toContain('sync boom');
+        expect(errors.join('')).toContain('async boom');
+        expect(link.isOnline()).toBe(true);
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+    });
+
     it('an event type this host has never heard of is dropped, not thrown', () => {
       const socket = new FakeSocket();
       const frames: WireEvent[] = [];

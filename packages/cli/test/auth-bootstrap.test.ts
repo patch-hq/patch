@@ -39,3 +39,22 @@ test('bootstrap uses the credential the SERVER issued, not one it minted itself'
 test('bootstrap reports the account id, not this device key', () => {
   assert.match(SRC, /accountId: resp\.account\.accountId/);
 });
+
+test('bootstrap never replaces a damaged identity key with a new one', async () => {
+  // Any read error was taken as "no identity" and a fresh key written over it.
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'patch-cli-identity-'));
+  const prev = process.env['PATCH_HOME'];
+  process.env['PATCH_HOME'] = dir;
+  try {
+    writeFileSync(join(dir, 'identity.key'), 'not a key\n');
+    const { loadOrCreateIdentity } = await import('../src/auth.js');
+    assert.throws(() => loadOrCreateIdentity());
+    assert.equal(readFileSync(join(dir, 'identity.key'), 'utf8'), 'not a key\n');
+    assert.match(SRC, /const kp = loadOrCreateIdentity\(\);/);
+  } finally {
+    if (prev === undefined) delete process.env['PATCH_HOME'];
+    else process.env['PATCH_HOME'] = prev;
+  }
+});

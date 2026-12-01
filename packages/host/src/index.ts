@@ -6045,6 +6045,9 @@ async function startHost(
       // host are released as soon as it is running again.
       onGap: () => {
         link.dropLink();
+        // A timer's clock stops while macOS sleeps, so self-wakes would go off
+        // late by the length of the sleep.
+        daemon.wakesAfterSleep();
       },
     }),
     onDrawnTurnStarted: (chatId, localId) => {

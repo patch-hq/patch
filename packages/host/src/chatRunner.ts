@@ -1284,11 +1284,22 @@ function readManifest(attachDir: string): AttachmentManifest {
   return {};
 }
 
+/**
+ * Written aside and renamed: the manifest is shared by every chat in the
+ * folder, and a crash part-way through an in-place write left a torn file that
+ * reads as empty, so the next write dropped every earlier attachment's entry.
+ */
+function writeManifest(dir: string, manifest: AttachmentManifest): void {
+  const path = manifestPathFor(dir);
+  writeFileSync(`${path}.tmp`, JSON.stringify(manifest), 'utf8');
+  renameSync(`${path}.tmp`, path);
+}
+
 function writeManifestEntry(dir: string, ref: AttachmentRef): void {
   mkdirSync(dir, { recursive: true });
   const manifest = readManifest(dir);
   manifest[ref.id] = ref;
-  writeFileSync(manifestPathFor(dir), JSON.stringify(manifest), 'utf8');
+  writeManifest(dir, manifest);
 }
 
 /** The inverse of `writeManifestEntry` (spec/14 & spec/15 §
@@ -1300,7 +1311,7 @@ function removeManifestEntry(attachDir: string, id: string): void {
   const manifest = readManifest(attachDir);
   if (!(id in manifest)) return;
   delete manifest[id];
-  writeFileSync(manifestPathFor(attachDir), JSON.stringify(manifest), 'utf8');
+  writeManifest(attachDir, manifest);
 }
 
 /**
@@ -4509,6 +4520,11 @@ export class Daemon {
     // Same cutoff as the resume sweep: a failure older than that is never
     // resumed, so holding wakes for it would hold them for ever.
     return last?.outOfCredit === true && this.opts.now() - last.at <= STALE_RETRY_CUTOFF_MS;
+  }
+
+  /** The machine has just woken: re-arm pending self-wakes from the wall clock. */
+  wakesAfterSleep(): void {
+    this.wake.afterSleep();
   }
 
   /** Cancel a chat's pending self-wake (stop the loop). Returns whether one existed. */

@@ -1239,7 +1239,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
             const streamed = timelines[event.chatId]?.findIndex(
               (e) => e.kind === 'message' && e.role === 'assistant' && e.streaming === true,
             );
-            if (streamed !== undefined && streamed >= 0) {
+            // Only a reply at or past the streaming one finishes it: an earlier
+            // reply re-read while the next streams is a different message.
+            if (
+              streamed !== undefined &&
+              streamed >= 0 &&
+              event.seq >= timelines[event.chatId]![streamed]!.seq
+            ) {
               const updated = ownTimeline(event.chatId);
               updated[streamed] = {
                 ...updated[streamed]!,

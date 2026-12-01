@@ -587,6 +587,43 @@ describe('makeResolveOAuth — remaining branches', () => {
     expect(infoCalls).toHaveLength(1);
   });
 
+  it('two chats starting together on an expiring token refresh it once, and both get the new token', async () => {
+    // The refresh token rotates: the second of two concurrent refreshes spent
+    // a token the first had already used, and its chat was refused.
+    const path = join(home, '.credentials.json');
+    writeFileSync(
+      path,
+      JSON.stringify({ claudeAiOauth: { accessToken: 'stale', refreshToken: 'r1', expiresAt: 1 } }),
+      'utf8',
+    );
+    const used = new Set<string>();
+    let calls = 0;
+    const fakeFetch = (async (_url: unknown, init?: { body?: unknown }) => {
+      calls += 1;
+      const token = JSON.parse(String(init?.body ?? '{}')).refresh_token as string;
+      await new Promise((r) => setTimeout(r, 20));
+      if (used.has(token)) {
+        return { ok: false, status: 400, text: async () => 'invalid_grant' } as unknown as Response;
+      }
+      used.add(token);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: 'fresh', refresh_token: 'r2', expires_in: 3600 }),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const resolve = makeResolveOAuth({
+      sdkBackend: 'real',
+      claudeCredentialsPath: path,
+      loadOptions: loadOptions(),
+      refreshOptions: { fetchImpl: fakeFetch },
+    });
+    const [a, b] = await Promise.all([resolve(), resolve()]);
+    expect(a).toEqual({ ok: true, accessToken: 'fresh' });
+    expect(b).toEqual({ ok: true, accessToken: 'fresh' });
+    expect(calls).toBe(1);
+  });
+
   it('a FAILING refresh logs .error (when provided) and returns ok:false with an actionable reason', async () => {
     const path = join(home, '.credentials.json');
     writeFileSync(

@@ -144,6 +144,33 @@ describe('PatchWs with the account feed', () => {
     ws.close();
   });
 
+  it('a page asked for earlier that never comes (socket dropped, or refused) does not leave loading stuck', async () => {
+    // Left set, loadEarlier returned at once for ever: scrolling up loaded
+    // nothing more until a reload.
+    const { ws, fake } = await connect();
+    fake.receive(authOk);
+    useChatStore.getState().applyEvents([msg('c1', 8)] as never);
+    ws.loadEarlier('c1');
+    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBe(true);
+    fake.emit('close', { code: 1006, reason: '' });
+    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBeUndefined();
+
+    const again = await connect();
+    again.fake.receive(authOk);
+    again.ws.loadEarlier('c1');
+    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBe(true);
+    again.fake.receive({
+      type: 'chat.error',
+      chatId: 'c1',
+      error: { code: 'chat_not_found', message: 'no such chat' },
+      seq: -1,
+    });
+    vi.advanceTimersByTime(100);
+    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBeUndefined();
+    ws.close();
+    again.ws.close();
+  });
+
   it('catching up in pages continues from the last entry it was given, not from a reply still streaming', async () => {
     // The chat is mid-turn while this surface catches up. The streaming reply
     // carries the seq it will finally have, far past the page just read; taking

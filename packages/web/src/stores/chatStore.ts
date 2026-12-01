@@ -2290,7 +2290,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
                   (e) => e.kind === 'message' && e.role === 'assistant' && e.streaming === true,
                 )
               : -1;
-            if (sidx >= 0 && existing) {
+            // Only a reply at or past the streaming one finishes it. An earlier
+            // reply re-read while the next streams (the running resync, a
+            // catch-up) is a different message: taking the entry over drew it
+            // twice and wiped the words still arriving.
+            if (sidx >= 0 && existing && event.seq >= existing[sidx]!.seq) {
               const updated = [...existing];
               updated[sidx] = {
                 ...updated[sidx]!,

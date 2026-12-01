@@ -145,9 +145,17 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   const appSig = (chatId: string, artifactId: string): string => sign('app', chatId, artifactId);
   const epochFile = (chatId: string, artifactId: string): string =>
     join(deps.artifactsDir, chatId, `${artifactId}.share-epoch`);
+  // A share link is signed over the epoch; revoking writes a new one. An epoch
+  // that cannot be read refuses every share link (a 500) rather than reading
+  // as 0, which brought back every link revoked since. Revoking again mends it.
   const readEpoch = (chatId: string, artifactId: string): number => {
     const f = epochFile(chatId, artifactId);
-    return existsSync(f) ? Number(readFileSync(f, 'utf8')) : 0;
+    if (!existsSync(f)) return 0;
+    const text = readFileSync(f, 'utf8').trim();
+    if (!/^\d+$/.test(text)) {
+      throw new Error(`artifact share epoch is unreadable (${f}); revoke shares to reset it`);
+    }
+    return Number(text);
   };
   const shareSig = (chatId: string, artifactId: string, exp: number): string =>
     sign('share', chatId, artifactId, exp, readEpoch(chatId, artifactId));
@@ -321,7 +329,16 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
-      writeFileSync(epochFile(chatId, artifactId), String(readEpoch(chatId, artifactId) + 1));
+      // A fresh value, not old + 1, so a revoke works even when the old epoch
+      // is unreadable; written aside and renamed, so a crash cannot tear it.
+      const f = epochFile(chatId, artifactId);
+      let epoch = Date.now();
+      if (existsSync(f)) {
+        const prev = Number(readFileSync(f, 'utf8').trim());
+        if (Number.isInteger(prev) && prev >= epoch) epoch = prev + 1;
+      }
+      writeFileSync(`${f}.tmp`, String(epoch));
+      renameSync(`${f}.tmp`, f);
       return reply.code(204).send();
     },
   );

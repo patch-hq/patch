@@ -180,9 +180,45 @@ export class WakeScheduler {
       return;
     }
     const t = this.setTimer(() => {
-      void this.fire(rec.chatId, rec.fireAt);
+      this.fireLogged(rec.chatId, rec.fireAt);
     }, delay);
     this.timers.set(rec.chatId, t);
+  }
+
+  /**
+   * Fire from a timer or a callback nobody awaits. A wake that cannot be
+   * written or delivered (EACCES, a full disk) is that wake's failure, logged;
+   * left as an unhandled rejection it exited the host and every chat on it.
+   */
+  private fireLogged(chatId: string, armedFor?: number): void {
+    this.fire(chatId, armedFor).catch((err: unknown) => {
+      this.deps.logger.error({ chatId, err }, 'wake: firing failed');
+    });
+  }
+
+  /**
+   * The machine has just woken. A timer's clock stops while macOS sleeps, so
+   * each armed wake would go off late by however long the lid was shut: re-arm
+   * every one from the wall clock, and fire those now overdue.
+   */
+  afterSleep(): void {
+    for (const chatId of [...this.timers.keys()]) {
+      const rec = this.read(chatId);
+      if (!rec) {
+        this.disarm(chatId);
+        continue;
+      }
+      if (rec.fireAt <= this.deps.now()) {
+        this.disarm(chatId);
+        this.deps.logger.info(
+          { chatId, overdueMs: this.deps.now() - rec.fireAt },
+          'wake: firing a wake that came due while the machine slept',
+        );
+        this.fireLogged(chatId, rec.fireAt);
+      } else {
+        this.arm(rec);
+      }
+    }
   }
 
   private async fire(chatId: string, armedFor?: number): Promise<void> {
@@ -289,7 +325,7 @@ export class WakeScheduler {
     if (!rec || rec.waiting !== true) return false;
     if (rec.every === undefined) {
       // A held one-shot: the turn it waited on is over, so deliver it now.
-      void this.fire(chatId);
+      this.fireLogged(chatId);
       return false;
     }
     this.rearmFresh(rec, rec.every);
@@ -359,7 +395,7 @@ export class WakeScheduler {
         { chatId, overdueMs: this.deps.now() - rec.fireAt },
         'wake: firing overdue wake on boot',
       );
-      void this.fire(chatId);
+      this.fireLogged(chatId);
     } else {
       this.arm(rec);
     }
