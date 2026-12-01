@@ -636,15 +636,8 @@ export function createChatVoice(deps: {
         localId,
       });
       if (delivery.held) {
-        note(chatId, `-> "${name}" (host ${delivery.held.hostName} is offline; held): ${message}`);
         return { ok: true, name, queued: false, offline: true };
       }
-      note(
-        chatId,
-        target.status === 'archived'
-          ? `-> "${name}" (was archived; this brings it back): ${message}`
-          : `-> "${name}": ${message}`,
-      );
       owe(sessionId);
       // Read from the server's record by the message's own id, so it is this
       // message's reply even when the chat was busy and took it later.

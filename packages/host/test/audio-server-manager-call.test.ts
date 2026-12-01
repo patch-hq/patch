@@ -318,10 +318,8 @@ describe('audio server — a hosted call to the Manager', () => {
     await until(() => expect(g.clientTurns()).toHaveLength(1));
     expect(g.clientTurns()[0]).toContain('Chat: Garden planning');
     expect(g.clientTurns()[0]).toContain('Added ferns to the north bed.');
-    expect(t.managerNotes).toEqual([
-      '-> "Garden planning": put ferns in the north bed',
-      '<- "Garden planning": Added ferns to the north bed.',
-    ]);
+    // The send is the tool box, not a line: only the reply is a note.
+    expect(t.managerNotes).toEqual(['<- "Garden planning": Added ferns to the north bed.']);
     // The Manager's own agent never ran.
     expect(t.agentTurns).toEqual([]);
     call.ws.close();

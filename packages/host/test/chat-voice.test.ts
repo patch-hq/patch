@@ -542,7 +542,7 @@ describe('chat voice glue', () => {
     expect(received[2]).toContain('third');
   });
 
-  it('send to chat: an archived chat is sent to, and the call chat records the send and the reply', async () => {
+  it('send to chat: an archived chat is sent to, and the call chat records only the reply', async () => {
     const { daemon, events, folder, glue, listing, deliver, replies } = setup();
     const chatA = await daemon.spawnChat({ folder });
     listing.push({ chatId: 'c-old', name: 'Old thing', folder: '/x', status: 'archived' });
@@ -558,10 +558,8 @@ describe('chat voice glue', () => {
     const notes = messages(events)
       .filter((m) => m.role === 'system')
       .map((m) => m.content);
-    expect(notes).toEqual([
-      '[call] -> "Old thing" (was archived; this brings it back): resume',
-      '[call] <- "Old thing": Back on it.',
-    ]);
+    // The send is the call's tool box; the chat records only the reply.
+    expect(notes).toEqual(['[call] <- "Old thing": Back on it.']);
   });
 
   it('send to chat: no chat, several chats, this chat and an empty message send nothing', async () => {
