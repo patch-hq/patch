@@ -193,6 +193,41 @@ describe('auth REST routes', () => {
     }
   });
 
+  it('pair/complete tells a released client that sends no deviceId (≤ 1.1.2049) to update, in words it shows as they are', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(31));
+    const device = generateUserKeypair(() => new Uint8Array(32).fill(32));
+    const registry = Registry.load(dir);
+    bootstrap(registry, user);
+    registry.upsertSurface({ surfaceId: 'srf-web', surfaceKind: 'web', label: 'mac', issuedAt: 1 });
+    const { app } = await makeApp(registry);
+    try {
+      const startRes = await app.inject({
+        method: 'POST',
+        url: '/api/auth/pair/start',
+        headers: { authorization: `Bearer ${await surfaceBearer(user, 'srf-web')}` },
+      });
+      const { nonce } = startRes.json() as { nonce: string };
+      // Exactly the body the published 1.1.2049 desktop sends.
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/pair/complete',
+        payload: {
+          nonce,
+          devicePublicKey: device.publicKey,
+          clientType: 'surface-desktop',
+          label: 'Mac mini',
+        },
+      });
+      expect(res.statusCode).toBe(400);
+      // The 1.1.2049 desktop shows `error` verbatim, so it must be the whole story.
+      expect((res.json() as { error: string }).error).toMatch(
+        /too old to join this server\. Update it/,
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
   it('pair/start requires an authenticated linked surface (401 anonymously)', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(23));
     const registry = Registry.load(dir);

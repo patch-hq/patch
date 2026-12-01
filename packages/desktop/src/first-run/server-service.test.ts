@@ -76,28 +76,28 @@ test('the agent runs the launcher from the install home and comes back whenever 
   assert.match(plist, /<key>PATCH_RELAY_URL<\/key><string>wss:\/\/r<\/string>/);
 });
 
-test('laying out a release swaps `current` and keeps only the newest three', () => {
+test('laying out a release swaps `current` and keeps only the newest three', async () => {
   const root = scratch();
   const home = join(root, 'home');
   const shas = ['a1', 'b2', 'c3', 'd4'];
   for (const sha of shas) {
-    const moved = layOutRelease(home, release(root, sha, `rel-${sha}`), `r-${sha}`);
+    const moved = await layOutRelease(home, release(root, sha, `rel-${sha}`), `r-${sha}`);
     assert.equal(moved, true);
     assert.equal(readlinkSync(join(home, 'current')), `versions/r-${sha}`);
   }
-  assert.equal(layOutRelease(home, join(root, 'rel-d4'), 'r-d4'), false);
+  assert.equal(await layOutRelease(home, join(root, 'rel-d4'), 'r-d4'), false);
   assert.equal(existsSync(join(home, 'versions/r-a1')), false);
   assert.equal(existsSync(join(home, 'versions/r-b2')), true);
 });
 
-test('layOutRelease keeps relative symlinks relative so the copy survives the app moving', () => {
+test('layOutRelease keeps relative symlinks relative so the copy survives the app moving', async () => {
   const root = scratch();
   const rel = join(root, 'rel');
   mkdirSync(join(rel, 'store'), { recursive: true });
   writeFileSync(join(rel, 'store', 'dep.txt'), 'x');
   symlinkSync('store', join(rel, 'node_modules'));
   const home = join(root, 'home');
-  layOutRelease(home, rel, 'r1');
+  await layOutRelease(home, rel, 'r1');
   assert.equal(readlinkSync(join(home, 'versions/r1/node_modules')), 'store');
 });
 

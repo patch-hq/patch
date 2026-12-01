@@ -6,9 +6,8 @@
 // relay (`PATCH_RELAY_URL`).
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { copyFile, cp } from 'node:fs/promises';
 import {
-  copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   openSync,
@@ -123,7 +122,7 @@ function tail(file: string, lines = 15): string {
 }
 
 /** Copy each file in `from` into `to` unless an identical-size copy is already there. */
-function seed(from: string, to: string): void {
+async function seed(from: string, to: string): Promise<void> {
   if (!existsSync(from)) {
     throw new Error(
       `This build of Patch carries no host builds (${from} is missing), so it cannot set up a host on this Mac.`,
@@ -132,9 +131,9 @@ function seed(from: string, to: string): void {
   for (const name of readdirSync(from)) {
     const src = join(from, name);
     const dest = join(to, name);
-    if (statSync(src).isDirectory()) cpSync(src, dest, { recursive: true });
+    if (statSync(src).isDirectory()) await cp(src, dest, { recursive: true });
     else if (!existsSync(dest) || statSync(dest).size !== statSync(src).size)
-      copyFileSync(src, dest);
+      await copyFile(src, dest);
   }
 }
 
@@ -148,7 +147,7 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
   ).gitSha;
 
   for (const d of ['data', 'downloads', 'logs']) mkdirSync(join(opts.home, d), { recursive: true });
-  if (opts.hostArtifacts) seed(opts.hostArtifacts, join(opts.home, 'downloads'));
+  if (opts.hostArtifacts) await seed(opts.hostArtifacts, join(opts.home, 'downloads'));
 
   const pidFile = join(opts.home, 'server.pid');
   let running = await healthz(origin);
@@ -250,8 +249,8 @@ export async function startLocalService(opts: LocalServiceOptions): Promise<Loca
     release: string;
   };
 
-  const moved = layOutRelease(opts.home, opts.releaseDir, info.release);
-  if (opts.hostArtifacts) seed(opts.hostArtifacts, join(opts.home, 'downloads'));
+  const moved = await layOutRelease(opts.home, opts.releaseDir, info.release);
+  if (opts.hostArtifacts) await seed(opts.hostArtifacts, join(opts.home, 'downloads'));
 
   // Migration: a server the app started itself holds the port and the data.
   const pidFile = join(opts.home, 'server.pid');

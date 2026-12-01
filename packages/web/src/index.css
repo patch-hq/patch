@@ -18950,9 +18950,10 @@ a.drop-target,
   display: grid;
   gap: 8px;
 }
+/* The model list is never boxed in: a capped, scrolling list cut the expanded
+   "More models" off with no visible scrollbar. The page scrolls instead. */
 .welcome-options.scroll {
-  max-height: 46vh;
-  overflow-y: auto;
+  max-height: none;
 }
 .welcome-option {
   display: flex;

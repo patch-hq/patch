@@ -86,7 +86,7 @@ test.describe('first run', () => {
     await expect(steps.nth(3)).toHaveAttribute('data-state', 'pending');
   });
 
-  test('a failed step is marked, the error is plain, and Try again returns to the choice', async ({
+  test('a failed step is marked, the error is plain, and Try again returns to the form it came from', async ({
     page,
   }) => {
     await open(page);
@@ -102,7 +102,26 @@ test.describe('first run', () => {
     await expect(page.getByTestId('error')).toContainText('curl: (7)');
     await page.getByTestId('retry').click();
     await expect(page.getByTestId('steps')).toBeHidden();
-    await expect(page.getByTestId('choose-local')).toBeEnabled();
+    // Back on the name form, the name still there — not the first question.
+    await expect(page.getByTestId('choose-local')).toBeHidden();
+    await expect(page.getByTestId('computer-name')).toHaveValue('Test Mac');
+    await expect(page.getByTestId('start')).toBeEnabled();
+  });
+
+  test('a failed join goes back to the code it was given, still pasted in', async ({ page }) => {
+    await open(page);
+    await page.getByTestId('choose-remote').click();
+    await page.getByTestId('pairing-code').fill('patch-pair://box?nonce=n1');
+    await page.getByTestId('connect').click();
+    await page.evaluate(() => {
+      const w = window as never as { __progress(m: string): void; __fail(m: string): void };
+      w.__progress('pair');
+      w.__fail('This app and the other Patch are on different versions.');
+    });
+    await page.getByTestId('retry').click();
+    await expect(page.getByTestId('join-form')).toBeVisible();
+    await expect(page.getByTestId('pairing-code')).toHaveValue('patch-pair://box?nonce=n1');
+    await expect(page.getByTestId('connect')).toBeEnabled();
   });
 
   test('a failure is shown, the page unlocks, and it can be tried again', async ({ page }) => {

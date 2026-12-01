@@ -4,8 +4,8 @@
 // window onto it. Quitting the app leaves the agent running.
 
 import { execFile } from 'node:child_process';
+import { cp, mkdir, rename, rm } from 'node:fs/promises';
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -112,11 +112,24 @@ export const realLaunchctl: Launchctl = (args) =>
  * atomically and drop all but the newest few (spec/11 § Server installation).
  * Returns whether `current` moved.
  */
-export function layOutRelease(home: string, releaseDir: string, release: string): boolean {
+// Asynchronous throughout: it runs on the shell's main process while the setup
+// window is up, and a synchronous copy of a whole release froze that window (the
+// beach ball during "Starting Patch").
+export async function layOutRelease(
+  home: string,
+  releaseDir: string,
+  release: string,
+): Promise<boolean> {
   for (const d of ['data', 'downloads', 'logs', 'versions'])
-    mkdirSync(join(home, d), { recursive: true });
+    await mkdir(join(home, d), { recursive: true });
   const target = join(home, 'versions', release);
-  if (!existsSync(target)) cpSync(releaseDir, target, { recursive: true, verbatimSymlinks: true });
+  if (!existsSync(target)) {
+    // Copied beside the target and renamed in, so a copy cut short is never taken for a release.
+    const partial = `${target}.partial-${process.pid}`;
+    await rm(partial, { recursive: true, force: true });
+    await cp(releaseDir, partial, { recursive: true, verbatimSymlinks: true });
+    await rename(partial, target);
+  }
   const current = join(home, 'current');
   const link = `versions/${release}`;
   if (existsSync(current) && realpathSync(current) === realpathSync(target)) return false;
@@ -125,10 +138,10 @@ export function layOutRelease(home: string, releaseDir: string, release: string)
   symlinkSync(link, tmp);
   renameSync(tmp, current);
   const all = readdirSync(join(home, 'versions'))
-    .filter((v) => v !== release)
+    .filter((v) => v !== release && !v.includes('.partial-'))
     .sort();
   for (const old of all.slice(0, Math.max(0, all.length - (KEPT_VERSIONS - 1))))
-    rmSync(join(home, 'versions', old), { recursive: true, force: true });
+    await rm(join(home, 'versions', old), { recursive: true, force: true });
   return true;
 }
 

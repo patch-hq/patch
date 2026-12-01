@@ -84,7 +84,9 @@
       });
       function mb(name) {
         if (!sizes[name]) throw new Error('the latest release has no ' + name);
-        return Math.round(sizes[name] / 1e6) + ' MB';
+        // Counted the way the browser's own download list counts (1 MB = 2^20
+        // bytes), so the size here is the size shown while it downloads.
+        return Math.round(sizes[name] / 1048576) + ' MB';
       }
       document.querySelectorAll('[data-size]').forEach(function (el) {
         el.textContent = ' · ' + mb(el.dataset.size);

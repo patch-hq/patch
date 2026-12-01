@@ -2380,7 +2380,7 @@ describe('/chats/new', () => {
     });
   });
 
-  it('requires a folder before starting a chat (blank folder on send)', async () => {
+  it('asks for a folder instead of failing when none is chosen (blank folder on send)', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -2403,13 +2403,11 @@ describe('/chats/new', () => {
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
-    await waitFor(() => {
-      expect(screen.getByTestId('error-toasts')).toHaveTextContent(
-        'Folder is required before starting a chat.',
-      );
-    });
-    // One surface, not two (spec/12 § Principles).
+    // The folder picker opens; no error, and what was typed is kept.
+    await waitFor(() => expect(screen.getByTestId('folder-popup')).toBeInTheDocument());
+    expect(screen.queryByText(/folder is required/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('new-chat-error')).not.toBeInTheDocument();
+    expect(composer).toHaveValue('hi');
   });
 
   // spec/12 § Principles — one surface per failure. A failed spawn used to
@@ -2904,11 +2902,7 @@ describe('/chats/new', () => {
     );
     // No folder set — createChatInFolder returns null, handleStartVoiceNote bails.
     fireEvent.mouseDown(screen.getByTestId('voice-note-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('error-toasts')).toHaveTextContent(
-        'Folder is required before starting a chat.',
-      );
-    });
+    await waitFor(() => expect(screen.getByTestId('folder-popup')).toBeInTheDocument());
     expect(screen.queryByTestId('navigated')).not.toBeInTheDocument();
     // The settings query fires on mount regardless, but no chat-creation POST
     // was ever made.

@@ -548,16 +548,22 @@
           retryRow.hidden = false;
         }
       }
+      // The form the last attempt came from. Try again goes back to it, with
+      // what was typed still in it, not to the first question.
+      let lastForm = null;
       $('retry').addEventListener('click', () => {
         error.hidden = true;
         resetSteps();
-        nameForm.hidden = true;
-        choose.hidden = false;
+        choose.hidden = true;
+        nameForm.hidden = lastForm !== nameForm;
+        join.hidden = lastForm !== join;
+        if (lastForm === null) choose.hidden = false;
         busy(false);
       });
-      function pick(choice) {
+      function pick(choice, from) {
         error.hidden = true;
         resetSteps();
+        lastForm = from;
         busy(true);
         window.patchSetup.choose(choice);
       }
@@ -597,7 +603,7 @@
         e.preventDefault();
         const name = $('computer-name').value.trim();
         if (name === '') return fail('Give this computer a name.');
-        pick({ kind: 'local', name });
+        pick({ kind: 'local', name }, nameForm);
       });
       async function showJoin(title, offerHost) {
         $('join-title').textContent = title;
@@ -630,7 +636,7 @@
           choice.host = { name };
         }
         joinWithHost = choice.host !== undefined;
-        pick(choice);
+        pick(choice, join);
       });
 
       window.patchSetup.onProgress(progress);

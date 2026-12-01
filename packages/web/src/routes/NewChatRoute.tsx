@@ -812,7 +812,8 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
     lastCreateFailure.current = null;
     const trimmed = folder.trim();
     if (!trimmed) {
-      pushError('Folder is required before starting a chat.');
+      // Not an error: ask for the folder, keeping what was typed for when one is picked.
+      setPickerOpen(true);
       return null;
     }
     if (folderOnOtherHost) {

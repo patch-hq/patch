@@ -296,7 +296,11 @@ async function phone(page: Page): Promise<void> {
 async function newcomerSidebar(page: Page): Promise<void> {
   await expect(page.getByTestId('sidebar')).toBeVisible();
   await expect(page.getByTestId('channels-toggle')).toHaveCount(0);
-  await expect(page.getByTestId('sb-lifecycle')).toHaveCount(0);
+  // Snoozed is always drawn; the other cold-storage icons wait for something in them.
+  for (const id of ['hidden', 'archived', 'deleted', 'automations']) {
+    await expect(page.getByTestId(`${id}-toggle`)).toHaveCount(0);
+  }
+  await expect(page.getByTestId('snoozed-toggle')).toHaveCount(1);
 }
 
 /**
