@@ -93,20 +93,6 @@ export const TOOL_GROUPS: readonly ToolGroupInfo[] = [
       'patch_tv_limits',
     ],
   },
-  {
-    id: 'tasks',
-    label: 'Tasks and calendar',
-    description: 'Add and tick off tasks, read and add calendar events',
-    tools: [
-      'add_task',
-      'complete_task',
-      'remove_task',
-      'read_project',
-      'calendar_agenda',
-      'add_event',
-    ],
-    agentTools: [],
-  },
 ];
 
 /** The group a built-in voice tool belongs to, or undefined for an always-on tool. */

@@ -36,28 +36,18 @@ import {
 import {
   ChatLookupError,
   displayName,
-  LIST_LIMIT,
   MANAGER_CHAT_ID,
-  words,
   type ChatLookup,
 } from './chatLookup.js';
 
-const READ_LIMIT = 25;
-
 /**
  * Tools the voice runs itself on the host, answered at once: the common
- * actions a user asks of a Manager that need no agent (a task, the diary).
+ * actions a user asks of a Manager that need no agent (a timer, a screen, the TV).
  * `ask_agent` is the hand-off for real work: it passes the request to the
  * Manager chat's own agent and returns straight away.
  */
 export type ManagerQuickTool = VoiceToolSpec;
 
-export const ADD_TASK_TOOL_NAME = 'add_task';
-export const COMPLETE_TASK_TOOL_NAME = 'complete_task';
-export const REMOVE_TASK_TOOL_NAME = 'remove_task';
-export const READ_PROJECT_TOOL_NAME = 'read_project';
-export const CALENDAR_AGENDA_TOOL_NAME = 'calendar_agenda';
-export const ADD_EVENT_TOOL_NAME = 'add_event';
 export const ASK_AGENT_TOOL_NAME = 'ask_agent';
 export const SET_TIMER_TOOL_NAME = 'set_timer';
 export const CANCEL_TIMER_TOOL_NAME = 'cancel_timer';
@@ -78,82 +68,6 @@ export const TV_SHOW_TOOL_NAME = 'tv_show';
 export const TV_LIMITS_TOOL_NAME = 'tv_limits';
 
 export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
-  {
-    name: ADD_TASK_TOOL_NAME,
-    description:
-      "Add a task to the user's to-do list (Todoist). Answers at once. Use it for anything like " +
-      '"log a task", "remind me to", "add to my list".',
-    schema: stringParamsSchema(
-      {
-        content: 'The task, as a short phrase.',
-        due: 'When it is due, in plain words ("tomorrow", "friday", "2026-12-01"); empty for none.',
-        project: 'The list it belongs on ("Groceries"), as the user said it; empty for the Inbox.',
-      },
-      ['content'],
-    ),
-  },
-  {
-    name: COMPLETE_TASK_TOOL_NAME,
-    description:
-      "Tick off a task in the user's to-do list (Todoist) by a few words of its text. Answers at " +
-      'once. If several tasks match it says so: ask the user which.',
-    schema: stringParamsSchema(
-      {
-        task: 'A few words of the task text.',
-        project: 'The list it is on, as the user said it; empty to look in every list.',
-      },
-      ['task'],
-    ),
-  },
-  {
-    name: REMOVE_TASK_TOOL_NAME,
-    description:
-      "Delete a task from the user's to-do list (Todoist) by a few words of its text, when the " +
-      'user asks to remove it. A finished task is complete_task instead. Answers at once.',
-    schema: stringParamsSchema(
-      {
-        task: 'A few words of the task text.',
-        project: 'The list it is on, as the user said it; empty to look in every list.',
-      },
-      ['task'],
-    ),
-  },
-  {
-    name: READ_PROJECT_TOOL_NAME,
-    description:
-      "Read out the open tasks on one of the user's to-do lists (Todoist), such as Groceries. " +
-      'Answers at once.',
-    schema: stringParamsSchema({ project: 'The list name, as the user said it.' }, ['project']),
-  },
-  {
-    name: CALENDAR_AGENDA_TOOL_NAME,
-    description:
-      "Read the user's calendar for a day or a range. Answers at once with each event's title and " +
-      'time. Dates are YYYY-MM-DD; with no dates it is today.',
-    schema: stringParamsSchema(
-      {
-        from: 'First day, YYYY-MM-DD; empty for today.',
-        to: 'Last day, YYYY-MM-DD; empty for the same day as from.',
-        query: 'A few words to search event titles for; empty for all.',
-      },
-      [],
-    ),
-  },
-  {
-    name: ADD_EVENT_TOOL_NAME,
-    description:
-      "Put an event in the user's calendar. Answers at once. Times are in the account time zone, ISO " +
-      '(2026-12-01T14:00:00); for an all-day event pass a plain date as start and set all_day.',
-    schema: stringParamsSchema(
-      {
-        title: 'The event title.',
-        start: 'Start, ISO datetime or a date for all-day.',
-        end: 'End, ISO datetime; required unless the event is all day.',
-        all_day: 'The word "true" for an all-day event, otherwise empty.',
-      },
-      ['title', 'start'],
-    ),
-  },
   {
     name: SET_TIMER_TOOL_NAME,
     description:
@@ -406,22 +320,19 @@ export const ACKNOWLEDGEMENT_RULE =
 export const MANAGER_VOICE_PREAMBLE = `${DEFAULT_MANAGER_VOICE_PROMPT}\n\n`;
 
 export const MANAGER_TOOLS_RULE =
-  `To add a to-do call ${ADD_TASK_TOOL_NAME} (with the list when the user names one); to tick one ` +
-  `off call ${COMPLETE_TASK_TOOL_NAME}; to delete one call ${REMOVE_TASK_TOOL_NAME}; to hear a ` +
-  `list call ${READ_PROJECT_TOOL_NAME}; to read the diary call ${CALENDAR_AGENDA_TOOL_NAME}; ` +
-  `to book something call ${ADD_EVENT_TOOL_NAME}; for a timer or alarm call ${SET_TIMER_TOOL_NAME}, ` +
+  `For a timer or alarm call ${SET_TIMER_TOOL_NAME}, ` +
   `and to hear how the timers are going call ${LIST_TIMERS_TOOL_NAME} — asking about a timer never ` +
   `sets a new one. To put something on a screen call ${SHOW_ON_SCREEN_TOOL_NAME}, to change it ` +
   `${UPDATE_SCREEN_TOOL_NAME}, to take it off ${REMOVE_FROM_SCREEN_TOOL_NAME}, and to see the ` +
   `screens ${LIST_SCREENS_TOOL_NAME}; for a short note on the idle screens call ` +
-  `${SHOW_CARD_TOOL_NAME}, to see them ${LIST_CARDS_TOOL_NAME}, to take one down ${DISMISS_CARD_TOOL_NAME}. To archive a chat call ${ARCHIVE_CHAT_TOOL_NAME} with its name. For the TV: ${TV_STATUS_TOOL_NAME} says what is on, ${TV_OPEN_TOOL_NAME} opens an app or link, ${TV_CONTROL_TOOL_NAME} plays, pauses, seeks, sets the volume, puts it on standby or wakes it, ${TV_SHOW_TOOL_NAME} puts a note on it and ${TV_LIMITS_TOOL_NAME} reads or changes its bedtime. A request to log, add or remind is one of these ` +
+  `${SHOW_CARD_TOOL_NAME}, to see them ${LIST_CARDS_TOOL_NAME}, to take one down ${DISMISS_CARD_TOOL_NAME}. To archive a chat call ${ARCHIVE_CHAT_TOOL_NAME} with its name. For the TV: ${TV_STATUS_TOOL_NAME} says what is on, ${TV_OPEN_TOOL_NAME} opens an app or link, ${TV_CONTROL_TOOL_NAME} plays, pauses, seeks, sets the volume, puts it on standby or wakes it, ${TV_SHOW_TOOL_NAME} puts a note on it and ${TV_LIMITS_TOOL_NAME} reads or changes its bedtime. A request for a timer, alarm, screen, note or the TV is one of these ` +
   `— never go looking for a chat for it. The call started with every open chat listed; to find a chat call ${FIND_CHATS_TOOL_NAME}, and for a fresh or longer list call ${LIST_OPEN_CHATS_TOOL_NAME}; to say how ` +
   `one is getting on call ${CHAT_STATUS_TOOL_NAME}; to tell or ask an existing chat something call ` +
   `${SEND_TO_CHAT_TOOL_NAME} with the chat and the message, phrased for that chat. Only when the ` +
   `user names a chat does it go there. Real work that none of these covers — research, changes, ` +
   `anything needing more than a lookup — call ${ASK_AGENT_TOOL_NAME}. If a chat name could mean ` +
   'more than one chat, the tool says so: ask the user which one, naming the choices. Never guess ' +
-  'a chat or invent what one is doing, and never say a task or event was added, or a chat or ' +
+  'a chat or invent what one is doing, and never say a timer was set or a chat or ' +
   'agent told something, unless the tool returned that it was done. If a tool reports it failed ' +
   'or is not set up, say so plainly. Speech-to-text sometimes mishears: a reply that is not clear ' +
   'English, or does not fit what you just asked, is not a yes. Before sending anything to a chat, ' +
@@ -461,15 +372,6 @@ export interface ManagerVoiceHostDeps {
   logger: Logger;
   /** Finding and resolving chats: the lookup every call shares (chatLookup.ts). */
   lookup: ChatLookup;
-  /** Add a to-do; resolves with the task as it was filed. Rejects when Todoist is unreachable. */
-  addTask(req: { content: string; due: string; project: string }): Promise<string>;
-  /** Open to-dos, on one project or (empty name) across all. Rejects when the project is unknown. */
-  listTasks(project: string): Promise<Array<{ id: string; content: string }>>;
-  /** Tick one to-do off, or delete it; resolve once Todoist has done it. */
-  closeTask(id: string): Promise<void>;
-  deleteTask(id: string): Promise<void>;
-  /** Run the calendar tool with these arguments; resolves with its output. */
-  calendar(args: string[]): Promise<string>;
   /** Timers and alarms live on the server; resolves with what to tell the user, rejects on a refusal. */
   timers(req: TimerRequest): Promise<string>;
   /** Screens are kept by the server; resolves with what to tell the user, rejects on a refusal. */
@@ -484,14 +386,6 @@ export interface ManagerVoiceHostDeps {
   voicePrompt?: () => string;
   /** The Manager's own prompt, read at the start of each call. */
   managerPrompt?: () => string | undefined;
-}
-
-/** The day after a YYYY-MM-DD date: Google's all-day end is exclusive. */
-function nextDay(date: string): string {
-  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) throw new ChatLookupError(`"${date}" is not a date.`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
 }
 
 /** A number the voice passed as text; a lookup error when it is not one. */
@@ -682,92 +576,6 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
         if (v === '') throw new ChatLookupError(`Say the ${k.replace('_', ' ')}.`);
         return v;
       };
-      if (name === ADD_TASK_TOOL_NAME) {
-        const content = need('content');
-        const out = await deps.addTask({
-          content,
-          due: (args['due'] ?? '').trim(),
-          project: (args['project'] ?? '').trim(),
-        });
-        deps.recordNote(`task added: ${content}`);
-        return out;
-      }
-      if (name === COMPLETE_TASK_TOOL_NAME || name === REMOVE_TASK_TOOL_NAME) {
-        const wanted = need('task');
-        const project = (args['project'] ?? '').trim();
-        const tasks = await deps.listTasks(project);
-        const where = project === '' ? '' : ` on "${project}"`;
-        const lower = wanted.toLowerCase();
-        const exact = tasks.filter((t) => t.content.toLowerCase() === lower);
-        const terms = words(wanted);
-        const found =
-          exact.length > 0
-            ? exact
-            : tasks.filter((t) => {
-                const hay = words(t.content);
-                return terms.every((w) => hay.some((h) => h.startsWith(w)));
-              });
-        if (found.length === 0)
-          throw new ChatLookupError(`No open task${where} matches "${wanted}".`);
-        if (found.length > 1) {
-          throw new ChatLookupError(
-            `Several tasks${where} match "${wanted}": ${found
-              .slice(0, LIST_LIMIT)
-              .map((t) => `"${t.content}"`)
-              .join(', ')}. Ask the user which one.`,
-          );
-        }
-        const task = found[0]!;
-        if (name === COMPLETE_TASK_TOOL_NAME) {
-          await deps.closeTask(task.id);
-          deps.recordNote(`task ticked off: ${task.content}`);
-          return `Ticked off "${task.content}".`;
-        }
-        await deps.deleteTask(task.id);
-        deps.recordNote(`task removed: ${task.content}`);
-        return `Removed "${task.content}".`;
-      }
-      if (name === READ_PROJECT_TOOL_NAME) {
-        const project = need('project');
-        const tasks = await deps.listTasks(project);
-        if (tasks.length === 0) return `"${project}" has no open tasks.`;
-        const shown = tasks.slice(0, READ_LIMIT).map((t) => t.content);
-        const more = tasks.length > READ_LIMIT ? ` (and ${tasks.length - READ_LIMIT} more)` : '';
-        return `"${project}" has ${tasks.length} open: ${shown.join('; ')}${more}.`;
-      }
-      if (name === CALENDAR_AGENDA_TOOL_NAME) {
-        const from = (args['from'] ?? '').trim();
-        const to = (args['to'] ?? '').trim();
-        const q = (args['query'] ?? '').trim();
-        const out = await deps.calendar([
-          'list',
-          ...(from ? ['--from', from] : []),
-          ...(to ? ['--to', to] : []),
-          ...(q ? ['--q', q] : []),
-        ]);
-        return out.trim() === '' || out.trim() === '[]' ? 'Nothing in the calendar.' : out;
-      }
-      if (name === ADD_EVENT_TOOL_NAME) {
-        const title = need('title');
-        const start = need('start');
-        const allDay = (args['all_day'] ?? '').trim().toLowerCase() === 'true';
-        const end = (args['end'] ?? '').trim();
-        if (!allDay && end === '') {
-          throw new ChatLookupError('Say when the event ends, or make it all day.');
-        }
-        const out = await deps.calendar([
-          'create',
-          '--title',
-          title,
-          '--start',
-          start,
-          '--end',
-          end || nextDay(start),
-          ...(allDay ? ['--all-day'] : []),
-        ]);
-        deps.recordNote(`event added: ${title} (${start})`);
-        return `Added. ${out}`;
-      }
       if (
         name === SET_TIMER_TOOL_NAME ||
         name === LIST_TIMERS_TOOL_NAME ||

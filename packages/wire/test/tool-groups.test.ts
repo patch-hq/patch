@@ -105,10 +105,8 @@ describe('agent tool groups', () => {
     expect(new Set(agent).size).toBe(agent.length);
     expect(new Set(voice).size).toBe(voice.length);
   });
-  it('a group with no Patch tool for agents has no Agent switch to turn off', () => {
-    expect(TOOL_GROUPS.filter((g) => g.agentTools.length === 0).map((g) => g.id)).toEqual([
-      'tasks',
-    ]);
+  it('every group has Patch tools for agents, so every group has an Agent switch', () => {
+    expect(TOOL_GROUPS.filter((g) => g.agentTools.length === 0)).toEqual([]);
   });
 });
 

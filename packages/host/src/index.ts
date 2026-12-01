@@ -50,7 +50,7 @@ import {
   readlinkSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import pino from 'pino';
@@ -4926,19 +4926,6 @@ async function startHost(
       };
     },
   });
-  /** Run a command-line tool for a Manager-call action; its failure is the action's failure. */
-  const runTool = (cmd: string, args: string[], what: string): Promise<string> =>
-    new Promise((resolve, reject) => {
-      execFile(cmd, args, { timeout: 30_000, maxBuffer: 1_000_000 }, (err, stdout, stderr) => {
-        if (err) {
-          const why = (stderr || err.message).trim().split('\n').slice(-3).join(' ');
-          logger.error({ cmd, err: why }, 'manager voice: tool failed');
-          reject(new Error(`The ${what} did not answer: ${why}`));
-          return;
-        }
-        resolve(stdout);
-      });
-    });
   const managerVoice = createManagerVoiceTools({
     logger: logger.child({ component: 'manager-voice' }),
     voicePrompt: () => managerVoicePrompt,
@@ -4946,50 +4933,6 @@ async function startHost(
     lookup: chatLookup,
     timers: requestTimers,
     screens: requestScreens,
-    addTask: async ({ content, due, project }) =>
-      (
-        await runTool(
-          'td',
-          [
-            'task',
-            'add',
-            content,
-            ...(due ? ['--due', due] : []),
-            ...(project ? ['--project', project] : []),
-          ],
-          'to-do list',
-        )
-      ).trim() || `Added "${content}"${project ? ` to ${project}` : ''}.`,
-    listTasks: async (project) => {
-      const out = await runTool(
-        'td',
-        ['task', 'list', '--all', '--json', ...(project ? ['--project', project] : [])],
-        'to-do list',
-      );
-      const parsed = JSON.parse(out) as {
-        results?: Array<{ id: string; content: string }>;
-        error?: { message?: string };
-      };
-      if (!parsed.results) {
-        throw new Error(`The to-do list did not answer: ${parsed.error?.message ?? out.trim()}`);
-      }
-      return parsed.results.map((t) => ({ id: t.id, content: t.content }));
-    },
-    closeTask: async (id) => {
-      await runTool('td', ['task', 'complete', `id:${id}`], 'to-do list');
-    },
-    deleteTask: async (id) => {
-      await runTool('td', ['task', 'delete', `id:${id}`, '--yes'], 'to-do list');
-    },
-    calendar: (args) => {
-      const script = process.env['PATCH_CALENDAR_SCRIPT'];
-      if (!script) {
-        return Promise.reject(
-          new Error('The calendar is not set up on this host (PATCH_CALENDAR_SCRIPT is not set).'),
-        );
-      }
-      return runTool('node', [script, ...args], 'calendar');
-    },
     archiveChat: async (chatId) => {
       if (daemon.chatState.has(chatId)) {
         await daemon.setArchived(chatId, true);

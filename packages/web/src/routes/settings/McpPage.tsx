@@ -253,7 +253,7 @@ function ServerList({
               <Row key={g.id} title={g.label} sub={g.description} testid={`mcp-group-${g.id}`}>
                 <Switches
                   voice={!groupsOff.includes(g.id)}
-                  {...(g.agentTools.length > 0 ? { agent: !agentGroupsOff.includes(g.id) } : {})}
+                  agent={!agentGroupsOff.includes(g.id)}
                   voiceTestid={`mcp-group-${g.id}-voice`}
                   agentTestid={`mcp-group-${g.id}-agent`}
                   onVoice={(on) =>
