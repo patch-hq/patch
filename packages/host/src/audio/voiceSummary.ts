@@ -4,8 +4,8 @@
 // ready on disk beside the chat, so a call has it at second 0 and never waits
 // on it.
 //
-// The host refreshes it after an agent turn ends on a chat that is likely to be
-// called (active, and pinned, the Manager, or called in the last 7 days),
+// The host refreshes it after a turn a person started ends on a chat that is
+// likely to be called (active, and pinned, the Manager, or called in the last 7 days),
 // debounced so a burst of turns makes one job, and only when the chat has grown
 // beyond what the stored summary covers. Any other chat gets its summary
 // written when a call starts on it, and that call waits only if none exists.
@@ -147,8 +147,13 @@ export interface VoiceSummariesDeps {
 }
 
 export interface VoiceSummaries {
-  /** An agent turn ended on the chat: refresh its summary after the debounce. */
-  turnEnded(chatId: string): void;
+  /**
+   * An agent turn ended on the chat: refresh its summary after the debounce,
+   * but only when a person started the turn. Loop wakes, jobs, hooks and other
+   * agents' sends do not refresh; such a chat's summary is written when a call
+   * starts.
+   */
+  turnEnded(chatId: string, startedByPerson: boolean): void;
   /**
    * A call is starting on the chat: its stored summary, or when none exists
    * the one written now (the call waits for it). Null when the chat has no
@@ -275,7 +280,8 @@ export function createVoiceSummaries(deps: VoiceSummariesDeps): VoiceSummaries {
   }
 
   return {
-    turnEnded(chatId) {
+    turnEnded(chatId, startedByPerson) {
+      if (!startedByPerson) return;
       // Only chats likely to be called are kept ready; the rest are written when a call starts.
       if (!deps.isActive(chatId) || !deps.isLikelyCalled(chatId)) return;
       schedule(chatId);

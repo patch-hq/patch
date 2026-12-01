@@ -103,7 +103,7 @@ describe('stored voice summary', () => {
 
   it('a turn ending starts one debounced job, writes the summary beside the chat and logs its cost', async () => {
     const t = setup();
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     expect(t.timers).toHaveLength(1);
     expect(t.timers[0]!.ms).toBe(SUMMARY_DEBOUNCE_MS);
     expect(t.write).not.toHaveBeenCalled();
@@ -120,11 +120,29 @@ describe('stored voice summary', () => {
     );
   });
 
+  it('a turn no person started does not refresh; the call writes it instead', async () => {
+    const t = setup();
+    t.summaries.turnEnded('c1', false);
+    expect(t.timers).toHaveLength(0);
+    expect(t.write).not.toHaveBeenCalled();
+    expect(await t.summaries.forCall('c1')).toBe('summary of 2');
+    expect(t.write).toHaveBeenCalledOnce();
+  });
+
+  it('a machine turn does not cancel the refresh a person turn started', async () => {
+    const t = setup();
+    t.summaries.turnEnded('c1', true);
+    t.summaries.turnEnded('c1', false);
+    expect(t.timers.filter((x) => !x.cleared)).toHaveLength(1);
+    await t.fire();
+    expect(t.write).toHaveBeenCalledOnce();
+  });
+
   it('a burst of turns makes one job', async () => {
     const t = setup();
-    t.summaries.turnEnded('c1');
-    t.summaries.turnEnded('c1');
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
+    t.summaries.turnEnded('c1', true);
+    t.summaries.turnEnded('c1', true);
     expect(t.timers.filter((x) => !x.cleared)).toHaveLength(1);
     await t.fire();
     expect(t.write).toHaveBeenCalledOnce();
@@ -132,15 +150,15 @@ describe('stored voice summary', () => {
 
   it('writes nothing when the chat has no new content beyond what the summary covers', async () => {
     const t = setup();
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     await t.fire();
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.timers[t.timers.length - 1]!.cb();
     await new Promise((r) => setTimeout(r, 0));
     expect(t.write).toHaveBeenCalledOnce();
     // New content beyond the window does refresh.
     t.state.earlier = [msg(1), msg(2), msg(3)];
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.timers[t.timers.length - 1]!.cb();
     await vi.waitFor(() => expect(stored(t.dir)).toBe('summary of 3'));
     expect(t.write).toHaveBeenCalledTimes(2);
@@ -149,7 +167,7 @@ describe('stored voice summary', () => {
   it('a chat with nothing before the recent window has no summary and runs no job', async () => {
     const t = setup();
     t.state.earlier = [];
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.timers[0]!.cb();
     await new Promise((r) => setTimeout(r, 0));
     expect(t.write).not.toHaveBeenCalled();
@@ -158,11 +176,11 @@ describe('stored voice summary', () => {
 
   it('a hidden or archived chat is not refreshed', async () => {
     const t = setup({ active: false });
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     expect(t.timers).toHaveLength(0);
     // Hidden during the wait: the job does not run.
     t.state.active = true;
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.state.active = false;
     t.timers[0]!.cb();
     await new Promise((r) => setTimeout(r, 0));
@@ -171,11 +189,11 @@ describe('stored voice summary', () => {
 
   it('a failed job is logged loudly and leaves the stored summary as it was', async () => {
     const t = setup();
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     await t.fire();
     t.state.earlier = [msg(1), msg(2), msg(3)];
     t.write.mockRejectedValueOnce(new Error('every small-job model failed'));
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.timers[t.timers.length - 1]!.cb();
     await vi.waitFor(() => expect(t.error).toHaveBeenCalled());
     expect(t.error.mock.calls[0]![0]).toMatchObject({ err: 'every small-job model failed' });
@@ -186,11 +204,11 @@ describe('stored voice summary', () => {
     const t = setup();
     let release!: (w: WrittenSummary) => void;
     t.write.mockImplementationOnce(() => new Promise((r) => (release = r)));
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.timers[0]!.cb();
     await vi.waitFor(() => expect(t.write).toHaveBeenCalledOnce());
     t.state.earlier = [msg(1), msg(2), msg(3)];
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.timers[1]!.cb(); // fires mid-job: queued, not run alongside
     expect(t.write).toHaveBeenCalledOnce();
     release({ text: 'first', costUsd: null });
@@ -206,7 +224,7 @@ describe('stored voice summary', () => {
     expect(await t.summaries.forCall('c1')).toBeNull();
     expect(t.error).toHaveBeenCalled();
     t.state.earlier = [msg(1), msg(2)];
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.timers[0]!.cb();
     await vi.waitFor(() => expect(stored(t.dir)).toBe('summary of 2'));
     expect(existsSync(join(t.dir, 'voice-summary.json.tmp'))).toBe(false);
@@ -214,7 +232,7 @@ describe('stored voice summary', () => {
 
   it('stop cancels the pending refreshes', () => {
     const t = setup();
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.summaries.stop();
     expect(t.timers[0]!.cleared).toBe(true);
   });
@@ -223,11 +241,11 @@ describe('stored voice summary', () => {
 describe('which chats are kept ready', () => {
   it('a turn ending on a chat not likely to be called starts no refresh', async () => {
     const t = setup({ likelyCalled: false });
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     expect(t.timers).toHaveLength(0);
     // Became unlikely during the wait: the job does not run.
     t.state.likelyCalled = true;
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.state.likelyCalled = false;
     t.timers[0]!.cb();
     await new Promise((r) => setTimeout(r, 0));
@@ -263,7 +281,7 @@ describe('a call starting', () => {
     const t = setup();
     let release!: (w: WrittenSummary) => void;
     t.write.mockImplementationOnce(() => new Promise((r) => (release = r)));
-    t.summaries.turnEnded('c1');
+    t.summaries.turnEnded('c1', true);
     t.timers[0]!.cb();
     await vi.waitFor(() => expect(t.write).toHaveBeenCalledOnce());
     const call = t.summaries.forCall('c1');
