@@ -10,7 +10,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { createHostFacts } from './support/turn-facts.js';
 
 const wait = (ms = 50): Promise<void> => new Promise((r) => setTimeout(r, ms));

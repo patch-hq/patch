@@ -246,6 +246,38 @@ export const HOST_OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'host.account_spend',
 ]);
 
+/**
+ * What the server sends a host through its inbox (spec/01 § Host inbox): what a
+ * person said or decided that must reach the chat's host however long it takes — a
+ * message, the answer to a question or approval the chat is waiting on, a change
+ * to the chat's own state (archive, snooze, pin, hide, track, model, account,
+ * settings) — and the notice that replaced a message that expired. Written to the
+ * server's disk and numbered before the surface is told it was accepted. Every
+ * other frame to a host is a live request or control (stop, a queue operation, an
+ * RPC) that is sent now or not at all: a stale one delivered hours later would act
+ * on something the person is no longer looking at.
+ */
+export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'chat.input',
+  'chat.permission_response',
+  'chat.archive_request',
+  'chat.snooze_request',
+  'chat.snooze_back_clear_request',
+  'chat.pin_request',
+  'chat.hide_request',
+  'chat.ask_done_request',
+  'chat.settings',
+  'chat.model_request',
+  'chat.account_request',
+  'chat.branch_switch_request',
+  'chat.branch_rename_request',
+  'chat.held_input_expired',
+]);
+
+export function isInboxEvent(event: { type: string }): boolean {
+  return HOST_INBOX_EVENT_TYPES.has(event.type);
+}
+
 /** The turn boundaries a host reports (spec/01 § Chat record). */
 export const TURN_BOUNDARY_TYPES: ReadonlySet<string> = new Set([
   'chat.turn_started',

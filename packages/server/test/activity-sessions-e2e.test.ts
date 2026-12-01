@@ -13,7 +13,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import type { PatchActivityReadRequestEvent, WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 let dir: string;
 beforeEach(() => {

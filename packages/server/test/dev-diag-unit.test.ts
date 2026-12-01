@@ -15,7 +15,7 @@ import {
   registerJobsDiagRoutes,
   InMemorySpeakersRecorder,
 } from '../src/dev-diag.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import type { CronScheduler } from '../src/jobs/cron.js';
 
 const TOKEN = 'unit-test-internal-token-abc';

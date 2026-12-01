@@ -32,7 +32,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import pino from 'pino';
 import { WsHub } from '../src/ws-hub.js';
 import { PresenceTracker } from '../src/presence.js';
@@ -128,14 +128,8 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
         { type: 'chat.promote_request', chatId: 'chat-pro', localId: 'L2' },
         // spec/04 ## Message queueing § Edit — replace a queued turn's text.
         { type: 'chat.edit_queued_request', chatId: 'chat-edq', localId: 'L4', message: 'meant' },
-        // spec/04 § Branching — edit a turn (fork a track) / switch tracks.
-        {
-          type: 'chat.fork_request',
-          chatId: 'chat-fork',
-          seq: 4,
-          message: 'rephrased',
-          localId: 'L3',
-        },
+        // spec/04 § Branching — switch tracks. (Edit and side-thread requests need a
+        // fork point from the record: see fork-point.test.ts.)
         { type: 'chat.branch_switch_request', chatId: 'chat-fork', branchId: 'chat-fork-b0' },
         // spec/04 § Branching — "Side branches get a name … renameable".
         {

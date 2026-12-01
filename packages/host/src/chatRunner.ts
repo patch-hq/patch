@@ -6670,18 +6670,6 @@ export class Daemon {
   }
 
   /**
-   * The server says its log of this chat reaches `through` (`chat.committed`).
-   * The chat's numbering never falls at or below it, so a chat the server holds
-   * further on than this host's own log (another host ran it, or this host's log
-   * was lost) carries on from the server's numbering rather than colliding.
-   */
-  noteCommitted(chatId: string, through: number): void {
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-    if (through + 1 > state.nextSeq) state.nextSeq = through + 1;
-  }
-
-  /**
    * spec/04 § Resume — the chat's provider session is gone and Patch does not
    * rebuild it. The session id is cleared so the next turn starts a fresh
    * session, and a divider in the record says plainly that the model's memory
@@ -9341,45 +9329,6 @@ export class Daemon {
   }
 
   /**
-   * Where a new branch forks from, read from the chat's own record (spec/04 §
-   * Branching): the provider's id (`nativeRef`) of the last entry the new
-   * branch keeps, found by the rule the surfaces offer the action by
-   * (`forkPointIndex`). Patch never reads the provider's session to find it.
-   * The fork resumes the session that entry was written in.
-   *
-   * Returns `null` (the request is refused) when there is no such point: `seq`
-   * is not on the track, an edit names something other than a user turn, or
-   * the entries it needs were recorded before Patch kept provider ids.
-   */
-  private recordForkPoint(
-    chatId: string,
-    branchId: string,
-    seq: number,
-    kind: 'edit' | 'side',
-  ): ForkRun | null {
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta) return null;
-    const records = readTrackRecords(this.chatLog, chatId, meta, branchId).filter(
-      (r) => r.rec.k === 'event',
-    );
-    const entries: BranchEntry[] = records.map((r) => {
-      const ev = (r.rec as { event: WireEvent }).event as { type: string; role?: string };
-      return {
-        type: ev.type,
-        ...(ev.role !== undefined ? { role: ev.role } : {}),
-        ...(r.nativeRef ? { branchable: true } : {}),
-      };
-    });
-    const index = records.findIndex((r) => r.seq === seq);
-    if (index < 0) return null;
-    const point = forkPointIndex(kind, entries, index, this.chatState.get(chatId)?.model);
-    if (point === null) return null;
-    if (point === 'empty') return { throughNativeId: null };
-    const ref = records[point]!.nativeRef!;
-    return { throughNativeId: ref.id, fromSessionId: ref.sessionId };
-  }
-
-  /**
    * The provider ids a turn's own user message is recorded under, for a
    * provider whose user turns carry one (`branching.userTurnIds`): the id the
    * provider is to keep the message under, and the session it lands in. A new
@@ -9420,6 +9369,8 @@ export class Daemon {
     localId: string;
     attachments?: SendInputOptions['attachments'];
     disabledTools?: SendInputOptions['disabledTools'];
+    /** Named by the server from its record of the chat; the host never reads its own log for it. */
+    forkPoint?: ForkRun;
   }): Promise<void> {
     const state = this.chatState.get(req.chatId);
     if (!state) throw new ChatNotFoundError(req.chatId);
@@ -9451,16 +9402,7 @@ export class Daemon {
     }
     const graph = this.ensureBranches(req.chatId);
 
-    const sessionId = state.sessionId;
-    const hasSession = sessionId !== undefined && sessionId.length > 0;
-    // A first turn stopped before the provider made a session may not even be
-    // in the record yet, though the surface shows it at seq 0. It is the one
-    // turn that can exist without a session, and it forks from an empty context.
-    const point: ForkRun | null = hasSession
-      ? this.recordForkPoint(req.chatId, graph.activeBranchId, req.seq, 'edit')
-      : req.seq === 0
-        ? { throughNativeId: null }
-        : null;
+    const point = req.forkPoint;
     if (!point) {
       this.emit({
         type: 'chat.error',
@@ -9473,7 +9415,7 @@ export class Daemon {
       });
       this.opts.logger.warn(
         { chatId: req.chatId, seq: req.seq },
-        'fork refused: no fork point for this seq in the record (NO FALLBACK)',
+        'fork refused: the server named no fork point (NO FALLBACK)',
       );
       return;
     }
@@ -9534,6 +9476,8 @@ export class Daemon {
      * active branch — the ordinary main-track trigger, unchanged.
      */
     branchId?: string;
+    /** Named by the server from its record of the chat; the host never reads its own log for it. */
+    forkPoint?: ForkRun;
   }): Promise<void> {
     const state = this.chatState.get(req.chatId);
     if (!state) throw new ChatNotFoundError(req.chatId);
@@ -9565,11 +9509,7 @@ export class Daemon {
       return;
     }
 
-    const sessionId = fromBranch.sessionId;
-    const point =
-      sessionId !== undefined && sessionId.length > 0
-        ? this.recordForkPoint(req.chatId, fromBranchId, req.seq, 'side')
-        : null;
+    const point = req.forkPoint;
     if (!point) {
       this.emit({
         type: 'chat.error',
@@ -9582,7 +9522,7 @@ export class Daemon {
       });
       this.opts.logger.warn(
         { chatId: req.chatId, seq: req.seq },
-        'side thread refused: no provider id for this seq in the record (NO FALLBACK)',
+        'side thread refused: the server named no fork point (NO FALLBACK)',
       );
       return;
     }

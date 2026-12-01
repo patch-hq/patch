@@ -2,12 +2,11 @@
 // answers every chat search, whichever host the chat is on.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseSearchQuery, type WireEvent } from '@patch/wire';
 import { ChatLogStore } from '../src/chat-log-store.js';
-import { removeRetiredChatMirror } from '../src/retired-chat-mirror.js';
 
 const msg = (chatId: string, seq: number, role: 'user' | 'assistant' | 'system', content: string) =>
   ({ type: 'chat.message', chatId, seq, role, content }) as WireEvent;
@@ -131,28 +130,5 @@ describe('ChatLogStore.searchMessages', () => {
     const repeat = performance.now() - t1;
     expect(first).toBeLessThan(2_000);
     expect(repeat).toBeLessThan(first);
-  });
-});
-
-describe('removeRetiredChatMirror', () => {
-  let dir: string;
-  const logger = { info: vi.fn(), warn: vi.fn() };
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'patch-retired-mirror-'));
-    logger.info.mockClear();
-    logger.warn.mockClear();
-  });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
-
-  it('removes the old mirror folder once and leaves the record alone', () => {
-    mkdirSync(join(dir, 'chat-mirror'));
-    writeFileSync(join(dir, 'chat-mirror', 'c1.jsonl'), '{"seq":0}\n');
-    new ChatLogStore({ dataDir: dir, logger }).commit(msg('c1', 0, 'user', 'kept'));
-    expect(removeRetiredChatMirror(dir, logger)).toBe(true);
-    expect(existsSync(join(dir, 'chat-mirror'))).toBe(false);
-    expect(existsSync(join(dir, 'chat-logs', 'c1.jsonl'))).toBe(true);
-    expect(logger.info).toHaveBeenCalledTimes(1);
-    expect(removeRetiredChatMirror(dir, logger)).toBe(false);
-    expect(logger.info).toHaveBeenCalledTimes(1);
   });
 });

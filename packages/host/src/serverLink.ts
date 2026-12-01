@@ -18,10 +18,13 @@
 // is short (≤1s)"). Thereafter it backs off 1s -> 2s -> 5s -> 10s, capped 30s.
 // Transcript events go through the host outbox (spec/02 § Host outbox) and
 // nothing else: kept on disk until the server acknowledges them, resent after
-// every reconnect. Live-only events queue in an EventBuffer while disconnected
-// (cap 10k, drop-oldest with a logged warn) and flush on reconnect. NO FALLBACK: a bad daemonKey -> the server closes the socket; we
-// surface the close code and keep retrying (a revoked key never silently
-// succeeds).
+// every reconnect. What the server sends the host that must not be lost arrives
+// through the host inbox (`host.inbox`, spec/02 § Host inbox): applied once by
+// position, then acknowledged. Live-only events queue in an EventBuffer while
+// disconnected (cap 10k, drop-oldest with a logged warn) and flush on reconnect;
+// nothing the record keeps ever goes through it. NO FALLBACK: a bad daemonKey ->
+// the server closes the socket; we surface the close code and keep retrying (a
+// revoked key never silently succeeds).
 //
 // Heartbeat (ws ping/pong): a laptop that sleeps, switches Wi-Fi networks, or
 // sits behind a NAT that reaps idle connections can leave this socket reading
@@ -41,20 +44,21 @@ import WebSocket from 'ws';
 import type { Logger } from 'pino';
 import {
   CLOSE_SERVER_RESTARTING,
+  MIN_SERVER_PROTOCOL,
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
+  WIRE_PROTOCOL_VERSION,
   decodeCompat,
   encode,
-  HOST_OUTBOX_EVENT_TYPES,
   isOutboxEvent,
-  LOGGED_EVENT_TYPES,
   restartingVersion,
-  TURN_BOUNDARY_TYPES,
   type AuthOkEvent,
+  type HostInboxEvent,
   type WireEvent,
   WireDecodeError,
 } from '@patch/wire';
 import { EventBuffer, DEFAULT_BUFFER_PER_CHAT } from './eventBuffer.js';
+import type { InboxCursor } from './inboxCursor.js';
 import type { Outbox } from './outbox.js';
 import { classifyDrop, describeDrop, type LinkDrop, type SleepDetector } from './linkDropCause.js';
 
@@ -139,6 +143,11 @@ export interface ServerLinkOptions {
    * resent after every reconnect.
    */
   outbox: Outbox;
+  /**
+   * How far this host has applied the server's inbox (spec/02 § Host inbox), kept
+   * on disk so a position the server sends again after a restart is applied once.
+   */
+  inbox: InboxCursor;
   /** Test hooks. */
   wsFactory?: (url: string) => WebSocket;
   backoffSchedule?: readonly number[];
@@ -200,16 +209,6 @@ export interface ServerLink {
   send(event: WireEvent): void;
   /** Whether the link is currently authed/online. */
   isOnline(): boolean;
-  /**
-   * Whether the server last connected to keeps each entry's branch and takes
-   * a side branch's entries (`recordBranches` in `auth.ok`).
-   */
-  keepsBranches(): boolean;
-  /**
-   * Whether the server last connected to answers `patch_peek`/`patch_history`
-   * from its record and keeps the tool log (`serverReads` in `auth.ok`).
-   */
-  answersReads(): boolean;
   /** The most recent drop of an authenticated link and its cause, if any. */
   lastDrop(): LinkDrop | undefined;
   /** Stop reconnecting and close any open socket. */
@@ -265,7 +264,8 @@ interface ServerLinkHelloFrame {
   clientGitSha?: string;
   clientBuiltAt?: string;
   auth: string;
-  outbox: true;
+  protocol: number;
+  outboxEpoch: string;
 }
 
 /** How long a clean close may wait for the server's answer before the socket is dropped. */
@@ -307,18 +307,8 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
 
   let ws: WebSocket | undefined;
   let online = false;
-  // Whether the server on this connection takes `host.outbox` frames.
-  let serverTakesOutbox = false;
-  // A server that keeps turn boundaries and provider ids (`recordComplete`).
-  let serverKeepsRecord = false;
-  // A server that keeps each entry's branch (`recordBranches`).
-  let serverKeepsBranches = false;
-  // A server that decides chat status from facts (`serverStatus`).
-  let serverDecidesStatus = false;
-  // A server that answers agents' reads and keeps the tool log (`serverReads`).
-  let serverAnswersReads = false;
-  // A server that keeps subagents' records (`delegateRecord`).
-  let serverKeepsDelegates = false;
+  // Inbox positions are applied one at a time, in the order the server sent them.
+  let inboxChain: Promise<void> = Promise.resolve();
   // Down since the host started until the first auth.ok, then since each loss.
   let offlineSince: number | null = Date.now();
   let lastDrop: LinkDrop | undefined;
@@ -335,46 +325,16 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
   }
 
   function rawSend(event: WireEvent): void {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      // Shaped as the frame leaves, for the server on this socket: a frame held
-      // offline or in the outbox may reach a different one.
-      ws.send(encode(shapedForServer(event, serverDecidesStatus)));
-    }
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(event));
   }
 
   function flushBuffer(): void {
     for (const ev of buffer.drain()) rawSend(ev);
   }
 
-  /** The event as this connection's server takes it: nothing its reader would refuse. */
-  function forServer(event: WireEvent): WireEvent {
-    const kept = serverKeepsRecord ? event : withoutNativeRef(event);
-    return serverKeepsBranches ? kept : withoutEntryBranch(kept);
-  }
-
-  /** Send one outbox entry the way this connection's server takes it. */
-  function sendOutboxEntry(position: number, outboxed: WireEvent): void {
-    // A server that predates the outbox would not keep it: it is held here
-    // until the server is updated (said once, at auth).
-    if (!serverTakesOutbox) return;
-    // An older server's reader refuses what it does not know: it is sent no
-    // turn boundaries and no provider ids. The outbox keeps them either way.
-    if (!serverKeepsRecord && TURN_BOUNDARY_TYPES.has(outboxed.type)) return;
-    // Nor tool-log entries or subagent entries to a server that does not keep them.
-    if (outboxed.type === 'host.delegate_entry') {
-      if (!serverKeepsDelegates) return;
-    } else if (
-      // Bedrock spend is for any server that takes the outbox. One too old to
-      // read it does not count it, but its acknowledgement of a later
-      // position covers this one (acknowledgements are cumulative), so it
-      // leaves the outbox uncounted rather than staying owed here.
-      outboxed.type !== 'host.account_spend' &&
-      !serverAnswersReads &&
-      HOST_OUTBOX_EVENT_TYPES.has(outboxed.type)
-    )
-      return;
-    const event = forServer(outboxed);
-    rawSend({ type: 'host.outbox', position, event });
+  /** Send one outbox entry. */
+  function sendOutboxEntry(position: number, event: WireEvent): void {
+    rawSend({ type: 'host.outbox', position, event: event as never });
   }
 
   /**
@@ -386,20 +346,58 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       sendOutboxEntry(opts.outbox.append(event), event);
       return;
     }
-    rawSend(event);
+    rawSend(factsOnly(event));
   }
 
   /** After `auth.ok`: everything the server has not acknowledged, in order. */
   function flushOutbox(): void {
-    const outbox = opts.outbox;
-    const owed = [...outbox.pending()];
+    const owed = [...opts.outbox.pending()];
     if (owed.length > 0) {
-      log.info(
-        { owed: owed.length, from: owed[0]!.position, serverTakesOutbox },
-        'server-link: resending the outbox',
-      );
+      log.info({ owed: owed.length, from: owed[0]!.position }, 'server-link: resending the outbox');
     }
     for (const { position, event } of owed) sendOutboxEntry(position, event);
+  }
+
+  /**
+   * Apply one inbox position (spec/02 § Host inbox): once, in order, and only
+   * then remember it and say so. A position already applied (the server sent it
+   * again because it had not heard the acknowledgement) is only acknowledged.
+   */
+  function receiveInbox(socket: WebSocket, frame: HostInboxEvent): void {
+    inboxChain = inboxChain.then(async () => {
+      if (ws !== socket) return;
+      opts.inbox.begin(frame.epoch);
+      if (frame.position > opts.inbox.through()) {
+        let inner: WireEvent;
+        try {
+          const decoded = decodeCompat(JSON.stringify(frame.event));
+          if (!decoded.ok) {
+            throw new Error(`an event type this host does not know: ${decoded.type}`);
+          }
+          inner = decoded.event;
+        } catch (err) {
+          // Not acknowledged: acknowledging a frame that was not applied would
+          // lose it for good. The server sends it again, and says so each time.
+          log.error(
+            { err, position: frame.position, type: frame.event.type },
+            'server-link: an inbox message cannot be read; not applying or acknowledging it',
+          );
+          return;
+        }
+        try {
+          await opts.onFrame?.(inner, sendNow);
+        } catch (err) {
+          // The handler reports a refused message to the chat itself; what reaches
+          // here is a bug, and the message is still not to be applied again.
+          log.error(
+            { err, position: frame.position, type: inner.type },
+            'server-link: inbox handler threw',
+          );
+        }
+        opts.inbox.applied(frame.position);
+      }
+      rawSend({ type: 'host.inbox_ack', epoch: frame.epoch, through: opts.inbox.through() });
+    });
   }
 
   function stopHeartbeat(): void {
@@ -484,7 +482,8 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
         ...(opts.clientGitSha ? { clientGitSha: opts.clientGitSha } : {}),
         ...(opts.clientBuiltAt ? { clientBuiltAt: opts.clientBuiltAt } : {}),
         auth: opts.daemonKey,
-        outbox: true,
+        protocol: WIRE_PROTOCOL_VERSION,
+        outboxEpoch: opts.outbox.epoch(),
       };
       socket.send(JSON.stringify(hello));
       log.info('server-link: sent host hello, awaiting auth.ok');
@@ -546,26 +545,28 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       // The server confirms the hello with `auth.ok`. That transitions us
       // online: reset backoff, flush the offline buffer, notify the host.
       if (!online && event.type === 'auth.ok') {
+        if ((event.protocol ?? 0) < MIN_SERVER_PROTOCOL) {
+          // There is no second way of talking to an older server: say so, and
+          // keep trying, so the link comes up the moment the server is updated.
+          log.error(
+            { serverProtocol: event.protocol ?? null, required: MIN_SERVER_PROTOCOL },
+            'server-link: this server is older than this host supports; update the server',
+          );
+          socket.close();
+          return;
+        }
         online = true;
         offlineSince = null;
         attempt = 0;
         restartingUntil = 0;
-        serverTakesOutbox = event.hostOutbox === true;
-        serverKeepsRecord = event.recordComplete === true;
-        serverKeepsBranches = event.recordBranches === true;
-        serverDecidesStatus = event.serverStatus === true;
-        serverAnswersReads = event.serverReads === true;
-        serverKeepsDelegates = event.delegateRecord === true;
         log.info('server-link: authenticated (auth.ok)');
-        if (!serverTakesOutbox) {
-          log.error(
-            { owed: opts.outbox.pending().length },
-            'server-link: the server predates the host outbox; transcript events are held until it is updated',
-          );
-        }
         flushOutbox();
         flushBuffer();
         opts.onAuthed?.(sendNow, event);
+        return;
+      }
+      if (event.type === 'host.inbox') {
+        receiveInbox(socket, event);
         return;
       }
       if (event.type === 'host.outbox_ack') {
@@ -635,27 +636,19 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     send(event: WireEvent): void {
       const open = online && ws !== undefined && ws.readyState === WebSocket.OPEN;
       if (isOutboxEvent(event)) {
+        // Throws if it cannot be written: not logged is not sent.
         const position = opts.outbox.append(event);
         // Offline, the outbox already holds it for the reconnect.
         if (open) sendOutboxEntry(position, event);
         return;
       }
-      // Only a server known to keep them is sent turn boundaries and provider ids.
-      if (!serverKeepsRecord && TURN_BOUNDARY_TYPES.has(event.type)) return;
-      const sendable = forServer(event);
       // `online` stays true until the socket's `close` event, but a socket that
       // is already closing no longer writes: buffer for the reconnect.
       if (open) {
-        rawSend(sendable);
+        rawSend(factsOnly(event));
       } else {
-        buffer.push(sendable);
+        buffer.push(factsOnly(event));
       }
-    },
-    answersReads(): boolean {
-      return serverAnswersReads;
-    },
-    keepsBranches(): boolean {
-      return serverKeepsBranches;
     },
     isOnline(): boolean {
       return online;
@@ -694,11 +687,9 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       // synthetic shape carries `chatId` so per-chat bounding applies.
       for (let i = 0; i < count; i++) {
         buffer.push({
-          type: 'chat.message',
+          type: 'chat.state',
           chatId,
-          role: 'assistant',
-          content: `diag-flood-${i}`,
-          seq: i,
+          queuedTurns: i,
         } as WireEvent);
       }
       return buffer.size();
@@ -741,57 +732,15 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
   };
 }
 
-/** A logged entry without the branch it may carry (spec/04 § Branching). */
-function withoutEntryBranch(event: WireEvent): WireEvent {
-  if (!LOGGED_EVENT_TYPES.has(event.type as never)) return event;
-  if ((event as { branchId?: unknown }).branchId === undefined) return event;
-  const { branchId: _branch, ...rest } = event as WireEvent & { branchId?: unknown };
-  void _branch;
-  return rest as WireEvent;
-}
-
-/** The event without the provider id it may carry (spec/01 § Chat record). */
 /**
- * A `chat.state` in the shape this connection's server takes (spec/12 § Chat
- * status). A server that decides status itself (`serverStatus`) is sent the
- * facts only: no `activity`, no `lastError`. An older one still reads the
- * host's `activity` and refuses fields it does not know, so it gets the old
- * shape, without `queuedTurns`. Decided at send time, so an outbox entry
- * resent to a different server is shaped for that one.
+ * A `chat.state` as the server takes it (spec/12 § Chat status): the facts only.
+ * The server decides each chat's status, so a host sends no `activity` and no
+ * `lastError`.
  */
-function stateShapedFor(event: WireEvent, serverDecidesStatus: boolean): WireEvent {
-  // Which held message an error refused: a fact only such a server reads.
-  if (event.type === 'chat.error') {
-    if (serverDecidesStatus || event.rejectedLocalId === undefined) return event;
-    const { rejectedLocalId: _r, ...old } = event;
-    void _r;
-    return old as WireEvent;
-  }
+function factsOnly(event: WireEvent): WireEvent {
   if (event.type !== 'chat.state') return event;
-  if (serverDecidesStatus) {
-    const { activity: _a, lastError: _e, ...facts } = event;
-    void _a;
-    void _e;
-    return facts as WireEvent;
-  }
-  const { queuedTurns: _q, ...old } = event;
-  void _q;
-  return old as WireEvent;
-}
-
-/** `stateShapedFor`, reaching into an outbox entry too. */
-function shapedForServer(event: WireEvent, serverDecidesStatus: boolean): WireEvent {
-  if (event.type === 'host.outbox') {
-    const inner = event.event as unknown as WireEvent;
-    const shaped = stateShapedFor(inner, serverDecidesStatus);
-    return shaped === inner ? event : { ...event, event: shaped as typeof event.event };
-  }
-  return stateShapedFor(event, serverDecidesStatus);
-}
-
-function withoutNativeRef(event: WireEvent): WireEvent {
-  if ((event as { nativeRef?: unknown }).nativeRef === undefined) return event;
-  const { nativeRef: _ref, ...rest } = event as WireEvent & { nativeRef?: unknown };
-  void _ref;
-  return rest as WireEvent;
+  const { activity: _activity, lastError: _lastError, ...facts } = event;
+  void _activity;
+  void _lastError;
+  return facts as WireEvent;
 }

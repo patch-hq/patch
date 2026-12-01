@@ -15,6 +15,7 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { encode, decode, decodeCompat } from './codec.js';
+import { WIRE_PROTOCOL_VERSION } from './index.js';
 import {
   type WireEvent,
   type WireEventType,
@@ -72,6 +73,10 @@ export class WireTestClient {
       clientType: opts.clientType ?? 'surface-cli',
       clientVersion: opts.clientVersion ?? '0.0.0-test',
       ...(opts.auth !== undefined ? { auth: opts.auth } : {}),
+      // A host states its protocol and outbox; a stand-in host here keeps no outbox file.
+      ...(opts.clientType === 'host'
+        ? { protocol: WIRE_PROTOCOL_VERSION, outboxEpoch: randomUUID() }
+        : {}),
       deviceId: opts.deviceId ?? randomUUID(),
       deviceName: opts.deviceName ?? 'Test client',
     };
@@ -147,6 +152,16 @@ export class WireTestClient {
           this.recordSeq(entry);
           this.dispatch(entry);
         }
+      }
+      // A stand-in host takes its inbox as a real host does: each position is
+      // acknowledged, and the message inside is what its handlers see.
+      if (event.type === 'host.inbox' && this.hello.clientType === 'host') {
+        ws.send(encode({ type: 'host.inbox_ack', epoch: event.epoch, through: event.position }));
+        this.dispatch(event);
+        const inner = decode(JSON.stringify(event.event));
+        this.recordSeq(inner);
+        this.dispatch(inner);
+        return;
       }
       this.recordSeq(event);
       this.dispatch(event);

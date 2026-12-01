@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import pino from 'pino';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { HookRunner } from '../src/hooks/runner.js';
 import type { Hook, HooksInterface } from '../src/hooks/types.js';
 

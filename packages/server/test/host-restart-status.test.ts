@@ -144,7 +144,16 @@ describe('host restart statuses', () => {
     const ws = new WebSocket(`${url}/ws`);
     const log = new FrameLog(ws);
     await open(ws);
-    ws.send(encode({ type: 'hello', clientType: 'host', clientVersion: '1', auth: key }));
+    ws.send(
+      encode({
+        type: 'hello',
+        clientType: 'host',
+        clientVersion: '1',
+        auth: key,
+        protocol: 2,
+        outboxEpoch: 'test',
+      }),
+    );
     return { ws, log };
   }
 

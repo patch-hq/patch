@@ -17,7 +17,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 // A fake host: an in-memory secret store that answers the `patch.secrets.*`
 // RPCs the server sends, mirroring packages/host/src/index.ts handleSecretsMutation.

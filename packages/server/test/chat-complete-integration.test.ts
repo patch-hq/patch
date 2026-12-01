@@ -18,7 +18,7 @@ import { decode, encode, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import type { PushBackend } from '../src/notifications/router.js';
 import { createHostFacts } from './support/turn-facts.js';
 

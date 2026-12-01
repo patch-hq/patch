@@ -21,7 +21,7 @@ import { JobDispatcher } from '../src/jobs/dispatcher.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { CronScheduler, croner, type CronTask, type ScheduleFn } from '../src/jobs/cron.js';
 import { assertValidJobBody, JobValidationError } from '../src/jobs/validate.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import type { JobCreateBody, JobPatchBody } from '../src/jobs/types.js';
 
 const silentLogger = pino({ level: 'silent' });

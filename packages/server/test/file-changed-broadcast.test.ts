@@ -15,7 +15,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 describe('patch.file_changed broadcast', () => {
   it('reaches a surface watching the chat, and never a surface that never focused it', async () => {

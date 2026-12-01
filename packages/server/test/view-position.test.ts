@@ -11,7 +11,7 @@ import { generateUserKeypair, mintSurfaceCredential, type UserKeypair } from '@p
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 interface TestCtx {
   dir: string;

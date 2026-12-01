@@ -10,7 +10,7 @@
 // the point: an `ok` that needs no host is exactly the lie this helper's
 // absence used to hide.
 
-import type { InProcessHostLink } from '../src/host-link.js';
+import type { InProcessHostLink } from '../src/in-process-host-link.js';
 
 /**
  * Answer every fire on the link as a host that took it successfully:

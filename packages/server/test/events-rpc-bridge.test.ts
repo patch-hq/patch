@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { attachEventsRpcBridge } from '../src/events-rpc-bridge.js';
 
 function setup() {

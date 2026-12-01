@@ -1,0 +1,161 @@
+// In-process stand-in for the host link: the upstream integration tests inject
+// instead of a real socket. Tests push synthetic host events with `emit` and
+// read what the server forwarded from `sent`.
+
+import type { WireEvent } from '@patch/wire';
+import { fanOut, type HostEventGate, type HostEventHandler, type HostLink } from './host-link.js';
+
+/**
+ * In-process fake HostLink — used by integration tests as the upstream
+ * that the server connects to. Tests can also push synthetic events
+ * directly via `emit` and inspect what the server forwarded via `sent`.
+ */
+export class InProcessHostLink implements HostLink {
+  /**
+   * The host this stand-in link represents. Settable so a test can run two
+   * links as two distinct hosts, which is what every multi-host assertion
+   * needs.
+   */
+  private attachedHostId: string | null = 'd1';
+  /**
+   * Extra hosts this fake reports as online, so a test can exercise
+   * multi-host routing without two real sockets. The primary
+   * `attachedHostId` is always included while status is online.
+   */
+  private readonly extraOnline = new Set<string>();
+  private readonly hostStatusHandlers = new Set<
+    (hostId: string, s: 'online' | 'offline') => void
+  >();
+  private readonly eventHandlers = new Set<HostEventHandler>();
+  private readonly statusHandlers = new Set<(s: 'online' | 'offline') => void>();
+  private currentStatus: 'online' | 'offline' = 'online';
+  private connectedAt: number | null = Date.now();
+  /**
+   * Frames this fake link "sent". `hostId` records the host the frame was
+   * ADDRESSED to (null when it went through the routing `send()` rather than
+   * `sendTo()`), so a test can assert a reply went back to the requester and
+   * not to the Manager host.
+   */
+  readonly sent: Array<{ surfaceId: string; event: WireEvent; hostId?: string }> = [];
+
+  hostId(): string | null {
+    return this.attachedHostId;
+  }
+
+  /** Test helper: become a different host. */
+  setHostId(id: string | null): void {
+    this.attachedHostId = id;
+  }
+
+  /** Test helper: report an ADDITIONAL host as linked. */
+  addOnlineHost(id: string): void {
+    this.extraOnline.add(id);
+    for (const h of this.hostStatusHandlers) h(id, 'online');
+  }
+
+  /** Test helper: take one ADDITIONAL host offline. */
+  dropOnlineHost(id: string): void {
+    if (!this.extraOnline.delete(id)) return;
+    for (const h of this.hostStatusHandlers) h(id, 'offline');
+  }
+
+  onlineHostIds(): string[] {
+    if (this.currentStatus !== 'online') return [];
+    const ids = new Set(this.extraOnline);
+    if (this.attachedHostId !== null) ids.add(this.attachedHostId);
+    return [...ids];
+  }
+
+  isOnline(hostId: string): boolean {
+    return this.onlineHostIds().includes(hostId);
+  }
+
+  sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
+    this.sent.push({ surfaceId, event, hostId });
+  }
+
+  onHostStatus(handler: (hostId: string, s: 'online' | 'offline') => void): () => void {
+    this.hostStatusHandlers.add(handler);
+    return () => {
+      this.hostStatusHandlers.delete(handler);
+    };
+  }
+
+  send(surfaceId: string, event: WireEvent): void {
+    this.sent.push({ surfaceId, event });
+  }
+
+  /** Test helper: push an event from the host to the server. */
+  private eventGate: HostEventGate | null = null;
+
+  setEventGate(gate: HostEventGate): void {
+    this.eventGate = gate;
+  }
+
+  emit(event: WireEvent, fromHostId?: string): void {
+    const from = fromHostId ?? this.attachedHostId;
+    const gated = this.eventGate ? this.eventGate(event, from) : event;
+    fanOut(this.eventHandlers, gated, from, (err) =>
+      console.error('InProcessHostLink: event handler threw', err),
+    );
+  }
+
+  injectHostEvent(event: WireEvent): void {
+    const from = this.attachedHostId;
+    fanOut(this.eventHandlers, event, from, (err) =>
+      console.error('InProcessHostLink: event handler threw', err),
+    );
+  }
+
+  /** Hosts `forget` was called for, in order — for tests to assert on. */
+  readonly forgotten: string[] = [];
+
+  /** Inbox entries handed from one host to another, in the order asked. */
+  readonly handedOver: Array<{ from: string; to: string }> = [];
+  handOverInbox(fromHostId: string, toHostId: string): number {
+    this.handedOver.push({ from: fromHostId, to: toHostId });
+    return 0;
+  }
+
+  forget(hostId: string): boolean {
+    this.forgotten.push(hostId);
+    const wasOnline = this.isOnline(hostId);
+    this.extraOnline.delete(hostId);
+    if (wasOnline) for (const h of this.hostStatusHandlers) h(hostId, 'offline');
+    if (this.attachedHostId === hostId) this.attachedHostId = null;
+    return wasOnline;
+  }
+
+  /** Test helper: flip status. */
+  setStatus(s: 'online' | 'offline'): void {
+    if (this.currentStatus === s) return;
+    this.currentStatus = s;
+    if (s === 'online') this.connectedAt = Date.now();
+    for (const h of this.statusHandlers) h(s);
+    if (this.attachedHostId !== null) {
+      for (const h of this.hostStatusHandlers) h(this.attachedHostId, s);
+    }
+  }
+
+  onEvent(handler: HostEventHandler): () => void {
+    this.eventHandlers.add(handler);
+    return () => {
+      this.eventHandlers.delete(handler);
+    };
+  }
+  onStatus(handler: (s: 'online' | 'offline') => void): () => void {
+    this.statusHandlers.add(handler);
+    return () => {
+      this.statusHandlers.delete(handler);
+    };
+  }
+  status(): 'online' | 'offline' {
+    return this.currentStatus;
+  }
+  lastConnectedAt(): number | null {
+    return this.connectedAt;
+  }
+  async close(): Promise<void> {
+    /* nothing to do */
+  }
+}

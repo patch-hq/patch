@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createPublicKey, verify } from 'node:crypto';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { build } from '../src/app.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { Registry } from '../src/registry.js';
 import type { WireEvent } from '@patch/wire';
 import { agentPageHtml } from '../src/web-bot-auth-routes.js';

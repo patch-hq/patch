@@ -15,7 +15,7 @@ import {
   nextOccurrence,
   InvalidRecurrenceError,
 } from '../src/jobs/recurrence.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { hostConfirms } from './host-answer.js';
 
 const silentLogger = pino({ level: 'silent' });

@@ -29,7 +29,9 @@ import {
   FEED_LAST_SCREEN_REQUEST_ID,
   isHostAddressedSurfaceEvent,
   isReadOnlyMirrorThread,
+  MIN_HOST_PROTOCOL,
   OUT_OF_BAND_SEQ,
+  WIRE_PROTOCOL_VERSION,
   type AuthOkHost,
   type ClaudeSettingsListEvent,
   type HostAccountEvent,
@@ -56,12 +58,12 @@ import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ViewPositionStore } from './view-position.js';
 import type { SpeechEngineStore } from './speech-engines.js';
 import { entryBranch, forSurfaces, QUESTION_TOOL, type ChatLogStore } from './chat-log-store.js';
-import type { CommitAcks } from './commit-acks.js';
+import type { HostFrameVerdict } from './host-link.js';
+import type { HostIngest } from './host-ingest.js';
 import type { QueueTracker } from './queue-tracker.js';
 import type { ServerQueue } from './server-queue.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
-import { InputDedupe } from './dedupe.js';
 import { hostLockstep, hostStageTarget } from './host-lockstep.js';
 import { hostSupport } from './version-report.js';
 
@@ -265,8 +267,8 @@ export interface WsHubDeps {
    * request, whether or not the chat's host is online.
    */
   chatLogStore?: ChatLogStore;
-  /** Told what the server committed, so each host can be told how far its chats reach. */
-  commitAcks?: CommitAcks;
+  /** Decides what each host frame becomes in the record (spec/01 § Host outbox). */
+  ingest?: HostIngest;
   /**
    * Which host runs the Manager when the Manager host is away, and the stretch of
    * the Manager's transcript the Manager host's own log is missing.
@@ -286,7 +288,7 @@ export interface WsHubDeps {
    * `InboundHostLink.attach`; tests inject a spy. Absent → host hellos are
    * rejected (the in-process test link can't accept a real socket).
    */
-  attachHost?: (socket: WebSocket, hostId: string, opts?: { outbox?: boolean }) => void;
+  attachHost?: (socket: WebSocket, hostId: string, opts: { outboxEpoch: string }) => void;
   /** Override clock for tests (returns unix seconds). */
   nowSec?: () => number;
   /** Hello-frame timeout (override for tests). */
@@ -365,7 +367,6 @@ export class WsHub {
    * the socket that actually closed.
    */
   private readonly surfaces = new Map<string, Set<ConnectedSurface>>();
-  private readonly dedupe = new InputDedupe();
   private hostStatusUnsub: (() => void) | null = null;
   private statusUnsub: (() => void) | null = null;
   private hostEventUnsub: (() => void) | null = null;
@@ -1549,6 +1550,16 @@ export class WsHub {
       return null;
     }
 
+    // A host below the minimum protocol is told to update and dropped: there is
+    // no second way of talking to it (spec/03 § Host protocol).
+    if ((hello.protocol ?? 0) < MIN_HOST_PROTOCOL || hello.outboxEpoch === undefined) {
+      log.error(
+        { clientVersion: hello.clientVersion, protocol: hello.protocol ?? null },
+        'host hello rejected: its protocol is older than this server supports; update the host',
+      );
+      serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+      return null;
+    }
     log.info({ hostId: claims.daemon_id, label: claims.label }, 'host authed');
 
     // The host isn't a surface, so it has no presence record — stash its
@@ -1568,21 +1579,7 @@ export class WsHub {
         accountId: account.accountId,
         surfaceId: claims.daemon_id,
         hosts: this.hostRoster(),
-        ...(this.deps.chatLogStore
-          ? {
-              recordImport: true as const,
-              recordComplete: true as const,
-              recordBranches: true as const,
-              // patch_peek / patch_history are answered from the record, and the
-              // tool log is kept here (spec/03 § Cross-chat tools).
-              serverReads: true as const,
-              // patch_agent subagents' records are kept here (host.delegate_entry).
-              delegateRecord: true as const,
-            }
-          : {}),
-        hostOutbox: true,
-        // This server derives every chat's status itself (spec/12 § Chat status).
-        serverStatus: true,
+        protocol: WIRE_PROTOCOL_VERSION,
       }),
     );
 
@@ -1594,7 +1591,7 @@ export class WsHub {
       this.replacingHosts.add(claims.daemon_id);
     }
     try {
-      this.deps.attachHost(socket, claims.daemon_id, { outbox: hello.outbox === true });
+      this.deps.attachHost(socket, claims.daemon_id, { outboxEpoch: hello.outboxEpoch });
     } finally {
       this.replacingHosts.delete(claims.daemon_id);
     }
@@ -1722,6 +1719,39 @@ export class WsHub {
   }
 
   // ---- surface → host ----
+
+  /**
+   * Send what a person said to the host that owns the chat, through its inbox
+   * (spec/01 § Host inbox). It is on the server's disk before this returns; when
+   * that fails nothing was accepted and the sender is told so, instead of the
+   * failure escaping the socket's message handler.
+   */
+  private relayToHost(
+    conn: ConnectedSurface,
+    event: Extract<WireEvent, { type: 'chat.input' | 'chat.permission_response' }>,
+    slog: Logger,
+  ): void {
+    try {
+      this.deps.hostLink.send(conn.surfaceId, event);
+    } catch (err) {
+      const chatId = event.chatId;
+      slog.error(
+        { chatId, type: event.type, err: (err as Error).message },
+        'could not save a message for the host; refusing it',
+      );
+      if (chatId === undefined) return;
+      this.sendToConns(conn.surfaceId, {
+        type: 'chat.error',
+        chatId,
+        error: {
+          code: 'input_not_saved',
+          message: 'The server could not save your message, so it was not sent. Try again.',
+        },
+        seq: OUT_OF_BAND_SEQ,
+        ...(event.type === 'chat.input' ? { rejectedLocalId: event.localId } : {}),
+      });
+    }
+  }
 
   /**
    * One frame the server fails to handle is that frame's failure, logged with
@@ -1886,32 +1916,23 @@ export class WsHub {
           );
           return;
         }
-        // Idempotency is enforced at the HOST on `(chatId, localId)` — it is
-        // the single source of truth (spec/03 § Idempotency, spec/12 §
-        // Guaranteed input delivery). The server must NOT drop a duplicate: a
-        // surface's pending-timeout REDELIVERY (healing a link flap that lost
-        // the first send to a dying socket, or a server-restart that wiped the
-        // buffer) carries the same `localId` and MUST reach the host, which
-        // dedups it and re-emits `chat.input_ack` so the retry is answered. A
-        // server-side drop here would strand the flap case forever (the host
-        // never got the original, and never sees the retry) — the exact silent
-        // hang this mechanism closes. We still `observe` so the dedup window is
-        // populated for metrics/logging, but forward regardless of freshness.
-        const fresh = this.dedupe.observe(conn.accountId, event.chatId, event.localId);
-        if (!fresh) {
-          slog.info(
-            { localId: event.localId },
-            'chat.input redelivery — forwarding to host (host dedups + re-acks)',
-          );
-        }
+        // Delivery is the host inbox's job (spec/01 § Host inbox): the message
+        // is on the server's disk before this surface is told it was accepted,
+        // and the host applies it once, by `(chatId, localId)` in its own log. A
+        // redelivery from a surface's pending-timeout therefore goes through
+        // too, and the host re-acknowledges it.
         // chat.input is a focus signal too — surface clearly cares about this chat.
         conn.watchedChats.add(event.chatId);
         // A message sent is a draft done (spec/14 § Composer): drop the chat's
         // server draft whichever surface sent it, so a surface that did not
         // clear its own copy (killed mid-send, a different surface) cannot
-        // resurrect already-sent text on the next snapshot. Only for a fresh
-        // input: a redelivery must not wipe what the user has typed since.
-        if (fresh) this.deps.composerDrafts?.clear(event.chatId);
+        // resurrect already-sent text on the next snapshot. Only while the draft
+        // still is that message: a redelivery must not wipe what the user has
+        // typed since.
+        const draft = this.deps.composerDrafts?.get(event.chatId);
+        if (draft !== undefined && draft.text.trim() === event.message.trim()) {
+          this.deps.composerDrafts?.clear(event.chatId);
+        }
         // Group 12 (HIGH-1): strip `source` on the surface ingress path.
         // Only the voice-device hook may attach `source`
         // (per ChatInputSource JSDoc). A surface that sets it would otherwise
@@ -1922,7 +1943,7 @@ export class WsHub {
         const sanitizedEvent = sanitized as typeof event;
         if (this.deps.serverQueue?.enqueueIfBusy(conn.surfaceId, sanitizedEvent)) return;
         this.deps.serverQueue?.noteForwarded(sanitizedEvent);
-        this.deps.hostLink.send(conn.surfaceId, sanitizedEvent);
+        this.relayToHost(conn, sanitizedEvent, slog);
         return;
       }
       case 'chat.spawn_request': {
@@ -2023,7 +2044,69 @@ export class WsHub {
         this.deps.hostLink.sendTo(event.hostId, conn.surfaceId, event);
         return;
       }
-      case 'chat.permission_response':
+      case 'chat.fork_request':
+      case 'chat.side_request': {
+        // The fork point comes from the server's record of the chat, never the
+        // host's own log (spec/04 § Forking): an edit forks the active track, a
+        // side thread the track its message is on. A value the surface sent is
+        // replaced.
+        const { forkPoint: _sent, ...request } = event;
+        void _sent;
+        const row = this.deps.chatRegistry.get(event.chatId);
+        const branchId =
+          event.type === 'chat.side_request'
+            ? (event.branchId ?? row?.activeBranchId ?? undefined)
+            : (row?.activeBranchId ?? undefined);
+        const point =
+          this.deps.chatLogStore?.forkPoint(
+            event.chatId,
+            branchId !== undefined ? { branches: row?.branches ?? [], branchId } : undefined,
+            event.seq,
+            event.type === 'chat.fork_request' ? 'edit' : 'side',
+            row?.model,
+          ) ?? null;
+        if (point === null) {
+          slog.warn(
+            { chatId: event.chatId, seq: event.seq, type: event.type },
+            'fork refused: no fork point for this seq in the record',
+          );
+          this.sendToConns(conn.surfaceId, {
+            type: 'chat.error',
+            chatId: event.chatId,
+            error: {
+              code: 'fork_point_not_found',
+              message:
+                event.type === 'chat.fork_request'
+                  ? `no user turn at seq ${event.seq} to fork from`
+                  : `no message at seq ${event.seq} to hang a side thread off`,
+            },
+            seq: OUT_OF_BAND_SEQ,
+          });
+          return;
+        }
+        // A fork starts a turn on the host as it is now: it is sent live, so a host
+        // that is away is said, not waited for.
+        const owner = row?.hostId;
+        if (owner !== undefined && !this.deps.hostLink.isOnline(owner)) {
+          this.sendToConns(conn.surfaceId, {
+            type: 'chat.error',
+            chatId: event.chatId,
+            error: {
+              code: 'daemon_unavailable',
+              message:
+                "This chat's host is offline, so the edit was not sent. Try again when it is back.",
+            },
+            seq: OUT_OF_BAND_SEQ,
+          });
+          return;
+        }
+        this.deps.hostLink.send(conn.surfaceId, { ...request, forkPoint: point } as WireEvent);
+        return;
+      }
+      case 'chat.permission_response': {
+        this.relayToHost(conn, event, slog);
+        return;
+      }
       case 'chat.stop_request':
       case 'chat.continue_request':
       case 'chat.tool_cancel_request':
@@ -2031,8 +2114,6 @@ export class WsHub {
       case 'chat.resume_now_request':
       case 'chat.promote_request':
       case 'chat.edit_queued_request':
-      case 'chat.fork_request':
-      case 'chat.side_request':
       case 'chat.branch_switch_request':
       case 'chat.branch_rename_request':
       case 'chat.send_back_request':
@@ -2234,7 +2315,7 @@ export class WsHub {
 
   // ---- host → surfaces ----
 
-  private onHostEvent(event: WireEvent, fromHostId: string | null): void {
+  private onHostEvent(event: WireEvent, fromHostId: string | null): HostFrameVerdict {
     if (event.type === 'voice.calls') {
       if (fromHostId === null) {
         this.deps.logger.error('ws-hub: voice.calls arrived without a sending host; dropped');
@@ -2304,42 +2385,14 @@ export class WsHub {
     }
     // The server is the log of record (spec/01 § Message log): a finished event
     // is written before anything is broadcast, so what a surface sees live is
-    // already on the server's disk. A resend of one it holds is not broadcast
-    // again, and an event that contradicts the log is refused and said so.
-    // A side branch's entry is kept and not broadcast: no surface draws a
-    // second track live (spec/04 § Parallel branches); it is read by history.
-    if (this.deps.chatLogStore) {
-      if (event.type === 'chat.turn_started' || event.type === 'chat.turn_ended') {
-        // A turn boundary is a fact for the record and the chat's status
-        // (spec/01 § Chat record), not something a surface draws.
-        this.deps.chatLogStore.commit(event);
-        return;
-      } else {
-        const chatId = (event as { chatId?: unknown }).chatId;
-        const row = typeof chatId === 'string' ? this.deps.chatRegistry.get(chatId) : undefined;
-        this.deps.chatLogStore.notePermission(event, row?.activeBranchId ?? undefined);
-        const outcome = this.deps.chatLogStore.commit(event);
-        if (outcome === 'duplicate') return;
-        if (outcome === 'conflict') {
-          this.deps.logger.error(
-            { type: event.type, chatId: (event as { chatId?: string }).chatId },
-            'ws-hub: a host event contradicts the committed log; not broadcast',
-          );
-          return;
-        }
-        if (row !== undefined && offTheLiveTrack(event, row)) {
-          if (outcome === 'new' || outcome === 'updated') {
-            const { seq } = event as { seq: number };
-            this.deps.commitAcks?.note(row.chatId, row.hostId, seq);
-          }
-          return;
-        }
-        if (outcome === 'new' || outcome === 'updated') {
-          const { chatId, seq } = event as { chatId: string; seq: number };
-          const host = this.deps.chatRegistry.get(chatId)?.hostId;
-          if (host !== undefined) this.deps.commitAcks?.note(chatId, host, seq);
-        }
-      }
+    // already on the server's disk. `HostIngest` decides what it became: a resend
+    // of one the record holds is not broadcast again, a side branch's entry is
+    // kept and not drawn, and one that contradicts the record is refused, which
+    // the link answers by not acknowledging it.
+    if (this.deps.ingest) {
+      const result = this.deps.ingest.record(event);
+      if (result.verdict === 'refused') return 'refused';
+      if (!result.broadcast) return;
     }
     // The provider's own id stays in the record; surfaces are never sent it.
     event = forSurfaces(event);
@@ -2747,25 +2800,4 @@ export class WsHub {
     }
     return count;
   }
-}
-
-/**
- * Whether a host's entry is on a track no surface draws live: a side branch, or
- * a branch the chat's graph does not name yet that is not its active one
- * (spec/04 § Parallel branches). Such an entry is kept in the record and read
- * through history; broadcasting it would interleave two conversations in the
- * one view a surface draws for the chat.
- */
-function offTheLiveTrack(
-  event: WireEvent,
-  row: {
-    branches: readonly { branchId: string; sideThread?: true }[];
-    activeBranchId: string | null;
-  },
-): boolean {
-  const branchId = entryBranch(event);
-  if (branchId === undefined || branchId === row.activeBranchId) return false;
-  const branch = row.branches.find((b) => b.branchId === branchId);
-  if (branch !== undefined) return branch.sideThread === true;
-  return row.activeBranchId !== null;
 }

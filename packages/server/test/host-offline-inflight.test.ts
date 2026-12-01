@@ -145,7 +145,16 @@ describe('a host gone silent mid-turn makes its chats Host offline', () => {
     const key = await mintDaemonKey({ userPrivateKey: user.privateKey, hostId, label: hostId });
     const ws = new WebSocket(`${url}/ws`);
     await waitOpen(ws);
-    ws.send(encode({ type: 'hello', clientType: 'host', clientVersion: '1', auth: key }));
+    ws.send(
+      encode({
+        type: 'hello',
+        clientType: 'host',
+        clientVersion: '1',
+        auth: key,
+        protocol: 2,
+        outboxEpoch: 'test',
+      }),
+    );
     return ws;
   }
 

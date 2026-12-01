@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { isRelayablePath } from '../src/api-rpc-bridge.js';
 
 const CLI_SRC = join(dirname(fileURLToPath(import.meta.url)), '../../cli/src');

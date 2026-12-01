@@ -198,7 +198,16 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     });
     const daemon = connect(harness.url);
     await waitOpen(daemon);
-    daemon.send(encode({ type: 'hello', clientType: 'host', clientVersion: '1', auth: daemonKey }));
+    daemon.send(
+      encode({
+        type: 'hello',
+        clientType: 'host',
+        clientVersion: '1',
+        auth: daemonKey,
+        protocol: 2,
+        outboxEpoch: 'test',
+      }),
+    );
     // daemon.online fans out to the connected surface — proves the real
     // daemonKey was accepted by jose verification against the registered key.
     await surfaceLog.waitForCount('host.online', 1);
@@ -221,7 +230,16 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     const daemon = connect(harness.url);
     await waitOpen(daemon);
     const closePromise = waitClose(daemon);
-    daemon.send(encode({ type: 'hello', clientType: 'host', clientVersion: '1', auth: forgedKey }));
+    daemon.send(
+      encode({
+        type: 'hello',
+        clientType: 'host',
+        clientVersion: '1',
+        auth: forgedKey,
+        protocol: 2,
+        outboxEpoch: 'test',
+      }),
+    );
     const code = await closePromise;
     expect(code).toBe(4401);
   });
