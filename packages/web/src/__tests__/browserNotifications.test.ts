@@ -5,16 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { showBrowserNotification } from '../lib/browserNotifications.js';
 import { useBatchStore } from '../stores/batchStore.js';
 
-let last: { onclick: (() => void) | null } | null;
+const made: { onclick: (() => void) | null }[] = [];
 
 beforeEach(() => {
-  last = null;
-  useBatchStore.getState().setMode('chats');
+  made.length = 0;
+  useBatchStore.getState().setMode('regular');
   class FakeNotification {
     static permission = 'granted';
     onclick: (() => void) | null = null;
     constructor() {
-      last = this;
+      made.push(this);
     }
     close(): void {}
   }
@@ -26,7 +26,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function click(payload: { chatId: string; kind?: string }): string {
   showBrowserNotification({ body: 'b', ...payload });
-  last?.onclick?.();
+  made.at(-1)?.onclick?.();
   return window.location.pathname;
 }
 

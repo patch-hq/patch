@@ -362,6 +362,8 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     expect(wsHub.delivered).toEqual([]);
     expect(routeSpy).toHaveBeenCalledWith(
       expect.objectContaining({ chatId: 'c1', channel: 'push', message: 'blocked' }),
+      // Meant to be heard and was not: presence holds nothing back.
+      { suppressOn: 'none' },
     );
   });
 
