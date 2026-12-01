@@ -319,7 +319,7 @@ async function firstChat(page: Page): Promise<void> {
   // With no AI at all, the new-chat panel says so once, with one link; the
   // composer adds no second notice.
   const notice = page.getByTestId('new-chat-setup-reason');
-  await expect(notice).toHaveText(/Connect an AI, Claude or ChatGPT, to send\./);
+  await expect(notice).toHaveText(/Connect a provider to send\./);
   await expect(page.getByTestId('composer-signed-out')).toHaveCount(0);
   // Said once: no banner as well.
   await expect(page.getByTestId('claude-disconnected-banner')).toHaveCount(0);
@@ -327,7 +327,7 @@ async function firstChat(page: Page): Promise<void> {
   await page.waitForTimeout(1500);
   await expect(page.getByTestId('meeting-setup')).toHaveCount(0);
   await shot(page, 'new-chat');
-  await notice.getByRole('link', { name: 'Connect an AI' }).click();
+  await notice.getByRole('link', { name: 'Connect a provider' }).click();
   await expect(page).toHaveURL(/\/connect/);
   await expect(page.getByTestId('claude-signin-start')).toBeVisible();
   await shot(page, 'connect');
