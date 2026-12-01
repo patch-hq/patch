@@ -3,7 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { errorMessage, parseLimit } from '../src/commands/_common.js';
+import {
+  accountChatsPath,
+  errorMessage,
+  parseLimit,
+  setArchivedParam,
+} from '../src/commands/_common.js';
 import { RestError } from '../src/transport/rest.js';
 
 // Single shared --limit contract across every command that accepts --limit
@@ -46,4 +51,20 @@ test('errorMessage: RestError with only body.error returns error', () => {
 test('errorMessage: RestError with only body.message returns message', () => {
   const err = new RestError(400, { message: 'oops' }, 'Bad Request', true);
   assert.equal(errorMessage(err), 'oops');
+});
+
+test('archived filter: the host socket takes scope, REST takes archived, junk is refused', () => {
+  const uds = { kind: 'uds' } as never;
+  const rest = { kind: 'rest' } as never;
+  const q = (t: never, v: string) => {
+    const p = new URLSearchParams();
+    setArchivedParam(p, t, v);
+    return p.toString();
+  };
+  assert.equal(q(uds, 'only'), 'scope=archived');
+  assert.equal(q(uds, 'include'), 'scope=all');
+  assert.equal(q(rest, 'only'), 'archived=only');
+  assert.equal(q(rest, 'include'), 'archived=include');
+  assert.throws(() => q(uds, 'all'), /--archived must be 'only' or 'include'/);
+  assert.match(accountChatsPath(uds, 'include'), /^\/internal\/chats\?scope=all/);
 });

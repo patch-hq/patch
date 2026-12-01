@@ -26,7 +26,7 @@ export async function resolveChatId(t: Transport, id: string): Promise<string> {
   if (SPECIAL_THREAD.test(id) || JOB_CHAT.test(id)) return id;
   if (id.length >= ULID_LENGTH && ULID_PREFIX.test(id.toUpperCase())) return id;
   const path = pickPath(t, '/internal/chats', '/api/chats');
-  let qs = '?archived=include';
+  let qs = t.kind === 'uds' ? '?scope=all' : '?archived=include';
   if (t.kind === 'uds') {
     const caller = process.env['PATCH_CHAT_ID'];
     if (!caller) {

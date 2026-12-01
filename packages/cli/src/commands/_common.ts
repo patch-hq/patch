@@ -155,9 +155,26 @@ export function pickPath(transport: Transport, udsPath: string, restPath: string
  */
 export function accountChatsPath(transport: Transport, archived?: 'only' | 'include'): string {
   const params = new URLSearchParams();
-  if (archived !== undefined) params.set('archived', archived);
+  if (archived !== undefined) setArchivedParam(params, transport, archived);
   const caller = process.env['PATCH_CHAT_ID'];
   if (transport.kind === 'uds' && caller) params.set('callerChatId', caller);
   const qs = params.size > 0 ? `?${params.toString()}` : '';
   return `${transport.kind === 'uds' ? '/internal/chats' : '/api/chats'}${qs}`;
+}
+
+/**
+ * The archived filter under each transport's own name for it: REST takes
+ * `archived=only|include`; the host socket takes `scope=archived|all`. Any
+ * other value is rejected here, not passed on to a 400 that names neither.
+ */
+export function setArchivedParam(
+  params: URLSearchParams,
+  transport: Transport,
+  archived: string,
+): void {
+  if (archived !== 'only' && archived !== 'include') {
+    throw new Error(`--archived must be 'only' or 'include' (got ${JSON.stringify(archived)})`);
+  }
+  if (transport.kind === 'uds') params.set('scope', archived === 'only' ? 'archived' : 'all');
+  else params.set('archived', archived);
 }

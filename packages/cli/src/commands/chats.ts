@@ -27,6 +27,7 @@ import {
   parseBoolFlag,
   pickPath,
   run,
+  setArchivedParam,
 } from './_common.js';
 import { resolveHost } from './hosts.js';
 import { resolveChatId } from './chatId.js';
@@ -68,7 +69,7 @@ export function registerChatsCommands(program: Command): void {
         // /internal/chats, which needs the calling chat; bare /chats is this
         // host only. REST (/api/chats) is account-wide already.
         const params = new URLSearchParams();
-        if (opts.archived !== undefined) params.set('archived', opts.archived);
+        if (opts.archived !== undefined) setArchivedParam(params, t, opts.archived);
         // The host answers the account-wide list from the server with or
         // without a calling chat, so a plain terminal can list chats too.
         const caller = process.env['PATCH_CHAT_ID'];
@@ -151,7 +152,7 @@ export function registerChatsCommands(program: Command): void {
         let res: unknown;
         if (t.kind === 'uds') {
           const params = new URLSearchParams({
-            archived: 'include',
+            scope: 'all',
             callerChatId: requireCallerChat('chats get'),
           });
           const { chats } = await t.get<{ chats: ChatSummary[] }>(`/internal/chats?${params}`);
