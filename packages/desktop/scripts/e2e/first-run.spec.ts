@@ -213,6 +213,8 @@ async function freePort(): Promise<number> {
 async function throwawayServer(): Promise<{ code: string; stop: () => void; origin: string }> {
   const home = mkdtempSync(join(tmpdir(), 'patch-own-server-'));
   for (const d of ['data', 'downloads', 'logs']) mkdirSync(join(home, d));
+  // Joining sets this computer up as a host, which the installer downloads from the server.
+  cpSync(join(RESOURCES, 'host'), join(home, 'downloads'), { recursive: true });
   const port = await freePort();
   writeFileSync(join(home, 'server.env'), `PORT=${port}\nHOST=127.0.0.1\n`);
   const env = {
@@ -334,6 +336,10 @@ async function firstChat(page: Page): Promise<void> {
 }
 
 test('my own server: pairs by code, runs the welcome steps, and is remembered', async () => {
+  test.skip(
+    process.env['PATCH_E2E_THIS_COMPUTER'] !== '1',
+    'Joining installs a host as a login service, replacing any Patch host on this computer. Set PATCH_E2E_THIS_COMPUTER=1 on a disposable computer.',
+  );
   const server = await throwawayServer();
   const computer = blankComputer();
   try {
@@ -357,7 +363,7 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
     await skipAi(welcome);
     await permissions(welcome);
     await notifications(welcome);
-    // No keep-running step: this computer does not run Patch.
+    // No keep-running step: this computer runs a host, not the server.
     await expect(welcome.getByTestId('welcome-keep-running')).toHaveCount(0);
     await phone(welcome);
     await expect(welcome).not.toHaveURL(/welcome/);
