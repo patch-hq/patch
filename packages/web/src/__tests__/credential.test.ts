@@ -204,4 +204,13 @@ describe('acceptHandedCredential (the desktop shell hands over its credential, s
     expect(acceptHandedCredential()).toBeNull();
     expect(window.location.hash).toBe('#other=1');
   });
+
+  it('tells the desktop shell when it stores a credential, so a relaunch hands over this one', () => {
+    const sync = vi.fn();
+    (window as unknown as { patch: unknown }).patch = { syncCredential: sync };
+    const token = jwt({ surface_id: 'desk-1' });
+    saveCredential(token);
+    expect(sync).toHaveBeenCalledWith(token);
+    delete (window as unknown as { patch?: unknown }).patch;
+  });
 });

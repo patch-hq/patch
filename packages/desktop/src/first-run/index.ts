@@ -163,6 +163,19 @@ export function forgetConnection(userData: string): void {
   rmSync(connectionFile(userData), { force: true });
 }
 
+/**
+ * The page holds a new credential for this server (a sign-in on this device, after
+ * the old one was revoked). Remember it, or every launch hands the page the old
+ * one again and sends the person back to sign in.
+ */
+export function updateCredential(userData: string, credential: string): void {
+  const saved = readSaved(connectionFile(userData));
+  if (saved === null) return;
+  const next = { ...saved, credential };
+  writeSaved(connectionFile(userData), next);
+  if (existsSync(localCredentialFile(userData))) writeSaved(localCredentialFile(userData), next);
+}
+
 /** What is remembered, for the shell to know which feed and which services apply. */
 export function remembered(userData: string): SavedConnection | null {
   return readSaved(connectionFile(userData));

@@ -135,6 +135,8 @@ export interface PatchDesktopBridge {
    * can. No-op in the browser.
    */
   requestRaise?(): void;
+  /** The page holds a new credential: the shell remembers it for the next launch. */
+  syncCredential?(credential: string): void;
   /**
    * spec/11 § Version reporting — the desktop shell's own update state. Only the
    * main process can reach electron-updater, so the panel goes through IPC.

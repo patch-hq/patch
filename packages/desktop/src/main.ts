@@ -1635,6 +1635,13 @@ function registerIpc(): void {
     if (agentBrowser && typeof targetId === 'string') agentBrowser.hide(targetId);
   });
   panelWidthFraction = loadPanelWidthFraction();
+  ipcMain.on('patch:credential', (e, credential: unknown) => {
+    if (e.sender !== mainWindow?.webContents) return;
+    if (typeof credential !== 'string' || !/^[A-Za-z0-9._-]+$/.test(credential)) {
+      throw new Error('patch:credential expects a credential');
+    }
+    loadFirstRun().updateCredential(app.getPath('userData'), credential);
+  });
   ipcMain.on('patch:request-raise', () => {
     raiseMainWindow();
   });
