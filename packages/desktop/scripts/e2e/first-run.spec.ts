@@ -290,7 +290,8 @@ async function phone(page: Page): Promise<void> {
   await expect(page.getByTestId('welcome-qr')).toBeVisible();
   await expect(page.getByTestId('welcome-apk-qr')).toHaveCount(0);
   await shot(page, 'phone-pair');
-  await page.getByTestId('welcome-next').click();
+  // Until a phone pairs the only way on is Later; Done appears once it has.
+  await page.getByTestId('welcome-skip').click();
 }
 
 /** What a newcomer's sidebar holds: nothing empty or unexplained. */
