@@ -1,0 +1,10 @@
+{"screens":[
+ {"id":"busy","name":"Busy chat: one icon line","path":"index.html"},
+ {"id":"opened","name":"Line opened","path":"opened.html"},
+ {"id":"needs-you","name":"Needs you","path":"needs-you.html"},
+ {"id":"offline","name":"Something wrong","path":"offline.html"},
+ {"id":"quiet","name":"Ordinary chat","path":"quiet.html"},
+ {"id":"in-header","name":"Option: icons in header, no line","path":"in-header.html"},
+ {"id":"menu","name":"Menu (call, prev/next moved here)","path":"menu.html"},
+ {"id":"before","name":"Before (today)","path":"before.html"}
+]}
