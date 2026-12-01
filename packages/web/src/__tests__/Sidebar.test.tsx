@@ -1824,15 +1824,18 @@ describe('Sidebar', () => {
       'title',
       'Archived · 3 (Ctrl+Shift+A)',
     );
-    for (const kind of ['hidden', 'snoozed', 'deleted', 'automations']) {
+    for (const kind of ['hidden', 'deleted', 'automations']) {
       expect(screen.queryByTestId(`${kind}-toggle`)).toBeNull();
     }
   });
 
-  it('with every section empty the icon row is not drawn at all', () => {
+  it('Snoozed is always drawn, even with every section empty', () => {
     seedCounts();
     renderInRouter();
-    expect(screen.queryByTestId('sb-lifecycle')).toBeNull();
+    expect(screen.getByTestId('snoozed-toggle')).toBeInTheDocument();
+    for (const kind of ['hidden', 'archived', 'deleted', 'automations']) {
+      expect(screen.queryByTestId(`${kind}-toggle`)).toBeNull();
+    }
   });
 
   it('before the counts load every icon is drawn, so a full section is never hidden', () => {
