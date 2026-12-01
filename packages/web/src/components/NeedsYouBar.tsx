@@ -30,7 +30,7 @@ export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null 
         <div className="ask-human-actions">
           <button
             type="button"
-            className="ask-human-done"
+            className="ask-human-done needs-you-primary"
             data-testid="needs-you-done"
             onClick={() => pressAskDone(chatId)}
           >
