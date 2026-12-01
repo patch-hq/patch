@@ -1401,7 +1401,7 @@ test('host list, threads list, list and doctor over the host socket read the ser
 
     const host = await runCli(['host', 'list', '--json'], env);
     assert.equal(host.code, 0, `stderr=${host.stderr}`);
-    assert.equal(seen.at(-1), '/internal/chats?archived=include');
+    assert.equal(seen.at(-1), '/internal/chats?scope=all');
     assert.equal(JSON.parse(host.stdout).chats[1].chatStatus.state, 'host_offline');
 
     const active = await runCli(['list', '--active', '--json'], env);
