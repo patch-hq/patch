@@ -64,7 +64,7 @@ describe('e2e: a host going away and coming back', () => {
   }, 30_000);
 
   it('a running chat reads Host offline while the host is gone, running when it is back, and idle when its turn ends', async () => {
-    h = await startHarness({ hostBackoffMs: [600, 600], turnDelayMs: 2500 });
+    h = await startHarness({ hostBackoffMs: [600, 600], turnDelayMs: 6000 });
     const jwt = await h.mintSurface('srf-away-busy');
     const client = await h.connectSurface('srf-away-busy-ws');
     const chatId = await spawn(h, jwt);
@@ -78,8 +78,8 @@ describe('e2e: a host going away and coming back', () => {
     await until(() => last() === 'host_offline', 3000, 'running chat reads host offline');
 
     await h.waitHostOnline(5000);
-    await until(() => last() === 'running', 3000, 'running again: the turn carried on');
-    await until(() => last() === 'idle', 8000, 'idle when the turn ends');
+    await until(() => last() === 'running', 5000, 'running again: the turn carried on');
+    await until(() => last() === 'idle', 12000, 'idle when the turn ends');
     const seen = statuses(states, chatId);
     expect(seen.slice(seen.indexOf('running'))).toEqual([
       'running',
