@@ -703,6 +703,24 @@ export class RealStack {
     }
   }
 
+  /** The next `count` prompts end in a transient provider error (overloaded). */
+  failNextPrompts(count: number): void {
+    writeFileSync(join(this.fakeDir, 'fault-error'), String(count));
+  }
+  /** Every prompt ends in a usage-limit error until `releaseLimit()`. */
+  hitLimit(): void {
+    writeFileSync(join(this.fakeDir, 'fault-limit'), '');
+  }
+  releaseLimit(): void {
+    rmSync(join(this.fakeDir, 'fault-limit'), { force: true });
+  }
+  /** A resume of any earlier session now fails as if the provider no longer has it. */
+  sessionGone(on = true): void {
+    const f = join(this.fakeDir, 'fault-session-gone');
+    if (on) writeFileSync(f, '');
+    else rmSync(f, { force: true });
+  }
+
   /** Release a `[hold:<name>]` turn. */
   release(name: string): void {
     writeFileSync(join(this.fakeDir, `release-${name}`), '');

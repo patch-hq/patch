@@ -5,11 +5,17 @@
 //
 // Control directory: $PATCH_FAKE_DIR
 //   received.jsonl   one line per prompt received: {pid, ppid, resume, text, at}
+//   fault-error      a number N: the next N prompts end with a transient API error
+//                    (overloaded, 529) instead of a reply; the file counts down.
+//   fault-limit      while this file exists every prompt ends with a usage-limit
+//                    error naming a reset time; delete it to release the limit.
+//   fault-session-gone  while this file exists, starting with --resume fails the
+//                    way the CLI does for a session it no longer has.
 //   release-<name>   a prompt containing `[hold:<name>]` is held (turn open, one
 //                    assistant line sent) until this file exists.
 // A prompt containing `[die]` ends the process with no result, as a crash would.
 // Otherwise the reply is `reply: <prompt text>`.
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -30,6 +36,10 @@ const at = (flag) => {
   return i === -1 ? undefined : argv[i + 1];
 };
 const resume = at('--resume');
+if (resume && existsSync(join(dir, 'fault-session-gone'))) {
+  process.stderr.write(`No conversation found with session ID: ${resume}\n`);
+  process.exit(1);
+}
 const permissionMode = at('--permission-mode') ?? 'default';
 const sessionId = resume ?? at('--session-id') ?? `fake-session-${process.pid}`;
 const say = (o) => process.stdout.write(`${JSON.stringify({ session_id: sessionId, ...o })}\n`);
@@ -54,7 +64,13 @@ rl.on('line', (line) => {
     const sub = m.request?.subtype;
     const response =
       sub === 'initialize'
-        ? { commands: [], output_style: 'default', available_output_styles: ['default'], models: [], account: {} }
+        ? {
+            commands: [],
+            output_style: 'default',
+            available_output_styles: ['default'],
+            models: [],
+            account: {},
+          }
         : sub === 'mcp_status'
           ? { mcpServers: [] }
           : {};
@@ -73,19 +89,74 @@ rl.on('line', (line) => {
   keep({ type: 'user', message: m.message });
   const turn = ++n;
   if (turn === 1) {
-    say({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: [], model: 'fake', permissionMode, apiKeySource: 'none', mcp_servers: [], slash_commands: [] });
+    say({
+      type: 'system',
+      subtype: 'init',
+      cwd: process.cwd(),
+      tools: [],
+      model: 'fake',
+      permissionMode,
+      apiKeySource: 'none',
+      mcp_servers: [],
+      slash_commands: [],
+    });
   }
   if (text.includes('[die]')) process.exit(1);
+  const failed = (message) =>
+    say({
+      type: 'result',
+      subtype: 'success',
+      is_error: true,
+      result: message,
+      duration_ms: 1,
+      duration_api_ms: 1,
+      num_turns: 1,
+      total_cost_usd: 0,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    });
+  if (existsSync(join(dir, 'fault-limit')))
+    return failed("You've hit your limit \u00b7 resets 11pm (UTC)");
+  const errFile = join(dir, 'fault-error');
+  if (existsSync(errFile)) {
+    const left = Number(readFileSync(errFile, 'utf8').trim());
+    if (left > 0) {
+      writeFileSync(errFile, String(left - 1));
+      return failed(
+        'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+      );
+    }
+  }
   const assistant = (t) =>
     say({
       type: 'assistant',
       parent_tool_use_id: null,
-      message: { id: `msg_${process.pid}_${turn}_${Math.random()}`, type: 'message', role: 'assistant', model: 'fake', content: [{ type: 'text', text: t }], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } },
+      message: {
+        id: `msg_${process.pid}_${turn}_${Math.random()}`,
+        type: 'message',
+        role: 'assistant',
+        model: 'fake',
+        content: [{ type: 'text', text: t }],
+        stop_reason: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
     });
   const finish = () => {
-    keep({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `reply: ${text}` }] } });
+    keep({
+      type: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'text', text: `reply: ${text}` }] },
+    });
     assistant(`reply: ${text}`);
-    say({ type: 'result', subtype: 'success', is_error: false, result: `reply: ${text}`, duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 } });
+    say({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: `reply: ${text}`,
+      duration_ms: 1,
+      duration_api_ms: 1,
+      num_turns: 1,
+      total_cost_usd: 0,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
   };
   const hold = /\[hold:([\w-]+)\]/.exec(text);
   if (!hold) return finish();
