@@ -456,7 +456,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     category: 'patch',
     description:
       "Says this chat's goal is blocked on the user and lists what only they can decide or do, each with evidence; the goal judge checks the claim and moves the goal to Needs you, or sends it back.",
-    params: 'items: { kind: decision | action, what: string, evidence: string }[]',
+    params: 'items: object[]',
   },
   {
     name: patchToolId('patch_watch'),
