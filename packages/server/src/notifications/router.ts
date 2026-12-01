@@ -123,7 +123,11 @@ export interface RouteOptions {
    * once unsafe: before spec/03 § Forward compatibility, an older surface
    * rejected any frame carrying a field it did not know.)
    */
-  suppressOn?: 'any' | 'computer' | 'chat-open';
+  /**
+   * `none` is for a message that has already failed to reach the user another
+   * way (a spoken alert with nowhere to speak): nothing holds it back.
+   */
+  suppressOn?: 'any' | 'computer' | 'chat-open' | 'none';
 
   /**
    * The agent itself chose to alert the user (`patch_notify`, `patch_ask_human`).
@@ -210,13 +214,16 @@ export class NotificationRouter {
     // matters, which is all it can know. Where that lands is a fact about where
     // the user is: at a computer, the toast is in front of him and a push would
     // be a second copy of it; away from one, the phone is the only thing there.
-    const channel = event.channel ?? this.routeFor();
+    const channel = event.channel ?? this.routeFor(event);
     const routed: NotifyEvent = event.channel ? event : { ...event, channel };
     const log = this.deps.logger.child({ chatId: event.chatId, channel, routed: !event.channel });
     try {
       switch (channel) {
         case 'push':
-          await this.routePush(routed, opts.suppressOn ?? 'any');
+          // Sent to the phone because nobody is at a computer: the phone is the
+          // one place left, so the app being open on it holds nothing back (it
+          // shows as a banner over the app). Only the caller's own rule applies.
+          await this.routePush(routed, opts.suppressOn ?? (event.channel ? 'any' : 'none'));
           break;
         case 'desktop':
           this.routeDesktop(
@@ -248,19 +255,30 @@ export class NotificationRouter {
    * Desktop when he is at a computer, phone when he is not — for every rung.
    * Urgent is normal with a more urgent sound, not a different destination.
    */
-  private routeFor(): 'desktop' | 'push' {
+  private routeFor(event: NotifyEvent): 'desktop' | 'push' {
     const account = this.deps.registry.getAccount();
     if (!account) return 'push';
     const computers = this.deps.presence.computers(account.accountId, this.now());
-    const channel = computers.some((c) => c.state === 'active') ? 'desktop' : 'push';
+    const channel = this.computerWillShow(account.accountId, event) ? 'desktop' : 'push';
     // spec/09 § Presence heuristic — a decision is logged with what it rested on.
     this.deps.logger.info({ channel, computers }, 'notify routed by presence');
     return channel;
   }
 
+  /**
+   * True when the user is at a computer that will show `event`. A computer whose
+   * notifications are turned off for it (Settings → Notifications) shows
+   * nothing, so being at it is no reason to keep the phone quiet.
+   */
+  private computerWillShow(accountId: string, event: NotifyEvent): boolean {
+    return this.deps.presence
+      .computers(accountId, this.now())
+      .some((c) => c.state === 'active' && this.deviceAllows(c.surfaceId, event));
+  }
+
   private async routePush(
     event: NotifyEvent,
-    suppressOn: 'any' | 'computer' | 'chat-open',
+    suppressOn: 'any' | 'computer' | 'chat-open' | 'none',
   ): Promise<void> {
     const account = this.deps.registry.getAccount();
     if (!account) {
@@ -284,12 +302,15 @@ export class NotificationRouter {
     const isUrgent = event.priority === 'urgent' || event.kind === 'call';
     const isCall = event.kind === 'call';
     const isSilent = event.priority === 'silent';
+    const atComputer = (): boolean => this.computerWillShow(account.accountId, event);
     const active =
-      suppressOn === 'chat-open'
-        ? this.deps.presence.isChatOpen(account.accountId, event.chatId, this.now())
-        : suppressOn === 'computer'
-          ? this.deps.presence.isComputerActive(account.accountId, this.now())
-          : this.deps.presence.isActive(account.accountId, this.now());
+      suppressOn === 'none'
+        ? false
+        : suppressOn === 'chat-open'
+          ? this.deps.presence.isChatOpen(account.accountId, event.chatId, this.now())
+          : suppressOn === 'computer'
+            ? atComputer()
+            : atComputer() || this.deps.presence.isPhoneActive(account.accountId, this.now());
     // A blocked-on-you ask is held back by nothing: dropping it for presence is
     // how `patch_ask_human` returned ok and the phone never buzzed.
     if (!isUrgent && !isSilent && event.kind !== 'ask' && active) {
@@ -421,7 +442,7 @@ export class NotificationRouter {
 
   private async routeSpeakers(
     event: NotifyEvent,
-    suppressOn: 'any' | 'computer' | 'chat-open',
+    suppressOn: 'any' | 'computer' | 'chat-open' | 'none',
   ): Promise<void> {
     // DEV/TEST observability seam (no-op in production — recorder is undefined
     // unless the dev boot injected it).

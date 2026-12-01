@@ -95,8 +95,8 @@ describe('the server picks the surface, not the agent', () => {
     expect(away.sent, 'nobody at a computer — the phone is the only thing there').toHaveLength(1);
 
     const atDesk = harness();
-    atDesk.presence.online(atDesk.accountId, 'srf-desktop', 'surface-desktop');
-    atDesk.presence.heartbeat(atDesk.accountId, 'srf-desktop', Date.now());
+    atDesk.presence.online(atDesk.accountId, 'srf-desktop', 'desktop');
+    atDesk.presence.input(atDesk.accountId, 'srf-desktop', 0);
     await atDesk.router.route({
       type: 'notify',
       chatId: 'chat-1',

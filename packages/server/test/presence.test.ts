@@ -355,3 +355,28 @@ describe('PresenceTracker', () => {
     });
   });
 });
+
+describe('PresenceTracker — a chat open in a hidden window', () => {
+  it('is not on screen, and not open, until the window comes back', () => {
+    const p = new PresenceTracker();
+    p.online('a1', 'mac', 'desktop', 1_000);
+    p.input('a1', 'mac', 0, 1_000);
+    p.setFocus('a1', 'mac', 'c1');
+    expect(p.hasChatOnScreen('a1', 'mac', 'c1')).toBe(true);
+    p.setVisible('a1', 'mac', false);
+    expect(p.hasChatOnScreen('a1', 'mac', 'c1')).toBe(false);
+    expect(p.isChatOpen('a1', 'c1', 1_000)).toBe(false);
+    p.setVisible('a1', 'mac', true);
+    expect(p.hasChatOnScreen('a1', 'mac', 'c1')).toBe(true);
+    expect(p.isChatOpen('a1', 'c1', 1_000)).toBe(true);
+  });
+
+  it('a new connection is read as visible again', () => {
+    const p = new PresenceTracker();
+    p.online('a1', 'mac', 'desktop', 1_000);
+    p.setFocus('a1', 'mac', 'c1');
+    p.setVisible('a1', 'mac', false);
+    p.online('a1', 'mac', 'desktop', 2_000);
+    expect(p.hasChatOnScreen('a1', 'mac', 'c1')).toBe(true);
+  });
+});

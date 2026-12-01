@@ -1841,6 +1841,11 @@ export class WsHub {
         // visibility half of `patch_activity`'s dwell-time reconstruction
         // (activity-log.ts), which presence's current-state-only model can't answer.
         this.deps.presence.heartbeat(conn.accountId, conn.surfaceId);
+        this.deps.presence.setVisible(
+          conn.accountId,
+          conn.surfaceId,
+          event.type === 'surface.foregrounded',
+        );
         this.deps.activity?.recordVisibility(conn.surfaceId, event.type === 'surface.foregrounded');
         return;
       }
@@ -2676,8 +2681,9 @@ export class WsHub {
     for (const conn of this.allConns()) {
       if (conn.surfaceKind !== surfaceKind) continue;
       if (allow && !allow(conn.surfaceId)) continue;
-      const focused = this.deps.presence.get(conn.accountId, conn.surfaceId)?.lastFocusedChatId;
-      if (focused === chatId) continue;
+      // Only a window that is on screen is looking at the chat: one hidden
+      // behind another app still gets the toast.
+      if (this.deps.presence.hasChatOnScreen(conn.accountId, conn.surfaceId, chatId)) continue;
       try {
         conn.socket.send(wire);
         count++;

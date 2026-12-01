@@ -2101,3 +2101,127 @@ describe('NotificationRouter — per-device level (Settings → Notifications)',
     expect(calls[0]?.allow?.('tab')).toBe(false);
   });
 });
+
+describe('NotificationRouter — a notification must land somewhere', () => {
+  const T = 1_700_000_000_000;
+  function setup(level: 'all' | 'urgent' | 'off' | undefined) {
+    const { dir, registry } = makeRegistryDir();
+    const presence = new PresenceTracker();
+    presence.online(ACCOUNT.publicKey, 'mac', 'desktop', T);
+    presence.input(ACCOUNT.publicKey, 'mac', 0, T);
+    registry.upsertSurface({ surfaceId: 'phone', surfaceKind: 'mobile', label: 'p', issuedAt: 1 });
+    registry.registerPushToken({
+      surfaceId: 'phone',
+      accountId: ACCOUNT.publicKey,
+      token: 'tok-phone',
+      registeredAt: 1,
+    });
+    const push = fakePush();
+    const toasts: unknown[] = [];
+    const allowed = (ev: unknown, allow?: (id: string) => boolean): number => {
+      if (allow && !allow('mac')) return 0;
+      toasts.push(ev);
+      return 1;
+    };
+    const wsHub = {
+      sendToKind: (kind: string, ev: unknown, allow?: (id: string) => boolean) =>
+        kind === 'desktop' ? allowed(ev, allow) : 0,
+      sendToKindUnlessFocused: (
+        kind: string,
+        _chat: string,
+        ev: unknown,
+        allow?: (id: string) => boolean,
+      ) => (kind === 'desktop' ? allowed(ev, allow) : 0),
+    };
+    const router = new NotificationRouter({
+      logger: silent,
+      registry,
+      presence,
+      wsHub: wsHub as never,
+      dataDir: dir,
+      pushBackend: push.backend,
+      deviceLevel: (id) => (id === 'mac' ? level : undefined),
+      nowMs: () => T + 5_000,
+    });
+    return { router, push, toasts, presence };
+  }
+
+  it('a computer with notifications off does not take a patch_notify from the phone', async () => {
+    const { router, push, toasts } = setup('off');
+    await router.route({ type: 'notify', chatId: 'c1', message: 'm' }, { suppressOn: 'chat-open' });
+    expect(toasts).toHaveLength(0);
+    expect(push.sent).toHaveLength(1);
+  });
+
+  it('a computer on only-urgent does not hold back the push for a finished chat', async () => {
+    const { router, push } = setup('urgent');
+    await router.route(
+      { type: 'notify', chatId: 'c1', channel: 'push', message: 'done' },
+      { suppressOn: 'computer' },
+    );
+    expect(push.sent).toHaveLength(1);
+  });
+
+  it('a computer on only-urgent still keeps what needs the user off the phone', async () => {
+    const { router, push } = setup('urgent');
+    await router.route(
+      { type: 'notify', chatId: 'c1', channel: 'push', message: 'approve?', needsYou: true },
+      { suppressOn: 'computer' },
+    );
+    expect(push.sent).toHaveLength(0);
+  });
+
+  it('a computer that takes everything still gets the toast and keeps the phone quiet', async () => {
+    const { router, push, toasts } = setup(undefined);
+    await router.route({ type: 'notify', chatId: 'c1', message: 'm' }, { suppressOn: 'chat-open' });
+    expect(toasts).toHaveLength(1);
+    expect(push.sent).toHaveLength(0);
+  });
+
+  it('routed to the phone because nobody is at a computer, it is not dropped for the app being open', async () => {
+    const { router, push, toasts, presence } = setup(undefined);
+    presence.input(ACCOUNT.publicKey, 'mac', 10 * 60_000, T);
+    presence.online(ACCOUNT.publicKey, 'phone', 'mobile', T);
+    presence.heartbeat(ACCOUNT.publicKey, 'phone', T);
+    await router.route({ type: 'notify', chatId: 'job_1', message: 'wake failed' });
+    expect(toasts).toHaveLength(0);
+    expect(push.sent).toHaveLength(1);
+  });
+});
+
+describe('CallOrchestrator — auto-notify with nowhere to speak', () => {
+  it('pushes the message even while the user is at a computer', async () => {
+    const T = 1_700_000_000_000;
+    const { dir, registry } = makeRegistryDir();
+    const presence = new PresenceTracker();
+    presence.online(ACCOUNT.publicKey, 'mac', 'desktop', T);
+    presence.input(ACCOUNT.publicKey, 'mac', 0, T);
+    registry.registerPushToken({
+      surfaceId: 'phone',
+      accountId: ACCOUNT.publicKey,
+      token: 'tok-phone',
+      registeredAt: 1,
+    });
+    const push = fakePush();
+    const wsHub = { ...makeFakeWsHub(), sendToSurface: () => false };
+    const router = new NotificationRouter({
+      logger: silent,
+      registry,
+      presence,
+      wsHub: wsHub as never,
+      dataDir: dir,
+      pushBackend: push.backend,
+      nowMs: () => T + 5_000,
+    });
+    const orch = new CallOrchestrator({
+      logger: silent,
+      wsHub: wsHub as never,
+      router,
+      reach: () => 'auto-notify',
+      speakTarget: () => ({ surfaceId: 'mac', surfaceKind: 'desktop', evidence: 'test' }),
+    } as never);
+    await orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'the build broke' } as never);
+    expect(push.sent).toHaveLength(1);
+    expect(push.sent[0]?.payload.body).toBe('the build broke');
+  });
+});

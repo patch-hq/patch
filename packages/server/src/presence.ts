@@ -47,6 +47,11 @@ export interface PresenceRecord {
   status: PresenceStatus;
   lastHeartbeat: number;
   lastFocusedChatId?: string;
+  /**
+   * True while the surface has said its window is hidden (`surface.backgrounded`).
+   * A chat left open in a hidden window is not being looked at.
+   */
+  hidden?: boolean;
   /** Build the client reported at hello. Absent only for pre-check-in clients. */
   build?: ClientBuildInfo;
   /** When the user last touched this computer, per the surface's last `surface.input`. */
@@ -134,8 +139,11 @@ export class PresenceTracker {
     // reconnect overlapping the old socket) must not forget what it reported;
     // one arriving after it went offline is a new session and starts clean.
     const carried = prev !== undefined && prev.status !== 'offline' ? prev : undefined;
+    // A new connection says so itself if its window is hidden.
+    const { hidden: _hidden, ...kept } = carried ?? {};
+    void _hidden;
     this.records.set(key(accountId, surfaceId), {
-      ...carried,
+      ...kept,
       accountId,
       surfaceId,
       surfaceKind,
@@ -205,6 +213,27 @@ export class PresenceTracker {
     }
   }
 
+  /** Record whether the surface's window is on screen (`surface.foregrounded` / `backgrounded`). */
+  setVisible(accountId: string, surfaceId: string, visible: boolean): void {
+    const k = key(accountId, surfaceId);
+    const r = this.records.get(k);
+    if (!r) {
+      throw new Error(`PresenceTracker.setVisible: unknown surface ${surfaceId}`);
+    }
+    const { hidden: _prev, ...rest } = r;
+    void _prev;
+    this.records.set(k, visible ? rest : { ...rest, hidden: true });
+  }
+
+  /**
+   * True when this surface has `chatId` open in a window that is on screen. A
+   * surface that never reported its visibility is read as visible.
+   */
+  hasChatOnScreen(accountId: string, surfaceId: string, chatId: string): boolean {
+    const r = this.records.get(key(accountId, surfaceId));
+    return r !== undefined && r.lastFocusedChatId === chatId && r.hidden !== true;
+  }
+
   /** Mark records as `stale` if their last heartbeat is older than `staleMs`. */
   sweep(nowMs: number = Date.now(), staleMs: number = PRESENCE_STALE_MS): void {
     for (const [k, r] of this.records.entries()) {
@@ -225,7 +254,11 @@ export class PresenceTracker {
    * push.
    */
   isActive(accountId: string, nowMs: number = Date.now()): boolean {
-    if (this.isComputerActive(accountId, nowMs)) return true;
+    return this.isComputerActive(accountId, nowMs) || this.isPhoneActive(accountId, nowMs);
+  }
+
+  /** True when a surface that is not a computer (a phone with Patch open) heartbeated within 30s. */
+  isPhoneActive(accountId: string, nowMs: number = Date.now()): boolean {
     for (const r of this.records.values()) {
       if (r.accountId !== accountId) continue;
       if (isComputerSurface(r.surfaceKind)) continue;
@@ -244,7 +277,7 @@ export class PresenceTracker {
   isChatOpen(accountId: string, chatId: string, nowMs: number = Date.now()): boolean {
     for (const r of this.records.values()) {
       if (r.accountId !== accountId) continue;
-      if (r.lastFocusedChatId !== chatId) continue;
+      if (r.lastFocusedChatId !== chatId || r.hidden === true) continue;
       if (r.status === 'offline') continue;
       if (isComputerSurface(r.surfaceKind)) {
         if (this.presenceOf(r, nowMs).state === 'active') return true;
