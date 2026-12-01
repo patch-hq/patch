@@ -2,7 +2,7 @@
 // model): a device credential is admitted, a wake opens a session on the
 // Manager's chat, and that session's audio WSS is routed to the chat's own host.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -428,43 +428,52 @@ describe('voice device control on the server', () => {
   };
 
   it('a TV is a screen that is also given its bedtime and commands, and answers them', async () => {
-    await start({ managerChat: true, timezone: 'Europe/London' });
-    const tv = await addTv('Lounge');
-    await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
-    expect(tv.log.frames.find((f) => f.type === 'tv_config')).toMatchObject({
-      bedtimeStart: '22:00',
-      timeZone: 'Europe/London',
-      pin: null,
-    });
-    // It is also a screen: it is told its pages and takes tv_show.
-    await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'screen'));
-    // The TV answers a command.
-    tv.ws.on('message', (d: Buffer) => {
-      const f = JSON.parse(d.toString('utf8')) as { type: string; requestId: string };
-      if (f.type === 'tv_command') {
-        tv.ws.send(
-          JSON.stringify({
-            type: 'tv_result',
-            requestId: f.requestId,
-            ok: true,
-            message: 'YouTube is playing.',
-          }),
-        );
-      }
-    });
-    const status = await tvAsk({ action: 'tv_status' });
-    expect(status.message).toContain('YouTube is playing.');
-    // An open is answered with the TV's own sentence, as a screens.response like any other.
-    const opened = await tvAsk({ action: 'tv_open', target: 'YouTube' });
-    expect(opened).toMatchObject({
-      type: 'screens.response',
-      ok: true,
-      message: 'YouTube is playing.',
-    });
-    // A result for a request nobody made is an error to the TV, not a no-op.
-    tv.ws.send(JSON.stringify({ type: 'tv_result', requestId: 'nope', ok: true, message: 'x' }));
-    await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'error'));
-    tv.ws.close();
+    // The TV refuses commands inside bedtime (22:00-07:00), so pin the wall clock to midday
+    // (still advancing) or this test fails whenever CI happens to run at night.
+    const realNow = Date.now.bind(Date);
+    const offset = Date.UTC(2026, 11, 1, 12, 0, 0) - realNow();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    try {
+      await start({ managerChat: true, timezone: 'Europe/London' });
+      const tv = await addTv('Lounge');
+      await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
+      expect(tv.log.frames.find((f) => f.type === 'tv_config')).toMatchObject({
+        bedtimeStart: '22:00',
+        timeZone: 'Europe/London',
+        pin: null,
+      });
+      // It is also a screen: it is told its pages and takes tv_show.
+      await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'screen'));
+      // The TV answers a command.
+      tv.ws.on('message', (d: Buffer) => {
+        const f = JSON.parse(d.toString('utf8')) as { type: string; requestId: string };
+        if (f.type === 'tv_command') {
+          tv.ws.send(
+            JSON.stringify({
+              type: 'tv_result',
+              requestId: f.requestId,
+              ok: true,
+              message: 'YouTube is playing.',
+            }),
+          );
+        }
+      });
+      const status = await tvAsk({ action: 'tv_status' });
+      expect(status.message).toContain('YouTube is playing.');
+      // An open is answered with the TV's own sentence, as a screens.response like any other.
+      const opened = await tvAsk({ action: 'tv_open', target: 'YouTube' });
+      expect(opened).toMatchObject({
+        type: 'screens.response',
+        ok: true,
+        message: 'YouTube is playing.',
+      });
+      // A result for a request nobody made is an error to the TV, not a no-op.
+      tv.ws.send(JSON.stringify({ type: 'tv_result', requestId: 'nope', ok: true, message: 'x' }));
+      await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'error'));
+      tv.ws.close();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('entering the PIN on the TV is told to the server, which tells the TV the night', async () => {
