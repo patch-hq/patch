@@ -187,8 +187,10 @@ function CameraPreview(): React.ReactElement | null {
             backgroundColor: fixed.stripGround,
           }}
         >
+          {/* One view for the call's life, never keyed on facing: a dropped view
+              unbinds the shared camera provider, and on a remount that runs after
+              the new view has bound the other lens, leaving the preview black. */}
           <CameraView
-            key={video.facing}
             ref={camera}
             style={{ flex: 1 }}
             facing={video.facing}

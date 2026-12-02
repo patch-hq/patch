@@ -9,6 +9,20 @@ import { actSync, byTestId, findHost, queryHost, renderRN } from './testUtils/re
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
 
+// Counts how many camera views have been created: a flip must reuse the one view.
+const cameraViews = vi.hoisted(() => ({ mounted: 0 }));
+vi.mock('expo-camera', async () => {
+  const R = await import('react');
+  return {
+    CameraView: R.forwardRef<unknown, Record<string, unknown>>((props, ref) => {
+      R.useEffect(() => {
+        cameraViews.mounted += 1;
+      }, []);
+      return R.createElement('CameraView', { ...props, ref });
+    }),
+  };
+});
+
 vi.mock('../src/lib/voiceCall', () => ({ sendVideoFrame: vi.fn(() => true) }));
 
 import { CallCamera, COMPOSER_CLEARANCE } from '../src/components/CallCamera';
@@ -106,6 +120,22 @@ describe('the floating self-preview', () => {
     actSync(() => findHost(r.root, byTestId('call-camera-preview-flip')).props['onPress']());
     expect(useVoiceStore.getState().callVideo).toEqual({ facing: 'back' });
     expect(useVoiceStore.getState().activeSession).not.toBeNull();
+  });
+
+  it('flips on the one camera view, so the old view cannot release the camera the new one just opened', () => {
+    // Native, a view being dropped unbinds the shared camera provider. A flip that
+    // mounts a second view (a changed key) has the first view's teardown run after
+    // the second has bound the other lens: the preview goes black for good.
+    const r = mount();
+    layout(r);
+    const before = cameraViews.mounted;
+    for (let i = 0; i < 4; i++)
+      actSync(() => findHost(r.root, byTestId('call-camera-preview-flip')).props['onPress']());
+    expect(useVoiceStore.getState().callVideo).toEqual({ facing: 'front' });
+    expect(cameraViews.mounted).toBe(before);
+    expect(
+      findHost(r.root, byTestId('call-camera')).findByType('CameraView' as never).props['facing'],
+    ).toBe('front');
   });
 
   it('is gone when the camera is off, the call is paused or the call failed', () => {
