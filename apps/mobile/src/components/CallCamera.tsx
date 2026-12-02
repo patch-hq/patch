@@ -121,32 +121,46 @@ function CameraPreview(): React.ReactElement | null {
     };
   }, [facing, pictureSize, ready, spec.quality]);
 
+  // One responder for the preview's life: a new one per render (the drag itself
+  // re-renders) would hand the release to an instance that never saw the move,
+  // reading every drag as a tap. It reads the latest layout through a ref.
+  const layoutNow = React.useRef<{
+    area: { width: number; height: number } | null;
+    box: ReturnType<typeof previewBox> | null;
+    origin: { x: number; y: number } | null;
+  }>({ area: null, box: null, origin: null });
+  const pan = React.useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onPanResponderMove: (_e, g) => setDrag({ dx: g.dx, dy: g.dy }),
+        onPanResponderRelease: (_e, g) => {
+          setDrag(null);
+          const { area, box, origin } = layoutNow.current;
+          if (area === null || box === null || origin === null) return;
+          if (Math.abs(g.dx) < TAP_SLOP && Math.abs(g.dy) < TAP_SLOP) {
+            setSize((s) => (s === 'small' ? 'large' : 'small'));
+            return;
+          }
+          setCorner(
+            nearestPreviewCorner(
+              { x: origin.x + g.dx + box.width / 2, y: origin.y + g.dy + box.height / 2 },
+              area,
+            ),
+          );
+        },
+        onPanResponderTerminate: () => setDrag(null),
+      }),
+    [],
+  );
+
   if (video === null) return null;
 
   const box = area === null ? null : previewBox(area.width, size);
   const origin = area === null || box === null ? null : previewOrigin(corner, area, box, space.sm);
+  layoutNow.current = { area, box, origin };
   const left = origin === null ? 0 : origin.x + (drag?.dx ?? 0);
   const top = origin === null ? 0 : origin.y + (drag?.dy ?? 0);
-
-  const pan = PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onPanResponderMove: (_e, g) => setDrag({ dx: g.dx, dy: g.dy }),
-    onPanResponderRelease: (_e, g) => {
-      setDrag(null);
-      if (area === null || box === null || origin === null) return;
-      if (Math.abs(g.dx) < TAP_SLOP && Math.abs(g.dy) < TAP_SLOP) {
-        setSize((s) => (s === 'small' ? 'large' : 'small'));
-        return;
-      }
-      setCorner(
-        nearestPreviewCorner(
-          { x: origin.x + g.dx + box.width / 2, y: origin.y + g.dy + box.height / 2 },
-          area,
-        ),
-      );
-    },
-    onPanResponderTerminate: () => setDrag(null),
-  });
 
   return (
     <View

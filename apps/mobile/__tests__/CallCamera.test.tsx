@@ -79,6 +79,16 @@ describe('the floating self-preview', () => {
     expect(s.top).toBeGreaterThan(300);
   });
 
+  it('keeps one responder through a drag, so the release is the same gesture as the move', () => {
+    // A responder rebuilt on each render (a drag re-renders it) loses the gesture:
+    // the release reaches an instance that never saw the move and reads as a tap.
+    const r = mount();
+    layout(r);
+    const release = preview(r).props['onPanResponderRelease'];
+    actSync(() => preview(r).props['onPanResponderMove']({}, { dx: -50, dy: 0 }));
+    expect(preview(r).props['onPanResponderRelease']).toBe(release);
+  });
+
   it('grows on a tap and shrinks on the next', () => {
     const r = mount();
     layout(r);
