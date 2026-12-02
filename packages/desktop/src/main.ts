@@ -54,6 +54,7 @@ import {
   writeFileSync,
   renameSync,
   appendFileSync,
+  mkdirSync,
 } from 'node:fs';
 import {
   diagnoseUpdater,
@@ -123,6 +124,8 @@ import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
 import { createFileLogger, ignoreStreamEpipe } from './stdio-guard';
+import { initUiLog } from './ui-activity-log';
+import { attachUiActivityLog } from './ui-activity-hooks';
 import {
   buildNotificationExtras,
   decideDesktopIntent,
@@ -2706,6 +2709,11 @@ export function bootstrap(): void {
     });
   });
   app.whenReady().then(async () => {
+    // UI activity log beside daemon.log, so a past moment can be reconstructed.
+    const uiLogDir = join(app.getPath('home'), '.patch', 'logs');
+    mkdirSync(uiLogDir, { recursive: true });
+    initUiLog(join(uiLogDir, 'ui.log'));
+    attachUiActivityLog();
     if (process.platform === 'darwin') {
       if (QUIET) app.dock?.hide();
       else app.dock?.show();
