@@ -190,7 +190,9 @@ export class OwedTurns {
    * is doing, or undefined when the chat waits.
    */
   settle(chatId: string, cause: OwedCause, turn: OwedTurnInput): Promise<void> | undefined {
-    if (turn.cutOff) {
+    // A turn the record never drew (no message of it is in the log) was not cut
+    // off mid-way: the provider was never given it, so it is delivered below.
+    if (turn.cutOff && turn.anchorSeq !== undefined) {
       this.markInterrupted(chatId);
       return undefined;
     }

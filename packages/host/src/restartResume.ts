@@ -42,8 +42,6 @@ export interface RestartResumeHost {
     localId: string,
     at: OwedTurnPlace,
   ): void;
-  /** The chat's log holds a turn started under this id (a message accepted but never started is in no log). */
-  turnWasLogged(chatId: string, localId: string): boolean;
   /** The chat's log shows a turn the previous process never ended, and no owed record names it. */
   cutOffWithoutOwedTurn(chatId: string): void;
 }
@@ -232,13 +230,7 @@ function resumeChat(
 
   // Issued in one synchronous pass: a resend sets the chat's pump guard before
   // its first await, so the later turns queue behind the first, in order.
-  // Cut off means the log shows a turn the dead host never ended; a message it accepted but
-  // had not started was never cut off, only owed.
-  const cutOff =
-    !settledTerminally &&
-    waitingHead !== 'retry' &&
-    !reattach &&
-    (owedHead?.localId === undefined || host.turnWasLogged(m.chatId, owedHead.localId));
+  const cutOff = !settledTerminally && waitingHead !== 'retry' && !reattach;
   for (const [index, turn] of pending.entries()) {
     const localId = turn.localId ?? randomUUID();
     if (reattach) host.reattachOwedTurn(m.chatId, turn, localId, index);
