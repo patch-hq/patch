@@ -53,12 +53,20 @@ export interface ServerQueueDeps {
   now?: () => number;
 }
 
+const DELIVERED_PER_CHAT = 64;
+
 export class ServerQueue {
   private queues = new Map<string, QueueItem[]>();
   private seqs = new Map<string, number>();
   /** Chats whose next message was just handed to the host; it has not reported `running` yet. */
   private readonly releasing = new Map<string, number>();
   private readonly guardTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /**
+   * Message ids this queue handed to the host (or the host said it holds), newest
+   * last. A surface that did not see the acknowledgement sends the message again;
+   * if the queue took it as new it would wait for a turn that is not coming.
+   */
+  private readonly delivered = new Map<string, string[]>();
   /**
    * Chats with an AskUserQuestion on screen, by request id. The turn is blocked
    * inside the question, so it never reaches a tool boundary: anything held here
@@ -107,6 +115,11 @@ export class ServerQueue {
     if (!this.takes(event)) return false;
     if (this.openQuestions.has(event.chatId)) return false;
     const chat = this.deps.chats.get(event.chatId)!;
+    if (this.delivered.get(event.chatId)?.includes(event.localId)) {
+      // Already with the host: only the acknowledgement was missed.
+      this.ack(surfaceId, event);
+      return true;
+    }
     const existing = this.queues.get(event.chatId)?.find((i) => i.localId === event.localId);
     if (existing) {
       // A redelivery from a surface that did not see the acknowledgement.
@@ -156,6 +169,16 @@ export class ServerQueue {
     const timer = setTimeout(() => {
       this.guardTimers.delete(chatId);
       this.deps.onOwedChange?.(chatId);
+      // A message left waiting with nothing running (its release was missed:
+      // the idle report it waited for came before it was queued) goes now.
+      const chat = this.deps.chats.get(chatId);
+      if (
+        chat !== undefined &&
+        this.hasWaiting(chatId) &&
+        !this.busy(chatId, this.activityOf(chatId, chat.activity))
+      ) {
+        this.release(chatId, chat.hostId);
+      }
     }, RELEASE_GUARD_MS + 100);
     timer.unref?.();
     this.guardTimers.set(chatId, timer);
@@ -197,6 +220,19 @@ export class ServerQueue {
         this.closeQuestion(event.chatId, event.requestId);
       return event;
     }
+    // The host has this message (it recorded it, or answered that it already
+    // had it): what the queue still holds of it is not owed any more. Without
+    // this a message that reached the host another way (a surface sending it
+    // again after a restart) would be released a second time, or never, and
+    // the chat would read running with nothing left to do.
+    if (
+      (event.type === 'chat.message' && event.role === 'user') ||
+      (event.type === 'chat.input_ack' && typeof event.forSurfaceId !== 'string')
+    ) {
+      const localId = event.localId;
+      if (typeof localId === 'string') this.hostHas(event.chatId, localId);
+      return event;
+    }
     if (event.type !== 'chat.state') return event;
     const chatId = event.chatId;
     const activity = this.activityOf(chatId, event.activity);
@@ -225,6 +261,26 @@ export class ServerQueue {
     const host = fromHostId ?? this.deps.chats.get(chatId)?.hostId ?? null;
     queueMicrotask(() => this.release(chatId, host));
     return { ...event, activity: 'running' };
+  }
+
+  private noteDelivered(chatId: string, localId: string): void {
+    const ids = this.delivered.get(chatId) ?? [];
+    if (!ids.includes(localId)) ids.push(localId);
+    while (ids.length > DELIVERED_PER_CHAT) ids.shift();
+    this.delivered.set(chatId, ids);
+  }
+
+  /** A message the host already holds is dropped from the queue's waiting list. */
+  private hostHas(chatId: string, localId: string): void {
+    this.noteDelivered(chatId, localId);
+    const items = this.queues.get(chatId);
+    const at = items?.findIndex((i) => i.localId === localId) ?? -1;
+    if (!items || at < 0) return;
+    items.splice(at, 1);
+    if (items.length === 0) this.queues.delete(chatId);
+    this.save();
+    this.deps.inject({ type: 'chat.dequeued', chatId, localId, reason: 'running' });
+    if (items.length === 0) this.deps.onOwedChange?.(chatId);
   }
 
   private openQuestion(chatId: string, requestId: string, fromHostId: string | null): void {
@@ -367,6 +423,7 @@ export class ServerQueue {
       return;
     }
     items.shift();
+    this.noteDelivered(chatId, item.localId);
     if (items.length === 0) this.queues.delete(chatId);
     this.save();
     this.markReleasing(chatId);

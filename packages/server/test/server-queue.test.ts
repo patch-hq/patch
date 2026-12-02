@@ -114,6 +114,22 @@ describe('ServerQueue', () => {
     ]);
   });
 
+  test('a message already handed to the host is not queued again when its surface sends it once more', async () => {
+    const q = make();
+    hostFrame(q, state('running'));
+    expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
+    hostFrame(q, state('idle'));
+    await Promise.resolve();
+    expect(sent.map((s) => (s.event as ChatInputEvent).localId)).toEqual(['L1']);
+    injected = [];
+    // The chat reads busy again (the release guard), and the surface never saw the ack.
+    expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
+    expect(q.hasWaiting('c1')).toBe(false);
+    expect(injected).toEqual([
+      { type: 'chat.input_ack', chatId: 'c1', localId: 'L1', forSurfaceId: 'srf-1' },
+    ]);
+  });
+
   test('leaves a message for the host when the chat is idle', () => {
     const q = make();
     hostFrame(q, state('idle'));
@@ -153,6 +169,27 @@ describe('ServerQueue', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('a message the host recorded is no longer owed by the queue', () => {
+    const q = make();
+    hostFrame(q, state('running'));
+    expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
+    expect(q.owes('c1')).toBe(true);
+    // The host got it another way (a surface sent it again after a restart).
+    q.gate(
+      {
+        type: 'chat.message',
+        chatId: 'c1',
+        role: 'user',
+        content: 'text L1',
+        localId: 'L1',
+        seq: 5,
+      } as WireEvent,
+      'd1',
+    );
+    expect(q.owes('c1')).toBe(false);
+    expect(q.hasWaiting('c1')).toBe(false);
   });
 
   test.each([
