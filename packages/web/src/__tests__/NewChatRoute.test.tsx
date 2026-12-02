@@ -108,12 +108,20 @@ function makeRow(
 // What the Project row says is chosen: the pressed chip when one carries it,
 // else the pill — which reads the folder only when no chip does (spec/14 §8)
 // and `Other…` otherwise.
+/** Open the folder picker: the pill when a folder is chosen, else the invite's own Choose a folder. */
+function openFolderPicker(): void {
+  fireEvent.click(
+    screen.queryByTestId('new-chat-folder-pill') ?? screen.getByTestId('folder-invite-choose'),
+  );
+}
+
 function chosenFolderLabel(): string | null | undefined {
   const pressed = screen
     .getByTestId('new-chat-setup')
     .querySelector('.folder-quick[aria-pressed="true"]');
   if (pressed) return pressed.textContent;
-  return screen.getByTestId('new-chat-folder-pill').querySelector('.folder-pill-label')
+  // No pill while the invite asks for a folder: nothing is chosen.
+  return screen.queryByTestId('new-chat-folder-pill')?.querySelector('.folder-pill-label')
     ?.textContent;
 }
 
@@ -170,9 +178,11 @@ describe('/chats/new', () => {
     // Inline panel (no modal/wizard): chat header + folder picker pill +
     // auto-focused composer. The folder input lives inside the picker pop-up.
     expect(screen.getByTestId('new-chat-main')).toBeInTheDocument();
-    expect(screen.getByTestId('new-chat-folder-pill')).toBeInTheDocument();
+    // With no folder yet the invite is the one folder control: no second pill beside it.
+    expect(screen.getByTestId('folder-invite')).toBeInTheDocument();
+    expect(screen.queryByTestId('new-chat-folder-pill')).toBeNull();
     expect(screen.getByTestId('composer-input')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     expect(screen.getByTestId('new-chat-folder')).toBeInTheDocument();
   });
 
@@ -210,13 +220,13 @@ describe('/chats/new', () => {
     const head = screen.getByTestId('chat-head');
     const stream = screen.getByTestId('chat-stream');
     const setup = screen.getByTestId('new-chat-setup');
-    const pill = screen.getByTestId('new-chat-folder-pill');
+    const invite = screen.getByTestId('folder-invite');
     const model = screen.getByTestId('new-chat-model');
 
-    expect(head).not.toContainElement(pill);
+    expect(head).not.toContainElement(invite);
     expect(head).not.toContainElement(model);
     expect(stream).toContainElement(setup);
-    expect(setup).toContainElement(pill);
+    expect(stream).toContainElement(invite);
     expect(setup).toContainElement(model);
     // Under the empty state, not above it.
     const empty = screen.getByTestId('folder-invite');
@@ -247,7 +257,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     // Choose a folder, then click the Editor action.
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     expect(screen.getByTestId('call-btn')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('new-chat-action-editor'));
@@ -284,7 +294,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     fireEvent.click(screen.getByTestId('new-chat-model'));
     fireEvent.click(screen.getByTestId('model-option-claude-sonnet-5'));
@@ -344,7 +354,7 @@ describe('/chats/new', () => {
     expect(
       screen.getByTestId('new-chat-folder-pill').querySelector('.folder-pill-label'),
     ).not.toHaveAttribute('title');
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     expect((screen.getByTestId('new-chat-folder') as HTMLInputElement).value).toBe(
       '/home/tom/myproj',
     );
@@ -415,7 +425,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'first message' } });
@@ -479,7 +489,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'immediate message' } });
@@ -531,7 +541,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'first message' } });
@@ -604,7 +614,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     fireEvent.click(screen.getByTestId('call-btn'));
 
@@ -644,7 +654,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     fireEvent.click(screen.getByTestId('meeting-btn'));
 
@@ -754,7 +764,7 @@ describe('/chats/new', () => {
   it('recent-folder row shows ONLY the NAME when its basename is unique, and one tap selects it', async () => {
     stubPickerFetch();
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
 
     // The configured folder appears as a recent shortcut once settings load.
     const opt = await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
@@ -774,12 +784,11 @@ describe('/chats/new', () => {
   it('clicking the ALREADY-selected recent row keeps it selected and closes the picker', async () => {
     stubPickerFetch();
     renderPicker();
-    const pill = screen.getByTestId('new-chat-folder-pill');
-    fireEvent.click(pill);
+    openFolderPicker();
     fireEvent.click(await screen.findByTestId('folder-option-/home/tom/projects/portfolio'));
     expect(chosenFolderLabel()).toBe('portfolio');
 
-    fireEvent.click(pill);
+    openFolderPicker();
     const again = await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
     expect(again).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(again);
@@ -822,7 +831,7 @@ describe('/chats/new', () => {
     });
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
 
     const projectsOpt = await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
     const workOpt = screen.getByTestId('folder-option-/home/tom/work/portfolio');
@@ -839,7 +848,7 @@ describe('/chats/new', () => {
   it('labels the Recent / Browse / path sections', async () => {
     stubPickerFetch();
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
     // The recents section is headed "Recent projects" — user-facing copy calls a
     // folder a project (spec/14 §4b).
@@ -852,7 +861,7 @@ describe('/chats/new', () => {
   it('puts the path field first in the pop-up and lets it narrow the recents', async () => {
     stubPickerFetch();
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
     const popup = screen.getByTestId('folder-popup');
     const input = screen.getByTestId('new-chat-folder');
@@ -1176,7 +1185,7 @@ describe('/chats/new', () => {
     });
     stubPickerFetch({ folders: [] });
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
 
     // The real project is offered...
     expect(await screen.findByTestId('folder-option-/home/tom/projects/alpha')).toBeInTheDocument();
@@ -1244,7 +1253,7 @@ describe('/chats/new', () => {
     });
     stubPickerFetch({ folders: [] });
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
 
     expect(await screen.findByTestId('folder-option-/home/tom/projects/alpha')).toBeInTheDocument();
     expect(screen.queryByTestId('folder-option-/tmp/scratch')).toBeNull();
@@ -1259,7 +1268,7 @@ describe('/chats/new', () => {
     useChatStore.setState({ chats: {} });
     stubPickerFetch({ folders: ['/tmp/work'] });
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
 
     expect(await screen.findByTestId('folder-option-/tmp/work')).toBeInTheDocument();
   });
@@ -1519,9 +1528,9 @@ describe('/chats/new', () => {
 
     fireEvent.click(await screen.findByTestId('new-chat-folder-pill'));
     await screen.findByTestId('folder-browser');
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     chooseHost('d2');
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
 
     const fetchMock = vi.mocked(fetch);
     await waitFor(() => {
@@ -1890,7 +1899,7 @@ describe('/chats/new', () => {
     setSharedAccounts({ claude: [{ connected: true }] });
     stubPickerFetch({ folders: [] });
     renderPicker();
-    await screen.findByTestId('new-chat-folder-pill');
+    await screen.findByTestId('folder-invite');
     expect(screen.queryByTestId('new-chat-account')).toBeNull();
   });
 
@@ -1917,7 +1926,7 @@ describe('/chats/new', () => {
   it('draws no quick toggles when there are no projects to offer', async () => {
     stubPickerFetch({ folders: [] });
     renderPicker();
-    await screen.findByTestId('new-chat-folder-pill');
+    await screen.findByTestId('folder-invite');
     expect(
       screen.getByTestId('new-chat-setup').querySelectorAll('[data-testid^="folder-quick-"]'),
     ).toHaveLength(0);
@@ -1942,7 +1951,7 @@ describe('/chats/new', () => {
     });
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     const msg = await screen.findByTestId('folder-browser-no-roots');
     expect(msg).toHaveTextContent('Type a path below to open any folder');
     // It must not misdiagnose it as an empty folder.
@@ -1952,7 +1961,7 @@ describe('/chats/new', () => {
   it('draws NO breadcrumb at the roots view — the "Projects" placeholder is a stray line (spec/14 §8)', async () => {
     stubPickerFetch();
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     // Roots view: the tree has loaded, so this is the settled state, not a flash.
     await screen.findByTestId('folder-browser-entry-portfolio');
     // The `Browse` heading alone labels this level. A synthetic "Projects" crumb
@@ -1970,7 +1979,7 @@ describe('/chats/new', () => {
   it('the picker empty state reads "No recent projects" (spec/14 §4b)', async () => {
     stubPickerFetch({ folders: [] });
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     const empty = await screen.findByTestId('folder-recent-empty');
     expect(empty.querySelector('.folder-recent-empty-title')?.textContent).toBe(
       'No recent projects',
@@ -1980,7 +1989,7 @@ describe('/chats/new', () => {
   it('a Browse row DRILLS IN (does not select); "Use this folder" SELECTS the current dir', async () => {
     stubPickerFetch();
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
 
     // At the roots view there is no "use this folder" — you can't select the
     // synthetic "Projects" root.
@@ -1992,7 +2001,7 @@ describe('/chats/new', () => {
     fireEvent.click(rootEntry);
     await screen.findByTestId('folder-browser-entry-patch');
     expect(screen.getByTestId('folder-popup')).toBeInTheDocument();
-    expect(screen.getByTestId('new-chat-folder-pill')).toHaveTextContent('Choose a folder…');
+    expect(screen.queryByTestId('new-chat-folder-pill')).toBeNull();
 
     // The breadcrumb now names the current dir, and a distinct SELECT action
     // ("Use …") appears for it.
@@ -2030,7 +2039,7 @@ describe('/chats/new', () => {
       return base(path, init);
     }) as unknown as typeof fetch);
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(await screen.findByTestId('new-chat-folder'), {
       target: { value: '/home/tom/my-first-patch' },
     });
@@ -2057,7 +2066,7 @@ describe('/chats/new', () => {
       return base(path, init);
     }) as unknown as typeof fetch);
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.click(await screen.findByTestId('folder-browser-entry-portfolio'));
     fireEvent.click(await screen.findByTestId('folder-browser-new'));
     fireEvent.change(screen.getByTestId('folder-browser-new-name'), { target: { value: 'fresh' } });
@@ -2128,7 +2137,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const file = new File(['hello'], 'notes.txt', { type: 'text/plain' });
     fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
@@ -2200,7 +2209,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), {
       target: { value: '/tmp/does-not-exist-g5' },
     });
@@ -2271,7 +2280,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/proj' } });
     const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'my first message' } });
@@ -2330,7 +2339,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/proj' } });
     const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'a long first message' } });
@@ -2373,7 +2382,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
@@ -2446,7 +2455,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '/tmp/nope' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
@@ -2560,7 +2569,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(screen.getByTestId('new-chat-folder-pill')).toHaveTextContent('Choose a folder…');
+    expect(screen.getByTestId('folder-invite')).toBeInTheDocument();
     act(() => {
       useChatStore.setState({
         chats: { late: makeRow('late', '/late-hydrated', 500) },
@@ -2596,7 +2605,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
@@ -2664,7 +2673,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
@@ -2706,7 +2715,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     const err = await screen.findByTestId('folder-browser-error');
     expect(err).toHaveTextContent('That host isn’t answering');
     expect(err.querySelector('p')?.textContent).not.toContain('daemon_timeout');
@@ -2746,7 +2755,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
@@ -2823,7 +2832,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const file = new File(['a'], 'a.txt', { type: 'text/plain' });
     fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
@@ -2871,7 +2880,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'no ws here' } });
@@ -2978,7 +2987,7 @@ describe('/chats/new', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'my important message' } });
@@ -3062,7 +3071,7 @@ describe('/chats/new', () => {
     });
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     const rootEntry = await screen.findByTestId('folder-browser-entry-portfolio');
     fireEvent.click(rootEntry);
     const up = await screen.findByTestId('folder-browser-up');
@@ -3075,7 +3084,7 @@ describe('/chats/new', () => {
 
   it('pressing Enter in the ad-hoc path input closes the picker without submitting', () => {
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     const input = screen.getByTestId('new-chat-folder');
     fireEvent.change(input, { target: { value: '/tmp/typed' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -3094,7 +3103,7 @@ describe('/chats/new', () => {
     (window as unknown as { patch?: unknown }).patch = { pickFolder };
     stubPickerFetch();
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
 
     // The daemon-backed tree and the type-a-path field are both present…
     expect(await screen.findByTestId('folder-browser')).toBeInTheDocument();
@@ -3109,7 +3118,7 @@ describe('/chats/new', () => {
   it('drills the host tree and selects the browsed folder', async () => {
     stubPickerFetch();
     renderPicker();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.click(await screen.findByTestId('folder-browser-entry-portfolio'));
     fireEvent.click(await screen.findByTestId('folder-browser-use'));
     expect(chosenFolderLabel()).toBe('portfolio');
@@ -3197,7 +3206,7 @@ describe('/chats/new model defaulting', () => {
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
     renderNewChat({ send } as unknown as PatchWs);
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hello' } });
@@ -3225,7 +3234,7 @@ describe('/chats/new model defaulting', () => {
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
     renderNewChat({ send } as unknown as PatchWs);
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     const target = MODEL_OPTIONS[MODEL_OPTIONS.length - 1]!.id;
     fireEvent.click(screen.getByTestId('new-chat-model'));
@@ -3284,9 +3293,6 @@ describe('/chats/new model picker treatment', () => {
     expect(model.classList.contains('model-pill')).toBe(true);
     expect(model.querySelector('.model-pill-label')).not.toBeNull();
     expect(model.querySelector('.model-pill-caret')).not.toBeNull();
-    const pill = screen.getByTestId('new-chat-folder-pill');
-    expect(pill.querySelector('.folder-pill-label')).not.toBeNull();
-    expect(pill.querySelector('.folder-pill-caret')).not.toBeNull();
   });
 
   it('shows the current model label on the pill and toggles its pop-up', () => {
@@ -3347,12 +3353,12 @@ describe('/chats/new model picker treatment', () => {
 
   it('opens only one pop-up at a time (model closes folder and vice versa)', () => {
     renderNewChat();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     expect(screen.getByTestId('folder-popup')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('new-chat-model'));
     expect(screen.queryByTestId('folder-popup')).not.toBeInTheDocument();
     expect(screen.getByTestId('model-popup')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+    openFolderPicker();
     expect(screen.queryByTestId('model-popup')).not.toBeInTheDocument();
     expect(screen.getByTestId('folder-popup')).toBeInTheDocument();
   });

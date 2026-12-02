@@ -18,6 +18,7 @@ import React from 'react';
 
 export interface CameraPermissionResponse {
   granted: boolean;
+  canAskAgain?: boolean;
 }
 let _cameraPermission: CameraPermissionResponse | null = null;
 /** Test helper: set what useCameraPermissions() currently reports. */

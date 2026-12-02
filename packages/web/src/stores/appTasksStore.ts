@@ -20,6 +20,8 @@ export interface AppTask {
   doneMessage: string;
   state: 'running' | 'failed';
   error: string | null;
+  /** What the work itself reported when it failed, kept behind a Details disclosure. */
+  detail: string | null;
 }
 
 export interface FinishedTask {
@@ -35,7 +37,7 @@ interface AppTasksState {
   finished: FinishedTask[];
   upsert(task: AppTask): void;
   patch(id: string, patch: Partial<Pick<AppTask, 'progress' | 'figure' | 'label'>>): void;
-  fail(id: string, error: string): void;
+  fail(id: string, error: string, detail?: string): void;
   complete(id: string, at: number): FinishedTask | null;
   remove(id: string): void;
   markFinishedRead(): void;
@@ -58,9 +60,11 @@ export const useAppTasksStore = create<AppTasksState>((set, get) => ({
   patch(id, patch) {
     set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
   },
-  fail(id, error) {
+  fail(id, error, detail) {
     set((s) => ({
-      tasks: s.tasks.map((t) => (t.id === id ? { ...t, state: 'failed', error } : t)),
+      tasks: s.tasks.map((t) =>
+        t.id === id ? { ...t, state: 'failed', error, detail: detail ?? null } : t,
+      ),
     }));
   },
   complete(id, at) {

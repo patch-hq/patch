@@ -31,6 +31,7 @@ import {
   __getShared,
   __resetShare,
   __pressBack,
+  __getSettingsOpened,
 } from './stubs/react-native';
 import { __setCameraPermission } from './stubs/expo-camera';
 
@@ -230,31 +231,52 @@ describe('Pair — scan handling', () => {
     expect(pairCompleteMock).toHaveBeenCalledTimes(1);
   });
 
-  it('an invalid QR payload surfaces an Alert and re-arms scanning (no fallback)', async () => {
+  it('a non-Patch QR says so inline, once, with no alert and no raw parser message', async () => {
     const r = renderScanner();
     const camera = findHost(r.root, byType('CameraView'));
-    await actAsync(async () => {
-      await (camera.props as { onBarcodeScanned: (r: { data: string }) => void }).onBarcodeScanned({
-        data: 'not-a-pairing-qr',
+    const scan = (data: string): Promise<void> =>
+      actAsync(async () => {
+        await (
+          camera.props as { onBarcodeScanned: (r: { data: string }) => void }
+        ).onBarcodeScanned({ data });
       });
-    });
-    const alert = __getLastAlert();
-    expect(alert?.title).toBe('Pairing failed');
-    expect(alert?.message).toMatch(/patch-pair/);
+    await scan('not-a-pairing-qr');
+    expect(__getLastAlert()).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('pair-problem')))).toBe('That’s not a Patch code');
+    expect(hasText(r.root, 'patch-pair://')).toBe(false);
     expect(saveCredentialMock).not.toHaveBeenCalled();
     expect(routerMock.replace).not.toHaveBeenCalled();
-
-    // Re-armed: a subsequent scan is processed again (scanned reset to false).
-    pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
-    await actAsync(async () => {
-      await (camera.props as { onBarcodeScanned: (r: { data: string }) => void }).onBarcodeScanned({
-        data: NONCE_URL,
-      });
-    });
-    expect(saveCredentialMock).toHaveBeenCalledWith('jwt.token.here');
+    // The next frames show the same code: nothing new happens.
+    await scan('not-a-pairing-qr');
+    await scan('another-wrong-code');
+    expect(__getLastAlert()).toBeNull();
+    expect(pairCompleteMock).not.toHaveBeenCalled();
   });
 
-  it('a pairComplete network failure surfaces via Alert.alert', async () => {
+  it('listens again once the cooldown has passed, and pairs a real code', async () => {
+    vi.useFakeTimers();
+    try {
+      const r = renderScanner();
+      const camera = findHost(r.root, byType('CameraView'));
+      const scan = (data: string): Promise<void> =>
+        actAsync(async () => {
+          await (
+            camera.props as { onBarcodeScanned: (r: { data: string }) => void }
+          ).onBarcodeScanned({ data });
+        });
+      await scan('not-a-pairing-qr');
+      pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
+      await scan(NONCE_URL);
+      expect(pairCompleteMock).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(3000);
+      await scan(NONCE_URL);
+      expect(saveCredentialMock).toHaveBeenCalledWith('jwt.token.here');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a pairComplete failure is said inline, where the code was asked for', async () => {
     pairCompleteMock.mockRejectedValue(new Error('nonce expired'));
     const r = renderScanner();
     const camera = findHost(r.root, byType('CameraView'));
@@ -263,9 +285,8 @@ describe('Pair — scan handling', () => {
         data: NONCE_URL,
       });
     });
-    const alert = __getLastAlert();
-    expect(alert?.title).toBe('Pairing failed');
-    expect(alert?.message).toBe('nonce expired');
+    expect(__getLastAlert()).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('pair-problem')))).toBe('nonce expired');
   });
 });
 
@@ -318,10 +339,11 @@ describe('Pair — where the code says the server is', () => {
       during = getServerUrl();
       throw new Error('expired');
     });
-    await scan(renderScanner(), 'patch-pair://other.example.com?nonce=n1');
+    const r = renderScanner();
+    await scan(r, 'patch-pair://other.example.com?nonce=n1');
     expect(during).toBe('https://other.example.com');
     expect(getRoute()).toEqual({ kind: 'direct', url: 'https://patch.test' });
-    expect(__getLastAlert()?.message).toBe('expired');
+    expect(textOf(findHost(r.root, byTestId('pair-problem')))).toBe('expired');
   });
 
   it('leaves the phone with no route at all if it never had one and the pairing failed', async () => {
@@ -334,8 +356,9 @@ describe('Pair — where the code says the server is', () => {
 
   it('refuses a code that names neither a server nor a relay', async () => {
     pairCompleteMock.mockResolvedValue({ credential: 'x' });
-    await scan(renderScanner(), 'patch-pair://?nonce=n1');
-    expect(__getLastAlert()?.message).toMatch(/neither a server nor a relay/);
+    const r = renderScanner();
+    await scan(r, 'patch-pair://?nonce=n1');
+    expect(textOf(findHost(r.root, byTestId('pair-problem')))).toBe('That’s not a Patch code');
     expect(pairCompleteMock).not.toHaveBeenCalled();
   });
 });
@@ -395,7 +418,37 @@ describe('Pair — pasting a code when there is no server yet', () => {
     await actAsync(async () => {
       findHost(r.root, byTestId('pair-code-submit')).props.onPress();
     });
-    expect(__getLastAlert()?.title).toBe('Pairing failed');
+    expect(__getLastAlert()).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('pair-problem')))).toBe('That’s not a Patch code');
     expect(pairCompleteMock).not.toHaveBeenCalled();
+  });
+
+  it('the paste field’s placeholder is the faint colour, not the colour of typed text', () => {
+    __setCameraPermission({ granted: false });
+    const r = renderScanner();
+    const input = findHost(r.root, byTestId('pair-code-input'));
+    expect(input.props.placeholderTextColor).not.toBe(
+      (input.props.style as { color: string }).color,
+    );
+  });
+});
+
+describe('Pair — a camera permission that was refused for good', () => {
+  it('offers Open settings instead of a prompt that can never appear', () => {
+    __setCameraPermission({ granted: false, canAskAgain: false });
+    const r = renderScanner();
+    expect(hasText(r.root, 'Open settings')).toBe(true);
+    expect(hasText(r.root, 'Grant camera access')).toBe(false);
+    const before = __getSettingsOpened();
+    actSync(() => {
+      findHost(r.root, byTestId('pair-open-settings')).props.onPress();
+    });
+    expect(__getSettingsOpened()).toBe(before + 1);
+  });
+
+  it('still lets a pasted code in', () => {
+    __setCameraPermission({ granted: false, canAskAgain: false });
+    const r = renderScanner();
+    expect(findHost(r.root, byTestId('pair-code-input'))).toBeTruthy();
   });
 });

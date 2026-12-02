@@ -422,7 +422,6 @@ export function AddClaudeApiKey(): JSX.Element {
         void (async () => {
           const key = await useUiStore.getState().prompt({
             title: 'Add an Anthropic API key',
-            message: 'Paid per use. Paste the key:',
             placeholder: 'sk-ant-api03-…',
             confirmLabel: 'Add',
           });
@@ -618,7 +617,6 @@ function AddChatGPTApiKey(): JSX.Element {
         void (async () => {
           const key = await useUiStore.getState().prompt({
             title: 'Add an OpenAI API key',
-            message: 'Paid per use. Paste the key:',
             placeholder: 'sk-…',
             confirmLabel: 'Add',
           });

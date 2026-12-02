@@ -3,6 +3,7 @@
 // connection is saved the moment it does, so a host install that fails can be
 // tried again without starting over (a second account is refused by the server).
 
+import { hostInstallFailure, noInstallCodeFailure } from './failure.js';
 import { generateUserKeypair } from '@patch/auth';
 import type { SavedConnection } from './connection.js';
 import type { LocalServer } from './local-server.js';
@@ -81,15 +82,13 @@ export async function bringUpLocal(
         saved.credential,
       );
       if (started.status !== 200 || !started.json.nonce) {
-        throw new Error(
+        throw noInstallCodeFailure(
           `The server gave no pairing code for this computer: ${started.json.error ?? `HTTP ${started.status}`}`,
         );
       }
       const installed = await d.installHost(server.origin, started.json.nonce, name);
       if (!installed.ok) {
-        throw new Error(
-          `Installing the host failed (${installed.exitCode ?? 'did not run'}):\n${installed.output.trim()}`,
-        );
+        throw hostInstallFailure(installed);
       }
     }
     d.progress('connect');

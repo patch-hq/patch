@@ -5,6 +5,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Laptop, Plus, Server } from 'lucide-react';
+import { joinInProgress } from '../../lib/joinTask.js';
 import { hostLabel, sortHosts } from '../settings/hostScope.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import {
@@ -54,8 +55,8 @@ export function MachinesStep({
   if (thisId.current === null && all[0]) thisId.current = all[0].hostId;
   const thisHost = all.find((h) => h.hostId === thisId.current) ?? null;
   const added = all.filter((h) => h.hostId !== thisId.current);
-  const joining =
-    join.status !== null && !['waiting', 'expired', 'done', 'failed'].includes(join.status.stage);
+  const joining = join.status !== null && joinInProgress(join.status.stage) && !join.ended;
+  const failed = join.status?.stage === 'failed' ? join.status : null;
 
   if (view === 'add') {
     return <AddMachineView join={join} onBack={() => setView('list')} />;
@@ -92,6 +93,18 @@ export function MachinesStep({
             </span>
           </div>
         ))}
+        {failed ? (
+          <div className="machine-row" data-testid="machine-failed-row">
+            <span className="machine-icon">
+              <Server size={22} strokeWidth={1.8} />
+            </span>
+            <span>
+              <span className="machine-name">{failed.name ?? 'New machine'}</span>
+              <br />
+              <span className="machine-meta">Failed</span>
+            </span>
+          </div>
+        ) : null}
         {joining && join.status ? (
           <div className="machine-row" data-testid="machine-installing">
             <span className="machine-icon">
@@ -145,7 +158,7 @@ function AddMachineView({
 }): JSX.Element {
   const status = join.status;
   const stage = status?.stage ?? 'waiting';
-  const installing = stage !== 'waiting' && stage !== 'expired';
+  const installing = joinInProgress(stage);
   // Back from a finished install returns to the list, where the machine now is.
   const finished = stage === 'done';
   useEffect(() => {
@@ -155,7 +168,7 @@ function AddMachineView({
   return (
     <section className="welcome-step" data-testid="add-machine-step">
       <h1>Add a computer or server</h1>
-      {installing && status ? (
+      {installing && status && !join.ended ? (
         <div className="machine-list">
           <div className="machine-row">
             <span className="machine-icon">
@@ -168,6 +181,20 @@ function AddMachineView({
             </span>
           </div>
           <JoinProgress status={status} showName={false} />
+        </div>
+      ) : status?.stage === 'failed' ? (
+        <div className="machine-list">
+          <div className="machine-row" data-testid="machine-failed-row">
+            <span className="machine-icon">
+              <Server size={22} strokeWidth={1.8} />
+            </span>
+            <span>
+              <span className="machine-name">{status.name ?? 'New machine'}</span>
+              <br />
+              <span className="machine-meta">Failed</span>
+            </span>
+          </div>
+          <JoinPanel join={join} />
         </div>
       ) : (
         <JoinPanel join={join} />
@@ -182,7 +209,7 @@ function AddMachineView({
           data-testid="add-machine-later"
           onClick={onBack}
         >
-          {installing ? 'Continue in background' : 'Later'}
+          {installing && !join.ended ? 'Continue in background' : 'Later'}
         </button>
       </div>
     </section>

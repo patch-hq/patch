@@ -1214,12 +1214,10 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
           first message stay open: the message is kept as a draft. */}
       {signedOut ? (
         <p className="new-chat-setup-reason" data-testid="new-chat-setup-reason" role="status">
-          {noAI ? (
-            <>Connect a provider to send. Your message is kept.</>
-          ) : (
-            <>Sign in to {providerNameForModel(effectiveModel)} to send. Your message is kept.</>
-          )}{' '}
-          <Link to={CONNECT_PATH}>{noAI ? 'Connect a provider' : 'Sign in'}</Link>
+          <Link to={CONNECT_PATH}>
+            {noAI ? 'Connect a provider' : `Sign in to ${providerNameForModel(effectiveModel)}`}
+          </Link>{' '}
+          to send.
         </p>
       ) : null}
       <div className="new-chat-setup-grid" data-testid="new-chat-setup-grid">
@@ -1288,25 +1286,27 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
               full list, the browse tree and the ad-hoc path field. It reads
               the chosen folder only when no chip does. */}
             <div className="folder-picker">
-              <button
-                type="button"
-                className={`folder-pill ${folder !== '' && !folderIsQuick ? 'selected' : ''}`}
-                data-testid="new-chat-folder-pill"
-                title={folder || undefined}
-                aria-haspopup="listbox"
-                aria-expanded={pickerOpen}
-                onClick={() => setPickerOpen((v) => !v)}
-              >
-                {/* The folder's BASENAME when no chip shows the choice (an ad-hoc or
-              browsed path, or one past the chips); otherwise the pill is the
-              way to the rest of the list and says so. The full path is the tooltip. */}
-                <span className="folder-pill-label">
-                  {folderIsQuick ? 'Other…' : folder ? folderName(folder) : 'Choose a folder…'}
-                </span>
-                <span className="folder-pill-caret" aria-hidden>
-                  ▾
-                </span>
-              </button>
+              {folder.trim() === '' ? null : (
+                <button
+                  type="button"
+                  className={`folder-pill ${folder !== '' && !folderIsQuick ? 'selected' : ''}`}
+                  data-testid="new-chat-folder-pill"
+                  title={folder || undefined}
+                  aria-haspopup="listbox"
+                  aria-expanded={pickerOpen}
+                  onClick={() => setPickerOpen((v) => !v)}
+                >
+                  {/* The folder's BASENAME when no chip shows the choice (an ad-hoc or
+                browsed path, or one past the chips); otherwise the pill is the
+                way to the rest of the list and says so. The full path is the tooltip. */}
+                  <span className="folder-pill-label">
+                    {folderIsQuick ? 'Other…' : folderName(folder)}
+                  </span>
+                  <span className="folder-pill-caret" aria-hidden>
+                    ▾
+                  </span>
+                </button>
+              )}
               {pickerOpen ? (
                 <div className="folder-popup" data-testid="folder-popup" role="listbox">
                   {/* One field for both jobs: type to narrow the recents below, or

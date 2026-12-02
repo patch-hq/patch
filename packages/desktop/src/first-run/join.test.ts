@@ -7,6 +7,7 @@ import { RelayHost } from '@patch/relay/host';
 import { createRelayServer, type RelayServerHandle } from '@patch/relay/server';
 import { encodePairingUri } from '@patch/wire';
 import { joinServer, joinWithCode } from './join.js';
+import { SetupFailure } from './failure.js';
 
 let server: Server;
 let origin: string;
@@ -65,7 +66,7 @@ test('says why when the server refuses the code', async () => {
   );
 });
 
-test('a body the server rejects says the two are on different versions, naming the field', async () => {
+test('a body the server rejects is a bug, so it says it could not join and to update here, naming the fields only in the detail', async () => {
   answer = {
     status: 400,
     body: {
@@ -74,22 +75,39 @@ test('a body the server rejects says the two are on different versions, naming t
     },
   };
   const uri = encodePairingUri({ nonce: 'n1', server: origin });
-  await assert.rejects(
-    joinServer(uri, { label: 'Mac', deviceId: 'd1' }),
-    (e: Error) =>
-      /different versions/.test(e.message) &&
-      e.message.includes("deviceId: Unrecognized key: 'deviceId'") &&
-      !/^invalid body$/.test(e.message),
-  );
+  await assert.rejects(joinServer(uri, { label: 'Mac', deviceId: 'd1' }), (e: Error) => {
+    assert.ok(e instanceof SetupFailure);
+    assert.match(e.message, /Couldn’t join\. Update Patch on this computer, then try again\./);
+    // Older releases are served, so it never tells the person to update "both".
+    assert.doesNotMatch(e.message, /both|different versions|invalid body/);
+    assert.equal(e.detail, "deviceId: Unrecognized key: 'deviceId'");
+    return true;
+  });
 });
 
-test('says so when the server cannot be reached', async () => {
+test('a spent or unknown code says so in words, not in the server’s codes', async () => {
+  for (const error of ['unknown code', 'code already used', 'code expired']) {
+    answer = { status: 400, body: { error } };
+    await assert.rejects(
+      joinServer(encodePairingUri({ nonce: 'x', server: origin }), { label: 'x', deviceId: 'd' }),
+      /That code has expired or been used\. Make a new one on your other device\./,
+    );
+  }
+});
+
+test('says so when the server cannot be reached, and what to do, with the raw error behind the detail', async () => {
   await assert.rejects(
     joinServer(encodePairingUri({ nonce: 'n', server: 'http://127.0.0.1:1' }), {
       label: 'x',
       deviceId: 'd',
     }),
-    /Could not reach http:\/\/127\.0\.0\.1:1/,
+    (e: Error) => {
+      assert.ok(e instanceof SetupFailure);
+      assert.match(e.message, /Couldn’t reach http:\/\/127\.0\.0\.1:1\. Check the address/);
+      assert.doesNotMatch(e.message, /fetch failed/);
+      assert.match(String(e.detail), /fetch failed|ECONNREFUSED/);
+      return true;
+    },
   );
 });
 
@@ -158,7 +176,12 @@ test('says so when the server behind a relay is not there', async () => {
     });
     await assert.rejects(
       joinServer(code, { label: 'x', deviceId: 'd', bridgePort: async () => 1 }),
-      /offline/,
+      (e: Error) => {
+        assert.ok(e instanceof SetupFailure);
+        assert.match(e.message, /Couldn’t reach your other Patch through the relay/);
+        assert.match(String(e.detail), /offline/);
+        return true;
+      },
     );
   } finally {
     await relay.close();
@@ -282,7 +305,7 @@ test('a public-address server that is not there is named, and a wrong secret is 
     );
     await assert.rejects(
       joinWithCode('ABC-DEF', { label: 'x', deviceId: 'd', relayUrl }),
-      /Could not reach/,
+      /Couldn’t reach http:\/\/127\.0\.0\.1:\d+\. Check the address/,
     );
     await claimPairSlot(
       relayUrl,
@@ -300,4 +323,18 @@ test('a public-address server that is not there is named, and a wrong secret is 
   } finally {
     await relay.close();
   }
+});
+
+test('a relay that cannot be reached while typing a code says what happened, not a bare "fetch failed"', async () => {
+  await assert.rejects(
+    joinWithCode('7kq-m4x', { label: 'x', deviceId: 'd', relayUrl: 'ws://127.0.0.1:1' }),
+    (e: Error) => {
+      assert.ok(e instanceof SetupFailure);
+      assert.match(e.message, /Couldn’t reach your other Patch through the relay/);
+      assert.match(e.message, /internet connection/);
+      assert.doesNotMatch(e.message, /^fetch failed$/);
+      assert.ok(e.detail && e.detail.length > 0);
+      return true;
+    },
+  );
 });

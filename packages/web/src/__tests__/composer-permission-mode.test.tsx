@@ -172,8 +172,8 @@ describe('Composer — approval mode', () => {
     expect(options.map((o) => o.querySelector('.model-option-desc')?.textContent)).toEqual([
       'Asks only when something looks risky',
       'Asks before changing files or running commands',
-      'Edits files freely, asks before running commands',
-      'Never asks, so it can delete or overwrite anything',
+      'Edits files, asks before running commands',
+      'Never asks. Can delete or overwrite anything',
       'Reads and plans, changes nothing',
     ]);
   });

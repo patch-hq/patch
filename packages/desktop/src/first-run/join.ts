@@ -8,6 +8,7 @@ import { lookupPairSlot, RelayClient, type WebSocketCtor } from '@patch/relay';
 import { parsePairingUri, parseShortCode } from '@patch/wire';
 import WebSocket from 'ws';
 import type { Connection } from './connection.js';
+import { SetupFailure } from './failure.js';
 import { freePort } from './local-server.js';
 
 export interface JoinOptions {
@@ -30,20 +31,51 @@ interface PairCompleteBody {
   issues?: { path?: (string | number)[]; message?: string }[];
 }
 
+/** The fields a server's schema rejected, as `field: reason` text, or undefined when it named none. */
+export function refusedFields(answer: PairCompleteBody): string | undefined {
+  const fields = (answer.issues ?? [])
+    .map((i) => [i.path?.join('.'), i.message].filter(Boolean).join(': '))
+    .filter((f) => f !== '');
+  return fields.length > 0 ? fields.join('; ') : undefined;
+}
+
 /**
- * What a refused pairing says. A body the server's schema rejects is almost
- * always the two ends being on different releases, so it says that, naming the
- * fields, instead of the server's bare "invalid body".
+ * What a refused pairing says, in words. A body the server's schema rejects is a
+ * bug in one of the two ends (older releases are served, never refused), so it
+ * says it could not join and to update Patch here; the fields go in the detail.
  */
 export function refusalMessage(status: number, answer: PairCompleteBody): string {
   if (answer.error === 'invalid body') {
-    const fields = (answer.issues ?? [])
-      .map((i) => [i.path?.join('.'), i.message].filter(Boolean).join(': '))
-      .filter((f) => f !== '');
-    const detail = fields.length > 0 ? ` (${fields.join('; ')})` : '';
-    return `This app and the other Patch are on different versions${detail}. Update both to the latest release, then connect again.`;
+    return 'Couldn’t join. Update Patch on this computer, then try again.';
+  }
+  if (
+    answer.error === 'unknown code' ||
+    answer.error === 'code already used' ||
+    answer.error === 'code expired'
+  ) {
+    return 'That code has expired or been used. Make a new one on your other device.';
   }
   return answer.error ?? `The server refused the code (HTTP ${status})`;
+}
+
+/** A refusal as a failure: the sentence, and the schema fields (when it was one) behind Details. */
+export function refusal(status: number, answer: PairCompleteBody): SetupFailure {
+  return new SetupFailure(
+    refusalMessage(status, answer),
+    answer.error === 'invalid body' ? refusedFields(answer) : undefined,
+  );
+}
+
+/** What is said when a server or the relay cannot be reached: where, and what to do. */
+function unreachable(where: string, e: unknown): SetupFailure {
+  const raw = e instanceof Error ? e.message : String(e);
+  return new SetupFailure(
+    where === 'the relay'
+      ? 'Couldn’t reach your other Patch through the relay. Check this computer’s internet connection and that Patch is running on the other device, then try again.'
+      : `Couldn’t reach ${where}. Check the address, and that this computer can get to it.`,
+    raw,
+    { cause: e },
+  );
 }
 
 export async function joinServer(input: string, opts: JoinOptions): Promise<Joined> {
@@ -59,8 +91,11 @@ export async function joinServer(input: string, opts: JoinOptions): Promise<Join
   let status: number;
   let answer: PairCompleteBody;
   if (code.relay) {
-    const client = await RelayClient.connect(code.relay, {
+    const relay = code.relay;
+    const client = await RelayClient.connect(relay, {
       WebSocket: WebSocket as unknown as WebSocketCtor,
+    }).catch((e: unknown) => {
+      throw unreachable('the relay', e);
     });
     try {
       const res = await client.fetch('/api/auth/pair/complete', {
@@ -84,11 +119,11 @@ export async function joinServer(input: string, opts: JoinOptions): Promise<Join
       status = res.status;
       answer = (await res.json()) as PairCompleteBody;
     } catch (e) {
-      throw new Error(`Could not reach ${server}: ${(e as Error).message}`);
+      throw unreachable(server, e);
     }
   }
 
-  if (status !== 200) throw new Error(refusalMessage(status, answer));
+  if (status !== 200) throw refusal(status, answer);
   if (!answer.credential) throw new Error('The server accepted the code but sent no credential');
   const connection: Connection = code.relay
     ? { mode: 'relay', relay: code.relay, port: await (opts.bridgePort ?? freePort)() }
@@ -108,9 +143,11 @@ export async function joinWithCode(
   opts: JoinOptions & { relayUrl: string },
 ): Promise<Joined> {
   const code = parseShortCode(typed);
-  const { servers, direct } = await lookupPairSlot(opts.relayUrl, code.slot);
+  const { servers, direct } = await lookupPairSlot(opts.relayUrl, code.slot).catch((e: unknown) => {
+    throw unreachable('the relay', e);
+  });
   if (servers.length === 0 && direct.length === 0) {
-    throw new Error(
+    throw new SetupFailure(
       'No Patch is showing that code. Check it, or make a new one on your other device.',
     );
   }
@@ -122,10 +159,10 @@ export async function joinWithCode(
     deviceId: opts.deviceId,
     label: opts.label,
   });
-  let refusal: string | null = null;
+  let refused: SetupFailure | null = null;
   // A wrong secret is worth saying; "not mine" from a server sharing the slot is not.
   const note = (status: number, answer: PairCompleteBody): void => {
-    if (status === 400 || refusal === null) refusal = refusalMessage(status, answer);
+    if (status === 400 || refused === null) refused = refusal(status, answer);
   };
   // A server with a public address takes the typed code straight over HTTPS: the
   // secret half goes to that server, never to the relay that named it.
@@ -138,7 +175,7 @@ export async function joinWithCode(
         body,
       });
     } catch (e) {
-      refusal ??= `Could not reach ${server}: ${(e as Error).message}`;
+      refused ??= unreachable(server, e);
       continue;
     }
     const answer = (await res.json()) as PairCompleteBody;
@@ -153,6 +190,8 @@ export async function joinWithCode(
     const relay = { url: opts.relayUrl.replace(/\/+$/, ''), ...server };
     const client = await RelayClient.connect(relay, {
       WebSocket: WebSocket as unknown as WebSocketCtor,
+    }).catch((e: unknown) => {
+      throw unreachable('the relay', e);
     });
     try {
       const res = await client.fetch('/api/auth/pair/code', {
@@ -174,5 +213,5 @@ export async function joinWithCode(
       client.close();
     }
   }
-  throw new Error(refusal ?? 'That code did not work. Make a new one on your other device.');
+  throw refused ?? new SetupFailure('That code did not work. Make a new one on your other device.');
 }

@@ -1,10 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../api/rest.js', () => ({ api: { hostJoinStatus: vi.fn() } }));
+vi.mock('../api/rest.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/rest.js')>()),
+  api: { hostJoinStatus: vi.fn() },
+}));
 
-const { api } = await import('../api/rest.js');
+const { api, ApiError } = await import('../api/rest.js');
 const { useAppTasksStore } = await import('../stores/appTasksStore.js');
-const { syncJoinTask, joinTaskId, followJoinInBackground } = await import('../lib/joinTask.js');
+const {
+  syncJoinTask,
+  joinTaskId,
+  followJoinInBackground,
+  endJoinTask,
+  JOIN_CODE_LOST,
+  JOIN_CONTACT_LOST,
+  FOLLOW_GIVE_UP_MS,
+} = await import('../lib/joinTask.js');
 const { syncBackendTasks, backendTaskId, resetBackendTasksForTest } =
   await import('../lib/backendTasks.js');
 
@@ -47,7 +58,12 @@ describe('adding a machine as a bell task', () => {
     expect(useAppTasksStore.getState().finished[0]?.message).toBe('Computer or server added');
     syncJoinTask('c2', { stage: 'connected', expiresAt: 1 });
     syncJoinTask('c2', { stage: 'failed', message: 'no space left', expiresAt: 1 });
-    expect(tasks()[0]).toMatchObject({ state: 'failed', error: 'no space left' });
+    // Words for the row; what the installer printed is kept behind Details.
+    expect(tasks()[0]).toMatchObject({
+      state: 'failed',
+      error: 'It did not install. Try again from Settings → Hosts.',
+      detail: 'no space left',
+    });
   });
 
   it('keeps following in the background until the machine is done', async () => {
@@ -63,6 +79,62 @@ describe('adding a machine as a bell task', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(tasks()).toEqual([]);
     expect(status).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a failed poll with backoff and keeps the task running', async () => {
+    vi.useFakeTimers();
+    const status = vi.mocked(api.hostJoinStatus);
+    status.mockReset();
+    status
+      .mockResolvedValueOnce({ stage: 'download', bytes: 1, total: 2, expiresAt: 1 })
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockResolvedValueOnce({ stage: 'done', expiresAt: 1 });
+    followJoinInBackground('c10');
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1000); // poll → fails
+    expect(tasks()[0]).toMatchObject({ state: 'running' });
+    await vi.advanceTimersByTimeAsync(2000); // retry → fails
+    expect(tasks()[0]).toMatchObject({ state: 'running' });
+    await vi.advanceTimersByTimeAsync(4000); // retry → done
+    expect(tasks()).toEqual([]);
+    expect(useAppTasksStore.getState().finished[0]?.message).toBe('Computer or server added');
+  });
+
+  it('fails the task, in words, only after the server has been gone a long while', async () => {
+    vi.useFakeTimers();
+    const status = vi.mocked(api.hostJoinStatus);
+    status.mockReset();
+    status.mockResolvedValueOnce({ stage: 'download', bytes: 1, total: 2, expiresAt: 1 });
+    status.mockRejectedValue(new Error('fetch failed'));
+    followJoinInBackground('c11');
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(FOLLOW_GIVE_UP_MS - 5000);
+    expect(tasks()[0]).toMatchObject({ state: 'running' });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(tasks()[0]).toMatchObject({ state: 'failed', error: JOIN_CONTACT_LOST });
+  });
+
+  it('says the command is no longer valid when the server does not know its code', async () => {
+    vi.useFakeTimers();
+    const status = vi.mocked(api.hostJoinStatus);
+    status.mockReset();
+    status
+      .mockResolvedValueOnce({ stage: 'connected', expiresAt: 1 })
+      .mockRejectedValueOnce(new ApiError(404, 'unknown code', null));
+    followJoinInBackground('c12');
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(tasks()[0]).toMatchObject({ state: 'failed', error: JOIN_CODE_LOST });
+    expect(status).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends a task whose code the server forgot, and leaves other tasks alone', () => {
+    syncJoinTask('c13', { stage: 'connected', expiresAt: 1 });
+    endJoinTask('c13');
+    endJoinTask('never-started');
+    expect(tasks()).toHaveLength(1);
+    expect(tasks()[0]).toMatchObject({ state: 'failed', error: JOIN_CODE_LOST });
   });
 });
 

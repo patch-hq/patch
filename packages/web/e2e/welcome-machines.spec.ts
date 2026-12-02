@@ -131,23 +131,102 @@ test('adding shows one command, Copy answers, then the stages as the machine rep
   await shot(page, 'machines-4-done');
 });
 
-test('a failed install says why in the installer’s words', async ({ page }) => {
+test('a failed install reads Failed, says why in words with the raw error behind Details, and offers Try again', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 960, height: 720 });
   await localShell(page);
   const join = await stubJoin(page);
   await open(page);
   await page.getByTestId('machines-add').click();
-  join.report({ stage: 'failed', message: 'no space left on device' });
-  await expect(page.getByTestId('add-machine-failed')).toContainText('no space left on device');
+  join.report({ stage: 'failed', name: 'patch-box', message: 'curl: (7) Failed to connect' });
+  await expect(page.getByTestId('machine-failed-row')).toContainText('Failed');
+  await expect(page.getByTestId('machine-failed-row')).not.toContainText('Installing');
+  const failed = page.getByTestId('add-machine-failed');
+  await expect(failed).toContainText('It did not install.');
+  await expect(page.getByTestId('add-machine-failed-detail-text')).toBeHidden();
+  await failed.getByText('Details').click();
+  await expect(page.getByTestId('add-machine-failed-detail-text')).toContainText('curl: (7)');
+  // Nothing is running, so there is nothing to continue in the background.
+  await expect(page.getByTestId('add-machine-later')).toHaveText('Later');
+  await expect(page.getByTestId('add-machine-stages')).toHaveCount(0);
+  await shot(page, 'machines-6-failed');
+  // Try again asks for a new command.
+  join.report({ stage: 'waiting' });
+  await page.getByTestId('add-machine-retry').click();
+  await expect(page.getByTestId('add-machine-waiting')).toBeVisible();
 });
 
-test('an expired command offers a new one', async ({ page }) => {
+test('an expired command is its own state: a message and a new command, no spinner or stages', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 960, height: 720 });
   await localShell(page);
   const join = await stubJoin(page);
   await open(page);
   await page.getByTestId('machines-add').click();
   join.report({ stage: 'expired' });
-  await expect(page.getByText('This command has expired.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Get a new one' })).toBeVisible();
+  const ended = page.getByTestId('add-machine-ended');
+  await expect(ended).toContainText('This command has expired.');
+  await expect(page.getByRole('button', { name: 'Get a new command' })).toBeVisible();
+  await expect(page.getByTestId('add-machine-waiting')).toHaveCount(0);
+  await expect(page.getByTestId('add-machine-stages')).toHaveCount(0);
+  await expect(page.locator('.machine-spin')).toHaveCount(0);
+  await shot(page, 'machines-7-expired');
+});
+
+test('a code the server forgot (restart) says the command is no longer valid and offers a new one', async ({
+  page,
+}) => {
+  await localShell(page);
+  await stubJoin(page);
+  await page.route('**/api/auth/daemon/join/status*', (r) =>
+    r.fulfill({ status: 404, json: { error: 'unknown code' } }),
+  );
+  await open(page);
+  await page.getByTestId('machines-add').click();
+  const ended = page.getByTestId('add-machine-ended');
+  await expect(ended).toContainText('no longer valid');
+  await expect(ended).not.toContainText('unknown code');
+  await expect(page.getByTestId('add-machine-renew')).toBeVisible();
+  await expect(page.getByTestId('add-machine-waiting')).toHaveCount(0);
+});
+
+test('a status poll that fails once is retried quietly and the install carries on', async ({
+  page,
+}) => {
+  await localShell(page);
+  await stubJoin(page);
+  let calls = 0;
+  await page.route('**/api/auth/daemon/join/status*', (r) => {
+    calls++;
+    if (calls === 1) return r.fulfill({ status: 503, json: { error: 'busy' } });
+    return r.fulfill({ json: { stage: 'download', name: 'box', expiresAt: Date.now() + 9e5 } });
+  });
+  await open(page);
+  await page.getByTestId('machines-add').click();
+  await expect(page.getByTestId('add-machine-stages')).toBeVisible();
+  await expect(page.getByTestId('add-machine-ended')).toHaveCount(0);
+  await expect(page.getByTestId('add-machine-lost-contact')).toHaveCount(0);
+});
+
+test('with no clipboard (plain http) Copy says it could not, and the command is selected', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 960, height: 720 });
+  await localShell(page);
+  await stubJoin(page);
+  await open(page);
+  await page.getByTestId('machines-add').click();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+  });
+  await page.getByTestId('add-machine-copy').click();
+  await expect(page.getByTestId('add-machine-copy-failed')).toHaveText(
+    'Couldn’t copy — select the text',
+  );
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(COMMAND);
+  await shot(page, 'machines-8-copy-failed');
 });
 
 test('a server nobody can reach says so in words', async ({ page }) => {
@@ -160,17 +239,34 @@ test('a server nobody can reach says so in words', async ({ page }) => {
   await expect(page.getByTestId('add-machine-error')).toContainText('cannot reach it');
 });
 
-test('at phone width the command stays inside the card', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 780 });
-  await localShell(page);
-  await stubJoin(page);
-  await open(page);
-  await page.getByTestId('machines-add').click();
-  await expect(page.getByTestId('add-machine-command')).toBeVisible();
-  const card = await page.locator('.welcome-card').boundingBox();
-  const box = await page.locator('.machine-copy').boundingBox();
-  expect(box!.x + box!.width).toBeLessThanOrEqual(card!.x + card!.width);
-  await shot(page, 'machines-5-phone');
+test('the whole command is readable before it is run: wrapped, 14px or more, inside the card at phone width', async ({
+  page,
+}) => {
+  for (const width of [390, 960]) {
+    await page.setViewportSize({ width, height: 780 });
+    await localShell(page);
+    await stubJoin(page);
+    await open(page);
+    await page.getByTestId('machines-add').click();
+    const code = page.getByTestId('add-machine-command');
+    await expect(code).toBeVisible();
+    const m = await code.evaluate((el) => ({
+      font: parseFloat(getComputedStyle(el).fontSize),
+      clipped: el.scrollWidth > el.clientWidth + 1,
+      ellipsis: getComputedStyle(el).textOverflow === 'ellipsis',
+      lines: Math.round(
+        el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+      ),
+    }));
+    expect(m.font).toBeGreaterThanOrEqual(14);
+    expect(m.clipped).toBe(false);
+    expect(m.ellipsis).toBe(false);
+    if (width === 390) expect(m.lines).toBeGreaterThan(2);
+    const card = await page.locator('.welcome-card').boundingBox();
+    const box = await page.locator('.machine-copy').boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(card!.x + card!.width);
+    await shot(page, `machines-5-${width}`);
+  }
 });
 
 test('not on the own-server path', async ({ page }) => {

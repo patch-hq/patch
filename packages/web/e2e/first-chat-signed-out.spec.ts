@@ -41,7 +41,8 @@ test('new chat: no meetings popover, the composer says why and links to signing 
   await expect(page.getByTestId('composer-input')).toBeVisible();
   // The one prompt on a new chat is the setup reason, not the composer notice.
   const notice = page.getByTestId('new-chat-setup-reason');
-  await expect(notice).toHaveText(/to send\. Your message is kept\./);
+  await expect(notice).toHaveText('Connect a provider to send.');
+  await expect(notice.getByRole('link')).toHaveCount(1);
   await expect(page.getByTestId('composer-signed-out')).toHaveCount(0);
   // Long enough for the old once-ever introduction to have opened.
   await page.waitForTimeout(1000);

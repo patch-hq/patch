@@ -37,7 +37,7 @@ import { GIT_SHA, SERVER_SHA, VERSION } from './version.js';
 import { buildVersionReport, readPublishedArtifact, readWebLayer } from './version-report.js';
 import { UpdateControl } from './update-control.js';
 import { isNewer } from './self-update.js';
-import { readAvailableRelease } from './release-mirror.js';
+import { readAvailableRelease, readMirrorState, releaseCheckProblem } from './release-mirror.js';
 import { Registry, UNREPORTED_HOST_TTL_MS } from './registry.js';
 import { PresenceTracker } from './presence.js';
 import { createActivityReader } from './activity.js';
@@ -2797,6 +2797,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         const v = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }).version;
         return typeof v === 'string' && v.length > 0 ? v : null;
       },
+      // The release those files were mirrored from: its tag names where the
+      // installer for a relay-only command is published, dev and stable alike.
+      releaseTag: () => readMirrorState(downloadsDir)?.tag ?? null,
+      // Why the server could not check for releases, when it could not.
+      releaseProblem: () => releaseCheckProblem(),
     },
     hostLink,
     ...(accountSettings ? { accountSettings } : {}),

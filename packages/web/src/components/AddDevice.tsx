@@ -6,16 +6,16 @@
 // in. (A voice device is added from Settings → Voice calls.)
 
 import type { JSX } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { screenAddress } from '@patch/wire/device-control';
 import { api } from '../api/rest.js';
+import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
 
 export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const server = window.location.origin;
   const id = 'screen';
 
@@ -35,10 +35,8 @@ export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
   // What is copied: the screen's address, token inside.
   const secret = token === null ? '' : screenAddress(server, token);
 
-  const copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(secret);
-    setCopied(true);
-  };
+  const copyRef = useRef<HTMLElement | null>(null);
+  const { state: copyState, copy } = useCopy(secret, copyRef);
 
   return (
     <div className="set-pair" data-testid={`${id}-add-panel`}>
@@ -84,9 +82,14 @@ export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
           <p className="set-sub">
             Open this address on the screen. It is shown only now, and it is the screen&apos;s key.
           </p>
-          <code className="set-code" data-testid="screen-address">
+          <code className="set-code" data-testid="screen-address" ref={copyRef}>
             {secret}
           </code>
+          {copyState === 'failed' ? (
+            <p className="set-error" role="alert" data-testid="screen-address-copy-failed">
+              {COPY_FAILED}
+            </p>
+          ) : null}
           <div className="set-actions">
             <a
               className="set-btn"
@@ -101,9 +104,9 @@ export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
               type="button"
               className="set-btn"
               data-testid="screen-address-copy"
-              onClick={() => void copy()}
+              onClick={copy}
             >
-              {copied ? 'Copied' : 'Copy address'}
+              {copyState === 'copied' ? 'Copied' : 'Copy address'}
             </button>
             <button
               type="button"

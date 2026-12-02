@@ -55,7 +55,7 @@ The first-run flow on desktop and phone, the first chat, Getting started, and fi
 ## First use of anything that needs setting up
 
 - Using a feature that is not ready opens a small setup window instead of an error: what it is, the real choices with what each costs, and one primary action. Starting the work closes the window; progress goes to the bell; the feature is ready when the bell says so. Permissions (microphone etc.) are asked at the moment of first real use.
-- **Dictation** (now out of Experimental for everyone): `Set up dictation`, choices are the engines Patch has: `Parakeet on this computer` (590 MB speech model, private, works offline), `Whisper on <host>` (1.5 GB to that host), `Deepgram` (API key), `ElevenLabs Scribe` (API key). `Later` / `Download`. Groq is not added now.
+- **Dictation** (now out of Experimental for everyone): `Set up dictation`, choices are the engines Patch has: `Parakeet on this computer` (590 MB speech model, private, works offline), `Whisper on <host>` (1.5 GB to that host), `Deepgram` (API key), `ElevenLabs Scribe` (API key), `Groq` (API key; added after this plan, PR #1432). `Later` / `Download`.
 - The same pattern covers voice calls, read aloud (Kokoro, replacing the developer-facing "start the kokoro-sidecar" toast), the voice component (replacing "voice component missing"), and any other component-gated feature. No `voice_component_missing`-style error reaches a person who simply has not set something up.
 
 ## Phone app first run

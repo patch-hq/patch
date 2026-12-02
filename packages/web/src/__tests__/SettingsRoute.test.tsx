@@ -699,7 +699,10 @@ describe('Settings → Devices', () => {
     expect(screen.queryByTestId('link-device')).toBeNull();
     fireEvent.click(screen.getByTestId('link-device-open'));
     await waitFor(() =>
-      expect(screen.getByTestId('link-device-nonce')).toHaveTextContent('NONCE-abc123def456'),
+      expect(screen.getByTestId('link-device-qr-canvas')).toHaveAttribute(
+        'data-pairing-nonce',
+        'NONCE-abc123def456',
+      ),
     );
     expect(minted()).toBe(true);
     expect(screen.getByTestId('link-device-open')).toBeDisabled();

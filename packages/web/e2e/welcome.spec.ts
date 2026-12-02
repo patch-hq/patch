@@ -94,10 +94,8 @@ test('this computer: every step, each choice written where Settings writes it', 
   // claude.ai opens in the person's own browser (a new window, in the shell).
   expect((await opened).url()).toBe('https://claude.test/oauth/authorize?x=1');
   await expect(page.getByTestId('claude-signin-code')).toBeVisible();
-  // The card says what to do with the page that just opened.
-  await expect(page.locator('label[for="claude-signin-code"]')).toHaveText(
-    'Sign in at claude.ai, copy the code it shows, and paste it here.',
-  );
+  await expect(page.locator('label[for="claude-signin-code"]')).toHaveText('Paste the code');
+  await expect(page.getByTestId('claude-signin-explain')).toHaveCount(0);
   await shot(page, '2b-claude-code');
   await page.getByTestId('claude-signin-code').fill('the-code#state');
   await page.getByTestId('claude-signin-finish').click();
@@ -114,7 +112,7 @@ test('this computer: every step, each choice written where Settings writes it', 
   await expect(page.getByTestId('welcome-permissions')).toBeVisible();
   await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(3);
   const bypass = page.getByTestId('welcome-mode-bypassPermissions').locator('.welcome-option-hint');
-  await expect(bypass).toHaveText('Never asks, so it can delete or overwrite anything');
+  await expect(bypass).toHaveText('Never asks. Can delete or overwrite anything');
   await expect(bypass).toHaveClass(/warn/);
   await shot(page, '3-permissions');
   await page.getByTestId('welcome-mode-acceptEdits').click();

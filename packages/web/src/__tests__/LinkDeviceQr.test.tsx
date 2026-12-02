@@ -88,11 +88,13 @@ describe('LinkDeviceQr', () => {
       'data-pairing-nonce',
       'nonce-abc',
     );
-    expect(screen.getByTestId('link-device-nonce')).toHaveTextContent('nonce-abc');
+    // The long raw code is never drawn: it would overflow the card.
+    expect(screen.queryByTestId('link-device-nonce')).toBeNull();
+    expect(screen.getByTestId('link-device-copy')).toBeInTheDocument();
     expect(screen.queryByTestId('link-device-render-error')).toBeNull();
   });
 
-  it('shows the whole pairing code as text and copies it, for a computer that cannot scan', async () => {
+  it('copies the whole pairing code, without drawing it, for a computer that cannot scan', async () => {
     const uri = 'patch-pair://?nonce=n9&relay=wss%3A%2F%2Frelay.example.com&ch=chan&pk=key';
     vi.mocked(api.surfacePairStart).mockResolvedValue({ nonce: 'n9', expiresAt: 1, uri });
     vi.spyOn(QRCode, 'toCanvas').mockImplementation(
@@ -102,12 +104,45 @@ describe('LinkDeviceQr', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     renderWithClient();
-    await waitFor(() => expect(screen.getByTestId('link-device-nonce')).toHaveTextContent(uri));
+    await waitFor(() => expect(screen.getByTestId('link-device-copy')).toBeInTheDocument());
+    expect(screen.queryByText(uri)).toBeNull();
     expect(screen.getByTestId('link-device-copy')).toHaveTextContent('Copy code');
     screen.getByTestId('link-device-copy').click();
     expect(writeText).toHaveBeenCalledWith(uri);
     // The button answers, so the person knows it worked.
     await waitFor(() => expect(screen.getByTestId('link-device-copy')).toHaveTextContent('Copied'));
+  });
+
+  it('says so when the browser has no clipboard, instead of failing silently', async () => {
+    vi.mocked(api.surfacePairStart).mockResolvedValue({ nonce: 'n9', expiresAt: 1 });
+    vi.spyOn(QRCode, 'toCanvas').mockImplementation(
+      (_c: unknown, _t: unknown, _o: unknown, cb: unknown) =>
+        (cb as (e: Error | null) => void)(null),
+    );
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    renderWithClient();
+    await waitFor(() => expect(screen.getByTestId('link-device-copy')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('link-device-copy'));
+    await waitFor(() =>
+      expect(screen.getByTestId('link-device-copy-failed')).toHaveTextContent(
+        'Couldn’t copy — select the text',
+      ),
+    );
+    expect(screen.getByTestId('link-device-copy')).toHaveTextContent('Copy code');
+  });
+
+  it('says so when the clipboard refuses the write', async () => {
+    vi.mocked(api.surfacePairStart).mockResolvedValue({ nonce: 'n9', expiresAt: 1 });
+    vi.spyOn(QRCode, 'toCanvas').mockImplementation(
+      (_c: unknown, _t: unknown, _o: unknown, cb: unknown) =>
+        (cb as (e: Error | null) => void)(null),
+    );
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderWithClient();
+    await waitFor(() => expect(screen.getByTestId('link-device-copy')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('link-device-copy'));
+    await waitFor(() => expect(screen.getByTestId('link-device-copy-failed')).toBeInTheDocument());
   });
 
   // spec/05 § Canonical QR payload — the code is the server's to make: it knows
@@ -155,7 +190,6 @@ describe('LinkDeviceQr', () => {
         'canvas unsupported',
       ),
     );
-    expect(screen.queryByTestId('link-device-nonce')).toBeNull();
   });
 
   it('ignores a QRCode.toCanvas callback that fires after the effect was cleaned up', async () => {
@@ -241,5 +275,34 @@ describe('LinkDeviceQr — Computer', () => {
     await waitFor(() =>
       expect(screen.getByTestId('link-device-error')).toHaveTextContent('relay down'),
     );
+  });
+
+  it('makes one new code at a time once it runs out, never cancelling the one in flight', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const start = Date.now();
+    let release!: (v: { nonce: string; expiresAt: number; code: string }) => void;
+    vi.mocked(api.surfacePairStart)
+      .mockResolvedValueOnce({ nonce: 'p', expiresAt: start + 60_000 })
+      .mockResolvedValueOnce({ nonce: 'c1', expiresAt: start + 2_000, code: '7KQ–M4X' })
+      .mockReturnValueOnce(
+        new Promise((r) => {
+          release = r;
+        }),
+      );
+    renderWithClient();
+    await waitFor(() => expect(api.surfacePairStart).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId('link-device-computer'));
+    await waitFor(() =>
+      expect(screen.getByTestId('link-device-short')).toHaveTextContent('7KQ–M4X'),
+    );
+    // Past expiry, with the new code slow to arrive: ten more seconds of ticks.
+    vi.setSystemTime(start + 3_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(api.surfacePairStart).toHaveBeenCalledTimes(3);
+    release({ nonce: 'c2', expiresAt: Date.now() + 900_000, code: '9AB–CDE' });
+    await waitFor(() =>
+      expect(screen.getByTestId('link-device-short')).toHaveTextContent('9AB–CDE'),
+    );
+    vi.useRealTimers();
   });
 });

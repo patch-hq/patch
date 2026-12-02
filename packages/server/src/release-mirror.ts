@@ -215,6 +215,19 @@ export function readMirrorState(
   }
 }
 
+/** What the last scheduled check said, so the rest of the server can say why there is no release to offer. */
+let lastCheckProblem: string | null = null;
+
+/** Why the last release check failed (e.g. GitHub answered 403), or null when it succeeded or has not run. */
+export function releaseCheckProblem(): string | null {
+  return lastCheckProblem;
+}
+
+/** Test seam: forget the last check. */
+export function resetReleaseCheckProblem(): void {
+  lastCheckProblem = null;
+}
+
 /**
  * Check the channel once and mirror a newer release if there is one. Resolves to
  * the tag now mirrored, or null when there was nothing to do.
@@ -373,11 +386,14 @@ export function startReleaseMirror(
       if (channel === 'off') return;
       if (opts.hold?.()) {
         await mirrorOnce({ ...opts, channel, peekOnly: true });
+        lastCheckProblem = null;
         return;
       }
       await mirrorOnce({ ...opts, channel });
+      lastCheckProblem = null;
     } catch (err: unknown) {
-      log(`release mirror FAILED: ${err instanceof Error ? err.message : String(err)}`);
+      lastCheckProblem = err instanceof Error ? err.message : String(err);
+      log(`release mirror FAILED: ${lastCheckProblem}`);
       return;
     }
     try {

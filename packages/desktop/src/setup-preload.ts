@@ -23,7 +23,9 @@ contextBridge.exposeInMainWorld('patchSetup', {
   onProgress(cb: (message: string) => void): void {
     ipcRenderer.on('patch:setup:progress', (_e, message: string) => cb(message));
   },
-  onFail(cb: (message: string) => void): void {
-    ipcRenderer.on('patch:setup:fail', (_e, message: string) => cb(message));
+  onFail(cb: (message: string, detail?: string) => void): void {
+    ipcRenderer.on('patch:setup:fail', (_e, message: string, detail?: string) =>
+      cb(message, detail),
+    );
   },
 });

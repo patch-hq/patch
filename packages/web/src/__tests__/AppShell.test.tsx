@@ -875,9 +875,9 @@ describe('AppShell', () => {
       });
     try {
       fireEvent.keyDown(window, { key: 'n', metaKey: true, shiftKey: true });
-      await waitFor(() => expect(screen.getByTestId('new-chat-folder-pill')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('folder-invite-choose')).toBeInTheDocument());
       // Open the picker, so the folder input is in the DOM for the frame.
-      fireEvent.click(screen.getByTestId('new-chat-folder-pill'));
+      fireEvent.click(screen.getByTestId('folder-invite-choose'));
       act(() => {
         for (const cb of frames.splice(0)) cb(0);
       });
@@ -890,7 +890,7 @@ describe('AppShell', () => {
   it('⌘⇧N with no folder input in the DOM (picker closed) is a harmless no-op', async () => {
     await renderShell('/');
     fireEvent.keyDown(window, { key: 'n', metaKey: true, shiftKey: true });
-    await waitFor(() => expect(screen.getByTestId('new-chat-folder-pill')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('folder-invite-choose')).toBeInTheDocument());
     expect(screen.queryByTestId('new-chat-folder')).not.toBeInTheDocument();
   });
 
