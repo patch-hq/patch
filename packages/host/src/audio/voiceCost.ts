@@ -424,7 +424,6 @@ const ENGINE_NAMES: Record<string, string> = {
   'gemini-2.5-flash-native-audio-preview-12-2025': 'Gemini Flash',
   'gemini-3.1-flash-live-preview': 'Gemini 3.1 Flash',
   'gemini-3.8-live': 'Gemini 3.8',
-  'gemini-3.8-live-extended-thinking': 'Gemini Thinking',
   'gpt-realtime-2.1': 'OpenAI',
   'gpt-realtime-2.1-mini': 'OpenAI mini',
 };

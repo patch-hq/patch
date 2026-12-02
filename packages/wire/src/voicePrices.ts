@@ -66,7 +66,6 @@ export const VOICE_MODEL_PRICES: Readonly<Record<string, VoiceModelPrice>> = {
   'gemini-2.5-flash-native-audio-preview-12-2025': gemini(0.5, 3, 2, 12, 3),
   'gemini-3.1-flash-live-preview': gemini3Live,
   'gemini-3.8-live': gemini3Live,
-  'gemini-3.8-live-extended-thinking': gemini3Live,
   'gpt-realtime-2.1': realtimeFull(24),
   'gpt-realtime-2.1-mini': realtimeMini,
   'gpt-realtime-2': realtimeFull(24),

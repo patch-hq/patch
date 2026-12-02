@@ -17,12 +17,33 @@ import {
 } from '../src/audio/voiceCatalog.js';
 
 /** A fetch answering each path from `routes`; anything else is a 404. */
+/** A chat model's stream that answers one word, as the call's model test reads it. */
+const answers = (): Response =>
+  new Response('data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n', {
+    headers: { 'content-type': 'text/event-stream' },
+  });
+
+/** The chat endpoints a Local model's test request is sent to: each answers unless a test routes it. */
+const CHAT_PATHS = [
+  '/v1/chat/completions',
+  '/v1beta/openai/chat/completions',
+  '/openai/v1/chat/completions',
+];
+
 function fakeFetch(routes: Record<string, unknown>): CatalogFetch & { calls: string[] } {
   const calls: string[] = [];
   const fn = (async (url: string, init: RequestInit) => {
     const u = new URL(url);
     calls.push(`${u.pathname}${u.search} ${JSON.stringify(init.headers)}`);
-    const body = routes[`${u.pathname}${u.search}`] ?? routes[u.pathname];
+    const route = routes[`${u.pathname}${u.search}`] ?? routes[u.pathname];
+    if (typeof route === 'function') return (route as (init: RequestInit) => Response)(init);
+    if (route === undefined && CHAT_PATHS.includes(u.pathname)) return answers();
+    if (route === undefined && u.pathname === '/v1/messages') {
+      return new Response(
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"OK"}}\n\n',
+      );
+    }
+    const body = route;
     if (body === undefined) return new Response('nope', { status: 404 });
     if (body instanceof Response) return body;
     return Response.json(body);
@@ -36,7 +57,6 @@ describe('every call model Settings offers has a price', () => {
     'gemini-2.5-flash-native-audio-preview-12-2025',
     'gemini-3.1-flash-live-preview',
     'gemini-3.8-live',
-    'gemini-3.8-live-extended-thinking',
   ];
   const pricedOpenai = [
     'gpt-realtime-2.1',
@@ -81,7 +101,7 @@ describe('readVoiceCatalog', () => {
       '/v1beta/models?pageSize=1000': {
         models: [
           {
-            name: 'models/gemini-3.8-live-extended-thinking',
+            name: 'models/gemini-3.1-flash-live-preview',
             displayName: 'Live B',
             supportedGenerationMethods: ['bidiGenerateContent'],
           },
@@ -102,7 +122,7 @@ describe('readVoiceCatalog', () => {
     const read = await readVoiceCatalog('gemini', 'g-key', { fetchImpl });
     expect(read.models).toEqual([
       { id: 'models/gemini-3.8-live', label: 'Live A' },
-      { id: 'models/gemini-3.8-live-extended-thinking', label: 'Live B' },
+      { id: 'models/gemini-3.1-flash-live-preview', label: 'Live B' },
     ]);
     expect(read.voices?.map((v) => v.id)).toEqual([...GEMINI_VOICES]);
     expect(fetchImpl.calls[0]).toContain('"x-goog-api-key":"g-key"');
@@ -347,6 +367,7 @@ describe('readVoiceCatalog', () => {
         { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
         { id: 'claude-haiku-4-5', label: 'claude-haiku-4-5' },
       ],
+      unavailableLocalModels: [],
     });
     expect(fetchImpl.calls[0]).toContain('"x-api-key":"a-key"');
     expect(fetchImpl.calls[0]).toContain('"anthropic-version"');
@@ -386,6 +407,7 @@ describe('VoiceCatalogStore', () => {
         models: [{ id: 'gpt-realtime', label: 'gpt-realtime' }],
         speechModels: [],
         localModels: [],
+        unavailableLocalModels: [],
         voices: OPENAI_VOICES.map((v) => ({ id: v, label: v })),
         speechVoices: OPENAI_TTS_VOICES.map((v) => ({ id: v, label: v })),
         at: 42,
@@ -465,11 +487,11 @@ describe('voiceAgentChoiceRefusal', () => {
       ).toBeNull();
     });
 
-    test('a model the provider no longer lists is refused, naming it', () => {
+    test('a model the provider no longer lists is refused, naming the setting and the model', () => {
       expect(
         voiceAgentChoiceRefusal(local('claude-haiku-5-5', 'anthropic'), { at: 1, localModels: [] }),
       ).toBe(
-        "The Local voice agent's model claude-haiku-5-5 is no longer offered by Anthropic. Choose another in Settings → Voice calls.",
+        'The saved Thinking model, Claude Haiku 5.5, is unavailable: Anthropic no longer lists it. Choose another in Settings → Voice calls → Thinking model.',
       );
     });
 
@@ -482,10 +504,134 @@ describe('voiceAgentChoiceRefusal', () => {
       ).toBeNull();
       expect(voiceAgentChoiceRefusal(local('gpt-5.4-nano'), undefined)).toBeNull();
       expect(voiceAgentChoiceRefusal(local('gpt-5.4-nano'), { at: 1, localModels: [] })).toMatch(
-        /gpt-5.4-nano is no longer offered by OpenAI/,
+        /GPT-5.4 Nano, is unavailable: OpenAI no longer lists it/,
       );
       expect(voiceAgentChoiceRefusal(local('gpt-6-luna'), undefined)).toBeNull();
       expect(voiceAgentChoiceRefusal(local('gpt-6-luna'), { at: 1, error: 'x' })).toBeNull();
     });
+  });
+});
+
+describe('the Local models a call can use are the ones that answer a test request', () => {
+  const refuse = (status: number, message: string) => (): Response =>
+    Response.json([{ error: { code: status, message, status: 'X' } }], { status });
+  const textModels = (...ids: string[]) => ({
+    models: ids.map((id) => ({
+      name: `models/${id}`,
+      displayName: id,
+      supportedGenerationMethods: ['generateContent'],
+    })),
+  });
+
+  test('a model the provider closed, or gave this plan none of, is set apart with its reason; a busy one stays', async () => {
+    const asked: string[] = [];
+    const read = await readVoiceCatalog('gemini', 'g', {
+      fetchImpl: fakeFetch({
+        '/v1beta/models?pageSize=1000': textModels(
+          'gemini-2.5-flash',
+          'gemini-4-carbon',
+          'gemini-3.8-flash',
+          'gemini-3.5-flash-lite',
+        ),
+        '/v1beta/openai/chat/completions': (init: RequestInit) => {
+          const body = JSON.parse(String(init.body)) as {
+            model: string;
+            reasoning_effort?: string;
+          };
+          asked.push(`${body.model}:${body.reasoning_effort ?? '-'}`);
+          if (body.model === 'gemini-2.5-flash') {
+            return refuse(
+              404,
+              'This model models/gemini-2.5-flash is no longer available to new users.',
+            )();
+          }
+          if (body.model === 'gemini-4-carbon') {
+            return refuse(
+              429,
+              'You exceeded your current quota, please check your plan and billing details.\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-carbon',
+            )();
+          }
+          if (body.model === 'gemini-3.8-flash') {
+            return refuse(503, 'This model is currently experiencing high demand.')();
+          }
+          return answers();
+        },
+      }),
+    });
+    expect(read.localModels?.map((m) => m.id).sort()).toEqual([
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+    ]);
+    expect(read.unavailableLocalModels).toEqual([
+      {
+        id: 'gemini-2.5-flash',
+        label: 'gemini-2.5-flash',
+        reason: 'This model models/gemini-2.5-flash is no longer available to new users.',
+      },
+      {
+        id: 'gemini-4-carbon',
+        label: 'gemini-4-carbon',
+        reason:
+          "This account's plan includes none of it. You exceeded your current quota, please check your plan and billing details.",
+      },
+    ]);
+    // The test request is the call's own: a priced model is asked at its reasoning effort.
+    expect(asked).toContain('gemini-3.5-flash-lite:minimal');
+  });
+
+  test('the account out of credits says nothing about a model: every model stays', async () => {
+    const read = await readVoiceCatalog('openai', 'o', {
+      fetchImpl: fakeFetch({
+        '/v1/models': { data: [{ id: 'gpt-6-luna' }, { id: 'gpt-5.4-nano' }] },
+        '/v1/chat/completions': () =>
+          Response.json(
+            { error: { message: 'You have no credits remaining.', code: 'insufficient_quota' } },
+            { status: 429 },
+          ),
+      }),
+    });
+    expect(read.localModels?.map((m) => m.id).sort()).toEqual(['gpt-5.4-nano', 'gpt-6-luna']);
+    expect(read.unavailableLocalModels).toEqual([]);
+  });
+
+  test('a model that answers with its reasoning as text is set apart: a call would read it aloud', async () => {
+    const read = await readVoiceCatalog('gemini', 'g', {
+      fetchImpl: fakeFetch({
+        '/v1beta/models?pageSize=1000': textModels('gemma-4-31b-it'),
+        '/v1beta/openai/chat/completions': () =>
+          new Response('data: {"choices":[{"delta":{"content":"<thought>The user"}}]}\n\n'),
+      }),
+    });
+    expect(read.localModels).toEqual([]);
+    expect(read.unavailableLocalModels?.[0]?.reason).toMatch(/reasoning as text/);
+  });
+
+  test('a saved model whose test was refused is refused at the call with the provider’s reason', () => {
+    const agent = {
+      ...DEFAULT_VOICE_AGENT,
+      provider: 'local' as const,
+      setups: {
+        ...DEFAULT_VOICE_AGENT.setups,
+        local: {
+          ...DEFAULT_VOICE_AGENT.setups.local,
+          model: { provider: 'gemini' as const, id: 'gemini-2.5-flash' },
+        },
+      },
+    };
+    expect(
+      voiceAgentChoiceRefusal(agent, {
+        at: 1,
+        localModels: [],
+        unavailableLocalModels: [
+          {
+            id: 'gemini-2.5-flash',
+            label: 'Gemini 2.5 Flash',
+            reason: 'This model is no longer available to new users',
+          },
+        ],
+      }),
+    ).toBe(
+      'The saved Thinking model, Gemini 2.5 Flash, is unavailable: This model is no longer available to new users. Choose another in Settings → Voice calls → Thinking model.',
+    );
   });
 });

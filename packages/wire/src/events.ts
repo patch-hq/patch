@@ -677,8 +677,8 @@ export const QUESTION_EXPIRY_SECONDS_DEFAULT = 600;
 
 /** The small-job model list a fresh account starts with (spec/02 § Small jobs). */
 export const DEFAULT_SMALL_JOB_MODELS: readonly string[] = [
-  'claude-haiku-4-5-20251001',
-  'claude-sonnet-4-5',
+  'claude-haiku-5-5',
+  'claude-sonnet-5-5',
 ];
 
 /**

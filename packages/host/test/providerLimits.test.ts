@@ -49,15 +49,31 @@ describe('providerLimitFrom — one mapping for every provider', () => {
     ).toBeNull();
     expect(providerLimitFrom('openai', { errorCode: 'session_expired' })).toBeNull();
   });
+  test('Gemini: a named per-model quota (a busy minute, a day, a model not on the plan) is not out of credits', () => {
+    const quota = (metric: string, limit: number): string =>
+      'You exceeded your current quota, please check your plan and billing details. ' +
+      `* Quota exceeded for metric: generativelanguage.googleapis.com/${metric}, limit: ${limit}, model: gemini-x`;
+    for (const text of [
+      quota('generate_content_free_tier_requests', 3),
+      quota('generate_content_free_tier_requests', 0),
+    ]) {
+      expect(
+        providerLimitFrom('gemini', { status: 429, errorCode: 'RESOURCE_EXHAUSTED', text }),
+      ).toBeNull();
+    }
+  });
+
   test('Gemini: RESOURCE_EXHAUSTED; any other close is not', () => {
     expect(
       providerLimitFrom('gemini', { wsCode: 1011, text: 'RESOURCE_EXHAUSTED: quota' }),
     ).toEqual({
       provider: 'gemini',
     });
-    expect(providerLimitFrom('gemini', { text: 'Quota exceeded for metric' })).toEqual({
-      provider: 'gemini',
-    });
+    expect(
+      providerLimitFrom('gemini', {
+        text: 'Your prepayment credits are depleted. Please go to AI Studio to manage your billing.',
+      }),
+    ).toEqual({ provider: 'gemini' });
     expect(providerLimitFrom('gemini', { wsCode: 1011, text: 'internal error' })).toBeNull();
   });
   test('one provider’s words are not another’s', () => {

@@ -17,6 +17,15 @@ import type { DeclaredTool } from './voiceAgentCall.js';
 
 export class CascadeModelError extends Error {
   override readonly name = 'CascadeModelError';
+  /** The provider's HTTP status and own words, when it refused the request. */
+  readonly refusal: { status: number; said: string } | undefined;
+  constructor(
+    message: string,
+    opts: ErrorOptions & { refusal?: { status: number; said: string } } = {},
+  ) {
+    super(message, opts.cause === undefined ? undefined : { cause: opts.cause });
+    this.refusal = opts.refusal;
+  }
 }
 
 /** One message of the conversation the text model is given. */
@@ -114,6 +123,7 @@ async function refusal(provider: KeyedLocalProvider, res: Response): Promise<nev
   });
   throw new CascadeModelError(
     `${provider} chat failed: HTTP ${res.status}${detail ? `: ${detail}` : ''}`,
+    { refusal: { status: res.status, said: detail } },
   );
 }
 
