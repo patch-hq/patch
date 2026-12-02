@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.6',
+  version: '0.2.13',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -121,7 +121,11 @@ const config: ExpoConfig = {
   // service's JS bridge takes the chat's title and the call's start; this JS
   // must not reach a 0.2.11 APK. 0.2.6 (same runtime: the JS bridge is
   // unchanged) gates CallStyle on Android 12+ and restores the minSdk.
-  runtimeVersion: '0.2.12',
+  //
+  // 0.2.13: read aloud plays the host's AI voice through an expo-video media
+  // session (notification and lock-screen controls); its native module is not
+  // in a 0.2.12 APK, so this JS must not reach one by OTA.
+  runtimeVersion: '0.2.13',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -209,6 +213,7 @@ const config: ExpoConfig = {
     ],
   },
   plugins: [
+    ['expo-video', { supportsBackgroundPlayback: true, supportsPictureInPicture: false }],
     'expo-router',
     [
       // Pin the Android Kotlin toolchain to 1.9.24 — the version

@@ -35,10 +35,16 @@ export interface ChatMenuState {
   noTasks?: boolean;
   /** Read-everything mode is on for this device. */
   readAll?: boolean;
+  /** Read-aloud speed; when given, the menu offers a control to change it. */
+  readRate?: number;
 }
+
+/** Label prefix of the read-aloud speed item; the speed follows it. */
+export const READ_SPEED_PREFIX = 'Reading speed ';
 
 export function chatKebabItems(chatId: string, state: ChatMenuState): string[] {
   const items = ['New chat', state.readAll ? 'Stop reading everything' : 'Read everything aloud'];
+  if (state.readRate !== undefined) items.push(`${READ_SPEED_PREFIX}${state.readRate}×`);
   if (!isReadOnlyMirrorThread(chatId)) items.push('Call', 'Tools', 'Documents');
   if (state.noTasks) items.push('Add tasks');
   if (!isReadOnlyMirrorThread(chatId)) items.push('Loop or wake…');

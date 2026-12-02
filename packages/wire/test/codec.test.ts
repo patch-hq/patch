@@ -1549,6 +1549,20 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     mime: 'image/png',
     data: 'iVBORw0KGgo=',
   },
+  'patch.tts.request': {
+    type: 'patch.tts.request',
+    requestId: 't1',
+    hostId: 'host-a',
+    text: 'Read this aloud.',
+  },
+  'patch.tts.response': {
+    type: 'patch.tts.response',
+    requestId: 't1',
+    hostId: 'host-a',
+    ok: true,
+    mime: 'audio/wav',
+    data: 'UklGRg==',
+  },
   'patch.chat_move.request': {
     type: 'patch.chat_move.request',
     requestId: 'cm1',
