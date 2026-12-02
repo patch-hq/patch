@@ -32,4 +32,16 @@ describe('sleepGuard', () => {
     g.acquire();
     expect(spawn).toHaveBeenCalledTimes(2);
   });
+
+  it('holds -s for the daemon life once, and not off macOS', () => {
+    const { spawn } = fake();
+    const g = createSleepGuard({ logger, platform: 'darwin', pid: 7, spawn });
+    g.holdWhilePluggedIn();
+    g.holdWhilePluggedIn();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn).toHaveBeenCalledWith('/usr/bin/caffeinate', ['-s', '-w', '7']);
+    const off = fake();
+    createSleepGuard({ logger, platform: 'linux', spawn: off.spawn }).holdWhilePluggedIn();
+    expect(off.spawn).not.toHaveBeenCalled();
+  });
 });
