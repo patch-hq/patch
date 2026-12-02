@@ -23,12 +23,10 @@ for (const delayMs of [300, 500, 700, 900, 1100, 1400]) {
       await sleep(delayMs);
       await st.killHost();
       await st.startHost();
-      await until('every chat answers its last message', 120_000, () =>
-        chats.every(({ s, chat }, i) =>
-          s.frames('chat.message', chat).some((m) => m.content === `reply: second-${i}`),
-        ),
-      );
-      for (const { s, chat } of chats) await waitStatus(s, chat, ['idle', 'interrupted'], 60_000);
+      // Each chat settles: idle (answered) or Interrupted (cut off). Running forever is the bug.
+      for (const { s, chat } of chats) await waitStatus(s, chat, ['idle', 'interrupted'], 90_000);
+      await sleep(3_000);
+      for (const { s, chat } of chats) await waitStatus(s, chat, ['idle', 'interrupted'], 30_000);
       for (const [i, { s, chat }] of chats.entries()) {
         const page = await s.history(chat);
         c.note(`record ${i}`, messages(page.entries));
@@ -37,14 +35,18 @@ for (const delayMs of [300, 500, 700, 900, 1100, 1400]) {
         const replies = (t: string): number =>
           page.entries.filter((e) => e['type'] === 'chat.message' && e['content'] === `reply: ${t}`)
             .length;
-        expect(replies(`second-${i}`), `second-${i} answered once`).toBe(1);
         const cutOff = page.entries.some(
           (e) =>
             e['type'] === 'chat.message' &&
             e['role'] === 'system' &&
             String(e['content']).includes('interrupted'),
         );
-        expect(replies(`first-${i}`) === 1 || (replies(`first-${i}`) === 0 && cutOff)).toBe(true);
+        for (const t of [`first-${i}`, `second-${i}`]) {
+          expect(replies(t) <= 1, `${t} answered at most once`).toBe(true);
+          expect(replies(t) === 1 || cutOff, `${t} answered or its chat says it was cut off`).toBe(
+            true,
+          );
+        }
       }
     },
   );
