@@ -182,8 +182,9 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     await daemon.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     await tick(200);
 
-    // One request from the user, three turns — they hear about it once, not per item.
-    expect(settledOrigins(events, chatId)).toEqual(['user', 'machine', 'machine']);
+    // One request from the user, three turns: the chat never reads idle between
+    // them, so it settles once, as the machine turn that finished the list.
+    expect(settledOrigins(events, chatId)).toEqual(['machine']);
   });
 
   it("an agent's send_to lands as a machine turn in the receiving chat", async () => {

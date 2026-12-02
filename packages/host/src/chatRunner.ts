@@ -2533,7 +2533,15 @@ export class Daemon {
     // turn its process left open.
     this.chatLog.onRecord((chatId, record) => {
       this.sendTurnBoundary(chatId, record);
-      if (record.rec.k === 'turn.start') this.owed.turnStarted(chatId);
+      if (record.rec.k === 'turn.start') {
+        this.owed.turnStarted(chatId);
+        this.failures.delete(chatId);
+      }
+      if (record.rec.k === 'turn.end') {
+        if (record.rec.outcome === 'failed' && record.rec.error) {
+          this.failures.set(chatId, record.rec.error);
+        } else this.failures.delete(chatId);
+      }
       if (record.rec.k === 'turn.start' || record.rec.k === 'turn.end') this.emitFacts(chatId);
       this.sendSideBranchEntry(chatId, record);
     });
@@ -17086,6 +17094,9 @@ export class Daemon {
     this.emit(ev);
   }
 
+  /** How each chat's last turn failed, until the next turn starts. */
+  private readonly failures = new Map<string, { code: string; message: string }>();
+
   /**
    * What this host holds for a chat that decides its status (spec/12 § Chat
    * status), stated whole from its own records: the log's open turns, the
@@ -17115,9 +17126,10 @@ export class Daemon {
       interrupted: this.owed.isInterrupted(chatId),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       failed:
-        s.activity === 'errored' && s.lastError
+        this.failures.get(chatId) ??
+        (s.activity === 'errored' && s.lastError
           ? { code: s.lastError.code, message: s.lastError.message }
-          : null,
+          : null),
       accountId: this.runningOnAccount.get(chatId) ?? null,
     };
   }
