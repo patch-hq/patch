@@ -279,7 +279,8 @@ describe('speech in the voice ledger', () => {
       at: now,
       usd: speechCostUsd(ELEVENLABS_LIVE_MODEL, 600),
     });
-    const expected = 600 * 0.5 * (5 / 30_000);
+    // Flash: half a credit a character at $0.08 per 1,000 credits, $0.04 per 1,000 characters.
+    const expected = 600 * (0.04 / 1_000);
     const t = createVoiceLedger(path).totals(now);
     expect(t.monthCalls).toBe(0);
     expect(t.monthUsd).toBeCloseTo(expected, 8);
