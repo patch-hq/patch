@@ -23,10 +23,16 @@ for (const delayMs of [300, 500, 700, 900, 1100, 1400]) {
       await sleep(delayMs);
       await st.killHost();
       await st.startHost();
-      // Each chat settles: idle (answered) or Interrupted (cut off). Running forever is the bug.
-      for (const { s, chat } of chats) await waitStatus(s, chat, ['idle', 'interrupted'], 90_000);
-      await sleep(3_000);
-      for (const { s, chat } of chats) await waitStatus(s, chat, ['idle', 'interrupted'], 30_000);
+      // Each chat settles: its last message answered, or Interrupted (cut off). Running
+      // or idle with nothing said is the bug.
+      await until('every chat answered or Interrupted', 120_000, () =>
+        chats.every(
+          ({ s, chat }, i) =>
+            s.frames('chat.message', chat).some((m) => m.content === `reply: second-${i}`) ||
+            s.status(chat) === 'interrupted',
+        ),
+      );
+      await sleep(2_000);
       for (const [i, { s, chat }] of chats.entries()) {
         const page = await s.history(chat);
         c.note(`record ${i}`, messages(page.entries));
