@@ -58,10 +58,12 @@ The decisions agreed for Patch's storage, provider, restart, account, loading an
 
 ### Status
 
-32. The server alone decides a chat's status. Hosts report facts (turn started, turn ended with outcome, question pending or answered, host connected or gone), accounts report their state, and the server derives one status per chat.
+32. The server alone decides a chat's status. Every fact behind it has exactly one owner, and anyone else holding it is sent its current value, never a change to add up. The host owns what is happening on the host: for each chat, the turn running (if any), open questions and permission requests, a turn owed after a limit, a retry in progress, and whether the last turn was interrupted. It sends that as one whole snapshot per chat whenever any of it changes, and the snapshot of every chat it holds work for when it attaches; a chat left out is at rest. The server replaces its copy with each snapshot. The server owns what only it can know: messages held for an away host, whether a host is away, and account state. Turn and request events are kept for the chat's record and notifications, not to work out status.
 33. The statuses are: idle, running, waiting for the user, queued for an offline host, host restarting, host offline, interrupted, paused until a reset, waiting for sign-in, and failed (with reason). Snoozed, archived and pinned are user flags, kept apart from status.
 34. The server enforces the allowed transitions. A host going silent mid-turn makes the chat "host offline", never a stale "running" or a false "failed".
 35. Surfaces display the status the server sends and store it with their copy of the chat; they never derive it.
+36. The server owns the only queue of messages waiting to start. A host holds at most the turn it is running and one turn owed after a limit; it keeps no queue of its own.
+37. A refactor is judged by its principles as well as its behaviour. Each change is checked, by an agent other than its builder, that no fact gained a second owner, that nothing handles a single scenario, and that production code shrank; a change that grows says why, and each slice as a whole ends smaller than it began.
 
 ## Build order
 
