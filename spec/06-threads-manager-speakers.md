@@ -242,8 +242,10 @@ asks the server for a draft (`GET /api/manager/home/draft?hostId=`): the thread'
 recent conversation, the last `managerContextWindow` messages, which the user
 edits or clears before confirming (`PUT /api/manager/home` `{hostId, message}`).
 
-The server records the change, sends `host.set_manager` naming the new home to
-every host, and sends the new home `host.manager_handover`. The new home creates
+The server records the change, puts both threads on the new home in the chat
+list (the host that calls, voice devices and messages for them are routed to),
+sends `host.set_manager` naming the new home to every host, and sends the new
+home `host.manager_handover`. The new home creates
 the threads and carries each one's record on under the same chat id from the
 server's high-water mark for it (`nextSeqs`, by thread id; without it the server
 would refuse the new home's entries as clashing with ones it holds). In the
@@ -251,7 +253,8 @@ Manager it writes a divider ("Home moved · A to B") into the transcript and sen
 `message` as an ordinary message. The provider session
 stays on the old host, so the new one starts fresh and nothing reaches the model
 unseen. A host that was away when told is told again when it attaches and acts on
-each change once (`epoch`). The old home stops writing the threads, or does when
+each change once (`epoch`, compared for equality with the last one it acted
+on, never as an order). The old home stops writing the threads, or does when
 it next attaches, and keeps its copy of the thread folders where they were.
 
 A replay of the Manager is answered from the server's record; nothing stitches

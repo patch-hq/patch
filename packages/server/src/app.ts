@@ -754,6 +754,12 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     sendTo: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
     registeredHostIds: () => registry.registeredHostIds(),
     onChanged: () => wsHub.republishAllHosts(),
+    rehomeThread: (chatId, hostId) => {
+      const row = chatRegistry.get(chatId);
+      if (!row) return;
+      const state = chatRegistry.rehome(chatId, hostId, row.folder);
+      if (state) wsHub.broadcastChatState(state);
+    },
     currentFolder: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).managerFolder,
     resetFolder: () => {
       if (!accountSettings) throw new Error('account settings are not configured');
