@@ -28,6 +28,11 @@ export interface ManagerHomeDeps {
   registeredHostIds: () => string[];
   /** Tell every surface the roster changed. */
   onChanged: () => void;
+  /**
+   * Put a special thread's chat row on its new home: the row's host is what
+   * routes calls, voice devices and messages to the thread, and what lists show.
+   */
+  rehomeThread: (chatId: string, hostId: string) => void;
   /** The Manager folder (`''` is the default). */
   currentFolder?: () => string;
   /** Put the Manager folder back to the default: a folder is a path on one host. */
@@ -73,6 +78,8 @@ export class ManagerHome {
       message,
       ...(folder !== '' ? { folderReset: folder } : {}),
     });
+    for (const chatId of Object.values(SPECIAL_THREAD_IDS))
+      this.deps.rehomeThread(chatId, toHostId);
     const setManager: WireEvent = { type: 'host.set_manager', hostId: toHostId };
     // The old home stops running the Manager before the folder goes back to
     // the default, so it never moves its copy on the way out; the new home

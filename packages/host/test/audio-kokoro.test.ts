@@ -112,6 +112,7 @@ describe('createFollowingKokoro (the engine follows its component)', () => {
           id: 'kokoro',
           listVoices: () => real.listVoices(),
           synthesize: (...a) => real.synthesize(...a),
+          openReply: (...a) => real.openReply(...a),
           isReady: () => real.isReady(),
           close: async () => {
             closed.push(kind);

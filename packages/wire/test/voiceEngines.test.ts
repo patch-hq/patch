@@ -300,6 +300,12 @@ describe('the Local voice agent setting', () => {
     expect(localModelOf({ ...local, model: { provider: 'openai', id: 'gpt-nope' } })).toBeNull();
   });
 
+  test('no Gemini model is asked to stop thinking: Gemini 3 refuses `none` as an invalid argument', () => {
+    const gemini = LOCAL_MODELS.filter((m) => m.provider === 'gemini');
+    expect(gemini.length).toBeGreaterThan(0);
+    for (const m of gemini) expect(m.reasoningEffort).not.toBe('none');
+  });
+
   test('the voice is the text to speech engine’s, for tones and the call', () => {
     const agent = {
       ...DEFAULT_VOICE_AGENT,

@@ -178,6 +178,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     val intent =
       Intent(ctx, VoiceAudioService::class.java).apply {
         this.action = action
+        putExtra(VoiceAudioService.EXTRA_FIRST_START, firstStart)
         putExtra(VoiceAudioService.EXTRA_CHAT, state.getString("chatId"))
         putExtra(VoiceAudioService.EXTRA_TITLE, state.getString("title"))
         putExtra(VoiceAudioService.EXTRA_STARTED_AT, state.getDouble("startedAt").toLong())
@@ -186,6 +187,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
         putExtra(VoiceAudioService.EXTRA_PAUSED, state.getBoolean("paused"))
         putExtra(VoiceAudioService.EXTRA_TRANSIENT_FOCUS, state.getBoolean("transientFocus"))
         putExtra(VoiceAudioService.EXTRA_COST, state.getString("cost"))
+        putExtra(VoiceAudioService.EXTRA_LINE, state.getString("line"))
       }
     // Only the first start promotes the service to the foreground. An update goes
     // to a service that is already foreground — which makes this app count as in
@@ -201,7 +203,8 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   /**
    * Start the service for a call. `state` is the session as the notification
    * shows it: the chat (`chatId`, and its `title` as the caller), when the call
-   * began (`startedAt`), `mode`, `muted`, `paused`, `cost`, and `transientFocus`
+   * began (`startedAt`), `mode`, `muted`, `paused`, `cost`, `line` (what the
+   * line is doing when it is not simply live), and `transientFocus`
    * — AUDIOFOCUS_GAIN_TRANSIENT rather than GAIN, for a call answered on its own
    * for an agent: other playback pauses for it and resumes when it ends.
    */

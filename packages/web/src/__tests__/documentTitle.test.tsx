@@ -59,6 +59,11 @@ describe('documentTitleFor (pure derivation)', () => {
       'fix layout — bus — patch',
     );
     expect(documentTitleFor('c1', '/home/tom/projects/bus', '  ')).toBe('bus — patch');
+    // A call live on this window leads the title, wherever the user is.
+    expect(documentTitleFor('c1', '/home/tom/projects/bus', 'fix layout', 'On call')).toBe(
+      'On call · fix layout — bus — patch',
+    );
+    expect(documentTitleFor(null, undefined, null, 'Lost contact')).toBe('Lost contact · patch');
   });
 
   it('falls back to plain "patch" when there is no active chat', () => {

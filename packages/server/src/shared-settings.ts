@@ -88,6 +88,8 @@ const HOST_HELD_KEYS = [
   'elevenLabsVoice',
   'openaiVoice',
   'geminiVoice',
+  'deepgramVoice',
+  'deepinfraVoice',
   'elevenLabsModel',
   'permissionModeDefault',
   'chatNameInterval',

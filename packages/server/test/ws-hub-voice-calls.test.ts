@@ -210,6 +210,49 @@ describe('WS hub — live voice calls', () => {
       await client.close();
     });
 
+    it("for a call still connecting (not yet live) is told to the chat's host", async () => {
+      built.chatRegistry.observe({
+        type: 'chat.spawned',
+        chatId: 'c1',
+        hostId: 'd1',
+        folder: '/tmp/x',
+      } as never);
+      const { client } = await connect();
+      const answered = client.waitFor('voice.call_ended');
+      client.send(END as never);
+      await answered;
+      expect(hostLink.sent.filter((f) => f.event.type === 'voice.end_call_request')).toEqual([
+        expect.objectContaining({ hostId: 'd1', event: expect.objectContaining(END) }),
+      ]);
+      await client.close();
+    });
+
+    it('a call its host announces after it was ended is kept off the surfaces and ended again', async () => {
+      built.chatRegistry.observe({
+        type: 'chat.spawned',
+        chatId: 'c1',
+        hostId: 'd1',
+        folder: '/tmp/x',
+      } as never);
+      const { client } = await connect();
+      const answered = client.waitFor('voice.call_ended');
+      client.send(END as never);
+      await answered;
+      hostLink.sent.length = 0;
+      hostLink.emit({ type: 'voice.call', ...CALL, active: true });
+      await settle();
+      expect(hostLink.sent.filter((f) => f.event.type === 'voice.end_call_request')).toEqual([
+        expect.objectContaining({
+          hostId: 'd1',
+          event: expect.objectContaining({ sessionId: 'sess-1', chatId: 'c1' }),
+        }),
+      ]);
+      const late = await connect();
+      expect(late.greeting.calls).toEqual([]);
+      await late.client.close();
+      await client.close();
+    });
+
     it('for a call no host holds is only answered', async () => {
       const { client } = await connect();
       const answered = client.waitFor('voice.call_ended');

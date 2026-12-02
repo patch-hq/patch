@@ -129,6 +129,8 @@ export class CallLine {
   private startRetried = false;
   private downSince = 0;
   private lastLiveSessionId: string | null = null;
+  /** The session the first dial opened, before any attempt was live (see `dialled`). */
+  private dialledSessionId: string | null = null;
   private ackTimer: unknown = null;
   private redialTimer: unknown = null;
   private windowTimer: unknown = null;
@@ -176,9 +178,25 @@ export class CallLine {
     return this.state;
   }
 
-  /** The session the call was last live on; null before the first ack. */
+  /**
+   * The session to end when the call ends: the one it was last live on, or,
+   * before any attempt was live, the one the first dial opened. A call that
+   * fails or is hung up while connecting may already have a session on the
+   * host, and that session must end with it rather than be held for a resume
+   * nobody will make. Null only before the first dial has a session.
+   */
   get sessionId(): string | null {
-    return this.lastLiveSessionId;
+    return this.lastLiveSessionId ?? this.dialledSessionId;
+  }
+
+  /**
+   * `attempt`'s session id, known from the moment the surface has one (its
+   * token), before the host acknowledges it. Reported even when the attempt has
+   * just been written off, since the host may still have opened it.
+   */
+  dialled(attempt: number, sessionId: string): void {
+    if (attempt !== this.cur.n) return;
+    if (this.lastLiveSessionId === null) this.dialledSessionId = sessionId;
   }
 
   /** The attempt now being dialled or live. */
@@ -499,4 +517,20 @@ export class CallLine {
     this.clear('windowTimer');
     this.clear('silenceTimer');
   }
+}
+
+/**
+ * What a call's notification says about its line when it is not simply live:
+ * the same words as the call bar (`Connecting…`, `Lost contact`). Null when
+ * the line is live, or the call is paused (which says so itself).
+ */
+export function lineStatusText(line: {
+  paused: boolean;
+  reconnecting: boolean;
+  connecting: boolean;
+}): string | null {
+  if (line.paused) return null;
+  if (line.reconnecting) return 'Lost contact';
+  if (line.connecting) return 'Connecting…';
+  return null;
 }

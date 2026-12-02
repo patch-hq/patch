@@ -65,7 +65,52 @@ check(
 
 check(
   'O3',
-  "host back after being offline: statuses return and a 'host was offline' entry is in the chat record",
+  "host back after a real outage: statuses return and one 'host was offline' entry is in the chat record",
+  TODOIST.hostOffline,
+  async (c) => {
+    const { st } = c;
+    const { s, chat } = await c.newChat();
+    await sendAndSettle(s, chat, 'warm up', 'L0');
+    await st.killHost();
+    await waitStatus(s, chat, 'host_offline', 30_000);
+    await sleep(65_000); // a drop under a minute writes no line (O3c)
+    await st.startHost();
+    await waitStatus(s, chat, 'idle', 45_000);
+    await sleep(1_500);
+    const page = await s.history(chat);
+    const offlineLines = mentioning(page.entries, /was offline/i);
+    c.note('status run', s.statusRun(chat));
+    c.note("entries mentioning 'was offline'", offlineLines);
+    expect(s.statusRun(chat).at(-1)).toBe('idle');
+    expect(offlineLines.length, "exactly one 'host was offline' entry in the record").toBe(1);
+  },
+);
+
+check(
+  'O3b',
+  "an announced restart writes no 'host was offline' entry",
+  TODOIST.hostOffline,
+  async (c) => {
+    const { st } = c;
+    const { s, chat } = await c.newChat();
+    await sendAndSettle(s, chat, 'warm up', 'L0');
+    await st.stopHostGraceful();
+    await waitStatus(s, chat, 'host_restarting', 10_000);
+    await sleep(65_000); // as long as the real outage in O3, but announced
+    await st.startHost();
+    await waitStatus(s, chat, 'idle', 45_000);
+    await sleep(1_500);
+    const page = await s.history(chat);
+    const offlineLines = mentioning(page.entries, /was offline/i);
+    c.note('status run', s.statusRun(chat));
+    expect(s.statusRun(chat)).not.toContain('host_offline');
+    expect(offlineLines, "no 'host was offline' entry").toEqual([]);
+  },
+);
+
+check(
+  'O3c',
+  "a drop under a minute writes no 'host was offline' entry",
   TODOIST.hostOffline,
   async (c) => {
     const { st } = c;
@@ -78,10 +123,8 @@ check(
     await waitStatus(s, chat, 'idle', 45_000);
     await sleep(1_500);
     const page = await s.history(chat);
-    const offlineLines = mentioning(page.entries, /offline/i);
+    const offlineLines = mentioning(page.entries, /was offline/i);
     c.note('status run', s.statusRun(chat));
-    c.note("entries mentioning 'offline'", offlineLines);
-    expect(s.statusRun(chat).at(-1)).toBe('idle');
-    expect(offlineLines.length, "a 'host was offline' entry in the record").toBeGreaterThan(0);
+    expect(offlineLines, "no 'host was offline' entry").toEqual([]);
   },
 );

@@ -81,7 +81,11 @@ describe('quota reserve', () => {
     const fetchImpl = vi.fn(async () => okResponse('hi')) as unknown as typeof fetch;
     let now = 0;
     const w = backend(fetchImpl, () => now);
-    for (let i = 0; i < 12; i++) await w.transcribe(PCM, { priority: 'partial' });
+    // Partials are paced, so step the clock past the spacing between each one.
+    for (let i = 0; i < 12; i++) {
+      if (i > 0) now += 5_001;
+      await w.transcribe(PCM, { priority: 'partial' });
+    }
     await expect(w.transcribe(PCM, { priority: 'partial' })).rejects.toBeInstanceOf(
       PartialBudgetExhaustedError,
     );

@@ -597,3 +597,56 @@ describe('a dropped line that is replaced by a fresh dial', () => {
     expect(sent[0]!.entries[0]).toMatchObject({ sessionId: 's1', reason: 'connection_closed' });
   });
 });
+
+describe('the session the call ends', () => {
+  test('is unknown until the first dial has a session', () => {
+    line.start();
+    expect(line.sessionId).toBeNull();
+  });
+
+  test('is the dialled session while connecting, so a call that fails there ends it on the host', () => {
+    line.start();
+    line.dialled(1, 's1');
+    expect(line.sessionId).toBe('s1');
+    clock.advance(CALL_ACK_TIMEOUT_MS);
+    expect(line.phase).toBe('failed');
+    expect(line.sessionId).toBe('s1');
+  });
+
+  test('a session reported after its attempt was written off is still the one to end', () => {
+    line.start();
+    clock.advance(CALL_ACK_TIMEOUT_MS);
+    line.dialled(1, 's1');
+    expect(line.sessionId).toBe('s1');
+  });
+
+  test('once live, it is the live session, whatever a resume attempt dials', () => {
+    live();
+    line.lost(1, 'connection_closed', 'closed');
+    clock.advance(CALL_RESUME_DELAYS_MS[0]!);
+    line.dialled(2, 's2');
+    expect(line.sessionId).toBe('s1');
+  });
+
+  test("an older attempt's session is ignored", () => {
+    line.start();
+    line.fail(1, 'elevenlabs_unavailable: stalled');
+    line.dialled(2, 's2');
+    line.dialled(1, 's1');
+    expect(line.sessionId).toBe('s2');
+  });
+});
+
+describe('what the notification says about the line', () => {
+  test('says Lost contact over Connecting, and nothing when live or paused', async () => {
+    const { lineStatusText } = await import('../src/call-line.js');
+    expect(lineStatusText({ paused: false, reconnecting: false, connecting: false })).toBeNull();
+    expect(lineStatusText({ paused: false, reconnecting: false, connecting: true })).toBe(
+      'Connecting…',
+    );
+    expect(lineStatusText({ paused: false, reconnecting: true, connecting: true })).toBe(
+      'Lost contact',
+    );
+    expect(lineStatusText({ paused: true, reconnecting: true, connecting: true })).toBeNull();
+  });
+});

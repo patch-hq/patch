@@ -55,9 +55,16 @@ export const PROBES: Record<ProviderKeyId, Probe[]> = {
   ],
   deepgram: [
     {
-      feature: 'Live dictation',
+      feature: 'Live dictation and speech',
       url: 'https://api.deepgram.com/v1/auth/token',
       headers: (key) => ({ Authorization: `Token ${key}` }),
+    },
+  ],
+  deepinfra: [
+    {
+      feature: 'Kokoro speech',
+      url: 'https://api.deepinfra.com/v1/me',
+      headers: bearer,
     },
   ],
   assemblyai: [

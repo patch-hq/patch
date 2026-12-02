@@ -40,6 +40,8 @@ import {
   type View,
 } from './views.js';
 import { startSession } from './session.js';
+import { reportCallToApp } from './appCall.js';
+import { reloadWhenStale } from './liveUpdate.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { getActiveWs } from '../api/ws.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -740,6 +742,9 @@ if (native) {
   }
   startSession(TOKEN_KEY);
   redrawOnStores();
+  // Inside the Patch app, the app shows this page's call in its notification.
+  reportCallToApp();
+  reloadWhenStale();
   render();
   setInterval(render, 250);
   connect(deviceId);

@@ -37,6 +37,7 @@
 // voice agent, so a mode switch is always in place.
 
 import { callEnds } from './callEnds';
+import { rememberCallSession } from './callRecord';
 import { playCallSound, syncCallSoundLoop } from './callSounds';
 import { Audio } from 'expo-av';
 import {
@@ -51,7 +52,7 @@ import {
   type AudioVideoStateEvent,
   type LiveCallCost,
 } from '@patch/wire/audio';
-import { CallLine, type CallLinePhase } from '@patch/wire/call-line';
+import { CallLine, lineStatusText, type CallLinePhase } from '@patch/wire/call-line';
 import {
   flushCallPlayback,
   nativeCallClock,
@@ -227,10 +228,17 @@ function onLinePhase(next: CallLinePhase, prev: CallLinePhase, reason?: string):
     return;
   }
   // failed: the bar stays up naming why, with Retry and End. NO FALLBACK.
+  // Nothing of the call is left running: the device's audio is released and
+  // the host is told to end any session it opened, rather than hold it for a
+  // resume this device will not make.
   const why = reason as string;
   console.log(`[patch-voice] call failed: ${why}`);
   st.setError(why);
   useUiStore.getState().pushError(`voice call: ${why}`);
+  const sessionId = _line?.sessionId ?? null;
+  if (sessionId !== null && st.activeSession !== null) {
+    callEnds.end(st.activeSession.chatId, sessionId);
+  }
   void releaseAudio();
 }
 
@@ -332,6 +340,13 @@ async function openAttempt(
     const addressWord = addressWordOrNull();
     const me = await api.me();
     const tok = await api.voiceToken(chatId, 'voice-call');
+    // From here the host may have this session, so a call that fails or is
+    // hung up from now on ends it there too.
+    line.dialled(attempt, tok.sessionId);
+    // And recorded on disk, so a run of the app that dies holding it still has
+    // it ended by the next (callRecord.ts). A resume attempt lands on the
+    // session it names, which is already recorded.
+    if (opts.resumes === null) rememberCallSession(chatId, tok.sessionId);
     if (!current()) return; // ended, replaced or timed out during the mint
     if (!tok.audioUrl) {
       throw new Error('server returned empty audioUrl');
@@ -578,6 +593,7 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       const st = useVoiceStore.getState();
       if (st.activeSession) {
         st.upgradeActive({ ...st.activeSession, chatId: frame.chatId });
+        rememberCallSession(frame.chatId, line.sessionId ?? sessionId);
         void updateVoiceAudioService(frame.chatId, serviceState()).catch(() => undefined);
       }
       break;
@@ -713,13 +729,18 @@ function callTitle(chatId: string): string | null {
   return row === undefined ? null : deriveChatTitle(row);
 }
 
-// The notification carries the running cost beside the call (spec/07 § Call cost)
-// and names the chat: it is re-rendered each time either changes, while the
-// service is up.
+// The notification carries the running cost beside the call (spec/07 § Call cost),
+// what the line is doing, and names the chat: it is re-rendered each time any
+// of them changes, while the service is up.
 useVoiceStore.subscribe((st, prev) => {
   if (_serviceActions === null || st.activeSession === null) return;
   if (st.callPaused !== null) return;
-  if (st.callCost === prev.callCost) return;
+  // The cost, and the line connecting or losing contact (said in the
+  // notification as on the bar), re-render it.
+  const lineChanged =
+    (st.callReconnectingSince !== null) !== (prev.callReconnectingSince !== null) ||
+    (st.callPhase === 'connecting') !== (prev.callPhase === 'connecting');
+  if (st.callCost === prev.callCost && !lineChanged) return;
   void updateVoiceAudioService(st.activeSession.chatId, serviceState()).catch(() => undefined);
 });
 useChatStore.subscribe((st, prev) => {
@@ -751,6 +772,11 @@ function serviceState(change: Partial<VoiceServiceState> = {}): VoiceServiceStat
     paused: st.callPaused !== null,
     transientFocus: _transientFocus,
     cost: costText(st.callCost),
+    line: lineStatusText({
+      paused: (change.paused ?? st.callPaused !== null) === true,
+      reconnecting: st.callReconnectingSince !== null,
+      connecting: st.callPhase === 'connecting',
+    }),
     ...change,
   };
 }

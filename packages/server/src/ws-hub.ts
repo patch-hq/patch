@@ -236,6 +236,8 @@ export interface WsHubDeps {
    * Host offline (spec/12 § Chat status). Default 2 minutes.
    */
   hostRestartWindowMs?: number;
+  /** An outage shorter than this writes no line into the chats (default one minute). */
+  hostMinReportedOutageMs?: number;
   /**
    * Whether an interrupted turn continues by itself as soon as its host is
    * back (Settings → Agent behavior, off by default; spec/12 § Continue).
@@ -641,7 +643,18 @@ export class WsHub {
       this.endedCalls.set(event.sessionId, hostId);
       this.deps.hostLink.sendTo(hostId, surfaceId, event);
       this.sendToAll(this.voiceCallsSnapshot());
+      return;
     }
+    // Not live here (yet): a call ended or failed while it was connecting, whose
+    // host may have opened it or still be opening it. The chat's host is told
+    // all the same, and the end is kept, so the call is refused from the live set
+    // and its host told again if it announces it later. A session the host never
+    // had is nothing to it, and its next `voice.calls` clears the record.
+    if (this.endedCalls.has(event.sessionId)) return;
+    const hostId = this.deps.chatRegistry.get(event.chatId)?.hostId;
+    if (hostId === undefined) return;
+    this.endedCalls.set(event.sessionId, hostId);
+    this.deps.hostLink.sendTo(hostId, surfaceId, event);
   }
 
   /** Forget a host's calls and tell every surface, if it held any. */
@@ -911,6 +924,9 @@ export class WsHub {
       ...(deps.hostOfflineGraceMs !== undefined ? { graceMs: deps.hostOfflineGraceMs } : {}),
       ...(deps.hostRestartWindowMs !== undefined
         ? { restartWindowMs: deps.hostRestartWindowMs }
+        : {}),
+      ...(deps.hostMinReportedOutageMs !== undefined
+        ? { minReportedOutageMs: deps.hostMinReportedOutageMs }
         : {}),
       isLinkUp: (hostId) => deps.hostLink.isOnline(hostId),
       hostIds: () => this.registeredHostIds(),
@@ -1685,6 +1701,7 @@ export class WsHub {
       this.replacingHosts.delete(claims.daemon_id);
     }
     this.connectedHosts.set(claims.daemon_id, { socket, version: hello.clientVersion, log });
+    this.deps.chatRegistry.hostAttached(claims.daemon_id);
     this.bringHostInStep(socket, claims.daemon_id, hello.clientVersion, log);
 
     return HOST_CONN;
@@ -2503,8 +2520,17 @@ export class WsHub {
       const { type: _type, active, ...call } = event;
       let calls = this.liveCalls.get(fromHostId);
       if (active) {
-        // A call a surface has ended is not re-announced into the live set.
-        if (this.endedCalls.has(call.sessionId)) return;
+        // A call a surface has ended is not re-announced into the live set, and
+        // its host, which opened it after the end was sent, is told again.
+        if (this.endedCalls.has(call.sessionId)) {
+          this.deps.hostLink.sendTo(fromHostId, 'server', {
+            type: 'voice.end_call_request',
+            chatId: call.chatId,
+            sessionId: call.sessionId,
+            requestId: `server-${call.sessionId}`,
+          });
+          return;
+        }
         if (!calls) this.liveCalls.set(fromHostId, (calls = new Map()));
         calls.set(call.sessionId, call);
       } else {

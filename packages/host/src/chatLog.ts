@@ -219,7 +219,7 @@ export class ChatLog {
     const state = this.freshState(chatId, floor);
     this.chats.set(chatId, state);
     let repaired: HydrateResult['repaired'] = null;
-    let openTurn: { turnId: string; branchId: string } | null = null;
+    let openTurns: { turnId: string; branchId: string }[] = [];
     let lastTurnOutcome: TurnOutcome | null = null;
     let lastTurnLocalId: string | undefined;
     if (this.fs.existsSync(state.path)) {
@@ -230,7 +230,7 @@ export class ChatLog {
         state.lastMessage = scan.lastMessage;
         state.lastMessageSeq = scan.lastMessageSeq;
         state.nextSeq = Math.max(state.nextSeq, scan.hw + 1);
-        openTurn = scan.openTurn;
+        openTurns = scan.openTurns;
         lastTurnOutcome = scan.lastTurnOutcome;
         lastTurnLocalId = scan.lastTurnLocalId;
         const first = this.readFirstRecord(chatId, state);
@@ -250,13 +250,18 @@ export class ChatLog {
         throw err;
       }
     }
+    // Every turn.start is closed by exactly one turn.end: branches run turns side
+    // by side, so more than one can be open when the host dies.
     let interruptedTurnId: string | null = null;
-    let left: { turnId: string; branchId: string } | null = null;
-    if (openTurn && !state.broken) {
-      if (options.leaveOpenTurn) left = openTurn;
-      else {
-        this.closeInterrupted(chatId, openTurn);
-        interruptedTurnId = openTurn.turnId;
+    if (!state.broken) {
+      for (const open of openTurns) {
+        this.append(
+          chatId,
+          { k: 'turn.end', outcome: 'interrupted' },
+          { branchId: open.branchId, sync: true },
+          open.turnId,
+        );
+        interruptedTurnId ??= open.turnId;
       }
     }
     return {
@@ -371,7 +376,8 @@ export class ChatLog {
     state: ChatLogState,
   ): {
     hw: number;
-    openTurn: { turnId: string; branchId: string } | null;
+    /** Every turn started and never ended, newest first. */
+    openTurns: { turnId: string; branchId: string }[];
     /** The last turn's own recorded outcome, when it was already closed. */
     lastTurnOutcome: TurnOutcome | null;
     /**
@@ -399,7 +405,10 @@ export class ChatLog {
     const special = isReservedSpecialThread(chatId);
     let candidate = -1;
     let hwSettled = false;
-    let openTurn: { turnId: string; branchId: string } | null = null;
+    const openTurns: { turnId: string; branchId: string }[] = [];
+    // Turns whose end was seen and whose start is still further back.
+    const endedAwaitingStart = new Set<string>();
+    let lastStartWasOpen = false;
     let lastTurnOutcome: TurnOutcome | null = null;
     let lastTurnLocalId: string | undefined;
     let turnBoundarySettled = false;
@@ -421,6 +430,14 @@ export class ChatLog {
         hw = Math.max(hw, rec.seq);
         if (rec.rec.k !== 'event') hwSettled = true;
       }
+      if (rec.rec.k === 'turn.end' && rec.turnId) endedAwaitingStart.add(rec.turnId);
+      else if (rec.rec.k === 'turn.start' && rec.turnId) {
+        if (endedAwaitingStart.delete(rec.turnId)) lastStartWasOpen = false;
+        else {
+          openTurns.push({ turnId: rec.turnId, branchId: rec.branchId });
+          lastStartWasOpen = true;
+        }
+      }
       if (!turnStartFound) {
         if (rec.rec.k === 'turn.end') {
           if (!turnBoundarySettled) {
@@ -440,20 +457,21 @@ export class ChatLog {
           if (!turnBoundarySettled) {
             // The last turn was never closed — it is OPEN.
             turnBoundarySettled = true;
-            if (rec.turnId) openTurn = { turnId: rec.turnId, branchId: rec.branchId };
           }
         }
       }
       return !(
         hwSettled &&
         turnStartFound &&
+        endedAwaitingStart.size === 0 &&
+        !lastStartWasOpen &&
         lastMessage !== null &&
         (!special || lastMessageSeq >= 0)
       );
     });
     // A reply with no turn record before it (the start of the log) is counted.
     if (special && lastMessageSeq < 0 && candidate >= 0) lastMessageSeq = candidate;
-    return { hw, openTurn, lastTurnOutcome, lastTurnLocalId, lastMessage, lastMessageSeq };
+    return { hw, openTurns, lastTurnOutcome, lastTurnLocalId, lastMessage, lastMessageSeq };
   }
 
   private walkBackwards(

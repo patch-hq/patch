@@ -21,6 +21,7 @@ import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-goog
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { installRelayTransport } from '../src/lib/relayTransport';
 import { bootstrap } from '../src/lib/bootstrap';
+import { getScreenToken } from '../src/lib/screenMode';
 import { preloadCallSounds } from '../src/lib/callSounds';
 import { useCurrentRoute } from '../src/lib/currentRoute';
 import { useShakeToCapture } from '../src/lib/shakeToCapture';
@@ -207,6 +208,10 @@ export default function RootLayout(): React.ReactElement | null {
       } else if (action.kind === 'call') {
         void startCall(action.chatId);
       } else if (action.kind === 'navigate') {
+        // A device that is a screen shows only its display (spec/16 § Screens):
+        // a link, such as a tap on the call notification of the call the display
+        // holds, brings the app forward and leaves the display where it is.
+        if (getScreenToken() !== null) return;
         navigateWhenReady(action.route as NavTarget);
       }
     };

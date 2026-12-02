@@ -206,6 +206,8 @@ export interface BuildOptions {
   nowMs?: () => number;
   /** How long a host that announced a restart has to reattach (default 2 minutes). */
   hostRestartWindowMs?: number;
+  /** An outage shorter than this writes no line into the chats (tests shorten it). */
+  hostMinReportedOutageMs?: number;
   helloTimeoutMs?: number;
   /** Test hook: deterministic ULID generator. */
   idGenerator?: () => string;
@@ -649,6 +651,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'server-queue' }),
   });
   chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
+  chatRegistry.onTurnsLost((chatId, hostId) => serverQueue.chatRecovered(chatId, hostId));
   // The server alone decides a chat's status (spec/12 § Chat status): the
   // registry applies each host frame's facts before anything else sees it, so
   // every reader downstream gets the server's status, never a host's.
@@ -751,6 +754,12 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     sendTo: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
     registeredHostIds: () => registry.registeredHostIds(),
     onChanged: () => wsHub.republishAllHosts(),
+    rehomeThread: (chatId, hostId) => {
+      const row = chatRegistry.get(chatId);
+      if (!row) return;
+      const state = chatRegistry.rehome(chatId, hostId, row.folder);
+      if (state) wsHub.broadcastChatState(state);
+    },
     currentFolder: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).managerFolder,
     resetFolder: () => {
       if (!accountSettings) throw new Error('account settings are not configured');
@@ -1194,6 +1203,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       (accountSettings?.current() ?? DEFAULT_SETTINGS).autoContinueInterrupted,
     ...(opts.hostRestartWindowMs !== undefined
       ? { hostRestartWindowMs: opts.hostRestartWindowMs }
+      : {}),
+    ...(opts.hostMinReportedOutageMs !== undefined
+      ? { hostMinReportedOutageMs: opts.hostMinReportedOutageMs }
       : {}),
     // Read per connect, not cached: a deploy publishes the host and restarts
     // this server in one run, but a hand-published host must count too. A

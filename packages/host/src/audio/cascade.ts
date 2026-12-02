@@ -9,8 +9,10 @@
 // A turn:
 //   mic → VAD (utterance start/end; Smart Turn decides a pause is the end when
 //   the host has it) → speech to text on the whole utterance → the text model,
-//   streamed → each finished sentence → text to speech → the surface.
-// The first sentence is spoken while the model is still writing the rest. The
+//   streamed → each finished sentence → the reply's text to speech → the surface.
+// Each model round speaks through one TtsReply, opened as the round starts so an
+// engine's connection is up before the first words: the first sentence is spoken
+// while the model is still writing the rest. The
 // user speaking over a reply is the VAD's utterance start: speech stops at once,
 // the model's request is aborted and the chat keeps what was heard.
 //
@@ -29,7 +31,7 @@ import { defaultTtsVoice, modeRequiresAddress } from '@patch/wire/audio';
 import { providerLimitMessage, type HostVoiceLimit, type TtsBackendId } from '@patch/wire';
 import type { Vad } from './vad.js';
 import type { WhisperBackend, LiveTranscriptStream } from './whisper.js';
-import type { TtsBackend, TtsSynthesis } from './tts.js';
+import type { TtsBackend, TtsReply } from './tts.js';
 import type { TurnDetector } from './smartTurn.js';
 import { SMART_TURN_SAMPLE_RATE } from './smartTurn.js';
 import type { SessionInit, SessionState } from './session.js';
@@ -168,7 +170,8 @@ export class CascadeSession implements VoiceSessionLike {
   /** What to answer next, in order: the user's utterances and pushes that arrived during a reply. */
   private turnQueue: Array<() => Promise<void>> = [];
   private abort = new AbortController();
-  private synthesis?: TtsSynthesis;
+  /** The reply being spoken, while its speech is open. */
+  private speech?: TtsReply;
   private reply?: SpokenReply;
   private lastReply?: SpokenReply;
   /** Audio of the reply being spoken that was sent to the surface. */
@@ -353,7 +356,7 @@ export class CascadeSession implements VoiceSessionLike {
 
   private isIdle(): boolean {
     // The voice has said goodbye and called end_call: it is quiet once nothing more is being spoken.
-    if (this.hangingUp) return !this.closed && this.synthesis === undefined;
+    if (this.hangingUp) return !this.closed && this.speech === undefined;
     return (
       !this.closed &&
       this.ready &&
@@ -468,7 +471,7 @@ export class CascadeSession implements VoiceSessionLike {
     if (this.phase === 'responding' || this.reply?.playing() || this.lastReply?.playing()) {
       this.bargeIn();
     }
-    if (this.state === 'listening') this.setState('transcribing');
+    if (this.state !== 'transcribing') this.setState('transcribing');
     this.openLiveStream();
   }
 
@@ -644,7 +647,9 @@ export class CascadeSession implements VoiceSessionLike {
     }
     this.phase = 'idle';
     if (!this.closed) {
-      if (this.state !== 'listening' && !this.inSpeech) this.setState('listening');
+      // Words still being read are the next turn: the session is not quiet yet.
+      if (this.state !== 'listening' && this.state !== 'transcribing' && !this.inSpeech)
+        this.setState('listening');
       this.call.flush();
     }
   }
@@ -737,7 +742,7 @@ export class CascadeSession implements VoiceSessionLike {
     let text = '';
     let buffer = '';
     let tools: ModelToolCall[] = [];
-    const speech = new SpeechQueue((sentence) => this.speak1(sentence, signal));
+    const speech = this.openSpeech(signal);
     try {
       for await (const ev of this.d.model.stream({ messages, tools: this.tools, signal })) {
         if (signal.aborted) break;
@@ -746,7 +751,7 @@ export class CascadeSession implements VoiceSessionLike {
           buffer += ev.delta;
           const { sentences, rest } = extractSentences(buffer);
           buffer = rest;
-          for (const s of sentences) speech.push(s);
+          for (const s of sentences) speech.say(s);
         } else if (ev.type === 'tool_calls') tools = ev.calls;
         else {
           this.tokens = addTokens(this.tokens, ev.tokens);
@@ -754,11 +759,11 @@ export class CascadeSession implements VoiceSessionLike {
           this.log('context', { contextTokens: ev.tokens.textIn + ev.tokens.cachedIn });
         }
       }
-      if (!signal.aborted && buffer.trim() !== '') speech.push(buffer);
+      if (!signal.aborted && buffer.trim() !== '') speech.say(buffer);
       speech.end();
-      await speech.done();
+      await speech.done;
     } catch (err) {
-      speech.cancel();
+      void speech.cancel();
       if (signal.aborted) return { tools: [], spoke: false };
       throw err;
     }
@@ -797,51 +802,87 @@ export class CascadeSession implements VoiceSessionLike {
     this.d.sendAudio({ type: 'audio.tts_end', sessionId: this.init.sessionId });
   }
 
-  /** Say one sentence: it goes into the chat's reply and is synthesised to the surface as it streams. */
-  private async speak1(sentence: string, signal: AbortSignal): Promise<void> {
-    const spoken = stripMarkdownForSpeech(sentence);
-    const reply = this.spokenReply();
-    reply.append(reply.hasText() ? ` ${sentence.trim()}` : sentence.trim());
-    if (spoken.trim() === '' || isNoiseTranscript(spoken)) return;
-    this.ttsChars += spoken.length;
-    let synth: TtsSynthesis;
+  /**
+   * Open the speech for one model round. Each sentence said goes into the chat's
+   * reply as it is written and to the engine at once; the engine's audio goes to
+   * the surface as it streams. `done` settles when the audio is all sent, and
+   * fails as the speech stage.
+   */
+  private openSpeech(signal: AbortSignal): {
+    say(sentence: string): void;
+    end(): void;
+    cancel(): Promise<void>;
+    done: Promise<void>;
+  } {
+    let tts: TtsReply;
     try {
-      synth = await this.d.tts.synthesize(spoken, this.voice, { purpose: 'live' });
+      tts = this.d.tts.openReply(this.voice, { purpose: 'live' });
     } catch (err) {
       throw new StageError('tts_unavailable', err);
     }
-    this.synthesis = synth;
-    try {
-      for await (const chunk of synth.iterator) {
-        if (signal.aborted || this.closed) break;
-        if (this.state !== 'speaking') this.setState('speaking');
-        if (!this.firstAudioLogged) {
-          this.firstAudioLogged = true;
-          this.log('first audio', { ms: this.now() - this.utteranceEndedAt });
+    this.speech = tts;
+    let firstSaidAt: number | undefined;
+    const done = (async () => {
+      try {
+        for await (const chunk of tts.audio) {
+          if (signal.aborted || this.closed) break;
+          if (this.state !== 'speaking') this.setState('speaking');
+          if (!this.firstAudioLogged) {
+            this.firstAudioLogged = true;
+            this.log('first audio', {
+              ms: this.now() - this.utteranceEndedAt,
+              ttsMs: firstSaidAt === undefined ? null : this.now() - firstSaidAt,
+              engine: this.d.ttsBackend,
+            });
+          }
+          this.ttsSamples += chunk.pcm.length;
+          this.spokenReply().audio(chunk.pcm.length);
+          this.d.sendAudio({
+            type: 'audio.tts_chunk',
+            sessionId: this.init.sessionId,
+            samples: chunk.pcm.length,
+          });
+          this.d.sendBinary(chunk.pcm);
         }
-        this.ttsSamples += chunk.pcm.length;
-        reply.audio(chunk.pcm.length);
-        this.d.sendAudio({
-          type: 'audio.tts_chunk',
-          sessionId: this.init.sessionId,
-          samples: chunk.pcm.length,
-        });
-        this.d.sendBinary(chunk.pcm);
+      } catch (err) {
+        throw new StageError('tts_unavailable', err);
+      } finally {
+        if (this.speech === tts) this.speech = undefined;
       }
-    } catch (err) {
-      throw new StageError('tts_unavailable', err);
-    } finally {
-      this.synthesis = undefined;
-    }
+    })();
+    // Awaited by the round; a failure before then must not be an unhandled rejection.
+    done.catch(() => undefined);
+    return {
+      say: (sentence) => {
+        const spoken = stripMarkdownForSpeech(sentence);
+        const reply = this.spokenReply();
+        reply.append(reply.hasText() ? ` ${sentence.trim()}` : sentence.trim());
+        if (spoken.trim() === '' || isNoiseTranscript(spoken)) return;
+        this.ttsChars += spoken.length;
+        firstSaidAt ??= this.now();
+        tts.say(spoken);
+      },
+      end: () => tts.end(),
+      cancel: () => tts.cancel(),
+      done,
+    };
   }
 
-  /** The user spoke over the reply (or a reply is about to start over one still playing): stop it, keep what was heard. */
+  /**
+   * The user spoke over the reply, or before it began: stop it, keep what was heard. The surface is
+   * told of a barge-in only when reply audio has reached it; words said while the voice is still
+   * thinking cut nothing it can hear, and a device takes `barge_in` / `tts_end` as the end of a reply.
+   * The caller sets the state that follows.
+   */
   private bargeIn(): void {
     this.abort.abort();
-    void this.synthesis?.cancel();
+    void this.speech?.cancel();
     this.turnQueue = [];
-    this.d.sendAudio({ type: 'audio.barge_in', sessionId: this.init.sessionId, at: this.now() });
-    this.d.sendAudio({ type: 'audio.tts_end', sessionId: this.init.sessionId, bargedIn: true });
+    const audible = (this.reply?.audioMs() ?? 0) > 0 || this.lastReply?.playing() === true;
+    if (audible) {
+      this.d.sendAudio({ type: 'audio.barge_in', sessionId: this.init.sessionId, at: this.now() });
+      this.d.sendAudio({ type: 'audio.tts_end', sessionId: this.init.sessionId, bargedIn: true });
+    }
     const target = this.reply ?? this.lastReply;
     this.reply = undefined;
     this.lastReply = undefined;
@@ -859,7 +900,6 @@ export class CascadeSession implements VoiceSessionLike {
         }
       }
     }
-    this.setState('listening');
   }
 
   // --- the dev/test seams and the rest of the interface ------------------------
@@ -872,8 +912,10 @@ export class CascadeSession implements VoiceSessionLike {
 
   async speak(text: string): Promise<void> {
     if (this.closed || !this.ready) return;
-    const signal = this.abort.signal;
-    await this.speak1(text, signal);
+    const speech = this.openSpeech(this.abort.signal);
+    speech.say(text);
+    speech.end();
+    await speech.done;
     this.finishReply();
   }
 
@@ -882,7 +924,7 @@ export class CascadeSession implements VoiceSessionLike {
     this.closed = true;
     // End stops at once: no more audio, no more model, no more speech to text.
     this.abort.abort();
-    void this.synthesis?.cancel();
+    void this.speech?.cancel();
     this.liveStream?.close();
     this.turnQueue = [];
     this.call.close();
@@ -891,64 +933,6 @@ export class CascadeSession implements VoiceSessionLike {
     await this.chain.catch(() => undefined);
     await this.vad.close().catch(() => undefined);
     this.log('closing', { reason });
-  }
-}
-
-/**
- * Sentences waiting to be spoken, one at a time and in order, while the model
- * keeps writing the next: the first is spoken as soon as it is whole.
- */
-class SpeechQueue {
-  private readonly items: string[] = [];
-  private ended = false;
-  private cancelled = false;
-  private running: Promise<void>;
-  private wake: (() => void) | null = null;
-  private failure: unknown;
-
-  constructor(private readonly say: (sentence: string) => Promise<void>) {
-    this.running = this.run();
-  }
-
-  push(sentence: string): void {
-    if (sentence.trim() === '') return;
-    this.items.push(sentence);
-    this.wake?.();
-  }
-
-  end(): void {
-    this.ended = true;
-    this.wake?.();
-  }
-
-  cancel(): void {
-    this.cancelled = true;
-    this.items.length = 0;
-    this.wake?.();
-  }
-
-  async done(): Promise<void> {
-    await this.running;
-    if (this.failure !== undefined) throw this.failure;
-  }
-
-  private async run(): Promise<void> {
-    for (;;) {
-      if (this.cancelled) return;
-      const next = this.items.shift();
-      if (next === undefined) {
-        if (this.ended) return;
-        await new Promise<void>((r) => (this.wake = r));
-        this.wake = null;
-        continue;
-      }
-      try {
-        await this.say(next);
-      } catch (err) {
-        this.failure = err;
-        return;
-      }
-    }
   }
 }
 

@@ -249,6 +249,16 @@ contextBridge.exposeInMainWorld('patch', {
   setAgentWorking(working: boolean): void {
     ipcRenderer.send('patch:agent-working', working);
   },
+  // The call this window holds, for the menu bar: its state and chat, or null.
+  setCall(call: { label: string; chat: string } | null): void {
+    ipcRenderer.send('patch:call', call);
+  },
+  // The menu bar's End call, for the call this window holds.
+  onEndCall(cb: () => void): () => void {
+    const handler = (): void => cb();
+    ipcRenderer.on('patch:end-call', handler);
+    return () => ipcRenderer.removeListener('patch:end-call', handler);
+  },
   // spec/05 ## Menu-bar surface: the tray popover's show/hide, sent from main
   // because Electron's `BrowserWindow.hide()` does NOT fire the renderer's
   // `visibilitychange`. The menu-bar surface uses this to start/stop its

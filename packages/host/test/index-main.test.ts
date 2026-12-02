@@ -1680,6 +1680,65 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
+  it('a host that does not run the Manager refuses a voice session for it, even with a copy on disk', async () => {
+    // spec/06 § Where special threads run: only the home runs the threads. An
+    // old home keeps its copy of the Manager's folder; a device sent there by
+    // mistake is told so, not answered by a Manager the record will refuse.
+    const boot = await bootMain({ __NOT_MANAGER__: '1' });
+    try {
+      await boot.fakeServer.waitForAuthed();
+      createMetaStore(boot.home).write({
+        chatId: 'thread_manager',
+        folder: makeFolder(),
+        name: null,
+        nextSeq: 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/old-home-session-1`);
+      await new Promise<void>((resolve, reject) => {
+        ws.once('open', () => resolve());
+        ws.once('error', reject);
+      });
+      const events: AudioEvent[] = [];
+      ws.on('message', (data: Buffer, isBinary: boolean) => {
+        if (isBinary) return;
+        try {
+          events.push(decodeAudio(data.toString('utf8')));
+        } catch {
+          /* ignore non-audio-codec frames */
+        }
+      });
+      const { token } = mintVoiceToken({
+        secret: 'test-internal-token',
+        accountId: 'acct-1',
+        surfaceId: 'surface-old-home',
+        sessionId: 'old-home-session-1',
+        chatId: 'thread_manager',
+      });
+      ws.send(
+        encodeAudio({
+          type: 'audio.session_start',
+          sessionId: 'old-home-session-1',
+          accountId: 'acct-1',
+          surfaceId: 'surface-old-home',
+          surfaceKind: 'device',
+          deviceId: 'surface-old-home',
+          chatId: 'thread_manager',
+          role: 'voice-device-conv',
+          token,
+        }),
+      );
+      await waitFor(
+        () => events.some((e) => e.type === 'audio.error' && e.code === 'session_not_found'),
+        10_000,
+      );
+      ws.close();
+    } finally {
+      await boot.cleanup();
+    }
+  }, 30_000);
+
   it('a call on the voice agent: a spoken "yes" or "no" answers a waiting permission (spec/07 § Permission prompts during voice)', async () => {
     const gemini = geminiHarness();
     const boot = await bootMain({}, { geminiWsCtor: gemini.ctor });
@@ -2437,11 +2496,46 @@ describe('src/index.ts main() — full host boot', () => {
         JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
       expect(hostJson()).toMatchObject({ managerEpoch: 3, runsManager: true });
 
-      // The same change told again, or an older one, changes nothing.
+      // The same change told again changes nothing.
       boot.fakeServer.send(handover(3, 'something else'));
-      boot.fakeServer.send(handover(2, 'older'));
       await new Promise((r) => setTimeout(r, 150));
       expect(hostJson().managerEpoch).toBe(3);
+      expect(
+        boot.fakeServer.received.some(
+          (e) => e.type === 'chat.message' && e.content === 'something else',
+        ),
+      ).toBe(false);
+    } finally {
+      await boot.cleanup();
+    }
+  }, 30_000);
+
+  it('acts on a handover whose epoch is below one it kept from before handovers', async () => {
+    // A host that ran the Manager under the failover that came before handovers
+    // kept that epoch (26 here); the server's first handover is epoch 1.
+    const boot = await bootMain({ __NOT_MANAGER__: '1' }, { hostJson: { managerEpoch: 26 } });
+    try {
+      await boot.fakeServer.waitForAuthed();
+      boot.fakeServer.send({
+        type: 'host.manager_handover',
+        hostId: 'd1',
+        epoch: 1,
+        nextSeq: 500,
+        fromHostName: 'Laptop',
+        toHostName: 'Server',
+        message: '',
+      });
+      const divider = (await boot.fakeServer.waitForFrame(
+        (e) =>
+          e.type === 'chat.message' &&
+          e.chatId === 'thread_manager' &&
+          e.content === 'Home moved · Laptop to Server',
+      )) as { seq: number };
+      expect(divider.seq).toBe(500);
+      const hostJson = JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8')) as {
+        managerEpoch?: number;
+      };
+      expect(hostJson.managerEpoch).toBe(1);
     } finally {
       await boot.cleanup();
     }

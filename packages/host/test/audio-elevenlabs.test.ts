@@ -11,8 +11,8 @@ import {
   ELEVENLABS_LIVE_MODEL,
   createElevenLabs,
 } from '../src/audio/elevenlabs.js';
-import { createTtsRouter, type TtsBackend } from '../src/audio/tts.js';
-import type { TtsBackendId } from '@patch/wire';
+import { createTtsRouter, sentenceReply, type TtsBackend } from '../src/audio/tts.js';
+import { TtsBackendId } from '@patch/wire';
 import { speechCostUsd, type SpeechUsage } from '../src/audio/voiceCost.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 
@@ -193,6 +193,7 @@ describe('createTtsRouter', () => {
   const fake = (id: TtsBackendId): TtsBackend => ({
     id,
     synthesize: vi.fn().mockRejectedValue(new Error(`${id} down`)),
+    openReply: vi.fn(),
     listVoices: vi.fn().mockResolvedValue([]),
     isReady: () => id === 'kokoro',
     close: vi.fn().mockResolvedValue(undefined),
@@ -204,12 +205,14 @@ describe('createTtsRouter', () => {
       elevenlabs: fake('elevenlabs'),
       openai: fake('openai'),
       gemini: fake('gemini'),
+      deepgram: fake('deepgram'),
+      deepinfra: fake('deepinfra'),
     };
     let choice: TtsBackendId = 'elevenlabs';
     const tts = createTtsRouter(backends, () => choice);
     await expect(tts.synthesize('x', 'v')).rejects.toThrow('elevenlabs down');
     expect(tts.isReady()).toBe(false);
-    for (const id of ['openai', 'gemini'] as const) {
+    for (const id of ['openai', 'gemini', 'deepgram', 'deepinfra'] as const) {
       choice = id;
       await expect(tts.synthesize('x', 'v')).rejects.toThrow(`${id} down`);
     }
@@ -220,6 +223,47 @@ describe('createTtsRouter', () => {
     for (const b of Object.values(backends)) expect(b.synthesize).toHaveBeenCalledTimes(1);
     await tts.close();
     for (const b of Object.values(backends)) expect(b.close).toHaveBeenCalled();
+  });
+});
+
+describe('createTtsRouter — the voice', () => {
+  test('a caller that names no voice speaks in the account’s voice for the chosen engine; a named one is kept', async () => {
+    const asked: Array<[TtsBackendId, string | undefined]> = [];
+    const engine = (id: TtsBackendId): TtsBackend => ({
+      id,
+      synthesize: vi.fn(async (_t: string, voice?: string) => {
+        asked.push([id, voice]);
+        return { iterator: (async function* () {})(), cancel: async () => undefined };
+      }),
+      openReply: vi.fn((voice?: string) => {
+        asked.push([id, voice]);
+        return sentenceReply(async () => ({
+          iterator: (async function* () {})(),
+          cancel: async () => undefined,
+        }));
+      }),
+      listVoices: vi.fn().mockResolvedValue([]),
+      isReady: () => true,
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    const backends = Object.fromEntries(
+      TtsBackendId.options.map((id) => [id, engine(id)]),
+    ) as Record<TtsBackendId, TtsBackend>;
+    let choice: TtsBackendId = 'deepgram';
+    const voiceFor = (id: TtsBackendId): string | undefined =>
+      ({ deepgram: 'aura-2-thalia-en', deepinfra: 'af_bella' })[id as 'deepgram' | 'deepinfra'];
+    const tts = createTtsRouter(backends, () => choice, voiceFor);
+    await tts.synthesize('Build finished.');
+    tts.openReply();
+    await tts.synthesize('Build finished.', 'aura-2-draco-en');
+    choice = 'deepinfra';
+    await tts.synthesize('Build finished.');
+    expect(asked).toEqual([
+      ['deepgram', 'aura-2-thalia-en'],
+      ['deepgram', 'aura-2-thalia-en'],
+      ['deepgram', 'aura-2-draco-en'],
+      ['deepinfra', 'af_bella'],
+    ]);
   });
 });
 

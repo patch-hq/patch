@@ -69,6 +69,8 @@ const sendSpy = vi.fn((_frame: unknown) => true);
 
 function stubOpener(opts: OpenAudioSessionOpts): Promise<AudioSession> {
   lastCallbacks = opts.callbacks;
+  // As the real opener does once its token is minted.
+  opts.callbacks.onSessionId?.('sess-1');
   let muted = false;
   return Promise.resolve({
     sessionId: 'sess-1',
@@ -729,6 +731,60 @@ describe('voiceController', () => {
     } finally {
       callEnds.reset();
       setActiveWs(null);
+    }
+  });
+
+  it('a call that fails before the host answers ends its session on the host, not held for 2 minutes', async () => {
+    const wsSend = vi.fn();
+    setActiveWs({ send: wsSend } as never);
+    try {
+      await startVoiceCall('c1');
+      // Never acknowledged: the host errors before its first turn state.
+      lastCallbacks?.onError('backend unavailable');
+      expect(useVoiceStore.getState().call).toBeNull();
+      expect(wsSend).toHaveBeenCalledWith({
+        type: 'voice.end_call_request',
+        chatId: 'c1',
+        sessionId: 'sess-1',
+        requestId: 'end-sess-1',
+      });
+    } finally {
+      callEnds.reset();
+      setActiveWs(null);
+    }
+  });
+
+  it('End while still connecting ends the session the dial opened', async () => {
+    const wsSend = vi.fn();
+    setActiveWs({ send: wsSend } as never);
+    try {
+      await startVoiceCall('c1');
+      endVoiceCall();
+      expect(wsSend).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'voice.end_call_request', sessionId: 'sess-1' }),
+      );
+    } finally {
+      callEnds.reset();
+      setActiveWs(null);
+    }
+  });
+
+  it('closing the page while the call is connecting ends it too', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      await startVoiceCall('c1');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(
+        JSON.parse((fetchSpy.mock.calls[0] as [string, RequestInit])[1].body as string),
+      ).toMatchObject({
+        sessionId: 'sess-1',
+      });
+    } finally {
+      endVoiceCall();
+      callEnds.reset();
+      vi.unstubAllGlobals();
     }
   });
 

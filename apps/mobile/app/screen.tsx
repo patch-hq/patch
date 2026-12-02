@@ -13,12 +13,40 @@ import { WebView } from 'react-native-webview';
 import { fixed } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { clearScreenToken, getScreenToken, screenUrl } from '../src/lib/screenMode';
+import { ScreenCallHolder } from '../src/lib/screenCall';
+import { callEnds } from '../src/lib/callEnds';
+import { forgetCallSession, rememberCallSession } from '../src/lib/callRecord';
+import {
+  onVoiceServiceAction,
+  startVoiceAudioService,
+  stopVoiceAudioService,
+  updateVoiceAudioService,
+} from '../src/lib/voiceAudioService';
 
 export default function ScreenRoute(): React.ReactElement {
   useKeepAwake();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const token = getScreenToken();
+  const webView = React.useRef<WebView>(null);
+
+  // A call the page holds gets the call notification and its foreground
+  // service, and ends if the display goes away holding it (screenCall.ts).
+  const [calls] = React.useState(
+    () =>
+      new ScreenCallHolder({
+        start: startVoiceAudioService,
+        update: updateVoiceAudioService,
+        stop: stopVoiceAudioService,
+        inject: (script) => webView.current?.injectJavaScript(script),
+        endSession: (chatId, sessionId) => callEnds.end(chatId, sessionId),
+        remember: rememberCallSession,
+        forget: forgetCallSession,
+        onAction: onVoiceServiceAction,
+        fail: (message) => useUiStore.getState().pushError(message),
+      }),
+  );
+  React.useEffect(() => () => calls.close(), [calls]);
 
   // A display follows the sensor (its layouts are landscape-first); the rest of
   // the app is portrait (app.config.ts), so leaving puts that back.
@@ -76,7 +104,9 @@ export default function ScreenRoute(): React.ReactElement {
       }}
     >
       <WebView
+        ref={webView}
         source={{ uri }}
+        onMessage={(e) => calls.onMessage(e.nativeEvent.data)}
         style={{ flex: 1, backgroundColor: fixed.displayGround }}
         javaScriptEnabled
         domStorageEnabled

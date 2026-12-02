@@ -17,7 +17,9 @@ import {
   synthesisFromBytes,
   type SynthOptions,
   type TtsBackend,
+  type TtsReply,
   type TtsSynthesis,
+  sentenceReply,
 } from './tts.js';
 import { speechCostUsd, type SpeechUsage } from './voiceCost.js';
 
@@ -95,6 +97,11 @@ export class ElevenLabsBackend implements TtsBackend {
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.baseUrl = opts.baseUrl ?? ELEVENLABS_BASE_URL;
     this.now = opts.now ?? Date.now;
+  }
+
+  /** One request per sentence, the next ones running while the current one plays. */
+  openReply(voice?: string, opts?: SynthOptions): TtsReply {
+    return sentenceReply((sentence) => this.synthesize(sentence, voice, opts));
   }
 
   isReady(): boolean {

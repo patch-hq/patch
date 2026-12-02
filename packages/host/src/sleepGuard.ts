@@ -10,6 +10,12 @@ import type { Logger } from 'pino';
 export interface SleepGuard {
   /** Hold the host awake. Returns a release function; calling it twice is a no-op. */
   acquire(): () => void;
+  /**
+   * Hold system sleep off for the daemon's whole life (`caffeinate -s`, which
+   * only bites on AC power), so a plugged-in Mac stays reachable over
+   * Tailscale between turns. Idempotent; `-w` ends it when the daemon dies.
+   */
+  holdWhilePluggedIn(): void;
 }
 
 export interface SleepGuardOptions {
@@ -22,13 +28,31 @@ export interface SleepGuardOptions {
 export function createSleepGuard(opts: SleepGuardOptions): SleepGuard {
   const platform = opts.platform ?? process.platform;
   // Only macOS sleeps out from under a running process in this way.
-  if (platform !== 'darwin') return { acquire: () => () => undefined };
+  if (platform !== 'darwin')
+    return { acquire: () => () => undefined, holdWhilePluggedIn: () => undefined };
   const spawn = opts.spawn ?? ((cmd, args) => nodeSpawn(cmd, args, { stdio: 'ignore' }));
   const pid = opts.pid ?? process.pid;
   let holders = 0;
   let child: Pick<ChildProcess, 'kill' | 'on'> | null = null;
+  let lifeHold: Pick<ChildProcess, 'kill' | 'on'> | null = null;
 
   return {
+    holdWhilePluggedIn() {
+      if (lifeHold !== null) return;
+      const c = spawn('/usr/bin/caffeinate', ['-s', '-w', String(pid)]);
+      c.on('error', (err) => {
+        opts.logger.error(
+          { err },
+          'sleep guard: lifetime caffeinate failed — the Mac may sleep on AC',
+        );
+        if (lifeHold === c) lifeHold = null;
+      });
+      c.on('exit', () => {
+        opts.logger.error('sleep guard: lifetime caffeinate exited — the Mac may sleep on AC');
+        if (lifeHold === c) lifeHold = null;
+      });
+      lifeHold = c;
+    },
     acquire() {
       holders += 1;
       if (child === null) {

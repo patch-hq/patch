@@ -43,6 +43,7 @@ import {
   screen,
   shell,
   systemPreferences,
+  webContents,
   autoUpdater as squirrel,
 } from 'electron';
 import { autoUpdater } from 'electron-updater';
@@ -81,6 +82,7 @@ import { parseWindowSize, type ChildWindowSize } from './window-size';
 import { windowChrome } from './window-chrome';
 import { parseSavedPlacement, resolvePlacement, type DisplayInfo } from './window-bounds';
 import { decideTrayClick } from './tray-toggle';
+import { TrayCalls, parseTrayCall, trayCallMenuItems, trayTitle, trayToolTip } from './tray-call';
 import { configurePermissions } from './permissions';
 import { askNotificationPermissionOnce } from './notificationPrompt';
 import { loadRetryDelay, shouldRetryLoad } from './load-retry';
@@ -828,8 +830,45 @@ function notificationsMaster(): NotificationsMaster {
   return notificationsMasterInstance;
 }
 
+/** The call each window holds, for the menu bar (tray-call.ts). */
+const trayCalls = new TrayCalls();
+/** Windows whose going away is already set to clear their call. */
+const trayCallWatched = new Set<number>();
+
+/** The window holding the call the tray shows, raised; or End sent to it. */
+function trayCallActions(windowId: number): { show: () => void; end: () => void } {
+  const contents = (): Electron.WebContents | undefined =>
+    webContents.fromId(windowId) ?? undefined;
+  return {
+    show: () => {
+      const c = contents();
+      const win = c ? BrowserWindow.fromWebContents(c) : null;
+      if (!win) throw new Error('the window holding the call is gone');
+      win.show();
+      win.focus();
+    },
+    end: () => {
+      const c = contents();
+      if (!c) throw new Error('the window holding the call is gone');
+      c.send('patch:end-call');
+    },
+  };
+}
+
+/** Show the call (or its absence) in the menu bar: the title, the tooltip and the menu. */
+function refreshTrayCall(): void {
+  if (!tray) return;
+  const live = trayCalls.current();
+  const call = live?.call ?? null;
+  if (process.platform === 'darwin') tray.setTitle(trayTitle(call));
+  tray.setToolTip(trayToolTip(call));
+  refreshTrayMenu();
+}
+
 function trayMenu(): Menu {
+  const live = trayCalls.current();
   return Menu.buildFromTemplate([
+    ...(live ? trayCallMenuItems(live.call, trayCallActions(live.windowId)) : []),
     {
       label: 'Open Patch',
       click: () => {
@@ -906,6 +945,13 @@ function createTray(): Tray {
   }
   t.on('click', () => {
     logDesktopEvent({ type: 'tray:click' });
+    // While a call is live the click opens the call's menu (Show call, End
+    // call), so a call in a hidden window is one click from ending.
+    if (trayCalls.current() !== null) {
+      hideTrayPopover();
+      t.popUpContextMenu(trayMenu());
+      return;
+    }
     // Route through decideTrayClick so a second click always CLOSES the popover
     // and never re-opens it via the blur/click race (patch/todo.md, tray-toggle.ts).
     const action = decideTrayClick({
@@ -1663,6 +1709,20 @@ function registerIpc(): void {
   });
   // The renderer owns the chat store, so it reports whether any agent is
   // working and main only swaps the menu-bar image.
+  // The call a window holds, for the menu bar (tray-call.ts). A window that
+  // goes away takes its call's entry with it.
+  ipcMain.on('patch:call', (e, raw: unknown) => {
+    const id = e.sender.id;
+    const call = parseTrayCall(raw);
+    if (call !== null && !trayCallWatched.has(id)) {
+      trayCallWatched.add(id);
+      e.sender.once('destroyed', () => {
+        trayCallWatched.delete(id);
+        if (trayCalls.set(id, null)) refreshTrayCall();
+      });
+    }
+    if (trayCalls.set(id, call)) refreshTrayCall();
+  });
   ipcMain.on('patch:agent-working', (_e, working: unknown) => {
     if (typeof working !== 'boolean') {
       throw new Error('patch:agent-working expects a boolean');

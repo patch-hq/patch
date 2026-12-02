@@ -2992,6 +2992,10 @@ export const SharedSettings = z
     openaiVoice: z.string().min(1).optional(),
     /** The Gemini speech voice. */
     geminiVoice: z.string().min(1).optional(),
+    /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
+    deepgramVoice: z.string().min(1).optional(),
+    /** The Kokoro voice DeepInfra speaks in, from DeepInfra's own list. */
+    deepinfraVoice: z.string().min(1).optional(),
     /** The ElevenLabs speech model id, from the provider's own list. Absent: the low-latency model for conversation, the full one for announcements. */
     elevenLabsModel: z.string().min(1).optional(),
     /**
@@ -3391,6 +3395,7 @@ export const SharedSecrets = z
         elevenlabs: z.string().min(1).optional(),
         groq: z.string().min(1).optional(),
         deepgram: z.string().min(1).optional(),
+        deepinfra: z.string().min(1).optional(),
         assemblyai: z.string().min(1).optional(),
         anthropic: z.string().min(1).optional(),
       })
@@ -4038,6 +4043,10 @@ export const HostInfoEvent = z
     elevenLabsVoice: z.string().min(1).optional(),
     openaiVoice: z.string().min(1).optional(),
     geminiVoice: z.string().min(1).optional(),
+    /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
+    deepgramVoice: z.string().min(1).optional(),
+    /** The Kokoro voice DeepInfra speaks in, from DeepInfra's own list. */
+    deepinfraVoice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
     /**
      * What this host read from each speech engine's own API: its voices, or why

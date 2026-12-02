@@ -85,6 +85,7 @@ describe('host restart statuses', () => {
       logger: false,
       hostOfflineGraceMs: 0,
       hostRestartWindowMs: 400,
+      hostMinReportedOutageMs: 0,
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
@@ -281,8 +282,8 @@ describe('host restart statuses', () => {
         s.log.statuses('busy').at(-1) === 'host_offline',
       'both offline',
     );
-    // The busy one stays away when the host closes its list without it: only
-    // the host can say whether its turn is still going.
+    // The host closes its list without the busy one: it holds no turn for it,
+    // so the turn it was in is cut off.
     const back = await host();
     await s.log.until(
       () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
@@ -290,8 +291,6 @@ describe('host restart statuses', () => {
     );
     back.ws.send(encode({ type: 'folders.list', hostId: 'daemon-1', roots: [], recent: [] }));
     await s.log.until(() => s.log.statuses('quiet').at(-1) === 'idle', 'quiet idle');
-    expect(s.log.statuses('busy').at(-1)).toBe('host_offline');
-    send(back.ws, interrupted('busy'));
     await s.log.until(() => s.log.statuses('busy').at(-1) === 'interrupted', 'busy interrupted');
     back.ws.close();
   });

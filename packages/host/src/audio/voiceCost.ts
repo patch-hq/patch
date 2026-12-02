@@ -180,7 +180,8 @@ export interface CascadeSpeech {
 
 /**
  * The dollars of a Local call's text to speech: Kokoro runs on the host and costs
- * nothing; OpenAI and Gemini by the audio they made; ElevenLabs by character.
+ * nothing; OpenAI and Gemini by the audio they made; ElevenLabs, Deepgram and
+ * DeepInfra by character.
  */
 export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
   switch (speech.backend) {
@@ -191,6 +192,9 @@ export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
       return ttsAudioUsd(speech.backend, speech.audioSeconds);
     case 'elevenlabs':
       return speechCostUsd(ELEVENLABS_LIVE_MODEL, speech.characters);
+    case 'deepgram':
+    case 'deepinfra':
+      return ttsCharacterUsd(speech.backend, speech.characters);
   }
 }
 
@@ -524,7 +528,7 @@ const ELEVENLABS_CREDITS_PER_CHAR: Record<string, number> = {
 /** One synthesis request to a paid speech provider, as the ledger keeps it. */
 export interface SpeechUsage {
   kind: 'tts';
-  provider: 'elevenlabs' | 'openai' | 'gemini';
+  provider: Exclude<TtsBackendId, 'kokoro'>;
   model: string;
   characters: number;
   /** The audio the request made, for providers that bill by it. */
@@ -558,6 +562,24 @@ export function ttsAudioUsd(
   seconds: number,
 ): number {
   return (seconds / 60) * TTS_USD_PER_AUDIO_MINUTE[provider];
+}
+
+/**
+ * Speech billed by the characters of text it reads, USD per character, read
+ * 2026-12-02: Deepgram Aura-2 $0.030 per 1,000 (https://deepgram.com/pricing),
+ * Kokoro on DeepInfra $0.99 per million (DeepInfra's model page for
+ * hexgrad/Kokoro-82M).
+ */
+export const TTS_USD_PER_CHARACTER = {
+  deepgram: 0.03 / 1_000,
+  deepinfra: 0.99 / 1_000_000,
+} as const;
+
+export function ttsCharacterUsd(
+  provider: keyof typeof TTS_USD_PER_CHARACTER,
+  characters: number,
+): number {
+  return characters * TTS_USD_PER_CHARACTER[provider];
 }
 
 /** ElevenLabs Agents bill $0.08 a call minute on every plan; the LLM's own charge, from credits, is read after the call. */

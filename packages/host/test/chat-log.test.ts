@@ -325,6 +325,35 @@ describe('ChatLog', () => {
     expect(last.turnId).toBe('turn-1');
   });
 
+  it('closes every turn left open, branches running side by side included', () => {
+    const home = tmp('chatlog-open-many-');
+    const log = makeLog(home);
+    const start = (turnId: string, branchId: string) =>
+      log.append(
+        'm',
+        { k: 'turn.start', harness: 'claude', model: null, origin: 'user' },
+        { branchId },
+        turnId,
+      );
+    const end = (turnId: string, branchId: string) =>
+      log.append('m', { k: 'turn.end', outcome: 'completed' }, { branchId }, turnId);
+    start('t0', 'm-b0');
+    end('t0', 'm-b0');
+    start('t1', 'm-b0');
+    start('t2', 'm-b1');
+    // no ends — the process died
+    const r = makeLog(home).hydrate('m', 0);
+    const ended = lines(home, 'm')
+      .filter((l) => l.rec.k === 'turn.end' && l.rec.outcome === 'interrupted')
+      .map((l) => l.turnId)
+      .sort();
+    expect(ended).toEqual(['t1', 't2']);
+    expect(r.interruptedTurnId).toBe('t2');
+    // a second load finds nothing left open
+    const again = makeLog(home).hydrate('m', 0);
+    expect(again.interruptedTurnId).toBeNull();
+  });
+
   it('stores a large or image-carrying tool result as a content-addressed blob and reads it back', () => {
     const home = tmp('chatlog-blob-');
     const log = makeLog(home);

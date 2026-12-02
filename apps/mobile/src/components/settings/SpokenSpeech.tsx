@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId, type TtsVoiceList } from '@patch/wire';
+import { ttsVoiceChoices } from '@patch/wire/audio';
 import type { AccountPreferences } from '../../api/rest';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { OptionPicker } from '../OptionPicker';
@@ -30,15 +31,19 @@ function TtsVoiceRow({
   const list = useTtsVoices(engine);
   const current = preferences[TTS_VOICE_SETTING[engine]];
   const voices = list !== undefined && 'voices' in list ? list.voices : undefined;
-  const options = (voices ?? []).map((v) => ({
-    id: v.id,
-    label:
-      v.category === 'generated'
-        ? `${v.name} (designed)`
-        : v.category && v.category !== 'premade'
-          ? `${v.name} (${v.category})`
-          : v.name,
-  }));
+  // Until one is chosen the engine speaks in its default: the first voice its provider lists.
+  const options = ttsVoiceChoices(
+    (voices ?? []).map((v) => ({
+      id: v.id,
+      label:
+        v.category === 'generated'
+          ? `${v.name} (designed)`
+          : v.category && v.category !== 'premade'
+            ? `${v.name} (${v.category})`
+            : v.name,
+    })),
+  );
+  const shown = current ?? options[0]?.id;
   const label = TTS_BACKEND_LABEL[engine];
   return (
     <Row
@@ -51,16 +56,14 @@ function TtsVoiceRow({
             : `Add ${label} key in Settings → Connected services to list voices`
           : 'error' in list
             ? `Could not list ${label} voices: ${list.error}`
-            : current === undefined && engine === 'kokoro'
-              ? 'Each host’s Kokoro default'
-              : undefined
+            : undefined
       }
       right={
         <OptionPicker
           testID="tts-voice"
-          selectedId={current ?? ''}
+          selectedId={shown ?? ''}
           selectedLabel={
-            current === undefined ? '—' : (options.find((o) => o.id === current)?.label ?? current)
+            shown === undefined ? '—' : (options.find((o) => o.id === shown)?.label ?? shown)
           }
           options={options}
           disabled={voices === undefined}

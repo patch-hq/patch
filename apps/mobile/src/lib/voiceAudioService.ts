@@ -57,6 +57,8 @@ export interface VoiceServiceState {
   transientFocus: boolean;
   /** What the call has cost so far, as the notification prints it (`$0.02`, `≈ $0.02`); null until known. */
   cost: string | null;
+  /** What the line is doing when it is not simply live (`Connecting…`, `Lost contact`); null when it is. */
+  line: string | null;
 }
 
 /** What crosses to Kotlin: the state, and the chat it is for (the tap opens it). */

@@ -366,14 +366,15 @@ export interface LocalModel {
   /**
    * Reasoning models think for seconds unless told not to; the effort that keeps
    * a spoken turn quick, for the providers that take one. Absent: the model has none.
+   * Gemini 3 cannot stop thinking (`none` is refused as an invalid argument); `minimal` is its least.
    */
-  reasoningEffort?: 'none' | 'low';
+  reasoningEffort?: 'none' | 'minimal' | 'low';
   /** Absent for a subscription model: its usage is tokens on the subscription, never dollars. */
   usdPerMTok?: { input: number; cachedInput: number; output: number };
 }
 
 /**
- * Prices are the providers' published standard rates, read 2026-11-30:
+ * Prices are the providers' published standard rates, read 2026-11-30 (Groq 2026-12-02):
  * - OpenAI: https://developers.openai.com/api/docs/pricing
  * - Gemini: https://ai.google.dev/gemini-api/docs/pricing
  * - Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (Haiku 5.5's
@@ -408,7 +409,7 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     provider: 'gemini',
     id: 'gemini-3.5-flash-lite',
     label: 'Gemini 3.5 Flash-Lite',
-    reasoningEffort: 'none',
+    reasoningEffort: 'minimal',
     usdPerMTok: { input: 0.3, cachedInput: 0.03, output: 2.5 },
   },
   // Claude thinks by default; `low` effort keeps a spoken turn quick.
@@ -445,14 +446,14 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     id: 'openai/gpt-oss-20b',
     label: 'GPT-OSS 20B (Groq)',
     reasoningEffort: 'low',
-    usdPerMTok: { input: 0.075, cachedInput: 0.0375, output: 0.3 },
+    usdPerMTok: { input: 0.17, cachedInput: 0.085, output: 0.36 },
   },
   {
     provider: 'groq',
     id: 'openai/gpt-oss-120b',
     label: 'GPT-OSS 120B (Groq)',
     reasoningEffort: 'low',
-    usdPerMTok: { input: 0.15, cachedInput: 0.075, output: 0.6 },
+    usdPerMTok: { input: 0.33, cachedInput: 0.165, output: 0.71 },
   },
 ];
 

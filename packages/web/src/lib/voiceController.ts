@@ -566,6 +566,7 @@ async function openCallSession(
           s.setCallUnaddressed(null);
           s.setCallLine('YOU', t);
         },
+        onSessionId: (id) => l.dialled(attempt, id),
         onState: (st, sessionId) => {
           // The host's first turn state is it acknowledging the session.
           if (st !== 'connecting') l.acked(attempt, sessionId);

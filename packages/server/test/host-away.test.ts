@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   HOST_AWAY_DEADLINE_MS,
   HOST_LINK_GRACE_MS,
+  HOST_MIN_REPORTED_OUTAGE_MS,
   HOST_PING_INTERVAL_MS,
   HOST_SILENCE_TIMEOUT_MS,
   HostAway,
@@ -126,5 +127,44 @@ describe('HostAway', () => {
     a.linkChanged('h1', 'online');
     expect(a.takeReturn('h1')).toEqual({ from: 5_000, to: 65_000 });
     expect(a.takeReturn('h1')).toBeNull();
+  });
+
+  it('writes no line for a drop shorter than a minute, even though chats read offline', () => {
+    const a = make();
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    clock = 5_000;
+    vi.advanceTimersByTime(HOST_LINK_GRACE_MS);
+    expect(away).toEqual([['h1', 'offline']]);
+    clock = 5_000 + HOST_MIN_REPORTED_OUTAGE_MS - 1;
+    up.add('h1');
+    a.linkChanged('h1', 'online');
+    expect(a.takeReturn('h1')).toBeNull();
+  });
+
+  it('writes no line for an announced restart, however long it took', () => {
+    const a = make();
+    a.announceRestart('h1');
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    vi.advanceTimersByTime(HOST_LINK_GRACE_MS);
+    clock = 100_000;
+    up.add('h1');
+    a.linkChanged('h1', 'online');
+    expect(a.takeReturn('h1')).toBeNull();
+  });
+
+  it('writes one line for a restart that never came back in its window, once the host returns', () => {
+    const a = make();
+    a.announceRestart('h1');
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    clock = 1_000;
+    vi.advanceTimersByTime(120_000);
+    expect(away.at(-1)).toEqual(['h1', 'offline']);
+    clock = 400_000;
+    up.add('h1');
+    a.linkChanged('h1', 'online');
+    expect(a.takeReturn('h1')).toEqual({ from: 1_000, to: 400_000 });
   });
 });

@@ -9,7 +9,15 @@ import {
   type ProviderKeyId,
 } from './provider-keys.js';
 
-export const LimitedProvider = z.enum(['gemini', 'openai', 'elevenlabs', 'anthropic', 'groq']);
+export const LimitedProvider = z.enum([
+  'gemini',
+  'openai',
+  'elevenlabs',
+  'anthropic',
+  'groq',
+  'deepgram',
+  'deepinfra',
+]);
 export type LimitedProvider = z.infer<typeof LimitedProvider>;
 
 const PROVIDER_NAME: Record<LimitedProvider, string> = {
@@ -18,6 +26,8 @@ const PROVIDER_NAME: Record<LimitedProvider, string> = {
   elevenlabs: 'ElevenLabs',
   anthropic: 'Anthropic',
   groq: 'Groq',
+  deepgram: 'Deepgram',
+  deepinfra: 'DeepInfra',
 };
 
 /** What a host reports for a provider it has found out of credits. */

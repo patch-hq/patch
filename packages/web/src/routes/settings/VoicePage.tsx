@@ -34,7 +34,7 @@ import {
   TtsBackendId,
   type TtsVoiceList,
 } from '@patch/wire';
-import { VIDEO_SHARPNESS, VideoSharpness } from '@patch/wire/audio';
+import { VIDEO_SHARPNESS, VideoSharpness, ttsVoiceChoices } from '@patch/wire/audio';
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
 const calls = (n: number): string => `${n} ${n === 1 ? 'call' : 'calls'}`;
@@ -375,6 +375,9 @@ function TtsVoiceRow({ engine }: { engine: TtsBackendId }): JSX.Element {
   const list = useTtsVoices(engine);
   const voices = list !== undefined && 'voices' in list ? list.voices : undefined;
   const label = TTS_BACKEND_LABEL[engine];
+  // Until one is chosen the engine speaks in its default: the first voice its provider lists.
+  const choices = ttsVoiceChoices((voices ?? []).map((v) => ({ id: v.id, label: v.name })));
+  const shown = current ?? choices[0]?.id;
   return (
     <Row
       title="Voice"
@@ -385,23 +388,21 @@ function TtsVoiceRow({ engine }: { engine: TtsBackendId }): JSX.Element {
             : `Add ${label} key in Settings → Connected services to list voices`
           : 'error' in list
             ? `Could not list ${label} voices: ${list.error}`
-            : current === undefined && engine === 'kokoro'
-              ? 'Each host’s Kokoro default'
-              : undefined
+            : undefined
       }
       testid="tts-voice-row"
     >
       <select
         aria-label="Voice"
         data-testid="tts-voice"
-        value={current ?? ''}
+        value={shown ?? ''}
         disabled={!loaded || voices === undefined}
         onChange={(e) => void patchShared('voice', { [setting]: e.target.value })}
       >
-        {current === undefined ? <option value="">—</option> : null}
-        {(voices ?? []).map((v) => (
+        {shown === undefined ? <option value="">—</option> : null}
+        {choices.map((v) => (
           <option key={v.id} value={v.id}>
-            {v.name}
+            {v.label}
           </option>
         ))}
       </select>

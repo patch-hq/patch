@@ -16,7 +16,13 @@ import type {
 } from '../src/audio/cascade-model.js';
 import { MockVad } from '../src/audio/vad.js';
 import type { SessionInit } from '../src/audio/session.js';
-import type { TtsBackend, TtsChunk, TtsSynthesis } from '../src/audio/tts.js';
+import {
+  sentenceReply,
+  type TtsBackend,
+  type TtsChunk,
+  type TtsReply,
+  type TtsSynthesis,
+} from '../src/audio/tts.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
 import { ProviderLimitError } from '../src/audio/providerLimits.js';
 import { liveCallCost } from '../src/audio/voiceCost.js';
@@ -99,6 +105,9 @@ class FakeTts implements TtsBackend {
         onCancel();
       },
     };
+  }
+  openReply(voice?: string): TtsReply {
+    return sentenceReply((sentence) => this.synthesize(sentence, voice));
   }
   isReady = (): boolean => true;
   close = async (): Promise<void> => undefined;
@@ -250,6 +259,71 @@ describe('CascadeSession — a turn', () => {
     await vi.waitFor(() => expect(s.tts.said).toEqual(['First sentence.', 'Second one.']));
   });
 
+  test('a reply is one speech stream, opened before the first words, fed each sentence as it is written', async () => {
+    // An engine with a streaming input (Deepgram): what the stream was told, in order.
+    const log: string[] = [];
+    const more = gate();
+    const streaming: TtsBackend = {
+      id: 'deepgram',
+      listVoices: async () => [{ id: 'aura-2-thalia-en', name: 'Thalia' }],
+      synthesize: async () => {
+        throw new Error('a reply is never spoken one synthesis at a time');
+      },
+      openReply: (voice) => {
+        log.push(`open ${voice}`);
+        const chunks: TtsChunk[] = [];
+        let ended = false;
+        let wake: (() => void) | null = null;
+        return {
+          say: (sentence) => {
+            log.push(`say ${sentence}`);
+            chunks.push({ pcm: new Int16Array(2400).fill(1), first: chunks.length === 0 });
+            wake?.();
+          },
+          end: () => {
+            log.push('end');
+            ended = true;
+            wake?.();
+          },
+          cancel: async () => {
+            log.push('cancel');
+          },
+          audio: (async function* () {
+            for (;;) {
+              const c = chunks.shift();
+              if (c) yield c;
+              else if (ended) return;
+              else await new Promise<void>((r) => (wake = r));
+            }
+          })(),
+        };
+      },
+      isReady: () => true,
+      close: async () => undefined,
+    };
+    const s = setup(
+      [
+        [
+          { hold: more.wait },
+          text('Hello. '),
+          text('**How** can '),
+          text('I help?'),
+          usage(900, 12),
+        ],
+      ],
+      { tts: streaming, ttsBackend: 'deepgram' },
+    );
+    await open(s);
+    await speak(s.session);
+    // Open while the model is still thinking, before it has written a word.
+    await vi.waitFor(() => expect(log).toEqual(['open aura-2-thalia-en']));
+    more.release();
+    await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
+    expect(log).toEqual(['open aura-2-thalia-en', 'say Hello.', 'say How can I help?', 'end']);
+    expect(s.binary.length).toBe(2);
+    expect(s.timeline.log).toEqual(['user:what time is it', 'reply:Hello. **How** can I help?']);
+  });
+
   test('silence and noise are not turns', async () => {
     const s = setup([], {}, ['']);
     await open(s);
@@ -310,6 +384,36 @@ describe('CascadeSession — barge-in', () => {
     await vi.waitFor(() =>
       expect(s.timeline.log.some((l) => l.startsWith('reply:') && l.endsWith('…'))).toBe(true),
     );
+  });
+});
+
+describe('CascadeSession — speaking again before the reply', () => {
+  test('words said while the voice thinks cut nothing the surface hears, and the session never reads as quiet', async () => {
+    const hold = gate();
+    const s = setup(
+      [[{ hold: hold.wait }, text('Never said.')], [text('Done, it is stopped.')]],
+      {},
+      ['stop the hoover', 'okay'],
+    );
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.session.getState()).toBe('thinking'));
+    const from = s.events.length;
+    await speak(s.session);
+    hold.release();
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Done, it is stopped.']));
+    await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
+    const after = s.events.slice(from);
+    expect(after.map((e) => e.type)).not.toContain('audio.barge_in');
+    expect(after.filter((e) => e.type === 'audio.tts_end')).toHaveLength(1);
+    // Between the second words and the reply, Patch never says it is listening.
+    const states = after.flatMap((e) => (e.type === 'audio.state' ? [e.state] : []));
+    expect(states.slice(0, states.indexOf('speaking'))).not.toContain('listening');
+    expect(s.model.requests[0]!.signal.aborted).toBe(true);
+    expect(s.model.requests[1]!.messages.slice(-2)).toEqual([
+      { role: 'user', content: 'stop the hoover' },
+      { role: 'user', content: 'okay' },
+    ]);
   });
 });
 

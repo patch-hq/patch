@@ -37,6 +37,37 @@ describe('createWhisper', () => {
     await expect(w.close()).resolves.toBeUndefined();
   });
 
+  test('groq partials are paced across the minute, so the live preview does not freeze after ~12 s', async () => {
+    let t = 0;
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ text: 'hi' }), { status: 200 })) as typeof fetch;
+    const w = new GroqWhisperBackend({
+      backend: 'groq',
+      logger,
+      groqApiKey: 'gsk_test',
+      fetchImpl: fakeFetch,
+      nowMs: () => t,
+    });
+    const pcm = new Int16Array(16000);
+    let admitted = 0;
+    let lastAdmittedAt = 0;
+    // One attempt a second for 40 s of dictation.
+    for (t = 0; t < 40_000; t += 1000) {
+      try {
+        await w.transcribe(pcm, { priority: 'partial' });
+        admitted++;
+        lastAdmittedAt = t;
+      } catch (err) {
+        expect((err as Error).name).toBe('PartialBudgetExhaustedError');
+      }
+    }
+    expect(admitted).toBeLessThanOrEqual(12);
+    // Still being admitted late on, not exhausted in the first 12 s.
+    expect(lastAdmittedAt).toBeGreaterThan(30_000);
+    // A final is never refused by the partial pacing.
+    await expect(w.transcribe(pcm)).resolves.toBe('hi');
+  });
+
   test('groq clip retries share one deadline: 429 then a stall fails inside the budget', async () => {
     let calls = 0;
     const fakeFetch = (async (_url: string | URL, init?: RequestInit) => {
