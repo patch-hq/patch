@@ -313,6 +313,36 @@ describe('CascadeSession — barge-in', () => {
   });
 });
 
+describe('CascadeSession — speaking again before the reply', () => {
+  test('words said while the voice thinks cut nothing the surface hears, and the session never reads as quiet', async () => {
+    const hold = gate();
+    const s = setup(
+      [[{ hold: hold.wait }, text('Never said.')], [text('Done, it is stopped.')]],
+      {},
+      ['stop the hoover', 'okay'],
+    );
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.session.getState()).toBe('thinking'));
+    const from = s.events.length;
+    await speak(s.session);
+    hold.release();
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Done, it is stopped.']));
+    await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
+    const after = s.events.slice(from);
+    expect(after.map((e) => e.type)).not.toContain('audio.barge_in');
+    expect(after.filter((e) => e.type === 'audio.tts_end')).toHaveLength(1);
+    // Between the second words and the reply, Patch never says it is listening.
+    const states = after.flatMap((e) => (e.type === 'audio.state' ? [e.state] : []));
+    expect(states.slice(0, states.indexOf('speaking'))).not.toContain('listening');
+    expect(s.model.requests[0]!.signal.aborted).toBe(true);
+    expect(s.model.requests[1]!.messages.slice(-2)).toEqual([
+      { role: 'user', content: 'stop the hoover' },
+      { role: 'user', content: 'okay' },
+    ]);
+  });
+});
+
 describe('CascadeSession — tools and hand-offs', () => {
   const handoff: Round = [
     {

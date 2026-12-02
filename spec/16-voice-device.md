@@ -71,7 +71,9 @@ The wake word and the button also interrupt a reply, since the device hears them
 1. The device hears its wake word (or a button) and sends `wake_detected`.
 2. It opens the audio WSS from `session_start` and streams the microphone.
 3. Patch transcribes each utterance, posts it into the target chat tagged `[voice • device:<deviceId>]`, and speaks the reply.
-4. Whenever the session is quiet (Patch reports `listening` after a reply, after words that were not for Patch, after a turn that said nothing, or when the session first opens) the device waits `followupMs`. If the user speaks, the exchange continues without the wake word; if not, the device sends `session_end` and goes back to waiting for its wake word. A session never stays open listening for want of a reply.
+4. Whenever the session is quiet (Patch reports `listening` after a reply, after words that were not for Patch, after a turn that said nothing, or when the session first opens) the device waits `followupMs` once the last of any reply has played. Patch's state is what says whether the user is speaking: every engine reports `transcribing` as soon as the user starts, which stops the wait, and `thinking` or `speaking` keep it stopped; the next `listening` starts it afresh. The device does not judge speech from its own microphone, so a slow answer or a noisy room never reopens it. If the wait runs out, the device sends `session_end` and goes back to waiting for its wake word. A session never stays open listening for want of a reply.
+
+   Words said while Patch is still thinking are the next part of the turn, not an interruption: they cut nothing the device can hear, so Patch sends no `audio.barge_in` or `audio.tts_end` for them and never reports `listening` in between.
 
 The target chat is persistent, so everything said by voice is there in text afterwards.
 
