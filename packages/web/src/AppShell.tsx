@@ -77,7 +77,7 @@ import { useDocumentTitleSync } from './lib/documentTitle.js';
 import { useFrontChatReport } from './lib/frontChat.js';
 import { useChatStore, deriveBadge } from './stores/chatStore.js';
 import { isHidden, isSnoozed } from './stores/types.js';
-import { useAgentWorkingIndicator } from './lib/agentWorkingIndicator.js';
+import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
 import { stepVisibleChat } from './lib/chatGroups.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
@@ -158,7 +158,7 @@ export function AppShell(): JSX.Element {
   // (spec/14 § New chat drafts).
   useDiscardUnsentNewChats();
   const activeChatId = useChatStore((s) => s.activeChatId);
-  useAgentWorkingIndicator();
+  useStatusIndicators();
   useLeaveWhenArchivedElsewhere(navigate);
   const pushError = useUiStore((s) => s.pushError);
 

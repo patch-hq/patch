@@ -16,6 +16,7 @@ import { useEffect } from 'react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { folderLabel } from './folderLabel.js';
+import { useCallIndicatorLabel } from './statusIndicators.js';
 
 const SPECIAL_THREAD_ID_SET: ReadonlySet<string> = new Set(Object.values(SPECIAL_THREAD_IDS));
 
@@ -32,6 +33,19 @@ const BASE_TITLE = 'patch';
  * special/absent chat never has one to begin with.
  */
 export function documentTitleFor(
+  chatId: string | null,
+  folder: string | undefined,
+  name?: string | null,
+  call?: string | null,
+): string {
+  const title = workspaceTitle(chatId, folder, name);
+  // A call live on this window leads the title, so a background tab or a
+  // hidden window still says a call is running (spec/07 § A call keeps going
+  // in the background).
+  return call ? `${call} · ${title}` : title;
+}
+
+function workspaceTitle(
   chatId: string | null,
   folder: string | undefined,
   name?: string | null,
@@ -59,7 +73,9 @@ export function useDocumentTitleSync(): void {
     s.activeChatId === null ? undefined : s.chats[s.activeChatId]?.name,
   );
 
+  const call = useCallIndicatorLabel();
+
   useEffect(() => {
-    document.title = documentTitleFor(activeChatId, activeFolder, activeName);
-  }, [activeChatId, activeFolder, activeName]);
+    document.title = documentTitleFor(activeChatId, activeFolder, activeName, call);
+  }, [activeChatId, activeFolder, activeName, call]);
 }
