@@ -3,16 +3,16 @@
 // server take a resend of an outbox position once.
 //
 // The link acknowledges an outbox position only when this module says the frame
-// is in the record (or was, and is the same). A frame it would not record is
-// refused, and the link closes rather than acknowledge it: an acknowledgement
-// covers every position below it, so one given for a frame that was not kept is
-// a loss nobody sees.
+// is in the record (or was, and is the same), or was set aside whole in the
+// dead-letter file. An acknowledgement covers every position below it, so one
+// given for a frame that was neither kept nor set aside is a loss nobody sees.
 
 import {
   closeSync,
   existsSync,
   fsyncSync,
   mkdirSync,
+  readdirSync,
   openSync,
   readFileSync,
   renameSync,
@@ -61,9 +61,11 @@ interface LedgerEntry {
 export class HostIngest {
   private readonly ledgerPath: string | null;
   private readonly ledger = new Map<string, LedgerEntry>();
-  /** Positions handled by this process but not yet made durable. */
-  private readonly handled = new Map<string, number>();
+  /** Positions handled by this process but not yet made durable, per host. */
+  private readonly handled = new Map<string, Set<number>>();
   private ledgerDirty = false;
+  /** What was said about each chat's refused entries, kept across a restart in the dead-letter files. */
+  private readonly refused = new Map<string, string[]>();
 
   constructor(private readonly opts: HostIngestOptions) {
     this.ledgerPath = opts.dataDir ? join(opts.dataDir, 'host-outbox-ledger.json') : null;
@@ -76,6 +78,7 @@ export class HostIngest {
       >;
       for (const [hostId, entry] of Object.entries(parsed)) this.ledger.set(hostId, entry);
     }
+    this.loadRefused();
   }
 
   /**
@@ -99,16 +102,19 @@ export class HostIngest {
 
   /** Has this host's outbox position already been taken (resent after a drop or a restart)? */
   alreadyTaken(hostId: string, position: number): boolean {
-    const through = Math.max(
-      this.ledger.get(hostId)?.through ?? -1,
-      this.handled.get(hostId) ?? -1,
+    // Only a position that was itself handled counts: a later one never vouches for
+    // an earlier one that was not.
+    return (
+      position <= (this.ledger.get(hostId)?.through ?? -1) ||
+      (this.handled.get(hostId)?.has(position) ?? false)
     );
-    return position <= through;
   }
 
   /** The frame at `position` was taken. Not acknowledged until `flush`. */
   taken(hostId: string, position: number): void {
-    if (position > (this.handled.get(hostId) ?? -1)) this.handled.set(hostId, position);
+    let set = this.handled.get(hostId);
+    if (!set) this.handled.set(hostId, (set = new Set()));
+    set.add(position);
   }
 
   /**
@@ -131,6 +137,8 @@ export class HostIngest {
         this.ledgerDirty = true;
       }
       this.saveLedger();
+      const set = this.handled.get(hostId);
+      if (set) for (const p of set) if (p <= entry.through) set.delete(p);
     } catch (err) {
       this.handled.delete(hostId);
       throw err;
@@ -142,7 +150,13 @@ export class HostIngest {
    * `host-dead-letter/<host>.jsonl` (fsynced): nothing a host sent is discarded
    * without a trace. Throws when it cannot be kept.
    */
-  deadLetter(hostId: string, position: number, frame: unknown, why: string): void {
+  deadLetter(
+    hostId: string,
+    position: number,
+    frame: unknown,
+    why: string,
+    about?: { chatId: string; said: string },
+  ): void {
     if (this.opts.dataDir === undefined) {
       this.opts.logger.error(
         { hostId, position, why },
@@ -156,12 +170,46 @@ export class HostIngest {
     const fresh = !existsSync(path);
     const fd = openSync(path, 'a');
     try {
-      writeSync(fd, `${JSON.stringify({ at: Date.now(), position, why, frame })}\n`);
+      writeSync(
+        fd,
+        `${JSON.stringify({ at: Date.now(), position, why, ...(about ?? {}), frame })}\n`,
+      );
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
     if (fresh) fsyncDir(dir);
+    if (about) this.noteRefused(about.chatId, about.said);
+  }
+
+  /** What the server said when it set entries of this chat aside, newest last. */
+  refusedNotes(chatId: string): readonly string[] {
+    return this.refused.get(chatId) ?? [];
+  }
+
+  private noteRefused(chatId: string, said: string): void {
+    const list = this.refused.get(chatId) ?? [];
+    list.push(said);
+    if (list.length > 5) list.shift();
+    this.refused.set(chatId, list);
+  }
+
+  private loadRefused(): void {
+    if (this.opts.dataDir === undefined) return;
+    const dir = join(this.opts.dataDir, 'host-dead-letter');
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.jsonl')) continue;
+      for (const line of readFileSync(join(dir, name), 'utf8').split('\n')) {
+        if (line === '') continue;
+        try {
+          const rec = JSON.parse(line) as { chatId?: string; said?: string };
+          if (rec.chatId && rec.said) this.noteRefused(rec.chatId, rec.said);
+        } catch {
+          // A torn last line: the append that tore it threw, and nothing was acknowledged.
+        }
+      }
+    }
   }
 
   /** Is this one of the Manager's or Speakers' threads, said by a host that does not run them? */

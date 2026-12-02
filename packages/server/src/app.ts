@@ -580,6 +580,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // EdDSA-JWT daemonKey (spec/10). The InboundHostLink owns each host's socket
   // once the WS hello gate hands it over via `attachHost`; what is owed to a host
   // is in `hostInbox` (spec/01 § Host inbox), on disk.
+  let notificationLogRef:
+    | { add(entry: { message: string; importance: 'normal'; chatId?: string }): unknown }
+    | undefined;
   const hostInbox = new HostInbox({
     ...(accountDir ? { dataDir: accountDir } : {}),
     logger: log.child({ component: 'host-inbox' }),
@@ -611,6 +614,14 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
           if (state) wsHubRef?.broadcastChatState(state);
         }
       },
+      // An entry set aside, or a frame that could not be read, is on the bell for the
+      // account, not only in the log.
+      onRefused: ({ chatId, message }) =>
+        notificationLogRef?.add({
+          message,
+          importance: 'normal',
+          ...(chatId !== undefined ? { chatId } : {}),
+        }),
       managerHostId: () => registry.managerHostId(),
       registeredHostIds: () => registry.registeredHostIds(),
       hostName: (hostId: string) => registry.hostName(hostId),
@@ -1059,6 +1070,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     onChange: (snap) => broadcastNotifications(snap.unread),
   });
+
+  notificationLogRef = notificationLog;
 
   // spec/14 § Batch mode — one account-wide batch, persisted at
   // `<dataDir>/batch.json`. Built here (after the chat registry + notification

@@ -3,7 +3,9 @@
 //
 //   host -> server   the host outbox. Each `host.outbox` frame is recorded by
 //                    `HostIngest`, then its position is acknowledged, and only
-//                    what was recorded is. A frame that is refused closes the link.
+//                    what was recorded is. A frame that is refused is set aside in a
+//                    dead-letter file, said in its chat and on the bell, and
+//                    acknowledged; the link stays up.
 //   server -> host   the host inbox (`host-inbox.ts`). A person's message is on
 //                    disk before anyone is told it was accepted, and is sent with
 //                    its position until the host acknowledges it.
@@ -159,6 +161,12 @@ export interface InboundHostLinkOptions {
   ingest: HostIngest;
   /** A person's message to this chat is now waiting for its away host (spec/12 § Chat status). */
   onHeld?: (chatId: string, localId: string) => void;
+  /**
+   * An entry a host sent was refused and set aside, or a frame could not be read
+   * (spec/01 § Host outbox). `chatId` is absent when it was not about one chat: the
+   * server shows it to the account, not only the log.
+   */
+  onRefused?: (refused: { hostId: string; chatId?: string; message: string }) => void;
   /** A held message expired undelivered (after the link has told surfaces). */
   onHeldExpired?: (expired: readonly ExpiredInboxEntry[]) => void;
   /**
@@ -336,9 +344,14 @@ export class InboundHostLink implements HostLink {
     // later so a burst of events is one acknowledgement.
     let ackThrough = -1;
     let ackTimer: NodeJS.Timeout | null = null;
+    // Set once this link failed to keep something it must keep (a record that could
+    // not be made durable, a refused frame that could not be set aside). From then
+    // on it takes no more frames: a later position acknowledged would vouch for the
+    // one that was not kept.
+    let broken = false;
     const sendAck = (): void => {
       ackTimer = null;
-      if (link.socket !== socket || socket.readyState !== socket.OPEN) return;
+      if (broken || link.socket !== socket || socket.readyState !== socket.OPEN) return;
       try {
         // The record is on disk, and so is the ledger, before the host is told.
         this.opts.ingest.flush(hostId, ackThrough);
@@ -347,6 +360,7 @@ export class InboundHostLink implements HostLink {
           { err: (err as Error).message, hostId, through: ackThrough },
           'host outbox: the record could not be made durable; not acknowledging, dropping the link so the host resends',
         );
+        broken = true;
         socket.close(1011, 'record write failed');
         return;
       }
@@ -376,25 +390,39 @@ export class InboundHostLink implements HostLink {
         { hostId, position, type: event?.type, why },
         'host frame refused: set aside in the dead-letter file and acknowledged, the host carries on',
       );
+      const chatId = (event as { chatId?: unknown } | null)?.chatId;
+      const said = `The server would not record an entry from ${this.opts.hostName?.(hostId) ?? hostId} (${why}). It was set aside and the host carries on.`;
       try {
-        this.opts.ingest.deadLetter(hostId, position, raw, why);
+        this.opts.ingest.deadLetter(
+          hostId,
+          position,
+          raw,
+          why,
+          typeof chatId === 'string' && chatId.length > 0 ? { chatId, said } : undefined,
+        );
       } catch (err) {
         // Not on disk: it must not be acknowledged, or it is lost without a trace.
         this.opts.logger.error(
           { err: (err as Error).message, hostId, position },
           'host frame refused and could not be set aside; not acknowledging, dropping the link',
         );
+        broken = true;
         socket.close(1011, 'dead-letter write failed');
         return;
       }
-      const chatId = (event as { chatId?: unknown } | null)?.chatId;
+      // Seen by whoever looks later too: on the bell, and by a surface that opens the chat.
+      this.opts.onRefused?.({
+        hostId,
+        ...(typeof chatId === 'string' && chatId.length > 0 ? { chatId } : {}),
+        message: said,
+      });
       if (typeof chatId === 'string' && chatId.length > 0) {
         const notice: WireEvent = {
           type: 'chat.error',
           chatId,
           error: {
             code: 'record_refused',
-            message: `The server would not record an entry from ${this.opts.hostName?.(hostId) ?? hostId} (${why}). It was set aside and the chat carries on.`,
+            message: said,
           },
           seq: OUT_OF_BAND_SEQ,
         };
@@ -413,7 +441,7 @@ export class InboundHostLink implements HostLink {
 
     socket.on('message', (raw: WebSocket.RawData) => {
       lastAlive = Date.now();
-      if (link.socket !== socket) return;
+      if (link.socket !== socket || broken) return;
       const buf = Array.isArray(raw) ? Buffer.concat(raw) : (raw as Buffer);
       let event: WireEvent;
       let outboxPosition: number | null = null;
@@ -425,10 +453,14 @@ export class InboundHostLink implements HostLink {
           rawInner = event.event;
         }
       } catch (err) {
-        this.opts.logger.warn(
+        this.opts.logger.error(
           { err: (err as Error).message, hostId },
-          'host frame decode error; dropping',
+          'host frame could not be read; dropped',
         );
+        this.opts.onRefused?.({
+          hostId,
+          message: `A frame from ${this.opts.hostName?.(hostId) ?? hostId} could not be read and was dropped (${(err as Error).message.slice(0, 120)}).`,
+        });
         return;
       }
       if (outboxPosition !== null) {
