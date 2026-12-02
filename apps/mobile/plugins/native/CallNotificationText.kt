@@ -29,14 +29,23 @@ object CallNotificationText {
     return "patch://chats/$chat"
   }
 
+  /**
+   * The extra that asks Android to promote the notification to a Live Update
+   * (Notification.EXTRA_REQUEST_PROMOTED_ONGOING, API 36). Spelled out because
+   * the app compiles against API 35; older Android ignores it. Promotion also
+   * needs the POST_PROMOTED_NOTIFICATIONS permission in the manifest.
+   */
+  const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+
   /** CallStyle arrived with Android 12 (API 31); below it the call is an ordinary ongoing notification. */
   fun usesCallStyle(sdkInt: Int): Boolean = sdkInt >= 31
 
   enum class Action { HANG_UP, MUTE, MODE, RESUME }
 
   /**
-   * The buttons, in order. CallStyle draws End itself, so it is only an
-   * action of its own where there is no CallStyle.
+   * The buttons, in order. CallStyle draws the hang-up button itself, with
+   * Android's own label, so End is only an action of its own where there is no
+   * CallStyle.
    */
   fun actions(callStyle: Boolean, paused: Boolean): List<Action> {
     val hangUp = if (callStyle) emptyList() else listOf(Action.HANG_UP)

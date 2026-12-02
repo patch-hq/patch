@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.13',
+  version: '0.2.14',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -125,7 +125,11 @@ const config: ExpoConfig = {
   // 0.2.13: read aloud plays the host's AI voice through an expo-video media
   // session (notification and lock-screen controls); its native module is not
   // in a 0.2.12 APK, so this JS must not reach one by OTA.
-  runtimeVersion: '0.2.13',
+  //
+  // 0.2.14: the call notification asks to be a Live Update (pinned and expanded
+  // at the top of the lock screen) and declares POST_PROMOTED_NOTIFICATIONS; a
+  // manifest and native change, so it needs a fresh APK.
+  runtimeVersion: '0.2.14',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -201,6 +205,9 @@ const config: ExpoConfig = {
       'FOREGROUND_SERVICE_MICROPHONE',
       'FOREGROUND_SERVICE_PHONE_CALL',
       'POST_NOTIFICATIONS',
+      // The call notification asks to be a Live Update (Android 16+): pinned,
+      // expanded, at the top of the lock screen and the shade.
+      'POST_PROMOTED_NOTIFICATIONS',
       'BIND_TELECOM_CONNECTION_SERVICE',
       'CALL_PHONE',
       'READ_PHONE_STATE',
