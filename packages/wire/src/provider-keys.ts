@@ -18,6 +18,7 @@ export const ProviderKeyId = z.enum([
   'elevenlabs',
   'groq',
   'deepgram',
+  'deepinfra',
   'assemblyai',
   'anthropic',
 ]);
@@ -58,7 +59,12 @@ export const PROVIDER_KEYS: readonly ProviderKeyInfo[] = [
   {
     id: 'deepgram',
     label: 'Deepgram',
-    usedFor: 'Live dictation and meetings on the deepgram engine',
+    usedFor: 'Live dictation and meetings on the deepgram engine, and Aura-2 speech',
+  },
+  {
+    id: 'deepinfra',
+    label: 'DeepInfra',
+    usedFor: 'Kokoro speech hosted on DeepInfra',
   },
   {
     id: 'assemblyai',

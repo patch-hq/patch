@@ -1037,8 +1037,30 @@ describe('Settings → Dictation and Voice', () => {
               { id: 'bm_george', name: 'George (British M)' },
             ],
           },
-          openai: { voices: [{ id: 'coral', name: 'coral' }] },
-          gemini: { voices: [{ id: 'Kore', name: 'Kore' }] },
+          openai: {
+            voices: [
+              { id: 'alloy', name: 'alloy' },
+              { id: 'coral', name: 'coral' },
+            ],
+          },
+          gemini: {
+            voices: [
+              { id: 'Puck', name: 'Puck' },
+              { id: 'Kore', name: 'Kore' },
+            ],
+          },
+          deepgram: {
+            voices: [
+              { id: 'aura-2-thalia-en', name: 'Thalia (American)', category: 'en' },
+              { id: 'aura-2-draco-en', name: 'Draco (British)', category: 'en' },
+            ],
+          },
+          deepinfra: {
+            voices: [
+              { id: 'af_bella', name: 'Bella (American F)' },
+              { id: 'bf_emma', name: 'Emma (British F)' },
+            ],
+          },
           elevenlabs: { error: 'HTTP 401' },
         },
       });
@@ -1060,6 +1082,8 @@ describe('Settings → Dictation and Voice', () => {
     it.each([
       ['OpenAI', 'openai', 'openaiVoice', 'coral'],
       ['Gemini', 'gemini', 'geminiVoice', 'Kore'],
+      ['Deepgram Aura-2', 'deepgram', 'deepgramVoice', 'aura-2-draco-en'],
+      ['Kokoro (DeepInfra)', 'deepinfra', 'deepinfraVoice', 'bf_emma'],
     ] as const)(
       'chooses %s to speak, lists its voices and writes the voice to the account',
       async (label, backend, setting, voice) => {
@@ -1143,15 +1167,16 @@ describe('Settings → Dictation and Voice', () => {
       );
     });
 
-    it('says each host uses its own default until a voice is chosen', async () => {
+    it('until a voice is chosen, shows the engine speaking in its default: the first it lists', async () => {
       vi.stubGlobal('fetch', makeFetch());
       loadShared();
       renderSettings('/settings/voice');
       reportVoices();
       fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
       const select = (await screen.findByTestId('tts-voice')) as HTMLSelectElement;
-      expect(select.value).toBe('');
-      expect(screen.getByTestId('tts-voice-row')).toHaveTextContent('Each host’s Kokoro default');
+      expect(select.value).toBe(select.options[0]!.value);
+      expect(select.options[0]!.textContent).toMatch(/\(default\)$/);
+      expect(select.options[1]!.textContent).not.toMatch(/\(default\)/);
     });
 
     it('has no chat title setting: a title is set once', async () => {

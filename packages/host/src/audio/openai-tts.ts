@@ -17,7 +17,9 @@ import {
   type SynthOptions,
   type TtsBackend,
   type TtsChunk,
+  type TtsReply,
   type TtsSynthesis,
+  sentenceReply,
 } from './tts.js';
 import { ttsAudioUsd, type SpeechUsage } from './voiceCost.js';
 
@@ -69,6 +71,11 @@ export class OpenAiTtsBackend implements TtsBackend {
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.url = opts.url ?? OPENAI_SPEECH_URL;
     this.now = opts.now ?? Date.now;
+  }
+
+  /** One request per sentence, the next ones running while the current one plays. */
+  openReply(voice?: string, opts?: SynthOptions): TtsReply {
+    return sentenceReply((sentence) => this.synthesize(sentence, voice, opts));
   }
 
   isReady(): boolean {

@@ -5,6 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  cascadeSpeechUsd,
   callSummaryLine,
   costCall,
   costDirectCall,
@@ -227,6 +228,29 @@ describe('a Local call on a Claude subscription', () => {
     expect(t.monthSubscriptionTokens).toBe(1580);
     expect(t.allTokens).toBe(0);
     expect(t.allUsd).toBe(0);
+  });
+});
+
+describe('a Local call’s speech on the engines billed by character', () => {
+  it('prices Deepgram Aura-2 at $0.030 and Kokoro on DeepInfra at $0.99 per thousand / million characters', () => {
+    expect(
+      cascadeSpeechUsd({ backend: 'deepgram', characters: 1000, audioSeconds: 60 }),
+    ).toBeCloseTo(0.03, 12);
+    expect(
+      cascadeSpeechUsd({ backend: 'deepinfra', characters: 1_000_000, audioSeconds: 0 }),
+    ).toBeCloseTo(0.99, 12);
+  });
+
+  it('puts the speech in the call’s cost with the model’s tokens', () => {
+    const engine: EngineCosting = {
+      backend: 'cascade',
+      model: 'gpt-6-luna',
+      tokens: { ...ZERO_TOKENS, textIn: 1_000_000, textOut: 0 },
+      stt: null,
+      tts: { backend: 'deepgram', characters: 200, audioSeconds: 12 },
+    };
+    // $0.10 for the million input tokens, $0.006 for 200 characters of Aura-2.
+    expect(liveCallCost(engine).usd).toBeCloseTo(0.106, 9);
   });
 });
 

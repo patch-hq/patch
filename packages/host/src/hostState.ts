@@ -74,6 +74,8 @@ const HostStateFile = z
     elevenLabsVoice: z.string().min(1).optional(),
     openaiVoice: z.string().min(1).optional(),
     geminiVoice: z.string().min(1).optional(),
+    deepgramVoice: z.string().min(1).optional(),
+    deepinfraVoice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
     /**
      * How many user messages between auto-regen of the chat name

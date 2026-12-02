@@ -21,7 +21,13 @@ import { PersistentWsClient } from './persistent-ws.js';
 import { killOnHostExit, reclaimPort } from './sidecarGuard.js';
 import type { TtsVoice } from '@patch/wire';
 import { HOST_KOKORO_VOICES, kokoroVoiceLabel } from '@patch/wire/direct-call';
-import type { TtsBackend, TtsChunk, TtsSynthesis } from './tts.js';
+import {
+  sentenceReply,
+  type TtsBackend,
+  type TtsChunk,
+  type TtsReply,
+  type TtsSynthesis,
+} from './tts.js';
 
 export type KokoroBackendKind = 'off' | 'real' | 'mock';
 
@@ -102,6 +108,7 @@ export function createFollowingKokoro(opts: {
     id: 'kokoro',
     listVoices: () => current.listVoices(),
     synthesize: (text, voice, o) => current.synthesize(text, voice, o),
+    openReply: (voice, o) => current.openReply(voice, o),
     isReady: () => current.isReady(),
     close: () => current.close(),
     refresh() {
@@ -127,12 +134,15 @@ class UnconfiguredKokoroBackend implements TtsBackend {
   listVoices(): Promise<TtsVoice[]> {
     return kokoroVoices();
   }
-  async synthesize(): Promise<TtsSynthesis> {
+  async synthesize(_text?: string, _voice?: string): Promise<TtsSynthesis> {
     throw new Error(
       'Text-to-speech is not configured on this host. Voice is an optional component: ' +
         'install it from Settings → Hosts, or set KOKORO_BACKEND=real with KOKORO_MODEL_PATH. ' +
         'Refusing to return empty audio.',
     );
+  }
+  openReply(voice?: string): TtsReply {
+    return sentenceReply((sentence) => this.synthesize(sentence, voice));
   }
   isReady(): boolean {
     return false;
@@ -231,6 +241,9 @@ class MockKokoroBackend implements TtsBackend {
       },
     };
   }
+  openReply(voice?: string): TtsReply {
+    return sentenceReply((sentence) => this.synthesize(sentence, voice));
+  }
   isReady(): boolean {
     return true;
   }
@@ -267,6 +280,9 @@ class RealKokoroBackend implements TtsBackend {
     this.spawnsOwn = opts.sidecarUrl === undefined;
   }
 
+  openReply(voice?: string): TtsReply {
+    return sentenceReply((sentence) => this.synthesize(sentence, voice));
+  }
   isReady(): boolean {
     return this.ready;
   }
