@@ -10,6 +10,7 @@ import { RelayHost } from '@patch/relay/host';
 import { createRelayServer, type RelayServerHandle } from '@patch/relay/server';
 import { encodePairingUri } from '@patch/wire';
 import { readSaved, writeSaved } from './connection.js';
+import { SetupFailure } from './failure.js';
 import { launchPatch, type Choice, type Launch, type SetupUi } from './launch.js';
 
 let server: Server;
@@ -40,7 +41,7 @@ function ui(choices: Array<Choice>) {
       return next;
     },
     progress: (m) => void log.push(`progress:${m}`),
-    fail: (m) => void log.push(`fail:${m}`),
+    fail: (m, detail) => void log.push(`fail:${m}${detail ? ` [${detail}]` : ''}`),
   };
   return { impl, log };
 }
@@ -281,4 +282,85 @@ test('a relayed server is opened through a bridge on this Mac, which remembers i
     host.stop();
     await relay.close();
   }
+});
+
+test('Try again after a failed host install reuses the credential from the pairing that worked', async () => {
+  // The code is single-use: the server answers a second pairing with it by refusing.
+  let pairings = 0;
+  server.removeAllListeners('request');
+  server.on('request', (req, res) => {
+    req.resume();
+    req.on('end', () => {
+      pairings++;
+      res.writeHead(pairings === 1 ? 200 : 400, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify(
+          pairings === 1
+            ? { credential: 'cred.jwt.value', accountId: 'a', surfaceId: 's' }
+            : { error: 'code already used' },
+        ),
+      );
+    });
+  });
+  const input = encodePairingUri({ nonce: 'n1', server: origin });
+  const asked = ui([
+    { kind: 'remote', input, host: { name: 'Work Mac' } },
+    { kind: 'remote', input, host: { name: 'Work Mac 2' } },
+  ]);
+  const installs: unknown[] = [];
+  const launch = await launchPatch({
+    ...base(),
+    ui: asked.impl,
+    installHost: async (o, credential, name) => {
+      installs.push([credential, name]);
+      if (installs.length === 1) throw new SetupFailure('Could not install.', 'curl: (7) no route');
+    },
+  });
+  // One pairing only; the install ran twice, the second under the name typed on retry.
+  assert.equal(pairings, 1);
+  assert.deepEqual(installs, [
+    ['cred.jwt.value', 'Work Mac'],
+    ['cred.jwt.value', 'Work Mac 2'],
+  ]);
+  assert.ok(asked.log.includes('fail:Could not install. [curl: (7) no route]'));
+  assert.equal(readSaved(join(scratch, 'connection.json'))?.credential, 'cred.jwt.value');
+  await launch.stop();
+});
+
+test('a different code after a failed install is paired afresh', async () => {
+  let pairings = 0;
+  server.removeAllListeners('request');
+  server.on('request', (req, res) => {
+    req.resume();
+    req.on('end', () => {
+      pairings++;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ credential: `cred.${pairings}`, accountId: 'a', surfaceId: 's' }));
+    });
+  });
+  const asked = ui([
+    {
+      kind: 'remote',
+      input: encodePairingUri({ nonce: 'a', server: origin }),
+      host: { name: 'M' },
+    },
+    {
+      kind: 'remote',
+      input: encodePairingUri({ nonce: 'b', server: origin }),
+      host: { name: 'M' },
+    },
+  ]);
+  let first = true;
+  const launch = await launchPatch({
+    ...base(),
+    ui: asked.impl,
+    installHost: async () => {
+      if (first) {
+        first = false;
+        throw new Error('no');
+      }
+    },
+  });
+  assert.equal(pairings, 2);
+  await launch.stop();
 });

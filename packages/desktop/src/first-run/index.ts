@@ -4,6 +4,7 @@
 // modules (the relay, the wire), which the shell's CommonJS main process cannot
 // `require`.
 
+import { hostInstallFailure, noInstallCodeFailure } from './failure.js';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './connection.js';
@@ -102,15 +103,13 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
     installHost: async (origin, credential, name) => {
       const started = await post(origin, '/api/auth/daemon/pair/start', {}, credential);
       if (started.status !== 200 || !started.json.nonce) {
-        throw new Error(
+        throw noInstallCodeFailure(
           `The server gave no pairing code for this computer: ${started.json.error ?? `HTTP ${started.status}`}`,
         );
       }
       const installed = await env.installHost(origin, started.json.nonce, name);
       if (!installed.ok) {
-        throw new Error(
-          `Installing the host failed (${installed.exitCode ?? 'did not run'}):\n${installed.output.trim()}`,
-        );
+        throw hostInstallFailure(installed);
       }
     },
     startLocal: (existing, progress, name) =>

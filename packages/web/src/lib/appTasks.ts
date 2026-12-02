@@ -31,7 +31,7 @@ export interface AppTaskHandle {
   /** `progress` is 0..1; `figure` the text beside the bar. */
   update(progress: number | null, figure?: string): void;
   done(): void;
-  fail(message: string): void;
+  fail(message: string, detail?: string): void;
 }
 
 /** A web notification for a finished task, when this device has allowed them. */
@@ -61,6 +61,7 @@ export function startAppTask(spec: AppTaskSpec): AppTaskHandle {
     doneMessage: spec.doneMessage,
     state: 'running',
     error: null,
+    detail: null,
   });
   return {
     update(progress, figure) {
@@ -69,14 +70,15 @@ export function startAppTask(spec: AppTaskSpec): AppTaskHandle {
     done() {
       finishAppTask(spec.id);
     },
-    fail(message) {
-      useAppTasksStore.getState().fail(spec.id, message);
+    fail(message, detail) {
+      useAppTasksStore.getState().fail(spec.id, message, detail);
     },
   };
 }
 
-export function failAppTask(id: string, message: string): void {
-  useAppTasksStore.getState().fail(id, message);
+/** `message` says what happened in words; `detail` is what the work reported, folded behind Details. */
+export function failAppTask(id: string, message: string, detail?: string): void {
+  useAppTasksStore.getState().fail(id, message, detail);
 }
 
 export function updateAppTask(id: string, progress: number | null, figure?: string): void {

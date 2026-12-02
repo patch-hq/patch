@@ -8,7 +8,8 @@ import { RelayConnection, type WebSocketCtor } from '@patch/relay';
 import { startBridge, type Bridge } from '@patch/relay/bridge';
 import WebSocket from 'ws';
 import { appUrl, originOf, readSaved, writeSaved, type SavedConnection } from './connection.js';
-import { joinServer, joinWithCode } from './join.js';
+import { describeFailure } from './failure.js';
+import { joinServer, joinWithCode, type Joined } from './join.js';
 import type { LocalServer } from './local-server.js';
 
 /** What the first-run page lets the user choose between. */
@@ -34,8 +35,8 @@ export interface SetupUi {
   choose(): Promise<Choice>;
   /** A setup step has started (`server`, `account`, `host`, `connect`, `pair`); the page words it. */
   progress(step: string): void;
-  /** Say why that did not work; `choose` is called again. */
-  fail(message: string): void;
+  /** Say why that did not work, in words, with what was reported behind `detail`; `choose` is called again. */
+  fail(message: string, detail?: string): void;
 }
 
 export interface Launch {
@@ -114,6 +115,11 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
   const saved = readSaved(opts.file);
   if (saved !== null) return resume(saved, opts);
 
+  // A code works once. When pairing succeeded and the host install after it
+  // failed, Try again must not spend the code a second time (it would fail with
+  // "expired or used" and leave the first pairing as an orphan linked device):
+  // the credential it gave is kept, and only the install is tried again.
+  let paired: { key: string; joined: Joined } | null = null;
   for (;;) {
     const choice = await opts.ui.choose();
     try {
@@ -134,10 +140,14 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
       }
       opts.ui.progress('pair');
       const who = { label: opts.label, deviceId: opts.deviceId };
-      const joined =
-        choice.kind === 'code'
-          ? await joinWithCode(choice.code, { ...who, relayUrl: opts.relayUrl })
-          : await joinServer(choice.input, who);
+      const key = choice.kind === 'code' ? `code:${choice.code}` : `remote:${choice.input.trim()}`;
+      const joined: Joined =
+        paired?.key === key
+          ? paired.joined
+          : choice.kind === 'code'
+            ? await joinWithCode(choice.code, { ...who, relayUrl: opts.relayUrl })
+            : await joinServer(choice.input, who);
+      paired = { key, joined };
       const launched = await resume(joined, opts);
       if (choice.host) {
         try {
@@ -153,13 +163,15 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
         }
       }
       writeSaved(opts.file, joined);
+      paired = null;
       return {
         ...launched,
         firstRun: true,
         ...(choice.host ? { installedHost: true as const } : {}),
       };
     } catch (e) {
-      opts.ui.fail(e instanceof Error ? e.message : String(e));
+      const { message, detail } = describeFailure(e);
+      opts.ui.fail(message, detail);
     }
   }
 }

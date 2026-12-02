@@ -1,6 +1,7 @@
 // The notifications bell (spec/09 § bell): what agents sent, newest first,
 // unread ones distinct, click to read and open the source chat.
 
+import { ErrorDetail } from './ErrorDetail.js';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
@@ -76,11 +77,16 @@ export function NotificationBell(): JSX.Element {
               {tasks.length > 0 ? (
                 <ul className="notif-tasks" data-testid="notif-tasks">
                   {tasks.map((t) => (
-                    <li key={t.id} className="notif-task" data-testid={`notif-task-${t.id}`}>
-                      <span className="notif-task-label">{t.label}</span>
+                    <li
+                      key={t.id}
+                      className={`notif-task${t.state === 'failed' ? ' failed' : ''}`}
+                      data-testid={`notif-task-${t.id}`}
+                    >
+                      <span className="notif-task-label" title={t.label}>
+                        {t.label}
+                      </span>
                       {t.state === 'failed' ? (
                         <>
-                          <span className="notif-task-error">{t.error}</span>
                           <button
                             type="button"
                             className="notif-task-x"
@@ -89,6 +95,10 @@ export function NotificationBell(): JSX.Element {
                           >
                             <X size={14} aria-hidden />
                           </button>
+                          <span className="notif-task-error">{t.error}</span>
+                          {t.detail ? (
+                            <ErrorDetail detail={t.detail} testId={`notif-task-detail-${t.id}`} />
+                          ) : null}
                         </>
                       ) : (
                         <>

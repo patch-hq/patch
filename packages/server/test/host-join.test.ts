@@ -3,7 +3,7 @@
 // server with a public address and for one reachable only through a relay, and
 // the installer's reports come back to the surface that showed it.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,8 +34,14 @@ describe('Add a computer or server', () => {
     delete process.env['PATCH_DOWNLOADS_DIR'];
   });
 
-  const publish = (version = '1.2.3') =>
+  const publish = (version = '1.2.3', tag = `dev-${version}`) => {
     writeFileSync(join(downloads, 'host-latest.json'), JSON.stringify({ version, artifacts: [] }));
+    // What the release mirror records about the release it served these files from.
+    writeFileSync(
+      join(downloads, 'release-mirror.json'),
+      JSON.stringify({ tag, version, mirroredAt: '2026-12-01T00:00:00Z' }),
+    );
+  };
 
   async function boot(withRelay: boolean) {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(5));
@@ -110,6 +116,60 @@ describe('Add a computer or server', () => {
       expect(parsed.relay).toEqual(relay.info());
       expect(parsed.release).toBe('dev-1.2.3');
     } finally {
+      await t.app.close();
+    }
+  });
+
+  it('names the release the server itself serves from, on the stable channel too', async () => {
+    publish('2.0.1', 'v2.0.1');
+    const t = await boot(true);
+    try {
+      const body = (await t.start()).json();
+      const m = /^curl -fsSL (\S+) \| sh -s -- --join '([^']+)'$/.exec(body.command);
+      expect(m![1]).toBe(
+        'https://github.com/patch-hq/patch/releases/download/v2.0.1/install-host.sh',
+      );
+      expect(parsePairingUri(m![2]!).release).toBe('v2.0.1');
+      expect(body.command).not.toMatch(/dev-/);
+    } finally {
+      await t.app.close();
+    }
+  });
+
+  it('refuses a relay-only command when the release it came from is not recorded', async () => {
+    writeFileSync(join(downloads, 'host-latest.json'), JSON.stringify({ version: '1.2.3' }));
+    const t = await boot(true);
+    try {
+      const res = await t.start();
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toBe('release_unknown');
+    } finally {
+      await t.app.close();
+    }
+  });
+
+  it('says a failed release check is that, not that nothing is published', async () => {
+    const mirror = await import('../src/release-mirror.js');
+    const t = await boot(true);
+    try {
+      // The mirror tried GitHub and was refused.
+      const stop = mirror.startReleaseMirror(
+        {
+          repo: 'patch-hq/patch',
+          channel: () => 'stable',
+          downloadsDir: downloads,
+          fetchImpl: (async () => new Response('rate limited', { status: 403 })) as typeof fetch,
+        },
+        3_600_000,
+      );
+      await vi.waitFor(() => expect(mirror.releaseCheckProblem()).toMatch(/403/));
+      stop();
+      const res = await t.start();
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toBe('release_check_failed');
+      expect(res.json().message).toMatch(/403/);
+    } finally {
+      mirror.resetReleaseCheckProblem();
       await t.app.close();
     }
   });

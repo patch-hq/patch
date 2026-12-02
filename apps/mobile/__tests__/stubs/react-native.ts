@@ -181,6 +181,7 @@ export function __clearLastAlert(): void {
 // ── Linking (react-native's own, distinct from the expo-linking stub) ────
 const linkingListeners = new Set<(e: { url: string }) => void>();
 const _openedUrls: string[] = [];
+let _settingsOpened = 0;
 export const Linking = {
   async openURL(url: string): Promise<void> {
     _openedUrls.push(url);
@@ -191,6 +192,9 @@ export const Linking = {
   async getInitialURL(): Promise<string | null> {
     return null;
   },
+  async openSettings(): Promise<void> {
+    _settingsOpened += 1;
+  },
   addEventListener(_event: 'url', cb: (e: { url: string }) => void): { remove(): void } {
     linkingListeners.add(cb);
     return {
@@ -200,6 +204,10 @@ export const Linking = {
     };
   },
 };
+/** Test helper: how many times Linking.openSettings() was called. */
+export function __getSettingsOpened(): number {
+  return _settingsOpened;
+}
 export function __emitLinkingUrl(url: string): void {
   for (const cb of linkingListeners) cb({ url });
 }

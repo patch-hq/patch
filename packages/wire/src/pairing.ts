@@ -29,7 +29,7 @@ export interface PairingPayload {
   server: string | null;
   /** The relay to reach the server through, else null. */
   relay: PairingRelay | null;
-  /** The release (`dev-<version>`) a joining machine fetches its host build from, when named. */
+  /** The release tag (`dev-<version>` or `v<version>`) a joining machine fetches its host build from, when named. */
   release?: string;
 }
 

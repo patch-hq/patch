@@ -20,7 +20,7 @@
 // don't accept arbitrary opaque tokens.
 
 import React from 'react';
-import { Alert, BackHandler, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { Alert, BackHandler, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
@@ -38,6 +38,26 @@ import { deviceIdentity } from '../src/lib/deviceIdentity';
 
 const SITE_URL = 'https://patchhq.dev';
 
+/** After a scan fails, the camera is deaf for this long: it reports the same code on every frame. */
+const SCAN_COOLDOWN_MS = 2500;
+
+/** Why the server refused this device's credential, in words (the server sends a short code). */
+function signedOutReason(reason: string): string {
+  switch (reason) {
+    case 'surface revoked':
+      return 'It was removed from your linked devices.';
+    case 'credential expired':
+      return 'Its sign-in ran out.';
+    case 'no account':
+      return 'That Patch has been reset.';
+    case 'invalid credential':
+    case 'missing auth':
+      return 'Its sign-in is no longer valid.';
+    default:
+      return 'Its sign-in was refused.';
+  }
+}
+
 export default function Pair(): React.ReactElement {
   const [perm, requestPerm] = useCameraPermissions();
   const colors = useTheme();
@@ -49,6 +69,8 @@ export default function Pair(): React.ReactElement {
   // The welcome screen comes first; the camera opens only from Scan code.
   const [scanner, setScanner] = React.useState(false);
   const [pasteOpen, setPasteOpen] = React.useState(false);
+  // What went wrong with the last code, shown where the code is asked for.
+  const [problem, setProblem] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!scanner) return;
@@ -75,22 +97,35 @@ export default function Pair(): React.ReactElement {
       testID="pair-signed-out"
       style={{ color: colors.amber, fontFamily: fonts.bodyBold, marginBottom: space.sm }}
     >
-      This device was signed out ({authRejected}). Link it again to carry on.
+      This phone was signed out. {signedOutReason(authRejected)} Scan a new code to link it again.
     </Text>
   ) : null;
 
   // The camera reports a code several times per frame, before React has
   // re-rendered, so the guard has to be a ref: state would still read false.
   const scanning = React.useRef(false);
-  const onScan = async (raw: string): Promise<void> => {
+  // After a failure the camera keeps seeing the same code; it is ignored for a
+  // moment instead of failing again on every frame.
+  const deafUntil = React.useRef(0);
+  const onScan = async (raw: string, typed = false): Promise<void> => {
     if (scanning.current) return;
+    if (!typed && Date.now() < deafUntil.current) return;
     scanning.current = true;
+    setProblem(null);
+    let code: ReturnType<typeof parsePairingUri>;
     try {
       // The QR carries the pairing nonce in a `patch-pair://` URI. The new
       // surface generates its OWN device keypair locally (spec/10-auth.md §
       // Surface linking) and sends only the public key — the private seed never
       // leaves the device.
-      const code = parsePairingUri(raw);
+      code = parsePairingUri(raw);
+    } catch {
+      deafUntil.current = Date.now() + SCAN_COOLDOWN_MS;
+      setProblem('That’s not a Patch code');
+      scanning.current = false;
+      return;
+    }
+    try {
       const { publicKey: devicePublicKey } = getOrCreateDeviceKeypair();
       const { deviceId, deviceName } = deviceIdentity();
       // Aim at the server the code names for the pairing call itself, and put
@@ -125,10 +160,26 @@ export default function Pair(): React.ReactElement {
       );
       router.replace('/(tabs)/chats');
     } catch (e) {
-      Alert.alert('Pairing failed', (e as Error).message);
+      deafUntil.current = Date.now() + SCAN_COOLDOWN_MS;
+      setProblem((e as Error).message);
       scanning.current = false;
     }
   };
+
+  const problemLine = problem ? (
+    <Text
+      testID="pair-problem"
+      accessibilityRole="alert"
+      style={{
+        color: colors.amber,
+        fontFamily: fonts.bodyMedium,
+        fontSize: 15,
+        marginTop: space.sm,
+      }}
+    >
+      {problem}
+    </Text>
+  ) : null;
 
   // A code can be pasted instead of scanned: a phone with no camera access, or
   // whose server printed the code in a terminal, still gets in.
@@ -139,7 +190,7 @@ export default function Pair(): React.ReactElement {
         value={pasted}
         onChangeText={setPasted}
         placeholder="patch-pair://…"
-        placeholderTextColor={colors.ink}
+        placeholderTextColor={colors.inkFaint}
         autoCapitalize="none"
         autoCorrect={false}
         style={{
@@ -154,7 +205,7 @@ export default function Pair(): React.ReactElement {
       <Pressable
         testID="pair-code-submit"
         onPress={() => {
-          void onScan(pasted.trim());
+          void onScan(pasted.trim(), true);
         }}
         style={{
           backgroundColor: colors.leaf,
@@ -272,37 +323,56 @@ export default function Pair(): React.ReactElement {
     );
   }
   if (!perm.granted) {
+    // Asked and refused for good: the system will not show its prompt again, so
+    // the only way in is the app's own settings.
+    const blocked = perm.canAskAgain === false;
     return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: colors.paper,
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: space.xl,
-          paddingBottom: space.xl + insets.bottom,
-        }}
-      >
-        {signedOut}
-        <Text style={{ color: colors.ink, fontSize: 18, marginBottom: space.lg }}>
-          Camera permission needed
-        </Text>
-        <Pressable
-          onPress={() => {
-            void requestPerm();
-          }}
+      <View testID="pair-permission" style={{ flex: 1, backgroundColor: colors.paper }}>
+        <View
+          style={{ flex: 1, padding: space.xl, paddingTop: space.xxxl + space.xl, gap: space.lg }}
+        >
+          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 28 }}>
+            Camera permission needed
+          </Text>
+          {signedOut}
+          <View>
+            <Text style={{ color: colors.ink, fontFamily: fonts.bodyBold, fontSize: 15 }}>
+              Or paste the code
+            </Text>
+            <Text
+              style={{ color: colors.ink3, fontFamily: fonts.body, fontSize: 15, marginTop: 4 }}
+            >
+              Settings → Linked devices → Link a device
+            </Text>
+            {pasteCode}
+            {problemLine}
+          </View>
+        </View>
+        <View
           style={{
-            backgroundColor: colors.leaf,
-            paddingHorizontal: space.lg,
-            paddingVertical: space.md,
-            borderRadius: radii.md,
+            paddingHorizontal: space.xl,
+            paddingTop: space.lg,
+            paddingBottom: space.xl + insets.bottom,
           }}
         >
-          <Text style={{ color: colors.onAccent, fontFamily: fonts.bodyMedium }}>
-            Grant camera access
-          </Text>
-        </Pressable>
-        <View style={{ alignSelf: 'stretch' }}>{pasteCode}</View>
+          <Pressable
+            testID={blocked ? 'pair-open-settings' : 'pair-grant'}
+            onPress={() => {
+              if (blocked) void Linking.openSettings();
+              else void requestPerm();
+            }}
+            style={{
+              backgroundColor: colors.leaf,
+              borderRadius: radii.lg,
+              padding: space.lg,
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: colors.onAccent, fontFamily: fonts.bodyBold, fontSize: 16 }}>
+              {blocked ? 'Open settings' : 'Grant camera access'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
     );
   }
@@ -361,6 +431,7 @@ export default function Pair(): React.ReactElement {
         <Text style={{ color: colors.ink2, fontFamily: fonts.body, fontSize: 15, marginTop: 4 }}>
           Settings → Linked devices → Link a device
         </Text>
+        {problemLine}
         {pasteOpen ? (
           pasteCode
         ) : (

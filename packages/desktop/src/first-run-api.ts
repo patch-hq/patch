@@ -20,7 +20,7 @@ export interface FirstRunApi {
     ui: {
       choose(): Promise<SetupChoice>;
       progress(message: string): void;
-      fail(message: string): void;
+      fail(message: string, detail?: string): void;
     };
     installHost(
       origin: string,

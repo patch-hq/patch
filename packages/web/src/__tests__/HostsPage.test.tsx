@@ -920,7 +920,8 @@ describe('no connected account on the new-chat screen', () => {
     const blocked = await screen.findByTestId('new-chat-setup-reason');
     expect(blocked).toHaveTextContent('Connect a provider to send.');
     expect(screen.queryByTestId('composer-signed-out')).toBeNull();
-    expect(screen.getByTestId('new-chat-folder-pill')).toBeEnabled();
+    expect(screen.getByTestId('folder-invite-choose')).toBeEnabled();
+    expect(screen.queryByTestId('new-chat-folder-pill')).toBeNull();
     expect(screen.queryByTestId('new-chat-model')).toBeNull();
   });
 });

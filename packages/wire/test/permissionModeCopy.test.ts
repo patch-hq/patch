@@ -40,10 +40,22 @@ describe('permission mode copy', () => {
 
   it('describes a mode by ChatGPT behaviour when only Codex runs it', () => {
     expect(permissionModeHint('default', ['codex'])).toBe(PERMISSION_MODE_COPY.default.notes.codex);
-    expect(permissionModeHint('default', ['claude', 'codex'])).toContain('ChatGPT:');
+    // With both connected it is the one general line, not a line per provider.
+    expect(permissionModeHint('default', ['claude', 'codex'])).toBe(
+      PERMISSION_MODE_COPY.default.hint,
+    );
     expect(permissionModeHint('plan', ['claude', 'codex'])).toBe(
       'Reads and plans, changes nothing',
     );
+  });
+
+  it('keeps every hint short, and the Never ask warning', () => {
+    for (const c of Object.values(PERMISSION_MODE_COPY)) {
+      expect(c.hint.length).toBeLessThanOrEqual(52);
+      for (const n of Object.values(c.notes)) expect(n.length).toBeLessThanOrEqual(52);
+    }
+    expect(PERMISSION_MODE_COPY.bypassPermissions.warns).toBe(true);
+    expect(PERMISSION_MODE_COPY.bypassPermissions.hint).toMatch(/delete or overwrite/);
   });
 
   it('uses no Claude Code vocabulary in a label', () => {

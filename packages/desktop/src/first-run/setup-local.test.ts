@@ -1,3 +1,4 @@
+import { SetupFailure } from './failure.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bringUpLocal, type LocalDeps } from './setup-local.js';
@@ -69,7 +70,16 @@ test('the connection is saved BEFORE the host is installed, so a failed install 
       return { ok: false, exitCode: 1, output: 'curl: (7) Failed to connect' };
     },
   });
-  await assert.rejects(bringUpLocal(null, d), /curl: \(7\) Failed to connect/);
+  // In words for the person; the installer's own output waits behind Details.
+  await assert.rejects(bringUpLocal(null, d), (e: Error) => {
+    assert.ok(e instanceof SetupFailure);
+    assert.equal(e.message, 'Patch couldn’t finish setting up this computer. Try again.');
+    assert.match(
+      String(e.detail),
+      /Installing the host failed \(1\):\ncurl: \(7\) Failed to connect/,
+    );
+    return true;
+  });
   assert.deepEqual(order, ['save', 'install']);
 });
 
@@ -108,7 +118,12 @@ test('a host code that does not come is an error', async () => {
     call: async () =>
       n++ === 0 ? { status: 200, json: { credential: 'c.j.t' } } : { status: 200, json: {} },
   });
-  await assert.rejects(bringUpLocal(null, d), /no pairing code/);
+  await assert.rejects(bringUpLocal(null, d), (e: Error) => {
+    assert.ok(e instanceof SetupFailure);
+    assert.doesNotMatch(e.message, /pairing code/);
+    assert.match(String(e.detail), /no pairing code/);
+    return true;
+  });
 });
 
 test('stops the server it started if setting up fails, so the next try finds the port free', async () => {

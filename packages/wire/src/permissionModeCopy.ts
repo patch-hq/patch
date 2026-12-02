@@ -32,15 +32,13 @@ export const PERMISSION_MODE_COPY: Record<PermissionMode, PermissionModeCopy> = 
   default: {
     label: 'Ask first',
     hint: 'Asks before changing files or running commands',
-    notes: { codex: 'Edits files inside the project, asks before anything outside it' },
+    notes: { codex: 'Edits inside the project, asks before leaving it' },
     warns: false,
   },
   acceptEdits: {
     label: 'Allow edits',
-    hint: 'Edits files freely, asks before running commands',
-    notes: {
-      codex: 'Edits files inside the project, asks before anything outside it (same as Ask first)',
-    },
+    hint: 'Edits files, asks before running commands',
+    notes: { codex: 'Same as Ask first' },
     warns: false,
   },
   plan: {
@@ -57,7 +55,7 @@ export const PERMISSION_MODE_COPY: Record<PermissionMode, PermissionModeCopy> = 
   },
   bypassPermissions: {
     label: 'Never ask',
-    hint: 'Never asks, so it can delete or overwrite anything',
+    hint: 'Never asks. Can delete or overwrite anything',
     notes: {},
     warns: true,
   },
@@ -101,8 +99,9 @@ export function permissionModeForProviders(
 }
 
 /**
- * One line saying what a mode does for these providers. Where only some of
- * them can run it the line says which; where they differ it says how.
+ * One short line saying what a mode does for these providers. Where only some
+ * of them can run it the line says which. Where they differ in the details, the
+ * line is the general one: the differences are not listed on a setup screen.
  */
 export function permissionModeHint(mode: PermissionMode, providerIds: readonly string[]): string {
   const copy = PERMISSION_MODE_COPY[mode];
@@ -111,10 +110,6 @@ export function permissionModeHint(mode: PermissionMode, providerIds: readonly s
     return copy.notes[ids[0]!]!;
   }
   const parts = [copy.hint];
-  for (const id of ids) {
-    const note = copy.notes[id];
-    if (note !== undefined) parts.push(`${PROVIDERS.find((p) => p.id === id)!.label}: ${note}`);
-  }
   if (providerIds.length > 0 && ids.length < providerIds.length) {
     const names = ids.map((id) => PROVIDERS.find((p) => p.id === id)!.label);
     parts.push(`${names.join(' and ')} chats only`);

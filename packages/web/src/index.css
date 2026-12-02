@@ -15069,6 +15069,17 @@ select.permission-mode.is-pending {
 .notif-task-label {
   color: var(--ink);
   font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notif-task.failed > .notif-task-error,
+.notif-task.failed > .error-detail {
+  grid-column: 1 / -1;
+}
+.notif-task.failed > .notif-task-x {
+  justify-self: end;
 }
 .notif-task-figure {
   color: var(--ink-3);
@@ -15077,6 +15088,9 @@ select.permission-mode.is-pending {
   color: var(--danger);
 }
 .notif-task-x {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
   border: 0;
   background: none;
   color: var(--ink-3);
@@ -20412,16 +20426,25 @@ a.drop-target,
   background: var(--bg-soft);
   min-width: 0;
 }
+.machine-copy-wrap {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.machine-copy {
+  align-items: flex-start;
+}
 .machine-copy code {
   flex: 1;
   min-width: 0;
+  padding: 4px 0;
   font:
-    13px/1.4 'JetBrains Mono Variable',
+    14px/1.5 'JetBrains Mono Variable',
     ui-monospace,
     monospace;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 .machine-copy-btn {
   font: inherit;
@@ -20521,7 +20544,20 @@ a.drop-target,
   font-size: 14px;
   color: var(--ink);
 }
-.machine-error strong {
+.machine-ended,
+.machine-failed {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  font-size: 15px;
+  color: var(--ink);
+}
+.machine-ended .machine-secondary,
+.machine-failed .machine-secondary {
+  margin-left: 0;
+}
+.machine-error strong,
+.machine-failed strong {
   color: var(--danger);
   font-weight: 600;
 }

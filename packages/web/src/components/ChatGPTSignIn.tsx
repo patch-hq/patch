@@ -10,6 +10,7 @@ import { api, type ChatGPTSignInStarted } from '../api/rest.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { problemText } from '../routes/settings/sharedWrite.js';
 import { SignInTrouble } from './SignInTrouble.js';
+import { COPY_FAILED, selectText, writeClipboard } from '../lib/useCopy.js';
 
 type Phase =
   | { kind: 'idle' }
@@ -35,6 +36,8 @@ export function ChatGPTSignIn({
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const codeRef = useRef<HTMLElement | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -135,19 +138,29 @@ export function ChatGPTSignIn({
         </a>
         .
       </p>
-      <code className="set-code" data-testid="chatgpt-login-code">
+      <code className="set-code" data-testid="chatgpt-login-code" ref={codeRef}>
         {started.userCode}
       </code>
+      {copyFailed ? (
+        <p className="set-error" role="alert" data-testid="chatgpt-login-copy-failed">
+          {COPY_FAILED}
+        </p>
+      ) : null}
       <div className="set-inline">
         <button
           type="button"
           className="set-btn"
           data-testid="chatgpt-login-copy"
           onClick={() => {
-            void navigator.clipboard
-              .writeText(started.userCode)
-              .then(() => live.current && setCopied(true))
-              .catch((e: unknown) => live.current && setError(problemText(e)));
+            setCopyFailed(false);
+            writeClipboard(started.userCode).then(
+              () => live.current && setCopied(true),
+              () => {
+                if (!live.current) return;
+                setCopyFailed(true);
+                selectText(codeRef.current);
+              },
+            );
           }}
         >
           {copied ? 'Copied' : 'Copy code'}

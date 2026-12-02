@@ -2481,7 +2481,7 @@ function showSetupWindow(offerMove = false): {
     /** The answer to "Move Patch to Applications?": true to move. */
     moveAnswer(): Promise<boolean>;
     progress(m: string): void;
-    fail(m: string): void;
+    fail(m: string, detail?: string): void;
   };
 } {
   // The same size and place the main window opens at: the steps after this one
@@ -2533,7 +2533,7 @@ function showSetupWindow(offerMove = false): {
       choose: () => new Promise<SetupChoice>((resolve) => (pending = resolve)),
       moveAnswer: () => new Promise<boolean>((resolve) => (pendingMove = resolve)),
       progress: (m) => window.webContents.send('patch:setup:progress', m),
-      fail: (m) => window.webContents.send('patch:setup:fail', m),
+      fail: (m, detail) => window.webContents.send('patch:setup:fail', m, detail),
     },
   };
 }
@@ -2563,7 +2563,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       return setup.ui.choose();
     },
     progress: (m: string) => setup?.ui.progress(m),
-    fail: (m: string) => setup?.ui.fail(m),
+    fail: (m: string, detail?: string) => setup?.ui.fail(m, detail),
   };
   try {
     if (

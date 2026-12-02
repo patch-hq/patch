@@ -27,8 +27,23 @@ describe('the pairing screen after a refusal', () => {
     const Pair = (await import('../app/pair')).default;
     const tree = renderRN(<Pair />);
     expect(hasText(tree.root, 'signed out')).toBe(true);
-    expect(hasText(tree.root, 'invalid credential')).toBe(true);
+    // The server's own code is turned into words, never printed.
+    expect(hasText(tree.root, 'sign-in is no longer valid')).toBe(true);
+    expect(hasText(tree.root, 'invalid credential')).toBe(false);
   }, 30_000);
+
+  it.each([
+    ['surface revoked', 'removed from your linked devices'],
+    ['credential expired', 'sign-in ran out'],
+    ['no account', 'has been reset'],
+    ['something new', 'sign-in was refused'],
+  ])('puts %s in words', async (reason, words) => {
+    usePresenceStore.getState().setAuthRejected(reason);
+    const Pair = (await import('../app/pair')).default;
+    const tree = renderRN(<Pair />);
+    expect(hasText(tree.root, words)).toBe(true);
+    expect(hasText(tree.root, reason)).toBe(false);
+  });
 
   it('says it on the scanner too', async () => {
     usePresenceStore.getState().setAuthRejected('invalid credential');

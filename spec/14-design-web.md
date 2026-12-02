@@ -349,7 +349,7 @@ Dismissals are account preferences, so they follow the person across devices: sh
 
 ### New chat with no folder
 
-With no folder chosen the new-chat area asks `Which folder should we work in?` with `Choose a folder` (opens the picker) and `Home folder` (the host user's home, when the host answers). It replaces the empty-state graphic until a folder is chosen. The composer placeholder reads `Choose a folder to start`. Sending without a folder opens the picker rather than showing an error.
+With no folder chosen the new-chat area asks `Which folder should we work in?` with `Choose a folder` (opens the picker) and `Home folder` (the host user's home, when the host answers). It replaces the empty-state graphic until a folder is chosen, and is then the only folder control: the Project pill is drawn once a folder is chosen. With no provider connected the one line above the setup reads `Connect a provider to send` (`Sign in to Claude to send` when only one is signed out), the first words being the one link. The composer placeholder reads `Choose a folder to start`. Sending without a folder opens the picker rather than showing an error.
 
 ### Sidebar with no chats
 
@@ -1345,7 +1345,7 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
     opens Settings → Manager (`06-threads-manager-speakers.md` § Where special
     threads run).
 
-  Above the list, Add host asks the server for a join code
+  With no hosts the list reads `No hosts yet` and nothing more. Above the list, Add host asks the server for a join code
   (`10-auth.md` § Host registration) and shows the one command that carries it
   (`02-host.md` § Installation), with a Copy button and, below it, the stages the
   installer on the new machine reports (Connected, Download Patch with its
@@ -1366,7 +1366,11 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
   drawing the code the server issued — its public address, or its
   relay (`05-surfaces.md` § Canonical QR payload), with the code as text and a
   Copy code button that reads `Copied` once it has copied, until the code is
-  renewed. Available from any surface. The registered Android-device count is
+  renewed, or says `Couldn’t copy — select the text` when the browser has no
+  clipboard or refuses it. The raw `patch-pair://` code is not drawn as text (it
+  would overflow the card); nothing in the panel is wider than the card at any
+  width. A typed code that runs out is re-made once at a time, never cancelling
+  a request in flight, and a failed attempt waits ten seconds before the next. Available from any surface. The registered Android-device count is
   a value in this section rather than a section of its own: push registration
   belongs to the surfaces it is about, not to a heading stating a bare number.
   No register control on web/desktop (registering here can't work); a real

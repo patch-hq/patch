@@ -405,7 +405,14 @@ export interface AuthRoutesDeps {
    * (spec/11 § Host installation): its public address, and the version of the
    * host build it serves (null when none is published).
    */
-  joinHost?: { publicUrl(): string; hostVersion(): string | null };
+  joinHost?: {
+    publicUrl(): string;
+    hostVersion(): string | null;
+    /** The release tag the served host build was mirrored from (where its installer is published). */
+    releaseTag(): string | null;
+    /** Why the server could not check for releases, when its last check failed. */
+    releaseProblem(): string | null;
+  };
   /**
    * Tell every signed-in surface about a sign-in request (and its answer).
    * Production wires `WsHub.sendToAll`; without it requests are still stored,
@@ -1315,9 +1322,27 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         });
       }
       if (version === null) {
+        // A check that failed (GitHub's rate limit, no network) is a different
+        // answer from "nothing is published", and one worth retrying.
+        const problem = deps.joinHost?.releaseProblem() ?? null;
+        if (problem !== null) {
+          return reply.code(409).send({
+            error: 'release_check_failed',
+            message: `this server could not check for releases (${problem}); it tries again every few minutes`,
+          });
+        }
         return reply.code(409).send({
           error: 'nothing_published',
           message: 'no host build has been published yet, so there is no install command to give',
+        });
+      }
+      // The relay-only command names the release the server itself serves host
+      // builds from, whatever its channel: dev and stable are treated alike.
+      const tag = publicUrl ? null : (deps.joinHost?.releaseTag() ?? null);
+      if (!publicUrl && tag === null) {
+        return reply.code(409).send({
+          error: 'release_unknown',
+          message: 'this server does not know which release it serves host builds from',
         });
       }
       const created = createPairingNonce({ nowMs: now() });
@@ -1327,11 +1352,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'host join code issued');
       const command = publicUrl
         ? `curl -fsSL ${publicUrl}/api/daemon/install.sh | sh -s -- --join ${created.nonce}`
-        : `curl -fsSL https://github.com/${RELEASE_REPO}/releases/download/dev-${version}/install-host.sh | sh -s -- --join '${encodePairingUri(
+        : `curl -fsSL https://github.com/${RELEASE_REPO}/releases/download/${tag}/install-host.sh | sh -s -- --join '${encodePairingUri(
             {
               nonce: created.nonce,
               relay: (deps.relay as { info(): PairingRelay }).info(),
-              release: `dev-${version}`,
+              release: tag as string,
             },
           )}'`;
       return reply.code(200).send({

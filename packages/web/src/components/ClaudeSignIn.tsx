@@ -132,10 +132,6 @@ export function ClaudeSignIn({
           </button>
           {apiKey}
         </div>
-        <p className="set-sub" data-testid="claude-signin-explain">
-          claude.ai will ask to connect “Claude Code”. That is how Patch runs Claude. Sign in
-          however claude.ai offers, including an emailed link or your work single sign-on.
-        </p>
         {error ? (
           <p className="set-error" role="alert" data-testid="claude-signin-error">
             {error}
@@ -213,7 +209,7 @@ export function ClaudeSignIn({
       }}
     >
       <label className="claude-signin-label" htmlFor="claude-signin-code">
-        Sign in at claude.ai, copy the code it shows, and paste it here.
+        Paste the code
       </label>
       <input
         id="claude-signin-code"

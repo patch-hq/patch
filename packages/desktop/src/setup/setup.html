@@ -338,6 +338,21 @@
         white-space: pre-wrap;
         word-break: break-word;
       }
+      .error details {
+        font-size: 14px;
+      }
+      .error summary {
+        cursor: pointer;
+        color: var(--ink-3, inherit);
+      }
+      .error details code {
+        display: block;
+        margin-top: 6px;
+        font-family: ui-monospace, monospace;
+        font-size: 13px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
       /* Setting up Patch: the whole window, nothing else on it. */
       #setting-up {
         width: min(340px, 100%);
@@ -800,13 +815,29 @@
       window.patchSetup.onProgress((message) => {
         if (flow.some(([k]) => k === message)) step(message);
       });
-      window.patchSetup.onFail((message) => {
+      // The sentence is the error; what the installer or server reported is folded away.
+      function say(el, message, detail) {
+        const text = document.createElement('span');
+        text.textContent = message;
+        el.replaceChildren(text);
+        if (detail) {
+          const d = document.createElement('details');
+          d.dataset.testid = 'error-detail';
+          const sum = document.createElement('summary');
+          sum.textContent = 'Details';
+          const code = document.createElement('code');
+          code.textContent = detail;
+          d.append(sum, code);
+          el.append(d);
+        }
+      }
+      window.patchSetup.onFail((message, detail) => {
         busy(false);
         // A move that failed is said on the move question, which stands.
         if (!$('move').hidden) return formError(message);
         const li = lis().find((l) => l.dataset.step === current);
         if (li) mark(li, 'failed');
-        $('error').textContent = message;
+        say($('error'), message, detail);
         $('error').hidden = false;
         $('retry').hidden = false;
         $('retry').disabled = false;

@@ -13,6 +13,10 @@ import QRCode from 'qrcode';
 import { useQuery } from '@tanstack/react-query';
 import { encodePairingUri } from '@patch/wire';
 import { api } from '../api/rest.js';
+import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
+
+/** Wait this long after a failed re-make of an expired code before trying again. */
+const REMINT_RETRY_MS = 10_000;
 
 /**
  * The pairing code the QR encodes: the one the server made, which knows how a
@@ -45,9 +49,9 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
   });
 
   const payload = data ? buildPairingPayload(data) : null;
-  // "Copied" until the code changes (it is re-minted before it expires).
-  const [copied, setCopied] = useState(false);
-  useEffect(() => setCopied(false), [payload]);
+  // The raw code is never shown (it is long); Copy code puts it on the clipboard
+  // and answers, whether or not the browser allows that.
+  const copy = useCopy(payload ?? '');
 
   useEffect(() => {
     if (!payload || !canvasRef.current) return;
@@ -63,12 +67,23 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
 
   const [left, setLeft] = useState<number | null>(null);
   const expiresAt = target === 'computer' ? (data?.expiresAt ?? null) : null;
+  // A code that has run out is re-made once at a time: never while one is
+  // already being made, and a failed attempt waits before the next, so a slow or
+  // failing server is not asked every second.
+  const refetchingRef = useRef(false);
+  const retryAt = useRef(0);
   useEffect(() => {
     if (expiresAt === null) return;
     const tick = (): void => {
       const ms = expiresAt - Date.now();
       setLeft(Math.max(0, Math.ceil(ms / 1000)));
-      if (ms <= 0) void refetch();
+      if (ms <= 0 && !refetchingRef.current && Date.now() >= retryAt.current) {
+        refetchingRef.current = true;
+        void refetch({ cancelRefetch: false }).then((r) => {
+          refetchingRef.current = false;
+          if (r.isError) retryAt.current = Date.now() + REMINT_RETRY_MS;
+        });
+      }
     };
     tick();
     const t = setInterval(tick, 1000);
@@ -152,22 +167,21 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
             <p className="set-error" data-testid="link-device-render-error">
               QR render failed: {renderError}
             </p>
-          ) : (
-            <code className="set-code" data-testid="link-device-nonce">
-              {payload}
-            </code>
-          )}
+          ) : null}
           {payload ? (
             <button
               type="button"
               className="set-btn"
               data-testid="link-device-copy"
-              onClick={() =>
-                void navigator.clipboard.writeText(payload).then(() => setCopied(true))
-              }
+              onClick={copy.copy}
             >
-              {copied ? 'Copied' : 'Copy code'}
+              {copy.state === 'copied' ? 'Copied' : 'Copy code'}
             </button>
+          ) : null}
+          {copy.state === 'failed' ? (
+            <p className="set-error" role="alert" data-testid="link-device-copy-failed">
+              {COPY_FAILED}
+            </p>
           ) : null}
         </div>
       )}

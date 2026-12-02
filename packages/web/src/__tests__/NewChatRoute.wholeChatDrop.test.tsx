@@ -38,10 +38,10 @@ describe('NewChatRoute — whole-chat drop zone', () => {
   });
   afterEach(cleanup);
 
-  it('dragging a file over the folder pill (outside the composer) shows the panel-wide hint', () => {
+  it('dragging a file over the folder invite (outside the composer) shows the panel-wide hint', () => {
     renderNew();
     expect(screen.queryByTestId('chat-drop-hint')).toBeNull();
-    const pill = screen.getByTestId('new-chat-folder-pill');
+    const pill = screen.getByTestId('folder-invite-choose');
     fireEvent.dragEnter(pill, { dataTransfer: { types: ['Files'] } });
     expect(screen.getByTestId('chat-drop-hint')).toHaveTextContent('Drop to attach');
     fireEvent.dragLeave(pill, { dataTransfer: { types: ['Files'] } });
