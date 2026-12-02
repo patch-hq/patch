@@ -8,7 +8,7 @@
 // one as the shared provider-limit error (providerLimits.ts), and a stream that
 // ends with neither words nor a tool call is a failure, never an empty reply.
 
-import type { KeyedLocalProvider } from '@patch/wire/audio';
+import type { KeyedLocalProvider, LocalModel } from '@patch/wire/audio';
 import { providerKeyInfo } from '@patch/wire';
 import { readKey, type KeySource } from './keySource.js';
 import { throwIfProviderLimit } from './providerLimits.js';
@@ -68,7 +68,7 @@ export interface OpenAiChatModelOptions {
   provider: Exclude<KeyedLocalProvider, 'anthropic'>;
   model: string;
   /** The effort that keeps a spoken turn quick (`LOCAL_MODELS`), for a model that reasons. */
-  reasoningEffort?: 'none' | 'low' | undefined;
+  reasoningEffort?: LocalModel['reasoningEffort'] | undefined;
   apiKey: KeySource;
   /** Test seam. */
   fetchImpl?: typeof fetch;
@@ -219,7 +219,7 @@ export function openAiChatModel(opts: OpenAiChatModelOptions): CascadeModel {
 export interface AnthropicChatModelOptions {
   model: string;
   /** Claude 5.5 thinks by default; `low` effort keeps a spoken turn quick (`LOCAL_MODELS`). */
-  reasoningEffort?: 'none' | 'low' | undefined;
+  reasoningEffort?: LocalModel['reasoningEffort'] | undefined;
   apiKey: KeySource;
   /** Test seam. */
   fetchImpl?: typeof fetch;
@@ -410,7 +410,7 @@ export function anthropicChatModel(opts: AnthropicChatModelOptions): CascadeMode
 export function chatModel(opts: {
   provider: KeyedLocalProvider;
   model: string;
-  reasoningEffort?: 'none' | 'low' | undefined;
+  reasoningEffort?: LocalModel['reasoningEffort'] | undefined;
   apiKey: KeySource;
   fetchImpl?: typeof fetch;
 }): CascadeModel {
