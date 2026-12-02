@@ -81,9 +81,11 @@ class VoiceAudioService : Service() {
     const val EXTRA_COST = "cost"
     const val EXTRA_LINE = "line"
     const val EXTRA_TRANSIENT_FOCUS = "transientFocus"
+    /** True only on the start that opens the call; an update never opens a service. */
+    const val EXTRA_FIRST_START = "firstStart"
     const val ACTION_START = "dev.patchhq.app.voice.START"
     /**
-     * The notification's own Hang up button. JS tearing the service down is not
+     * The notification's own End button. JS tearing the service down is not
      * an action but a plain stopService (the module's stop()), so JS's own
      * teardown never bounces back at it as a fresh end-the-call request.
      */
@@ -148,7 +150,7 @@ class VoiceAudioService : Service() {
     }
     when (intent.action) {
       ACTION_END_FROM_NOTIFICATION -> {
-        // A press on Hang up has to end the CALL, not just the service —
+        // A press on End has to end the CALL, not just the service —
         // otherwise the app is left holding a session with no notification.
         // With no JS alive to end it there is nothing else to end.
         actionListener?.invoke("stop")
@@ -167,6 +169,14 @@ class VoiceAudioService : Service() {
         actionListener?.invoke("resume")
         return START_NOT_STICKY
       }
+    }
+    // An update that finds no running call (it raced the call ending, and the
+    // service was already stopped) would start a fresh service and post a call
+    // notification over nothing. Only the opening start makes the call.
+    if (!inForeground && !intent.getBooleanExtra(EXTRA_FIRST_START, false)) {
+      Log.w("PatchVoiceAudio", "update with no call running; stopping")
+      endService()
+      return START_NOT_STICKY
     }
     chat = intent.getStringExtra(EXTRA_CHAT)
     title = intent.getStringExtra(EXTRA_TITLE)
@@ -412,9 +422,9 @@ class VoiceAudioService : Service() {
 
   // The notification is the call. On Android 12+ it is the call as Android knows
   // calls (CallStyle): the chat is the caller, with the app's icon; the system
-  // draws the Hang up button and the status-bar call chip. Below that there is
+  // draws the End button and the status-bar call chip. Below that there is
   // no CallStyle, so the same call is an ordinary ongoing notification titled
-  // with the chat, with Hang up as its first action. Either way the timer, the
+  // with the chat, with End as its first action. Either way the timer, the
   // body and the tap (opening the call in its chat) are the same.
   private fun buildNotification(): Notification {
     val open =
@@ -466,7 +476,7 @@ class VoiceAudioService : Service() {
       val (label, intentAction, requestCode) =
         when (action) {
           CallNotificationText.Action.HANG_UP ->
-            Triple("Hang up", ACTION_END_FROM_NOTIFICATION, 1)
+            Triple("End", ACTION_END_FROM_NOTIFICATION, 1)
           CallNotificationText.Action.MUTE ->
             Triple(if (muted) "Unmute" else "Mute", ACTION_MUTE, 2)
           CallNotificationText.Action.MODE ->

@@ -178,6 +178,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     val intent =
       Intent(ctx, VoiceAudioService::class.java).apply {
         this.action = action
+        putExtra(VoiceAudioService.EXTRA_FIRST_START, firstStart)
         putExtra(VoiceAudioService.EXTRA_CHAT, state.getString("chatId"))
         putExtra(VoiceAudioService.EXTRA_TITLE, state.getString("title"))
         putExtra(VoiceAudioService.EXTRA_STARTED_AT, state.getDouble("startedAt").toLong())

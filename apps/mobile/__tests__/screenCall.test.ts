@@ -27,6 +27,8 @@ let deps: ScreenCallDeps & {
   stop: ReturnType<typeof vi.fn>;
   inject: ReturnType<typeof vi.fn>;
   endSession: ReturnType<typeof vi.fn>;
+  remember: ReturnType<typeof vi.fn>;
+  forget: ReturnType<typeof vi.fn>;
   fail: ReturnType<typeof vi.fn>;
 };
 let press: ((a: VoiceServiceAction) => void) | null;
@@ -41,6 +43,8 @@ beforeEach(() => {
     stop: vi.fn(async () => undefined),
     inject: vi.fn(),
     endSession: vi.fn(),
+    remember: vi.fn(),
+    forget: vi.fn(),
     fail: vi.fn(),
     onAction: (h) => {
       press = h;
@@ -118,5 +122,16 @@ describe('a call on a screen', () => {
     h.onMessage(JSON.stringify({ type: 'patch.screen.call', call: { chatId: '' } }));
     expect(deps.fail).toHaveBeenCalledTimes(2);
     expect(deps.start).not.toHaveBeenCalled();
+  });
+});
+
+describe('a display killed with a call on it', () => {
+  it('records the call session so the next start can end it, and drops the record when the page ends the call', () => {
+    const h = new ScreenCallHolder(deps);
+    h.onMessage(report(CALL));
+    expect(deps.remember).toHaveBeenCalledWith('c1', 'sess-1');
+    h.onMessage(report(null));
+    expect(deps.forget).toHaveBeenCalledWith('sess-1');
+    expect(deps.endSession).not.toHaveBeenCalled();
   });
 });
