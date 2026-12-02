@@ -667,9 +667,11 @@ export class ChatLog {
       );
     }
     this.writeRecord(chatId, state, record);
-    if (o.sync) this.fsyncState(chatId, state);
-    else this.markDirty(state);
     if (state.localIds) collectLocalIds(record, state.localIds);
+    // The listener (the host outbox) hears of the record BEFORE the slow
+    // fsync: a host killed during the fsync has the record on disk (the write
+    // is done) and so must have it owed to the server, or the server holds a
+    // turn open that the log shows ended.
     if (this.recordListener) {
       try {
         this.recordListener(chatId, record);
@@ -680,6 +682,8 @@ export class ChatLog {
         );
       }
     }
+    if (o.sync) this.fsyncState(chatId, state);
+    else this.markDirty(state);
     return true;
   }
 
