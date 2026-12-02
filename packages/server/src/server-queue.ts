@@ -58,6 +58,7 @@ export class ServerQueue {
   private seqs = new Map<string, number>();
   /** Chats whose next message was just handed to the host; it has not reported `running` yet. */
   private readonly releasing = new Map<string, number>();
+  private readonly guardTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /**
    * Chats with an AskUserQuestion on screen, by request id. The turn is blocked
    * inside the question, so it never reaches a tool boundary: anything held here
@@ -139,7 +140,25 @@ export class ServerQueue {
    */
   noteForwarded(event: ChatInputEvent): void {
     if (!this.takes(event)) return;
-    this.releasing.set(event.chatId, this.now());
+    this.markReleasing(event.chatId);
+  }
+
+  /**
+   * A message was just handed to the host and its turn has not started. The chat reads
+   * as still running for the guard's length; and because nothing else says when the guard
+   * ends (a host that already had the turn answers with no new state), the status is
+   * worked out again the moment it does, so a settled turn never keeps reading running.
+   */
+  private markReleasing(chatId: string): void {
+    this.releasing.set(chatId, this.now());
+    const old = this.guardTimers.get(chatId);
+    if (old) clearTimeout(old);
+    const timer = setTimeout(() => {
+      this.guardTimers.delete(chatId);
+      this.deps.onOwedChange?.(chatId);
+    }, RELEASE_GUARD_MS + 100);
+    timer.unref?.();
+    this.guardTimers.set(chatId, timer);
   }
 
   /** Is this a message the server queue decides for (rather than the host)? */
@@ -350,7 +369,7 @@ export class ServerQueue {
     items.shift();
     if (items.length === 0) this.queues.delete(chatId);
     this.save();
-    this.releasing.set(chatId, this.now());
+    this.markReleasing(chatId);
     this.deps.inject({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
   }
 

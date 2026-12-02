@@ -62,3 +62,45 @@ for (const delayMs of [300, 500, 700, 900, 1100, 1400]) {
     },
   );
 }
+
+// The server and the host die together: when both are back every chat that has its
+// answer reads idle. A turn the host already had is not run again, so no frame ends
+// the server's wait for it to start — the wait itself has to end.
+check(
+  'KB600',
+  'server and host killed together 600 ms after two messages on each of 6 chats: every settled chat reads idle, none keeps running',
+  TODOIST.hostRestart,
+  async (c: Ctx) => {
+    const { st } = c;
+    const chats: Array<{ s: Awaited<ReturnType<Ctx['newChat']>>['s']; chat: string }> = [];
+    for (let i = 0; i < 6; i++) chats.push(await c.newChat());
+    chats.forEach(({ s, chat }, i) => {
+      s.send(chat, `first-${i}`, `A${i}`);
+      s.send(chat, `second-${i}`, `B${i}`);
+    });
+    await sleep(600);
+    await st.killServer();
+    await st.killHost();
+    await st.startServer();
+    await st.startHost();
+    await st.waitHostOnline(90_000);
+    const s0 = chats[0]!.s;
+    await s0.reconnect();
+    for (const { chat } of chats) s0.follow(chat);
+    s0.resendPending();
+    const activity = async (chat: string): Promise<string | undefined> => {
+      const r = await st.api<
+        { chats?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>
+      >('GET', '/api/chats');
+      const list = Array.isArray(r.body) ? r.body : (r.body.chats ?? []);
+      return String(list.find((x) => (x['id'] ?? x['chatId']) === chat)?.['activity']);
+    };
+    await until('every chat settled on a fresh read of the chat list', 90_000, async () => {
+      for (const { chat } of chats) {
+        const a = await activity(chat);
+        if (a !== 'idle' && a !== 'interrupted') return false;
+      }
+      return true;
+    });
+  },
+);

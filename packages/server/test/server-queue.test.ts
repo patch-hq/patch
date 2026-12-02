@@ -2,7 +2,7 @@
 // arrive behind a running turn wait on the server, which decides when each one
 // reaches the agent.
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -127,6 +127,32 @@ describe('ServerQueue', () => {
     expect(q.enqueueIfBusy('srf-1', input('L2'))).toBe(true);
     nowMs += RELEASE_GUARD_MS + 1; // the host never started: not waited on for ever
     expect(make().enqueueIfBusy('srf-1', input('L3'))).toBe(true); // the queue still holds L2
+  });
+
+  test('the chat is worked out again when the release guard ends, so a settled turn stops reading running', () => {
+    vi.useFakeTimers();
+    try {
+      const changed: string[] = [];
+      const q = new ServerQueue({
+        chats,
+        sendTo: () => undefined,
+        isOnline: () => online,
+        hostSupports: () => supports,
+        inject: (e) => injected.push(e),
+        dataDir: dir,
+        logger,
+        now: () => nowMs,
+        onOwedChange: (chatId) => changed.push(chatId),
+      });
+      hostFrame(q, state('idle'));
+      q.noteForwarded(input('F1'));
+      // The host already had this turn and starts none: no frame will say so.
+      expect(changed).toEqual([]);
+      vi.advanceTimersByTime(RELEASE_GUARD_MS + 200);
+      expect(changed).toEqual(['c1']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test.each([
