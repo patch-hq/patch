@@ -380,7 +380,7 @@ describe('spec/04 § Send back summary switch', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
-    await daemon.sideChat({ chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
+    await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
     const sideBranchId = lastBranches(events).branches[1]!.branchId;
     await daemon.sendBackToParent(chatId, sideBranchId);
     expect(asked).toBe(0);
@@ -398,7 +398,7 @@ describe('spec/04 § Send back summary switch', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
-    await daemon.sideChat({ chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
+    await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
     const sideBranchId = lastBranches(events).branches[1]!.branchId;
     await daemon.sendBackToParent(chatId, sideBranchId);
     expect(asked).toBe(1);

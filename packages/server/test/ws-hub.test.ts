@@ -1888,6 +1888,42 @@ describe('WS hub host gate', () => {
     }
   });
 
+  it('a stop handed to a host that then goes away without ever answering is reported when it is found away', async () => {
+    const { registry, user } = bootstrappedRegistry(72);
+    registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
+    registry.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'b', issuedAt: 1 });
+    const h = await startRealServer(registry);
+    const daemonKey = await mintDaemonKey({
+      userPrivateKey: user.privateKey,
+      hostId: 'daemon-1',
+      label: 'd',
+    });
+    try {
+      const surfaceJwt = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'srf-1',
+        surfaceKind: 'web',
+        label: 'b',
+      });
+      const surface = new WireTestClient({ url: h.url, auth: surfaceJwt });
+      await surface.connect();
+      await surface.waitFor('host.offline');
+      const host = new WireTestClient({ url: h.url, clientType: 'host', auth: daemonKey });
+      await host.connect();
+      await host.waitFor('auth.ok');
+      await surface.waitFor('host.online');
+      // The stop goes into a socket that is about to be found dead; the host says nothing.
+      surface.send({ type: 'chat.stop_request', chatId: 'c1' });
+      await host.waitFor('chat.stop_request');
+      const told = surface.waitFor('chat.error', undefined, 3000);
+      await host.close();
+      expect(await told).toMatchObject({ chatId: 'c1', error: { code: 'daemon_unavailable' } });
+      await surface.close();
+    } finally {
+      await h.close();
+    }
+  });
+
   it('revoking the host id terminates the live host socket and rejects future hellos', async () => {
     const { registry, user } = bootstrappedRegistry(67);
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });

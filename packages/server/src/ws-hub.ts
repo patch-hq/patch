@@ -694,6 +694,35 @@ export class WsHub {
   }
 
   /** Tell every surface and host a host's status changed; on offline, resolve what died with it. */
+  /**
+   * Stops and queue operations sent to a host, per host, that nothing has answered:
+   * a host that speaks afterwards got them; one found to be away without having
+   * spoken may not have, and each sender is told (spec/12 § Host offline).
+   */
+  private readonly liveSent = new Map<
+    string,
+    Array<{ surfaceId: string; chatId: string; at: number }>
+  >();
+
+  private reportUnansweredRequests(hostId: string): void {
+    const list = this.liveSent.get(hostId) ?? [];
+    this.liveSent.delete(hostId);
+    const cutoff = Date.now() - 60_000;
+    for (const sent of list) {
+      if (sent.at < cutoff) continue;
+      this.sendToConns(sent.surfaceId, {
+        type: 'chat.error',
+        chatId: sent.chatId,
+        error: {
+          code: 'daemon_unavailable',
+          message:
+            "This chat's host stopped answering, so your last stop or change may not have reached it. Check the chat and try again.",
+        },
+        seq: OUT_OF_BAND_SEQ,
+      });
+    }
+  }
+
   private announceHostStatus(hostId: string, status: 'online' | 'offline'): void {
     const ev: WireEvent =
       status === 'online' ? { type: 'host.online', hostId } : this.hostOfflineEvent(hostId);
@@ -709,6 +738,7 @@ export class WsHub {
       this.deps.hostLink.sendTo(otherId, 'presence', ev);
     }
     if (status !== 'offline') return;
+    this.reportUnansweredRequests(hostId);
     // A call's audio runs on its host, so a host gone offline has no calls.
     this.endCallsOnHost(hostId);
     // A terminal's shell runs under its own runner and outlives a host restart
@@ -1776,6 +1806,15 @@ export class WsHub {
    * whoever happened to be listening at the time.
    */
   private tellHeldExpired(conn: ConnectedSurface, chatId: string): void {
+    // Entries of this chat the server set aside are told again to whoever opens it.
+    for (const said of this.deps.ingest?.refusedNotes(chatId) ?? []) {
+      this.sendToConns(conn.surfaceId, {
+        type: 'chat.error',
+        chatId,
+        error: { code: 'record_refused', message: said },
+        seq: OUT_OF_BAND_SEQ,
+      });
+    }
     const status = this.deps.chatRegistry.get(chatId)?.chatStatus;
     if (status?.state !== 'failed' || status.reason !== 'held_message_expired') return;
     const state = this.deps.chatRegistry.stateEventFor(chatId);
@@ -2194,6 +2233,22 @@ export class WsHub {
             },
             seq: OUT_OF_BAND_SEQ,
           });
+        } else if (
+          went &&
+          'chatId' in event &&
+          typeof event.chatId === 'string' &&
+          LIVE_CHAT_REQUESTS.has(event.type)
+        ) {
+          // Handed to a socket that may be dead: nothing answers a stop, so it is
+          // remembered until the host speaks again, or is found to be away.
+          const host =
+            this.deps.chatRegistry.get(event.chatId)?.hostId ?? this.deps.hostLink.hostId();
+          if (host !== null) {
+            const list = this.liveSent.get(host) ?? [];
+            list.push({ surfaceId: conn.surfaceId, chatId: event.chatId, at: Date.now() });
+            if (list.length > 50) list.shift();
+            this.liveSent.set(host, list);
+          }
         }
         return;
       }
@@ -2355,6 +2410,8 @@ export class WsHub {
   // ---- host → surfaces ----
 
   private onHostEvent(event: WireEvent, fromHostId: string | null): HostFrameVerdict {
+    // The host spoke: whatever was sent before this reached a live socket.
+    if (fromHostId !== null) this.liveSent.delete(fromHostId);
     if (event.type === 'voice.calls') {
       if (fromHostId === null) {
         this.deps.logger.error('ws-hub: voice.calls arrived without a sending host; dropped');

@@ -5,7 +5,7 @@
 // host goes through the numbered, persisted inbox.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, type Server as HttpServer } from 'node:http';
@@ -430,6 +430,62 @@ describe('InboundHostLink', () => {
       );
       expect(aside('d-other').map((a) => a.position)).toEqual([0, 1]);
       expect(link.isOnline('d-other')).toBe(true);
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('acknowledges nothing at or past a frame it could neither keep nor set aside, and takes no more on that socket', async () => {
+      const { ingest, dir } = withDeadLetters();
+      // The dead-letter folder cannot be made: a file stands where it should be.
+      writeFileSync(join(dir, 'host-dead-letter'), 'not a folder');
+      link = newLink({ ingest });
+      link.onEvent((e) => ((e as { seq?: number }).seq === 7 ? 'refused' : undefined));
+      const events: WireEvent[] = [];
+      link.onEvent((e) => void events.push(e));
+      const { client, frames } = await attached(link);
+      const closed = new Promise<void>((resolve) => client.once('close', () => resolve()));
+      client.send(JSON.stringify({ type: 'host.outbox', position: 6, event: say(6) }));
+      client.send(JSON.stringify({ type: 'host.outbox', position: 7, event: say(7) }));
+      client.send(JSON.stringify({ type: 'host.outbox', position: 8, event: say(8) }));
+      await closed;
+      await new Promise((r) => setTimeout(r, 250));
+      // 8 was never looked at, and no position from 7 up is acknowledged or taken.
+      expect(events.map((e) => (e as { seq?: number }).seq)).not.toContain(8);
+      expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([]);
+      expect(ingest.alreadyTaken('d1', 7)).toBe(false);
+      expect(ingest.alreadyTaken('d1', 8)).toBe(false);
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('a position taken later never stands in for an earlier one that was not', () => {
+      const { ingest, dir } = withDeadLetters();
+      ingest.beginOutbox('d1', 'e1');
+      ingest.taken('d1', 8);
+      expect(ingest.alreadyTaken('d1', 7)).toBe(false);
+      expect(ingest.alreadyTaken('d1', 8)).toBe(true);
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('tells the account about a refusal with no chat, and keeps what was said about a chat for whoever opens it later', async () => {
+      const { ingest, dir } = withDeadLetters();
+      const told: Array<{ chatId?: string; message: string }> = [];
+      link = newLink({ ingest, onRefused: (r) => told.push(r) });
+      const { client, frames } = await attached(link);
+      client.send(
+        JSON.stringify({ type: 'host.outbox', position: 0, event: { type: 'chat.message' } }),
+      );
+      client.send(JSON.stringify('not an event at all'));
+      await waitFor(() => frames.some((f) => f.type === 'host.outbox_ack'), 1000);
+      await waitFor(() => told.length === 2, 1000);
+      expect(told.every((t) => t.chatId === undefined && t.message.length > 0)).toBe(true);
+      // A refusal about a chat is kept with the dead letter, and read back after a restart.
+      ingest.deadLetter('d1', 3, { x: 1 }, 'why', { chatId: 'c9', said: 'set aside' });
+      const restarted = new HostIngest({
+        chatLogStore: new ChatLogStore({ logger: silentLogger }),
+        chatRegistry: new ChatRegistry({ logger: silentLogger }),
+        logger: silentLogger,
+        dataDir: dir,
+      });
+      expect(restarted.refusedNotes('c9')).toEqual(['set aside']);
       rmSync(dir, { recursive: true, force: true });
     });
 
