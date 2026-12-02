@@ -28,7 +28,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastFacts } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -132,8 +132,10 @@ describe('a turn that cannot run says so IN THE CHAT', () => {
       (e): e is Extract<WireEvent, { type: 'chat.state' }> => e.type === 'chat.state',
     );
     // No turn is left open, so the composer is usable; the refusal is an
-    // ended turn the server reads as waiting for sign-in.
-    expect(states.at(-1)?.activity).toBe('errored');
+    // ended turn (below) the server reads as waiting for sign-in, not a fact
+    // the host states.
+    expect(states.at(-1)?.activity).toBe('idle');
+    expect(lastFacts(events, chatId)?.turns).toEqual([]);
     const end = events.findLast(
       (e): e is Extract<WireEvent, { type: 'chat.turn_ended' }> => e.type === 'chat.turn_ended',
     );

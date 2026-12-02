@@ -224,6 +224,25 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     seq: 4,
   },
   'host.online': { type: 'host.online', hostId: 'host-a' },
+  'host.chat_facts': {
+    type: 'host.chat_facts',
+    hostId: 'host-a',
+    chats: [
+      {
+        chatId: 'chat-1',
+        turns: [{ turnId: 't1', branchId: 'b1' }],
+        requests: [],
+        pending: 0,
+        owed: null,
+        retrying: false,
+        interrupted: false,
+        declaredQuestion: false,
+        failed: null,
+        accountId: null,
+      },
+    ],
+    complete: true,
+  },
   'host.offline': { type: 'host.offline', hostId: 'host-a', reason: 'heartbeat-timeout' },
   'host.health': {
     type: 'host.health',

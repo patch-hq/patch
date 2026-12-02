@@ -15,7 +15,7 @@ import type { ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon, chatInputToSendOptions } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { asServerSees, lastFacts } from './serverView.js';
+import { lastFacts } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
