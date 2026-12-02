@@ -11,6 +11,7 @@ import { saveCredential, loadCredential } from './credential';
 import { getRoute, setRoute } from '../config';
 import { useNotificationsStore } from '../stores/notificationsStore';
 import { getWs, resetWs } from '../api/ws';
+import { endLeftoverCalls } from './callRecord';
 import { initPush, resetPush } from './push';
 import { startNotificationLevelSync } from './notificationLevelSync';
 import { useUiStore } from '../stores/uiStore';
@@ -69,6 +70,9 @@ export async function bootstrap(): Promise<void> {
   // instantly, instead of only after the user taps through the first-launch
   // permission dialogs (spec/12 § connection state). connect() is non-blocking.
   getWs().connect();
+  // A call the app's last run left on a host (an update reloaded it, Android
+  // killed it) shows nowhere now, so it is ended (callRecord.ts).
+  endLeftoverCalls();
 
   // CallKeep + push set up the native notification/incoming-call path.
   // Their failure is surfaced LOUDLY as a UI banner (no silent fallback),
