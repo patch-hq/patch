@@ -3253,6 +3253,8 @@ async function startHost(
   // is coping, and hold new turns while its memory is critically short — work
   // started now would only be cut off when the kernel kills something.
   const healthSampler = createHealthSampler();
+  const sleepGuard = createSleepGuard({ logger });
+  sleepGuard.holdWhilePluggedIn();
   let memoryCritical = false;
   const reportHealth = async (): Promise<void> => {
     let sample: Awaited<ReturnType<typeof healthSampler.sample>>;
@@ -6017,7 +6019,7 @@ async function startHost(
       if (!block) return undefined;
       return block + (req.voicePrefix ? `${req.voicePrefix}${req.message}` : req.message);
     },
-    sleepGuard: createSleepGuard({ logger }),
+    sleepGuard,
     holdTurns: () => memoryCritical,
     sleepWatch: createSleepWatch({
       logger,
