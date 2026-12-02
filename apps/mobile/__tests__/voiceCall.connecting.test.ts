@@ -151,6 +151,13 @@ describe('connecting → failed after the timeout', () => {
     });
   });
 
+  it('records the session it dialled on disk, so a reload or kill mid-call still ends it', async () => {
+    const { recordedCallSessions } = await import('../src/lib/callRecord');
+    startVoiceCall('c1');
+    await flush();
+    expect(recordedCallSessions()).toMatchObject({ 'sess-1': 'c1' });
+  });
+
   it('End while still connecting ends the session the dial opened', async () => {
     startVoiceCall('c1');
     await flush();

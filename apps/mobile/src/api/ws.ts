@@ -48,6 +48,7 @@ import { useNewChatDraftStore } from '../stores/newChatDraftStore';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker';
 import { callEnds } from '../lib/callEnds';
+import { forgetCallSession } from '../lib/callRecord';
 import { mobileBuildInfo } from '../lib/buildInfo';
 import { refreshRoster } from '../lib/rosterRefresh';
 import { wsUrl } from '../config';
@@ -1100,6 +1101,7 @@ export class PatchWs {
     // going offline): replace the list, so a call whose end was missed goes.
     if (event.type === 'voice.call_ended') {
       callEnds.answered(event.requestId);
+      forgetCallSession(event.sessionId);
       return;
     }
     if (event.type === 'voice.calls') {

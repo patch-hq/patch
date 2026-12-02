@@ -37,6 +37,7 @@
 // voice agent, so a mode switch is always in place.
 
 import { callEnds } from './callEnds';
+import { rememberCallSession } from './callRecord';
 import { playCallSound, syncCallSoundLoop } from './callSounds';
 import { Audio } from 'expo-av';
 import {
@@ -342,6 +343,10 @@ async function openAttempt(
     // From here the host may have this session, so a call that fails or is
     // hung up from now on ends it there too.
     line.dialled(attempt, tok.sessionId);
+    // And recorded on disk, so a run of the app that dies holding it still has
+    // it ended by the next (callRecord.ts). A resume attempt lands on the
+    // session it names, which is already recorded.
+    if (opts.resumes === null) rememberCallSession(chatId, tok.sessionId);
     if (!current()) return; // ended, replaced or timed out during the mint
     if (!tok.audioUrl) {
       throw new Error('server returned empty audioUrl');
@@ -588,6 +593,7 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       const st = useVoiceStore.getState();
       if (st.activeSession) {
         st.upgradeActive({ ...st.activeSession, chatId: frame.chatId });
+        rememberCallSession(frame.chatId, line.sessionId ?? sessionId);
         void updateVoiceAudioService(frame.chatId, serviceState()).catch(() => undefined);
       }
       break;
