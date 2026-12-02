@@ -11,7 +11,7 @@ import { generateUserKeypair } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { InProcessHostLink } from '../src/in-process-host-link.js';
 
 const tall = (extra = '') =>
   `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head><body style="margin:0;font:16px system-ui;overflow:hidden"><h1>Top</h1><a id="lnk" href="https://example.com/ref">Reference</a> <a id="blank" target="_self" href="https://example.org/two">Two</a><form id="f" action="https://example.net/search" method="get"><button id="go">Go</button></form><button id="jsnav" onclick="location.href='https://example.com/js'">js</button><button id="jsopen" onclick="window.open('https://example.com/open')">open</button><div style="height:3000px">tall</div><a id="hash" href="#end">end</a><div id="end">end</div>${extra}</body></html>`;
