@@ -3329,6 +3329,19 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('link-file-reveal')).not.toBeInTheDocument();
   });
 
+  it('opens a link_file path in the host editor tab from the card', () => {
+    seedLinkCard('c-link-editor', {});
+    useChatStore.setState((st) => ({
+      chats: { ...st.chats, 'c-link-editor': { ...st.chats['c-link-editor']!, hostId: 'h1' } },
+    }));
+    renderChat('c-link-editor');
+    fireEvent.click(screen.getByTestId('link-file-editor'));
+    const hb = useUiStore.getState().hostBrowse;
+    expect(hb.hostId).toBe('h1');
+    expect(hb.path).toBe('/home/u/Documents');
+    expect(hb.openFile).toEqual({ name: 'plan.xlsx', path: '/home/u/Documents/plan.xlsx' });
+  });
+
   it('shows the link_file card when it follows other tool calls, not folded into their run', () => {
     seedChat('c-link-batch', [
       { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'b1', toolArgs: { command: 'ls' }, at: 0 },
