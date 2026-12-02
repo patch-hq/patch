@@ -258,6 +258,14 @@ export class ServerQueue {
     }
   }
 
+  /** A chat the queue believed busy is not (its host holds no turn for it): send what waits. */
+  chatRecovered(chatId: string, hostId: string): void {
+    const chat = this.deps.chats.get(chatId);
+    if (!chat || !this.queues.has(chatId) || !this.deps.isOnline(hostId)) return;
+    if (this.busy(chatId, this.activityOf(chatId, chat.activity))) return;
+    this.release(chatId, hostId);
+  }
+
   /** The host asked, at a tool boundary: everything waiting for this chat, oldest first. */
   pull(chatId: string): ChatInputEvent[] {
     const items = this.queues.get(chatId);

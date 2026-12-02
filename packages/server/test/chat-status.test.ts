@@ -812,3 +812,62 @@ describe('a message held behind an away host', () => {
     expect(deriveStatus({ ...emptyFacts(), held: ['L1'] })).toEqual({ state: 'queued_offline' });
   });
 });
+
+describe('a missed turn end never wedges a chat', () => {
+  const spawnedEv = { type: 'chat.spawned', hostId: 'h1', chatId: 'c1', folder: '/f' } as WireEvent;
+  const make = () => {
+    const reg = new ChatRegistry();
+    reg.observe(spawnedEv);
+    return reg;
+  };
+
+  test('open turns the host does not announce on reattach close as interrupted', () => {
+    const reg = make();
+    reg.observe(started('c1', 't1'));
+    reg.observe(started('c1', 't2'));
+    reg.markHostAway('h1', 'restarting');
+    reg.hostAttached('h1');
+    reg.observe(foldersList('h1'));
+    expect(reg.factsOf('c1')?.openTurns).toEqual([]);
+    expect(reg.get('c1')?.chatStatus?.state).toBe('interrupted');
+  });
+
+  test('a chat the host reports running keeps its live turn', () => {
+    const reg = make();
+    reg.observe(started('c1', 't1'));
+    reg.markHostAway('h1', 'restarting');
+    reg.hostAttached('h1');
+    reg.observe(state({ runningSince: 5 }));
+    reg.observe(foldersList('h1'));
+    expect(reg.factsOf('c1')?.openTurns).toEqual(['t1']);
+    expect(reg.get('c1')?.chatStatus?.state).toBe('running');
+  });
+
+  test('a chat the host announces idle does not keep a turn it holds none for', () => {
+    const reg = make();
+    reg.observe(started('c1', 't1'));
+    reg.hostAttached('h1');
+    reg.observe(state({ runningSince: null }));
+    reg.observe(foldersList('h1'));
+    expect(reg.factsOf('c1')?.openTurns).toEqual([]);
+  });
+
+  test('stale open turns restored from disk are reconciled when the host attaches', () => {
+    const reg = make();
+    reg.observe(started('c1', 't1'));
+    // a server start: the host re-attaches without a restart announcement
+    reg.hostAttached('h1');
+    reg.observe(foldersList('h1'));
+    expect(reg.factsOf('c1')?.openTurns).toEqual([]);
+    expect(reg.get('c1')?.chatStatus?.state).toBe('interrupted');
+  });
+
+  test('a new turn on a branch supersedes an older open turn of that branch only', () => {
+    let f = factsOnTurnStarted(emptyFacts(), 'a', 'b0');
+    f = factsOnTurnStarted(f, 'b', 'b1');
+    f = factsOnTurnStarted(f, 'c', 'b0');
+    expect(f.openTurns).toEqual(['b', 'c']);
+    expect(f.openTurnBranches).toEqual({ b: 'b1', c: 'b0' });
+    expect(factsOnTurnEnded(f, 'b', 'completed', undefined).openTurnBranches).toEqual({ c: 'b0' });
+  });
+});

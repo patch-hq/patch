@@ -37,6 +37,8 @@ const SESSION_GONE_CODES = new Set(['claude_session_missing', 'claude_session_in
 export interface ChatStatusFacts {
   /** Turns started and not yet ended, by `turnId` (a side branch runs its own). */
   openTurns: string[];
+  /** The branch each open turn ran on, where the host said (`chat.turn_started.branchId`). */
+  openTurnBranches: Record<string, string>;
   /**
    * Requests raised and not yet resolved, kept until the host resolves each;
    * `question` marks the question tool.
@@ -91,6 +93,7 @@ export interface ChatStatusFacts {
 export function emptyFacts(): ChatStatusFacts {
   return {
     openTurns: [],
+    openTurnBranches: {},
     openRequests: [],
     lastEnd: null,
     interrupted: false,
@@ -371,17 +374,50 @@ function limitLifted(
   return { limit, lastEnd: prev.lastEnd };
 }
 
-/** A turn began: what the last one left behind no longer applies. */
-export function factsOnTurnStarted(prev: ChatStatusFacts, turnId: string): ChatStatusFacts {
+/**
+ * A turn began: what the last one left behind no longer applies. A host runs
+ * one turn at a time per branch, so an older open turn of the same branch has
+ * lost its end: it is closed, as cut off.
+ */
+export function factsOnTurnStarted(
+  prev: ChatStatusFacts,
+  turnId: string,
+  branchId?: string,
+): ChatStatusFacts {
+  const branches = { ...prev.openTurnBranches };
+  const superseded =
+    branchId === undefined
+      ? []
+      : prev.openTurns.filter((t) => t !== turnId && branches[t] === branchId);
+  for (const t of superseded) delete branches[t];
+  const kept = prev.openTurns.filter((t) => !superseded.includes(t));
+  if (branchId !== undefined) branches[turnId] = branchId;
   return {
     ...prev,
-    openTurns: prev.openTurns.includes(turnId) ? prev.openTurns : [...prev.openTurns, turnId],
+    openTurns: kept.includes(turnId) ? kept : [...kept, turnId],
+    openTurnBranches: branches,
     lastEnd: null,
     interrupted: false,
     limit: null,
     retrying: false,
     held: [],
     heldExpired: null,
+    away: null,
+    awaySince: null,
+  };
+}
+
+/**
+ * The host does not have the turns the server holds open for this chat (it
+ * announced without them): they ended unseen. The chat reads Interrupted, and
+ * the turn is never re-sent (spec/12 § Continue).
+ */
+export function factsOnTurnsLost(prev: ChatStatusFacts): ChatStatusFacts {
+  return {
+    ...prev,
+    openTurns: [],
+    openTurnBranches: {},
+    lastEnd: { outcome: 'interrupted' },
     away: null,
     awaySince: null,
   };
@@ -426,6 +462,9 @@ export function factsOnTurnEnded(
   return {
     ...prev,
     openTurns: prev.openTurns.filter((t) => t !== turnId),
+    openTurnBranches: Object.fromEntries(
+      Object.entries(prev.openTurnBranches).filter(([t]) => t !== turnId),
+    ),
     lastEnd: released ? null : { outcome, ...(error ? { error } : {}) },
     ...(limit !== undefined
       ? {
