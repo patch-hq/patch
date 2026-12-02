@@ -134,6 +134,32 @@ describe('connecting → failed after the timeout', () => {
     );
   });
 
+  it('a call that fails before the host answered ends its session on the host at once, with the bar still up', async () => {
+    startVoiceCall('c1');
+    await flush();
+    FakeCallTransport.last().emitOpen();
+    await flush();
+    vi.advanceTimersByTime(CALL_ACK_TIMEOUT_MS);
+    await flush();
+    expect(useVoiceStore.getState().activeSession).not.toBeNull();
+    // The host may have opened the session; it must not hold it for a resume nobody makes.
+    expect(wsSend).toHaveBeenCalledWith({
+      type: 'voice.end_call_request',
+      chatId: 'c1',
+      sessionId: 'sess-1',
+      requestId: 'end-sess-1',
+    });
+  });
+
+  it('End while still connecting ends the session the dial opened', async () => {
+    startVoiceCall('c1');
+    await flush();
+    await endVoiceCall();
+    expect(wsSend).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'voice.end_call_request', sessionId: 'sess-1' }),
+    );
+  });
+
   it('the host’s first audio.state disarms the timeout and starts the call clock', async () => {
     startVoiceCall('c1');
     await flush();

@@ -227,10 +227,17 @@ function onLinePhase(next: CallLinePhase, prev: CallLinePhase, reason?: string):
     return;
   }
   // failed: the bar stays up naming why, with Retry and End. NO FALLBACK.
+  // Nothing of the call is left running: the device's audio is released and
+  // the host is told to end any session it opened, rather than hold it for a
+  // resume this device will not make.
   const why = reason as string;
   console.log(`[patch-voice] call failed: ${why}`);
   st.setError(why);
   useUiStore.getState().pushError(`voice call: ${why}`);
+  const sessionId = _line?.sessionId ?? null;
+  if (sessionId !== null && st.activeSession !== null) {
+    callEnds.end(st.activeSession.chatId, sessionId);
+  }
   void releaseAudio();
 }
 
@@ -332,6 +339,9 @@ async function openAttempt(
     const addressWord = addressWordOrNull();
     const me = await api.me();
     const tok = await api.voiceToken(chatId, 'voice-call');
+    // From here the host may have this session, so a call that fails or is
+    // hung up from now on ends it there too.
+    line.dialled(attempt, tok.sessionId);
     if (!current()) return; // ended, replaced or timed out during the mint
     if (!tok.audioUrl) {
       throw new Error('server returned empty audioUrl');
