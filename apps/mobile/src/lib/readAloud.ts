@@ -1,16 +1,32 @@
-// Read a message aloud with the phone's own text-to-speech (expo-speech, no
-// server, no cost). One utterance plays at a time; starting another replaces it.
+// Read a message aloud in the host's AI voice (spec/07 § Read aloud).
+//
+// The chat's host speaks the text with the voice engine Settings chose (Kokoro,
+// ElevenLabs...) and returns a WAV clip; the phone plays it with expo-video as
+// a media session, so Android shows a normal media notification (play/pause,
+// seek) and the lock screen and headphone buttons control it. The phone's basic
+// built-in voice is never used.
 //
 // "Read everything" is a per-device switch (MMKV): while on, each new settled
-// assistant reply is spoken as it arrives. NO FALLBACK: a failed utterance
-// reaches the error toast.
+// assistant reply is spoken as it arrives. The speed is a per-device setting.
+// NO FALLBACK: a host that cannot speak reaches the error toast.
 
-import * as Speech from 'expo-speech';
+import { createVideoPlayer, type VideoPlayer } from 'expo-video';
+import * as FileSystem from 'expo-file-system';
 import { create } from 'zustand';
+import { api } from '../api/rest';
 import { store } from './credential';
 import { useUiStore } from '../stores/uiStore';
 
 const READ_ALL_KEY = 'patch.readAll';
+const RATE_KEY = 'patch.readRate';
+
+/** The speeds the speed control cycles through. */
+export const READ_RATES = [1, 1.25, 1.5, 2] as const;
+
+function loadRate(): number {
+  const saved = store().getNumber(RATE_KEY);
+  return saved !== undefined && (READ_RATES as readonly number[]).includes(saved) ? saved : 1;
+}
 
 /** Markdown source to something worth hearing: no fences, link urls or marks. */
 export function plainSpeech(markdown: string): string {
@@ -28,45 +44,113 @@ export function plainSpeech(markdown: string): string {
     .trim();
 }
 
+/** A message key is `<chatId>:<seq>`; the chat is what the host is asked through. */
+export function chatIdOfKey(key: string): string {
+  const at = key.lastIndexOf(':');
+  if (at <= 0) throw new Error(`Cannot read aloud: "${key}" is not a chat message key`);
+  return key.slice(0, at);
+}
+
 interface ReadAloudState {
-  /** The key of the message being read, or null. */
+  /** The key of the message being read (or being fetched), or null. */
   speaking: string | null;
+  /** True while the host is still producing the clip. */
+  loading: boolean;
   readAll: boolean;
+  /** Playback speed, one of READ_RATES. */
+  rate: number;
   speak(key: string, markdown: string): void;
   stop(): void;
   setReadAll(on: boolean): void;
+  /** Step to the next speed, applying it to a clip already playing. */
+  cycleRate(): void;
+}
+
+let player: VideoPlayer | null = null;
+let clipUri: string | null = null;
+/** Bumped by every speak/stop so a late clip for a replaced request is dropped. */
+let generation = 0;
+
+function release(): void {
+  if (player !== null) {
+    player.release();
+    player = null;
+  }
+  if (clipUri !== null) {
+    void FileSystem.deleteAsync(clipUri, { idempotent: true });
+    clipUri = null;
+  }
+}
+
+function toast(message: string): void {
+  useUiStore.getState().pushError(`read aloud failed: ${message}`);
 }
 
 export const useReadAloud = create<ReadAloudState>((set, get) => ({
   speaking: null,
+  loading: false,
   readAll: store().getBoolean(READ_ALL_KEY) === true,
+  rate: loadRate(),
   speak(key, markdown) {
     const text = plainSpeech(markdown);
     if (text === '') throw new Error('Nothing to read in that message');
-    const done = (): void => {
-      if (get().speaking === key) set({ speaking: null });
+    const chatId = chatIdOfKey(key);
+    release();
+    const mine = ++generation;
+    set({ speaking: key, loading: true });
+    const fail = (message: string): void => {
+      if (generation !== mine) return;
+      release();
+      set({ speaking: null, loading: false });
+      toast(message);
     };
-    // A new utterance replaces the playing one; expo-speech queues otherwise.
-    void Speech.stop();
-    set({ speaking: key });
-    Speech.speak(text, {
-      language: 'en-GB',
-      onDone: done,
-      onStopped: done,
-      onError: (e) => {
-        done();
-        useUiStore.getState().pushError(`read aloud failed: ${e.message}`);
-      },
-    });
+    void (async () => {
+      const base64 = await api.ttsClip(chatId, text);
+      if (generation !== mine) return;
+      const uri = `${FileSystem.cacheDirectory ?? ''}read-aloud-${mine}.wav`;
+      await FileSystem.writeAsStringAsync(uri, base64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      if (generation !== mine) {
+        void FileSystem.deleteAsync(uri, { idempotent: true });
+        return;
+      }
+      clipUri = uri;
+      const p = createVideoPlayer({ uri });
+      player = p;
+      // The media session: the notification, lock screen and headphone buttons.
+      p.showNowPlayingNotification = true;
+      p.staysActiveInBackground = true;
+      p.audioMixingMode = 'doNotMix';
+      p.playbackRate = get().rate;
+      p.preservesPitch = true;
+      p.addListener('playToEnd', () => {
+        if (generation !== mine) return;
+        release();
+        set({ speaking: null, loading: false });
+      });
+      p.addListener('statusChange', ({ status, error }) => {
+        if (status === 'error') fail(error?.message ?? 'the clip would not play');
+      });
+      set({ loading: false });
+      p.play();
+    })().catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
   },
   stop() {
-    void Speech.stop();
-    set({ speaking: null });
+    generation++;
+    release();
+    set({ speaking: null, loading: false });
   },
   setReadAll(on) {
     store().set(READ_ALL_KEY, on);
     if (!on && get().speaking !== null) get().stop();
     set({ readAll: on });
+  },
+  cycleRate() {
+    const next = READ_RATES[(READ_RATES.indexOf(get().rate as 1) + 1) % READ_RATES.length]!;
+    store().set(RATE_KEY, next);
+    if (player !== null) player.playbackRate = next;
+    set({ rate: next });
   },
 }));
 
@@ -75,6 +159,6 @@ export function speakOrToast(key: string, markdown: string): void {
   try {
     useReadAloud.getState().speak(key, markdown);
   } catch (e) {
-    useUiStore.getState().pushError(`read aloud failed: ${(e as Error).message}`);
+    toast((e as Error).message);
   }
 }

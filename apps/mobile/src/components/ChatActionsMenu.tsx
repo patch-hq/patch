@@ -47,7 +47,7 @@ import {
   showHiddenChat,
   toggleArchive,
 } from './ChatLongPressSheet';
-import { chatKebabItems } from '../lib/chatActions';
+import { chatKebabItems, READ_SPEED_PREFIX } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
 import { startCall, startVoiceCall } from '../lib/voiceCall';
@@ -80,6 +80,7 @@ export function ChatActionsMenu({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const readAll = useReadAloud((s) => s.readAll);
+  const readRate = useReadAloud((s) => s.rate);
   const [wakeOpen, setWakeOpen] = useState(false);
   const experimental = useExperimentalFeatures();
   const autoNotify = useSettingsStore((s) => s.data?.preferences.reach === 'auto-notify');
@@ -96,6 +97,7 @@ export function ChatActionsMenu({
     disabled: row?.disabled ?? false,
     noTasks: row !== undefined && row.todos.length === 0,
     readAll,
+    readRate,
   });
   const hasCall = kebab.includes('Call');
   const rest = kebab
@@ -178,6 +180,10 @@ export function ChatActionsMenu({
 
   // AnchoredMenu dismisses itself before calling this.
   const onSelect = (id: string): void => {
+    if (id.startsWith(READ_SPEED_PREFIX)) {
+      useReadAloud.getState().cycleRate();
+      return;
+    }
     switch (id) {
       case 'New chat':
         newChatHere();

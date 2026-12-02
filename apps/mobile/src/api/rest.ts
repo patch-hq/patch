@@ -1143,6 +1143,29 @@ export const api = {
       warnings,
     };
   },
+  // Read aloud: the chat's host speaks `text` with its AI voice; the WAV clip
+  // comes back as base64 for the phone to write to a file and play.
+  ttsClip: async (chatId: string, text: string): Promise<string> => {
+    const headers = new Headers({ 'content-type': 'application/json' });
+    const cred = loadCredential();
+    if (cred) headers.set('authorization', `Bearer ${cred}`);
+    const res = await fetch(apiUrl(`/api/chats/${encodeURIComponent(chatId)}/tts`), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      let parsed: unknown = body;
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        // A non-JSON body is reported as the text it is.
+      }
+      throw new ApiError(res.status, errorMessageFrom(parsed, res.status), parsed);
+    }
+    return bytesToBase64(new Uint8Array(await res.arrayBuffer()));
+  },
   // spec/01 § Settings — every write below is committed on the server and
   // answered with the committed shared state; hosts get it from the snapshot.
   sharedSettings: () => request<SharedState>('/api/settings/shared'),

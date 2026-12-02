@@ -88,7 +88,7 @@ export default defineConfig({
       'expo-application': path.resolve(__dirname, '__tests__/stubs/expo-application.ts'),
       'expo-device': path.resolve(__dirname, '__tests__/stubs/expo-device.ts'),
       'expo-clipboard': path.resolve(__dirname, '__tests__/stubs/expo-clipboard.ts'),
-      'expo-speech': path.resolve(__dirname, '__tests__/stubs/expo-speech.ts'),
+      'expo-video': path.resolve(__dirname, '__tests__/stubs/expo-video.ts'),
       'expo-screen-orientation': path.resolve(
         __dirname,
         '__tests__/stubs/expo-screen-orientation.ts',

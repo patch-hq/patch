@@ -156,6 +156,7 @@ import { registerArtifactRoutes } from './artifacts.js';
 import { registerPadRoutes } from './pads/routes.js';
 import { CaptureStore, registerCaptureRoutes } from './captures.js';
 import { registerBlobRoutes } from './blob-routes.js';
+import { registerTtsRoutes } from './tts-routes.js';
 import {
   registerDevDiagRoutes,
   registerJobsDiagRoutes,
@@ -2510,6 +2511,15 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chatRegistry,
     hostLink,
     chatLogStore,
+    idGenerator,
+  });
+
+  // ---- read aloud: a message spoken by the owning host's AI voice ----
+  registerTtsRoutes(app, {
+    logger: log.child({ component: 'tts-routes' }),
+    registry,
+    chatRegistry,
+    hostLink,
     idGenerator,
   });
 

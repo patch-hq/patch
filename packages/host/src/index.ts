@@ -332,6 +332,7 @@ import { handleVoiceprintRequest } from './voiceprints.js';
 import { RecentVoices, SpeakerId, speakerModelPath } from './audio/speakerId.js';
 import { HostSearchManager } from './hostSearch.js';
 import { handleBlobRequest } from './blobFetch.js';
+import { handleTtsRequest } from './ttsClip.js';
 import { toolLogEvent } from './toolLog.js';
 import { ChatTokenReader, UsageHistoryStore } from './usageHistory.js';
 import { ProviderKeyStore } from './providerKeys.js';
@@ -3818,6 +3819,11 @@ async function startHost(
         });
         return;
       }
+      if (event.type === 'patch.tts.request') {
+        // Read aloud on a phone: the host's own voice engine speaks the text.
+        void handleTtsRequest(event, ttsRouter, sender, logger, selfHostId);
+        return;
+      }
       if (event.type === 'patch.blob.request') {
         // spec/04 § History — blobs: a tool-output or image body replay
         // deliberately left behind, fetched now that someone is looking at it.
@@ -7251,6 +7257,8 @@ async function startHost(
     openai: openaiTts,
     gemini: geminiTts,
   };
+  // Every place that speaks goes through this one router.
+  const ttsRouter = createTtsRouter(ttsBackends, () => ttsBackend);
   /** Read each engine's voices from its provider; an engine with no key here has none to list. */
   const refreshTtsVoices = (): void => {
     for (const id of TtsBackendId.options) {
@@ -7392,7 +7400,7 @@ async function startHost(
     }),
     // Every place that speaks goes through this: the voice session (calls, house
     // speakers, announcements) takes whichever engine Settings chose.
-    tts: createTtsRouter(ttsBackends, () => ttsBackend),
+    tts: ttsRouter,
     makeVad,
     maxConcurrentSessions: config.audio.maxConcurrentSessions,
     // E1-d3: a voice session must bind to a chat that exists. Check live

@@ -9575,6 +9575,49 @@ export const PatchBlobResponseEvent = z
 export type PatchBlobResponseEvent = z.infer<typeof PatchBlobResponseEvent>;
 
 // ---------------------------------------------------------------------------
+// Read aloud: one message's text spoken by the host's own voice engine (Kokoro
+// or ElevenLabs, whichever Settings chose) and returned as a WAV clip, so a
+// phone plays an AI voice rather than its built-in one. Same request/response
+// shape as a blob fetch; the server turns it into `POST /api/chats/:id/tts`.
+// ---------------------------------------------------------------------------
+
+/** Longest text one clip may carry, so a runaway reply cannot pin the engine. */
+export const TTS_CLIP_MAX_CHARS = 6000;
+
+export const PatchTtsRequestEvent = z
+  .object({
+    type: z.literal('patch.tts.request'),
+    requestId: z.string().min(1),
+    ...hostIdField,
+    /** Plain text to speak (markdown already stripped by the surface). */
+    text: z.string().min(1).max(TTS_CLIP_MAX_CHARS),
+  })
+  .strict();
+export type PatchTtsRequestEvent = z.infer<typeof PatchTtsRequestEvent>;
+
+export const PatchTtsResponseEvent = z
+  .object({
+    type: z.literal('patch.tts.response'),
+    requestId: z.string().min(1),
+    ...hostIdField,
+    ok: z.boolean(),
+    /** `audio/wav` on success. */
+    mime: z.string().min(1).optional(),
+    /** The clip, base64 — this wire is JSON and a clip is binary. */
+    data: z.string().optional(),
+    error: z
+      .object({
+        /** `unavailable` — no voice engine ready (→ 503); `internal` — it failed (→ 502). */
+        code: z.enum(['unavailable', 'internal']),
+        message: z.string(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type PatchTtsResponseEvent = z.infer<typeof PatchTtsResponseEvent>;
+
+// ---------------------------------------------------------------------------
 // Host search (surface ↔ host), spec/02 § Host files, spec/03 § Host files,
 // spec/14 § File browser — ⌘⇧F search in files.
 //
@@ -11831,6 +11874,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchHostSearchDoneEvent,
   PatchBlobRequestEvent,
   PatchBlobResponseEvent,
+  PatchTtsRequestEvent,
+  PatchTtsResponseEvent,
   PatchChatMoveRequestEvent,
   PatchChatMoveResponseEvent,
   PatchFoldersCheckRequestEvent,
@@ -12194,6 +12239,8 @@ export const EVENT_SCHEMAS = {
   'patch.host_search.done': PatchHostSearchDoneEvent,
   'patch.blob.request': PatchBlobRequestEvent,
   'patch.blob.response': PatchBlobResponseEvent,
+  'patch.tts.request': PatchTtsRequestEvent,
+  'patch.tts.response': PatchTtsResponseEvent,
   'patch.chat_move.request': PatchChatMoveRequestEvent,
   'patch.chat_move.response': PatchChatMoveResponseEvent,
   'patch.folders_check.request': PatchFoldersCheckRequestEvent,

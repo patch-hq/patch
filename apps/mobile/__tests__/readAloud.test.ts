@@ -1,20 +1,23 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import * as SpeechStub from '../__tests__/stubs/expo-speech';
-import { plainSpeech, useReadAloud } from '../src/lib/readAloud';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as VideoStub from '../__tests__/stubs/expo-video';
+import { api } from '../src/api/rest';
+import { chatIdOfKey, plainSpeech, useReadAloud } from '../src/lib/readAloud';
 import { freshReply, latestAssistantSeq } from '../src/lib/readEverything';
 import { chatKebabItems } from '../src/lib/chatActions';
 import { useUiStore } from '../src/stores/uiStore';
 import type { ChatEventEntry } from '../src/stores/chatStore';
 
-const speech = SpeechStub as unknown as typeof SpeechStub;
+const video = VideoStub as unknown as typeof VideoStub;
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 function msg(seq: number, over: Partial<ChatEventEntry> = {}): ChatEventEntry {
   return { seq, kind: 'message', role: 'assistant', content: `m${seq}`, ...over } as ChatEventEntry;
 }
 
 beforeEach(() => {
-  speech.__resetSpeech();
-  useReadAloud.setState({ speaking: null, readAll: false });
+  video.__resetVideo();
+  vi.restoreAllMocks();
+  useReadAloud.setState({ speaking: null, loading: false, readAll: false, rate: 1 });
 });
 
 describe('plainSpeech', () => {
@@ -26,33 +29,78 @@ describe('plainSpeech', () => {
 });
 
 describe('useReadAloud', () => {
-  it('speaks, marks the message playing, and clears on done', () => {
-    useReadAloud.getState().speak('a:1', 'hello');
-    expect(speech.__spoken()).toEqual(['hello']);
-    expect(useReadAloud.getState().speaking).toBe('a:1');
-    speech.__finish();
+  it('asks the host for the clip and plays it as a media session', async () => {
+    const clip = vi.spyOn(api, 'ttsClip').mockResolvedValue('AAAA');
+    useReadAloud.getState().speak('chat1:4', '**hello**');
+    expect(useReadAloud.getState().speaking).toBe('chat1:4');
+    expect(useReadAloud.getState().loading).toBe(true);
+    await flush();
+    expect(clip).toHaveBeenCalledWith('chat1', 'hello');
+    const [p] = video.__players();
+    expect(p?.playing).toBe(true);
+    expect(p?.showNowPlayingNotification).toBe(true);
+    expect(p?.staysActiveInBackground).toBe(true);
+    expect(useReadAloud.getState().loading).toBe(false);
+    p?.emit('playToEnd');
     expect(useReadAloud.getState().speaking).toBeNull();
+    expect(p?.released).toBe(true);
   });
   it('throws on empty text', () => {
     expect(() => useReadAloud.getState().speak('a:1', '  ')).toThrow();
   });
-  it('stop clears playing', () => {
+  it('stop clears playing and releases the player', async () => {
+    vi.spyOn(api, 'ttsClip').mockResolvedValue('AAAA');
     useReadAloud.getState().speak('a:1', 'hello');
+    await flush();
     useReadAloud.getState().stop();
     expect(useReadAloud.getState().speaking).toBeNull();
+    expect(video.__players()[0]?.released).toBe(true);
   });
-  it('an utterance error surfaces as a toast, not silence', () => {
+  it('a clip that arrives after stop is never played', async () => {
+    let done: (v: string) => void = () => {};
+    vi.spyOn(api, 'ttsClip').mockReturnValue(new Promise((r) => (done = r)));
     useReadAloud.getState().speak('a:1', 'hello');
-    speech.__error('no engine');
+    useReadAloud.getState().stop();
+    done('AAAA');
+    await flush();
+    expect(video.__players()).toHaveLength(0);
+  });
+  it('a host failure surfaces as a toast, not silence', async () => {
+    vi.spyOn(api, 'ttsClip').mockRejectedValue(new Error('voice engine is not ready'));
+    useReadAloud.getState().speak('a:1', 'hello');
+    await flush();
     expect(useReadAloud.getState().speaking).toBeNull();
-    expect(JSON.stringify(useUiStore.getState())).toContain('read aloud failed: no engine');
+    expect(JSON.stringify(useUiStore.getState())).toContain(
+      'read aloud failed: voice engine is not ready',
+    );
+  });
+  it('a player error surfaces as a toast', async () => {
+    vi.spyOn(api, 'ttsClip').mockResolvedValue('AAAA');
+    useReadAloud.getState().speak('a:1', 'hello');
+    await flush();
+    video.__players()[0]?.emit('statusChange', { status: 'error', error: { message: 'bad wav' } });
+    expect(useReadAloud.getState().speaking).toBeNull();
+    expect(JSON.stringify(useUiStore.getState())).toContain('read aloud failed: bad wav');
+  });
+  it('the speed cycles, persists, and applies to a clip already playing', async () => {
+    vi.spyOn(api, 'ttsClip').mockResolvedValue('AAAA');
+    useReadAloud.getState().speak('a:1', 'hello');
+    await flush();
+    useReadAloud.getState().cycleRate();
+    expect(useReadAloud.getState().rate).toBe(1.25);
+    expect(video.__players()[0]?.playbackRate).toBe(1.25);
   });
   it('read-all turning off stops playback and persists', () => {
+    vi.spyOn(api, 'ttsClip').mockResolvedValue('AAAA');
     useReadAloud.getState().setReadAll(true);
     useReadAloud.getState().speak('a:1', 'hello');
     useReadAloud.getState().setReadAll(false);
     expect(useReadAloud.getState().speaking).toBeNull();
     expect(useReadAloud.getState().readAll).toBe(false);
+  });
+  it('the chat comes from the message key', () => {
+    expect(chatIdOfKey('01H:AB:12')).toBe('01H:AB');
+    expect(() => chatIdOfKey('nokey')).toThrow();
   });
 });
 
@@ -94,5 +142,17 @@ describe('kebab', () => {
         readAll: true,
       }),
     ).toContain('Stop reading everything');
+  });
+  it('offers the speed control when the speed is known', () => {
+    expect(
+      chatKebabItems('01HXREGULAR', {
+        pinned: false,
+        snoozed: false,
+        archived: false,
+        hidden: false,
+        disabled: false,
+        readRate: 1.5,
+      }),
+    ).toContain('Reading speed 1.5×');
   });
 });
