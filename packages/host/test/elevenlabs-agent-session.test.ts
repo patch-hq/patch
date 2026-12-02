@@ -249,6 +249,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
       'agent_response_correction',
       'agent_response_complete',
       'client_tool_call',
+      'vad_score',
     ]);
     expect(agent['conversation_config'].asr.user_input_audio_format).toBe('pcm_16000');
     expect(agent['conversation_config'].tts.agent_output_audio_format).toBe('pcm_24000');
@@ -454,6 +455,35 @@ describe('ElevenLabsAgentSession — conversation', () => {
     });
   });
 
+  test('the user starting to speak reads as transcribing, and as listening again once quiet without words', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { deps, events, last } = makeDeps();
+      const session = new ElevenLabsAgentSession(makeInit(), deps);
+      const ws = await open(session, last);
+      const vad = (score: number) => ({ type: 'vad_score', vad_score_event: { vad_score: score } });
+      ws.serverSend(vad(0.1));
+      expect(session.getState()).toBe('listening');
+      ws.serverSend(vad(0.9));
+      expect(session.getState()).toBe('transcribing');
+      ws.serverSend(vad(0.1));
+      vi.advanceTimersByTime(1000);
+      ws.serverSend(vad(0.1));
+      expect(session.getState()).toBe('transcribing');
+      vi.advanceTimersByTime(600);
+      ws.serverSend(vad(0.1));
+      expect(session.getState()).toBe('listening');
+      // Words that come are the turn.
+      ws.serverSend(vad(0.9));
+      ws.serverSend(transcript('what time is it'));
+      expect(session.getState()).toBe('thinking');
+      const states = events.flatMap((e) => (e.type === 'audio.state' ? [e.state] : []));
+      expect(states.slice(-4)).toEqual(['transcribing', 'listening', 'transcribing', 'thinking']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('a reply stays open until agent_response_complete, whatever the text and gaps', async () => {
     const { deps, events, last } = makeDeps();
     const session = new ElevenLabsAgentSession(makeInit(), deps);
@@ -516,7 +546,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
     ws.serverSend({ type: 'interruption', interruption_event: { event_id: 2 } });
     expect(events.some((e) => e.type === 'audio.barge_in')).toBe(true);
     expect(events).toContainEqual({ type: 'audio.tts_end', sessionId: 'sess-1', bargedIn: true });
-    expect(session.getState()).toBe('listening');
+    expect(session.getState()).toBe('transcribing'); // the user is speaking over it
   });
 
   test("an interruption puts ElevenLabs' own account of what was heard in the chat, marked as cut", async () => {

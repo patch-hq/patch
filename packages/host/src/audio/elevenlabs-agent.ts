@@ -96,7 +96,16 @@ export const CLIENT_EVENTS = [
   'agent_response_correction',
   'agent_response_complete',
   'client_tool_call',
+  'vad_score',
 ] as const;
+
+/**
+ * ElevenLabs' voice-activity score at or above which the user is speaking. Patch reports
+ * `transcribing` from then, as every engine does when the user starts to speak, and `listening`
+ * again once the score has stayed below it for {@link VAD_QUIET_MS} with no words to show for it.
+ */
+const VAD_SPEECH = 0.5;
+const VAD_QUIET_MS = 1500;
 
 /**
  * How long the agent has to be provisioned, connected and initiated before the
@@ -175,6 +184,7 @@ interface AgentEvent {
   };
   ping_event?: { event_id?: number; ping_ms?: number };
   client_tool_call?: { tool_name?: string; tool_call_id?: string; parameters?: unknown };
+  vad_score_event?: { vad_score?: number };
   // Tolerated spellings of a provider-side error.
   message?: string;
   error?: string | { message?: string };
@@ -208,6 +218,8 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   private setupTimer?: ReturnType<typeof setTimeout>;
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
   private lastSpokeAt?: number;
+  /** When ElevenLabs' VAD last fell quiet while the user was speaking. */
+  private vadQuietSince?: number;
   private openedAt?: number;
   private conversationId?: string;
   private closedAt?: number;
@@ -391,6 +403,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       key: manager ? 'manager' : 'voice',
       name: manager ? 'patch-voice-manager' : 'patch-voice',
       settings: {
+        clientEvents: CLIENT_EVENTS,
         llm: this.deps.llm,
         voice: this.deps.voice ?? null,
         sound: this.deps.soundConfig ?? null,
@@ -568,6 +581,9 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       case 'interruption':
         this.onInterruption();
         return;
+      case 'vad_score':
+        this.onVadScore(ev.vad_score_event?.vad_score ?? 0);
+        return;
       case 'agent_response_correction':
         // ElevenLabs' own record of what was heard of the interrupted reply: the
         // chat's message becomes exactly that.
@@ -617,11 +633,13 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   private onTranscript(text: string): void {
     // A new turn begins: whatever the last one suppressed is over.
     this.suppressReply = false;
+    this.vadQuietSince = undefined;
     this.endAudio(false);
     if (isNoiseTranscript(text)) {
       // ElevenLabs transcribes noise as "..." — not a turn, not a bubble, and the voice's
       // answer to it is dropped (as in gemini-live.ts).
       this.suppressReply = true;
+      this.setState('listening');
       this.call.flush();
       return;
     }
@@ -642,6 +660,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     if (!addressed) {
       // Heard, not for us: never a turn, and the agent's answer to it is dropped.
       this.suppressReply = true;
+      this.setState('listening');
       this.call.flush();
       return;
     }
@@ -730,7 +749,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       sessionId: this.init.sessionId,
       ...(bargedIn ? { bargedIn: true } : {}),
     });
-    this.setState('listening');
+    if (!bargedIn) this.setState('listening');
     this.call.flush();
   }
 
@@ -754,6 +773,22 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     target.cutAs(corrected.replace(AUDIO_TAG, ''));
   }
 
+  /** The user starting to speak, and stopping without words, as ElevenLabs' VAD hears it. */
+  private onVadScore(score: number): void {
+    if (score >= VAD_SPEECH) {
+      this.vadQuietSince = undefined;
+      if (this.state === 'listening') this.setState('transcribing');
+      return;
+    }
+    if (this.state !== 'transcribing') return;
+    const now = Date.now();
+    this.vadQuietSince ??= now;
+    if (now - this.vadQuietSince >= VAD_QUIET_MS) {
+      this.vadQuietSince = undefined;
+      this.setState('listening');
+    }
+  }
+
   private onInterruption(): void {
     // Barge-in: the agent has stopped; stop what the surface is still playing.
     this.suppressReply = false;
@@ -765,7 +800,8 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       });
     }
     this.endAudio(true);
-    if (this.state === 'speaking') this.setState('listening');
+    // The user is speaking over it.
+    this.setState('transcribing');
   }
 
   // --- tools -------------------------------------------------------------------

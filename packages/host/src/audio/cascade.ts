@@ -468,7 +468,7 @@ export class CascadeSession implements VoiceSessionLike {
     if (this.phase === 'responding' || this.reply?.playing() || this.lastReply?.playing()) {
       this.bargeIn();
     }
-    if (this.state === 'listening') this.setState('transcribing');
+    if (this.state !== 'transcribing') this.setState('transcribing');
     this.openLiveStream();
   }
 
@@ -644,7 +644,9 @@ export class CascadeSession implements VoiceSessionLike {
     }
     this.phase = 'idle';
     if (!this.closed) {
-      if (this.state !== 'listening' && !this.inSpeech) this.setState('listening');
+      // Words still being read are the next turn: the session is not quiet yet.
+      if (this.state !== 'listening' && this.state !== 'transcribing' && !this.inSpeech)
+        this.setState('listening');
       this.call.flush();
     }
   }
@@ -835,13 +837,21 @@ export class CascadeSession implements VoiceSessionLike {
     }
   }
 
-  /** The user spoke over the reply (or a reply is about to start over one still playing): stop it, keep what was heard. */
+  /**
+   * The user spoke over the reply, or before it began: stop it, keep what was heard. The surface is
+   * told of a barge-in only when reply audio has reached it; words said while the voice is still
+   * thinking cut nothing it can hear, and a device takes `barge_in` / `tts_end` as the end of a reply.
+   * The caller sets the state that follows.
+   */
   private bargeIn(): void {
     this.abort.abort();
     void this.synthesis?.cancel();
     this.turnQueue = [];
-    this.d.sendAudio({ type: 'audio.barge_in', sessionId: this.init.sessionId, at: this.now() });
-    this.d.sendAudio({ type: 'audio.tts_end', sessionId: this.init.sessionId, bargedIn: true });
+    const audible = (this.reply?.audioMs() ?? 0) > 0 || this.lastReply?.playing() === true;
+    if (audible) {
+      this.d.sendAudio({ type: 'audio.barge_in', sessionId: this.init.sessionId, at: this.now() });
+      this.d.sendAudio({ type: 'audio.tts_end', sessionId: this.init.sessionId, bargedIn: true });
+    }
     const target = this.reply ?? this.lastReply;
     this.reply = undefined;
     this.lastReply = undefined;
@@ -859,7 +869,6 @@ export class CascadeSession implements VoiceSessionLike {
         }
       }
     }
-    this.setState('listening');
   }
 
   // --- the dev/test seams and the rest of the interface ------------------------
