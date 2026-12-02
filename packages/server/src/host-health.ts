@@ -15,6 +15,8 @@ const SLEEP_SLACK_MS = 30_000;
 
 export interface HostHealthTrackerDeps {
   now?: () => number;
+  /** A host's memory went critical or recovered. */
+  onCriticalChange?: (hostId: string) => void;
 }
 
 interface HostRecord {
@@ -30,7 +32,7 @@ export class HostHealthTracker {
   private readonly offlineReasons = new Map<string, string>();
   private readonly now: () => number;
 
-  constructor(deps: HostHealthTrackerDeps = {}) {
+  constructor(private readonly deps: HostHealthTrackerDeps = {}) {
     this.now = deps.now ?? Date.now;
   }
 
@@ -45,7 +47,15 @@ export class HostHealthTracker {
       return;
     }
     if (event.type !== 'host.health') return;
+    const was = this.critical(event.hostId);
     this.hosts.set(event.hostId, { lastReportAt: this.now(), report: event });
+    if (was !== this.critical(event.hostId)) this.deps.onCriticalChange?.(event.hostId);
+  }
+
+  /** The host's last report says it is critically short of memory. */
+  critical(hostId: string): boolean {
+    const rec = this.hosts.get(hostId);
+    return rec !== undefined && assessHostHealth(rec.report).critical;
   }
 
   /** The host's own desktop app reported going to sleep, or being awake again. */

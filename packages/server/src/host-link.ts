@@ -27,6 +27,7 @@ import {
   isInboxEvent,
   isOutboxEvent,
   OUT_OF_BAND_SEQ,
+  type ChatInputEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { HostIngest } from './host-ingest.js';
@@ -64,7 +65,12 @@ export interface HostLink {
    * now. Returns whether it went (or is held): false means it was not sent
    * because the host is not linked, and the caller says so to whoever asked.
    */
-  sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean;
+  sendTo(hostId: string, surfaceId: string, event: WireEvent, opts?: { direct?: boolean }): boolean;
+  /**
+   * Let the server's message queue take every `chat.input` before it is sent,
+   * whoever sends it. `direct` sends one past the router: the queue's own hand-over.
+   */
+  setInputRouter?(router: (surfaceId: string, event: ChatInputEvent) => boolean): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
   onHostStatus(handler: (hostId: string, status: 'online' | 'offline') => void): () => void;
   /**
@@ -691,7 +697,24 @@ export class InboundHostLink implements HostLink {
     }
   }
 
-  sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+  private inputRouter: ((surfaceId: string, event: ChatInputEvent) => boolean) | undefined;
+
+  setInputRouter(router: (surfaceId: string, event: ChatInputEvent) => boolean): void {
+    this.inputRouter = router;
+  }
+
+  sendTo(
+    hostId: string,
+    surfaceId: string,
+    event: WireEvent,
+    opts?: { direct?: boolean },
+  ): boolean {
+    if (
+      event.type === 'chat.input' &&
+      opts?.direct !== true &&
+      this.inputRouter?.(surfaceId, event)
+    )
+      return true;
     const link = this.linkFor(hostId);
     if (isInboxEvent(event)) {
       // On disk before anyone is told it was accepted. A throw here means it was

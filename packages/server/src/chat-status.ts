@@ -36,6 +36,7 @@ export const AT_REST: HostFacts = {
   retrying: false,
   interrupted: false,
   declaredQuestion: false,
+  toolSince: null,
   failed: null,
   accountId: null,
 };

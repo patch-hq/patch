@@ -633,10 +633,22 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // The server-run message queue (spec/04 § Message queueing). It only takes a
   // message for a host that reports it can take queued messages from the
   // server, so an older host keeps its own queue.
+  // Why a host went offline (spec/03 § Host health), worked out from its heartbeat
+  // reports; and whether it is too short of memory to be handed more work.
+  const hostHealth = new HostHealthTracker({
+    ...(opts.nowMs ? { now: opts.nowMs } : {}),
+    onCriticalChange: (hostId) => serverQueue.hostHealthChanged(hostId),
+  });
+  hostLink.onEvent((event) => hostHealth.observe(event));
+  hostLink.onHostStatus((hostId, status) => {
+    hostHealth.observe({ type: status === 'online' ? 'host.online' : 'host.offline', hostId });
+  });
   const serverQueue: ServerQueue = new ServerQueue({
     chats: chatRegistry,
-    sendTo: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
+    sendTo: (hostId, surfaceId, event) =>
+      hostLink.sendTo(hostId, surfaceId, event, { direct: true }),
     isOnline: (hostId) => hostLink.isOnline(hostId),
+    hostCritical: (hostId) => hostHealth.critical(hostId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => chatRegistry.recompute(chatId),
     ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
@@ -652,10 +664,10 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chatRegistry.markGated(out);
     return out;
   });
-  // Tell each host, as it attaches, that the server is running its queues.
+  // Every message for a host goes through the queue, whoever sends it.
+  hostLink.setInputRouter?.((surfaceId, event) => serverQueue.enqueue(surfaceId, event));
   hostLink.onHostStatus((hostId, status) => {
     if (status === 'online') {
-      hostLink.sendTo(hostId, '_server', { type: 'server.queue_mode', enabled: true });
       // The server decides which host runs the Manager; each host is told as it attaches.
       const manager = registry.managerHostId();
       if (manager !== null) {
@@ -676,6 +688,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     });
   });
   serverQueue.restore();
+  app.addHook('onClose', async () => serverQueue.stop());
 
   // History the record did not keep before it kept everything, sent once per
   // chat by each host (spec/01 § Chat record): taken in, never broadcast.
@@ -1135,14 +1148,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Where the published host artifacts, their manifest and the APKs live —
   // served below, and read by the hub to bring connecting hosts in step.
   const downloadsDir = process.env.PATCH_DOWNLOADS_DIR ?? '/app/downloads';
-  // Why a host went offline (spec/03 § Host health), worked out from its heartbeat reports.
-  const hostHealth = new HostHealthTracker({
-    ...(opts.nowMs ? { now: opts.nowMs } : {}),
-  });
-  hostLink.onEvent((event) => hostHealth.observe(event));
-  hostLink.onHostStatus((hostId, status) => {
-    hostHealth.observe({ type: status === 'online' ? 'host.online' : 'host.offline', hostId });
-  });
 
   const wsHub = (wsHubRef = new WsHub({
     hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),

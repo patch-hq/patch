@@ -1729,6 +1729,8 @@ export const HostChatFacts = z
     interrupted: z.boolean(),
     /** The agent declared it is blocked on the user. */
     declaredQuestion: z.boolean(),
+    /** When the oldest tool call still running began; null when none is. */
+    toolSince: z.number().int().nonnegative().nullable(),
     /** The last turn failed, and why. */
     failed: z
       .object({ code: z.string().min(1), message: z.string() })
@@ -4723,9 +4725,66 @@ export const ChatInputEvent = z
      * `patch_activity` reports the turn as `kind: 'machine'`; surfaces never set it.
      */
     origin: z.literal('machine').optional(),
+    /**
+     * The host started this turn itself, not a person (a goal resubmit, a
+     * blocking hook), and says why. Set only on a turn the host sends to the
+     * server queue; the host reads it back when the queue hands the turn over.
+     */
+    trigger: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('goal'), reason: z.string() }).strict(),
+        z
+          .object({
+            kind: z.literal('hook'),
+            hooks: z.array(z.object({ hookId: z.string(), hookName: z.string() }).strict()),
+          })
+          .strict(),
+      ])
+      .optional(),
+    /** Text the host puts in front of the message (an agent's `patch_send_to` carrying a voice hand-off). */
+    voicePrefix: z.string().optional(),
+    /** An agent's send that brings a hidden or snoozed chat back (`revealTarget`). */
+    reveal: z.boolean().optional(),
+    /** An edit forks the session at this point (spec/04 § Branching); the turn runs on the new branch. */
+    fork: z
+      .object({
+        throughNativeId: z.string().nullable(),
+        fromSessionId: z.string().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type ChatInputEvent = z.infer<typeof ChatInputEvent>;
+
+/**
+ * A turn that needs a run of its own: it cannot be handed to the agent in the
+ * middle of another turn (spec/04 § Message delivery).
+ */
+export function ownsTurn(event: ChatInputEvent): boolean {
+  return (
+    event.fork !== undefined ||
+    event.trigger !== undefined ||
+    event.source?.kind === 'job' ||
+    event.source?.kind === 'pad' ||
+    event.afterTurn === true
+  );
+}
+
+/**
+ * Host -> server: a turn the host cannot start now, or started itself, for the
+ * server's queue to hold. It is the same message as a `chat.input`; the host
+ * sends it back for the queue to hand over once the chat is free. A message
+ * the server had already handed over goes back to its place in the queue.
+ */
+export const HostQueueInputEvent = z
+  .object({
+    type: z.literal('host.queue_input'),
+    hostId: z.string().min(1),
+    event: ChatInputEvent,
+  })
+  .strict();
+export type HostQueueInputEvent = z.infer<typeof HostQueueInputEvent>;
 
 /**
  * Permission decision. `approve` and `deny` are the simple cases; the
@@ -8367,20 +8426,6 @@ export const PatchWatchOutputResponseEvent = z
   .strict();
 export type PatchWatchOutputResponseEvent = z.infer<typeof PatchWatchOutputResponseEvent>;
 
-/**
- * Server -> host: whether the server is running this host's message queues
- * (spec/04 § Message queueing). Sent when the host attaches. While `enabled`,
- * the server holds messages that arrive behind a running turn and hands them
- * over when the host asks at a tool boundary or goes idle.
- */
-export const ServerQueueModeEvent = z
-  .object({
-    type: z.literal('server.queue_mode'),
-    enabled: z.boolean(),
-  })
-  .strict();
-export type ServerQueueModeEvent = z.infer<typeof ServerQueueModeEvent>;
-
 /** Server -> host: ownership reconciliation is complete; startup work may resume. */
 export const HostReconciledEvent = z
   .object({ type: z.literal('host.reconciled'), ...hostIdField })
@@ -11844,7 +11889,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchWatchCheckInResponseEvent,
   PatchWatchOutputRequestEvent,
   PatchWatchOutputResponseEvent,
-  ServerQueueModeEvent,
+  HostQueueInputEvent,
   ChatTurnStartedEvent,
   ChatTurnEndedEvent,
   HostRecordImportEvent,
@@ -12210,7 +12255,7 @@ export const EVENT_SCHEMAS = {
   'patch.watch_checkin.response': PatchWatchCheckInResponseEvent,
   'patch.watch_output.request': PatchWatchOutputRequestEvent,
   'patch.watch_output.response': PatchWatchOutputResponseEvent,
-  'server.queue_mode': ServerQueueModeEvent,
+  'host.queue_input': HostQueueInputEvent,
   'chat.turn_started': ChatTurnStartedEvent,
   'chat.turn_ended': ChatTurnEndedEvent,
   'host.record_import': HostRecordImportEvent,

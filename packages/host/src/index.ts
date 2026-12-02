@@ -149,7 +149,6 @@ import { PadClient } from './pads.js';
 import { RemoteJobsStore } from './jobs-interface.js';
 import { QueuePullClient } from './queuePull.js';
 import {
-  assessHostHealth,
   HOST_HEALTH_INTERVAL_MS,
   isEndpointModel,
   isRetiredLocalSessionId,
@@ -3252,13 +3251,12 @@ async function startHost(
   const credentialReportTimer = setInterval(reportRefreshedCredentials, 60_000);
   credentialReportTimer.unref();
 
-  // Heartbeat health (spec/03 § Host health): tell the server how this host
-  // is coping, and hold new turns while its memory is critically short — work
-  // started now would only be cut off when the kernel kills something.
+  // Heartbeat health (spec/03 § Host health): tell the server how this host is
+  // coping. The server's queue holds back new turns while its memory is critically
+  // short — work started now would only be cut off when the kernel kills something.
   const healthSampler = createHealthSampler();
   const sleepGuard = createSleepGuard({ logger });
   sleepGuard.holdWhilePluggedIn();
-  let memoryCritical = false;
   const reportHealth = async (): Promise<void> => {
     let sample: Awaited<ReturnType<typeof healthSampler.sample>>;
     try {
@@ -3266,17 +3264,6 @@ async function startHost(
     } catch (err) {
       logger.error({ err }, 'host health: could not sample this host');
       return;
-    }
-    const critical = assessHostHealth(sample).critical;
-    if (critical !== memoryCritical) {
-      memoryCritical = critical;
-      logger.warn(
-        { critical },
-        critical
-          ? 'host health: memory critical, holding new turns'
-          : 'host health: memory recovered, releasing held turns',
-      );
-      if (!critical) daemon.releaseHeldTurns();
     }
     if (linkOnline) {
       link.send({
@@ -3469,10 +3456,6 @@ async function startHost(
       }
       if (event.type === 'host.reconciled') {
         daemon.resumeAfterReconciliation();
-        return;
-      }
-      if (event.type === 'server.queue_mode') {
-        queuePull.setEnabled(event.enabled);
         return;
       }
       if (event.type === 'patch.queue_pull.response') {
@@ -6024,7 +6007,6 @@ async function startHost(
       return undefined;
     },
     sleepGuard,
-    holdTurns: () => memoryCritical,
     sleepWatch: createSleepWatch({
       logger,
       // Whatever the server link held across the gap is stale: re-handshake now
@@ -9051,21 +9033,15 @@ export async function handleServerEvent(
         logger.info({ chatId: event.chatId, resumed }, 'manual resume from a usage-limit pause');
         return;
       }
-      case 'chat.unqueue_request': {
-        // spec/04 ## Message queueing: cancel a still-pending queued turn.
-        daemon.unqueueInput(event.chatId, event.localId);
+      case 'chat.unqueue_request':
+      case 'chat.edit_queued_request':
+        // The server's queue holds every waiting message and answers these itself;
+        // one it no longer holds has already been handed over.
         return;
-      }
-      case 'chat.edit_queued_request': {
-        // spec/04 ## Message queueing § Edit: replace a still-pending queued
-        // turn's typed text in place.
-        daemon.editQueuedInput(event.chatId, event.localId, event.message);
-        return;
-      }
       case 'chat.promote_request': {
-        // spec/04 ## Message queueing: interrupt the running turn so the
-        // queue starts draining now. Does not reorder the queue.
-        await daemon.promoteInput(event.chatId, event.localId);
+        // spec/04 ## Message queueing: interrupt the running turn so the server's
+        // queue starts handing over now. Does not reorder the queue.
+        await daemon.promoteInput(event.chatId);
         return;
       }
       case 'chat.fork_request': {

@@ -1957,6 +1957,10 @@ export class WsHub {
       ) {
         return;
       }
+      // A person's Stop ends the turn they were watching; what an agent or the host
+      // had queued behind it would start the moment it settles, and Stop would
+      // look like it did nothing.
+      if (event.type === 'chat.stop_request') queue.dropMachine(event.chatId);
     }
     switch (event.type) {
       case 'surface.heartbeat': {
@@ -2052,8 +2056,16 @@ export class WsHub {
         // (per ChatInputSource JSDoc). A surface that sets it would otherwise
         // spoof the reply-router into routing the next assistant message to
         // an attacker-chosen voice device.
-        const { source: _spoofGuard, ...sanitized } = event;
-        void _spoofGuard;
+        // The same goes for what only the host sets when it sends a turn back.
+        const {
+          source: _spoofGuard,
+          trigger: _trigger,
+          fork: _fork,
+          voicePrefix: _prefix,
+          reveal: _reveal,
+          ...sanitized
+        } = event;
+        void [_spoofGuard, _trigger, _fork, _prefix, _reveal];
         const sanitizedEvent = sanitized as typeof event;
         if (this.deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) return;
         this.relayToHost(conn, sanitizedEvent, slog);

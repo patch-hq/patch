@@ -17,7 +17,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import type { ChatInputEvent, WireEvent } from '@patch/wire';
+import { ownsTurn, type ChatInputEvent, type WireEvent } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import { legacyActivity } from './chat-status.js';
 
@@ -26,6 +26,7 @@ interface QueueItem {
   event: ChatInputEvent;
   queueSeq: number;
   surfaceId: string;
+  queuedAt: number;
   /** Handed to the host, which has not acknowledged it yet: still this queue's message, in flight. */
   sent?: boolean;
   /** Announced to surfaces as waiting (`chat.queued`), so it is taken down when it goes. */
@@ -46,6 +47,13 @@ export interface ServerQueueDeps {
   inject: (event: WireEvent) => void;
   /** The work this queue owes a chat changed outside a host frame (a message cancelled). */
   onOwedChange?: (chatId: string) => void;
+  /** The host is too short of memory to start more work: nothing is handed to it until it recovers. */
+  hostCritical?: (hostId: string) => boolean;
+  now?: () => number;
+  /** How long a message may wait behind one tool call before the turn is stopped to let it through. */
+  stallMs?: number;
+  /** How often waiting messages are checked against `stallMs`. */
+  stallSweepMs?: number;
   dataDir?: string;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
 }
@@ -55,9 +63,20 @@ export class ServerQueue {
   private seqs = new Map<string, number>();
   private readonly path: string | null;
 
+  private sweep: ReturnType<typeof setInterval> | null = null;
+
   constructor(private readonly deps: ServerQueueDeps) {
     this.path = deps.dataDir ? join(deps.dataDir, 'server-queue.json') : null;
     this.load();
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+
+  stop(): void {
+    if (this.sweep !== null) clearInterval(this.sweep);
+    this.sweep = null;
   }
 
   /** Announce what was restored from disk, so observers and later surfaces know about it. */
@@ -100,7 +119,13 @@ export class ServerQueue {
     }
     const queueSeq = (this.seqs.get(event.chatId) ?? 0) + 1;
     this.seqs.set(event.chatId, queueSeq);
-    const item: QueueItem = { localId: event.localId, event, queueSeq, surfaceId };
+    const item: QueueItem = {
+      localId: event.localId,
+      event,
+      queueSeq,
+      surfaceId,
+      queuedAt: this.now(),
+    };
     const items = this.queues.get(event.chatId) ?? [];
     const goesNow = items.length === 0 && !this.busy(this.activityOf(event.chatId));
     items.push(item);
@@ -109,6 +134,7 @@ export class ServerQueue {
     this.save();
     if (item.sent) this.deps.onOwedChange?.(event.chatId);
     else {
+      this.watchStalls();
       // Waiting here: the server acknowledges it. One sent on is acknowledged by the host.
       this.ack(surfaceId, event);
       this.announce(event.chatId, item);
@@ -128,6 +154,10 @@ export class ServerQueue {
         if (this.deps.chats.get(chatId)?.hostId !== event.hostId) continue;
         for (const item of items) delete item.sent;
       }
+      return event;
+    }
+    if (event.type === 'host.queue_input') {
+      this.requeue(event.event);
       return event;
     }
     // The host has the message (or refused it): it is no longer in flight.
@@ -177,7 +207,104 @@ export class ServerQueue {
     const activity = this.activityOf(chatId);
     if (!this.hasWaiting(chatId) || !this.deps.isOnline(hostId)) return;
     if (this.asking(chatId)) this.handOver(chatId, hostId);
-    else if (!this.busy(activity, chatId)) this.release(chatId, hostId);
+    else if (!this.busy(activity, chatId) && !this.deps.hostCritical?.(hostId))
+      this.release(chatId, hostId);
+  }
+
+  /** A host's memory went critical or recovered: what waits for it goes when it can take it. */
+  hostHealthChanged(hostId: string): void {
+    for (const chatId of [...this.queues.keys()]) {
+      if (this.deps.chats.get(chatId)?.hostId === hostId) this.hostFactsChanged(chatId, hostId);
+    }
+  }
+
+  /**
+   * The host sent a turn back: one it was handed and cannot start now, or one it
+   * began itself (a goal resubmit, a hook). A turn it was handed returns to its
+   * place; a new one joins the end.
+   */
+  private requeue(event: ChatInputEvent): void {
+    const chatId = event.chatId;
+    const items = this.queues.get(chatId) ?? [];
+    let item = items.find((i) => i.localId === event.localId);
+    if (item) {
+      delete item.sent;
+      item.event = event;
+    } else {
+      const queueSeq = (this.seqs.get(chatId) ?? 0) + 1;
+      this.seqs.set(chatId, queueSeq);
+      item = { localId: event.localId, event, queueSeq, surfaceId: '_host', queuedAt: this.now() };
+      items.push(item);
+      this.queues.set(chatId, items);
+      this.deps.onOwedChange?.(chatId);
+    }
+    this.save();
+    this.announce(chatId, item);
+    this.watchStalls();
+    // Not handed on here: the host sent it back because it is busy, and the next
+    // change in its facts (the turn ending) is what releases it.
+  }
+
+  /**
+   * A message waits for the agent's current tool call to return. If that call
+   * never does, nothing is handed over and the message waits for ever: once the
+   * message and a tool call have both waited past the stall window, stop the turn
+   * so the queue drains. A turn paused on an approval is the person's own pause.
+   */
+  private watchStalls(): void {
+    if (this.sweep !== null) return;
+    this.sweep = setInterval(() => this.stalled(), this.deps.stallSweepMs ?? 15_000);
+    this.sweep.unref?.();
+  }
+
+  private stalled(): void {
+    const stallMs = this.deps.stallMs ?? 180_000;
+    let waiting = false;
+    for (const [chatId, items] of this.queues) {
+      const next = items.find((i) => !i.sent);
+      if (!next) continue;
+      waiting = true;
+      const facts = this.deps.chats.factsOf(chatId)?.host;
+      if (!facts || facts.toolSince === null || facts.requests.length > 0) continue;
+      if (this.now() - facts.toolSince < stallMs || this.now() - next.queuedAt < stallMs) continue;
+      const host = this.deps.chats.get(chatId)?.hostId;
+      if (host === undefined) continue;
+      this.deps.logger.warn(
+        { chatId, localId: next.localId },
+        'server-queue: a message is stalled behind a tool call that has not returned; stopping the turn',
+      );
+      this.deps.sendTo(host, next.surfaceId, {
+        type: 'chat.promote_request',
+        chatId,
+        localId: next.localId,
+      });
+    }
+    if (!waiting) this.stop();
+  }
+
+  /** A person stopped the chat: what an agent or the host had queued for it goes too. */
+  dropMachine(chatId: string): void {
+    const items = this.queues.get(chatId);
+    if (!items?.some((i) => !i.sent && this.isMachine(i))) return;
+    const kept: QueueItem[] = [];
+    for (const item of items) {
+      if (!item.sent && this.isMachine(item)) {
+        this.deps.inject({
+          type: 'chat.dequeued',
+          chatId,
+          localId: item.localId,
+          reason: 'cancelled',
+        });
+      } else kept.push(item);
+    }
+    if (kept.length === 0) this.queues.delete(chatId);
+    else this.queues.set(chatId, kept);
+    this.save();
+    if (kept.length === 0) this.deps.onOwedChange?.(chatId);
+  }
+
+  private isMachine(item: QueueItem): boolean {
+    return item.event.origin === 'machine';
   }
 
   /** Messages waiting for a blocked question are answers too; hand them over in order. */
@@ -191,9 +318,17 @@ export class ServerQueue {
   /** The host asked, at a tool boundary: everything waiting for this chat, oldest first. */
   pull(chatId: string): ChatInputEvent[] {
     const items = this.queues.get(chatId);
-    const waiting = items?.filter((i) => !i.sent) ?? [];
-    if (!items || waiting.length === 0) return [];
-    const rest = items.filter((i) => i.sent);
+    if (!items) return [];
+    // The leading run of plain messages, in order: a turn that needs its own run
+    // stops it, so nothing is delivered ahead of one queued before it.
+    const waiting: QueueItem[] = [];
+    for (const item of items) {
+      if (item.sent) continue;
+      if (ownsTurn(item.event)) break;
+      waiting.push(item);
+    }
+    if (waiting.length === 0) return [];
+    const rest = items.filter((i) => !waiting.includes(i));
     if (rest.length === 0) this.queues.delete(chatId);
     else this.queues.set(chatId, rest);
     this.save();
@@ -236,7 +371,7 @@ export class ServerQueue {
     if (!items?.some((i) => i.localId === localId && !i.sent)) return false;
     const host = this.deps.chats.get(chatId)?.hostId;
     if (host !== undefined)
-      this.deps.sendTo(host, surfaceId, { type: 'chat.stop_request', chatId });
+      this.deps.sendTo(host, surfaceId, { type: 'chat.promote_request', chatId, localId });
     return true;
   }
 
@@ -321,7 +456,7 @@ export class ServerQueue {
       localId: item.localId,
       message: item.event.message,
       queueSeq: item.queueSeq,
-      ...(item.event.afterTurn ? { ownTurn: true } : {}),
+      ...(ownsTurn(item.event) ? { ownTurn: true } : {}),
     });
   }
 
