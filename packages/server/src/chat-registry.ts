@@ -40,6 +40,7 @@ import {
   factsOnTurnStarted,
   isAllowedTransition,
   isMidTurn,
+  factsOnTurnsLost,
   legacyActivity,
   nextStatus,
   restoredFacts,
@@ -308,6 +309,11 @@ export class ChatRegistry {
    * this mirror does not know is not on that host.
    */
   private readonly syncedHosts = new Set<string>();
+  /**
+   * Chats each freshly attached host has reported a live turn for since it
+   * attached, until its `folders.list` closes the announcement.
+   */
+  private readonly announcing = new Map<string, Set<string>>();
   private readonly logger: Pick<Logger, 'warn'> | undefined;
   private readonly now: () => number;
   private readonly jobChatLinks: { get(chatId: string): string | null } | undefined;
@@ -580,7 +586,16 @@ export class ChatRegistry {
     if (this.gated.has(event)) return;
     if (event.type === 'folders.list') {
       this.syncedHosts.add(event.hostId);
+      this.dropLostTurns(event.hostId);
       this.markHostBack(event.hostId);
+    }
+    // A host says it holds a live turn by starting one, or by reporting the chat running.
+    if (
+      event.type === 'chat.turn_started' ||
+      (event.type === 'chat.state' && typeof event.runningSince === 'number')
+    ) {
+      const host = this.chats.get(event.chatId)?.hostId;
+      if (host) this.announcing.get(host)?.add(event.chatId);
     }
     if (event.type === 'chat.spawned') {
       this.spawnedSet.add(event.chatId);
@@ -639,7 +654,7 @@ export class ChatRegistry {
       const prev = this.facts.get(event.chatId) ?? emptyFacts();
       const next =
         event.type === 'chat.turn_started'
-          ? factsOnTurnStarted(prev, event.turnId)
+          ? factsOnTurnStarted(prev, event.turnId, event.branchId)
           : factsOnTurnEnded(prev, event.turnId, event.outcome, event.error, event.limit);
       if (event.type === 'chat.turn_started') this.workedAt.set(event.chatId, this.now());
       this.applyFacts(event.chatId, next, { tell: true });
@@ -1031,6 +1046,38 @@ export class ChatRegistry {
       if (event) events.push(event);
     }
     return events;
+  }
+
+  private readonly turnsLostListeners = new Set<(chatId: string, hostId: string) => void>();
+  /** Hear each chat whose open turns were closed because its host holds none. */
+  onTurnsLost(listener: (chatId: string, hostId: string) => void): void {
+    this.turnsLostListeners.add(listener);
+  }
+
+  /** A host attached: which chats it reports a live turn for, until its `folders.list` closes the announcement. */
+  hostAttached(hostId: string): void {
+    this.announcing.set(hostId, new Set());
+  }
+
+  /**
+   * The host closed its announcement. A chat it reported no live turn for has none, whatever the server still holds open (a missed end, or facts
+   * restored from disk): those turns are closed as interrupted, never re-sent.
+   */
+  private dropLostTurns(hostId: string): void {
+    const spoken = this.announcing.get(hostId);
+    this.announcing.delete(hostId);
+    if (!spoken) return;
+    for (const [chatId, row] of this.chats) {
+      if (row.hostId !== hostId || spoken.has(chatId)) continue;
+      const facts = this.facts.get(chatId);
+      if (!facts || facts.openTurns.length === 0) continue;
+      this.logger?.warn(
+        { chatId, hostId, turns: facts.openTurns },
+        'chat-registry: the host holds no turn for this chat; closing its open turns as interrupted',
+      );
+      this.applyFacts(chatId, factsOnTurnsLost(facts), { tell: true, own: true });
+      for (const listener of this.turnsLostListeners) listener(chatId, hostId);
+    }
   }
 
   /**

@@ -1642,6 +1642,7 @@ export class WsHub {
       this.replacingHosts.delete(claims.daemon_id);
     }
     this.connectedHosts.set(claims.daemon_id, { socket, version: hello.clientVersion, log });
+    this.deps.chatRegistry.hostAttached(claims.daemon_id);
     this.bringHostInStep(socket, claims.daemon_id, hello.clientVersion, log);
 
     return HOST_CONN;

@@ -651,6 +651,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'server-queue' }),
   });
   chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
+  chatRegistry.onTurnsLost((chatId, hostId) => serverQueue.chatRecovered(chatId, hostId));
   // The server alone decides a chat's status (spec/12 § Chat status): the
   // registry applies each host frame's facts before anything else sees it, so
   // every reader downstream gets the server's status, never a host's.
