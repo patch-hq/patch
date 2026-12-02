@@ -30,6 +30,7 @@
 // swallows a failed load — a broken page shows the browser's own error, and a
 // missing toolbar preload throws at view creation.
 
+import { redactUrl, uiLog } from './ui-activity-log';
 import { BrowserWindow, WebContentsView, shell } from 'electron';
 import { join } from 'node:path';
 
@@ -113,6 +114,7 @@ export class InAppBrowser {
     if (this.parent.isDestroyed()) return;
     if (!this.pageView) this.createViews();
     this.url = url;
+    uiLog('panel-open', `browser ${redactUrl(url)}`);
     void this.pageView!.webContents.loadURL(url);
     this.layout();
     this.pushState();
@@ -254,6 +256,7 @@ export class InAppBrowser {
   }
 
   close(): void {
+    if (this.pageView) uiLog('panel-close', `browser ${redactUrl(this.url)}`);
     if (this.resizeBound) {
       this.parent.removeListener('resize', this.onResize);
       this.resizeBound = false;
