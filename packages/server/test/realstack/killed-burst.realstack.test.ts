@@ -3,7 +3,7 @@
 // it was cut off (spec/12 § Interrupted); a cut-off turn is never run twice.
 import { expect } from 'vitest';
 import { check, TODOIST, type Ctx } from './checklist.js';
-import { messages, userCount, until, waitStatus, sleep } from './harness.js';
+import { messages, userCount, until, sleep } from './harness.js';
 
 const CHATS = 5;
 
