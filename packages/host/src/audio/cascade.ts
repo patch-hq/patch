@@ -184,6 +184,8 @@ export class CascadeSession implements VoiceSessionLike {
   private sttSeconds = 0;
   private sttBilled = 0;
   private ttsChars = 0;
+  /** The model the replies were spoken by, where the engine says (its price depends on it). */
+  private ttsModel: string | undefined;
   private ttsSamples = 0;
   private readonly startedAt: number;
 
@@ -262,6 +264,7 @@ export class CascadeSession implements VoiceSessionLike {
       ...(billsStt ? { sttModel: this.d.stt.costModel! } : {}),
       tts: {
         backend: this.d.ttsBackend,
+        ...(this.ttsModel !== undefined ? { model: this.ttsModel } : {}),
         characters: this.ttsChars,
         audioSeconds: this.ttsSamples / 24_000,
       },
@@ -821,6 +824,7 @@ export class CascadeSession implements VoiceSessionLike {
       throw new StageError('tts_unavailable', err);
     }
     this.speech = tts;
+    if (tts.model !== undefined) this.ttsModel = tts.model;
     let firstSaidAt: number | undefined;
     const done = (async () => {
       try {

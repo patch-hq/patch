@@ -13,7 +13,6 @@ import {
 import type { DirectCallUsage } from '@patch/wire';
 import { formatUsd, LOCAL_MODELS, voiceModelPrice, type LiveCallCost } from '@patch/wire/audio';
 import type { TtsBackendId } from '@patch/wire';
-import { ELEVENLABS_LIVE_MODEL } from './elevenlabs.js';
 
 /** Tokens one engine used, by kind, summed over the session. */
 export interface EngineTokens {
@@ -174,6 +173,8 @@ export function directSpeechCredits(speech: DirectCallSpeech): number {
 /** What a Local call's text to speech was asked to say and produced. */
 export interface CascadeSpeech {
   backend: TtsBackendId;
+  /** The model that spoke, where the price depends on it (ElevenLabs). */
+  model?: string;
   characters: number;
   audioSeconds: number;
 }
@@ -191,7 +192,7 @@ export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
     case 'gemini':
       return ttsAudioUsd(speech.backend, speech.audioSeconds);
     case 'elevenlabs':
-      return speechCostUsd(ELEVENLABS_LIVE_MODEL, speech.characters);
+      return speech.model === undefined ? null : speechCostUsd(speech.model, speech.characters);
     case 'deepgram':
       return ttsCharacterUsd(speech.backend, speech.characters);
   }

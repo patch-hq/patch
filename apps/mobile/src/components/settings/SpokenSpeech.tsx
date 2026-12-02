@@ -9,6 +9,7 @@ import { ttsVoiceChoices } from '@patch/wire/audio';
 import type { AccountPreferences } from '../../api/rest';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { OptionPicker } from '../OptionPicker';
+import { useVoiceCatalog } from './VoiceAgentSection';
 import { patchShared } from './sharedWrite';
 import { Chips, Disclosure, Row, WithSettings } from './ui';
 
@@ -76,6 +77,42 @@ function TtsVoiceRow({
 }
 
 /**
+ * The ElevenLabs speech model, from ElevenLabs' own list. Until one is chosen it
+ * is Automatic: the lowest-latency model in a call, the full one for an alert.
+ */
+function ElevenLabsModelRow({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
+  const catalog = useVoiceCatalog('elevenlabs');
+  const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
+  const current = preferences.elevenLabsModel;
+  return (
+    <Row
+      title="Model"
+      testID="elevenlabs-model-row"
+      subtitle={catalog.state === 'failed' ? catalog.message : undefined}
+      right={
+        <OptionPicker
+          testID="elevenlabs-model"
+          selectedId={current ?? ''}
+          selectedLabel={
+            current === undefined
+              ? 'Automatic'
+              : (models.find((m) => m.id === current)?.label ?? current)
+          }
+          options={models.map((m) => ({ id: m.id, label: m.label }))}
+          disabled={models.length === 0}
+          onSelect={(id) => void patchShared('Model', { elevenLabsModel: id })}
+          emptyText="No models"
+        />
+      }
+    />
+  );
+}
+
+/**
  * The speech engine and voice for spoken alerts, read-aloud, house speakers and
  * what a voice device answers with when calls are with the chat's agent.
  */
@@ -101,6 +138,7 @@ export function SpokenSpeechRows(): React.ReactElement {
               />
             </Row>
             <TtsVoiceRow engine={engine} preferences={preferences} />
+            {engine === 'elevenlabs' ? <ElevenLabsModelRow preferences={preferences} /> : null}
           </Disclosure>
         );
       }}

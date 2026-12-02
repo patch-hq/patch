@@ -1109,6 +1109,31 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
     expect(api.setPreferences).toHaveBeenLastCalledWith({ deepgramVoice: 'aura-2-draco-en' });
   });
 
+  it('chooses an ElevenLabs model from ElevenLabs’ own list, Automatic until one is chosen', async () => {
+    reportVoices();
+    reportHost('d1', {
+      voiceCatalog: {
+        elevenlabs: {
+          speechModels: [
+            { id: 'eleven_flash_v2_5', label: 'Eleven Flash v2.5' },
+            { id: 'eleven_v4', label: 'Eleven v4' },
+          ],
+          voices: [],
+          at: 1,
+        },
+      },
+    });
+    await actAsync(() => setAccountKeys({ elevenlabs: true }));
+    seedSettings({
+      preferences: { ...settingsFixture().preferences, ttsBackend: 'elevenlabs' },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'settings-spoken-speech');
+    expect(textOf(findHost(r.root, byTestId('elevenlabs-model')))).toBe('Automatic');
+    await pick(r, 'elevenlabs-model', 'eleven_flash_v2_5');
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ elevenLabsModel: 'eleven_flash_v2_5' });
+  });
+
   it('until a voice is chosen, shows the engine speaking in its default: the first it lists', async () => {
     reportVoices();
     seedSettings();

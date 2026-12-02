@@ -43,6 +43,8 @@ export interface TtsReply {
   /** Stop at once and drop everything unspoken (the user spoke over it). Idempotent. */
   cancel(): Promise<void>;
   audio: AsyncIterableIterator<TtsChunk>;
+  /** The model speaking the reply, where the engine's price depends on it (ElevenLabs). */
+  model?: string;
 }
 
 /**
