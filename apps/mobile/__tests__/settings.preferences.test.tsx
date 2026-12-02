@@ -1062,6 +1062,12 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
           ],
         },
         openai: { voices: [{ id: 'coral', name: 'coral' }] },
+        deepgram: {
+          voices: [
+            { id: 'aura-2-thalia-en', name: 'Thalia (American)' },
+            { id: 'aura-2-draco-en', name: 'Draco (British)' },
+          ],
+        },
       },
     });
   };
@@ -1073,7 +1079,7 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
     });
     const r = renderRN(<VoicePage />);
     await open(r, 'settings-spoken-speech');
-    expect(textOf(findHost(r.root, byTestId('tts-voice')))).toBe('Heart (American F)');
+    expect(textOf(findHost(r.root, byTestId('tts-voice')))).toBe('Heart (American F) (default)');
     await pick(r, 'tts-voice', 'bm_george');
     expect(api.setPreferences).toHaveBeenLastCalledWith({ kokoroVoice: 'bm_george' });
     expect(queryHost(r.root, byTestId('chat-name-interval'))).toBeNull();
@@ -1091,14 +1097,24 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
     expect(api.setPreferences).toHaveBeenLastCalledWith({ openaiVoice: 'coral' });
   });
 
-  it('says each host uses its own default until a voice is chosen', async () => {
+  it('chooses Deepgram to speak and writes its own voice setting', async () => {
+    reportVoices();
+    seedSettings({
+      preferences: { ...settingsFixture().preferences, ttsBackend: 'deepgram' },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'settings-spoken-speech');
+    expect(textOf(findHost(r.root, byTestId('tts-voice')))).toBe('Thalia (American) (default)');
+    await pick(r, 'tts-voice', 'aura-2-draco-en');
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ deepgramVoice: 'aura-2-draco-en' });
+  });
+
+  it('until a voice is chosen, shows the engine speaking in its default: the first it lists', async () => {
     reportVoices();
     seedSettings();
     const r = renderRN(<VoicePage />);
     await open(r, 'settings-spoken-speech');
-    expect(textOf(findHost(r.root, byTestId('tts-voice-row')))).toContain(
-      'Each host’s Kokoro default',
-    );
+    expect(textOf(findHost(r.root, byTestId('tts-voice-row')))).toContain('(default)');
   });
 
   it('with no host online, shows the voice control and says why it has no voices', async () => {

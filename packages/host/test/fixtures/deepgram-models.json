@@ -1,0 +1,85 @@
+{
+  "stt": [],
+  "tts": [
+    {
+      "name": "agathe",
+      "canonical_name": "aura-2-agathe-fr",
+      "architecture": "aura-2",
+      "languages": ["fr", "fr-FR"],
+      "version": "2025-10-29.0",
+      "uuid": "6fe3f8e3-14d3-456c-9534-766132310608",
+      "metadata": {
+        "accent": "French",
+        "age": "Adult",
+        "color": "#24a3e3",
+        "display_name": "Agathe",
+        "tags": ["feminine", "charismatic", "cheerful", "enthusiastic", "friendly", "natural"],
+        "use_cases": ["Interview", "Customer Service", "Casual Chat"]
+      }
+    },
+    {
+      "name": "andromeda",
+      "canonical_name": "aura-2-andromeda-en",
+      "architecture": "aura-2",
+      "languages": ["en", "en-US"],
+      "version": "2025-04-15.3",
+      "uuid": "e65d4050-cbf1-4d9a-ab93-f6b399e37074",
+      "metadata": {
+        "accent": "American",
+        "age": "Adult",
+        "color": "#a1d7fd",
+        "display_name": null,
+        "tags": ["feminine", "casual", "expressive", "comfortable"],
+        "use_cases": ["customer service", "IVR"]
+      }
+    },
+    {
+      "name": "draco",
+      "canonical_name": "aura-2-draco-en",
+      "architecture": "aura-2",
+      "languages": ["en", "en-GB"],
+      "version": "2025-04-15.3",
+      "uuid": "a650a612-07fd-4ce0-84d9-63ebe211d4d8",
+      "metadata": {
+        "accent": "British",
+        "age": "Adult",
+        "color": "#ee028c",
+        "display_name": null,
+        "tags": ["masculine", "warm", "approachable", "trustworthy", "baritone"],
+        "use_cases": ["storytelling"]
+      }
+    },
+    {
+      "name": "thalia",
+      "canonical_name": "aura-2-thalia-en",
+      "architecture": "aura-2",
+      "languages": ["en", "en-US"],
+      "version": "2025-04-15.3",
+      "uuid": "245b8e7b-d1ae-4de5-92bc-570f6fec666b",
+      "metadata": {
+        "accent": "American",
+        "age": "Adult",
+        "color": "#ffe699",
+        "display_name": null,
+        "tags": ["feminine", "clear", "confident", "energetic", "enthusiastic"],
+        "use_cases": ["casual chat", "customer service", "IVR"]
+      }
+    },
+    {
+      "name": "asteria",
+      "canonical_name": "aura-asteria-en",
+      "architecture": "aura",
+      "languages": ["en", "en-US"],
+      "version": "2024-11-19.0",
+      "uuid": "ecb76e9d-f2db-4127-8060-79b05590d22f",
+      "metadata": {
+        "accent": "American",
+        "age": "Adult",
+        "color": "#7800ed",
+        "display_name": null,
+        "tags": ["feminine", "clear", "confident", "knowledgeable"],
+        "use_cases": ["customer service"]
+      }
+    }
+  ]
+}

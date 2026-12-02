@@ -293,6 +293,8 @@ const SETTING_KEYS: Record<string, string> = {
   'elevenlabs-voice': 'elevenLabsVoice',
   'openai-voice': 'openaiVoice',
   'gemini-voice': 'geminiVoice',
+  'deepgram-voice': 'deepgramVoice',
+  'deepinfra-voice': 'deepinfraVoice',
   'elevenlabs-model': 'elevenLabsModel',
   'dictation-pause': 'dictationPauseSeconds',
   'turn-detection': 'dictationTurnDetection',

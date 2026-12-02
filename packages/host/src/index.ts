@@ -388,6 +388,8 @@ import { createFollowingKokoro, createKokoro, validateKokoroModel } from './audi
 import { createElevenLabs } from './audio/elevenlabs.js';
 import { createOpenAiTts } from './audio/openai-tts.js';
 import { createGeminiTts } from './audio/gemini-tts.js';
+import { createDeepgramTts } from './audio/deepgram-tts.js';
+import { createDeepInfraTts } from './audio/deepinfra-tts.js';
 import { createTtsRouter, type TtsBackend } from './audio/tts.js';
 import {
   TTS_BACKEND_PROVIDER,
@@ -434,6 +436,7 @@ import {
   type VoiceConfig,
   type VoiceKeys,
   type VoiceTones,
+  defaultTtsVoice,
 } from '@patch/wire/audio';
 import { VoiceCatalogStore } from './audio/voiceCatalog.js';
 import type { CostLimits } from './audio/call-cost-guard.js';
@@ -1987,6 +1990,22 @@ async function startHost(
   const geminiTts = createGeminiTts({
     apiKey: () => providerKeys.get('gemini'),
     logger: logger.child({ component: 'gemini-tts' }),
+    onUsage: (usage) => {
+      voiceLedger.recordSpeech(usage);
+      publishHost();
+    },
+  });
+  const deepgramTts = createDeepgramTts({
+    apiKey: () => providerKeys.get('deepgram'),
+    logger: logger.child({ component: 'deepgram-tts' }),
+    onUsage: (usage) => {
+      voiceLedger.recordSpeech(usage);
+      publishHost();
+    },
+  });
+  const deepinfraTts = createDeepInfraTts({
+    apiKey: () => providerKeys.get('deepinfra'),
+    logger: logger.child({ component: 'deepinfra-tts' }),
     onUsage: (usage) => {
       voiceLedger.recordSpeech(usage);
       publishHost();
@@ -7265,9 +7284,22 @@ async function startHost(
     elevenlabs,
     openai: openaiTts,
     gemini: geminiTts,
+    deepgram: deepgramTts,
+    deepinfra: deepinfraTts,
+  };
+  /**
+   * The voice an engine speaks in for the account: the one chosen in Settings,
+   * else the first its provider lists, which is its default (spec/07 § Speech
+   * engines for everything outside a call).
+   */
+  const accountVoice = (id: TtsBackendId): string | undefined => {
+    const chosen = ttsVoice[id];
+    if (chosen !== undefined) return chosen;
+    const list = ttsVoices[id];
+    return list !== undefined && 'voices' in list ? defaultTtsVoice(list.voices)?.id : undefined;
   };
   // Every place that speaks goes through this one router.
-  const ttsRouter = createTtsRouter(ttsBackends, () => ttsBackend);
+  const ttsRouter = createTtsRouter(ttsBackends, () => ttsBackend, accountVoice);
   /** Read each engine's voices from its provider; an engine with no key here has none to list. */
   const refreshTtsVoices = (): void => {
     for (const id of TtsBackendId.options) {
@@ -7470,7 +7502,7 @@ async function startHost(
       daemon.submitPermissionResponse({ requestId, decision: approve ? 'approve' : 'deny' }),
     // The voice for whichever engine is chosen, read per utterance so a settings
     // change takes effect on the next one without restarting an open session.
-    getTtsVoice: () => ttsVoice[ttsBackend],
+    getTtsVoice: () => accountVoice(ttsBackend),
     // spec/07 § Voice — live read, same pattern as getKokoroVoice above.
     getVoiceConfig: () => voiceConfig,
     resolveSpeechToText: sttEngineResolver,
