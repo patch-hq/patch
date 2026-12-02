@@ -68,6 +68,26 @@ interface ModelDescription {
   in_schema?: { definitions?: { KokoroTtsVoice?: { default?: string; enum?: string[] } } };
 }
 
+/**
+ * The voices DeepInfra's description of the Kokoro model lists
+ * (`GET /models/hexgrad/Kokoro-82M`), its named default first. Throws when it
+ * lists none.
+ */
+export function deepinfraKokoroVoices(body: unknown): TtsVoice[] {
+  const field = (body as ModelDescription | null)?.in_schema?.definitions?.KokoroTtsVoice;
+  if (!Array.isArray(field?.enum) || field.enum.length === 0) {
+    throw new DeepInfraTtsError(
+      `DeepInfra's description of ${DEEPINFRA_KOKORO_MODEL} lists no voices`,
+    );
+  }
+  const def = field.default;
+  const ids =
+    def !== undefined && field.enum.includes(def)
+      ? [def, ...field.enum.filter((v) => v !== def)]
+      : field.enum;
+  return ids.map((id) => ({ id, name: kokoroVoiceLabel(id) }));
+}
+
 export class DeepInfraTtsBackend implements TtsBackend {
   readonly id = 'deepinfra' as const;
   private readonly fetchImpl: typeof fetch;
@@ -95,19 +115,7 @@ export class DeepInfraTtsBackend implements TtsBackend {
       throw new DeepInfraTtsError(`DeepInfra model read failed: ${(err as Error).message}`);
     }
     if (!res.ok) throw new DeepInfraTtsError(`DeepInfra model read refused: ${await refusal(res)}`);
-    const body = (await res.json()) as ModelDescription;
-    const field = body.in_schema?.definitions?.KokoroTtsVoice;
-    if (!Array.isArray(field?.enum) || field.enum.length === 0) {
-      throw new DeepInfraTtsError(
-        `DeepInfra's description of ${DEEPINFRA_KOKORO_MODEL} lists no voices`,
-      );
-    }
-    const def = field.default;
-    const ids =
-      def !== undefined && field.enum.includes(def)
-        ? [def, ...field.enum.filter((v) => v !== def)]
-        : field.enum;
-    return ids.map((id) => ({ id, name: kokoroVoiceLabel(id) }));
+    return deepinfraKokoroVoices(await res.json());
   }
 
   async synthesize(text: string, voice?: string, _opts?: SynthOptions): Promise<TtsSynthesis> {

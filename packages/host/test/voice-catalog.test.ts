@@ -1,6 +1,8 @@
 // voiceCatalog.ts — each voice provider's models and voices, read from its own
 // API with this host's key (spec/07 § The voice agent, § Direct calls).
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import {
   DEFAULT_VOICE_AGENT,
@@ -75,7 +77,34 @@ describe('every call model Settings offers has a price', () => {
   });
 });
 
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', name), 'utf8'));
+
 describe('readVoiceCatalog', () => {
+  test('Deepgram: the Aura-2 model and its voices from Deepgram’s model list, with the key', async () => {
+    const fetchImpl = fakeFetch({ '/v1/models': fixture('deepgram-models.json') });
+    const read = await readVoiceCatalog('deepgram', 'dg-key', { fetchImpl });
+    expect(read.speechModels).toEqual([{ id: 'aura-2', label: 'Aura-2' }]);
+    expect(read.voices?.map((v) => v.id)).toEqual([
+      'aura-2-thalia-en',
+      'aura-2-andromeda-en',
+      'aura-2-draco-en',
+      'aura-2-agathe-fr',
+    ]);
+    expect(fetchImpl.calls[0]).toContain('"authorization":"Token dg-key"');
+  });
+
+  test('DeepInfra: the Kokoro model and the voices its description lists, its default first', async () => {
+    const fetchImpl = fakeFetch({
+      '/models/hexgrad/Kokoro-82M': fixture('deepinfra-kokoro-model.json'),
+    });
+    const read = await readVoiceCatalog('deepinfra', 'di-key', { fetchImpl });
+    expect(read.speechModels).toEqual([{ id: 'hexgrad/Kokoro-82M', label: 'hexgrad/Kokoro-82M' }]);
+    expect(read.voices?.[0]).toEqual({ id: 'af_bella', label: 'Bella (American F)' });
+    expect(read.voices).toHaveLength(54);
+    expect(fetchImpl.calls[0]).toContain('"authorization":"Bearer di-key"');
+  });
+
   test('Gemini: only Live models, every page, with the documented voices', async () => {
     const fetchImpl = fakeFetch({
       '/v1beta/models?pageSize=1000': {

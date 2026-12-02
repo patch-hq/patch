@@ -128,7 +128,7 @@ export interface DirectCallSpeech {
   tts: { engine: DirectTtsEngine; model: string; requests: number; characters: number };
 }
 
-const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'openai']);
+const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'openai', 'deepgram', 'deepinfra']);
 
 /** What Groq bills for one request: at least 10 s, whatever the clip's length; every other engine bills the audio. */
 export function billedSeconds(engine: DirectSttEngine, audioSeconds: number): number {
@@ -153,6 +153,7 @@ export function directTtsUsd(
 ): number | null {
   if (!CLOUD_ENGINES.has(engine)) return 0;
   if (engine === 'elevenlabs') return speechCostUsd(model, characters);
+  if (engine === 'deepgram' || engine === 'deepinfra') return ttsCharacterUsd(engine, characters);
   const perChar = OPENAI_TTS_USD_PER_CHAR[model];
   return perChar === undefined ? null : characters * perChar;
 }

@@ -16,12 +16,14 @@ import type {
 const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const ELEVENLABS_URL = 'https://api.elevenlabs.io';
 const OPENAI_SPEECH_URL = 'https://api.openai.com/v1/audio/speech';
+const DEEPGRAM_URL = 'https://api.deepgram.com';
+const DEEPINFRA_URL = 'https://api.deepinfra.com';
 const DEFAULT_GROQ_MODEL = 'whisper-large-v3-turbo';
 const DEFAULT_SCRIBE_MODEL = 'scribe_v2';
 
 export interface DirectSpeechDeps {
   /** The key this host holds for a provider right now, read per request. */
-  key: (provider: 'groq' | 'elevenlabs' | 'openai') => string | undefined;
+  key: (provider: SpeechProvider) => string | undefined;
   fetchImpl?: typeof fetch;
   logger: Pick<Logger, 'warn'>;
 }
@@ -37,9 +39,16 @@ class DirectSpeechError extends Error {
   }
 }
 
-const KEY_NAME = { groq: 'Groq', elevenlabs: 'ElevenLabs', openai: 'OpenAI' } as const;
+const KEY_NAME = {
+  groq: 'Groq',
+  elevenlabs: 'ElevenLabs',
+  openai: 'OpenAI',
+  deepgram: 'Deepgram',
+  deepinfra: 'DeepInfra',
+} as const;
+type SpeechProvider = keyof typeof KEY_NAME;
 
-function needKey(deps: DirectSpeechDeps, provider: 'groq' | 'elevenlabs' | 'openai'): string {
+function needKey(deps: DirectSpeechDeps, provider: SpeechProvider): string {
   const k = deps.key(provider);
   if (k === undefined || k === '') {
     throw new DirectSpeechError(
@@ -141,6 +150,33 @@ export async function directSpeak(
           model_id: req.model,
           ...(Object.keys(settings).length > 0 ? { voice_settings: settings } : {}),
         }),
+      },
+    );
+    if (!res.ok) throw await failure(res);
+    return Buffer.from(await res.arrayBuffer());
+  }
+  if (req.engine === 'deepgram') {
+    // The voice is Deepgram's model id (`aura-2-thalia-en`); its speech model is implied.
+    const key = needKey(deps, 'deepgram');
+    const res = await f(
+      `${DEEPGRAM_URL}/v1/speak?model=${encodeURIComponent(req.voice)}&encoding=linear16&sample_rate=24000&container=none`,
+      {
+        method: 'POST',
+        headers: { authorization: `Token ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ text: req.text }),
+      },
+    );
+    if (!res.ok) throw await failure(res);
+    return Buffer.from(await res.arrayBuffer());
+  }
+  if (req.engine === 'deepinfra') {
+    const key = needKey(deps, 'deepinfra');
+    const res = await f(
+      `${DEEPINFRA_URL}/v1/text-to-speech/${encodeURIComponent(req.voice)}/stream?output_format=pcm`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ text: req.text, model_id: req.model, output_format: 'pcm' }),
       },
     );
     if (!res.ok) throw await failure(res);

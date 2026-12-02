@@ -5,6 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  directTtsUsd,
   cascadeSpeechUsd,
   callSummaryLine,
   costCall,
@@ -251,6 +252,13 @@ describe('a Local call’s speech on the engines billed by character', () => {
     };
     // $0.10 for the million input tokens, $0.006 for 200 characters of Aura-2.
     expect(liveCallCost(engine).usd).toBeCloseTo(0.106, 9);
+  });
+});
+
+describe('a direct call’s speech on Deepgram and DeepInfra', () => {
+  it('is priced by the characters each piece sent', () => {
+    expect(directTtsUsd('deepgram', 'aura-2', 2000)).toBeCloseTo(0.06, 12);
+    expect(directTtsUsd('deepinfra', 'hexgrad/Kokoro-82M', 2_000_000)).toBeCloseTo(1.98, 12);
   });
 });
 

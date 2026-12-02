@@ -382,7 +382,11 @@ import {
 } from './audio/whisper.js';
 import { ParakeetWhisperBackend } from './audio/parakeet.js';
 import { createSpeechToTextResolver } from './audio/stt-engines.js';
-import { handleDirectSpeak, handleDirectTranscribe } from './audio/direct-speech.js';
+import {
+  handleDirectSpeak,
+  handleDirectTranscribe,
+  type DirectSpeechDeps,
+} from './audio/direct-speech.js';
 import { ParakeetLiveRecognizer } from './audio/parakeet-live.js';
 import { createFollowingKokoro, createKokoro, validateKokoroModel } from './audio/kokoro.js';
 import { createElevenLabs } from './audio/elevenlabs.js';
@@ -3906,8 +3910,8 @@ async function startHost(
         event.type === 'patch.voice.direct_speak_request'
       ) {
         // spec/07 § Direct calls — a device's cloud speech, on the account's key.
-        const deps = {
-          key: (p: 'groq' | 'elevenlabs' | 'openai') => providerKeys.get(p),
+        const deps: DirectSpeechDeps = {
+          key: (p) => providerKeys.get(p),
           logger,
         };
         if (event.type === 'patch.voice.direct_transcribe_request') {

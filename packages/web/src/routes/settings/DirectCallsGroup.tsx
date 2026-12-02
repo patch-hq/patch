@@ -112,10 +112,16 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
   const setup = usePreferencesStore((s) => s.preferences.directCall);
   const tones = usePreferencesStore((s) => s.preferences.voiceTones);
   const steps = directCallSteps(report, setup, tones);
-  const eleven = useVoiceCatalog('elevenlabs');
+  // A voice is shown by the name its provider's list gives it, where the list has one.
+  const ttsProvider =
+    steps.tts.engine === undefined || steps.tts.engine === 'device'
+      ? null
+      : listProviderOf('tts', steps.tts.engine);
+  const voiceList = useVoiceCatalog(ttsProvider ?? 'elevenlabs');
   const voiceName = (id: string): string =>
-    (eleven.state === 'ready' ? eleven.entry.voices?.find((v) => v.id === id)?.label : undefined) ??
-    id;
+    (ttsProvider !== null && voiceList.state === 'ready'
+      ? voiceList.entry.voices?.find((v) => v.id === id)?.label
+      : undefined) ?? id;
   const id = 'direct';
   const change = (c: DirectCallChange): void =>
     void patchShared('direct calls', { directCall: changeDirectCall(steps, c) });
@@ -191,7 +197,7 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
             label={CALL_ROW.voice}
             options={steps.voice.options}
             value={steps.voice.value}
-            labelOf={ttsEngine === 'elevenlabs' ? voiceName : undefined}
+            labelOf={voiceName}
             testid={`${id}-voice`}
             onChange={(voice) => change({ step: 'voice', voice })}
           />

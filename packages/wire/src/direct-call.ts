@@ -32,7 +32,14 @@ export const DirectSttEngine = z.enum(['parakeet', 'android', 'groq', 'elevenlab
 export type DirectSttEngine = z.infer<typeof DirectSttEngine>;
 
 /** Text to speech engines: on the device (Kokoro on a computer that has it, Android's voices) or in the cloud. */
-export const DirectTtsEngine = z.enum(['kokoro', 'android', 'elevenlabs', 'openai']);
+export const DirectTtsEngine = z.enum([
+  'kokoro',
+  'android',
+  'elevenlabs',
+  'openai',
+  'deepgram',
+  'deepinfra',
+]);
 export type DirectTtsEngine = z.infer<typeof DirectTtsEngine>;
 
 export const SpeechEngineWhere = z.enum(['device', 'cloud']);
@@ -46,6 +53,8 @@ export const CLOUD_STT_ENGINES = [
 export const CLOUD_TTS_ENGINES = [
   'elevenlabs',
   'openai',
+  'deepgram',
+  'deepinfra',
 ] as const satisfies readonly DirectTtsEngine[];
 export type CloudSttEngine = (typeof CLOUD_STT_ENGINES)[number];
 export type CloudTtsEngine = (typeof CLOUD_TTS_ENGINES)[number];
@@ -61,6 +70,8 @@ export const TTS_ENGINE_LABEL: Record<DirectTtsEngine, string> = {
   android: 'Android',
   elevenlabs: 'ElevenLabs',
   openai: 'OpenAI',
+  deepgram: 'Deepgram Aura-2',
+  deepinfra: 'Kokoro (DeepInfra)',
 };
 
 /**
@@ -105,6 +116,8 @@ const STT_PROVIDER: Record<CloudSttEngine, CatalogProvider> = {
 const TTS_PROVIDER: Record<CloudTtsEngine, CatalogProvider> = {
   elevenlabs: 'elevenlabs',
   openai: 'openai',
+  deepgram: 'deepgram',
+  deepinfra: 'deepinfra',
 };
 
 /** The provider whose list a step's engine offers, or null for an on-device engine. */
@@ -121,7 +134,8 @@ export function listProviderOf(
  * Settings → Connected services and held by every host). Models and voices come from the provider's own
  * lists as a host read them (`voiceCatalog`, the same read the voice agent's
  * Settings use): ElevenLabs' and OpenAI's speech models, ElevenLabs' voices,
- * OpenAI's documented speech voices, Groq's and Scribe's transcription models.
+ * OpenAI's documented speech voices, Deepgram's Aura-2 voices, the Kokoro voices
+ * DeepInfra lists, Groq's and Scribe's transcription models.
  * A list that has not been read, or whose read failed, is empty and says why.
  */
 export function cloudSpeechEnginesFromHosts(
@@ -264,6 +278,9 @@ export const DIRECT_TTS_ENGINES: Record<DirectTtsEngine, VoiceEngine> = {
     ],
   },
   android: { id: 'android', label: TTS_ENGINE_LABEL.android, controls: [] },
+  // Neither takes a tone or a speed on the request Patch makes.
+  deepgram: { id: 'deepgram', label: TTS_ENGINE_LABEL.deepgram, controls: [] },
+  deepinfra: { id: 'deepinfra', label: TTS_ENGINE_LABEL.deepinfra, controls: [] },
 };
 
 /**

@@ -79,7 +79,7 @@ interface DeepgramModel {
 }
 
 function voiceOf(m: DeepgramModel): TtsVoice | null {
-  if (m.architecture !== 'aura-2' || typeof m.canonical_name !== 'string') return null;
+  if (m.architecture !== DEEPGRAM_SPEECH_MODEL || typeof m.canonical_name !== 'string') return null;
   const short = m.name ? `${m.name.charAt(0).toUpperCase()}${m.name.slice(1)}` : undefined;
   const name = m.metadata?.display_name ?? short ?? m.canonical_name;
   const accent = m.metadata?.accent;
@@ -89,6 +89,23 @@ function voiceOf(m: DeepgramModel): TtsVoice | null {
     ...(m.languages?.[0] !== undefined ? { category: m.languages[0] } : {}),
   };
 }
+
+/**
+ * The voices of Deepgram's model list (`GET /v1/models`): its Aura-2 speech
+ * models, Deepgram's documented default first, then English, then the rest.
+ * Throws when the body is not a model list.
+ */
+export function deepgramVoices(body: unknown): TtsVoice[] {
+  const tts = (body as { tts?: DeepgramModel[] } | null)?.tts;
+  if (!Array.isArray(tts)) throw new DeepgramTtsError('Deepgram model list had no speech models');
+  const voices = tts.map(voiceOf).filter((v): v is TtsVoice => v !== null);
+  const rank = (v: TtsVoice): number =>
+    v.id === DEEPGRAM_DEFAULT_VOICE ? 0 : v.category === 'en' ? 1 : 2;
+  return voices.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+}
+
+/** The speech model Deepgram's Aura-2 voices belong to: its own architecture name. */
+export const DEEPGRAM_SPEECH_MODEL = 'aura-2';
 
 /** PCM16 little-endian bytes as samples; an odd trailing byte is carried to the next frame. */
 function samplesOf(bytes: Buffer, carry: { byte?: number }): Int16Array | null {
@@ -174,14 +191,7 @@ export class DeepgramTtsBackend implements TtsBackend {
         `Deepgram model list refused: ${refusalText(res.status, await res.text().catch(() => ''))}`,
       );
     }
-    const body = (await res.json()) as { tts?: DeepgramModel[] };
-    if (!Array.isArray(body.tts)) {
-      throw new DeepgramTtsError('Deepgram model list had no speech models');
-    }
-    const voices = body.tts.map(voiceOf).filter((v): v is TtsVoice => v !== null);
-    const rank = (v: TtsVoice): number =>
-      v.id === DEEPGRAM_DEFAULT_VOICE ? 0 : v.category === 'en' ? 1 : 2;
-    return voices.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+    return deepgramVoices(await res.json());
   }
 
   async synthesize(text: string, voice?: string, _opts?: SynthOptions): Promise<TtsSynthesis> {

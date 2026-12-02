@@ -346,7 +346,15 @@ export * from './speechToTextEngine.js';
  * agent providers, Groq (speech to text for a direct call) and Anthropic, which
  * the Local voice agent's text models come from.
  */
-export const CatalogProvider = z.enum(['gemini', 'openai', 'elevenlabs', 'groq', 'anthropic']);
+export const CatalogProvider = z.enum([
+  'gemini',
+  'openai',
+  'elevenlabs',
+  'groq',
+  'anthropic',
+  'deepgram',
+  'deepinfra',
+]);
 export type CatalogProvider = z.infer<typeof CatalogProvider>;
 export const CATALOG_PROVIDER_LABEL: Record<CatalogProvider, string> = {
   gemini: 'Gemini',
@@ -354,6 +362,8 @@ export const CATALOG_PROVIDER_LABEL: Record<CatalogProvider, string> = {
   elevenlabs: 'ElevenLabs',
   groq: 'Groq',
   anthropic: 'Anthropic',
+  deepgram: 'Deepgram',
+  deepinfra: 'DeepInfra',
 };
 
 /**
@@ -388,6 +398,8 @@ export const VoiceCatalog = z.object({
   elevenlabs: VoiceCatalogEntry.optional(),
   groq: VoiceCatalogEntry.optional(),
   anthropic: VoiceCatalogEntry.optional(),
+  deepgram: VoiceCatalogEntry.optional(),
+  deepinfra: VoiceCatalogEntry.optional(),
 });
 export type VoiceCatalog = z.infer<typeof VoiceCatalog>;
 

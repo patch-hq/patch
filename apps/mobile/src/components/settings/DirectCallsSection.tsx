@@ -155,10 +155,16 @@ function Steps({
   preferences: AccountPreferences;
 }): React.ReactElement {
   const steps = directCallSteps(report, preferences.directCall, preferences.voiceTones);
-  const eleven = useVoiceCatalog('elevenlabs');
+  // A voice is shown by the name its provider's list gives it, where the list has one.
+  const ttsProvider =
+    steps.tts.engine === undefined || steps.tts.engine === 'device'
+      ? null
+      : listProviderOf('tts', steps.tts.engine);
+  const voiceList = useVoiceCatalog(ttsProvider ?? 'elevenlabs');
   const voiceName = (id: string): string =>
-    (eleven.state === 'ready' ? eleven.entry.voices?.find((v) => v.id === id)?.label : undefined) ??
-    id;
+    (ttsProvider !== null && voiceList.state === 'ready'
+      ? voiceList.entry.voices?.find((v) => v.id === id)?.label
+      : undefined) ?? id;
   const id = 'direct';
   const change = (c: DirectCallChange): void =>
     void patchShared('Direct calls', { directCall: changeDirectCall(steps, c) });
@@ -237,7 +243,7 @@ function Steps({
           <ListPicker
             options={steps.voice.options}
             value={steps.voice.value}
-            {...(tts === 'elevenlabs' ? { labelOf: voiceName } : {})}
+            labelOf={voiceName}
             testID={`${id}-voice`}
             onSelect={(voice) => change({ step: 'voice', voice })}
           />

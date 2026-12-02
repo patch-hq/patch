@@ -30,6 +30,9 @@ import {
   voiceModelPrice,
 } from '@patch/wire/audio';
 
+import { deepgramVoices, DEEPGRAM_SPEECH_MODEL } from './deepgram-tts.js';
+import { deepinfraKokoroVoices, DEEPINFRA_KOKORO_MODEL } from './deepinfra-tts.js';
+
 export type CatalogFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export type CatalogEndpoints = Record<CatalogProvider, string>;
@@ -40,6 +43,8 @@ export const CATALOG_ENDPOINTS: CatalogEndpoints = {
   elevenlabs: 'https://api.elevenlabs.io',
   groq: 'https://api.groq.com',
   anthropic: 'https://api.anthropic.com',
+  deepgram: 'https://api.deepgram.com',
+  deepinfra: 'https://api.deepinfra.com',
 };
 
 async function getJson(
@@ -291,6 +296,44 @@ async function elevenLabsCatalog(
   };
 }
 
+/** Deepgram's speech for a direct call: its Aura-2 model and voices, from its model list. */
+async function deepgramCatalog(
+  fetchImpl: CatalogFetch,
+  key: string,
+  base: string,
+): Promise<Pick<VoiceCatalogEntry, 'voices' | 'speechModels'>> {
+  const body = await getJson(
+    fetchImpl,
+    `${base}/v1/models`,
+    { authorization: `Token ${key}` },
+    'Deepgram model list failed',
+  );
+  const voices = deepgramVoices(body);
+  return {
+    speechModels: voices.length > 0 ? [{ id: DEEPGRAM_SPEECH_MODEL, label: 'Aura-2' }] : [],
+    voices: voices.map((v) => ({ id: v.id, label: v.name })),
+  };
+}
+
+/** Kokoro on DeepInfra for a direct call: the model and the voices DeepInfra's description of it lists. */
+async function deepinfraCatalog(
+  fetchImpl: CatalogFetch,
+  key: string,
+  base: string,
+): Promise<Pick<VoiceCatalogEntry, 'voices' | 'speechModels'>> {
+  const body = (await getJson(
+    fetchImpl,
+    `${base}/models/${DEEPINFRA_KOKORO_MODEL}`,
+    { authorization: `Bearer ${key}` },
+    'DeepInfra model read failed',
+  )) as { model_name?: string };
+  const model = body.model_name ?? DEEPINFRA_KOKORO_MODEL;
+  return {
+    speechModels: [{ id: model, label: model }],
+    voices: deepinfraKokoroVoices(body).map((v) => ({ id: v.id, label: v.name })),
+  };
+}
+
 const documented = (names: readonly string[]): CatalogItem[] =>
   names.map((n) => ({ id: n, label: n }));
 
@@ -318,6 +361,8 @@ export async function readVoiceCatalog(
   if (provider === 'anthropic') {
     return { localModels: await anthropicLocalModels(fetchImpl, key, base) };
   }
+  if (provider === 'deepgram') return deepgramCatalog(fetchImpl, key, base);
+  if (provider === 'deepinfra') return deepinfraCatalog(fetchImpl, key, base);
   return elevenLabsCatalog(fetchImpl, key, base);
 }
 

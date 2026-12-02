@@ -221,6 +221,44 @@ describe('cloudSpeechEnginesFromHosts', () => {
     expect(merged.stt.map((e) => e.engine)).toEqual(['parakeet', 'elevenlabs']);
   });
 
+  it('offers Deepgram and Kokoro on DeepInfra with the model and voices each provider lists', () => {
+    const r = cloudSpeechEnginesFromHosts(
+      [
+        {
+          hostName: 'b',
+          online: true,
+          voiceCatalog: {
+            deepgram: {
+              speechModels: [item('aura-2')],
+              voices: [item('aura-2-thalia-en'), item('aura-2-draco-en')],
+              at: 2,
+            },
+            deepinfra: {
+              speechModels: [item('hexgrad/Kokoro-82M')],
+              voices: [item('af_bella'), item('bf_emma')],
+              at: 2,
+            },
+          },
+        },
+      ],
+      { deepgram: true, deepinfra: true },
+    );
+    expect(r.tts).toEqual([
+      {
+        engine: 'deepgram',
+        where: 'cloud',
+        models: ['aura-2'],
+        voices: ['aura-2-thalia-en', 'aura-2-draco-en'],
+      },
+      {
+        engine: 'deepinfra',
+        where: 'cloud',
+        models: ['hexgrad/Kokoro-82M'],
+        voices: ['af_bella', 'bf_emma'],
+      },
+    ]);
+  });
+
   it('a list that failed or was never read is empty and says why — never a built-in list', () => {
     const r = cloudSpeechEnginesFromHosts(
       [{ hostName: 'box', online: true, voiceCatalog: { groq: { error: 'HTTP 401', at: 1 } } }],

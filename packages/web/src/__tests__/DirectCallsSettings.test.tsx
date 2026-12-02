@@ -29,6 +29,12 @@ const MAC: SpeechEngineReport = {
       voices: ['af_heart', 'bm_george'],
     },
     { engine: 'elevenlabs', where: 'cloud', models: ['eleven_flash_v2_5'], voices: ['v-rachel'] },
+    {
+      engine: 'deepgram',
+      where: 'cloud',
+      models: ['aura-2'],
+      voices: ['aura-2-thalia-en', 'aura-2-draco-en'],
+    },
   ],
 };
 
@@ -180,6 +186,34 @@ describe('Direct calls', () => {
       expect(screen.getByTestId(`direct-${c}`)).toBeInTheDocument();
     }
     expect(screen.getByTestId('direct-stability-value')).toHaveTextContent('0.7');
+  });
+
+  it('Deepgram: its voices are shown by the names Deepgram’s list gives them, with no sound controls', async () => {
+    setup({
+      stt: CLOUD.stt,
+      tts: { engine: 'deepgram', model: 'aura-2', voice: 'aura-2-draco-en' },
+    });
+    reportHost('d1', {
+      voiceCatalog: {
+        deepgram: {
+          speechModels: [{ id: 'aura-2', label: 'Aura-2' }],
+          voices: [
+            { id: 'aura-2-thalia-en', label: 'Thalia (American)' },
+            { id: 'aura-2-draco-en', label: 'Draco (British)' },
+          ],
+          at: 1,
+        },
+      },
+      voiceKeys: { deepgram: true },
+    });
+    renderSettings('/settings/voice');
+    const select = (await screen.findByTestId('direct-voice')) as HTMLSelectElement;
+    expect(select.value).toBe('aura-2-draco-en');
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      'Thalia (American)',
+      'Draco (British)',
+    ]);
+    expect(screen.queryByTestId('direct-sound-toggle')).toBeNull();
   });
 
   it('a setup this device cannot run says why', async () => {

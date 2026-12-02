@@ -13,8 +13,10 @@ import {
 } from '../src/audio/direct-speech.js';
 
 const logger = { warn: vi.fn() };
-const keys = (k: Partial<Record<'groq' | 'elevenlabs' | 'openai', string>>) => (p: string) =>
-  k[p as keyof typeof k];
+const keys =
+  (k: Partial<Record<'groq' | 'elevenlabs' | 'openai' | 'deepgram' | 'deepinfra', string>>) =>
+  (p: string) =>
+    k[p as keyof typeof k];
 
 function fakeFetch(res: Response): { fetch: typeof fetch; calls: [string, RequestInit][] } {
   const calls: [string, RequestInit][] = [];
@@ -103,6 +105,59 @@ describe('directSpeak', () => {
       speed: 1.1,
       instructions: 'warm',
     });
+  });
+
+  it('speaks with Deepgram Aura-2 as raw 24 kHz linear16, the voice as Deepgram’s model', async () => {
+    const f = fakeFetch(new Response(new Uint8Array([1, 0, 2, 0])));
+    const pcm = await directSpeak(
+      { engine: 'deepgram', model: 'aura-2', voice: 'aura-2-draco-en', sound: {}, text: 'Done.' },
+      { key: keys({ deepgram: 'dg' }), fetchImpl: f.fetch, logger },
+    );
+    expect([...pcm]).toEqual([1, 0, 2, 0]);
+    const [url, init] = f.calls[0]!;
+    expect(url).toBe(
+      'https://api.deepgram.com/v1/speak?model=aura-2-draco-en&encoding=linear16&sample_rate=24000&container=none',
+    );
+    expect((init.headers as Record<string, string>)['authorization']).toBe('Token dg');
+    expect(JSON.parse(init.body as string)).toEqual({ text: 'Done.' });
+  });
+
+  it('speaks with Kokoro on DeepInfra as raw PCM in the chosen voice', async () => {
+    const f = fakeFetch(new Response(new Uint8Array([3, 0])));
+    await directSpeak(
+      {
+        engine: 'deepinfra',
+        model: 'hexgrad/Kokoro-82M',
+        voice: 'bf_emma',
+        sound: {},
+        text: 'Done.',
+      },
+      { key: keys({ deepinfra: 'di' }), fetchImpl: f.fetch, logger },
+    );
+    const [url, init] = f.calls[0]!;
+    expect(url).toBe(
+      'https://api.deepinfra.com/v1/text-to-speech/bf_emma/stream?output_format=pcm',
+    );
+    expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer di');
+    expect(JSON.parse(init.body as string)).toEqual({
+      text: 'Done.',
+      model_id: 'hexgrad/Kokoro-82M',
+      output_format: 'pcm',
+    });
+  });
+
+  it('a missing Deepgram or DeepInfra key is refused naming the key', async () => {
+    for (const [engine, name] of [
+      ['deepgram', 'Deepgram'],
+      ['deepinfra', 'DeepInfra'],
+    ] as const) {
+      await expect(
+        directSpeak(
+          { engine, model: 'm', voice: 'v', sound: {}, text: 'Hi.' },
+          { key: keys({}), fetchImpl: fakeFetch(new Response('')).fetch, logger },
+        ),
+      ).rejects.toThrow(`The account has no ${name} key`);
+    }
   });
 
   it('a provider failure names the engine and the reason', async () => {
