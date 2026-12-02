@@ -70,12 +70,6 @@ function leaveTurn(
   return dir;
 }
 
-function lastState(events: unknown[], chatId: string): Record<string, unknown> | undefined {
-  return (events as Array<Record<string, unknown>>)
-    .filter((e) => e['type'] === 'chat.state' && e['chatId'] === chatId)
-    .at(-1);
-}
-
 async function interruptedChat(
   state: 'live' | 'exited' | 'lost',
   beforeSecondHost?: (cfg: DurableTurnConfig, chatId: string) => void,
