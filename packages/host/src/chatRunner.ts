@@ -4044,6 +4044,7 @@ export class Daemon {
           }),
         );
       },
+      turnUnderway: (chatId) => this.pumping.has(chatId) || this.runs.has(chatId),
       cutOffWithoutOwedTurn: (chatId) => this.owed.markInterrupted(chatId),
     };
     return this.restartHost;

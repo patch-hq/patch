@@ -42,6 +42,8 @@ export interface RestartResumeHost {
     localId: string,
     at: OwedTurnPlace,
   ): void;
+  /** This host is already running (or about to run) a turn for the chat. */
+  turnUnderway(chatId: string): boolean;
   /** The chat's log shows a turn the previous process never ended, and no owed record names it. */
   cutOffWithoutOwedTurn(chatId: string): void;
 }
@@ -82,6 +84,9 @@ function retireOrphans(
   orphans: Set<string>,
 ): void {
   for (const chatId of orphans) {
+    // A turn this host has already started on the chat replaced the dead one's
+    // directory with its own: what is on disk now is live, not left over.
+    if (host.turnUnderway(chatId)) continue;
     host.logger.warn(
       { chatId },
       'resume: a durable turn on disk belongs to no owed turn; ending it',

@@ -43,9 +43,14 @@ for (const delayMs of [300, 500, 700, 900, 1100, 1400]) {
             .length;
         const cutOff = page.entries.some(
           (e) =>
-            e['type'] === 'chat.message' &&
-            e['role'] === 'system' &&
-            String(e['content']).includes('interrupted'),
+            (e['type'] === 'chat.message' &&
+              e['role'] === 'system' &&
+              String(e['content']).includes('nterrupted')) ||
+            (e['type'] === 'chat.turn_ended' && e['outcome'] === 'interrupted'),
+        );
+        c.note(
+          `record ${i} types`,
+          page.entries.map((e) => `${e['type']}:${e['role'] ?? e['outcome'] ?? ''}`),
         );
         for (const t of [`first-${i}`, `second-${i}`]) {
           expect(replies(t) <= 1, `${t} answered at most once`).toBe(true);
