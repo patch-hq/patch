@@ -141,7 +141,7 @@ test.describe('Settings rows — label and value are distinct, bordered fields',
           select.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
         return { widest, contentWidth, selected: select.selectedOptions[0]?.label ?? '' };
       });
-      expect(fit.selected).toBe('Heart (American F)');
+      expect(fit.selected).toBe('Heart (American F) (default)');
       // Room for the widest label plus the dropdown arrow.
       expect(fit.contentWidth).toBeGreaterThanOrEqual(fit.widest + 16);
     });
