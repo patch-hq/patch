@@ -5,7 +5,6 @@
 //   2. Manager (always pinned top).
 //   3. Pinned chats (drag order; newly pinned on top).
 //   4. Folders (collapsible, ordered by recent activity).
-//   5. Channels box (collapsed default — Speakers).
 //   6. Archived row (collapsed default).
 //   7. Bottom nav: Jobs + Settings.
 // The + New chat button leads the fixed top band, directly under the brand row
@@ -48,7 +47,6 @@ import {
 import { CloseIcon, DeleteIcon } from './icons.js';
 import { GettingStartedCard } from './GettingStarted.js';
 import {
-  SPECIAL_THREAD_IDS,
   chatStatusLabel,
   folderLabels,
   type PermissionMode,
@@ -61,7 +59,7 @@ import { ProjectSnoozeMenu } from './ProjectSnoozeMenu.js';
 import { SidebarViewMenu } from './SidebarViewMenu.js';
 import { SidebarSortMenu } from './SidebarSortMenu.js';
 import { BatchPanel } from './BatchPanel.js';
-import { deriveBadge, useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -126,7 +124,7 @@ import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu
 import { DevSourceBadge } from './DevSourceBadge.js';
 import { NotificationBell } from './NotificationBell.js';
 import { useChatBadge } from './ChatStatusBadge.js';
-import { shortcutLabel, shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
+import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { NewChatSplit } from './NewChatSplit.js';
 import { failed } from '../lib/errorCopy.js';
 import { isRunning } from '../stores/types.js';
@@ -212,8 +210,6 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   // offline — even if another host is still online (`hostOnline` is "any").
   const anyHostDown = connection === 'connected' && hostsDown(hostStates).length > 0;
   const setSidebarCollapsed = useUiStore((s) => s.setSidebarCollapsed);
-  const channelsOpen = useUiStore((s) => s.channelsOpen);
-  const setChannelsOpen = useUiStore((s) => s.setChannelsOpen);
   const hiddenOpen = useUiStore((s) => s.hiddenOpen);
   const setHiddenOpen = useUiStore((s) => s.setHiddenOpen);
   const archivedOpen = useUiStore((s) => s.archivedOpen);
@@ -232,7 +228,6 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   const searchQuery = useUiStore((s) => s.searchQuery);
   const stateFilter = useUiStore((s) => s.stateFilter);
   const sidebarWidth = useUiStore((s) => s.sidebarWidth);
-  const activeDevices = useVoiceStore((s) => s.activeDevices);
   // Batch mode (patch/todo.md § Features to add). The tab at the top switches
   // between the normal chat list and the batch review view. The Manager is not
   // a sidebar view — it is a chat, with everything it watches beneath it
@@ -496,8 +491,6 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
           activeDraftId={activeDraftId}
           attentionOnly={attentionOnly}
           attentionEmpty={attentionEmpty}
-          channelsOpen={channelsOpen}
-          setChannelsOpen={setChannelsOpen}
           hiddenOpen={hiddenOpen}
           setHiddenOpen={setHiddenOpen}
           archivedOpen={archivedOpen}
@@ -513,7 +506,6 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
           collapsedFolders={effectiveCollapsed}
           toggleFolderCollapsed={toggleFolderCollapsed}
           searchQuery={searchQuery}
-          activeDevices={activeDevices}
           sectionCounts={sectionCounts}
         />
       )}
@@ -576,8 +568,6 @@ function RegularSidebar({
   activeDraftId,
   attentionOnly,
   attentionEmpty,
-  channelsOpen,
-  setChannelsOpen,
   hiddenOpen,
   setHiddenOpen,
   archivedOpen,
@@ -593,7 +583,6 @@ function RegularSidebar({
   collapsedFolders,
   toggleFolderCollapsed,
   searchQuery,
-  activeDevices,
   sectionCounts,
 }: {
   showSidebarSkeleton: boolean;
@@ -607,8 +596,6 @@ function RegularSidebar({
   activeDraftId: string | null;
   attentionOnly: boolean;
   attentionEmpty: boolean;
-  channelsOpen: boolean;
-  setChannelsOpen: (v: boolean) => void;
   hiddenOpen: boolean;
   setHiddenOpen: (v: boolean) => void;
   archivedOpen: boolean;
@@ -624,13 +611,11 @@ function RegularSidebar({
   collapsedFolders: string[];
   toggleFolderCollapsed: (folder: string) => void;
   searchQuery: string;
-  activeDevices: Record<string, string>;
   sectionCounts: SectionCounts | null;
 }): JSX.Element {
   const experimental = useExperimentalFeatures();
   const hydrated = useChatStore((s) => s.hydrated);
   const noChats = useChatStore((s) => Object.keys(s.chats).length === 0);
-  const channelsGlyphs = useActionGlyphs('toggleChannels');
   const archivedGlyphs = useActionGlyphs('toggleArchived');
   const navigate = useNavigate();
   const chatSort = useUiStore((s) => s.chatSort);
@@ -683,27 +668,6 @@ function RegularSidebar({
     (['hidden', 'archived', 'snoozed', 'deleted', 'automations'] as const).some((k) =>
       lifecycleShown(k, false),
     ) || openKind !== null;
-  // The Channels rows as data — one entry per row the section draws, so the
-  // toggle's count is `channelRows.length` rather than a hand-kept literal.
-  const channelRows = useMemo(
-    () => [
-      {
-        chatId: SPECIAL_THREAD_IDS.speakers,
-        label: 'Speakers',
-        row: grouped.speakers,
-        deviceNames: Object.values(activeDevices),
-      },
-    ],
-    [grouped.speakers, activeDevices],
-  );
-  // Channels stays out of the way until a channel has been used: a newcomer
-  // has no voice device, and an empty Speakers row explains nothing. Opening
-  // it (⌘2) still shows it.
-  const channelsShown =
-    channelsOpen ||
-    channelRows.some(
-      (c) => c.chatId === activeChatId || c.row?.preview != null || c.deviceNames.length > 0,
-    );
   // Multi-select (spec/14 § Sidebar → Selecting multiple rows): publish the
   // DRAWN order of the selectable rows — pinned first, then each folder group,
   // top to bottom — so a shift-click resolves a range the user can actually
@@ -727,18 +691,6 @@ function RegularSidebar({
   useEffect(() => {
     useSelectionStore.getState().setOrder(selectableOrder);
   }, [selectableOrder]);
-
-  // Expanding Channels has to SHOW the channels (spec/14 § Sidebar → Scroll
-  // regions). The section is the last thing in the scrolling band, so the rows
-  // it reveals routinely render below the band's fold and the section reads as
-  // empty. The browser's own focus scrolling is not enough — it brings the
-  // TOGGLE into view on click, which it then parks flush against the bottom
-  // edge with the list it just opened entirely underneath.
-  const channelsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!channelsOpen) return;
-    channelsRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [channelsOpen]);
 
   const hasChats = useChatStore((s) => Object.keys(s.chats).length > 0);
   return (
@@ -1093,7 +1045,7 @@ function RegularSidebar({
                 );
               })}
 
-            {/* The remaining collections (Recent folders, Channels, Archived,
+            {/* The remaining collections (Recent folders, Archived,
           Deleted) are "other chats" — hidden entirely in needs-attention mode
           so the sidebar shows JUST what needs attention. */}
             {attentionOnly ? null : (
@@ -1114,48 +1066,6 @@ function RegularSidebar({
                   hostNames={hostNames}
                   onForget={forgetFolder}
                 />
-
-                {/* Channels box — Speakers special thread (collapsed
-              default). The rows are listed as data rather than written out
-              twice so the toggle's count (spec/14 §5) is the length of the very
-              array that renders them, and cannot drift from what expanding
-              actually shows. Unlike the lifecycle sections below, this one needs
-              no server count: special threads are fixed UI surfaces that are
-              always listed, and `ChannelRow` draws a link even before the daemon
-              has registered the thread — so the section's size is known here. */}
-                {channelsShown ? (
-                  <div ref={channelsRef} className={`channels ${channelsOpen ? 'open' : ''}`}>
-                    <button
-                      type="button"
-                      className="ch-toggle"
-                      data-testid="channels-toggle"
-                      title={shortcutLabel(channelsGlyphs)}
-                      onClick={() => setChannelsOpen(!channelsOpen)}
-                    >
-                      <svg viewBox="0 0 16 16" className="ch-chev" aria-hidden>
-                        <path d="M5 3l5 5-5 5" />
-                      </svg>
-                      Channels
-                      <span className="ch-count" data-testid="channels-count">
-                        {channelRows.length}
-                      </span>
-                    </button>
-                    {channelsOpen ? (
-                      <div className="ch-list" data-testid="channels-list">
-                        {channelRows.map((c) => (
-                          <ChannelRow
-                            key={c.chatId}
-                            row={c.row}
-                            label={c.label}
-                            active={activeChatId}
-                            chatId={c.chatId}
-                            {...(c.deviceNames ? { deviceNames: c.deviceNames } : {})}
-                          />
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
               </>
             )}
           </>
@@ -1638,82 +1548,6 @@ function ManagerRow({ row, active }: { row: ChatRow | null; active: string | nul
     );
   }
   return <ChatRowView row={row} active={active === row.chatId} special />;
-}
-
-/**
- * A Channels-section row for a passive-mirror special thread (Speakers).
- * Renders a link to the thread when it exists; falls back to a
- * static label before the host has registered it. Uses a fixed label (not
- * the host's lowercase folder name) per spec/06 ## Sidebar placement.
- */
-function ChannelRow({
-  row,
-  label,
-  active,
-  chatId,
-  deviceNames,
-}: {
-  row: ChatRow | null;
-  label: string;
-  active: string | null;
-  chatId: string;
-  /**
-   * For the Speakers row only: user-given names of any voice devices currently
-   * mid-session. Each renders a "🎙 <name>" pill on the right (spec/14 ## Sidebar).
-   */
-  deviceNames?: string[];
-}): JSX.Element {
-  const pill =
-    deviceNames && deviceNames.length > 0 ? (
-      <span className="ch-meta" data-testid={`channel-device-pill-${chatId}`}>
-        {deviceNames.map((name) => (
-          <span key={name} className="device-pill">
-            🎙 {name}
-          </span>
-        ))}
-      </span>
-    ) : null;
-  if (!row) {
-    // Special threads always exist host-side; the row may just not have
-    // loaded yet. Still render a LINK to the known stable chatId so the channel
-    // is clickable rather than dead text.
-    return (
-      <OpenableLink
-        to={`/chats/${chatId}`}
-        opens={{ kind: 'chat', chatId }}
-        className={`ch-row ${active === chatId ? 'active' : ''}`}
-        data-testid={`channel-row-${chatId}`}
-      >
-        <span className="ch-name">{label}</span>
-        {pill}
-      </OpenableLink>
-    );
-  }
-  const badge = deriveBadge(row);
-  const cls = [
-    'ch-row',
-    active ? 'active' : '',
-    badge === 'read' ? 'is-read' : '',
-    row.disabled ? 'is-thread-disabled' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  return (
-    <OpenableLink
-      to={`/chats/${row.chatId}`}
-      opens={{ kind: 'chat', chatId: row.chatId }}
-      className={cls}
-      data-testid={`channel-row-${chatId}`}
-    >
-      <StatusBadge
-        badge={badge}
-        pendingWake={row.pendingWake}
-        failureReason={row.lastError?.message ?? null}
-      />
-      <span className="ch-name">{label}</span>
-      {pill}
-    </OpenableLink>
-  );
 }
 
 /**

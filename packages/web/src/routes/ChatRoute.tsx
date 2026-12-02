@@ -580,14 +580,11 @@ export function ChatRoute({
   // server's status for this chat says which (spec/05 § Chat status), never presence.
   const hostOnline = !useChatStore((st) => isHostAwayStatus(st.chats[chatId]?.chatStatus));
 
-  // spec/06 ## Composer policy: Speakers is a read-only mirror —
-  // no composer, no mic. Manager keeps its full composer.
-  const readOnlyMirror: boolean = chatId === SPECIAL_THREAD_IDS.speakers;
   // spec/06 § Disabled — a turned-off special thread also loses its composer,
   // Manager included: there is nothing to type into a thread whose ingress
   // (watch loop / bot / voice) has been told to stop delivering turns.
   const disabledThread: boolean = row?.disabled ?? false;
-  const composerBlocked: boolean = readOnlyMirror || disabledThread;
+  const composerBlocked: boolean = disabledThread;
 
   // Only the FOCUSED pane's tab may claim `activeChatId` — with panes and
   // tabs (spec/14 § Panes and tabs) several `ChatRoute`s can be mounted at
@@ -2794,9 +2791,7 @@ export function ChatRoute({
         <TaskBar key={`tasks-${row.chatId}`} row={row} />
         {composerBlocked ? (
           <div className="composer-readonly" data-testid="composer-readonly">
-            {disabledThread
-              ? 'Disabled. Re-enable from the header to use it again.'
-              : 'Read-only transcript. Speak to a voice device.'}
+            Disabled. Re-enable from the header to use it again.
           </div>
         ) : (
           // `key={chatId}` forces a remount on every chat switch — the

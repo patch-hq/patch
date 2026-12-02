@@ -99,33 +99,14 @@ describe('chatKebabItems', () => {
     ]);
   });
 
-  it('read-only mirror (Speakers) drops Call, Tools and Documents too', () => {
-    for (const id of [SPECIAL_THREAD_IDS.speakers]) {
-      expect(chatKebabItems(id, PLAIN)).toEqual([
-        'New chat',
-        'Read everything aloud',
-        'Disable',
-        'Clear context',
-      ]);
-    }
-  });
-
   it('never offers "Design a change to Chat" for any chat', () => {
-    for (const id of [
-      '01HXREGULARCHATID',
-      SPECIAL_THREAD_IDS.manager,
-      SPECIAL_THREAD_IDS.speakers,
-    ]) {
+    for (const id of ['01HXREGULARCHATID', SPECIAL_THREAD_IDS.manager]) {
       expect(chatKebabItems(id, PLAIN)).not.toContain('Design a change to Chat');
     }
   });
 
   it('never offers a "View event log" entry for any chat', () => {
-    for (const id of [
-      '01HXREGULARCHATID',
-      SPECIAL_THREAD_IDS.manager,
-      SPECIAL_THREAD_IDS.speakers,
-    ]) {
+    for (const id of ['01HXREGULARCHATID', SPECIAL_THREAD_IDS.manager]) {
       expect(chatKebabItems(id, PLAIN)).not.toContain('View event log');
     }
   });

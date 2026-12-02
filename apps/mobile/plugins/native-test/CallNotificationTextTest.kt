@@ -86,4 +86,11 @@ class CallNotificationTextTest {
       CallNotificationText.actions(callStyle = false, paused = true),
     )
   }
+
+  @Test
+  fun thePromotionRequestIsAndroidsOwnExtra() {
+    // Notification.EXTRA_REQUEST_PROMOTED_ONGOING on API 36; a typo here would
+    // silently leave the call unpromoted.
+    assertEquals("android.requestPromotedOngoing", CallNotificationText.EXTRA_REQUEST_PROMOTED_ONGOING)
+  }
 }

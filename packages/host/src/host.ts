@@ -89,7 +89,6 @@ export interface HostDescriptionInput {
   openaiVoice?: string | undefined;
   geminiVoice?: string | undefined;
   deepgramVoice?: string | undefined;
-  deepinfraVoice?: string | undefined;
   elevenLabsModel?: ElevenLabsTtsModel | undefined;
   /** What this host read from each speech engine's API: voices, or why not. */
   ttsVoices?: HostTtsVoices | undefined;
@@ -147,7 +146,7 @@ export interface HostDescriptionInput {
   agentToolGroupsOff: ToolGroup[];
   /** The tools each MCP server offered when last read, by server name. */
   mcpTools: Record<string, McpServerTools>;
-  /** Always true now: the shipped Manager/Speakers CLAUDE.md always loads. */
+  /** Always true now: the shipped Manager CLAUDE.md always loads. */
   harnessClaudeMdEnabled: boolean;
   /** Why this host's server link last dropped (`host.host.lastDisconnect`). */
   lastDisconnect?: LinkDrop | undefined;
@@ -191,7 +190,6 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.openaiVoice !== undefined ? { openaiVoice: input.openaiVoice } : {}),
     ...(input.geminiVoice !== undefined ? { geminiVoice: input.geminiVoice } : {}),
     ...(input.deepgramVoice !== undefined ? { deepgramVoice: input.deepgramVoice } : {}),
-    ...(input.deepinfraVoice !== undefined ? { deepinfraVoice: input.deepinfraVoice } : {}),
     ...(input.elevenLabsModel !== undefined ? { elevenLabsModel: input.elevenLabsModel } : {}),
     ...(input.ttsVoices !== undefined ? { ttsVoices: input.ttsVoices } : {}),
     voiceLocal: input.voiceLocal,

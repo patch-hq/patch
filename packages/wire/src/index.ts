@@ -247,32 +247,15 @@ export { WireDecodeError } from './errors.js';
  *
  * The host owns the *full* registration list (including thread_manager) in
  * `packages/host/src/specialThreads.ts`; only the externally-addressable
- * channels (speakers) need to be visible from server/surfaces.
+ * threads need to be visible from server/surfaces.
  */
 export const SPECIAL_THREAD_IDS = {
   manager: 'thread_manager',
-  speakers: 'thread_speakers',
 } as const;
 export type SpecialThreadIdValue = (typeof SPECIAL_THREAD_IDS)[keyof typeof SPECIAL_THREAD_IDS];
 
 /**
- * Threads whose web/mobile composer is disabled (spec/06 ## Composer policy):
- * Speakers is a read-only mirror. A human-typed `chat.input` from a
- * surface to one of these is rejected — surfaces must not be able to inject a
- * user turn that bypasses the channel's real ingress (voice device). Manager
- * is NOT read-only (its composer is fully enabled).
- */
-export const READ_ONLY_MIRROR_THREAD_IDS: ReadonlySet<string> = new Set([
-  SPECIAL_THREAD_IDS.speakers,
-]);
-
-/** True when `chatId` is a read-only mirror thread (Speakers). */
-export function isReadOnlyMirrorThread(chatId: string): boolean {
-  return READ_ONLY_MIRROR_THREAD_IDS.has(chatId);
-}
-
-/**
- * The reserved special threads (Manager / Speakers). These are
+ * The reserved special threads (the Manager). It is
  * bootstrapped by the host and are part of the install's fixed structure —
  * they cannot be deleted from a surface (spec/14 & spec/15: the "Delete chat"
  * action is hidden for special threads). The server enforces this regardless
@@ -280,7 +263,6 @@ export function isReadOnlyMirrorThread(chatId: string): boolean {
  */
 export const RESERVED_SPECIAL_THREAD_IDS: ReadonlySet<string> = new Set([
   SPECIAL_THREAD_IDS.manager,
-  SPECIAL_THREAD_IDS.speakers,
 ]);
 
 /** True when `chatId` is a reserved special thread that must not be deleted. */
@@ -295,6 +277,8 @@ export function isReservedSpecialThread(chatId: string): boolean {
  * the chatId (`thread_manager`) and the folder name (`manager`) are different
  * strings.
  */
+// `speakers` is the folder of the retired Speakers thread; installs that had it
+// still have the directory on disk and it must stay out of pickers.
 const SPECIAL_THREAD_FOLDER_BASENAMES: ReadonlySet<string> = new Set(['manager', 'speakers']);
 
 /**
@@ -312,7 +296,7 @@ const SPECIAL_THREAD_FOLDER_BASENAMES: ReadonlySet<string> = new Set(['manager',
  * but a relocated home gives `/daemon-home/threads/manager`, which has no dot
  * segment at all and is still patch's own bookkeeping.
  *
- * The match is the LAST TWO segments — `threads/<manager|speakers>` —
+ * The match is the LAST TWO segments — `threads/<manager|speakers>` (speakers: the retired thread's leftover folder) —
  * so a project of the user's own merely called `manager`, a directory called
  * `threads`, or something nested BELOW a thread dir is not one.
  */
@@ -337,7 +321,7 @@ export function isSpecialThreadFolder(folder: string): boolean {
  *
  * A folder is junk when it:
  *   - is a special thread's working dir by path (`isSpecialThreadFolder`) —
- *     Manager / Speakers, wherever the patch home happens to be;
+ *     the Manager, wherever the patch home happens to be;
  *   - has a dot-directory segment anywhere in its path (`.patch`, `.git`,
  *     `.cache`, …). On a default install this ALSO covers the thread dirs under
  *     `.patch/threads/*` — the source of the stray `/…/.patch/threads/manager`

@@ -83,9 +83,6 @@ function termRanges(text: string, terms: readonly string[]): [number, number][] 
 
 function sectionOf(row: ChatRow): ChatSearchSection {
   if (row.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
-  if (row.chatId === SPECIAL_THREAD_IDS.speakers) {
-    return 'channels';
-  }
   if (row.status === 'archived') return 'archived';
   if (isHidden(row)) return 'hidden';
   if (isSnoozed(row)) return 'snoozed';
@@ -156,8 +153,6 @@ export function sectionLabel(hit: Pick<ChatSearchHit, 'section' | 'folder'>): st
   switch (hit.section) {
     case 'manager':
       return 'Manager';
-    case 'channels':
-      return 'Channels';
     case 'pinned':
       return 'Pinned';
     case 'snoozed':

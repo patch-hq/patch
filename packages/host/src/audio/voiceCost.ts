@@ -13,7 +13,6 @@ import {
 import type { DirectCallUsage } from '@patch/wire';
 import { formatUsd, LOCAL_MODELS, voiceModelPrice, type LiveCallCost } from '@patch/wire/audio';
 import type { TtsBackendId } from '@patch/wire';
-import { ELEVENLABS_LIVE_MODEL } from './elevenlabs.js';
 
 /** Tokens one engine used, by kind, summed over the session. */
 export interface EngineTokens {
@@ -174,14 +173,16 @@ export function directSpeechCredits(speech: DirectCallSpeech): number {
 /** What a Local call's text to speech was asked to say and produced. */
 export interface CascadeSpeech {
   backend: TtsBackendId;
+  /** The model that spoke, where the price depends on it (ElevenLabs). */
+  model?: string;
   characters: number;
   audioSeconds: number;
 }
 
 /**
  * The dollars of a Local call's text to speech: Kokoro runs on the host and costs
- * nothing; OpenAI and Gemini by the audio they made; ElevenLabs, Deepgram and
- * DeepInfra by character.
+ * nothing; OpenAI and Gemini by the audio they made; ElevenLabs and Deepgram by
+ * character.
  */
 export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
   switch (speech.backend) {
@@ -191,9 +192,8 @@ export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
     case 'gemini':
       return ttsAudioUsd(speech.backend, speech.audioSeconds);
     case 'elevenlabs':
-      return speechCostUsd(ELEVENLABS_LIVE_MODEL, speech.characters);
+      return speech.model === undefined ? null : speechCostUsd(speech.model, speech.characters);
     case 'deepgram':
-    case 'deepinfra':
       return ttsCharacterUsd(speech.backend, speech.characters);
   }
 }
@@ -424,7 +424,6 @@ const ENGINE_NAMES: Record<string, string> = {
   'gemini-2.5-flash-native-audio-preview-12-2025': 'Gemini Flash',
   'gemini-3.1-flash-live-preview': 'Gemini 3.1 Flash',
   'gemini-3.8-live': 'Gemini 3.8',
-  'gemini-3.8-live-extended-thinking': 'Gemini Thinking',
   'gpt-realtime-2.1': 'OpenAI',
   'gpt-realtime-2.1-mini': 'OpenAI mini',
 };
@@ -507,12 +506,14 @@ export function callTotalUsd(c: CallCosting): number {
 }
 
 /**
- * Text-to-speech on ElevenLabs. The account is on the Starter plan, $5 for
- * 30,000 credits a month. Flash and Turbo models bill half a credit a
- * character, the others one. A model not in the table is `null` — price
- * unknown — never guessed (NO FALLBACK).
+ * Text-to-speech on ElevenLabs: $0.08 per 1,000 credits, the rate every plan's
+ * credits and pay-as-you-go top-ups convert at (https://elevenlabs.io/pricing/api,
+ * read 2026-12-02: v4, v3 and Multilingual v2 $0.08 per 1,000 characters, Flash
+ * and Turbo $0.04). Flash and Turbo models bill half a credit a character, the
+ * others one. A model not in the table is `null` — price unknown — never
+ * guessed (NO FALLBACK).
  */
-export const ELEVENLABS_USD_PER_CREDIT = 5 / 30_000;
+export const ELEVENLABS_USD_PER_CREDIT = 0.08 / 1_000;
 const ELEVENLABS_CREDITS_PER_CHAR: Record<string, number> = {
   eleven_flash_v2_5: 0.5,
   eleven_flash_v2: 0.5,
@@ -566,13 +567,10 @@ export function ttsAudioUsd(
 
 /**
  * Speech billed by the characters of text it reads, USD per character, read
- * 2026-12-02: Deepgram Aura-2 $0.030 per 1,000 (https://deepgram.com/pricing),
- * Kokoro on DeepInfra $0.99 per million (DeepInfra's model page for
- * hexgrad/Kokoro-82M).
+ * 2026-12-02: Deepgram Aura-2 $0.030 per 1,000 (https://deepgram.com/pricing).
  */
 export const TTS_USD_PER_CHARACTER = {
   deepgram: 0.03 / 1_000,
-  deepinfra: 0.99 / 1_000_000,
 } as const;
 
 export function ttsCharacterUsd(

@@ -167,8 +167,8 @@ mkdir -p "$DATA_DIR"
 #                            bot token) so /telegram/webhook + reply-routing live.
 #   TELEGRAM_ALLOWED_USER_ID register the allowed-user ingress filter (D1-3/D1-4).
 #   TELEGRAM_WEBHOOK_SECRET  make /api/telegram/webhook accept signed updates.
-#   PATCH_SPEAKERS_MOCK=1    record speakers-channel TTS notifies so D1-6 is
-#                            assertable without a physical voice device.
+#   PATCH_DEV_DIAG=1         mount the gated /internal/diag/* routes (voice-device
+#                            session, incoming call, permission request, voice inject).
 #   PATCH_JOBS_DIAG=1        mount the gated TD2 jobs seam
 #                            (POST /internal/diag/jobs/fire-cron {jobId}) so a
 #                            cron job's action can be fired synchronously instead
@@ -178,10 +178,10 @@ mkdir -p "$DATA_DIR"
 TELEGRAM_ALLOWED_USER_ID="${PATCH_DEV_TELEGRAM_ALLOWED_USER_ID:-424242}"
 TELEGRAM_WEBHOOK_SECRET="${PATCH_DEV_TELEGRAM_WEBHOOK_SECRET:-dev-telegram-webhook-secret}"
 
-# mock-check:allow dev box has no Telegram chat to post into and no speaker to talk to, so those two channels RECORD instead of send; both are exercised for real against the live server
+# mock-check:allow dev box has no Telegram chat to post into, so that channel RECORDS instead of sending; it is exercised for real against the live server
 PORT="$SERVER_PORT" HOST=127.0.0.1 PATCH_DATA_DIR="$DATA_DIR" \
   PATCH_INTERNAL_TOKEN="$INTERNAL_TOKEN" \
-  PATCH_TELEGRAM_MOCK=1 PATCH_SPEAKERS_MOCK=1 PATCH_JOBS_DIAG=1 \
+  PATCH_TELEGRAM_MOCK=1 PATCH_DEV_DIAG=1 PATCH_JOBS_DIAG=1 \
   TELEGRAM_ALLOWED_USER_ID="$TELEGRAM_ALLOWED_USER_ID" \
   TELEGRAM_WEBHOOK_SECRET="$TELEGRAM_WEBHOOK_SECRET" \
   nohup pnpm --filter @patch/server dev > "$SERVER_LOG" 2>&1 &
@@ -303,13 +303,12 @@ echo "                 PATCH_DAEMON_LOCAL_KEY=dev-local-key"
 echo "       e.g. PATCH_HOME=$CLI_HOME PATCH_DAEMON_SOCKET=$DAEMON_HOME/daemon.sock PATCH_DAEMON_LOCAL_KEY=dev-local-key node packages/cli/dist/index.js chats list --json"
 fi
 echo ""
-echo "   TD1 seams (dev-only): telegram-mock + speakers-recorder on"
+echo "   TD1 seams (dev-only): telegram-mock + diag routes on"
 echo "     webhook:  POST /api/telegram/webhook  (X-Telegram-Bot-Api-Secret-Token: $TELEGRAM_WEBHOOK_SECRET)"
 echo "     allowed user id: $TELEGRAM_ALLOWED_USER_ID"
 echo "     diag (X-Patch-Internal-Token: $INTERNAL_TOKEN):"
 echo "       GET  /internal/diag/telegram/sent"
-echo "       GET  /internal/diag/speakers/sent"
-echo "       POST /internal/diag/voice-device/transcript {deviceId,transcript}"
+echo "       POST /internal/diag/voice-device/session {deviceId,name,active}"
 echo "   TD2 seam (dev-only): jobs cron-fire on"
 echo "     diag (X-Patch-Internal-Token: $INTERNAL_TOKEN):"
 echo "       POST /internal/diag/jobs/fire-cron {jobId}   (fire a cron job now)"

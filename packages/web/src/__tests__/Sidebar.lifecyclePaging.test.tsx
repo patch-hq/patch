@@ -62,7 +62,6 @@ describe('Sidebar — lifecycle icon row: selected state', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setChannelsOpen(false);
     useUiStore.getState().setHiddenOpen(false);
     useUiStore.getState().setArchivedOpen(false);
     useUiStore.getState().setDeletedOpen(false);
@@ -110,7 +109,6 @@ describe('Sidebar — lifecycle sections: paged, load more on scroll', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setChannelsOpen(false);
     useUiStore.getState().setHiddenOpen(false);
     useUiStore.getState().setArchivedOpen(false);
     useUiStore.getState().setDeletedOpen(false);

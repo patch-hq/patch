@@ -9,7 +9,7 @@
 // suite. This is the cheap guard that makes it visible.
 
 import { describe, it, expect } from 'vitest';
-import { readdirSync, existsSync } from 'node:fs';
+import { readdirSync, existsSync, readFileSync } from 'node:fs';
 import { join, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,5 +52,21 @@ describe('android res/', () => {
     for (const sound of sounds) {
       expect(existsSync(join(RES, 'raw', basename(sound))), sound).toBe(true);
     }
+  });
+
+  // Same bare workflow: a permission added to app.config.ts never reaches the
+  // APK unless the checked-in manifest carries it too, and a missing one fails
+  // silently (an ungranted promotion just leaves the call notification
+  // collapsed on the lock screen).
+  it('declares every permission app.config.ts names in the manifest', async () => {
+    const { default: config } = await import('../app.config');
+    const expo = typeof config === 'function' ? config({ config: {} } as never) : config;
+    const permissions = expo.android?.permissions ?? [];
+    expect(permissions).toContain('POST_PROMOTED_NOTIFICATIONS');
+    const manifest = readFileSync(join(RES, '..', 'AndroidManifest.xml'), 'utf8');
+    const missing = permissions.filter(
+      (p) => !manifest.includes(`<uses-permission android:name="android.permission.${p}"/>`),
+    );
+    expect(missing).toEqual([]);
   });
 });

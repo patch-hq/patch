@@ -65,9 +65,8 @@ describe('handsFreeHint', () => {
 });
 
 describe('callChatName', () => {
-  it('names the special threads', () => {
+  it('names the special thread', () => {
     expect(callChatName('thread_manager', undefined)).toBe('Manager');
-    expect(callChatName('thread_speakers', undefined)).toBe('Speakers');
   });
 
   it('uses the chat title, or "Chat" before the row is known', () => {

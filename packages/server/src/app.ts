@@ -22,7 +22,6 @@ import {
   isOutboxEvent,
   signInQuestion,
   VoiceEndCallRequestEvent,
-  type ChatInputEvent,
   type NotifyEvent,
   type HealthzResponse,
   type WireEvent,
@@ -143,7 +142,6 @@ import { CallOrchestrator } from './notifications/call-orchestrator.js';
 import { deliverVoiceResult } from './notifications/voice-result.js';
 import { ChatCompletionNotifier } from './notifications/chat-complete.js';
 import { AwaitingPermissionNotifier } from './notifications/awaiting-permission.js';
-import { ReplyRouter } from './notifications/reply-router.js';
 import { registerNotificationRoutes } from './notifications/routes.js';
 import { NotificationLog } from './notifications/log.js';
 import { registerNotificationLogRoutes } from './notifications/log-routes.js';
@@ -157,11 +155,7 @@ import { registerPadRoutes } from './pads/routes.js';
 import { CaptureStore, registerCaptureRoutes } from './captures.js';
 import { registerBlobRoutes } from './blob-routes.js';
 import { registerTtsRoutes } from './tts-routes.js';
-import {
-  registerDevDiagRoutes,
-  registerJobsDiagRoutes,
-  InMemorySpeakersRecorder,
-} from './dev-diag.js';
+import { registerDevDiagRoutes, registerJobsDiagRoutes } from './dev-diag.js';
 import { ExpoPushBackend, sendExpoData } from './notifications/expo.js';
 import { startHandoverPush } from './view-position-push.js';
 
@@ -280,7 +274,6 @@ export interface BuiltApp {
   notificationRouter: NotificationRouter;
   notificationLog: NotificationLog;
   callOrchestrator: CallOrchestrator;
-  replyRouter: ReplyRouter;
   batchStore: BatchStore;
   batchNotifier: BatchNotifier;
   managerFinished: ManagerFinishedCollector;
@@ -1034,16 +1027,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
   app.addHook('onClose', async () => stopHandoverPush());
 
-  // DEV/TEST seam: record speakers-channel notifies so D1-6 (Speakers reply
-  // auto-routes TTS to the originating device) is assertable even when no real
-  // voice-device surface is connected. HARD-GATED off in production.
-  const speakersMockEnabled =
-    process.env.NODE_ENV !== 'production' && process.env['PATCH_SPEAKERS_MOCK'] === '1';
-  let speakersRecorder: InMemorySpeakersRecorder | undefined;
-  if (speakersMockEnabled) {
-    speakersRecorder = new InMemorySpeakersRecorder();
-    log.warn({}, 'PATCH_SPEAKERS_MOCK=1 — recording speakers TTS notifies (DEV/TEST ONLY)');
-  }
+  // DEV/TEST seam: the /internal/diag/* routes. HARD-GATED off in production.
+  const devDiagEnabled =
+    process.env.NODE_ENV !== 'production' && process.env['PATCH_DEV_DIAG'] === '1';
+  if (devDiagEnabled)
+    log.warn({}, 'PATCH_DEV_DIAG=1 — dev diagnostic routes enabled (DEV/TEST ONLY)');
 
   const notificationsDataDir = accountDir;
   // Voice devices (spec/16): the control route is mounted further down, but
@@ -1065,7 +1053,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       const until = chatRegistry.get(chatId)?.snoozedUntil ?? null;
       return until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now());
     },
-    ...(speakersRecorder ? { speakersRecorder } : {}),
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
   });
 
@@ -1102,12 +1089,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
   hostLink.onEvent((event) => batchNotifier.observe(event));
   batchNotifier.start();
-
-  const replyRouter = new ReplyRouter({
-    logger: log.child({ component: 'reply-router' }),
-    registry,
-    router: notificationRouter,
-  });
 
   const callOrchestrator = new CallOrchestrator({
     logger: log.child({ component: 'call-orchestrator' }),
@@ -1473,18 +1454,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       });
       return;
     }
-    void replyRouter.observeOutbound(event).catch(() => undefined);
   });
-
-  // Tap surface→host `chat.input` to capture source metadata for replies.
-  // We piggy-back on the hostLink.send path by wrapping it.
-  const originalSend = hostLink.send.bind(hostLink);
-  hostLink.send = (surfaceId: string, event: unknown): boolean => {
-    if ((event as { type?: string }).type === 'chat.input') {
-      replyRouter.observeInput(event as ChatInputEvent);
-    }
-    return originalSend(surfaceId, event as never);
-  };
 
   // Tear everything down on Fastify close so port-0 tests don't leak handles.
   app.addHook('onClose', async () => {
@@ -2654,11 +2624,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   // ---- DEV/TEST diagnostic seams for TD1 (special threads) ----
   // HARD-GATED: only mounted off-production AND when a dev seam was enabled
-  // (speakers recorder). Each route also requires the internalToken header.
+  // (PATCH_DEV_DIAG=1). Each route also requires the internalToken header.
   // Never reachable in a production deployment.
   if (
     process.env.NODE_ENV !== 'production' &&
-    speakersRecorder &&
+    devDiagEnabled &&
     opts.internalToken &&
     opts.internalToken.length >= 16
   ) {
@@ -2666,7 +2636,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       logger: log.child({ component: 'dev-diag' }),
       hostLink,
       internalToken: opts.internalToken,
-      speakersRecorder,
       idGenerator,
       callOrchestrator,
       wsHub,
@@ -3306,7 +3275,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     notificationRouter,
     notificationLog,
     callOrchestrator,
-    replyRouter,
     batchStore,
     batchNotifier,
     managerFinished,

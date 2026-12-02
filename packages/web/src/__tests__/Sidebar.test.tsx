@@ -92,26 +92,6 @@ function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
  * asserting on a count badge has to put one here; without it the counts are
  * `null` and no badge renders at all.
  */
-/** A Speakers thread that has been spoken to, so Channels is drawn. */
-function usedSpeakers(): void {
-  useChatStore.getState().hydrate([
-    {
-      chatId: 'thread_speakers',
-      hostId: 'd1',
-      permissionMode: 'bypassPermissions' as const,
-      name: 'speakers',
-      folder: '/home/tom/.patch/threads/speakers',
-      chatStatus: { state: 'idle', since: 0 },
-      status: 'active',
-      pinned: false,
-      pinnedAt: null,
-      disabled: false,
-      lastUpdated: 1,
-      preview: 'turn the kitchen lights off',
-    },
-  ]);
-}
-
 function seedCounts(overrides: Partial<Record<string, number>> = {}): void {
   useChatStore.getState().setSectionCounts({
     hidden: 0,
@@ -149,7 +129,6 @@ describe('Sidebar', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.setState({ hostOnline: true });
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setChannelsOpen(false);
     useUiStore.getState().setArchivedOpen(false);
     useUiStore.getState().setDeletedOpen(false);
     useUiStore.getState().setAttentionOnly(false);
@@ -189,13 +168,11 @@ describe('Sidebar', () => {
   // for the keyboard reading it (jsdom's navigator is not a Mac).
   it('the sidebar controls with chords name them in their tooltips', () => {
     useUiStore.setState({ sidebarCollapsed: false });
-    usedSpeakers();
     renderInRouter();
     expect(screen.getByTestId('sidebar-collapse').getAttribute('title')).toBe(
       'Collapse sidebar (Ctrl+/)',
     );
     expect(screen.getByTestId('new-chat-fab').getAttribute('title')).toBe('Ctrl+N');
-    expect(screen.getByTestId('channels-toggle').getAttribute('title')).toBe('Ctrl+2');
     expect(screen.getByTestId('archived-toggle').getAttribute('title')).toBe(
       'Archived (Ctrl+Shift+A)',
     );
@@ -733,51 +710,6 @@ describe('Sidebar', () => {
     const row = screen.getByTestId('chat-row-thread_manager');
     expect(row.getAttribute('title')).toBe(row.querySelector('.name')?.textContent);
     expect(row.getAttribute('title')).not.toContain('—');
-  });
-
-  it('puts Speakers in a Channels section collapsed by default, not in folders', () => {
-    usedSpeakers();
-    renderInRouter();
-    // Collapsed by default — channel rows not rendered yet.
-    expect(screen.queryByTestId('channels-list')).not.toBeInTheDocument();
-    // Speakers must NOT appear as a regular folder chat row.
-    expect(screen.queryByTestId('chat-row-thread_speakers')).not.toBeInTheDocument();
-    // Expand → the channel row appears inside the Channels section.
-    fireEvent.click(screen.getByTestId('channels-toggle'));
-    expect(screen.getByTestId('channels-list')).toBeInTheDocument();
-    expect(screen.getByTestId('channel-row-thread_speakers')).toBeInTheDocument();
-  });
-
-  it('shows a "🎙 <name>" device pill on the Speakers row when a device is mid-session', async () => {
-    usedSpeakers();
-    // No active device yet → no pill.
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('channels-toggle'));
-    expect(screen.queryByTestId('channel-device-pill-thread_speakers')).not.toBeInTheDocument();
-
-    // A device.session active event populates the store → pill appears.
-    act(() => {
-      useVoiceStore.getState().setDeviceSession('dev-kitchen', 'kitchen', true);
-    });
-    const pill = await screen.findByTestId('channel-device-pill-thread_speakers');
-    expect(pill).toBeInTheDocument();
-    expect(pill).toHaveTextContent('🎙 kitchen');
-
-    // Session end clears it.
-    act(() => {
-      useVoiceStore.getState().setDeviceSession('dev-kitchen', 'kitchen', false);
-    });
-    expect(screen.queryByTestId('channel-device-pill-thread_speakers')).not.toBeInTheDocument();
-  });
-
-  it('renders the device pill even before the Speakers thread is registered', () => {
-    // The pill must show whenever a device is mid-session, regardless of whether
-    // the host has registered the Speakers special thread yet (spec/16 §v1).
-    useVoiceStore.getState().setDeviceSession('dev-bedroom', 'bedroom', true);
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('channels-toggle'));
-    const pill = screen.getByTestId('channel-device-pill-thread_speakers');
-    expect(pill).toHaveTextContent('🎙 bedroom');
   });
 
   it('groups pinned chats above folders', () => {
@@ -1407,15 +1339,12 @@ describe('Sidebar', () => {
   });
 
   it('archive-all-in-project never archives a special thread sharing the folder', async () => {
-    useChatStore.getState().hydrate([
-      rowFixture({ chatId: 'sp1', folder: '/home/tom/projects/spec', lastUpdated: 3 }),
-      rowFixture({
-        chatId: SPECIAL_THREAD_IDS.speakers,
-        folder: '/home/tom/projects/spec',
-        lastUpdated: 2,
-      }),
-      rowFixture({ chatId: 'thread_manager', folder: '/home/tom/projects/spec', lastUpdated: 1 }),
-    ]);
+    useChatStore
+      .getState()
+      .hydrate([
+        rowFixture({ chatId: 'sp1', folder: '/home/tom/projects/spec', lastUpdated: 3 }),
+        rowFixture({ chatId: 'thread_manager', folder: '/home/tom/projects/spec', lastUpdated: 1 }),
+      ]);
     const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-all-/home/tom/projects/spec'));
@@ -1423,7 +1352,6 @@ describe('Sidebar', () => {
     await vi.waitFor(() => {
       expect(useChatStore.getState().chats['sp1']?.status).toBe('archived');
     });
-    expect(useChatStore.getState().chats[SPECIAL_THREAD_IDS.speakers]?.status).toBe('active');
     expect(useChatStore.getState().chats['thread_manager']?.status).toBe('active');
     expect(archiveSpy).toHaveBeenCalledTimes(1);
     expect(archiveSpy).toHaveBeenCalledWith('sp1', true);
@@ -1496,7 +1424,7 @@ describe('Sidebar', () => {
         lastUpdated: 1,
       }),
       rowFixture({
-        chatId: SPECIAL_THREAD_IDS.speakers,
+        chatId: SPECIAL_THREAD_IDS.manager,
         folder: '/home/tom/projects/snz',
         lastUpdated: 4,
       }),
@@ -1510,7 +1438,7 @@ describe('Sidebar', () => {
     expect(useChatStore.getState().chats['s1']?.snoozedUntil).toBe(expected);
     expect(useChatStore.getState().chats['s2']?.snoozedUntil).toBe(expected);
     expect(useChatStore.getState().chats['s3']?.snoozedUntil).toBe(expected);
-    expect(useChatStore.getState().chats[SPECIAL_THREAD_IDS.speakers]?.snoozedUntil).toBeNull();
+    expect(useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.snoozedUntil).toBeNull();
     // One set id for the whole project, so its Back state clears together.
     const setIds = snoozeSpy.mock.calls.map((c) => c[2]);
     expect(setIds[0]).toEqual(expect.any(String));
@@ -1519,7 +1447,7 @@ describe('Sidebar', () => {
     expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0]);
     expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0]);
     expect(snoozeSpy).not.toHaveBeenCalledWith(
-      SPECIAL_THREAD_IDS.speakers,
+      SPECIAL_THREAD_IDS.manager,
       expect.anything(),
       expect.anything(),
     );
@@ -1845,13 +1773,6 @@ describe('Sidebar', () => {
     }
   });
 
-  it('Channels is not drawn until a channel has been used', () => {
-    renderInRouter();
-    expect(screen.queryByTestId('channels-toggle')).toBeNull();
-    act(() => usedSpeakers());
-    expect(screen.getByTestId('channels-toggle')).toBeInTheDocument();
-  });
-
   // spec/14 §6: the count is what tells the user whether opening a section is
   // worth the vertical space it takes, so it has to be there BEFORE the click —
   // in the icon's tooltip, since the icon row draws no text of its own. The
@@ -1899,20 +1820,6 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('snoozed-toggle')).toHaveAttribute('title', 'Snoozed');
     expect(screen.getByTestId('deleted-toggle')).toHaveAttribute('title', 'Deleted');
     expect(screen.getByTestId('automations-toggle')).toHaveAttribute('title', 'Automations');
-  });
-
-  // spec/14 §5: Channels sits in the same collapsed set, and its size is known
-  // client-side — the special-thread rows are always listed. The assertion is
-  // against the rows the section actually draws, not a literal, so a third
-  // channel would fail here rather than silently under-report.
-  it('Channels carries a count while collapsed, matching the rows it expands to', () => {
-    usedSpeakers();
-    renderInRouter();
-    const badge = screen.getByTestId('channels-count');
-    expect(badge).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('channels-toggle'));
-    const rows = screen.getByTestId('channels-list').querySelectorAll('.ch-row');
-    expect(badge).toHaveTextContent(String(rows.length));
   });
 
   it('archived section: a populated section counts its rows and has no search field of its own', () => {
@@ -1975,46 +1882,6 @@ describe('Sidebar', () => {
     useChatStore.getState().setActiveChat('active1');
     renderInRouter({ path: '/chats/active1' });
     const rowEl = screen.getByTestId('chat-row-active1');
-    expect(rowEl.className).toContain('active');
-    expect(rowEl.className).toContain('is-read');
-  });
-
-  it('marks the active channel row (Speakers) with the "active" class, even before it has loaded', () => {
-    useChatStore.getState().setActiveChat('thread_speakers');
-    renderInRouter({ path: '/chats/thread_speakers' });
-    fireEvent.click(screen.getByTestId('channels-toggle'));
-    const rowEl = screen.getByTestId('channel-row-thread_speakers');
-    expect(rowEl.className).toContain('active');
-  });
-
-  it('marks a loaded, active, read channel row with both "active" and "is-read"', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'thread_speakers',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'speakers',
-        folder: '/home/tom/.patch/threads/speakers',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 1,
-      },
-    ]);
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'thread_speakers',
-      role: 'assistant',
-      content: 'hi',
-      seq: 2,
-    });
-    useChatStore.getState().markRead('thread_speakers');
-    useChatStore.getState().setActiveChat('thread_speakers');
-    renderInRouter({ path: '/chats/thread_speakers' });
-    fireEvent.click(screen.getByTestId('channels-toggle'));
-    const rowEl = screen.getByTestId('channel-row-thread_speakers');
     expect(rowEl.className).toContain('active');
     expect(rowEl.className).toContain('is-read');
   });
@@ -2563,19 +2430,6 @@ describe('Sidebar', () => {
         disabled: false,
         lastUpdated: 1,
       },
-      {
-        chatId: 'thread_speakers',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'speakers',
-        folder: '/home/tom/.patch/threads/speakers',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 1,
-      },
     ]);
     renderInRouter();
     // Rendered exactly once (the top slot), never duplicated elsewhere.
@@ -2583,9 +2437,6 @@ describe('Sidebar', () => {
     // No Recent-folders entry for the special-thread folders (E2 + E6).
     expect(
       screen.queryByTestId('recent-folder-/home/tom/.patch/threads/manager'),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId('recent-folder-/home/tom/.patch/threads/speakers'),
     ).not.toBeInTheDocument();
     // In fact, with only special threads present, there are no recent folders.
     expect(screen.queryByTestId('recent-folders')).not.toBeInTheDocument();

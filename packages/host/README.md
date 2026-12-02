@@ -440,20 +440,11 @@ Both tools wrap dedicated UDS endpoints (`/internal/notify`, `/internal/call`).
 
 ### Special threads (spec/06)
 
-On boot the host ensures two folders + chat_state entries exist:
+On boot the host ensures the manager folder + chat_state entry exist:
 
 - `<daemon-cwd>/.patch/threads/manager/CLAUDE.md` (user-editable; pinned)
-- `<daemon-cwd>/.patch/threads/speakers/CLAUDE.md`
 
 An empty `CLAUDE.md` is created at first boot (only when missing) and is
 **never overwritten** afterwards — patch defines role via the user's own
 `CLAUDE.md` content, not a runtime system prompt or shipped default. The
 user populates it; subsequent host restarts leave their edits intact.
-
-### Broadcast sidecar
-
-When a chat fires `patch_notify(channel='speakers')`, the host
-appends a JSONL line to `<thread folder>/broadcasts.jsonl`. On the **next user
-reply** to that thread, the host prepends a "Broadcast digest" note listing
-recent broadcasts (relative timestamps) before invoking the SDK, recorded as its own `chat.note` entry. After the
-agent commits its response, the sidecar is flushed.

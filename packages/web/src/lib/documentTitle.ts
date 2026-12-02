@@ -26,7 +26,7 @@ const BASE_TITLE = 'patch';
  * `<chat name> — <folder> — patch` (the name is dropped when blank), so a
  * window-title logger can tell which chat is open. The title for the active chat's workspace, or the plain base title where
  * there is no workspace to show: no active chat (empty state, Settings, Jobs,
- * …), a special thread (Manager/Speakers, which have no folder by
+ * …), a special thread (Manager, which have no folder by
  * definition), or a chat whose folder resolves to nothing real. This is a
  * legitimate default state, not a masked failure — `folderLabel` itself is
  * NO-FALLBACK about an unknown folder on a chat that should have one; a

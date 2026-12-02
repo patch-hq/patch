@@ -118,13 +118,12 @@ reached from the phone icons in a chat's header.
 
 ## H. Long-press launcher shortcuts
 
-1.  From the Android launcher, long-press the patch icon. - Expect: shortcuts: `Manager voice note`, `New chat`, `Open
-Speakers`. Wired via the `android.app.shortcuts` manifest meta-data +
+1.  From the Android launcher, long-press the patch icon. - Expect: shortcuts: `Manager voice note`, `New chat`. Wired via the `android.app.shortcuts` manifest meta-data +
     `res/xml/shortcuts.xml`, installed by the `withConnectionService`
     Expo config plugin. Each launches `MainActivity` with a `patch://`
     deep link that `app/_layout.tsx` resolves (`Manager voice note`
     opens the global voice-note overlay; `New chat` opens the new-chat
-    folder picker; `Open Speakers` deep-links the Speakers thread).
+    folder picker).
 
 ## Sign-off
 

@@ -5,7 +5,7 @@
 // Each provider says it differently: ElevenLabs Agents closes the socket with
 // code 3000 ("the agent is not available") and its HTTP API answers
 // `quota_exceeded`; OpenAI answers `insufficient_quota`; Gemini answers
-// `RESOURCE_EXHAUSTED`; Deepgram and DeepInfra answer 402. A refusal that is only a rate limit (a busy minute) is
+// `RESOURCE_EXHAUSTED`; Deepgram answers 402. A refusal that is only a rate limit (a busy minute) is
 // not a limit here: it is not "out of credits", and saying so would be false.
 
 import { providerLimitMessage, type HostVoiceLimit, type LimitedProvider } from '@patch/wire';
@@ -28,12 +28,14 @@ const QUOTA_TEXT: Record<LimitedProvider, RegExp> = {
   elevenlabs:
     /quota_exceeded|exceeds your quota|insufficient credits|character limit|out of credits/i,
   openai: /insufficient_quota|exceeded your current quota/i,
-  gemini: /RESOURCE_EXHAUSTED|exceeded your current quota|quota exceeded/i,
+  gemini: /RESOURCE_EXHAUSTED|exceeded your current quota|quota exceeded|prepayment credits/i,
   anthropic: /credit balance is too low/i,
   groq: /insufficient_quota|exceeded your current quota|quota exceeded/i,
   deepgram: /insufficient credits|not have enough credits|out of credits/i,
-  deepinfra: /insufficient balance|out of credits|add credits|balance is too low/i,
 };
+
+/** How Gemini names the per-model quota a refusal hit (`Quota exceeded for metric: …, limit: 15, model: …`). */
+const GEMINI_RATE_QUOTA = /quota exceeded for metric/i;
 
 /**
  * The limit a provider's refusal means, or null when it is any other failure.
@@ -45,11 +47,15 @@ export function providerLimitFrom(
   failure: ProviderFailure,
 ): HostVoiceLimit | null {
   if (provider === 'elevenlabs' && failure.wsCode === 3000) return { provider };
-  // Deepgram and DeepInfra refuse an account with nothing left to spend with 402 Payment Required.
-  if ((provider === 'deepgram' || provider === 'deepinfra') && failure.status === 402) {
+  // Deepgram refuses an account with nothing left to spend with 402 Payment Required.
+  if (provider === 'deepgram' && failure.status === 402) {
     return { provider };
   }
   const said = `${failure.errorCode ?? ''} ${failure.text ?? ''}`;
+  // Gemini answers RESOURCE_EXHAUSTED for a busy minute, a spent daily allowance and a model
+  // its plan does not include (`limit: 0`) alike, naming the quota it hit: none of those is
+  // the account out of credits, and each is about one model, not every Gemini feature.
+  if (provider === 'gemini' && GEMINI_RATE_QUOTA.test(said)) return null;
   return QUOTA_TEXT[provider].test(said) ? { provider } : null;
 }
 

@@ -577,8 +577,7 @@ export interface HostOptions {
   sessionStoreRoot?: string;
   /**
    * Hook called at the start of every `sendInput` to optionally prepend
-   * harness context (e.g. the broadcast note for special threads,
-   * spec/06 + spec/09). Returns the (possibly-rewritten) message that should
+   * harness context (e.g. the meeting-mode panel). Returns the (possibly-rewritten) message that should
    * be passed to the SDK.
    */
   preprocessInput?: (req: SendInputOptions) => string | undefined;
@@ -1805,7 +1804,7 @@ export class UnknownModelError extends Error {
  * A `chat.model_request` named a model of another provider (spec/04 § Model,
  * § Provider switches). A chat keeps one provider for its life: a switch
  * starts a new chat linked to this one, drafted by the server. The chat stays
- * on the model it was on. The Manager and Speakers are the exception: they
+ * on the model it was on. The Manager are the exception: they
  * change provider in place, on a fresh session (spec/06).
  */
 export class ProviderSwitchNeedsNewChatError extends Error {
@@ -8120,8 +8119,8 @@ export class Daemon {
         goalTrigger,
       );
       // Only signal turn-commit when the agent actually produced a response.
-      // spec/09 ## Broadcast context ## Flush: a failed agent invocation (SDK
-      // error, OAuth gap, folder/session preflight) does NOT flush the sidecar.
+      // A failed agent invocation (SDK error, OAuth gap, folder/session
+      // preflight) is not a commit.
       if (committed) this.opts.onTurnCommitted?.(chatId);
       await this.drainQueue(chatId);
     } finally {
@@ -10919,7 +10918,7 @@ export class Daemon {
     // A chat that was hydrated from disk but has never emitted a single event
     // (`nextSeq === 0`) has never had a turn — it lost no context, so its first
     // query is a legitimate fresh start (resume undefined is correct). This is
-    // the normal case for special threads (Manager/Speakers): they are
+    // the normal case for special threads (Manager): they are
     // bootstrapped into meta.json on first boot, persist across host
     // restarts, and may receive their very first user turn only after a
     // restart. Guarding those with `claude_session_missing` would make the
@@ -17068,7 +17067,7 @@ export class Daemon {
   }
 
   /**
-   * Put the Manager and Speakers on the account's `specialThreadModel`
+   * Put the Manager on the account's `specialThreadModel`
    * (Settings → Manager; spec/06 § Session rotation). Each thread already on it
    * is left alone; the rest switch like any mid-chat model change, from their
    * next turn. A model this host does not offer is refused, naming it.

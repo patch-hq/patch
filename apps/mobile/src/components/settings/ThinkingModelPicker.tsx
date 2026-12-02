@@ -33,7 +33,7 @@ function GroupModels({
           selected={chosen.provider === group.provider ? chosen.id : undefined}
           labelOf={(id) => {
             const m = byId.get(id)!;
-            return m.offered ? m.label : `${m.label} (no longer offered)`;
+            return m.unavailable === undefined ? m.label : `${m.label} (unavailable)`;
           }}
           testIDPrefix={`voice-local-model-${group.provider}`}
           labelPrefix={`${group.label} model`}

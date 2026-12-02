@@ -60,13 +60,6 @@ export const PROBES: Record<ProviderKeyId, Probe[]> = {
       headers: (key) => ({ Authorization: `Token ${key}` }),
     },
   ],
-  deepinfra: [
-    {
-      feature: 'Kokoro speech',
-      url: 'https://api.deepinfra.com/v1/me',
-      headers: bearer,
-    },
-  ],
   assemblyai: [
     {
       feature: 'Meeting transcription',

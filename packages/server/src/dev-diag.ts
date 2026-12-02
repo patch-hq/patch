@@ -1,57 +1,25 @@
-// DEV/TEST-ONLY diagnostic seams for the special-threads (D1) e2e tests.
+// DEV/TEST-ONLY diagnostic seams for the e2e tests.
 //
-// These routes exist ONLY to make TD1's encoded behaviours exercisable against
-// the dev stack where there is no physical voice device to stream real audio.
-// They are:
-//
-//   POST /internal/diag/voice-device/transcript
-//       Inject a voice-device transcript into the Speakers thread, tagged with
-//       a deviceId (e.g. 'kitchen') — stands in for a physical HA Voice PE unit
-//       streaming audio. Mirrors routeVoiceDeviceTranscript().  (D1-6 ingress)
-//
-//   GET  /internal/diag/speakers/sent
-//       Read the SpeakersTtsRecorder's recorded speakers-channel notifies — so
-//       a test can assert the Speakers thread's direct reply auto-routed as TTS
-//       to the originating device.  (D1-6)
+// These routes exist ONLY to make encoded behaviours exercisable against the
+// dev stack, where there is no physical voice device or real call to drive.
 //
 // HARD GATE: registerDevDiagRoutes is only ever called from app.ts when
-//   process.env.NODE_ENV !== 'production'  AND  a dev seam flag is set.
+//   process.env.NODE_ENV !== 'production'  AND  PATCH_DEV_DIAG=1.
 // Every route additionally requires the X-Patch-Internal-Token header to match
 // the server's internalToken, so even in dev these are not openly callable.
 
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import type { SpeakersTtsRecorder } from './notifications/router.js';
 import type { HostLink } from './host-link.js';
-import { routeVoiceDeviceTranscript } from './notifications/routes.js';
 import type { CronScheduler } from './jobs/cron.js';
 import type { CallOrchestrator } from './notifications/call-orchestrator.js';
 import type { WsHub } from './ws-hub.js';
-
-export interface SpeakersTtsRecord {
-  ts: number;
-  chatId: string;
-  deviceId?: string;
-  message: string;
-}
-
-/** In-memory recorder for speakers-channel notifies (dev/test only). */
-export class InMemorySpeakersRecorder implements SpeakersTtsRecorder {
-  private readonly entries: SpeakersTtsRecord[] = [];
-  record(entry: SpeakersTtsRecord): void {
-    this.entries.push(entry);
-  }
-  recorded(): readonly SpeakersTtsRecord[] {
-    return this.entries;
-  }
-}
 
 export interface DevDiagDeps {
   logger: Logger;
   hostLink: HostLink;
   internalToken: string;
-  speakersRecorder?: InMemorySpeakersRecorder;
   idGenerator?: () => string;
   /**
    * Call orchestrator — drives the agent-initiated incoming-call path (G5-10).
@@ -64,13 +32,6 @@ export interface DevDiagDeps {
   callOrchestrator?: CallOrchestrator;
   wsHub?: WsHub;
 }
-
-const TranscriptBody = z
-  .object({
-    deviceId: z.string().min(1).max(64),
-    transcript: z.string().min(1).max(8192),
-  })
-  .strict();
 
 const DeviceSessionBody = z
   .object({
@@ -128,34 +89,12 @@ export function registerDevDiagRoutes(app: FastifyInstance, deps: DevDiagDeps): 
   const auth = (token: unknown): boolean =>
     typeof token === 'string' && token.length > 0 && token === deps.internalToken;
 
-  app.post('/internal/diag/voice-device/transcript', async (req, reply) => {
-    if (!auth(req.headers['x-patch-internal-token'])) {
-      return reply.code(401).send({ error: 'bad internal token' });
-    }
-    const parsed = TranscriptBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-    }
-    routeVoiceDeviceTranscript({
-      deviceId: parsed.data.deviceId,
-      transcript: parsed.data.transcript,
-      hostLink: deps.hostLink,
-      ...(deps.idGenerator ? { idGenerator: deps.idGenerator } : {}),
-    });
-    deps.logger.info(
-      { deviceId: parsed.data.deviceId, len: parsed.data.transcript.length },
-      'dev-diag: injected voice-device transcript into speakers thread',
-    );
-    return reply.code(202).send({ ok: true });
-  });
-
   // POST /internal/diag/voice-device/session { deviceId, name, active }
   //   Simulate a physical voice device opening (active:true) or closing
   //   (active:false) an audio session on the host. Injects the same
   //   account-scoped `device.session` wire event the real host emits
   //   (packages/host audio server `onDeviceSession`), so the server fans it
-  //   out to surfaces and the web Speakers row shows the "🎙 <name>" pill
-  //   (spec/14 ## Sidebar). Mock-stack stand-in for a real HA Voice PE unit.
+  //   out to surfaces. Mock-stack stand-in for a real HA Voice PE unit.
   app.post('/internal/diag/voice-device/session', async (req, reply) => {
     if (!auth(req.headers['x-patch-internal-token'])) {
       return reply.code(401).send({ error: 'bad internal token' });
@@ -271,16 +210,6 @@ export function registerDevDiagRoutes(app: FastifyInstance, deps: DevDiagDeps): 
       'dev-diag: injected utterance into open voice session',
     );
     return reply.code(202).send({ ok: true });
-  });
-
-  app.get('/internal/diag/speakers/sent', async (req, reply) => {
-    if (!auth(req.headers['x-patch-internal-token'])) {
-      return reply.code(401).send({ error: 'bad internal token' });
-    }
-    if (!deps.speakersRecorder) {
-      return reply.code(503).send({ error: 'speakers recorder not configured' });
-    }
-    return reply.code(200).send({ sent: deps.speakersRecorder.recorded() });
   });
 }
 

@@ -1,5 +1,5 @@
 // Settings → Manager: account-wide preferences for the Manager and the
-// Manager/Speakers threads (spec/14 § `/settings` details — Manager,
+// Manager threads (spec/14 § `/settings` details — Manager,
 // spec/06 § Session rotation). Account-wide, not per host or surface: the loops
 // that act on them run on the server, so they are read from and written back
 // to it.
@@ -262,7 +262,7 @@ export function ManagerPage(): JSX.Element {
           always-on threads, not ad-hoc spawns — and grew out of a real
           incident: Manager sat on `claude-opus-5` for 18 days without a single
           auto-compaction, running ~750k cached tokens a turn. */}
-      <Group label="Manager and Speakers threads" testid="settings-special-threads">
+      <Group label="Manager thread" testid="settings-special-threads">
         <Row
           title="Model"
           sub={
@@ -281,7 +281,7 @@ export function ManagerPage(): JSX.Element {
         >
           <select
             id="special-thread-model"
-            aria-label="Manager and Speakers model"
+            aria-label="Manager model"
             value={preferences.specialThreadModel}
             disabled={!loaded}
             data-testid="special-thread-model"

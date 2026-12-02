@@ -283,7 +283,6 @@ describe('AppShell', () => {
       pendingDiffByChat: {},
       fileDiff: null,
       filePickerOpen: false,
-      channelsOpen: false,
       archivedOpen: false,
       cheatSheetOpen: false,
       errors: [],
@@ -925,12 +924,6 @@ describe('AppShell', () => {
     expect(head.compareDocumentPosition(expand) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('⌘2 toggles Channels', async () => {
-    await renderShell('/');
-    fireEvent.keyDown(window, { key: '2', metaKey: true });
-    expect(useUiStore.getState().channelsOpen).toBe(true);
-  });
-
   it('⌘⇧A toggles Archived', async () => {
     await renderShell('/');
     fireEvent.keyDown(window, { key: 'a', metaKey: true, shiftKey: true });
@@ -1133,7 +1126,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('eligible-chat'));
   });
 
-  it('⌘⇧↑/⌘⇧↓ with no eligible folders (only Manager/Speakers/pinned) is a no-op', async () => {
+  it('⌘⇧↑/⌘⇧↓ with no eligible folders (only Manager/pinned) is a no-op', async () => {
     // `/` with a Manager chat known redirects straight to it (IndexRedirect),
     // so activeChatId is already 'thread_manager' by the time the shortcut
     // fires — assert it stays there (unchanged), since Manager itself is

@@ -453,7 +453,7 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
 
 /**
  * The chat models the setup's choice is written to: what new chats, jobs and
- * the Manager and Speakers start on. All follow the choice made here.
+ * the Manager start on. All follow the choice made here.
  */
 const CHAT_MODEL_SETTINGS = ['jobDefaultModel', 'specialThreadModel'] as const;
 

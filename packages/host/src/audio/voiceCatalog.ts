@@ -9,6 +9,8 @@
 // sends `host.voice_catalog_refresh`. A failed read is reported with its
 // reason, never as an empty list.
 
+import { chatModel, CascadeModelError } from './cascade-model.js';
+import { ProviderLimitError } from './providerLimits.js';
 import {
   CATALOG_PROVIDER_LABEL,
   CatalogProvider,
@@ -24,6 +26,7 @@ import {
   type KeyedLocalProvider,
   type LocalSetup,
   type CatalogItem,
+  type UnavailableItem,
   type VoiceAgentSetting,
   type VoiceCatalog,
   type VoiceCatalogEntry,
@@ -294,29 +297,134 @@ async function elevenLabsCatalog(
 const documented = (names: readonly string[]): CatalogItem[] =>
   names.map((n) => ({ id: n, label: n }));
 
-/** One read of a provider. Throws with the provider's own reason. */
+/**
+ * Why a refusal means the model can never run a call on this account, or null
+ * when it says nothing about the model: a busy minute, an outage, a timeout, or
+ * the account out of credits (which every model of the provider shares, and the
+ * call itself says). Permanent: the provider does not know the model, has closed
+ * it to this account, rejects the request a call makes of it, or gives this
+ * account's plan none of it (`limit: 0`).
+ */
+export function permanentRefusal(err: unknown): string | null {
+  if (err instanceof ProviderLimitError || !(err instanceof CascadeModelError)) return null;
+  const r = err.refusal;
+  if (r === undefined) return null;
+  const said = r.said || `HTTP ${r.status}`;
+  if (r.status === 400 || r.status === 403 || r.status === 404) return said;
+  if (r.status === 429 && /\blimit: 0\b/.test(r.said)) {
+    return `This account's plan includes none of it. ${said.split('\n')[0]}`;
+  }
+  return null;
+}
+
+/** How long a test request may take before it is counted as a busy model, not a refusal. */
+export const PROBE_TIMEOUT_MS = 20_000;
+/** Test requests in flight at once per provider. */
+const PROBE_CONCURRENCY = 4;
+
+/** One short turn, asked exactly as a call asks it; the reason it cannot run a call, or null. */
+export type LocalModelProbe = (provider: KeyedLocalProvider, id: string) => Promise<string | null>;
+
+/** The probe a host runs: the call's own text model (`chatModel`), stopped at its first word. */
+export function callModelProbe(
+  key: string,
+  fetchImpl: CatalogFetch,
+  endpoint?: string,
+): LocalModelProbe {
+  return async (provider, id) => {
+    const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+    const model = chatModel({
+      provider,
+      model: id,
+      reasoningEffort: LOCAL_MODELS.find((m) => m.provider === provider && m.id === id)
+        ?.reasoningEffort,
+      apiKey: key,
+      fetchImpl: (endpoint === undefined
+        ? fetchImpl
+        : (url: string, init: RequestInit) =>
+            fetchImpl(`${endpoint}${new URL(url).pathname}`, init)) as typeof fetch,
+    });
+    try {
+      for await (const ev of model.stream({
+        messages: [{ role: 'user', content: 'Say OK.' }],
+        tools: [],
+        signal,
+      })) {
+        if (ev.type === 'text' && /^\s*<thought>/.test(ev.delta)) {
+          return 'It answers with its reasoning as text, which a call would read aloud.';
+        }
+        if (ev.type !== 'usage') return null;
+      }
+      return null;
+    } catch (err) {
+      return permanentRefusal(err);
+    }
+  };
+}
+
+/** Splits a provider's listed chat models into those a call can use and those it refused for good. */
+async function probeLocalModels(
+  provider: KeyedLocalProvider,
+  listed: CatalogItem[],
+  probe: LocalModelProbe,
+): Promise<{ localModels: CatalogItem[]; unavailableLocalModels: UnavailableItem[] }> {
+  const reasons: (string | null)[] = new Array<string | null>(listed.length).fill(null);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < listed.length) {
+      const i = next++;
+      reasons[i] = await probe(provider, listed[i]!.id);
+    }
+  };
+  await Promise.all(Array.from({ length: PROBE_CONCURRENCY }, worker));
+  return {
+    localModels: listed.filter((_, i) => reasons[i] === null),
+    unavailableLocalModels: listed.flatMap((m, i) =>
+      reasons[i] === null ? [] : [{ ...m, reason: reasons[i]! }],
+    ),
+  };
+}
+
+/** One read of a provider, its Local chat models each tried once. Throws with the provider's own reason. */
 export async function readVoiceCatalog(
   provider: CatalogProvider,
   key: string,
-  opts: { fetchImpl?: CatalogFetch; endpoints?: Partial<CatalogEndpoints> } = {},
+  opts: {
+    fetchImpl?: CatalogFetch;
+    endpoints?: Partial<CatalogEndpoints>;
+  } = {},
 ): Promise<Omit<VoiceCatalogEntry, 'at' | 'error'>> {
   const fetchImpl = opts.fetchImpl ?? (fetch as CatalogFetch);
   const base = { ...CATALOG_ENDPOINTS, ...opts.endpoints }[provider];
+  const tried = async <T extends { localModels?: CatalogItem[] }>(
+    p: KeyedLocalProvider,
+    read: T,
+  ): Promise<T> => ({
+    ...read,
+    ...(await probeLocalModels(
+      p,
+      read.localModels ?? [],
+      callModelProbe(key, fetchImpl, opts.endpoints?.[p]),
+    )),
+  });
   if (provider === 'gemini') {
-    return { ...(await geminiModels(fetchImpl, key, base)), voices: documented(GEMINI_VOICES) };
+    return tried('gemini', {
+      ...(await geminiModels(fetchImpl, key, base)),
+      voices: documented(GEMINI_VOICES),
+    });
   }
   if (provider === 'openai') {
-    return {
+    return tried('openai', {
       ...(await openaiModels(fetchImpl, key, base)),
       voices: documented(OPENAI_VOICES),
       speechVoices: documented(OPENAI_TTS_VOICES),
-    };
+    });
   }
   if (provider === 'groq') {
-    return groqModels(fetchImpl, key, base);
+    return tried('groq', await groqModels(fetchImpl, key, base));
   }
   if (provider === 'anthropic') {
-    return { localModels: await anthropicLocalModels(fetchImpl, key, base) };
+    return tried('anthropic', { localModels: await anthropicLocalModels(fetchImpl, key, base) });
   }
   return elevenLabsCatalog(fetchImpl, key, base);
 }
@@ -391,10 +499,12 @@ function localChoiceRefusal(
   if (provider === SUBSCRIPTION_PROVIDER) {
     return LOCAL_MODELS.some((m) => m.provider === provider && m.id === id)
       ? null
-      : `The Local voice agent's model ${id} is not offered on the Claude subscription. Choose another in Settings → Voice calls.`;
+      : `The saved Thinking model, ${id}, is not offered on the Claude subscription. Choose another in Settings → Voice calls → Thinking model.`;
   }
   if (catalog?.localModels !== undefined && !catalog.localModels.some((m) => m.id === id)) {
-    return `The Local voice agent's model ${id} is no longer offered by ${CATALOG_PROVIDER_LABEL[provider]}. Choose another in Settings → Voice calls.`;
+    const closed = catalog.unavailableLocalModels?.find((m) => m.id === id);
+    const why = closed?.reason ?? `${CATALOG_PROVIDER_LABEL[provider]} no longer lists it`;
+    return `The saved Thinking model, ${localModelLabel(provider, id, closed?.label)}, is unavailable: ${why.replace(/\.?\s*$/, '.')} Choose another in Settings → Voice calls → Thinking model.`;
   }
   return null;
 }

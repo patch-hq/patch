@@ -677,8 +677,8 @@ export const QUESTION_EXPIRY_SECONDS_DEFAULT = 600;
 
 /** The small-job model list a fresh account starts with (spec/02 § Small jobs). */
 export const DEFAULT_SMALL_JOB_MODELS: readonly string[] = [
-  'claude-haiku-4-5-20251001',
-  'claude-sonnet-4-5',
+  'claude-haiku-5-5',
+  'claude-sonnet-5-5',
 ];
 
 /**
@@ -1973,7 +1973,7 @@ export const ChatStateEvent = z
     /** Pinned in the sidebar (spec/04 ## Pinning). Optional for back-compat. */
     pinned: z.boolean().optional(),
     /**
-     * A special thread (Manager/Speakers) turned off (spec/06 §
+     * A special thread (Manager) turned off (spec/06 §
      * Disabled). Distinct from `disabledTools`, which is a per-chat tool
      * allowlist toggle unrelated to this. Only meaningful for the three
      * special threads — archive/snooze/delete are what regular chats use
@@ -3019,8 +3019,6 @@ export const SharedSettings = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
-    /** The Kokoro voice DeepInfra speaks in, from DeepInfra's own list. */
-    deepinfraVoice: z.string().min(1).optional(),
     /** The ElevenLabs speech model id, from the provider's own list. Absent: the low-latency model for conversation, the full one for announcements. */
     elevenLabsModel: z.string().min(1).optional(),
     /**
@@ -3420,7 +3418,6 @@ export const SharedSecrets = z
         elevenlabs: z.string().min(1).optional(),
         groq: z.string().min(1).optional(),
         deepgram: z.string().min(1).optional(),
-        deepinfra: z.string().min(1).optional(),
         assemblyai: z.string().min(1).optional(),
         anthropic: z.string().min(1).optional(),
       })
@@ -4062,8 +4059,6 @@ export const HostInfoEvent = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
-    /** The Kokoro voice DeepInfra speaks in, from DeepInfra's own list. */
-    deepinfraVoice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
     /**
      * What this host read from each speech engine's own API: its voices, or why
@@ -5702,7 +5697,7 @@ export type ChatArchiveRequestEvent = z.infer<typeof ChatArchiveRequestEvent>;
 
 /**
  * Surface → host: turn a special thread on/off (spec/06 § Disabled). The
- * real "off" switch for Manager/Speakers, since `chat.archive_request`
+ * real "off" switch for Manager, since `chat.archive_request`
  * is refused for them.
  */
 export const ChatDisableRequestEvent = z
@@ -6523,7 +6518,7 @@ export const HostRenameEvent = z
 export type HostRenameEvent = z.infer<typeof HostRenameEvent>;
 
 /**
- * Server → host: this host does (or does not) run the Manager and Speakers.
+ * Server → host: this host does (or does not) run the Manager.
  * The server decides, sent as each host attaches and when the Manager moves
  * (spec/06); no surface can send it.
  */
@@ -6601,7 +6596,7 @@ export const HostSettingsEvent = z
     refreshMcpTools: z.literal(true).optional(),
     /**
      * LEGACY, kept so older surfaces still decode: a current host always
-     * loads the shipped Manager/Speakers CLAUDE.md and ignores
+     * loads the shipped Manager CLAUDE.md and ignores
      * `false` here (logging it).
      */
     harnessClaudeMdEnabled: z.boolean().optional(),
@@ -8553,7 +8548,7 @@ export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
  * Server -> host: the user made this host the Manager's home (spec/06 § Changing
  * home). The host continues each special thread's record from the server's
  * high-water mark under the same chat id: `nextSeqs` names the next seq of every
- * special thread, Speakers as well as the Manager. `nextSeq` is the Manager's,
+ * special thread. `nextSeq` is the Manager's,
  * kept for hosts from before `nextSeqs`. The host marks the handover in the
  * Manager's transcript naming both hosts, and sends `message` (the summary the
  * user approved; empty when they cleared it) as an ordinary message. `epoch`
@@ -10003,7 +9998,6 @@ export type ChatSearchRange = z.infer<typeof ChatSearchRange>;
  */
 export const ChatSearchSection = z.enum([
   'manager',
-  'channels',
   'pinned',
   'folders',
   'snoozed',

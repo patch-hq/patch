@@ -243,7 +243,6 @@ describe('ManagerFinishedCollector', () => {
     finish('hidden', { hidden: true });
     finish('archived', { status: 'archived' });
     finish(SPECIAL_THREAD_IDS.manager);
-    finish(SPECIAL_THREAD_IDS.speakers);
     expect(collector.pendingChats()).toEqual([]);
   });
 

@@ -1055,12 +1055,6 @@ describe('Settings → Dictation and Voice', () => {
               { id: 'aura-2-draco-en', name: 'Draco (British)', category: 'en' },
             ],
           },
-          deepinfra: {
-            voices: [
-              { id: 'af_bella', name: 'Bella (American F)' },
-              { id: 'bf_emma', name: 'Emma (British F)' },
-            ],
-          },
           elevenlabs: { error: 'HTTP 401' },
         },
       });
@@ -1083,7 +1077,6 @@ describe('Settings → Dictation and Voice', () => {
       ['OpenAI', 'openai', 'openaiVoice', 'coral'],
       ['Gemini', 'gemini', 'geminiVoice', 'Kore'],
       ['Deepgram Aura-2', 'deepgram', 'deepgramVoice', 'aura-2-draco-en'],
-      ['Kokoro (DeepInfra)', 'deepinfra', 'deepinfraVoice', 'bf_emma'],
     ] as const)(
       'chooses %s to speak, lists its voices and writes the voice to the account',
       async (label, backend, setting, voice) => {

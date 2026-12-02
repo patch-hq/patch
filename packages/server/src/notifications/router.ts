@@ -37,14 +37,6 @@ export interface NotificationRouterDeps {
   /** Push backend — abstracts the Expo push API so tests can mock. */
   pushBackend?: PushBackend;
   /**
-   * DEV/TEST-ONLY observer for the `speakers` channel. When set, every
-   * speakers notify (e.g. an auto-routed Speakers-thread TTS reply) is recorded
-   * before WS fanout, so the dev/test stack can assert TTS reached a device
-   * even when no real voice-device surface is connected. Injected only by the
-   * dev boot (app.ts, gated on PATCH_SPEAKERS_MOCK=1) — never in production.
-   */
-  speakersRecorder?: SpeakersTtsRecorder;
-  /**
    * Speak an announcement on voice devices; returns how many it reached.
    * Unset, or 0 reached, and the notify is pushed instead (spec/09 § speakers).
    */
@@ -97,11 +89,6 @@ export interface PushPayload {
    * (spec/09 § Reaching the user — urgent is normal with a more urgent sound).
    */
   urgentSound?: boolean;
-}
-
-export interface SpeakersTtsRecorder {
-  /** Record a speakers-channel notify routed to a device. */
-  record(entry: { ts: number; chatId: string; deviceId?: string; message: string }): void;
 }
 
 export interface RouteOptions {
@@ -451,16 +438,6 @@ export class NotificationRouter {
     event: NotifyEvent,
     suppressOn: 'any' | 'computer' | 'chat-open' | 'none',
   ): Promise<void> {
-    // DEV/TEST observability seam (no-op in production — recorder is undefined
-    // unless the dev boot injected it).
-    if (this.deps.speakersRecorder) {
-      this.deps.speakersRecorder.record({
-        ts: this.now(),
-        chatId: event.chatId,
-        ...(event.deviceId ? { deviceId: event.deviceId } : {}),
-        message: event.message,
-      });
-    }
     const reached = this.deps.announce
       ? this.deps.announce({
           chatId: event.chatId,

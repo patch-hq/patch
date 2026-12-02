@@ -154,7 +154,7 @@ export interface ChatSummary {
   pinnedAt: number | null;
   /**
    * A special thread turned off (spec/06 § Disabled), mirrored from the
-   * host's `chat.state`. Only meaningful for Manager/Speakers —
+   * host's `chat.state`. Only meaningful for Manager —
    * `false` for every ordinary chat.
    */
   disabled: boolean;
@@ -1251,7 +1251,7 @@ export class ChatRegistry {
     const isSnoozed = (c: ChatSummary): boolean =>
       c.snoozedUntil !== null && c.snoozedUntil > now && c.status === 'active';
     const filtered = all.filter((c) => {
-      // Special threads (Manager / Speakers) are pinned UI surfaces,
+      // Special threads (Manager) are pinned UI surfaces,
       // not inbox chats — the sidebar's Channels section always shows them. They
       // are never archived/deleted/job-spawned, so include them only in the
       // active/default list (never in the Archived-only, Deleted-only or
@@ -1302,7 +1302,7 @@ export class ChatRegistry {
    * roster deliberately excludes archived chats to stay small. This is
    * O(folders), so it stays small however many archived chats accumulate.
    *
-   * Special threads never contribute — Manager/Speakers are pinned UI
+   * Special threads never contribute — Manager are pinned UI
    * surfaces, not projects you would start a chat in (spec/06, and matching
    * `chatGroups.ts`'s own exclusion on the web side).
    */

@@ -1,29 +1,27 @@
-// Special threads — Manager / Speakers (group 11, spec/06).
+// Special thread — the Manager (group 11, spec/06).
 //
-// On host boot we ensure the two thread folders exist (each with an
+// On host boot we ensure the thread folder exists (with an
 // *empty* CLAUDE.md the user owns and fills in) and that the chat_state map
-// contains reserved entries `thread_manager`, `thread_speakers`.
+// contains the reserved entry `thread_manager`.
 //
 // Per spec/06: patch creates the folders + an *empty* CLAUDE.md and never
 // overwrites it. We do the empty-file create via {flag: 'wx'} so a re-run
 // never clobbers user edits.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { newlineIfTorn } from './jsonlAppend.js';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Logger } from 'pino';
 import type { ChatInputSource } from '@patch/wire';
-import { noteBlock } from './notes.js';
 import { ChatStateMap } from './chatState.js';
 import type { SdkPermissionMode } from './chatState.js';
 import type { MetaStore, ChatMeta } from './meta.js';
 
 /**
  * Derive the per-turn `voicePrefix` tag for an inbound `chat.input` that
- * carries ingress `source` metadata (spec/06 ## Speakers thread).
+ * carries ingress `source` metadata .
  *
  * Physical voice-device turns are tagged `[voice • device:<deviceId>]` so the
- * Speakers agent knows which device it's hearing from (kitchen, bedroom, …)
+ * agent knows which device it's hearing from (kitchen, bedroom, …)
  * and can shape its reply.
  *
  * A `voice-app` source on a `chat.input` is the mobile voice-NOTE upload path
@@ -46,28 +44,12 @@ export function voicePrefixForSource(source: ChatInputSource | undefined): strin
   return undefined;
 }
 
-export const SPECIAL_THREAD_IDS = ['thread_manager', 'thread_speakers'] as const;
+export const SPECIAL_THREAD_IDS = ['thread_manager'] as const;
 export type SpecialThreadId = (typeof SPECIAL_THREAD_IDS)[number];
 
 export const SPECIAL_THREAD_FOLDER_NAMES: Record<SpecialThreadId, string> = {
   thread_manager: 'manager',
-  thread_speakers: 'speakers',
 };
-
-/** Threads that mediate an external channel and accumulate broadcast context. */
-export const BROADCAST_SIDECAR_THREADS: ReadonlySet<SpecialThreadId> = new Set(['thread_speakers']);
-
-/** Channel → which thread accumulates broadcasts when patch_notify is called from elsewhere. */
-export function threadForChannel(channel: 'push' | 'desktop' | 'speakers'): SpecialThreadId | null {
-  if (channel === 'speakers') return 'thread_speakers';
-  return null;
-}
-
-export interface BroadcastEntry {
-  ts: number;
-  sourceChatName: string;
-  message: string;
-}
 
 /**
  * Where a special thread's working folder is: `~/.patch/threads/<name>` on the
@@ -83,10 +65,6 @@ export interface BroadcastEntry {
  */
 export function specialThreadFolder(patchHome: string, id: SpecialThreadId): string {
   return resolve(patchHome, 'threads', SPECIAL_THREAD_FOLDER_NAMES[id]);
-}
-
-export function broadcastSidecarPath(patchHome: string, id: SpecialThreadId): string {
-  return join(specialThreadFolder(patchHome, id), 'broadcasts.jsonl');
 }
 
 export interface EnsureSpecialThreadsOptions {
@@ -204,116 +182,4 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
       logger.info({ threadId: id, folder }, 'special-thread bootstrapped');
     }
   }
-}
-
-/**
- * Group 12 (DX-1): true when a broadcast originated FROM the very thread that
- * mediates its channel — e.g. thread_speakers firing patch_notify on the
- * `speakers` channel. The host suppresses sidecar appends in this case so
- * the thread doesn't read its own past broadcasts back as system reminders.
- *
- * The wire event still fans out upstream (the channel actually delivers);
- * only the local sidecar append is skipped.
- */
-export function isBroadcastSelfLoop(
-  channel: 'push' | 'desktop' | 'speakers',
-  sourceChatId: string,
-): boolean {
-  const threadId = threadForChannel(channel);
-  return threadId !== null && threadId === sourceChatId;
-}
-
-/** Append a broadcast entry to the sidecar JSONL. */
-export function appendBroadcast(
-  patchHome: string,
-  threadId: SpecialThreadId,
-  entry: BroadcastEntry,
-): void {
-  const path = broadcastSidecarPath(patchHome, threadId);
-  mkdirSync(specialThreadFolder(patchHome, threadId), { recursive: true });
-  // A crash mid-append can leave the last line without its newline; gluing the
-  // next entry onto it would turn BOTH into one unparseable line.
-  const lead = newlineIfTorn(path);
-  appendFileSync(path, lead + JSON.stringify(entry) + '\n', { encoding: 'utf8', mode: 0o644 });
-}
-
-/** Read pending broadcast entries — bounded at the cap (oldest dropped first). */
-export function readPendingBroadcasts(
-  patchHome: string,
-  threadId: SpecialThreadId,
-  capChars = 10_000,
-): BroadcastEntry[] {
-  const path = broadcastSidecarPath(patchHome, threadId);
-  if (!existsSync(path)) return [];
-  let raw: string;
-  try {
-    raw = readFileSync(path, 'utf8');
-  } catch {
-    return [];
-  }
-  const lines = raw.split('\n').filter((l) => l.length > 0);
-  const out: BroadcastEntry[] = [];
-  for (const line of lines) {
-    try {
-      const entry = JSON.parse(line) as BroadcastEntry;
-      if (
-        typeof entry.ts === 'number' &&
-        typeof entry.sourceChatName === 'string' &&
-        typeof entry.message === 'string'
-      ) {
-        out.push(entry);
-      }
-    } catch {
-      // skip malformed lines — append-only file may have a torn last write
-    }
-  }
-  // Apply cap: drop oldest first if total length exceeds capChars.
-  let totalChars = out.reduce((s, e) => s + e.message.length + e.sourceChatName.length + 32, 0);
-  while (totalChars > capChars && out.length > 1) {
-    const dropped = out.shift();
-    if (dropped) {
-      totalChars -= dropped.message.length + dropped.sourceChatName.length + 32;
-    }
-  }
-  return out;
-}
-
-/** Truncate the sidecar (called after the agent commits a response). */
-export function flushBroadcasts(patchHome: string, threadId: SpecialThreadId): void {
-  const path = broadcastSidecarPath(patchHome, threadId);
-  if (!existsSync(path)) return;
-  // Truncate by writing empty content.
-  writeFileSync(path, '', { encoding: 'utf8', mode: 0o644 });
-}
-
-export function formatRelativeTime(deltaMs: number): string {
-  const sec = Math.max(0, Math.round(deltaMs / 1000));
-  if (sec < 60) return `${sec}s ago`;
-  const min = Math.round(sec / 60);
-  if (min < 60) return `${min} min ago`;
-  const hr = Math.round(min / 60);
-  if (hr < 48) return `${hr}h ago`;
-  const days = Math.round(hr / 24);
-  return `${days}d ago`;
-}
-
-/** Build the broadcast digest note. Returns null when no broadcasts pending. */
-export function buildBroadcastNote(entries: BroadcastEntry[], now: number): string | null {
-  if (entries.length === 0) return null;
-  // Group 12 (sec INFO-1): `sourceChatName` is interpolated raw into a
-  // note delivered to the assistant. This is intentional
-  // self-injection — chat names are user-owned data on a single-user system,
-  // and the trust boundary is the user themselves. We JSON.stringify the
-  // message body (not the chat name) because messages may contain quotes,
-  // newlines, etc. that would break the bullet structure.
-  const lines = entries
-    .map(
-      (e) =>
-        `- ${formatRelativeTime(now - e.ts)}: ${JSON.stringify(e.message)} (from chat: ${e.sourceChatName})`,
-    )
-    .join('\n');
-  return noteBlock(
-    'Broadcast digest',
-    `Recent broadcasts delivered on this thread (newest last):\n${lines}`,
-  );
 }

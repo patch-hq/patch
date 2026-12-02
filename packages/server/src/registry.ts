@@ -160,7 +160,7 @@ const RegistryFile = z
      */
     daemonKeys: z.array(DaemonKeyRecord),
     /**
-     * The host running the Manager and Speakers (spec/06 § Where special
+     * The host running the Manager (spec/06 § Where special
      * threads run). The user chooses it; `null` until chosen, in which case
      * the first registered host holds it. It never moves by itself.
      */
@@ -249,7 +249,7 @@ export class Registry implements RevocationStoreInterface {
     if (rawObj && typeof rawObj === 'object' && 'fcmTokens' in rawObj) {
       delete (rawObj as Record<string, unknown>)['fcmTokens'];
     }
-    // Migration: a handover recorded before Speakers was handed over too held
+    // Migration: a handover recorded before `nextSeqs` held
     // the Manager's next seq alone, as `nextSeq`.
     const handover = (rawObj as { managerHandover?: Record<string, unknown> } | null)
       ?.managerHandover;

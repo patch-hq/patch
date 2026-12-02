@@ -88,8 +88,8 @@ describe('ElevenLabsBackend.synthesize', () => {
     expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe(ELEVENLABS_ANNOUNCE_MODEL);
   });
 
-  test('speech defaults to the current v4 models and prices each at the rate ElevenLabs lists', () => {
-    expect(ELEVENLABS_LIVE_MODEL).toBe('eleven_v4_turbo');
+  test('a conversation defaults to Flash v2.5, an announcement to v4, each priced at the rate ElevenLabs lists', () => {
+    expect(ELEVENLABS_LIVE_MODEL).toBe('eleven_flash_v2_5');
     expect(ELEVENLABS_ANNOUNCE_MODEL).toBe('eleven_v4');
     // Per character, from each model's `character_cost_multiplier` in GET /v1/models.
     expect(speechCostUsd('eleven_v4_turbo', 1000)).toBe(speechCostUsd('eleven_flash_v2_5', 1000));
@@ -206,13 +206,12 @@ describe('createTtsRouter', () => {
       openai: fake('openai'),
       gemini: fake('gemini'),
       deepgram: fake('deepgram'),
-      deepinfra: fake('deepinfra'),
     };
     let choice: TtsBackendId = 'elevenlabs';
     const tts = createTtsRouter(backends, () => choice);
     await expect(tts.synthesize('x', 'v')).rejects.toThrow('elevenlabs down');
     expect(tts.isReady()).toBe(false);
-    for (const id of ['openai', 'gemini', 'deepgram', 'deepinfra'] as const) {
+    for (const id of ['openai', 'gemini', 'deepgram'] as const) {
       choice = id;
       await expect(tts.synthesize('x', 'v')).rejects.toThrow(`${id} down`);
     }
@@ -251,18 +250,18 @@ describe('createTtsRouter — the voice', () => {
     ) as Record<TtsBackendId, TtsBackend>;
     let choice: TtsBackendId = 'deepgram';
     const voiceFor = (id: TtsBackendId): string | undefined =>
-      ({ deepgram: 'aura-2-thalia-en', deepinfra: 'af_bella' })[id as 'deepgram' | 'deepinfra'];
+      ({ deepgram: 'aura-2-thalia-en', gemini: 'Kore' })[id as 'deepgram' | 'gemini'];
     const tts = createTtsRouter(backends, () => choice, voiceFor);
     await tts.synthesize('Build finished.');
     tts.openReply();
     await tts.synthesize('Build finished.', 'aura-2-draco-en');
-    choice = 'deepinfra';
+    choice = 'gemini';
     await tts.synthesize('Build finished.');
     expect(asked).toEqual([
       ['deepgram', 'aura-2-thalia-en'],
       ['deepgram', 'aura-2-thalia-en'],
       ['deepgram', 'aura-2-draco-en'],
-      ['deepinfra', 'af_bella'],
+      ['gemini', 'Kore'],
     ]);
   });
 });
@@ -280,7 +279,8 @@ describe('speech in the voice ledger', () => {
       at: now,
       usd: speechCostUsd(ELEVENLABS_LIVE_MODEL, 600),
     });
-    const expected = 600 * 0.5 * (5 / 30_000);
+    // Flash: half a credit a character at $0.08 per 1,000 credits, $0.04 per 1,000 characters.
+    const expected = 600 * (0.04 / 1_000);
     const t = createVoiceLedger(path).totals(now);
     expect(t.monthCalls).toBe(0);
     expect(t.monthUsd).toBeCloseTo(expected, 8);

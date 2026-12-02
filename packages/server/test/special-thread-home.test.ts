@@ -1,4 +1,4 @@
-// spec/06 § Where special threads run — the Manager and Speakers belong to the
+// spec/06 § Where special threads run — the Manager belong to the
 // Manager host. A copy another host still carries is not the account's.
 
 import { describe, it, expect } from 'vitest';
@@ -37,16 +37,11 @@ describe('special threads come only from the Manager host', () => {
     return { heard, sockets };
   }
 
-  it('passes on the Manager and Speakers from the Manager host only', () => {
+  it('passes on the Manager from the Manager host only', () => {
     const { heard, sockets } = setup('home');
     sockets.home.emit('message', frame('thread_manager'));
     sockets.other.emit('message', frame('thread_manager'));
-    sockets.other.emit('message', frame('thread_speakers'));
-    sockets.home.emit('message', frame('thread_speakers'));
-    expect(heard).toEqual([
-      ['thread_manager', 'home'],
-      ['thread_speakers', 'home'],
-    ]);
+    expect(heard).toEqual([['thread_manager', 'home']]);
   });
 
   it('still passes on every ordinary chat from any host', () => {

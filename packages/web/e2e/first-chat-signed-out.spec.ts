@@ -97,7 +97,7 @@ test('a newcomer’s app: Manager says what it is, and nothing empty or unexplai
   page,
 }) => {
   // A fresh install: every cold-storage section empty, and no chats yet but
-  // the two special threads, Speakers never spoken to.
+  // the Manager.
   await page.route('**/api/chats/counts', (r) =>
     r.fulfill({ json: { hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 } }),
   );
@@ -113,14 +113,12 @@ test('a newcomer’s app: Manager says what it is, and nothing empty or unexplai
     store.setState({
       chats: {
         thread_manager: chats['thread_manager']!,
-        thread_speakers: { ...chats['thread_speakers']!, preview: null },
       },
     });
   });
   await expect(page.getByTestId('empty-chat-line')).toHaveText(
     'Ask about any of your chats, or have it message them for you.',
   );
-  await expect(page.getByTestId('channels-toggle')).toHaveCount(0);
   // Snoozed is the one icon always drawn, even at 0; every other empty section is not.
   await expect(page.getByTestId('snoozed-toggle')).toBeVisible();
   for (const kind of ['hidden', 'archived', 'deleted', 'automations']) {

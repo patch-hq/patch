@@ -377,7 +377,7 @@ describe('Voice agent', () => {
     expect(ids).not.toContain('claude-sonnet-5-5');
   });
 
-  it('Local keeps a stored model its provider no longer lists selected, marked no longer offered', async () => {
+  it('Local keeps a stored model its provider no longer lists selected, marked unavailable with why', async () => {
     setup();
     setAccountKeys({ openai: true });
     usePreferencesStore.setState((s) => ({
@@ -402,7 +402,12 @@ describe('Voice agent', () => {
       '[data-testid="voice-local-model-openai-gpt-4-retired"]',
     );
     expect(selected).toHaveAttribute('aria-pressed', 'true');
-    expect(selected).toHaveTextContent('gpt-4-retired (no longer offered)');
+    expect(selected).toHaveTextContent('gpt-4-retired (unavailable)');
+    expect(
+      await screen.findByText(
+        'Thinking model gpt-4-retired is unavailable, so calls will fail until you choose another: OpenAI no longer lists it',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('lists the models a host read, and reveals Voice then How it sounds', async () => {

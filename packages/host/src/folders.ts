@@ -162,7 +162,7 @@ export class FolderRegistry {
    *
    * The recent-chat folders are filtered to REAL user project folders only
    * (spec/04 § Folders). Excluded:
-   *   - reserved special threads by chatId (Manager / Speakers);
+   *   - reserved special threads by chatId (Manager);
    *   - junk paths by `isJunkFolder` — the host's internal `.patch/threads/*`
    *     dirs, any dot-directory path, and system scratch (`/tmp`, …). This is
    *     what keeps `/tmp` and `/…/.patch/threads/manager` out of "Recent".

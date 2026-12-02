@@ -13,13 +13,6 @@ export const EMPTY_STATES = {
     title: 'No messages yet',
     body: 'Type below to start the conversation.',
   },
-  // The read-only mirror thread (Speakers) has no composer, so the
-  // empty state must NOT invite typing (spec/15 § Chat detail — read-only
-  // mirrors). Plain sentence, no "type below" line.
-  mirror: {
-    title: 'Nothing here yet',
-    body: 'Messages appear here as they arrive.',
-  },
   chats: {
     title: 'No chats yet',
     body: 'Tap + to start one.',
@@ -43,10 +36,6 @@ export const EMPTY_STATES = {
   jobSearch: {
     title: 'No matches',
     body: 'Try a different description of the job you want.',
-  },
-  channels: {
-    title: 'No channels yet',
-    body: 'Connected speakers appear here.',
   },
   // The Manager chat's Chats tab (spec/15 § Voice tab (Manager)) with no active chat.
   managerChats: {

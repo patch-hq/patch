@@ -57,19 +57,6 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 6,
   },
-  {
-    chatId: 'thread_speakers',
-    hostId: 'd1',
-    permissionMode: 'auto' as const,
-    name: 'speakers',
-    folder: '/home/tom/.patch/threads/speakers',
-    chatStatus: { state: 'idle', since: 0 },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 1,
-  },
 ]);
 
 // A realistic manager conversation — user prompts, markdown assistant replies,

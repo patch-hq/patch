@@ -9,7 +9,6 @@ import { ChatStatus } from '../../src/components/chat/status/ChatStatus';
 import { ComposerArea } from '../../src/components/chat/ComposerArea';
 import { MessageActionsHost } from '../../src/components/MessageActions';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { Transcript } from '../../src/components/chat/Transcript';
 import { deriveChatTitle } from '../../src/lib/labels';
 import { getRoute } from '../../src/config';
@@ -86,9 +85,6 @@ function ChatDetailBody(): React.ReactElement {
 
   // The AI-generated name; until it lands, the folder basename, then "New chat" (spec/04 § Name).
   const title = row ? deriveChatTitle(row) : 'Chat';
-  // spec/06 ## Composer policy: Speakers is a read-only mirror — no composer, no mic; a reply typed there
-  // would never reach the source channel.
-  const readOnlyMirror = chatId === SPECIAL_THREAD_IDS.speakers;
 
   return (
     <View testID="chat-surface" style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -109,10 +105,9 @@ function ChatDetailBody(): React.ReactElement {
           queuedEdit={transcript.queuedEdit}
           onQueuedDraft={transcript.onQueuedDraft}
           onEditQueued={transcript.onEditQueued}
-          readOnlyMirror={readOnlyMirror}
           scroll={scroll}
         />
-        <ComposerArea chatId={chatId} folder={row?.folder} readOnlyMirror={readOnlyMirror} />
+        <ComposerArea chatId={chatId} folder={row?.folder} />
       </KeyboardAvoidingView>
       <MessageActionsHost />
       <ArtifactViewerHost chatId={chatId} />

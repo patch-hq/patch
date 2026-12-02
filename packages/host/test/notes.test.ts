@@ -12,7 +12,6 @@ import {
   buildTodoEditNote,
   buildTodoFireNote,
 } from '../src/todos.js';
-import { buildBroadcastNote } from '../src/specialThreads.js';
 import { VOICE_HANDOFF_REMINDER } from '../src/chatRunner.js';
 
 describe('noteBlock / splitLeadingNotes', () => {
@@ -65,11 +64,6 @@ describe('every note Patch sends the model is plain visible text, not a <system-
     ['Reminder', 'periodic reminder', buildPeriodicReminder('drink water')],
     ['Hidden', 'hidden', buildHiddenNote('hidden')],
     ['Hidden', 'shown', buildHiddenNote('shown')],
-    [
-      'Broadcast digest',
-      'broadcast',
-      buildBroadcastNote([{ ts: 0, message: 'hi', sourceChatName: 'ops' }] as never, 1000) ?? '',
-    ],
     ['Voice hand-off', 'voice hand-off', VOICE_HANDOFF_REMINDER],
   ];
 

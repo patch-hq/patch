@@ -1,6 +1,6 @@
 // A model choice read from the account's default host's catalogue, as a row —
 // used by Settings → Agent (Model for new chats, the account's default) and by
-// Settings → Manager (the Manager and Speakers threads' model).
+// Settings → Manager (the Manager thread' model).
 //
 // The list is the same from any attached host, so it is resolved across the
 // attached hosts (`catalogueHostId`); the user never sees host routing. The saved value is always kept as an option, so a catalogue

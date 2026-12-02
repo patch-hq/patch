@@ -1,6 +1,6 @@
 // Chats tab — a slim header (wordmark + connection dot, search button), then a
 // full-width column: Manager at top, then user-pinned, then folders, then
-// Channels (read-only), then Hidden, Snoozed and Archived (all collapsed by
+// Hidden, Snoozed and Archived (all collapsed by
 // default, each header carrying a count). Search asks the server (spec/03 § Chat
 // search) once the query is long enough to send, and filters the loaded rows
 // locally until it answers. Mirrors the web sidebar shape (spec/15 ## Chats tab).
@@ -20,7 +20,6 @@ import {
   Inbox,
   MessageCircle,
   Phone,
-  Radio,
   Search,
   X,
 } from 'lucide-react-native';
@@ -75,11 +74,7 @@ import type { ChatRow, DisplayBadge } from '../../src/stores/types';
 import { useChatBadge } from '../../src/lib/chatBadge';
 import { isHidden, isRunning, isSnoozed } from '../../src/stores/types';
 import { badgeColor } from '../../src/lib/badge';
-import {
-  getSectionOpen,
-  getStoredSectionOpen,
-  setSectionOpen,
-} from '../../src/lib/sectionCollapse';
+import { getSectionOpen, setSectionOpen } from '../../src/lib/sectionCollapse';
 import type { CollapsibleSection } from '../../src/lib/sectionCollapse';
 import { hasDraftText, useNewChatDraftStore } from '../../src/stores/newChatDraftStore';
 
@@ -87,12 +82,11 @@ import { hasDraftText, useNewChatDraftStore } from '../../src/stores/newChatDraf
  * shared `CollapsibleSection` key space (spec/15 §§ Chats tab, Jobs screen
  * store their fold state under the same MMKV-backed helper but each only
  * ever toggles its own sections). */
-type ChatsTabSection = Extract<CollapsibleSection, 'channels' | 'hidden' | 'snoozed' | 'archived'>;
+type ChatsTabSection = Extract<CollapsibleSection, 'hidden' | 'snoozed' | 'archived'>;
 import { useSectionCounts, type SectionCounts } from '../../src/lib/sectionCounts';
 import { useArchivedChats, useHiddenChats } from '../../src/lib/archivedChats';
 
 const MANAGER_ID = SPECIAL_THREAD_IDS.manager;
-const SPEAKERS_ID = SPECIAL_THREAD_IDS.speakers;
 
 // Manager card — the fixed slot at the top of the list, drawn as its own card
 // rather than a chat row (spec/15 ## Chats tab §1): an avatar, the name, the
@@ -223,45 +217,6 @@ function ManagerRow({ row }: { row: ChatRow }): React.ReactElement {
           <Text style={actionLabel}>Hands-free</Text>
         </Pressable>
       </View>
-    </Pressable>
-  );
-}
-
-// Channel row (Speakers) — read-only mirror (spec/15 §4). Tap
-// opens the read-only transcript; there is NO swipe-to-archive, NO long-press
-// Pin/Delete context sheet, NO voice note. This thread is not a user chat.
-function ChannelRow({ row }: { row: ChatRow }): React.ReactElement {
-  const colors = useTheme();
-  const router = useRouter();
-  const label = 'Speakers';
-  const preview = useSettledPreview(row);
-  return (
-    <Pressable
-      onPress={() => router.push(`/chats/${row.chatId}`)}
-      accessibilityRole="button"
-      accessibilityLabel={`Open channel ${label}`}
-      style={{
-        marginHorizontal: space.lg,
-        marginBottom: space.sm,
-        paddingHorizontal: space.md,
-        paddingVertical: space.md,
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.paperRaised,
-        borderColor: colors.lineSoft,
-        borderWidth: 1,
-        borderRadius: radii.md,
-      }}
-    >
-      <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={{ ...typography.rowTitle, color: colors.ink2 }}>
-          {row.name ?? label}
-        </Text>
-        <Text numberOfLines={1} style={{ ...typography.meta, color: colors.ink3, marginTop: 2 }}>
-          {preview}
-        </Text>
-      </View>
-      <Text style={{ ...typography.meta, color: colors.ink3 }}>read-only</Text>
     </Pressable>
   );
 }
@@ -533,8 +488,6 @@ interface Section {
     | 'manager'
     | 'pinned-row'
     | 'folder-row'
-    | 'channel-row'
-    | 'channels-empty'
     | 'hidden-row'
     | 'snoozed-section'
     | 'archived-row'
@@ -555,7 +508,6 @@ interface Section {
 }
 
 interface Open {
-  channels: boolean;
   hidden: boolean;
   snoozed: boolean;
   archived: boolean;
@@ -576,7 +528,7 @@ function byFolderPath(a: [string, ChatRow[]], b: [string, ChatRow[]]): number {
 
 /**
  * The list, top to bottom (spec/15 ## Chats tab). With a search query every
- * section is filtered by it — pinned, folders, channels, hidden, snoozed and archived
+ * section is filtered by it — pinned, folders, hidden, snoozed and archived
  * alike, Manager included — collapsed sections are searched too, sections with
  * no match drop out entirely, and the collapse toggles and counts step aside
  * (they describe the whole section, not the matches).
@@ -584,12 +536,12 @@ function byFolderPath(a: [string, ChatRow[]], b: [string, ChatRow[]]): number {
  * `attentionMatches`, when non-null (the view dropdown's Unread option, and
  * not currently searching), replaces the whole list with just Manager + a
  * Pinned/Folders view filtered down to it and re-ordered FIFO
- * (`sortAttentionQueue`) — Channels, Hidden, Snoozed and Archived hide
+ * (`sortAttentionQueue`) — Hidden, Snoozed and Archived hide
  * entirely, same as the web sidebar's mode (`14-design-web.md` § Chat
  * lifecycle → Needs attention toggle).
  *
  * `stateFilter` (the dropdown's Working/Waiting on you/Failed options) narrows
- * Pinned + Folders the same way `attentionMatches` does, but leaves Channels,
+ * Pinned + Folders the same way `attentionMatches` does, but leaves
  * Hidden, Snoozed and Archived showing — it answers "what's failed", not "what
  * needs me", so the rest of the list stays reachable (mirrors web's own
  * `matchesStateFilter`, which only ever touches pinned/folder rows).
@@ -607,7 +559,7 @@ function buildSections(
   const searching = query.trim() !== '';
   const match = (rows: ChatRow[]): ChatRow[] => (searching ? filterChats(rows, query) : rows);
   // Only Pinned + Folders answer the state filter (see doc comment above) —
-  // Manager, Channels, Hidden, Snoozed and Archived are untouched by it.
+  // Manager, Hidden, Snoozed and Archived are untouched by it.
   const matchPinnedOrFolder = (rows: ChatRow[]): ChatRow[] => {
     const byQuery = match(rows);
     return stateFilter === 'all'
@@ -619,8 +571,6 @@ function buildSections(
   // yet (`ChatRow.awaitingState`); listing it would flash archived chats in.
   const all = withoutContinued(Object.values(chats).filter((c) => c.awaitingState !== true));
   const manager = all.find((c) => c.chatId === MANAGER_ID);
-  const channels = all.filter((c) => c.chatId === SPEAKERS_ID);
-  const channelIds = new Set<string>([MANAGER_ID, SPEAKERS_ID]);
   // `errored` is a chat whose last turn failed, not one the user put away — it
   // belongs in its folder like any other live chat, same as web's own active
   // bucket (`chatGroups.ts`'s `status !== 'archived' && status !== 'deleted'`).
@@ -628,9 +578,9 @@ function buildSections(
   // which is how the Failed state filter (and Unread, which also counts an
   // `errored` badge) found nothing to show for one.
   const active = all.filter(
-    (c) => !channelIds.has(c.chatId) && c.status !== 'archived' && c.status !== 'deleted',
+    (c) => c.chatId !== MANAGER_ID && c.status !== 'archived' && c.status !== 'deleted',
   );
-  const userArchived = all.filter((c) => !channelIds.has(c.chatId) && c.status === 'archived');
+  const userArchived = all.filter((c) => c.chatId !== MANAGER_ID && c.status === 'archived');
   // A hidden chat is drawn in Hidden and nowhere else (spec/04 § Hidden) —
   // checked before snooze, as the server does, so a hidden chat that is also
   // snoozed is drawn once, there.
@@ -750,11 +700,6 @@ function buildSections(
   const archivedChronological = [...userArchived].sort((a, b) => b.lastUpdated - a.lastUpdated);
 
   if (searching) {
-    const channelsShown = match(channels);
-    if (channelsShown.length > 0) {
-      out.push({ kind: 'header', label: 'Channels' });
-      for (const c of channelsShown) out.push({ kind: 'channel-row', row: c });
-    }
     const hiddenShown = match(hidden);
     if (hiddenShown.length > 0) {
       out.push({ kind: 'header', label: 'Hidden' });
@@ -776,12 +721,6 @@ function buildSections(
     return out;
   }
 
-  out.push({ kind: 'header', label: 'Channels', toggle: 'channels' });
-  if (open.channels) {
-    // A proper empty state, never a blank gap (spec/15 § Empty states).
-    if (channels.length === 0) out.push({ kind: 'channels-empty' });
-    for (const c of channels) out.push({ kind: 'channel-row', row: c });
-  }
   // Hidden, like Archived, is left out of the cold-start roster: its count is
   // the server's total and opening it fetches the list (useHiddenChats), which
   // `chat.state` then keeps live.
@@ -950,14 +889,10 @@ export default function ChatsScreen(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const chats = useFrozenWhenBlurred(useChatStore((s) => s.chats));
-  // Channels is EXPANDED by default when it has a channel in it (spec/15 §4),
-  // and CLOSED by default while it is empty — an open section with nothing in
-  // it is just a gap. Hidden, Snoozed and Archived are COLLAPSED by default
-  // (§§5–7) — they are cold storage, and their header count says what is in
-  // them without opening. Every toggle is remembered across launches; Channels'
-  // own default is resolved below, since it depends on the roster.
+  // Hidden, Snoozed and Archived are COLLAPSED by default (§§5–7) — they are
+  // cold storage, and their header count says what is in them without opening.
+  // Every toggle is remembered across launches.
   const [open, setOpen] = React.useState<Open>(() => ({
-    channels: getSectionOpen('channels', false),
     hidden: getSectionOpen('hidden', false),
     snoozed: getSectionOpen('snoozed', false),
     archived: getSectionOpen('archived', false),
@@ -1024,21 +959,11 @@ export default function ChatsScreen(): React.ReactElement {
 
   const serverQuery = searching ? searchableQuery(query) : null;
   const grouping = useUiStore((s) => s.grouping);
-  // Channels with no stored choice follows its contents: open once there is a
-  // channel, closed while there is none.
-  const hasChannels = Object.values(chats).some(
-    (c) => c.awaitingState !== true && c.chatId === SPEAKERS_ID,
-  );
-  const channelsChosen = getStoredSectionOpen('channels') !== undefined;
-  const effectiveOpen = React.useMemo<Open>(
-    () => (channelsChosen ? open : { ...open, channels: hasChannels }),
-    [open, channelsChosen, hasChannels],
-  );
   const items = React.useMemo(
     () =>
       buildSections(
         chats,
-        effectiveOpen,
+        open,
         counts,
         query,
         attentionMatches,
@@ -1046,13 +971,13 @@ export default function ChatsScreen(): React.ReactElement {
         grouping,
         experimental,
       ),
-    [chats, effectiveOpen, counts, query, attentionMatches, stateFilter, grouping, experimental],
+    [chats, open, counts, query, attentionMatches, stateFilter, grouping, experimental],
   );
 
   const toggle = (section: ChatsTabSection): void => {
-    const next = !effectiveOpen[section];
+    const next = !open[section];
     setSectionOpen(section, next);
-    setOpen({ ...effectiveOpen, [section]: next });
+    setOpen({ ...open, [section]: next });
   };
 
   // Shared by the header's close button and pressing a search result: either
@@ -1117,7 +1042,6 @@ export default function ChatsScreen(): React.ReactElement {
             item.kind === 'header'
               ? `h-${idx}-${item.label}`
               : item.kind === 'search-empty' ||
-                  item.kind === 'channels-empty' ||
                   item.kind === 'snoozed-section' ||
                   item.kind === 'chats-empty' ||
                   item.kind === 'attention-empty'
@@ -1145,7 +1069,7 @@ export default function ChatsScreen(): React.ReactElement {
                     ellipsizeMode="head"
                     style={{ ...typography.sectionHeader, color: colors.ink3, flexShrink: 1 }}
                   >
-                    {section ? `${item.label} ${effectiveOpen[section] ? '▾' : '▸'}` : item.label}
+                    {section ? `${item.label} ${open[section] ? '▾' : '▸'}` : item.label}
                   </Text>
                   {item.pill ? (
                     <View
@@ -1209,15 +1133,6 @@ export default function ChatsScreen(): React.ReactElement {
             if (item.kind === 'snoozed-section') {
               return <SnoozedSection rows={item.rows ?? []} />;
             }
-            if (item.kind === 'channels-empty') {
-              return (
-                <EmptyState
-                  icon={Radio}
-                  title={EMPTY_STATES.channels.title}
-                  body={EMPTY_STATES.channels.body}
-                />
-              );
-            }
             if (item.kind === 'chats-empty') {
               return (
                 <EmptyState
@@ -1239,7 +1154,6 @@ export default function ChatsScreen(): React.ReactElement {
             }
             if (!item.row) return null;
             if (item.kind === 'manager') return <ManagerRow row={item.row} />;
-            if (item.kind === 'channel-row') return <ChannelRow row={item.row} />;
             // pinned / folder / hidden / archived rows are regular user chats — full
             // ChatRowItem (⋯ row-actions menu + long-press context sheet).
             return <ChatRowItem row={item.row} />;

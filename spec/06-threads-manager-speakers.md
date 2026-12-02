@@ -1,43 +1,43 @@
-# Special Threads — Manager, Speakers
+# Special Threads — Manager
 
-Two persistent single chats, each owning its own conversation history. They differ from regular chats in two ways: they have dedicated ingress surfaces, and they correspond 1:1 to a singular always-there ingress channel that doesn't go away.
+One persistent single chat, owning its own conversation history. It differs from a regular chat in two ways: it has dedicated ingress surfaces, and it corresponds 1:1 to a singular always-there ingress channel that doesn't go away.
 
-## Why these two
+There used to be a second special thread, Speakers, a read-only ledger of the voice devices. It was removed: every voice device now talks to the Manager (`16-voice-device.md` § Connection model), so it had nothing left to hold.
 
-Each thread embodies a singular channel that exists in the user's world independently of patch:
+## Why this one
+
+The thread embodies a singular channel that exists in the user's world independently of patch:
 
 - Manager — the meta-operator. The single chat with an opinion about all the other chats. There is exactly one of these because there is exactly one user asking system-wide questions ("what's running?", "dispatch agent two"). It earns a permanent place because there is no other entity in patch with a cross-chat view.
-- Speakers — corresponds to the physical voice devices in the user's home (kitchen, bedroom, living-room — HA Voice PE units re-flashed with patch firmware). Audio from any of them streams here. The thread is the persistent ledger of every spoken interaction across every device.
+  The pattern is singular ingress channel ↔ singular thread. Adding Slack or Teams does not get a special thread — those are normal chats fed by webhooks (see day-in-the-life §2).
 
-The pattern is singular ingress channel ↔ singular thread. Two is the right number because that's how many singular always-there channels there are: meta-orchestrator, in-home-voice. Adding Slack or Teams does not get a third special — those are normal chats fed by webhooks (see day-in-the-life §2).
+This thread is not a debug surface. It is how patch reaches the user (the Manager rings), and how the user reaches patch from environments where opening a project chat is wrong (a voice device, an orchestration question that spans projects).
 
-These threads are not debug surfaces. They are how patch reaches the user (Manager rings; Speakers speak via TTS), and how the user reaches patch from environments where opening a project chat is wrong (a voice device, an orchestration question that spans projects).
+## What sets it apart
 
-## What they share
+The Manager is a chat on its home host (§ Where special threads run), with its own record, provider session and sidebar slot. It differs from regular chats in two ways:
 
-Both are chats on the Manager's home host (§ Where special threads run), each with its own record, provider session and sidebar slot; Speakers is not part of the Manager. They differ from regular chats in two ways:
-
-1. Dedicated ingress surfaces. Regular chats are reached via the generic surfaces (CLI / web / phone). These two have ingress-specific plumbing (voice-device audio WSS, Manager voice queue).
-2. A defined role. The Manager's is the Manager prompt, a setting the user edits (§ Manager prompt and folder); Speakers' is the `CLAUDE.md` in its folder, which the user owns.
+1. Dedicated ingress surfaces. Regular chats are reached via the generic surfaces (CLI / web / phone). It has ingress-specific plumbing (voice-device audio WSS, Manager voice queue).
+2. A defined role: the Manager prompt, a setting the user edits (§ Manager prompt and folder).
 
 The toolset is not what makes them special — every chat in patch has the same tools available. Ingress and role are.
 
-Each thread is a single chat. Each record grows forever; the provider session under it is resumed turn to turn and rotated on a schedule (§ Session rotation).
+The thread is a single chat. Its record grows forever; the provider session under it is resumed turn to turn and rotated on a schedule (§ Session rotation).
 
-Anything Patch delivers into a special thread — a broadcast the user replies to, a finished-chats delivery, a rotation handoff, a handover — is a visible message in the thread's record (`04-chats-and-folders.md` § Notes to the agent). Nothing reaches either thread's model unseen.
+Anything Patch delivers into a special thread — a finished-chats delivery, a rotation handoff, a handover — is a visible message in the thread's record (`04-chats-and-folders.md` § Notes to the agent). Nothing reaches the thread's model unseen.
 
 ## Where special threads run
 
-The two special threads are singletons and live on one host, the Manager's home
+The special thread is a singleton and lives on one host, the Manager's home
 host. The user chooses it in Settings → Manager, from any surface; until they do,
 the first host that registered is the home. Only the home host creates the
-thread folders, runs the threads, delivers finished chats, and writes their entries; the
+thread folders, runs the thread, delivers finished chats, and writes its entries; the
 server accepts entries for them from no other host (one writer,
 `04-chats-and-folders.md` § History). `patch_send_to`, `patch_peek` and
 `patch_history` addressed to a special thread reach it through the server,
 whichever host the caller is on.
 
-The threads never move host by themselves: there is no failover (§ Changing home). Removing the home host is refused while any other host is registered, on every route that can remove one (Settings → Hosts → Remove, `patch hosts remove`, `DELETE /api/hosts/:hostId`, `POST /api/auth/revoke`; 409 `manager_home`), with a message saying to choose a new home first; the surfaces ask for that up front and take the user to Settings → Manager. The last host can be removed; the account then has no home until a host is paired. Speakers follows the home, so the same holds for it. While the home host is offline both threads show that
+The threads never move host by themselves: there is no failover (§ Changing home). Removing the home host is refused while any other host is registered, on every route that can remove one (Settings → Hosts → Remove, `patch hosts remove`, `DELETE /api/hosts/:hostId`, `POST /api/auth/revoke`; 409 `manager_home`), with a message saying to choose a new home first; the surfaces ask for that up front and take the user to Settings → Manager. The last host can be removed; the account then has no home until a host is paired. While the home host is offline the thread shows that
 status (`12-error-and-offline.md`), stay readable from the server's record, and
 take messages, which the server holds and delivers when the home host returns.
 
@@ -45,23 +45,22 @@ Through the cross-chat tools the Manager reaches every chat the same way,
 wherever it lives: it reads and messages any chat through the server, and
 `patch_spawn` takes a host alongside the folder.
 
-Each special thread has a folder in the home host's state directory, under
+The special thread has a folder in the home host's state directory, under
 the home directory of the user that host runs as (the Manager can be pointed at
 another folder instead, § Manager prompt and folder):
 
 ```
 ~/.patch/threads/manager/
-~/.patch/threads/speakers/
 ```
 
 These are absolute paths on the home host, resolved from that user's `HOME` and
 nothing else. They sit beside the host's other host-local state (`~/.patch/chats/`,
 `~/.patch/daemon.sock` — `02-host.md` § Stack), so the host needs no notion of
 a startup directory, a base directory or a configured root to find them, and an
-OS-managed service that starts at boot lands on the same two paths every time.
+OS-managed service that starts at boot lands on the same path every time.
 
-These two folders are patch's own bookkeeping, not the user's projects, so no
-surface offers one as a folder to work in. They are excluded from every recent
+This folder is patch's own bookkeeping, not the user's projects, so no
+surface offers it as a folder to work in. It is excluded from every recent
 list, every folder picker, and every folder DEFAULT — by chatId where a chat is
 in hand, and by path otherwise, since a folder arriving through the server's
 roster or a host's registry carries no chat (`04-chats-and-folders.md` § Folders
@@ -70,7 +69,7 @@ thread is very often the most recently updated chat on the account, because it i
 where automation lands, so an unfiltered most-recently-used seed points new work
 at `threads/manager`.
 
-When a host becomes the home, patch creates these folders and an empty `CLAUDE.md` in each. The file's content is the user's; patch creates it empty and leaves it alone. The user fills it in if they want folder-specific guidance ("be concise, you're being heard aloud" for Speakers).
+When a host becomes the home, patch creates this folder and an empty `CLAUDE.md` in it. The file's content is the user's; patch creates it empty and leaves it alone. The user fills it in if they want folder-specific guidance.
 
 What a thread inherits is the host user's own agent configuration — `~/.claude/CLAUDE.md`,
 `~/.claude/skills/` and the rest of that user's settings — the same configuration
@@ -81,24 +80,26 @@ The per-thread `CLAUDE.md` layers thread-specific guidance on top of that withou
 touching general project conversations; the Manager's role itself is the Manager
 prompt.
 
-What sits in these folders is the thread's own working state: its `CLAUDE.md`, and whatever the agent writes while it runs. The broadcast records the Speakers thread reads when the user replies are server state instead (`09-notifications.md` § The broadcast log), because the host that delivers an announcement is often not the home host and no host writes to another host's disk.
+What sits in the folder is the thread's own working state: its `CLAUDE.md`, and whatever the agent writes while it runs.
+
+A host that ran the Speakers thread may still have `threads/speakers` in its state directory. At start the host removes it if everything in it is empty, and leaves it, saying so in its log, if the user wrote anything there.
 
 ### Changing home
 
 Changing the home host is a visible handover. The new home continues each
-thread's record, Speakers as well as the Manager, from the server's high-water
+thread's record from the server's high-water
 mark for that thread under the same chat id.
 The provider session stays on the old host, so the new home starts a fresh one,
 and context carries over only as the thread's next message, shown to the user
 before it is sent: Patch drafts a summary of the thread's recent conversation,
 the user edits or clears it, and it goes as an ordinary message. A divider in
 the transcript marks the handover, naming both hosts. The old home stops writing
-the threads at once, or when it next attaches if it is offline, and keeps its
-copy of the thread folders, `CLAUDE.md` included, where they were.
+the thread at once, or when it next attaches if it is offline, and keeps its
+copy of the thread folder, `CLAUDE.md` included, where it was.
 
 ## Cross-chat toolset
 
-Exposed to the agent inside these two chats:
+Exposed to the agent inside this chat:
 
 | Tool                                                                                           | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -214,24 +215,18 @@ All chats get the same tool surface — including `patch_notify` (covered in `09
 
 Direct replies to a user turn route automatically back to the source channel. The agent does not decide; the host enforces the mapping.
 
-| User turn arrives via                            | Direct reply routes to                     |
-| ------------------------------------------------ | ------------------------------------------ |
-| Manager voice queue (tap-to-talk in app)         | Voice in the same surface (audio response) |
-| Manager text input (web/mobile composer)         | Text in the same surface                   |
-| Speakers — physical voice device with `deviceId` | TTS on the originating device              |
-
-Web/mobile composer is disabled for Speakers (see Composer policy below) so this row is omitted for it.
+| User turn arrives via                    | Direct reply routes to                     |
+| ---------------------------------------- | ------------------------------------------ |
+| Manager voice queue (tap-to-talk in app) | Voice in the same surface (audio response) |
+| Manager text input (web/mobile composer) | Text in the same surface                   |
 
 This is the equivalent of "reply-all goes to the sender" in email. It removes the failure mode where the agent forgets to call `patch_notify` after handling a turn and the user gets silent radio.
 
-`patch_notify` remains for asynchronous outreach — when an agent (in any chat, including these two) wants to push something that isn't a direct reply (bus reminder fired 20 minutes later, build-failed alert, scheduled job result). There the agent picks both channel and `deviceId` (for `speakers`), because a deliberate interrupt is exactly the moment when channel/device choice matters.
+`patch_notify` remains for asynchronous outreach — when an agent (in any chat, including this one) wants to push something that isn't a direct reply (bus reminder fired 20 minutes later, build-failed alert, scheduled job result). There the agent picks both channel and `deviceId` (for `speakers`), because a deliberate interrupt is exactly the moment when channel/device choice matters.
 
 ## Composer policy
 
-| Thread   | Web/mobile composer      | Notes                                                                                                                                                                        |
-| -------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Manager  | Yes — text + tap-to-talk | Primary actively-driven thread                                                                                                                                               |
-| Speakers | No                       | Read-only transcript; ingress is audio from physical devices. Smart-home control from a desk is a regular pinned chat (see Smart-home control from a desk), not this thread. |
+The Manager's web/mobile composer is fully enabled: text and tap-to-talk. It is the primary actively-driven thread. The composer is replaced by a note only while the thread is disabled (§ Disabled).
 
 ## Changing home
 
@@ -242,11 +237,11 @@ asks the server for a draft (`GET /api/manager/home/draft?hostId=`): the thread'
 recent conversation, the last `managerContextWindow` messages, which the user
 edits or clears before confirming (`PUT /api/manager/home` `{hostId, message}`).
 
-The server records the change, puts both threads on the new home in the chat
+The server records the change, puts the thread on the new home in the chat
 list (the host that calls, voice devices and messages for them are routed to),
 sends `host.set_manager` naming the new home to every host, and sends the new
 home `host.manager_handover`. The new home creates
-the threads and carries each one's record on under the same chat id from the
+the thread and carries its record on under the same chat id from the
 server's high-water mark for it (`nextSeqs`, by thread id; without it the server
 would refuse the new home's entries as clashing with ones it holds). In the
 Manager it writes a divider ("Home moved · A to B") into the transcript and sends
@@ -254,17 +249,17 @@ Manager it writes a divider ("Home moved · A to B") into the transcript and sen
 stays on the old host, so the new one starts fresh and nothing reaches the model
 unseen. A host that was away when told is told again when it attaches and acts on
 each change once (`epoch`, compared for equality with the last one it acted
-on, never as an order). The old home stops writing the threads, or does when
-it next attaches, and keeps its copy of the thread folders where they were.
+on, never as an order). The old home stops writing the thread, or does when
+it next attaches, and keeps its copy of the thread folder where it was.
 
 A replay of the Manager is answered from the server's record; nothing stitches
 stretches that different hosts ran.
 
 ## Disabled
 
-Special threads hold fixed sidebar slots and have no "off the home screen" state to hold — `archive`/`snooze`/`delete` are all refused for them (enforced server-side and host-side, not just by the UI hiding the affordance; a hand-crafted CLI/API call is refused the same way). Instead each of the two can be individually **disabled**: a chat-level `disabled` flag (`chat.state`, spec/03), toggled from the header's Power icon (replacing Archive in that slot for a special thread) or `patch chats disable/enable <id>`.
+Special threads hold fixed sidebar slots and have no "off the home screen" state to hold — `archive`/`snooze`/`delete` are all refused for them (enforced server-side and host-side, not just by the UI hiding the affordance; a hand-crafted CLI/API call is refused the same way). Instead it can be **disabled**: a chat-level `disabled` flag (`chat.state`, spec/03), toggled from the header's Power icon (replacing Archive in that slot for a special thread) or `patch chats disable/enable <id>`.
 
-Disabling stops the thread's own ingress — finished chats are not collected or delivered for a disabled Manager, and Speakers stops delivering inbound turns — without touching anything else: the chat still exists, is still openable, and its history is untouched. The composer shows read-only with a note to re-enable from the header, and the sidebar row/Channels entry greys out (the same visual treatment archived rows get).
+Disabling stops the thread's own ingress — finished chats are not collected or delivered for a disabled Manager — without touching anything else: the chat still exists, is still openable, and its history is untouched. The composer shows read-only with a note to re-enable from the header, and the sidebar row greys out (the same visual treatment archived rows get).
 
 ## Session rotation
 
@@ -272,11 +267,11 @@ A special thread's session would otherwise grow until the provider's own compact
 
 Account settings (`specialThreadModel`, `rotationEnabled`, `rotationTime`, `01-server.md` § Responsibilities) govern this: `rotationTime` (`HH:MM`, in the account time zone) is when a due rotation runs, once per calendar day per thread, skipping a thread that's disabled or mid-turn (retried the following day, not immediately). At the scheduled time:
 
-1. The carry-over is built from Patch's own record, not by asking the outgoing session anything: the last half of `managerContextWindow` messages of the thread, quoted as `User:` and `Manager:` (or `Speakers:`) lines, the same handoff the Manager's bounded context uses (§ Bounded context).
+1. The carry-over is built from Patch's own record, not by asking the outgoing session anything: the last half of `managerContextWindow` messages of the thread, quoted as `User:` and `Manager:` lines, the same handoff the Manager's bounded context uses (§ Bounded context).
 2. A `system` `chat.message` records the boundary ("Session rotated · the last N messages carried over"), same arrangement a compaction boundary uses (`02-host.md` § Context compression), so it shows with the rest of the chat.
 3. The session is retired and a fresh one starts on `specialThreadModel`. Its first message is a turn Patch starts (`origin: 'machine'`): the carry-over as a `Handoff` note (`04-chats-and-folders.md` § Notes to the agent) followed by "Picking up after a scheduled session rotation." Both are entries in the thread's record, so everything the new session was given is visible there.
 
-The home host puts both threads on `specialThreadModel` when they are created and whenever the setting changes. A model the host's catalogue does not offer is refused, so before any AI is connected (no catalogue at all) nothing is set; the host tries again after each successful catalogue read, so the first sign-in puts the threads on their model without the setting having to change.
+The home host puts the thread on `specialThreadModel` when it is created and whenever the setting changes. A model the host's catalogue does not offer is refused, so before any AI is connected (no catalogue at all) nothing is set; the host tries again after each successful catalogue read, so the first sign-in puts the thread on its model without the setting having to change.
 
 The chat's own id (`thread_manager`, etc.) never changes — only the session underneath it — so pinning, ingress wiring and sidebar identity are untouched. A thread with no session yet has nothing to rotate and is left alone.
 
@@ -288,15 +283,13 @@ The thread's `chat.state` carries `session`, the current session's message count
 
 ## Sidebar placement
 
-- Manager sits pinned at the top of the sidebar — it is the only special thread the user actively drives from the surface they're on.
-- Speakers lives in a small Channels section near the bottom of the sidebar, collapsed by default. It auto-expands or surfaces a small badge when there is unread activity.
-- The Channels section is not a folder — it cannot contain regular chats. It is a fixed slot for Speakers.
+## Sidebar placement
 
-This reflects how often each is opened from web/desktop. Manager is conversational; Speakers is mostly observed.
+The Manager sits pinned at the top of the sidebar — it is the only special thread, and the one the user actively drives from the surface they're on. There is no Channels section.
 
 ## Smart-home control from a desk
 
-The Speakers thread is not the place to type smart-home commands from a desk — its composer is disabled.
+The Manager is not the place to type smart-home commands from a desk either; a regular pinned chat is.
 
 For desk-side HA control, the user creates a regular chat in their own folder (e.g. `~/projects/home-assistant/`) with HA REST available as a tool, and pins it to the sidebar (see `04-chats-and-folders.md` § Pinning). One pinned HA chat, used continuously — `lights off`, `kitchen scene`, `why didn't the porch automation fire`. No new chat per command, full record of every command.
 
@@ -332,30 +325,9 @@ What is waiting is readable: `GET /api/manager/finished` answers `{waiting, send
 
 The turn is a machine turn (`origin: 'machine'`) whose message starts with one `Finished · <chat name>` note per chat (`04-chats-and-folders.md` § Notes to the agent; an unnamed chat goes by the last part of its folder) holding the chat's id, its host by name (by id only when the host has no name), folder, a `patch://chats/<id>` link and its latest assistant message, read from the end of the record — this host's own, or the server's through the `patch_peek` relay for a chat on another host — followed by one plain line: "Bus tracker finished." for one chat, "2 chats finished in the last 30 min." for a batch. Each note shows in the transcript as a collapsed `Finished · <chat name>` entry. A Manager mid-turn queues the delivery like any other message. A disabled Manager is sent nothing and nothing is kept for later.
 
-## Speakers thread
-
-> Hardware coupling: patch ships with at least one flashed HA Voice PE unit. The Speakers thread, the smart-home control path, the `speakers` channel on `patch_notify`, and the kitchen-listening pill all depend on one being present. Adding more devices is additive — same firmware, new `deviceId`. See `16-voice-device.md`.
-
-> Naming note: "Speakers" = the special thread for the physical voice devices (kitchen, bedroom, etc — the HA Voice PE units). Distinct from voice mode, which is the per-chat action of opening a tap-to-talk session for a regular chat (invoked via the mic icon in any chat's header — no text label, just the icon).
-
-- Wake-word conversations from a device go to the Manager, not this thread (`16-voice-device.md` § Connection model). This thread holds what reaches devices from Patch: rings and `speakers` announcements.
-- Announcements reach the thread as visible messages: when the user replies, the broadcasts delivered since the last reply go ahead of the reply as one note in the thread's record (`09-notifications.md` § Broadcast context).
-- Ingress: one or more standalone voice devices (HA Voice Preview Edition re-flashed with patch's custom firmware — see `16-voice-device.md`). Audio streams from device to the host's audio WSS; host runs Whisper STT and Kokoro TTS locally. No third-party voice service.
-- Voice: yes, full bidirectional. Audio is the only ingress for this thread.
-- Web composer: disabled (read-only transcript).
-- Device awareness: each inbound audio session carries the originating `deviceId`, so the agent knows which device the user is on (kitchen, bedroom, etc.) and can shape responses accordingly.
-- Cross-chat tools: yes. Same toolset as every chat — can spawn new chats ("hey make me an app for X"), send messages into existing ones, create jobs, etc.
-- Purpose: hands-free ingress wherever a voice device is. Short commands, status checks, dispatch ("plan my bus route", "what's agent two doing", "remind me when the bus is leaving").
-- Cross-chat queries done locally, not delegated. When the user asks "how are my jobs going", the speakers thread calls `patch_list_chats` and `patch_peek` itself — it does not bounce the question through Manager. Patch is glue, not a hierarchy; agents handle their own questions and only start subagents (`patch_agent`) when they need help.
-- Smart-home control from speakers: this thread can call Home Assistant's REST API as a tool, since voice utterances often include smart-home intents ("turn off the kitchen lights"). The agent decides whether an utterance is a smart-home command, a question, a dispatch, or nonsense. For desk-side HA work — see Smart-home control from a desk above.
-
-## Why keep them separate
-
-If speakers inbound landed in the Manager thread, the context would get noisy — crosstalk from a different channel would confuse the agent and the human reader. Each ingress gets its own dedicated history, but both share the tool surface.
-
 ## Voice-note shortcuts on every chat row
 
-Every chat row in the sidebar (web) and chat list (mobile) carries a tap-and-hold mic affordance — see `14-design-web.md` § Row tools and `15-design-mobile.md` § Row tools (mobile gestures). Holding it opens the voice-note overlay (`07-voice-app.md` § Voice-input modes), targeted at that row's chat. Releasing or pressing `⏎` sends a single user turn to the chat without opening it. This is the desk-side counterpart to walking into a room and saying "hey kitchen, lights off" to a Speakers device — same one-shot ergonomic, different ingress.
+Every chat row in the sidebar (web) and chat list (mobile) carries a tap-and-hold mic affordance — see `14-design-web.md` § Row tools and `15-design-mobile.md` § Row tools (mobile gestures). Holding it opens the voice-note overlay (`07-voice-app.md` § Voice-input modes), targeted at that row's chat. Releasing or pressing `⏎` sends a single user turn to the chat without opening it. This is the desk-side counterpart to walking into a room and saying "hey kitchen, lights off" to a voice device — same one-shot ergonomic, different ingress.
 
 The Manager row is the most-used target. Because it is the primary voice affordance, the Manager row's mic renders as a prominent, enlarged, accent-tinted control (the `mic-btn--manager` variant) sitting on the right of the row and always visible — not the small grey hover-only mic used on ordinary rows. The menu-bar surface (`05-surfaces.md` § Menu-bar (system tray) surface) provides a global hotkey that fires the same overlay even when the patch app is closed.
 

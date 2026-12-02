@@ -387,7 +387,7 @@ export function registerChatsCommands(program: Command): void {
   chats
     .command('disable <id>')
     .description(
-      'Turn a special thread off (or on with --disabled false). Manager/Speakers only — this is the "off" switch archive is refused for on those (spec/06 § Disabled).',
+      'Turn a special thread off (or on with --disabled false). Manager only — this is the "off" switch archive is refused for on those (spec/06 § Disabled).',
     )
     .option('--disabled <bool>', 'true|false', 'true')
     .option('--json', 'JSON output')

@@ -895,7 +895,7 @@ describe('Host ChatRunner', () => {
   });
 
   it('F1: a hydrated chat that never had a turn (nextSeq=0) DOES start fresh on first input', async () => {
-    // Special threads (Manager/Speakers) are bootstrapped into
+    // Special threads (Manager) are bootstrapped into
     // meta.json on first boot and persist across host restarts. After a
     // restart they are hydrated-from-disk yet may receive their very first
     // user turn. With nextSeq=0 (no events ever emitted) they lost no context,

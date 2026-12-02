@@ -1,14 +1,12 @@
-// TC3 integration — host-side notification + broadcast-sidecar layer
+// TC3 integration — host-side notification layer
 // against a RUNNING host control service.
 //
 // This is NOT app.inject. It boots the real `buildControl` Fastify app and has
 // it LISTEN on a real Unix domain socket (the same `app.listen({ path })` the
 // production host uses), then drives it with the real `udsRequest` client —
 // the exact HTTP-over-UDS transport the patch-tools-server MCP child uses to
-// reach the host. The speakers cascade (`resolveSpeakers`), the broadcast
-// sidecar file IO, the `onBroadcast` self-loop suppression, and the
-// `<system-reminder>` injection on reply are all wired exactly as index.ts
-// wires them, exercised end-to-end with real fs writes under a temp daemon-cwd.
+// reach the host. The speakers cascade (`resolveSpeakers`) is wired exactly as
+// index.ts wires it, exercised end-to-end under a temp daemon-cwd.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, existsSync, rmSync } from 'node:fs';
@@ -22,19 +20,7 @@ import { buildControl } from '../src/control.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { udsRequest } from '../src/mcp.js';
-import {
-  ensureSpecialThreads,
-  appendBroadcast,
-  isBroadcastSelfLoop,
-  threadForChannel,
-  readPendingBroadcasts,
-  flushBroadcasts,
-  buildBroadcastNote,
-  broadcastSidecarPath,
-  SPECIAL_THREAD_IDS,
-  BROADCAST_SIDECAR_THREADS,
-  type SpecialThreadId,
-} from '../src/specialThreads.js';
+import { ensureSpecialThreads } from '../src/specialThreads.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC); the MCP child
 // presents the host's local key as a Bearer on every call.
@@ -61,8 +47,7 @@ function mkTmp(prefix: string): string {
 }
 
 // Boot a real host control server on a real UDS socket, wired exactly like
-// index.ts: real sidecar IO under `cwd`, real onBroadcast self-loop
-// suppression, real preprocessInput injection.
+// index.ts.
 async function startHost(): Promise<HostStack> {
   const home = mkTmp('tc3d-home-');
   const cwd = mkTmp('tc3d-cwd-');
@@ -87,22 +72,6 @@ async function startHost(): Promise<HostStack> {
     emit: (e) => upstream.push(e),
     logger: silent,
     now: () => Date.now(),
-    // Mirror index.ts broadcast-sidecar injection on reply for special threads.
-    preprocessInput: (req: { chatId: string; message: string; voicePrefix?: string }) => {
-      if (!(SPECIAL_THREAD_IDS as readonly string[]).includes(req.chatId)) return undefined;
-      const threadId = req.chatId as SpecialThreadId;
-      if (!BROADCAST_SIDECAR_THREADS.has(threadId)) return undefined;
-      const entries = readPendingBroadcasts(cwd, threadId);
-      const block = buildBroadcastNote(entries, Date.now());
-      if (!block) return undefined;
-      return block + (req.voicePrefix ? `${req.voicePrefix}${req.message}` : req.message);
-    },
-    onTurnCommitted: (chatId: string) => {
-      if (!(SPECIAL_THREAD_IDS as readonly string[]).includes(chatId)) return;
-      const threadId = chatId as SpecialThreadId;
-      if (!BROADCAST_SIDECAR_THREADS.has(threadId)) return;
-      flushBroadcasts(cwd, threadId);
-    },
   });
   daemon.hydrate?.();
   ensureSpecialThreads({
@@ -121,15 +90,6 @@ async function startHost(): Promise<HostStack> {
     daemon,
     jobs,
     emitWire: (e) => upstream.push(e),
-    // Real broadcast-sidecar wiring (index.ts onBroadcast).
-    onBroadcast: ({ channel, message, sourceChatId }) => {
-      const threadId = threadForChannel(channel);
-      if (!threadId) return;
-      if (isBroadcastSelfLoop(channel, sourceChatId)) return;
-      const sourceState = daemon.chatState.get(sourceChatId);
-      const sourceChatName = sourceState?.name ?? sourceChatId;
-      appendBroadcast(cwd, threadId, { ts: Date.now(), sourceChatName, message });
-    },
   });
 
   await app.listen({ path: socketPath });
@@ -155,8 +115,8 @@ afterEach(() => {
   for (const d of tmpRoots) rmSync(d, { recursive: true, force: true });
 });
 
-describe('TC3 [test-runner] notify wire emission + sidecar over real UDS', () => {
-  it('B5a speakers notify emits a notify wire event AND appends to the speakers sidecar', async () => {
+describe('TC3 [test-runner] notify wire emission over real UDS', () => {
+  it('B5a speakers notify emits a notify wire event, and creates no speakers folder', async () => {
     const s = await startHost();
     const folder = mkTmp('tc3d-folder-');
     const chatId = await s.spawnChat(folder);
@@ -169,33 +129,7 @@ describe('TC3 [test-runner] notify wire emission + sidecar over real UDS', () =>
       });
       const notify = s.upstream.find((e) => e.type === 'notify');
       expect(notify).toMatchObject({ type: 'notify', channel: 'speakers', message: 'bus delayed' });
-      const entries = readPendingBroadcasts(s.cwd, 'thread_speakers');
-      expect(entries).toHaveLength(1);
-      expect(entries[0]?.message).toBe('bus delayed');
-    } finally {
-      await s.close();
-    }
-  });
-
-  it('B10a push/desktop notify do NOT write any broadcast sidecar', async () => {
-    const s = await startHost();
-    const folder = mkTmp('tc3d-folder-');
-    const chatId = await s.spawnChat(folder);
-    try {
-      await udsRequest(s.socketPath, {
-        localKey: LOCAL_KEY,
-        method: 'POST',
-        path: '/internal/notify',
-        body: { channel: 'push', message: 'p', callerChatId: chatId },
-      });
-      await udsRequest(s.socketPath, {
-        localKey: LOCAL_KEY,
-        method: 'POST',
-        path: '/internal/notify',
-        body: { channel: 'desktop', message: 'd', callerChatId: chatId },
-      });
-      expect(readPendingBroadcasts(s.cwd, 'thread_speakers')).toHaveLength(0);
-      expect(readPendingBroadcasts(s.cwd, 'thread_speakers')).toHaveLength(0);
+      expect(existsSync(join(s.cwd, 'threads', 'speakers'))).toBe(false);
     } finally {
       await s.close();
     }
@@ -212,24 +146,6 @@ describe('TC3 [test-runner] notify wire emission + sidecar over real UDS', () =>
           body: { channel: 'push', message: 'x', callerChatId: 'does-not-exist' },
         }),
       ).rejects.toThrow(/404/);
-    } finally {
-      await s.close();
-    }
-  });
-
-  it('B14 self-loop suppressed: thread_speakers firing speakers does NOT append to its own sidecar', async () => {
-    const s = await startHost();
-    try {
-      // thread_speakers already exists from ensureSpecialThreads.
-      await udsRequest(s.socketPath, {
-        localKey: LOCAL_KEY,
-        method: 'POST',
-        path: '/internal/notify',
-        body: { channel: 'speakers', message: 'self', callerChatId: 'thread_speakers' },
-      });
-      // wire event still emitted (delivery happens) but no sidecar self-append.
-      expect(s.upstream.some((e) => e.type === 'notify')).toBe(true);
-      expect(readPendingBroadcasts(s.cwd, 'thread_speakers')).toHaveLength(0);
     } finally {
       await s.close();
     }
@@ -256,122 +172,13 @@ describe('TC3 [test-runner] patch_call over real UDS', () => {
   });
 });
 
-describe('TC3 [test-runner] broadcast sidecar injection + flush over real host turns', () => {
-  it('B15 sidecar injected as a note on next speakers reply, then flushed', async () => {
-    const s = await startHost();
-    // A real notify from a normal chat lands in the speakers sidecar.
-    const folder = mkTmp('tc3d-folder-');
-    const chatId = await s.spawnChat(folder);
-    await udsRequest(s.socketPath, {
-      localKey: LOCAL_KEY,
-      method: 'POST',
-      path: '/internal/notify',
-      body: { channel: 'speakers', message: 'washing host done', callerChatId: chatId },
-    });
-    try {
-      expect(readPendingBroadcasts(s.cwd, 'thread_speakers')).toHaveLength(1);
-      // User replies in the speakers thread — preprocessInput injects the block.
-      await s.daemon.sendInput({
-        chatId: 'thread_speakers',
-        message: 'snooze 10 min',
-        localId: 'r1',
-      });
-      const prompt = s.capturedPrompts[s.capturedPrompts.length - 1] ?? '';
-      expect(prompt).toContain('[Note: Broadcast digest]');
-      expect(prompt).toContain('washing host done');
-      expect(prompt).toContain('snooze 10 min');
-      // Flushed after the agent committed a response.
-      expect(readPendingBroadcasts(s.cwd, 'thread_speakers')).toHaveLength(0);
-    } finally {
-      await s.close();
-    }
-  });
-
-  it('B16 sidecar NOT flushed when the agent invocation fails (broadcasts persist)', async () => {
-    // Build a stack whose SDK throws, mirroring index.ts wiring.
-    const home = mkTmp('tc3d-home-');
-    const cwd = mkTmp('tc3d-cwd-');
-    const metaStore = createMetaStore(home);
-    const daemon = new Daemon({
-      hostId: 'd1',
-      metaStore,
-      sdkBackend: {
-        run: async function* () {
-          throw new Error('simulated SDK failure');
-          yield { type: 'assistant', content: 'x', sessionId: 'S' };
-          yield { type: 'result', sessionId: 'S' };
-        },
-      },
-      oauthAccessToken: 'x',
-      emit: () => {},
-      logger: silent,
-      now: () => Date.now(),
-      preprocessInput: (req: { chatId: string; message: string }) => {
-        if (req.chatId !== 'thread_speakers') return undefined;
-        const entries = readPendingBroadcasts(cwd, 'thread_speakers');
-        const block = buildBroadcastNote(entries, Date.now());
-        if (!block) return undefined;
-        return block + req.message;
-      },
-      onTurnCommitted: (chatId: string) => {
-        if (chatId === 'thread_speakers') flushBroadcasts(cwd, 'thread_speakers');
-      },
-    });
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => Date.now(),
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
-    appendBroadcast(cwd, 'thread_speakers', {
-      ts: Date.now(),
-      sourceChatName: 'bus-watch',
-      message: 'bus delayed',
-    });
-    await daemon.sendInput({ chatId: 'thread_speakers', message: 'snooze', localId: 'f1' });
-    expect(daemon.chatState.get('thread_speakers')?.activity).toBe('errored');
-    const pending = readPendingBroadcasts(cwd, 'thread_speakers');
-    expect(pending).toHaveLength(1);
-    expect(pending[0]?.message).toBe('bus delayed');
-    // sidecar file still present (not flushed)
-    expect(existsSync(broadcastSidecarPath(cwd, 'thread_speakers'))).toBe(true);
-  });
-
-  it('B17 sidecar caps at 10k chars, truncating oldest first', async () => {
-    const s = await startHost();
-    const big = 'x'.repeat(1000);
-    for (let i = 0; i < 15; i++) {
-      appendBroadcast(s.cwd, 'thread_speakers', {
-        ts: Date.now() + i,
-        sourceChatName: `chat-${i}`,
-        message: `${i}-${big}`,
-      });
-    }
-    try {
-      const entries = readPendingBroadcasts(s.cwd, 'thread_speakers');
-      const total = entries.reduce(
-        (acc, e) => acc + e.message.length + e.sourceChatName.length + 32,
-        0,
-      );
-      expect(total).toBeLessThanOrEqual(10_000);
-      expect(entries.length).toBeLessThan(15);
-      expect(entries[entries.length - 1]?.sourceChatName).toBe('chat-14');
-      expect(entries.find((e) => e.sourceChatName === 'chat-0')).toBeUndefined();
-    } finally {
-      await s.close();
-    }
-  });
-});
-
 describe('TC3 [test-runner] special-thread first turn after a host RESTART (real UDS)', () => {
   // The reviewer hit `claude_session_missing` because a special thread persists
   // in meta.json across a host restart but may receive its very FIRST user
   // turn only after the restart — at which point it is hydrated-from-disk with
   // claudeSessionId=undefined and nextSeq=0. With the F1 fix, a chat that never
   // emitted an event (nextSeq=0) starts fresh instead of being refused.
-  it('B18 hydrated-from-disk thread_speakers with nextSeq=0 completes its first turn and routes a reply', async () => {
+  it('B18 hydrated-from-disk thread_manager with nextSeq=0 completes its first turn and routes a reply', async () => {
     const home = mkTmp('tc3d-home-');
     const cwd = mkTmp('tc3d-cwd-');
     const sockDir = mkTmp('tc3d-sock-');
@@ -383,11 +190,11 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
     // Pre-seed meta.json exactly as a prior boot's ensureSpecialThreads would
     // have written it: a special thread that never had a turn.
     metaStore.write({
-      chatId: 'thread_speakers',
+      chatId: 'thread_manager',
       // ~/.patch/threads/<name> — resolved from the host user's HOME, which is
       // what `cwd` stands in for here (it is passed as the patch home below).
-      folder: join(cwd, 'threads', 'speakers'),
-      name: 'speakers',
+      folder: join(cwd, 'threads', 'manager'),
+      name: 'manager',
       nextSeq: 0,
       pinned: false,
       pinnedAt: null,
@@ -412,7 +219,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
       logger: silent,
       now: () => Date.now(),
     });
-    // RESTART path: hydrate marks thread_speakers as hydrated-from-disk.
+    // RESTART path: hydrate marks thread_manager as hydrated-from-disk.
     daemon.hydrate();
     ensureSpecialThreads({
       patchHome: cwd,
@@ -435,15 +242,15 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
       // First user turn arrives on a thread that has never run. It must NOT be
       // refused with claude_session_missing.
       await daemon.sendInput({
-        chatId: 'thread_speakers',
-        message: 'hello from speakers',
+        chatId: 'thread_manager',
+        message: 'hello from the manager',
         localId: 'first-turn-1',
       });
       await new Promise((r) => setTimeout(r, 20));
 
       // The SDK was invoked (turn ran) and produced a reply.
-      expect(capturedPrompts.at(-1)).toContain('hello from speakers');
-      const state = daemon.chatState.get('thread_speakers');
+      expect(capturedPrompts.at(-1)).toContain('hello from the manager');
+      const state = daemon.chatState.get('thread_manager');
       expect(state?.activity).toBe('idle');
       expect(state?.sessionId).toBe('sess-tg-1');
 

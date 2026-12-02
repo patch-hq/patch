@@ -2,6 +2,7 @@ import { LOOP_LAG_LOG_MS, watchLoopLag } from '@patch/wire/loop-lag';
 import { cutoffMs } from './cleanup.js';
 import { removeRetiredNativeCopies } from './retiredNativeCopies.js';
 import { removeRetiredTelegramFolder } from './retiredTelegramThread.js';
+import { removeRetiredSpeakersFolder } from './retiredSpeakersThread.js';
 import type { ElevenLabsTtsModel } from './audio/elevenlabs.js';
 import { applyOwnSettings, ownConfigFile, type OwnConfigFile } from './providerSettings.js';
 import { AccountsClient, ServerApiClient } from './accountsClient.js';
@@ -230,13 +231,6 @@ import { makeLinkSummariser } from './linkSummary.js';
 import {
   ensureSpecialThreads,
   specialThreadFolder,
-  appendBroadcast,
-  isBroadcastSelfLoop,
-  readPendingBroadcasts,
-  flushBroadcasts,
-  buildBroadcastNote,
-  threadForChannel,
-  BROADCAST_SIDECAR_THREADS,
   SPECIAL_THREAD_IDS,
   type SpecialThreadId,
 } from './specialThreads.js';
@@ -389,7 +383,6 @@ import { createElevenLabs } from './audio/elevenlabs.js';
 import { createOpenAiTts } from './audio/openai-tts.js';
 import { createGeminiTts } from './audio/gemini-tts.js';
 import { createDeepgramTts } from './audio/deepgram-tts.js';
-import { createDeepInfraTts } from './audio/deepinfra-tts.js';
 import { createTtsRouter, type TtsBackend } from './audio/tts.js';
 import {
   TTS_BACKEND_PROVIDER,
@@ -1258,7 +1251,7 @@ async function startHost(
     await voiceToolbox.describeAll();
     emit(describeHost());
   };
-  // The shipped Manager/Speakers CLAUDE.md ALWAYS loads: its toggle
+  // The shipped Manager CLAUDE.md ALWAYS loads: its toggle
   // was dropped from Settings ("pick it up automatically"). A `false` left in
   // host.json, or sent by a surface that still shows the toggle, is ignored —
   // said once in the log, so a host that "had it off" is not a mystery.
@@ -2002,14 +1995,6 @@ async function startHost(
       publishHost();
     },
   });
-  const deepinfraTts = createDeepInfraTts({
-    apiKey: () => providerKeys.get('deepinfra'),
-    logger: logger.child({ component: 'deepinfra-tts' }),
-    onUsage: (usage) => {
-      voiceLedger.recordSpeech(usage);
-      publishHost();
-    },
-  });
   const refreshElevenLabsPlan = (): void => {
     if (!providerKeys.has('elevenlabs')) {
       elevenLabsPlan = undefined;
@@ -2602,7 +2587,7 @@ async function startHost(
   let webBotAuthEnabled = false;
   let experimentalFeatures = false;
 
-  // The account's Manager and Speakers model (Settings → Manager). Undefined
+  // The account's Manager model (Settings → Manager). Undefined
   // until the server's first settings push; applied again whenever it changes
   // and once the threads exist, so neither order loses it.
   let specialThreadModel: string | undefined;
@@ -5042,6 +5027,7 @@ async function startHost(
     logger,
   });
   removeRetiredTelegramFolder(config.patchHome, logger);
+  removeRetiredSpeakersFolder(config.patchHome, logger);
   const usageHistory = new UsageHistoryStore(config.patchHome);
   const chatTokens = new ChatTokenReader(join(config.patchHome, 'chats'));
   /**
@@ -6029,7 +6015,6 @@ async function startHost(
         // See group 10 BLOCKER A.2.
       },
     },
-    // Group 11: prepend the broadcast note for special threads.
     preprocessInput: (req) => {
       // Meeting mode: the panel and any transcript the model has not seen ride in
       // front of the user's turn as a note, its own entry in the record.
@@ -6037,14 +6022,7 @@ async function startHost(
       if (meetingBlock !== undefined) {
         return meetingBlock + (req.voicePrefix ? `${req.voicePrefix}${req.message}` : req.message);
       }
-      if (!(SPECIAL_THREAD_IDS as readonly string[]).includes(req.chatId)) return undefined;
-      const threadId = req.chatId as SpecialThreadId;
-      if (!BROADCAST_SIDECAR_THREADS.has(threadId)) return undefined;
-      const entries = readPendingBroadcasts(hostCwd, threadId);
-      const now = Date.now();
-      const block = buildBroadcastNote(entries, now);
-      if (!block) return undefined;
-      return block + (req.voicePrefix ? `${req.voicePrefix}${req.message}` : req.message);
+      return undefined;
     },
     sleepGuard,
     holdTurns: () => memoryCritical,
@@ -6063,12 +6041,6 @@ async function startHost(
     onDrawnTurnStarted: (chatId, localId) => {
       voiceReplies.turnStarted(chatId, localId);
       chatVoice.handoffStarted({ chatId, handoffId: localId });
-    },
-    onTurnCommitted: (chatId) => {
-      if (!(SPECIAL_THREAD_IDS as readonly string[]).includes(chatId)) return;
-      const threadId = chatId as SpecialThreadId;
-      if (!BROADCAST_SIDECAR_THREADS.has(threadId)) return;
-      flushBroadcasts(hostCwd, threadId);
     },
     // patch/todo.md § Features to add — "todo list": mirror each chat's native
     // TodoWrite list onto chat state and, when a turn settles with items still
@@ -6357,7 +6329,7 @@ async function startHost(
       link.send({ type: 'folders.updated', hostId: selfHostId, ...registry });
     },
   });
-  // The Manager and Speakers are the account's and live on the host the server has running them
+  // The Manager are the account's and live on the host the server has running them
   // (spec/06 § Where special threads run), so only that host creates them.
   function createSpecialThreads(): void {
     ensureSpecialThreads({
@@ -6942,30 +6914,6 @@ async function startHost(
       logger.info(entry, 'cross-chat tool call');
       link.send(toolLogEvent({ ts: Date.now(), ...entry }));
     },
-    onBroadcast: ({ channel, message, sourceChatId }) => {
-      const threadId = threadForChannel(channel);
-      if (!threadId) return;
-      // Group 12 (DX-1): a thread firing patch_notify on its OWN channel
-      // (e.g. thread_speakers → speakers) would otherwise self-loop —
-      // appending to its own broadcasts.jsonl, then reading the entry back
-      // as a note on its next user turn. Suppress same-channel
-      // self-loops; any other chat broadcasting on speakers still appends
-      // normally.
-      if (isBroadcastSelfLoop(channel, sourceChatId)) {
-        logger.info(
-          { channel, sourceChatId },
-          'broadcast self-loop suppressed (thread fired on its own channel)',
-        );
-        return;
-      }
-      const sourceState = daemon.chatState.get(sourceChatId);
-      const sourceChatName = sourceState?.name ?? sourceChatId;
-      appendBroadcast(hostCwd, threadId, {
-        ts: Date.now(),
-        sourceChatName,
-        message,
-      });
-    },
   });
   const socketDir = dirname(config.socketPath);
   if (!isNamedPipe(config.socketPath) && !existsSync(socketDir)) {
@@ -7286,7 +7234,6 @@ async function startHost(
     openai: openaiTts,
     gemini: geminiTts,
     deepgram: deepgramTts,
-    deepinfra: deepinfraTts,
   };
   /**
    * The voice an engine speaks in for the account: the one chosen in Settings,
@@ -7468,7 +7415,7 @@ async function startHost(
     },
     submitUserTurn: async ({ chatId, message, source, onReplyText }) => {
       // Tag the turn by its ingress. Physical voice devices get
-      // `[voice • device:<deviceId>]` (spec/06 ## Speakers thread) so the
+      // `[voice • device:<deviceId>]` so the
       // agent knows which room it's hearing; app surfaces get
       // `[voice • <surfaceKind>]`. The same audio WSS streams the reply's TTS
       // back to the originating session, which IS the originating device.
@@ -9046,7 +8993,7 @@ export async function handleServerEvent(
         return;
       }
       case 'chat.input': {
-        // spec/06 ## Speakers thread: each inbound audio turn from a physical
+        // Each inbound audio turn from a physical
         // voice device is tagged `[voice • device]` with its deviceId so the
         // agent knows which device it's hearing from. Only the voice-device
         // ingress hook attaches a `voice-device` source on this server→host

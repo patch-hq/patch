@@ -59,7 +59,6 @@ import { createSecretsStore } from '../src/secrets.js';
 import { UnsupportedClipFormatError, type WhisperBackend } from '../src/audio/whisper.js';
 import { mintVoiceToken } from '../src/audio/token-verifier.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
-import { appendBroadcast, readPendingBroadcasts } from '../src/specialThreads.js';
 
 // Nearly every test here boots main() end-to-end: a UDS control server, a raw
 // healthz listener, an audio WSS, a WS link to the fake server, and an MCP
@@ -1155,8 +1154,7 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.fakeServer.waitForFrame((e) => e.type === 'host.account' && e.connected === false);
 
       // --- control-UDS closures main() wires into buildControl: toolLogger,
-      //     the serverLink diagnostics/dropLink/floodBuffer triad, and
-      //     onBroadcast (via /internal/notify). All otherwise unreachable
+      //     and the serverLink diagnostics/dropLink/floodBuffer triad. All otherwise unreachable
       //     without hitting these exact endpoints — nothing else invokes them. ---
       const diagRes = await boot.ready.app.inject({
         method: 'GET',
@@ -1177,10 +1175,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       expect(jobsRes.statusCode).toBe(200);
 
-      // patch_notify on 'push' — onBroadcast's `threadForChannel(channel)`
-      // returns null for a channel with no mediating thread (only
-      // 'speakers' has one), hitting its `!threadId -> return`
-      // branch (the 'speakers' sends below cover the other side).
+      // patch_notify on 'push' and 'speakers' — the host forwards each to the server.
       const notifyPushRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/internal/notify',
@@ -1191,8 +1186,6 @@ describe('src/index.ts main() — full host boot', () => {
       expect(notifyPushRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'push');
 
-      // patch_notify on 'speakers' from an ordinary (non-thread) chat ->
-      // onBroadcast appends to thread_speakers's sidecar (not a self-loop).
       const notifyRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/internal/notify',
@@ -1202,49 +1195,6 @@ describe('src/index.ts main() — full host boot', () => {
       });
       expect(notifyRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'speakers');
-
-      // patch_notify on 'speakers' from a chat with NO name yet (spawned via
-      // /spawn-chat above with no `name` payload field, and never turned) ->
-      // onBroadcast's `sourceState?.name ?? sourceChatId` fallback branch
-      // (the send above always had a named source chat, covering only the
-      // `sourceState.name` truthy side).
-      const notifyUnnamedRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: AUTH,
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: {
-          callerChatId: preExistingChatId,
-          channel: 'speakers',
-          message: 'hello from an unnamed chat',
-        },
-      });
-      expect(notifyUnnamedRes.statusCode).toBe(200);
-      await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'notify' && e.channel === 'speakers' && e.chatId === preExistingChatId,
-      );
-
-      // patch_notify fired FROM thread_speakers ON its own 'speakers'
-      // channel -> onBroadcast's `isBroadcastSelfLoop` branch suppresses
-      // the sidecar append (the wire event still fans out — only the local
-      // broadcasts.jsonl write is skipped).
-      const beforePending = readPendingBroadcasts(process.cwd(), 'thread_speakers').length;
-      const selfLoopRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: AUTH,
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: {
-          callerChatId: 'thread_speakers',
-          channel: 'speakers',
-          message: 'self-loop, should not append',
-        },
-      });
-      expect(selfLoopRes.statusCode).toBe(200);
-      await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'notify' && e.channel === 'speakers' && e.chatId === 'thread_speakers',
-      );
-      expect(readPendingBroadcasts(process.cwd(), 'thread_speakers').length).toBe(beforePending);
 
       // patch_notify on 'speakers' naming a device: the host only forwards the
       // notify to the server, which speaks it on a connected device or pushes.
@@ -2318,16 +2268,14 @@ describe('src/index.ts main() — full host boot', () => {
     rmSync(kokoroModelHome, { recursive: true, force: true });
   });
 
-  it('a host the server has not given the Manager creates no Manager or Speakers, and does once told it runs it', async () => {
+  it('a host the server has not given the Manager creates no Manager, and does once told it runs it', async () => {
     const boot = await bootMain({ __NOT_MANAGER__: '1' });
     try {
       await boot.fakeServer.waitForAuthed();
       expect(boot.ready.daemon.chatState.has('thread_manager')).toBe(false);
-      expect(boot.ready.daemon.chatState.has('thread_speakers')).toBe(false);
 
       boot.fakeServer.send({ type: 'host.set_manager', hostId: 'd1' });
       await waitFor(() => boot.ready.daemon.chatState.has('thread_manager'));
-      expect(boot.ready.daemon.chatState.has('thread_speakers')).toBe(true);
       // The server learns of them, or no surface would ever see the new Manager.
       await boot.fakeServer.waitForFrame(
         (e) => e.type === 'chat.spawned' && e.chatId === 'thread_manager',
@@ -2541,7 +2489,7 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
-  it('a new Manager home carries Speakers on from the server’s high-water mark', async () => {
+  it('a new Manager home carries the Manager on from the server’s high-water mark', async () => {
     const boot = await bootMain({ __NOT_MANAGER__: '1' });
     try {
       await boot.fakeServer.waitForAuthed();
@@ -2549,31 +2497,30 @@ describe('src/index.ts main() — full host boot', () => {
         type: 'host.manager_handover',
         hostId: 'd1',
         epoch: 1,
-        nextSeq: 12,
-        nextSeqs: { thread_manager: 12, thread_speakers: 40 },
+        nextSeq: 40,
+        nextSeqs: { thread_manager: 40 },
         fromHostName: 'Laptop',
         toHostName: 'Server',
         message: '',
       });
-      await waitFor(() => boot.ready.daemon.chatState.has('thread_speakers'));
+      await waitFor(() => boot.ready.daemon.chatState.has('thread_manager'));
       await boot.fakeServer.waitForFrame(
         (e) => e.type === 'chat.message' && e.chatId === 'thread_manager' && e.role === 'system',
       );
       const before = boot.fakeServer.received.length;
       boot.fakeServer.send({
         type: 'chat.input',
-        chatId: 'thread_speakers',
+        chatId: 'thread_manager',
         message: 'after the move',
-        localId: 'speakers-after-move',
+        localId: 'manager-after-move',
       });
       await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.message' && e.chatId === 'thread_speakers' && e.role === 'assistant',
+        (e) => e.type === 'chat.message' && e.chatId === 'thread_manager' && e.role === 'assistant',
         15_000,
       );
       const seqs = boot.fakeServer.received
         .slice(before)
-        .filter((e) => (e as { chatId?: string }).chatId === 'thread_speakers' && 'seq' in e)
+        .filter((e) => (e as { chatId?: string }).chatId === 'thread_manager' && 'seq' in e)
         .map((e) => (e as { seq: number }).seq)
         .filter((seq) => seq >= 0);
       expect(seqs.length).toBeGreaterThan(0);
@@ -2602,135 +2549,6 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.cleanup();
     }
   }, 30_000);
-
-  it('special-thread broadcast sidecar: preprocessInput prepends pending broadcasts, onTurnCommitted flushes them', async () => {
-    // Two sequential ~2.5s mock-backend turns (thread_speakers, then
-    // thread_manager) — comfortably over the default 5s test timeout.
-    const boot = await bootMain();
-    try {
-      await boot.fakeServer.waitForAuthed();
-      // The sidecar lives under the host's PATCH_HOME, not its cwd.
-      const hostCwd = boot.home;
-      appendBroadcast(hostCwd, 'thread_speakers', {
-        ts: Date.now(),
-        sourceChatName: 'some-other-chat',
-        message: 'a broadcast that arrived earlier',
-      });
-      expect(readPendingBroadcasts(hostCwd, 'thread_speakers').length).toBeGreaterThan(0);
-
-      boot.fakeServer.send({
-        type: 'chat.input',
-        chatId: 'thread_speakers',
-        message: 'hi from speakers',
-        localId: 'speakers-input-1',
-      });
-      // NOT a single `waitForFrame` on `chat.state:idle` — thread_speakers is
-      // ALREADY idle at boot (ensureSpecialThreads), and onAuthed's baseline
-      // replay already sent that stale idle state before this turn ever ran,
-      // which would make a naive "first idle frame" wait resolve on the WRONG
-      // (pre-turn) frame. Poll the actual on-disk effect instead — robust to
-      // exactly how many/which frames land in between.
-      await waitFor(() => readPendingBroadcasts(hostCwd, 'thread_speakers').length === 0, 15_000);
-
-      // thread_manager is a SPECIAL_THREAD_ID but NOT in
-      // BROADCAST_SIDECAR_THREADS — a turn on it exercises preprocessInput's
-      // and onTurnCommitted's `!BROADCAST_SIDECAR_THREADS.has(threadId)`
-      // early-return branches (thread_speakers, above, is always IN that
-      // set, so it never took this side).
-      boot.fakeServer.send({
-        type: 'chat.input',
-        chatId: 'thread_manager',
-        message: 'hi from manager',
-        localId: 'manager-input-1',
-      });
-      await waitFor(
-        () => boot.ready.daemon.chatState.get('thread_manager')?.activity === 'running',
-        5_000,
-      );
-      await waitFor(
-        () => boot.ready.daemon.chatState.get('thread_manager')?.activity === 'idle',
-        10_000,
-      );
-    } finally {
-      await boot.cleanup();
-    }
-  }, 30_000);
-
-  it('preprocessInput: no pending broadcasts on a sidecar thread -> the `!block` early-return branch', async () => {
-    const boot = await bootMain();
-    try {
-      await boot.fakeServer.waitForAuthed();
-      const hostCwd = process.cwd();
-      expect(readPendingBroadcasts(hostCwd, 'thread_speakers').length).toBe(0);
-      boot.fakeServer.send({
-        type: 'chat.input',
-        chatId: 'thread_speakers',
-        message: 'no broadcasts pending here',
-        localId: 'speakers-no-broadcast-1',
-      });
-      await waitFor(
-        () =>
-          boot.fakeServer.received.some(
-            (e) =>
-              e.type === 'chat.message' && e.chatId === 'thread_speakers' && e.role === 'assistant',
-          ),
-        10_000,
-      );
-      const assistant = boot.fakeServer.received.find(
-        (e) =>
-          e.type === 'chat.message' && e.chatId === 'thread_speakers' && e.role === 'assistant',
-      ) as { content: string };
-      // preprocessInput returned undefined (`block` was falsy, no pending
-      // broadcasts) -> the mock SDK's echoed reply is the RAW turn message,
-      // with no note prepended (the sibling test above always
-      // has a broadcast pending, covering only the truthy side).
-      expect(assistant.content).toContain('no broadcasts pending here');
-      expect(assistant.content).not.toContain('[Note: ');
-    } finally {
-      await boot.cleanup();
-    }
-  }, 15_000);
-
-  it("preprocessInput: pending broadcast + a voice-tagged chat.input -> the block/voicePrefix ternaries' other true side", async () => {
-    const boot = await bootMain();
-    try {
-      await boot.fakeServer.waitForAuthed();
-      // The sidecar lives under the host's PATCH_HOME, not its cwd.
-      const hostCwd = boot.home;
-      appendBroadcast(hostCwd, 'thread_speakers', {
-        ts: Date.now(),
-        sourceChatName: 'some-other-chat',
-        message: 'a voice-tagged broadcast',
-      });
-      // `source` carries voice-device ingress metadata -> voicePrefixForSource
-      // returns a non-empty prefix, so preprocessInput's rewritten message is
-      // `block + voicePrefix + message` (every other broadcast-sidecar test in
-      // this file omits `source`, covering only the plain-`req.message` side).
-      boot.fakeServer.send({
-        type: 'chat.input',
-        chatId: 'thread_speakers',
-        message: 'hello from a device',
-        localId: 'speakers-voice-1',
-        source: { kind: 'voice-device', deviceId: 'kitchen' },
-      });
-      await waitFor(
-        () =>
-          boot.fakeServer.received.some(
-            (e) =>
-              e.type === 'chat.message' && e.chatId === 'thread_speakers' && e.role === 'assistant',
-          ),
-        15_000,
-      );
-      const assistant = boot.fakeServer.received.find(
-        (e) =>
-          e.type === 'chat.message' && e.chatId === 'thread_speakers' && e.role === 'assistant',
-      ) as { content: string };
-      expect(assistant.content).toContain('[Note: Broadcast digest]');
-      expect(assistant.content).toContain('[voice • device:kitchen] hello from a device');
-    } finally {
-      await boot.cleanup();
-    }
-  }, 15_000);
 
   it('UDS control socket path handling: creates a missing parent dir, and removes a stale leftover socket', async () => {
     // Case 1: the socket's parent directory doesn't exist yet (a fresh

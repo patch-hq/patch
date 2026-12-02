@@ -366,6 +366,8 @@ export const CATALOG_PROVIDER_LABEL: Record<CatalogProvider, string> = {
  */
 const CatalogItem = z.object({ id: z.string().min(1), label: z.string() });
 export type CatalogItem = z.infer<typeof CatalogItem>;
+const UnavailableItem = CatalogItem.extend({ reason: z.string().min(1) });
+export type UnavailableItem = z.infer<typeof UnavailableItem>;
 export const VoiceCatalogEntry = z.object({
   models: z.array(CatalogItem).optional(),
   voices: z.array(CatalogItem).optional(),
@@ -375,8 +377,14 @@ export const VoiceCatalogEntry = z.object({
   speechVoices: z.array(CatalogItem).optional(),
   /** Speech to text models (Groq, ElevenLabs). */
   transcriptionModels: z.array(CatalogItem).optional(),
-  /** Every text chat model the provider's own list returned for the Local voice agent (OpenAI, Gemini, Anthropic, Groq); embeddings, speech, image, moderation and realtime-audio models are left out. */
+  /**
+   * The text chat models the provider's own list returned for the Local voice agent (OpenAI, Gemini,
+   * Anthropic, Groq) that answered a test request as a call makes it; embeddings, speech, image,
+   * moderation and realtime-audio models are left out.
+   */
   localModels: z.array(CatalogItem).optional(),
+  /** Models the provider lists that refused that test request for good (retired, closed to this account, not on its plan), each with the provider's reason. */
+  unavailableLocalModels: z.array(UnavailableItem).optional(),
   error: z.string().optional(),
   /** Epoch ms of the read. */
   at: z.number().int().nonnegative(),
@@ -429,12 +437,16 @@ export function voiceCatalogView(
   return { state: 'no-key' };
 }
 
-/** One model in the Local voice agent's picker. `offered` is false for the stored choice a provider's read no longer lists. */
+/**
+ * One model in the Local voice agent's picker. `unavailable` is set only on the
+ * stored choice, when a provider's read no longer lists it or its test request
+ * was refused: why it cannot run a call.
+ */
 export interface LocalModelChoice {
   provider: LocalModelProvider;
   id: string;
   label: string;
-  offered: boolean;
+  unavailable?: string;
 }
 
 /**
@@ -491,9 +503,10 @@ export const CHATS_OWN_AGENT = "The chat's own agent";
  * it holds no key for is a group with no models, so it shows as something
  * Settings can do rather than being absent. A provider whose list is loading
  * or failed contributes no model and says why in `notes`. The model already
- * chosen stays listed (marked not offered when a read that succeeded no longer
- * lists it), so a revoked key or a retired model shows as the choice that
- * needs attention, never as a silent switch.
+ * chosen stays listed (marked `unavailable`, with the reason in `notes`, when a
+ * read that succeeded no longer lists it or its test request was refused), so a
+ * retired or closed model shows as the choice that needs attention, never as a
+ * silent switch.
  */
 export function localModelGroups(
   hosts: ReadonlyArray<CatalogHost>,
@@ -508,10 +521,12 @@ export function localModelGroups(
     if (provider === SUBSCRIPTION_PROVIDER) {
       // Its models are the table's own: nothing to read from a provider.
       const models: LocalModelChoice[] = LOCAL_MODELS.filter((m) => m.provider === provider).map(
-        (m) => ({ provider, id: m.id, label: m.label, offered: true }),
+        (m) => ({ provider, id: m.id, label: m.label }),
       );
       if (chosen.provider === provider && !models.some((m) => m.id === chosen.id)) {
-        models.push({ provider, id: chosen.id, label: chosen.id, offered: false });
+        const why = 'Not offered on the Claude subscription';
+        models.push({ provider, id: chosen.id, label: chosen.id, unavailable: why });
+        notes.push(unavailableNote(chosen.id, why));
       }
       groups.push({
         provider,
@@ -542,19 +557,26 @@ export function localModelGroups(
             provider,
             id: m.id,
             label: localModelLabel(provider, m.id, m.label),
-            offered: true,
           });
         }
         models = models.filter((m, i) => models.findIndex((x) => x.id === m.id) === i);
       }
     }
     if (chosen.provider === provider && !models.some((m) => m.id === chosen.id)) {
+      const closed =
+        view.state === 'ready'
+          ? view.entry.unavailableLocalModels?.find((m) => m.id === chosen.id)
+          : undefined;
+      const refused =
+        view.state === 'ready' ? (closed?.reason ?? `${name} no longer lists it`) : undefined;
+      const label = localModelLabel(provider, chosen.id, closed?.label);
       models.push({
         provider,
         id: chosen.id,
-        label: localModelLabel(provider, chosen.id),
-        offered: view.state !== 'ready',
+        label,
+        ...(refused !== undefined ? { unavailable: refused } : {}),
       });
+      if (refused !== undefined) notes.push(unavailableNote(label, refused));
     }
     models.sort((a, b) => a.label.localeCompare(b.label));
     const recommends = (m: LocalModelChoice): boolean =>
@@ -571,6 +593,11 @@ export function localModelGroups(
     });
   }
   return { groups, notes };
+}
+
+/** What Settings says under the Thinking model picker when the saved model cannot run a call. */
+export function unavailableNote(label: string, reason: string): string {
+  return `${CALL_ROW.thinkingModel} ${label} is unavailable, so calls will fail until you choose another: ${reason}`;
 }
 
 /** Every reply starts a Claude Code query: about twice as long to first audio as an API model (docs/voice-bench.md). */
@@ -643,7 +670,6 @@ export function voiceBackendFor(
 export type HostedVoiceBackend =
   | Exclude<VoiceBackend, 'local' | 'cascade'>
   | 'deepgram'
-  | 'deepinfra'
   | 'elevenlabs'
   | 'assemblyai'
   | 'anthropic';
@@ -653,7 +679,6 @@ export const VOICE_BACKEND_KEY_LABEL: Record<HostedVoiceBackend, string> = {
   gemini: 'Gemini key',
   openai: 'OpenAI key',
   deepgram: 'Deepgram key',
-  deepinfra: 'DeepInfra key',
   elevenlabs: 'ElevenLabs key',
   assemblyai: 'AssemblyAI key',
   anthropic: 'Anthropic key',

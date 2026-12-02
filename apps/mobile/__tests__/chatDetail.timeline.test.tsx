@@ -6,7 +6,6 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
 import {
   renderRN,
   actSync,
@@ -1404,24 +1403,6 @@ describe('empty states', () => {
   it('shows the regular chat empty-art state with no messages, not working', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'No messages yet')).toBe(true);
-  });
-
-  it('shows the mirror empty state for a read-only thread', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: SPECIAL_THREAD_IDS.speakers,
-        name: 'Speakers',
-        folder: '',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        lastUpdated: 1,
-      },
-    ]);
-    __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.speakers });
-    const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'Nothing here yet')).toBe(true);
   });
 
   it('shows neither empty state while working with no messages yet', () => {

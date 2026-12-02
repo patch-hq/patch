@@ -1,4 +1,4 @@
-// Settings → Manager → "Manager and Speakers model" (`specialThreadModel`,
+// Settings → Manager → "Manager model" (`specialThreadModel`,
 // spec/06 § Session rotation). The setting must reach the special threads
 // themselves: before this, it was saved and mirrored but nothing read it, so
 // changing it did nothing.
@@ -44,11 +44,11 @@ function setup() {
   return { daemon, events, metaStore };
 }
 
-describe('the Manager and Speakers model setting', () => {
-  it('puts both special threads on the chosen model and announces it', async () => {
+describe('the Manager model setting', () => {
+  it('puts the special thread on the chosen model and announces it', async () => {
     const { daemon, events, metaStore } = setup();
     await daemon.applySpecialThreadModel('claude-opus-5');
-    for (const id of ['thread_manager', 'thread_speakers']) {
+    for (const id of ['thread_manager']) {
       expect(daemon.chatState.get(id)?.model).toBe('claude-opus-5');
       expect(metaStore.read(id)?.model).toBe('claude-opus-5');
       const last = asServerSees(events)
@@ -63,7 +63,6 @@ describe('the Manager and Speakers model setting', () => {
     await daemon.applySpecialThreadModel('claude-opus-5');
     await daemon.applySpecialThreadModel('claude-sonnet-5');
     expect(daemon.chatState.get('thread_manager')?.model).toBe('claude-sonnet-5');
-    expect(daemon.chatState.get('thread_speakers')?.model).toBe('claude-sonnet-5');
   });
 
   it('refuses a model the host does not offer, saying so, and leaves the thread as it was', async () => {

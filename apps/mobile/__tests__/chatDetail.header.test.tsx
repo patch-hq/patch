@@ -1,12 +1,12 @@
-// app/chats/[chatId].tsx — header + kebab menu + read-only-mirror composer
+// app/chats/[chatId].tsx — header + kebab menu + composer
 // gating (spec/15 ## Chat detail; spec/06 ## Composer policy). The FlatList/
 // scroll-restore/PanResponder-zoom-viewer/timeline-item-rendering pieces of
 // this screen have their own dedicated test files
 // (chatDetail.timeline.test.tsx / chatDetail.scroll.test.tsx /
 // chatDetail.zoom.test.tsx) — this file covers the top chrome: back/call/
 // kebab buttons, the folder/title line, the awaiting-permission pill, the
-// OfflineBanner/HostOfflineBanner mount, and the composer-vs-read-only-hint
-// gate for Manager / Speakers / a regular chat.
+// OfflineBanner/HostOfflineBanner mount, and the composer
+// gate for Manager / a regular chat.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -192,7 +192,7 @@ describe('chat-detail header', () => {
   // User: "Manager chat says Manager twice" — a special thread's folder crumb is
   // the same word as its fixed title, so the crumb is not drawn at all.
   it('a special thread shows its title with NO folder crumb above it', () => {
-    for (const id of [SPECIAL_THREAD_IDS.manager, SPECIAL_THREAD_IDS.speakers]) {
+    for (const id of [SPECIAL_THREAD_IDS.manager]) {
       useChatStore.getState()._reset();
       useChatStore.getState().hydrate([
         {
@@ -414,15 +414,6 @@ describe('chat-detail header', () => {
     findHost(r.root, byTestId('call-menu-settings')).props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith('/settings/voice');
   });
-
-  it('the call items are absent on a read-only mirror thread (Speakers)', () => {
-    seedChat(SPECIAL_THREAD_IDS.speakers);
-    __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.speakers });
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    expect(queryHost(r.root, byTestId('call-menu-call'))).toBeNull();
-    expect(queryHost(r.root, byTestId('chat-video-call'))).toBeNull();
-  });
 });
 
 describe('chat-detail — Tools (a page from the ⋯ menu, not a header wrench)', () => {
@@ -509,13 +500,6 @@ describe('chat-detail — composer vs read-only hint (spec/06 ## Composer policy
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Read-only')).toBe(false);
-  });
-
-  it('Speakers shows the read-only transcript hint', () => {
-    seedChat(SPECIAL_THREAD_IDS.speakers);
-    __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.speakers });
-    const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'Read-only transcript')).toBe(true);
   });
 });
 

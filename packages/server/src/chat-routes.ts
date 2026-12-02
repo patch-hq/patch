@@ -27,12 +27,10 @@ import { verifySurfaceCredential } from '@patch/auth';
 import {
   backendIdForModel,
   backendUsable,
-  isReadOnlyMirrorThread,
   isReservedSpecialThread,
   parseDelayMs,
   pickAvailableModel,
   ReminderEvery,
-  SPECIAL_THREAD_IDS,
   TodoItem,
 } from '@patch/wire';
 import type {
@@ -920,16 +918,6 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     // /files, /history, /stop routes.
     if (!deps.chatRegistry.get(req.params.id)) {
       return sendUnknownChat(reply, req.params.id);
-    }
-    // spec/06 ## Composer policy (H1-d2): Speakers is a read-only mirror.
-    // This surface-JWT-authed route must enforce the SAME guard as
-    // POST /api/threads/:thread/send-to and the WS hub's chat.input handler —
-    // a surface cannot inject a user turn into a passive-mirror thread (whose
-    // real ingress is the voice device). Manager stays writable.
-    if (isReadOnlyMirrorThread(req.params.id)) {
-      return reply.code(403).send({
-        error: `thread ${req.params.id} is a read-only mirror; composer disabled (spec/06)`,
-      });
     }
     const localId = parsed.data.localId ?? deps.idGenerator();
     const message =
@@ -2397,7 +2385,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   // Manual trigger for the same session rotation ThreadRotator runs on a
   // schedule (spec/06 § Session rotation): retire the underlying Claude
   // session and start fresh, seeded with a handoff digest. Only reserved
-  // special threads (Manager / Speakers) have a rotation concept —
+  // special threads (the Manager) have a rotation concept —
   // an ordinary chat's "start fresh" is a new chat — so this mirrors the
   // DELETE route's guard. Fire-and-forget like /stop: the host's own NO
   // FALLBACK guard (mid-turn, no digest generator, digest failure) logs and
@@ -2430,7 +2418,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       // request with it, so the refusal is made here where it can be seen.
       const activity = deps.chatRegistry.get(req.params.id)!.activity;
       if (activity === 'running' || activity === 'awaiting-permission') {
-        const name = req.params.id === SPECIAL_THREAD_IDS.manager ? 'the Manager' : 'Speakers';
+        const name = 'the Manager';
         const action = carry === false ? 'clear' : 'rotate';
         return reply.code(409).send({
           error: `Cannot ${action} ${name} while it is working. Try again when the turn has finished.`,
@@ -2466,7 +2454,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
         .code((e as Error & { statusCode?: number }).statusCode ?? 401)
         .send({ error: (e as Error).message });
     }
-    // Reserved special threads (Manager / Speakers) are part of the
+    // Reserved special threads (Manager) are part of the
     // install's fixed structure and must never be deleted (spec/14 & spec/15:
     // the "Delete chat" action is hidden for special threads). Enforce
     // server-side so a hand-crafted DELETE can't remove them.
@@ -2599,7 +2587,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
 
   // ---- POST /api/chats/:id/disable ----
   // spec/06 § Disabled — the real "off" switch for special threads, since
-  // archive is refused for them. Only valid for Manager/Speakers.
+  // archive is refused for them. Only valid for Manager.
   const DisableBody = z.object({ disabled: z.boolean() }).strict();
   app.post<{ Params: { id: string } }>('/api/chats/:id/disable', async (req, reply) => {
     let auth;
@@ -3031,22 +3019,13 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
     }
-    const known = new Set(['manager', 'speakers']);
+    const known = new Set(['manager']);
     if (!known.has(req.params.thread)) {
       return reply.code(400).send({
-        error: `unknown thread: ${req.params.thread} (try manager/speakers)`,
+        error: `unknown thread: ${req.params.thread} (try manager)`,
       });
     }
     const chatId = `thread_${req.params.thread}`;
-    // spec/06 ## Composer policy: Speakers is a read-only mirror.
-    // A surface (this is a surface-JWT-authed HTTP route) cannot inject a user
-    // turn there — only the voice device may. Agent-to-agent
-    // delivery into these threads is the daemon-local UDS `patch_send_to`.
-    if (isReadOnlyMirrorThread(chatId)) {
-      return reply.code(403).send({
-        error: `thread ${req.params.thread} is a read-only mirror; composer disabled (spec/06)`,
-      });
-    }
     const localId = parsed.data.localId ?? deps.idGenerator();
     const message =
       parsed.data.voicePrefix !== undefined && parsed.data.voicePrefix.length > 0
