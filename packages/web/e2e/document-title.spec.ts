@@ -36,3 +36,16 @@ test.describe('document title tracks the active workspace', () => {
     await expect(page).toHaveTitle('patch');
   });
 });
+
+// spec/07 § A call keeps going in the background — a call live in a background
+// tab or a hidden window is still said where the user switches windows.
+test.describe('document title carries a live call', () => {
+  test('leads with the call while it is live, and drops it when it ends', async ({ page }) => {
+    await page.goto('/app/dev-harness.html?chat=chat_bus&voice=call');
+    await expect(page).toHaveTitle(/^On call · bus-watch — bus — patch$/);
+    await page.getByTestId('voice-bar-pause').click();
+    await expect(page).toHaveTitle('Call paused · bus-watch — bus — patch');
+    await page.getByTestId('voice-bar-end').click();
+    await expect(page).toHaveTitle('bus-watch — bus — patch');
+  });
+});
