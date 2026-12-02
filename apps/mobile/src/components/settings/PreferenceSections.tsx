@@ -1,7 +1,7 @@
 // Settings → Manager, Settings → Dictation and Settings → Voice (design/settings-redesign).
 //
 // Manager — the Manager's own switches (Enabled, Quiet hours, Address word),
-// then the model the Manager and Speakers threads run on and their daily
+// then the model the Manager thread run on and their daily
 // fresh session. Account-wide (`GET`/`PATCH /api/settings`): the loops that
 // act on them run on the server. Each write settles on the server's answer; a
 // failed write is said out loud and the control keeps showing what the server
@@ -149,7 +149,7 @@ export function ManagerPage(): React.ReactElement {
             <SettingsSection title="Manager" testID="settings-manager">
               <ManagerControls preferences={data.preferences} />
             </SettingsSection>
-            <SettingsSection title="Manager and Speakers threads" testID="settings-special-threads">
+            <SettingsSection title="Manager thread" testID="settings-special-threads">
               <ModelChoice
                 label="Model"
                 testID="special-thread-model"

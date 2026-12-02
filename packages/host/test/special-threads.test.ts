@@ -1,25 +1,16 @@
-// D1 — Special threads (Manager / Speakers) exercised against a
+// D1 — Special threads (the Manager) exercised against a
 // RUNNING host control service over a real Unix domain socket.
 //
-// Complements tc3-integration.test.ts (notify/broadcast/cascade) by covering
+// Complements tc3-integration.test.ts (notify/cascade) by covering
 // the thread-lifecycle + ingress-tagging behaviours specific to spec/06:
 //   - bootstrap: folders + empty CLAUDE.md, never overwritten
 //   - Manager pinned at the TOP of the sidebar (pinned: true)
 //   - single-instance + restart survival of the stable chatId
 //   - inbound voice-device turn tagged `[voice • device:<deviceId>]`
-//   - voice-device tag co-exists with the broadcast note
 //   - folder structure is a sub-folder of the host cwd (CLAUDE.md inheritance)
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import {
-  mkdtempSync,
-  mkdirSync,
-  existsSync,
-  rmSync,
-  readFileSync,
-  writeFileSync,
-  statSync,
-} from 'node:fs';
+import { mkdtempSync, existsSync, rmSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -32,19 +23,10 @@ import { createMetaStore } from '../src/meta.js';
 import { ChatStateMap } from '../src/chatState.js';
 import {
   ensureSpecialThreads,
-  appendBroadcast,
-  isBroadcastSelfLoop,
-  threadForChannel,
-  readPendingBroadcasts,
-  flushBroadcasts,
-  formatRelativeTime,
-  buildBroadcastNote,
   voicePrefixForSource,
   specialThreadFolder,
   SPECIAL_THREAD_IDS,
-  BROADCAST_SIDECAR_THREADS,
   SPECIAL_THREAD_FOLDER_NAMES,
-  type SpecialThreadId,
 } from '../src/specialThreads.js';
 
 const silent = pino({ level: 'silent' });
@@ -73,8 +55,7 @@ interface Stack {
 }
 
 // Boot a real host control server on a real UDS socket, wired exactly like
-// index.ts: real special-thread bootstrap under `cwd`, real broadcast-sidecar
-// injection on reply, and the real chat.input source→voicePrefix translation.
+// index.ts: real special-thread bootstrap under `cwd`, and the real chat.input source→voicePrefix translation.
 async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<Stack> {
   const home = opts.home ?? mkTmp('d1-home-');
   const cwd = opts.cwd ?? mkTmp('d1-cwd-');
@@ -98,21 +79,6 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
     emit: (e) => upstream.push(e),
     logger: silent,
     now: () => Date.now(),
-    preprocessInput: (req: { chatId: string; message: string; voicePrefix?: string }) => {
-      if (!(SPECIAL_THREAD_IDS as readonly string[]).includes(req.chatId)) return undefined;
-      const threadId = req.chatId as SpecialThreadId;
-      if (!BROADCAST_SIDECAR_THREADS.has(threadId)) return undefined;
-      const entries = readPendingBroadcasts(cwd, threadId);
-      const block = buildBroadcastNote(entries, Date.now());
-      if (!block) return undefined;
-      return block + (req.voicePrefix ? `${req.voicePrefix}${req.message}` : req.message);
-    },
-    onTurnCommitted: (chatId: string) => {
-      if (!(SPECIAL_THREAD_IDS as readonly string[]).includes(chatId)) return;
-      const threadId = chatId as SpecialThreadId;
-      if (!BROADCAST_SIDECAR_THREADS.has(threadId)) return;
-      flushBroadcasts(cwd, threadId);
-    },
   });
   daemon.hydrate?.();
   ensureSpecialThreads({
@@ -129,14 +95,6 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
     daemon,
     jobs,
     emitWire: (e) => upstream.push(e),
-    onBroadcast: ({ channel, message, sourceChatId }) => {
-      const threadId = threadForChannel(channel);
-      if (!threadId) return;
-      if (isBroadcastSelfLoop(channel, sourceChatId)) return;
-      const sourceState = daemon.chatState.get(sourceChatId);
-      const sourceChatName = sourceState?.name ?? sourceChatId;
-      appendBroadcast(cwd, threadId, { ts: Date.now(), sourceChatName, message });
-    },
   });
   await app.listen({ path: socketPath });
 
@@ -172,7 +130,7 @@ afterEach(() => {
 });
 
 describe('D1 thread bootstrap over a running host', () => {
-  it('creates manager/speakers folders + an empty CLAUDE.md, registers stable chatIds', async () => {
+  it('creates the manager folder + an empty CLAUDE.md, registers stable chatIds', async () => {
     const s = await startHost();
     try {
       for (const id of SPECIAL_THREAD_IDS) {
@@ -210,11 +168,10 @@ describe('D1 thread bootstrap over a running host', () => {
     }
   });
 
-  it('Manager sits at the TOP — pinned:true; Speakers is not pinned', async () => {
+  it('Manager sits at the TOP — pinned:true', async () => {
     const s = await startHost();
     try {
       expect(s.daemon.chatState.get('thread_manager')?.pinned).toBe(true);
-      expect(s.daemon.chatState.get('thread_speakers')?.pinned).toBe(false);
     } finally {
       await s.close();
     }
@@ -238,7 +195,7 @@ describe('D1 thread bootstrap over a running host', () => {
       expect(s2.daemon.chatState.get('thread_manager')?.chatId).toBe(managerId);
       // Exactly one instance of each id.
       const ids = [...new Set(SPECIAL_THREAD_IDS)];
-      expect(ids).toHaveLength(2);
+      expect(ids).toHaveLength(1);
       for (const id of SPECIAL_THREAD_IDS) {
         expect(s2.daemon.chatState.get(id)).toBeDefined();
       }
@@ -251,17 +208,17 @@ describe('D1 thread bootstrap over a running host', () => {
     const home = mkTmp('d1-home-');
     const cwd = mkTmp('d1-cwd-');
     const s1 = await startHost({ home, cwd });
-    // A change of the Manager's home: the server holds Speakers up to 39.
-    s1.daemon.continueFrom('thread_speakers', 40);
-    s1.daemon.continueFrom('thread_speakers', 12); // never back
+    // A change of the Manager's home: the server holds the Manager up to 39.
+    s1.daemon.continueFrom('thread_manager', 40);
+    s1.daemon.continueFrom('thread_manager', 12); // never back
     await s1.close();
 
-    // The host restarts (a self-update) before Speakers says anything.
+    // The host restarts (a self-update) before the Manager says anything.
     const s2 = await startHost({ home, cwd });
     try {
-      await s2.deliver('thread_speakers', 'after the restart', 'after-restart-1');
+      await s2.deliver('thread_manager', 'after the restart', 'after-restart-1');
       const seqs = s2.events
-        .filter((e) => (e as { chatId?: string }).chatId === 'thread_speakers')
+        .filter((e) => (e as { chatId?: string }).chatId === 'thread_manager')
         .map((e) => (e as { seq?: number }).seq)
         .filter((seq): seq is number => typeof seq === 'number' && seq >= 0);
       expect(seqs.length).toBeGreaterThan(0);
@@ -274,7 +231,7 @@ describe('D1 thread bootstrap over a running host', () => {
   it('CLAUDE.md is mode 0644 and a real file (not a dir)', async () => {
     const s = await startHost();
     try {
-      const claude = join(specialThreadFolder(s.cwd, 'thread_speakers'), 'CLAUDE.md');
+      const claude = join(specialThreadFolder(s.cwd, 'thread_manager'), 'CLAUDE.md');
       const st = statSync(claude);
       expect(st.isFile()).toBe(true);
     } finally {
@@ -283,70 +240,17 @@ describe('D1 thread bootstrap over a running host', () => {
   });
 });
 
-describe('D1 Speakers ingress — voice-device tagging over a running host', () => {
+describe('D1 voice-device ingress — voice-device tagging over a running host', () => {
   it('tags an inbound voice-device turn [voice • device:<deviceId>] in the prompt', async () => {
     const s = await startHost();
     try {
-      await s.deliver('thread_speakers', "what's agent two doing", 'vd1', {
+      await s.deliver('thread_manager', "what's agent two doing", 'vd1', {
         kind: 'voice-device',
         deviceId: 'kitchen',
       });
       const prompt = s.capturedPrompts.at(-1) ?? '';
       expect(prompt.startsWith('[voice • device:kitchen] ')).toBe(true);
       expect(prompt).toContain("what's agent two doing");
-    } finally {
-      await s.close();
-    }
-  });
-
-  it('voice-device tag co-exists with the broadcast note', async () => {
-    const s = await startHost();
-    // A broadcast from a normal chat lands in the speakers sidecar first.
-    appendBroadcast(s.cwd, 'thread_speakers', {
-      ts: Date.now(),
-      sourceChatName: 'bus-watch',
-      message: 'bus leaves in 5',
-    });
-    try {
-      await s.deliver('thread_speakers', 'remind me when it leaves', 'vd2', {
-        kind: 'voice-device',
-        deviceId: 'bedroom',
-      });
-      const prompt = s.capturedPrompts.at(-1) ?? '';
-      expect(prompt).toContain('[Note: Broadcast digest]');
-      expect(prompt).toContain('bus leaves in 5');
-      expect(prompt).toContain('[voice • device:bedroom] remind me when it leaves');
-      // Sidecar flushed after the turn committed.
-      expect(readPendingBroadcasts(s.cwd, 'thread_speakers')).toHaveLength(0);
-    } finally {
-      await s.close();
-    }
-  });
-
-  it('the broadcast digest is its own chat.note entry, not inlined into the message content (spec/04 § Notes to the agent)', async () => {
-    const s = await startHost();
-    appendBroadcast(s.cwd, 'thread_speakers', {
-      ts: Date.now(),
-      sourceChatName: 'bus-watch',
-      message: 'bus leaves in 5',
-    });
-    try {
-      await s.deliver('thread_speakers', 'remind me when it leaves', 'vd3', {
-        kind: 'voice-device',
-        deviceId: 'bedroom',
-      });
-      const userMsg = s.events.find(
-        (e) => e.type === 'chat.message' && 'role' in e && e.role === 'user',
-      );
-      expect(userMsg).toBeDefined();
-      expect(s.events.find((e) => e.type === 'chat.note')).toMatchObject({
-        label: 'Broadcast digest',
-        text: expect.stringContaining('bus leaves in 5'),
-      });
-      expect(userMsg).not.toHaveProperty('systemContext');
-      const content = userMsg && 'content' in userMsg ? userMsg.content : undefined;
-      expect(content).not.toContain('[Note: ');
-      expect(content).toContain('remind me when it leaves');
     } finally {
       await s.close();
     }
@@ -387,80 +291,6 @@ describe('voicePrefixForSource (pure)', () => {
 describe('D1 folder-name mapping', () => {
   it('maps each thread id to its on-disk folder name', () => {
     expect(SPECIAL_THREAD_FOLDER_NAMES.thread_manager).toBe('manager');
-    expect(SPECIAL_THREAD_FOLDER_NAMES.thread_speakers).toBe('speakers');
-  });
-});
-
-describe('threadForChannel (pure)', () => {
-  it('maps speakers to its thread id and leaves push/desktop unmapped', () => {
-    expect(threadForChannel('speakers')).toBe('thread_speakers');
-    expect(threadForChannel('push')).toBeNull();
-    expect(threadForChannel('desktop')).toBeNull();
-  });
-});
-
-describe('isBroadcastSelfLoop (pure)', () => {
-  it('is true only when the broadcast channel is mediated by the very thread that sent it', () => {
-    expect(isBroadcastSelfLoop('speakers', 'thread_speakers')).toBe(true);
-    expect(isBroadcastSelfLoop('speakers', 'some-other-chat')).toBe(false);
-    // push/desktop have no mediating thread at all — never a self-loop.
-    expect(isBroadcastSelfLoop('push', 'thread_speakers')).toBe(false);
-  });
-});
-
-describe('formatRelativeTime (pure)', () => {
-  it('formats across the seconds/minutes/hours/days boundaries', () => {
-    expect(formatRelativeTime(0)).toBe('0s ago');
-    expect(formatRelativeTime(-500)).toBe('0s ago'); // clamped, never negative
-    expect(formatRelativeTime(30_000)).toBe('30s ago');
-    expect(formatRelativeTime(5 * 60_000)).toBe('5 min ago');
-    expect(formatRelativeTime(90 * 60_000)).toBe('2h ago');
-    expect(formatRelativeTime(72 * 60 * 60_000)).toBe('3d ago');
-  });
-});
-
-describe('readPendingBroadcasts error handling', () => {
-  it('returns [] when the sidecar path exists but readFileSync throws (e.g. is a directory)', () => {
-    const cwd = mkTmp('d1-cwd-');
-    const path = join(specialThreadFolder(cwd, 'thread_speakers'), 'broadcasts.jsonl');
-    // Make the sidecar path itself a directory so existsSync() is true but
-    // readFileSync() throws (EISDIR) rather than ENOENT.
-    mkdirSync(path, { recursive: true });
-    expect(readPendingBroadcasts(cwd, 'thread_speakers')).toEqual([]);
-  });
-
-  it('skips a malformed (torn) JSONL line without throwing', () => {
-    const cwd = mkTmp('d1-cwd-');
-    appendBroadcast(cwd, 'thread_speakers', { ts: 1, sourceChatName: 'a', message: 'good-one' });
-    const path = join(specialThreadFolder(cwd, 'thread_speakers'), 'broadcasts.jsonl');
-    // Simulate a torn last write: an incomplete JSON line appended after the
-    // good one.
-    writeFileSync(path, readFileSync(path, 'utf8') + '{"ts": 2, "sourceChatN', 'utf8');
-    const entries = readPendingBroadcasts(cwd, 'thread_speakers');
-    expect(entries).toEqual([{ ts: 1, sourceChatName: 'a', message: 'good-one' }]);
-  });
-
-  it('drops the oldest entries once the total exceeds capChars', () => {
-    const cwd = mkTmp('d1-cwd-');
-    appendBroadcast(cwd, 'thread_speakers', {
-      ts: 1,
-      sourceChatName: 'a',
-      message: 'x'.repeat(50),
-    });
-    appendBroadcast(cwd, 'thread_speakers', {
-      ts: 2,
-      sourceChatName: 'b',
-      message: 'y'.repeat(50),
-    });
-    appendBroadcast(cwd, 'thread_speakers', {
-      ts: 3,
-      sourceChatName: 'c',
-      message: 'z'.repeat(50),
-    });
-    const entries = readPendingBroadcasts(cwd, 'thread_speakers', 100);
-    // Oldest (ts:1) dropped first; at least the newest survives.
-    expect(entries.some((e) => e.ts === 1)).toBe(false);
-    expect(entries[entries.length - 1]?.ts).toBe(3);
   });
 });
 

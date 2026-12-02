@@ -79,13 +79,12 @@ import { failed } from '../lib/errorCopy.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { isPlainEnter } from '../lib/submitChord.js';
 
-// Manager / Speakers occupy fixed slots and cannot be pinned or
+// The Manager occupies a fixed slot and cannot be pinned or
 // deleted; their crumb is suppressed (crumb == name would duplicate the word).
 const SPECIAL_THREAD_ID_SET: ReadonlySet<string> = new Set(Object.values(SPECIAL_THREAD_IDS));
 
 function specialThreadLabel(chatId: string): string | null {
   if (chatId === SPECIAL_THREAD_IDS.manager) return 'Manager';
-  if (chatId === SPECIAL_THREAD_IDS.speakers) return 'Speakers';
   return null;
 }
 

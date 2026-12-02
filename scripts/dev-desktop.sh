@@ -21,7 +21,7 @@
 #   scripts/dev-desktop.sh --no-daemon    # shell only — no Manager/chats (rarely wanted)
 #   scripts/dev-desktop.sh --stop         # stop the dev stack (and quit the app)
 #
-# A host runs BY DEFAULT (mock backend): the Manager/Telegram/Speakers threads
+# A host runs BY DEFAULT (mock backend): the Manager thread
 # are bootstrapped by the host, so without one the app shows no Manager.
 #
 # NO FALLBACKS: any failed step aborts loudly; a missing installed app is a hard
@@ -58,8 +58,7 @@ if [[ ! -x "$APP_BIN" ]]; then
   exit 1
 fi
 
-# A host is booted BY DEFAULT: the special threads (Manager, Telegram,
-# Speakers) are bootstrapped/replayed by the host on connect, so without one
+# A host is booted BY DEFAULT: the special threads (the Manager) are bootstrapped/replayed by the host on connect, so without one
 # the app has no Manager and `/` falls through to the empty state — a confusing
 # "everything disappeared" view. Pass --no-daemon for a chat-less shell only.
 DAEMON_HEALTHZ_PORT="${PATCH_DAEMON_HEALTHZ_PORT:-3011}"

@@ -385,7 +385,7 @@ export class ChatLog {
     let hw = -1;
     let lastMessage: string | null = null;
     let lastMessageSeq = -1;
-    // The Manager and Speakers take machine turns (a digest of finished chats):
+    // The Manager take machine turns (a digest of finished chats):
     // their reply to one is not news, so it is not the message a chat is unread
     // from. Found by walking back to the turn's own `turn.start`.
     const special = isReservedSpecialThread(chatId);

@@ -10,11 +10,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import {
-  registerDevDiagRoutes,
-  registerJobsDiagRoutes,
-  InMemorySpeakersRecorder,
-} from '../src/dev-diag.js';
+import { registerDevDiagRoutes, registerJobsDiagRoutes } from '../src/dev-diag.js';
 import { InProcessHostLink } from '../src/in-process-host-link.js';
 import type { CronScheduler } from '../src/jobs/cron.js';
 
@@ -42,115 +38,6 @@ describe('registerDevDiagRoutes — dependency-missing branches', () => {
     });
     expect(res.statusCode).toBe(503);
     expect(res.json().error).toMatch(/call orchestrator/);
-  });
-
-  it('GET /internal/diag/speakers/sent → 503 when speakersRecorder is not configured', async () => {
-    app = Fastify();
-    const link = new InProcessHostLink();
-    registerDevDiagRoutes(app, { logger: silentLogger, hostLink: link, internalToken: TOKEN });
-    await app.ready();
-    const res = await app.inject({
-      method: 'GET',
-      url: '/internal/diag/speakers/sent',
-      headers: { 'x-patch-internal-token': TOKEN },
-    });
-    expect(res.statusCode).toBe(503);
-    expect(res.json().error).toMatch(/speakers recorder/);
-  });
-
-  it('GET /internal/diag/speakers/sent → 200 with recorded entries when speakersRecorder IS configured', async () => {
-    app = Fastify();
-    const link = new InProcessHostLink();
-    const speakersRecorder = new InMemorySpeakersRecorder();
-    speakersRecorder.record({
-      ts: 1,
-      chatId: 'thread_speakers',
-      deviceId: 'kitchen',
-      message: 'ok',
-    });
-    registerDevDiagRoutes(app, {
-      logger: silentLogger,
-      hostLink: link,
-      internalToken: TOKEN,
-      speakersRecorder,
-    });
-    await app.ready();
-    const res = await app.inject({
-      method: 'GET',
-      url: '/internal/diag/speakers/sent',
-      headers: { 'x-patch-internal-token': TOKEN },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().sent).toHaveLength(1);
-  });
-});
-
-describe('registerDevDiagRoutes — voice-device/transcript invalid body', () => {
-  it('POST /internal/diag/voice-device/transcript → 401 without a valid internal token', async () => {
-    app = Fastify();
-    const link = new InProcessHostLink();
-    registerDevDiagRoutes(app, { logger: silentLogger, hostLink: link, internalToken: TOKEN });
-    await app.ready();
-    const res = await app.inject({
-      method: 'POST',
-      url: '/internal/diag/voice-device/transcript',
-      payload: { deviceId: 'kitchen', transcript: 'hi' },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it('POST /internal/diag/voice-device/transcript falls back to Date.now() when no idGenerator is configured', async () => {
-    app = Fastify();
-    const link = new InProcessHostLink();
-    registerDevDiagRoutes(app, { logger: silentLogger, hostLink: link, internalToken: TOKEN }); // no idGenerator
-    await app.ready();
-    const res = await app.inject({
-      method: 'POST',
-      url: '/internal/diag/voice-device/transcript',
-      headers: { 'x-patch-internal-token': TOKEN },
-      payload: { deviceId: 'kitchen', transcript: 'turn off the lights' },
-    });
-    expect(res.statusCode).toBe(202);
-    const sent = link.sent.find((s) => s.event.type === 'chat.input');
-    expect(sent).toBeDefined();
-    expect((sent!.event as { localId: string }).localId).toMatch(/^vd-kitchen-\d+$/);
-  });
-
-  it('POST /internal/diag/voice-device/transcript uses a custom idGenerator when provided', async () => {
-    app = Fastify();
-    const link = new InProcessHostLink();
-    registerDevDiagRoutes(app, {
-      logger: silentLogger,
-      hostLink: link,
-      internalToken: TOKEN,
-      idGenerator: () => 'fixed-id-1',
-    });
-    await app.ready();
-    const res = await app.inject({
-      method: 'POST',
-      url: '/internal/diag/voice-device/transcript',
-      headers: { 'x-patch-internal-token': TOKEN },
-      payload: { deviceId: 'kitchen', transcript: 'turn off the lights' },
-    });
-    expect(res.statusCode).toBe(202);
-    const sent = link.sent.find((s) => s.event.type === 'chat.input');
-    expect(sent).toBeDefined();
-    expect((sent!.event as { localId: string }).localId).toBe('vd-kitchen-fixed-id-1');
-  });
-
-  it('POST /internal/diag/voice-device/transcript → 400 on an invalid body', async () => {
-    app = Fastify();
-    const link = new InProcessHostLink();
-    registerDevDiagRoutes(app, { logger: silentLogger, hostLink: link, internalToken: TOKEN });
-    await app.ready();
-    const res = await app.inject({
-      method: 'POST',
-      url: '/internal/diag/voice-device/transcript',
-      headers: { 'x-patch-internal-token': TOKEN },
-      payload: { deviceId: '' }, // missing transcript, empty deviceId
-    });
-    expect(res.statusCode).toBe(400);
-    expect(res.json().error).toBe('invalid body');
   });
 });
 
@@ -351,7 +238,7 @@ describe('registerDevDiagRoutes — dev CORS/OPTIONS preflight hook', () => {
     await app.ready();
     const res = await app.inject({
       method: 'OPTIONS',
-      url: '/internal/diag/speakers/sent',
+      url: '/internal/diag/voice-device/session',
       headers: { origin: 'http://localhost:5173' },
     });
     expect(res.statusCode).toBe(204);
@@ -366,7 +253,7 @@ describe('registerDevDiagRoutes — dev CORS/OPTIONS preflight hook', () => {
     await app.ready();
     const res = await app.inject({
       method: 'GET',
-      url: '/internal/diag/speakers/sent',
+      url: '/internal/diag/voice-device/session',
       headers: { 'x-patch-internal-token': TOKEN },
     });
     expect(res.headers['access-control-allow-origin']).toBeUndefined();

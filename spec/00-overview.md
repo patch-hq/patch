@@ -56,7 +56,7 @@ See `principles.md` for each in full.
 - Relay — optional and stateless; carries connections to a server that has no public address. See `11-deployment.md` § Relay.
 - Host — one native process per machine. Runs provider sessions with that machine's access through one adapter per provider, sends its chats' new entries to the server, runs jobs. See `02-host.md`.
 - Surfaces — terminal CLI, web, phone, desktop. They read only from the server and keep a local copy of recent chats. See `05-surfaces.md`.
-- Special threads — Manager, Speakers. Long-running chats with cross-chat tools. See `06-threads-manager-speakers.md`.
+- Special thread — Manager. A long-running chat with cross-chat tools. See `06-threads-manager-speakers.md`.
 
 ## Glossary
 
@@ -86,7 +86,7 @@ See `principles.md` for each in full.
 | `03-wire-protocol.md`            | Event protocol between server and clients (Happy-Wire-based).                                                                               |
 | `04-chats-and-folders.md`        | Chat model, folder pinning, history, provider switch.                                                                                       |
 | `05-surfaces.md`                 | Terminal, web, phone, desktop. Editor. Presence.                                                                                            |
-| `06-threads-manager-speakers.md` | The two special threads and their cross-chat tools.                                                                                         |
+| `06-threads-manager-speakers.md` | The Manager thread and its cross-chat tools.                                                                                                |
 | `07-voice-app.md`                | Phone + web app voice. Audio streams to host's Whisper + Kokoro stack. Focus-follow, Manager-call mechanics.                                |
 | `08-triggers-and-jobs.md`        | Cron, webhook, Todoist. JSONata filtering.                                                                                                  |
 | `09-notifications.md`            | `patch_notify` tool. Push routing. Desktop native.                                                                                          |

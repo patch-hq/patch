@@ -9,8 +9,8 @@
 //     is active"; ## Mobile equivalent of the menu bar — persistent shade
 //     notification). Without the module, src/lib/voiceAudioService.ts throws
 //     "native module missing" at runtime and background voice silently dies.
-//   - Android launcher long-press shortcuts: "Manager voice note", "New chat",
-//     "Open Speakers" (## Mobile equivalent of the menu bar).
+//   - Android launcher long-press shortcuts: "Call Manager", "Manager voice note",
+//     "New chat" (## Mobile equivalent of the menu bar).
 //
 // Permissions are declared in app.config.ts. NO FALLBACK: if AndroidManifest
 // is missing the relevant nodes we throw.
@@ -128,7 +128,6 @@ const withShortcutStrings = (config) =>
       shortcut_call_manager: 'Call Manager',
       shortcut_manager_voice_note: 'Manager voice note',
       shortcut_new_chat: 'New chat',
-      shortcut_open_speakers: 'Open Speakers',
     };
     for (const [name, value] of Object.entries(want)) {
       cfg.modResults = AndroidConfig.Strings.setStringItem(
@@ -170,9 +169,6 @@ const SHORTCUTS_XML = `<?xml version="1.0" encoding="utf-8"?>
   </shortcut>
   <shortcut android:shortcutId="new_chat" android:enabled="true" android:shortcutShortLabel="@string/shortcut_new_chat">
     <intent android:action="android.intent.action.VIEW" android:data="patch://new-chat" android:targetClass="${PKG}.MainActivity" android:targetPackage="${PKG}" />
-  </shortcut>
-  <shortcut android:shortcutId="open_speakers" android:enabled="true" android:shortcutShortLabel="@string/shortcut_open_speakers">
-    <intent android:action="android.intent.action.VIEW" android:data="patch://chats/thread_speakers" android:targetClass="${PKG}.MainActivity" android:targetPackage="${PKG}" />
   </shortcut>
 </shortcuts>
 `;

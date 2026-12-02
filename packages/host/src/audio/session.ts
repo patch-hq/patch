@@ -899,7 +899,7 @@ export class VoiceSession implements VoiceSessionLike {
     this.turns += 1;
     this.setState('thinking');
     // A physical voice device produces a `voice-device` source carrying its
-    // deviceId — this is what tags the Speakers turn `[voice • device:<id>]`
+    // deviceId — this is what tags the voice-device turn `[voice • device:<id>]`
     // and drives the daemon-enforced TTS auto-route back to that device
     // (spec/06 ## Reply routing). App surfaces (web/desktop/mobile) produce a
     // `voice-app` source tagged with their surfaceKind instead.

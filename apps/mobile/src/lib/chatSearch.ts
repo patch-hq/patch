@@ -83,9 +83,6 @@ export function findRanges(text: string, query: string): [number, number][] {
 /** The section a row is drawn under in the normal list. */
 export function sectionOf(row: ChatRow, now: number = Date.now()): ChatSearchSection {
   if (row.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
-  if (row.chatId === SPECIAL_THREAD_IDS.speakers) {
-    return 'channels';
-  }
   if (row.status === 'archived') return 'archived';
   if (isHidden(row)) return 'hidden';
   if (isSnoozed(row, now)) return 'snoozed';
@@ -163,8 +160,6 @@ export function sectionLabel(hit: Pick<ChatSearchHit, 'section' | 'folder'>): st
   switch (hit.section) {
     case 'manager':
       return 'Manager';
-    case 'channels':
-      return 'Channels';
     case 'pinned':
       return 'Pinned';
     case 'snoozed':

@@ -37,7 +37,6 @@ function makeHandlers(): ShortcutHandlers {
     onGlobalVoiceEnd: vi.fn(),
     onToggleSidebar: vi.fn(),
     onToggleZen: vi.fn(),
-    onToggleChannels: vi.fn(),
     onToggleArchived: vi.fn(),
     onPrevChat: vi.fn(),
     onNextChat: vi.fn(),
@@ -198,8 +197,6 @@ describe('useShortcuts — G2 required chords', () => {
     expect(handlers.onToggleZen).toHaveBeenCalledTimes(1);
     press({ key: '1', metaKey: true });
     expect(handlers.onJumpManager).toHaveBeenCalledTimes(1);
-    press({ key: '2', metaKey: true });
-    expect(handlers.onToggleChannels).toHaveBeenCalledTimes(1);
     press({ key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     expect(handlers.onArchiveCurrent).toHaveBeenCalledTimes(1);
     press({ key: 'a', metaKey: true, shiftKey: true });
@@ -287,7 +284,6 @@ describe('useShortcuts — chat-view scope', () => {
     { name: 'onPrevFolder', init: { key: 'ArrowUp', metaKey: true, shiftKey: true } },
     { name: 'onNextFolder', init: { key: 'ArrowDown', metaKey: true, shiftKey: true } },
     { name: 'onJumpManager', init: { key: '1', metaKey: true } },
-    { name: 'onToggleChannels', init: { key: '2', metaKey: true } },
     { name: 'onJumpOldestUnread', init: { key: 'j', metaKey: true } },
     { name: 'onToggleArchived', init: { key: 'a', metaKey: true, shiftKey: true } },
     { name: 'onArchiveCurrent', init: { key: 'å', code: 'KeyA', metaKey: true, altKey: true } },
@@ -466,9 +462,9 @@ describe('useShortcuts — chat-view scope', () => {
 
   it('the cheat sheet labels every chat-scoped row "Chat view"', () => {
     const chatViewRows = SHORTCUT_TABLE.filter((r) =>
-      ['⌘ ↑ / ⌘ ↓', '⌘ ⇧ ↑ / ⌘ ⇧ ↓', '⌘ 1', '⌘ 2', '⌘ J', '⌘ ⌥ A', '⌘ ⇧ A'].includes(r.keys),
+      ['⌘ ↑ / ⌘ ↓', '⌘ ⇧ ↑ / ⌘ ⇧ ↓', '⌘ 1', '⌘ J', '⌘ ⌥ A', '⌘ ⇧ A'].includes(r.keys),
     );
-    expect(chatViewRows).toHaveLength(7);
+    expect(chatViewRows).toHaveLength(6);
     for (const row of chatViewRows) {
       expect(shortcutScopeLabel(row.scope)).toBe('Chat view');
     }

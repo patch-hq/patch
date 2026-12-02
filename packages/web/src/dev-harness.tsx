@@ -2,8 +2,6 @@
 //
 // Mounts the REAL Sidebar + ChatRoute components against hydrated mock stores
 // to verify spec/06 presentational policy in a real browser:
-//   - Channels section (Speakers) collapsed by default.
-//   - Speakers renders a read-only mirror (no composer) when opened.
 //   - Manager keeps its full composer.
 // This file is never imported by the production entry (main.tsx); Vite only
 // bundles it for dev-harness.html.
@@ -167,21 +165,6 @@ useChatStore.getState().hydrate([
         },
       ]
     : []),
-  {
-    chatId: 'thread_speakers',
-    hostId: 'd1',
-    permissionMode: 'auto' as const,
-    name: 'speakers',
-    // Spoken to, so the sidebar draws Channels (it stays out of the way until used).
-    preview: 'turn the kitchen lights off',
-    folder: '/home/tom/.patch/threads/speakers',
-    chatStatus: { state: 'idle', since: 0 },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 1,
-  },
   {
     chatId: 'chat_bus',
     hostId: 'd1',
@@ -3298,12 +3281,10 @@ if (new URLSearchParams(window.location.search).get('hosts') === 'two') {
   usePresenceStore.getState().setHostFolders('d2', ['/Users/dev/code'], []);
 }
 
-// Which thread to show in the main panel. `?chat=thread_speakers` (default)
-// demonstrates the read-only mirror; `?chat=thread_manager` shows the full
-// composer.
+// Which thread to show in the main panel (default: the Manager).
 const params = new URLSearchParams(window.location.search);
 
-const chatId = params.get('chat') ?? 'thread_speakers';
+const chatId = params.get('chat') ?? 'thread_manager';
 
 // A fixture's own tab-opening call has to run AFTER `ChatPaneRoute`'s mount
 // effect, which ALSO opens a tab (the plain chat named by `?chat=`) the
@@ -4262,7 +4243,6 @@ function recordingHandlers(): ShortcutHandlers {
         ui.setZenMode(!ui.zenMode);
       }
     },
-    onToggleChannels: record('toggleChannels'),
     onToggleArchived: record('toggleArchived'),
     onPrevChat: record('prevChat'),
     onNextChat: record('nextChat'),

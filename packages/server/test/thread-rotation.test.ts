@@ -95,13 +95,10 @@ describe('ThreadRotator', () => {
     expect(rotated).toEqual([]);
   });
 
-  test('rotates every registered special thread at the configured minute', () => {
+  test('rotates the registered special thread at the configured minute', () => {
     seed(SPECIAL_THREAD_IDS.manager);
-    seed(SPECIAL_THREAD_IDS.speakers);
     expect(rotator.tick()).toBe(true);
-    expect(rotated.sort()).toEqual(
-      [SPECIAL_THREAD_IDS.manager, SPECIAL_THREAD_IDS.speakers].sort(),
-    );
+    expect(rotated).toEqual([SPECIAL_THREAD_IDS.manager]);
   });
 
   test('skips a thread that has not been registered yet', () => {

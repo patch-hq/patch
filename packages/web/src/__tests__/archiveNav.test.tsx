@@ -105,7 +105,6 @@ describe('archiving the open chat moves you on', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setChannelsOpen(false);
     useUiStore.getState().setArchivedOpen(false);
     useUiStore.getState().setDeletedOpen(false);
     useUiStore.getState().setAttentionOnly(false);

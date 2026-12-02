@@ -1272,8 +1272,7 @@ export class PatchWs {
       });
       return;
     }
-    // spec/14 ## Sidebar — a physical voice device opening/closing a session
-    // drives the "🎙 <name>" pill on the Speakers row.
+    // A physical voice device opening/closing a session (spec/16).
     if (event.type === 'device.session') {
       useVoiceStore.getState().setDeviceSession(event.deviceId, event.name, event.active);
       return;

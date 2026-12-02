@@ -29,15 +29,15 @@ describe('ChatRegistry phantom-row gating', () => {
     expect(reg.size()).toBe(0);
   });
 
-  it('an ARCHIVED special thread (Speakers) still appears in the default/active list', () => {
-    // Special threads are the sidebar's Channels surfaces — they must stay
+  it('an ARCHIVED special thread (the Manager) still appears in the default/active list', () => {
+    // The Manager is a pinned sidebar surface — it must stay
     // visible even after auto-archiving, so the rows never go dead.
     const reg = new ChatRegistry({ logger: silentLogger() });
-    reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'thread_speakers', folder: '/x' });
+    reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'thread_manager', folder: '/x' });
     reg.observe({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
-      chatId: 'thread_speakers',
+      chatId: 'thread_manager',
       activity: 'idle',
       lastUpdated: 1,
       status: 'archived',
@@ -45,11 +45,9 @@ describe('ChatRegistry phantom-row gating', () => {
     });
     // Default (active-only) list: a normal archived chat would be excluded, but
     // the special thread is included.
-    expect(reg.list().some((c) => c.chatId === 'thread_speakers')).toBe(true);
-    // Archived-only view does NOT list it — it lives in Channels, not the archive.
-    expect(reg.list({ archivedOnly: true }).some((c) => c.chatId === 'thread_speakers')).toBe(
-      false,
-    );
+    expect(reg.list().some((c) => c.chatId === 'thread_manager')).toBe(true);
+    // Archived-only view does NOT list it — it is the Manager's own slot, not the archive.
+    expect(reg.list({ archivedOnly: true }).some((c) => c.chatId === 'thread_manager')).toBe(false);
   });
 
   it('mirrors pendingWake from chat.state, and lets it clear (patch/todo.md — wake bar)', () => {
@@ -803,10 +801,10 @@ describe('ChatRegistry job-chat links (Automations group)', () => {
   it('a special thread never appears under automationsOnly', () => {
     const reg = new ChatRegistry({
       logger: silentLogger(),
-      jobChatLinks: fakeLinks({ thread_speakers: 'j_1' }),
+      jobChatLinks: fakeLinks({ thread_manager: 'j_1' }),
     });
-    reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'thread_speakers', folder: '/x' });
-    expect(reg.list({ automationsOnly: true }).some((c) => c.chatId === 'thread_speakers')).toBe(
+    reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'thread_manager', folder: '/x' });
+    expect(reg.list({ automationsOnly: true }).some((c) => c.chatId === 'thread_manager')).toBe(
       false,
     );
   });

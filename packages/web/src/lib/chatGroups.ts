@@ -3,7 +3,6 @@
 // order without drawing it (spec/04 § Lifecycle: where archiving the open chat
 // takes you next).
 
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { deriveBadge } from '../stores/chatStore.js';
 import type { ChatRow, FolderRosterEntry } from '../stores/types.js';
 import { isHidden, isSnoozed } from '../stores/types.js';
@@ -28,7 +27,6 @@ export function folderGroupKey(hostId: string, folder: string): string {
 
 export interface Grouped {
   manager: ChatRow | null;
-  speakers: ChatRow | null;
   pinned: ChatRow[];
   /** Each project's active rows. Snoozed chats appear only under the Snoozed tab. */
   folders: FolderGroup[];
@@ -50,7 +48,7 @@ export interface Grouped {
    * active/archived/snoozed state — an ADDITIONAL, always-current view, not
    * exclusive with the buckets above (spec/14 § Sidebar — Automations). Soft-
    * deleted chats are excluded (cold storage, same as every other section
-   * here). Special threads (Manager/Speakers) never appear — they
+   * here). The Manager never appears — they
    * are never job-spawned. FIFO order (oldest first): a run's activity
    * updating while it's already in the list settles it at the BOTTOM rather
    * than jumping it to the top, so watching several runs land doesn't
@@ -74,7 +72,7 @@ export interface Grouped {
 const MANAGER_THREAD_ID = 'thread_manager';
 
 export function isSpecialThread(chatId: string): boolean {
-  return chatId === MANAGER_THREAD_ID || chatId === SPECIAL_THREAD_IDS.speakers;
+  return chatId === MANAGER_THREAD_ID;
 }
 
 /**
@@ -228,7 +226,6 @@ export function groupChats(
   ordering: ChatOrdering = DEFAULT_CHAT_ORDERING,
 ): Grouped {
   let manager: ChatRow | null = null;
-  let speakers: ChatRow | null = null;
   const pinned: ChatRow[] = [];
   const archived: ChatRow[] = [];
   const deleted: ChatRow[] = [];
@@ -281,10 +278,6 @@ export function groupChats(
     // so neither is a reliable discriminator (spec/06).
     if (c.chatId === MANAGER_THREAD_ID) {
       manager = c;
-      continue;
-    }
-    if (c.chatId === SPECIAL_THREAD_IDS.speakers) {
-      speakers = c;
       continue;
     }
     if (c.status === 'deleted') {
@@ -401,7 +394,6 @@ export function groupChats(
     .filter((ref) => !shownFolders.has(ref.key));
   return {
     manager,
-    speakers,
     pinned,
     folders,
     archived,

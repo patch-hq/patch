@@ -300,12 +300,11 @@ describe('Unread option (spec/15 § Needs attention)', () => {
     expect(hasText(r.root, 'read-row')).toBe(false);
   });
 
-  it('hides Channels and Snoozed but keeps Archived while filtering', () => {
+  it('hides Snoozed but keeps Archived while filtering', () => {
     useChatStore.getState().hydrate([row({ chatId: 'a', folder: 'work', lastUpdated: 100 })]);
     const r = renderRN(<ChatsScreen />);
-    expect(hasText(r.root, 'Channels')).toBe(true);
+    expect(hasText(r.root, 'Snoozed')).toBe(true);
     selectUnread(r);
-    expect(hasText(r.root, 'Channels')).toBe(false);
     expect(hasText(r.root, 'Snoozed')).toBe(false);
     expect(hasText(r.root, 'Archived')).toBe(true);
   });
@@ -369,7 +368,7 @@ describe('Unread option (spec/15 § Needs attention)', () => {
 });
 
 describe('State filter options (Working / Waiting on you / Failed)', () => {
-  it('Working shows only a working chat, leaving Channels visible', () => {
+  it('Working shows only a working chat, leaving Archived visible', () => {
     useChatStore
       .getState()
       .hydrate([
@@ -381,7 +380,7 @@ describe('State filter options (Working / Waiting on you / Failed)', () => {
     expect(hasText(r.root, 'working-row')).toBe(true);
     expect(hasText(r.root, 'idle-row')).toBe(false);
     // Unlike Unread, a plain state filter does not hide the other sections.
-    expect(hasText(r.root, 'Channels')).toBe(true);
+    expect(hasText(r.root, 'Archived')).toBe(true);
   });
 
   it('Waiting on you shows only a permission-paused chat', () => {

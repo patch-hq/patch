@@ -2625,49 +2625,6 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
     }
   });
 
-  it('does not call onBroadcast when it is not wired', async () => {
-    const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'speakers', message: 'x', callerChatId: chatId },
-      });
-      expect(res.statusCode).toBe(200);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('calls onBroadcast with the channel/message/sourceChatId when wired', async () => {
-    const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    const broadcasts: { channel: string; message: string; sourceChatId: string }[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      onBroadcast: (entry) => broadcasts.push(entry),
-    });
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'speakers', message: 'bus delayed', callerChatId: chatId },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(broadcasts).toEqual([
-        { channel: 'speakers', message: 'bus delayed', sourceChatId: chatId },
-      ]);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('a speakers-channel notify with NO speakers deps wired rings nothing (no throw)', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });

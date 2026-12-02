@@ -1187,12 +1187,10 @@ body {
   /* ONE horizontal inset for every row and toggle in the sidebar, so their
      hover highlights all start and end on the same two vertical lines. Rows
      used to carry their own literal (6px on `.sb-row`/`.batch-row`/the
-     `.empty-hint`s, 8px on the toggles, 14px on `.ch-row` via its box's 8px
-     plus its own 6px, 0 on `.recent-folder-row`) and the right edge visibly
+     `.empty-hint`s, 8px on the toggles, 0 on `.recent-folder-row`) and the right edge visibly
      ragged down the column.
 
-     A row that sits inside a box which already carries the inset (`.ch-row`
-     inside `.channels`) takes NO inset of its own and expresses its hierarchy
+     A row that sits inside a box which already carries the inset takes NO inset of its own and expresses its hierarchy
      as content padding instead — indenting the box would put its highlight
      back off the shared line.
 
@@ -1563,10 +1561,8 @@ body {
 }
 /* spec/06 § Disabled — a turned-off special thread reads as "off" at a
    glance, the same way an archived row reads as "done": dimmed, not hidden,
-   since it's still openable to re-enable. Covers both the sidebar's Manager
-   row and a Channels-section Speakers row. */
-.sb-row.is-thread-disabled,
-.ch-row.is-thread-disabled {
+   since it's still openable to re-enable. Covers the sidebar's Manager row. */
+.sb-row.is-thread-disabled {
   opacity: 0.45;
 }
 .sb-row.special {
@@ -1731,8 +1727,8 @@ body {
   fill: none;
 }
 /* How many rows the fold hides — the same muted, right-aligned, tabular
-   treatment as `.ch-count` below, so every always-on count in the sidebar
-   reads as one set. It takes the header's free space, and the archive
+   treatment as the other counts in the sidebar, so they
+   read as one set. It takes the header's free space, and the archive
    cluster then trails it: leaving `margin-left: auto` on BOTH would split the
    free space between them and they'd drift apart as the sidebar widened. */
 .folder-head-count {
@@ -1895,94 +1891,6 @@ body {
   color: var(--on-accent);
   background: var(--accent);
   border-color: var(--accent);
-}
-
-.channels {
-  margin: 16px var(--sb-inset-right) 0 var(--sb-inset);
-  border-top: 1px solid var(--line-soft);
-  border-bottom: 1px solid var(--line-soft);
-}
-.ch-toggle {
-  width: 100%;
-  background: transparent;
-  border: 0;
-  padding: 12px 14px;
-  color: var(--ink-2);
-  font-size: var(--text-min);
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  text-align: left;
-}
-/* The Channels count — same muted, right-aligned treatment as
-   `.folder-head-count` above, so the two always-on counts in the sidebar read
-   as one set. The cold-storage row below doesn't share it: those five are
-   icon-only and carry their count in a tooltip instead (spec/14 §6). */
-.ch-count {
-  margin-left: auto;
-  padding-left: 8px;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.ch-chev {
-  width: 14px;
-  height: 14px;
-  stroke: var(--ink-3);
-  stroke-width: 2;
-  fill: none;
-  transition: transform 0.15s ease;
-}
-.channels.open .ch-chev {
-  transform: rotate(90deg);
-}
-.ch-list {
-  display: block;
-}
-.ch-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  /* `.channels` already carries the shared inset, so the row takes none — its
-     "child of the Channels box" indent is the extra 6px of LEFT PADDING, which
-     moves the label without moving the highlight off the shared edge. */
-  padding: 8px 14px 8px 20px;
-  margin: 0;
-  font-size: var(--text-min);
-  color: inherit;
-  text-decoration: none;
-  border-radius: var(--radius);
-}
-a.ch-row:hover {
-  background: var(--bg-soft);
-}
-.ch-row.active {
-  background: var(--bg-soft);
-}
-.ch-row.is-read .ch-name {
-  color: var(--ink-2);
-}
-/* Speakers-row device pill — "🎙 kitchen" when a voice device is mid-session
-   (spec/14 ## Sidebar). Pushed to the right edge of the row. */
-.ch-meta {
-  margin-left: auto;
-  display: flex;
-  gap: 4px;
-}
-.device-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 8px;
-  font-size: var(--text-min);
-  line-height: 1.5;
-  color: var(--accent-strong);
-  background: var(--accent-tint);
-  border-radius: var(--radius-pill);
-  white-space: nowrap;
 }
 
 /* The chat search field's own row (spec/14 § Chat search). Filtering used to

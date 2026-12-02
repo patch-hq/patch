@@ -2,7 +2,7 @@
 // renderer are guarded here by scanning the screen source directly. Covers:
 //   - item 14: the "DBG total=" debug <Text> is gone.
 //   - item 3:  the parenthesised "(No messages yet)" placeholder is gone and
-//              the shared EmptyState is used instead.
+//              the shared empty-chat art is used instead.
 //   - item 15: "View event log" is not reachable from the chat view (neither
 //              the chat-detail kebab nor the long-press context sheet), and the
 //              event-log route file has been removed.
@@ -33,8 +33,8 @@ describe('chat-detail source regressions', () => {
     expect(chatDetail).not.toContain('(No messages yet)');
   });
 
-  it('renders the shared EmptyState in the chat stream (item 3)', () => {
-    expect(chatDetail).toContain('EmptyState');
+  it('renders the shared empty-chat art in the chat stream (item 3)', () => {
+    expect(chatDetail).toContain('EmptyChatArt');
   });
 
   it('does not offer "View event log" from the chat view (item 15)', () => {

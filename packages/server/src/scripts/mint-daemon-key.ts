@@ -2,7 +2,7 @@
 //
 // Companion to mint-surface-jwt.ts. The web dev-auth harness mints a `web`
 // surface credential; this script does the host half so the special threads
-// (Manager/Speakers) actually appear in the running app:
+// (Manager) actually appear in the running app:
 //   1) read the SAME user keypair the surface fixture persisted
 //      (<dataDir>/.user-keypair.json) so the daemonKey is signed by the same
 //      account the server's registry was bootstrapped with

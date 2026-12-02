@@ -31,10 +31,10 @@ describe('resolveDeepLink (launcher long-press shortcuts + patch:// links)', () 
     });
   });
 
-  it('routes the Open Speakers shortcut to the Speakers chat detail', () => {
-    expect(resolveDeepLink('patch://chats/thread_speakers')).toEqual({
+  it('routes a patch://chats/<id> link to the chat detail', () => {
+    expect(resolveDeepLink('patch://chats/thread_manager')).toEqual({
       kind: 'navigate',
-      route: '/chats/thread_speakers',
+      route: '/chats/thread_manager',
     });
   });
 

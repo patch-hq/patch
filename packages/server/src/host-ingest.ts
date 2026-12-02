@@ -212,7 +212,7 @@ export class HostIngest {
     }
   }
 
-  /** Is this one of the Manager's or Speakers' threads, said by a host that does not run them? */
+  /** Is this the Manager's thread, said by a host that does not run them? */
   isForeignSpecialThread(event: WireEvent, fromHostId: string): boolean {
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId !== 'string' || !isReservedSpecialThread(chatId)) return false;

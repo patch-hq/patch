@@ -25,22 +25,6 @@ describe('empty-state copy', () => {
     }
   });
 
-  // The read-only mirror thread (Speakers) has no composer, so the
-  // empty state must NOT invite typing (spec/15 § Chat detail — read-only
-  // mirrors). Guards against a copy edit that reintroduces a "type below" line.
-  it('the read-only mirror empty state has NO "type below" invitation', () => {
-    expect(EMPTY_STATES.mirror.body).not.toMatch(/type/i);
-    expect(EMPTY_STATES.mirror.body).not.toMatch(/below/i);
-    // Its copy just explains that messages arrive on their own.
-    expect(EMPTY_STATES.mirror).toEqual({
-      title: 'Nothing here yet',
-      body: 'Messages appear here as they arrive.',
-    });
-    // The composer-backed chat empty state DOES invite typing — the two differ.
-    expect(EMPTY_STATES.chat.body).toMatch(/type/i);
-    expect(EMPTY_STATES.mirror.body).not.toBe(EMPTY_STATES.chat.body);
-  });
-
   it('every empty-state body is a single plain sentence (ends with a full stop)', () => {
     for (const copy of Object.values(EMPTY_STATES)) {
       expect(copy.body.trim()).toMatch(/\.$/);

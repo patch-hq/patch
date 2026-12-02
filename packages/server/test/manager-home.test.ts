@@ -9,7 +9,6 @@ import type { WireEvent } from '@patch/wire';
 import { generateUserKeypair } from '@patch/auth';
 import { ManagerHome, ManagerHomeError } from '../src/manager-home.js';
 import { Registry } from '../src/registry.js';
-import { ChatLogStore } from '../src/chat-log-store.js';
 
 const KP = generateUserKeypair(() => new Uint8Array(32).fill(1));
 const say = (
@@ -100,11 +99,7 @@ describe('ManagerHome', () => {
 
   it('a change tells every host who is home and the new home to continue after the stored record', () => {
     twoHosts();
-    events = [
-      say(0, 'user', 'a'),
-      say(7, 'assistant', 'b'),
-      say(3, 'assistant', 's', 'thread_speakers'),
-    ];
+    events = [say(0, 'user', 'a'), say(7, 'assistant', 'b')];
     home.change('h2', 'summary the user approved');
     expect(home.current()).toBe('h2');
     expect(
@@ -119,7 +114,7 @@ describe('ManagerHome', () => {
       hostId: 'h2',
       epoch: 1,
       nextSeq: 8,
-      nextSeqs: { thread_manager: 8, thread_speakers: 4 },
+      nextSeqs: { thread_manager: 8 },
       fromHostName: 'Laptop',
       toHostName: 'Server',
       message: 'summary the user approved',
@@ -127,13 +122,10 @@ describe('ManagerHome', () => {
     expect(changed).toBe(1);
   });
 
-  it('a change puts both special threads on the new home, so calls, devices and lists go there', () => {
+  it('a change puts the special thread on the new home, so calls, devices and lists go there', () => {
     twoHosts();
     home.change('h2', '');
-    expect(rehomed.sort()).toEqual([
-      ['thread_manager', 'h2'],
-      ['thread_speakers', 'h2'],
-    ]);
+    expect(rehomed).toEqual([['thread_manager', 'h2']]);
   });
 
   it('a Manager folder is a path on the old home: the move puts it back to the default, in order', () => {
@@ -189,7 +181,7 @@ describe('ManagerHome', () => {
     expect(reloaded.managerHandover()).toMatchObject({ epoch: 1, message: 'm' });
   });
 
-  it('reads a handover recorded before Speakers was handed over', () => {
+  it('reads a handover recorded before `nextSeqs`', () => {
     twoHosts();
     home.change('h2', 'm');
     const file = join(dir, 'registry.json');
@@ -200,54 +192,5 @@ describe('ManagerHome', () => {
     expect(Registry.load(dir).managerHandover()).toMatchObject({
       nextSeqs: { thread_manager: 5 },
     });
-  });
-});
-
-describe('ManagerHome with the real record: Speakers after a change of home', () => {
-  let dir: string;
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
-
-  it('the new home’s Speakers entries are kept, in order, with no gap or duplicate', () => {
-    dir = mkdtempSync(join(tmpdir(), 'manager-home-speakers-'));
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount({ keypair: KP });
-    registry.setDaemonKey({ hostId: 'h1', publicKey: KP.publicKey, issuedAt: 1 });
-    registry.setDaemonKey({ hostId: 'h2', publicKey: KP.publicKey, issuedAt: 1 });
-    const log = new ChatLogStore({ dataDir: dir, logger: { warn: () => {} } });
-    const speakers = (seq: number, content: string): WireEvent =>
-      say(seq, 'assistant', content, 'thread_speakers');
-    // The old home said six things in Speakers and one to the Manager.
-    for (let seq = 0; seq < 6; seq++) expect(log.commit(speakers(seq, `old ${seq}`))).toBe('new');
-    log.commit(say(0, 'user', 'hello'));
-
-    const sent: WireEvent[] = [];
-    const home = new ManagerHome({
-      registry,
-      log,
-      contextWindow: () => 2,
-      sendTo: (_h, _s, e) => sent.push(e),
-      registeredHostIds: () => registry.registeredHostIds(),
-      onChanged: () => {},
-      rehomeThread: () => {},
-    });
-    home.change('h2', '');
-    const handover = sent.find((e) => e.type === 'host.manager_handover') as {
-      nextSeqs: Record<string, number>;
-    };
-
-    // The new home numbers its Speakers entries from where the handover says.
-    let next = handover.nextSeqs['thread_speakers']!;
-    for (const content of ['new a', 'new b', 'new c']) {
-      expect(log.commit(speakers(next++, content))).toBe('new');
-    }
-    const held = log
-      .read('thread_speakers', -1)
-      .map((e) => [(e as { seq: number }).seq, (e as { content: string }).content]);
-    expect(held).toEqual([
-      ...[0, 1, 2, 3, 4, 5].map((s) => [s, `old ${s}`]),
-      [6, 'new a'],
-      [7, 'new b'],
-      [8, 'new c'],
-    ]);
   });
 });

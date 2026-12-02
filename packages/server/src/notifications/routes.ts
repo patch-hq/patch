@@ -7,7 +7,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { verifySurfaceCredential } from '@patch/auth';
-import type { ChatInputEvent, ChatSpeakEvent } from '@patch/wire';
+import type { ChatSpeakEvent } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
 import type { PresenceTracker } from '../presence.js';
@@ -195,26 +195,4 @@ export function registerNotificationRoutes(
     deps.logger.info({ surfaceId: auth.surfaceId, removed }, 'push token unregistered');
     return reply.code(200).send({ ok: true, removed });
   });
-}
-
-/**
- * Hook for voice devices (group 23 will own the WSS; for now this is the
- * named entry point so other code can reach it). Routes a transcript into
- * the speakers thread with the originating deviceId attached.
- */
-export function routeVoiceDeviceTranscript(opts: {
-  deviceId: string;
-  transcript: string;
-  hostLink: HostLink;
-  idGenerator?: () => string;
-}): void {
-  const localId = `vd-${opts.deviceId}-${opts.idGenerator ? opts.idGenerator() : Date.now()}`;
-  const event: ChatInputEvent = {
-    type: 'chat.input',
-    chatId: 'thread_speakers',
-    message: opts.transcript,
-    localId,
-    source: { kind: 'voice-device', deviceId: opts.deviceId },
-  };
-  opts.hostLink.send(`voice-device:${opts.deviceId}`, event);
 }

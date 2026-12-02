@@ -1,5 +1,5 @@
 // G6 — special-thread action policy on mobile (spec/15 ## Chats tab + ## Chat
-// detail). Manager / Speakers occupy fixed slots: their Pin, Snooze,
+// detail). Manager occupy fixed slots: their Pin, Snooze,
 // Archive and Delete affordances are HIDDEN (both in the chat-detail ⋯ menu and
 // the row context sheet). Their menu still carries what does apply — New chat,
 // Call and Tools (not on the read-only mirrors) and Disable (spec/06 §
@@ -56,9 +56,8 @@ describe('mobile special-thread action policy', () => {
     }
   });
 
-  it('isReservedSpecialThread is true for both special threads', () => {
+  it('isReservedSpecialThread is true for the special thread', () => {
     expect(isReservedSpecialThread(SPECIAL_THREAD_IDS.manager)).toBe(true);
-    expect(isReservedSpecialThread(SPECIAL_THREAD_IDS.speakers)).toBe(true);
     expect(isReservedSpecialThread('01HXREGULARCHATID')).toBe(false);
   });
 });
