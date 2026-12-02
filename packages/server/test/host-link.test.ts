@@ -120,9 +120,9 @@ describe('InboundHostLink', () => {
   });
 
   it('drops a silent host so its chats read offline within 15 s end to end', () => {
-    expect(HOST_SILENCE_TIMEOUT_MS + HOST_PING_INTERVAL_MS + HOST_LINK_GRACE_MS).toBeLessThanOrEqual(
-      HOST_AWAY_DEADLINE_MS,
-    );
+    expect(
+      HOST_SILENCE_TIMEOUT_MS + HOST_PING_INTERVAL_MS + HOST_LINK_GRACE_MS,
+    ).toBeLessThanOrEqual(HOST_AWAY_DEADLINE_MS);
     expect(HOST_AWAY_DEADLINE_MS).toBe(15_000);
   });
 
@@ -437,7 +437,7 @@ describe('InboundHostLink', () => {
       const { ingest, dir } = withDeadLetters();
       // The dead-letter folder cannot be made: a file stands where it should be.
       writeFileSync(join(dir, 'host-dead-letter'), 'not a folder');
-      link = newLink({ ingest });
+      link = newLink({ ingest, deadLetterRetryBaseMs: 1 });
       link.onEvent((e) => ((e as { seq?: number }).seq === 7 ? 'refused' : undefined));
       const events: WireEvent[] = [];
       link.onEvent((e) => void events.push(e));
@@ -453,6 +453,26 @@ describe('InboundHostLink', () => {
       expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([]);
       expect(ingest.alreadyTaken('d1', 7)).toBe(false);
       expect(ingest.alreadyTaken('d1', 8)).toBe(false);
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('holds the drop back, doubling, while the dead-letter file stays unwritable', async () => {
+      const { ingest, dir } = withDeadLetters();
+      writeFileSync(join(dir, 'host-dead-letter'), 'not a folder');
+      link = newLink({ ingest, deadLetterRetryBaseMs: 150 });
+      link.onEvent((e) => ((e as { seq?: number }).seq === 7 ? 'refused' : undefined));
+      const dropAfter = async (): Promise<number> => {
+        const { client } = await attached(link);
+        const t0 = Date.now();
+        const closed = new Promise<void>((resolve) => client.once('close', () => resolve()));
+        client.send(JSON.stringify({ type: 'host.outbox', position: 7, event: say(7) }));
+        await closed;
+        return Date.now() - t0;
+      };
+      const first = await dropAfter();
+      const second = await dropAfter();
+      expect(first).toBeGreaterThanOrEqual(130);
+      expect(second).toBeGreaterThanOrEqual(280);
       rmSync(dir, { recursive: true, force: true });
     });
 

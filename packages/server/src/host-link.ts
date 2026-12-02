@@ -129,6 +129,15 @@ export const OUTBOX_ACK_DELAY_MS = 100;
 export const INBOX_RESEND_MS = 5_000;
 
 /**
+ * When the dead-letter file cannot be written the link is dropped, and the host
+ * redials and resends straight into the same failure. The drop is held back by
+ * this much, doubling per consecutive failure up to the cap, so an unwritable
+ * disk is a slow, loud retry rather than a hot loop.
+ */
+export const DEAD_LETTER_RETRY_BASE_MS = 1_000;
+export const DEAD_LETTER_RETRY_MAX_MS = 60_000;
+
+/**
  * Hand an event to every subscriber, each on its own: one that throws is logged
  * and the rest still get the event. A throw out of the loop used to skip every
  * later subscriber and escape the socket's `message` listener, where on a real
@@ -200,6 +209,8 @@ export interface InboundHostLinkOptions {
   keepalive?: { pingIntervalMs: number; pongTimeoutMs: number };
   /** Test seam for `INBOX_RESEND_MS`. */
   inboxResendMs?: number;
+  /** Test seam for `DEAD_LETTER_RETRY_BASE_MS`. */
+  deadLetterRetryBaseMs?: number;
 }
 
 /** One host's live link state. */
@@ -219,6 +230,8 @@ interface HostLinkState {
  */
 export class InboundHostLink implements HostLink {
   private readonly hosts = new Map<string, HostLinkState>();
+  /** Consecutive failed dead-letter writes per host; cleared by one that works. */
+  private readonly deadLetterFailures = new Map<string, number>();
   private readonly eventHandlers = new Set<HostEventHandler>();
   private readonly statusHandlers = new Set<(s: 'online' | 'offline') => void>();
   private readonly hostStatusHandlers = new Set<
@@ -406,10 +419,20 @@ export class InboundHostLink implements HostLink {
           { err: (err as Error).message, hostId, position },
           'host frame refused and could not be set aside; not acknowledging, dropping the link',
         );
+        // Taking no more frames now, but the drop is delayed with a growing backoff.
         broken = true;
-        socket.close(1011, 'dead-letter write failed');
+        const failures = (this.deadLetterFailures.get(hostId) ?? 0) + 1;
+        this.deadLetterFailures.set(hostId, failures);
+        const delay = Math.min(
+          DEAD_LETTER_RETRY_MAX_MS,
+          (this.opts.deadLetterRetryBaseMs ?? DEAD_LETTER_RETRY_BASE_MS) * 2 ** (failures - 1),
+        );
+        const drop = setTimeout(() => socket.close(1011, 'dead-letter write failed'), delay);
+        drop.unref();
+        socket.once('close', () => clearTimeout(drop));
         return;
       }
+      this.deadLetterFailures.delete(hostId);
       // Seen by whoever looks later too: on the bell, and by a surface that opens the chat.
       this.opts.onRefused?.({
         hostId,
