@@ -1335,6 +1335,9 @@ function parseAttachmentBlock(content: string): {
 /** What releases a paused chat, as surfaces are told it (`chat.state.limitNext`). */
 type LimitNext = NonNullable<ChatStateEvent['limitNext']>;
 
+/** How many records at the end of a chat's log are re-offered to the server at start. */
+const LOG_TAIL_RESENT = 6;
+
 const anchorOf = (recorded: number | undefined, drawn: number | undefined): number | undefined =>
   recorded ?? drawn;
 
@@ -3498,6 +3501,7 @@ export class Daemon {
         this.restoreCreditHold(m.chatId, head);
       }
     }
+    this.resendLogTails(metas);
     this.startLiveListTrim();
     this.armDueOpeners();
     // spec/02 § Self-wake: re-arm persisted self-wakes; fire any that came due
@@ -3513,6 +3517,31 @@ export class Daemon {
       }
     } else {
       this.startHydratedWork(metas, lastTurnOutcomeByChatId, lastTurnLocalIdByChatId);
+    }
+  }
+
+  /**
+   * The log is written, then the entry is handed to the outbox, so a host killed
+   * between the two has an entry on disk that the server was never owed. At
+   * start the last few records of every loaded chat go to the server's record
+   * again; one it already holds is taken as a duplicate, one it lacks is
+   * the entry the kill dropped. (Only the last record can be missing: one
+   * entry is written at a time.)
+   */
+  private resendLogTails(metas: ChatMeta[]): void {
+    if (!this.opts.recordOnly) return;
+    for (const m of metas) {
+      if (!this.chatState.loaded(m.chatId) || this.chatState.get(m.chatId)?.subagent) continue;
+      const tail = this.chatLog.read(m.chatId).slice(-LOG_TAIL_RESENT);
+      const entries = recordEntries(m.chatId, tail, {
+        rehydrate: (result) => this.chatLog.rehydrate(result),
+        onUnreadable: (seq, err) =>
+          this.opts.logger.warn(
+            { chatId: m.chatId, seq, err: err.message },
+            'log tail: a tool result whose stored body is missing is sent as a reference',
+          ),
+      });
+      for (const entry of entries) this.opts.recordOnly(entry);
     }
   }
 
