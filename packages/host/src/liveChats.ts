@@ -28,6 +28,9 @@ import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 export function metaHasLiveWork(m: ChatMeta): boolean {
   if ((m.pendingTurns?.length ?? 0) > 0) return true;
   if (m.status === 'deleted') return false;
+  // A turn cut off by a restart waits for its person to Continue it: until then the
+  // chat is loaded after every restart, or the Continue has nothing to act on.
+  if (m.interrupted === true) return true;
   // A snooze that came back stays one set until its first interaction clears
   // it (spec/04 § Snooze → Back): every member must be loaded to clear together.
   if (backRecord(m.snoozeRecords) !== null) return true;
