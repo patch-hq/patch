@@ -25,11 +25,6 @@ import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 
 /** Persistent frame recorder + awaiter (same shape as b1-real-ws.test.ts). */
-/** A transcript fact goes through the host's outbox, the only way it reaches the record. */
-let outboxPosition = 0;
-const outbox = (event: Record<string, unknown>): string =>
-  encode({ type: 'host.outbox', position: ++outboxPosition, event } as never);
-
 class FrameLog {
   readonly frames: WireEvent[] = [];
   constructor(ws: WebSocket) {

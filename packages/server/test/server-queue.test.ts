@@ -71,11 +71,7 @@ describe('ServerQueue', () => {
    * idle is sent as the facts a host reports.
    */
   let hostFacts = createHostFacts('d1');
-  const hostFrame = (
-    queue: ServerQueue,
-    event: WireEvent,
-    from: string | null = 'd1',
-  ): WireEvent | null => {
+  const hostFrame = (queue: ServerQueue, event: WireEvent): WireEvent | null => {
     let gated: WireEvent | null = null;
     for (const e of hostFacts(event)) gated = queue.gate(chats.gate(e));
     return gated;
