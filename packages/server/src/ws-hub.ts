@@ -862,7 +862,10 @@ export class WsHub {
       if (this.deps.autoContinueInterrupted?.() === true) {
         this.forwardContinue(chatId, this.serverSurfaceId);
       }
-    } else if (state !== undefined) {
+    } else if (state === 'running' || state === 'idle' || state === 'waiting_for_user') {
+      // The interruption is resolved only when the chat's turn started or ended.
+      // Host offline, restarting and the like are the same interruption still
+      // waiting, so a flap back to Interrupted must not send a second Continue.
       this.continueForwarded.delete(chatId);
     }
   }

@@ -480,7 +480,8 @@ export function chatStateFromMeta(meta: ChatMeta): ChatState {
     turnOrigin: 'user',
     // A rehydrated chat has no in-flight turn, so nothing has been stopped.
     turnStopped: false,
-    turnRetrying: false,
+    // A turn parked for a retry is still owed: the chat reads waiting, not failed.
+    turnRetrying: meta.pendingTurns?.[0]?.waitingFor === 'retry',
     lastMessages: [],
     lastUpdated: meta.updatedAt,
     sessionId: meta.sessionId,

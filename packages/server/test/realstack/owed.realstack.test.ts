@@ -57,6 +57,11 @@ check(
     c.note('record', messages(page.entries));
     c.note('status run', s.statusRun(chat));
     expect(userCount(page.entries, 'hello')).toBe(1);
+    expect(s.statusRun(chat), 'owed work never reads failed').not.toContain('failed');
+    expect(
+      mentioning(page.entries, /retrying/i).length,
+      'the attempt after the restart is shown',
+    ).toBeGreaterThanOrEqual(1);
   },
 );
 

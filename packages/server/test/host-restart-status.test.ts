@@ -396,6 +396,38 @@ describe('host restart statuses', () => {
     back.ws.close();
   });
 
+  it('a host that drops and returns still Interrupted gets one Continue, not a second', async () => {
+    await patchSettings({ autoContinueInterrupted: true });
+    const s = await surface();
+    const h = await host();
+    await s.log.until(() => s.log.has('host.online'), 'host.online');
+    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
+    send(h.ws, running('c1'));
+    await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
+    h.ws.close();
+    await s.log.until(() => s.log.statuses('c1').at(-1) === 'host_offline', 'host_offline');
+    const back = await host();
+    await s.log.until(
+      () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
+      'back',
+    );
+    send(back.ws, interrupted('c1'));
+    await back.log.until(() => back.log.has('chat.continue_request'), 'first continue');
+    // The link flaps before the Continue took: the chat reads offline, then Interrupted again.
+    back.ws.close();
+    await s.log.until(() => s.log.statuses('c1').at(-1) === 'host_offline', 'offline again');
+    const again = await host();
+    await s.log.until(
+      () => s.log.frames.filter((f) => f.type === 'host.online').length >= 3,
+      'back again',
+    );
+    send(again.ws, interrupted('c1'));
+    await s.log.until(() => s.log.statuses('c1').at(-1) === 'interrupted', 'interrupted again');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(again.log.has('chat.continue_request')).toBe(false);
+    again.ws.close();
+  });
+
   it('drops a Continue for a chat that is not interrupted', async () => {
     const s = await surface();
     const h = await host();

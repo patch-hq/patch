@@ -2844,6 +2844,7 @@ export class Daemon {
     this.emitState(chatId);
     if (!pending) return true;
     const state = this.chatState.get(chatId);
+    this.recordNotice(chatId, 'Retrying now');
     this.refuseVisibly(
       chatId,
       this.owed.settle(chatId, 'limit', {
@@ -2968,6 +2969,7 @@ export class Daemon {
     // duplicate-localId branch emits no state, so the bubble would survive the
     // thing it is describing.
     this.emitState(chatId);
+    this.recordNotice(chatId, 'Usage limit lifted, retrying');
     const state = this.chatState.get(chatId);
     return this.owed.settle(chatId, 'limit', {
       prompt: pending.message,
@@ -3984,7 +3986,19 @@ export class Daemon {
             ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
           }),
         ),
-      owedTurnNotReattached: (chatId, turn, localId, { index, cutOff }) =>
+      owedTurnNotReattached: (chatId, turn, localId, { index, cutOff }) => {
+        // A turn parked for a retry or for credit goes round again here: that
+        // attempt is shown like any other.
+        if (turn.waitingFor === 'retry') {
+          // The chat reads waiting, not failed, until the attempt starts: the
+          // state a restart hydrated still says the last attempt errored.
+          const held = this.chatState.get(chatId);
+          if (held) {
+            held.turnRetrying = true;
+            this.emitState(chatId);
+          }
+          this.recordNotice(chatId, 'Host restarted, retrying');
+        }
         this.refuseVisibly(
           chatId,
           this.owed.settle(chatId, 'restart', {
@@ -3998,7 +4012,8 @@ export class Daemon {
             ...(cutOff ? { cutOff: true } : {}),
             ...(index === 0 ? { head: turn } : {}),
           }),
-        ),
+        );
+      },
       cutOffWithoutOwedTurn: (chatId) => this.owed.markInterrupted(chatId),
     };
     return this.restartHost;
@@ -8325,7 +8340,9 @@ export class Daemon {
     // (nothing is pumping it), but it is still owed. Persist it in the same
     // list so a restart mid-park resumes it instead of forgetting it.
     const pendingTurns: PendingTurn[] = [
-      ...(running ? [running] : []),
+      // A parked turn IS the running one waiting to go round again: it replaces
+      // it, so one write moves the turn from running to owed.
+      ...(running && !parked ? [running] : []),
       ...(parked ? [parked] : []),
       ...(resumeOwed && !running && !parked && !queued.some((q) => q.localId === resumeOwed.localId)
         ? [resumeOwed]
@@ -12226,6 +12243,27 @@ export class Daemon {
             : describeTurnFailure(errMsg, {
                 sleptThrough: sleptThrough && !isSessionInvalid && !blockedOnCredit,
               }));
+        // THE PARK COMES BEFORE THE RECORD OF THE FAILURE. The failure is written
+        // to the chat log by the `chat.error` below, and a restart reads a failed
+        // turn nothing owes as settled. So the turn is parked (persisted, and
+        // replacing the running entry) first: a host that dies between the two
+        // finds the turn owed, never a failure with nobody left to retry it.
+        const failureClass = classifyFailure(errMsg);
+        if (blockedOnCredit) {
+          // A STATED LIMIT IS NOT ON THE LADDER, and neither is ANY failure on
+          // a host with no credit anywhere. The window resets hours away, so
+          // three attempts a minute apart only fail three more times. The turn
+          // is still owed, and stays owed: parked with no timer, so `Try now`,
+          // the credit-return sweep and the next host boot each have the turn
+          // to run, and a turn that settles clears it.
+          this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit');
+        } else if (
+          !isSessionInvalid &&
+          failureClass.kind === 'transient' &&
+          !isSessionAbort(err, errMsg)
+        ) {
+          this.scheduleSdkRetry(chatId, prompt, errMsg, turnAnchorSeq);
+        }
         turnError = { code, message: reportedMsg };
         const seq = this.bumpSeq(chatId);
         const errorEvent: ChatErrorEvent = {
@@ -12264,16 +12302,9 @@ export class Daemon {
         // below will run the turn again, because the server decides whether to
         // notify on the edge into `errored` and the retry is armed after it.
         // Same condition as the branch below plus `scheduleSdkRetry`'s budget.
-        const failureClass = classifyFailure(errMsg);
         const failing = this.chatState.get(chatId);
         if (failing) {
-          failing.turnRetrying =
-            !blockedOnCredit &&
-            failureClass.kind === 'transient' &&
-            !isSessionInvalid &&
-            !isSessionAbort(err, errMsg) &&
-            (isOverloadedError(errMsg) ||
-              (this.sdkRetryCount.get(chatId) ?? 0) < SDK_RETRY_BACKOFF_MS.length);
+          failing.turnRetrying = this.owed.parked(chatId)?.waitingFor === 'retry';
         }
         this.emitState(chatId);
         this.opts.logger.error({ chatId, err, code }, 'SDK run errored');
@@ -12285,16 +12316,7 @@ export class Daemon {
         // still emits chat.error, so surfaces show the failure; the retry then
         // either clears it or exhausts its budget in the open.
         if (blockedOnCredit) {
-          // A STATED LIMIT IS NOT ON THE LADDER, and neither is ANY failure on
-          // a host with no credit anywhere. The window resets hours away, so
-          // three attempts a minute apart only fail three more times, each
-          // reporting itself again everywhere a failure is reported — and the
-          // last of them is what the chat is left reading, which is how a turn
-          // parked for credit came to be recorded as a bare process exit. The
-          // turn is still owed, and stays owed: parked with no timer, so `Try
-          // now`, the credit-return sweep and the next host boot each have
-          // the turn to run, and a turn that settles clears it.
-          this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit');
+          // Parked above, before the failure was recorded.
         } else if (!isSessionInvalid && failureClass.kind === 'permanent') {
           // A PERMANENT failure (bad request, refused credential, over-long
           // prompt...) fails identically every time: no ladder, the chat
@@ -12310,13 +12332,12 @@ export class Daemon {
           );
         } else if (!isSessionInvalid) {
           // Loud on purpose: a failure that reaches the ladder carried no reset
-          // patch recognised. If it WAS a limit, this line is the unrecognised
+          // pattern recognised. If it WAS a limit, this line is the unrecognised
           // shape that needs teaching — so it logs the raw error and limit facts.
           this.opts.logger.warn(
             { chatId, errMsg, limit: limit ?? null },
-            `failure matched no stated limit and no reset — transient (${failureClass.reason}), falling to the retry ladder`,
+            `failure matched no stated limit and no reset — transient (${failureClass.reason}), on the retry ladder (scheduled above)`,
           );
-          this.scheduleSdkRetry(chatId, prompt, errMsg, turnAnchorSeq);
         }
         return false;
         /* v8 ignore next -- coverage-v8 records a phantom always-0 branch at the try/catch->finally boundary; both the try's normal-return and this catch's return are exercised by tests, so this is an instrumentation artifact, not a reachable path. */
