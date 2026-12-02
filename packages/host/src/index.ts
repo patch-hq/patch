@@ -89,6 +89,7 @@ import {
   BACKGROUND_ACCOUNT_AUTO,
   bedrockCapResetsAt,
   bedrockSpentThisMonth,
+  isReservedSpecialThread,
   limitBehaviourFromAutoResume,
   providerForSessionId,
   providerLimitMessage,
@@ -4073,9 +4074,15 @@ async function startHost(
       }
       if (event.type === 'host.manager_handover') {
         // spec/06 § Changing home — the user made this host the Manager's home.
-        // Acted on once per change, even if the server tells it again.
+        // Acted on once per change, even if the server tells it again. The
+        // epoch names a change; it is not an order to compare against: a value
+        // this host kept from elsewhere (an earlier server, the failover that
+        // came before handovers) must not make it ignore a real one.
         if (!isForThisHost(event.hostId, event.type)) return;
-        if (event.epoch <= (hostStateStore.get().managerEpoch ?? -1)) return;
+        if (event.epoch === hostStateStore.get().managerEpoch) {
+          logger.info({ epoch: event.epoch }, 'manager: handover already acted on');
+          return;
+        }
         hostStateStore.update({ managerEpoch: event.epoch });
         if (!runsManager) {
           runsManager = true;
@@ -7408,8 +7415,11 @@ async function startHost(
     // E1-d3: a voice session must bind to a chat that exists. Check live
     // chat state first, then fall back to the on-disk meta store (a chat
     // resumable from disk still exists, even if not currently hydrated).
+    // A special thread exists only on the host that runs it (spec/06 § Where
+    // special threads run): another host's leftover copy takes no session.
     chatExists: (chatId: string): boolean =>
-      daemon.chatState.has(chatId) || metaStore.read(chatId) !== undefined,
+      (runsManager || !isReservedSpecialThread(chatId)) &&
+      (daemon.chatState.has(chatId) || metaStore.read(chatId) !== undefined),
     // spec/14 ## Sidebar + spec/16 — a voice-device session opening or
     // closing drives the "mid-session" pill across all surfaces.
     // `device.session` is account-scoped (no chatId) so the server fans it out

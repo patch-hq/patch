@@ -25,6 +25,7 @@ describe('ManagerHome', () => {
   let sent: Array<[string, WireEvent]>;
   let changed: number;
   let events: WireEvent[];
+  let rehomed: Array<[string, string]>;
   let home: ManagerHome;
 
   beforeEach(() => {
@@ -34,6 +35,7 @@ describe('ManagerHome', () => {
     sent = [];
     changed = 0;
     events = [];
+    rehomed = [];
     home = new ManagerHome({
       registry,
       log: {
@@ -51,6 +53,7 @@ describe('ManagerHome', () => {
       sendTo: (hostId, _surface, event) => sent.push([hostId, event]),
       registeredHostIds: () => registry.registeredHostIds(),
       onChanged: () => changed++,
+      rehomeThread: (chatId, hostId) => rehomed.push([chatId, hostId]),
     });
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -124,6 +127,15 @@ describe('ManagerHome', () => {
     expect(changed).toBe(1);
   });
 
+  it('a change puts both special threads on the new home, so calls, devices and lists go there', () => {
+    twoHosts();
+    home.change('h2', '');
+    expect(rehomed.sort()).toEqual([
+      ['thread_manager', 'h2'],
+      ['thread_speakers', 'h2'],
+    ]);
+  });
+
   it('a Manager folder is a path on the old home: the move puts it back to the default, in order', () => {
     twoHosts();
     let folder = '/Users/me/work';
@@ -135,6 +147,7 @@ describe('ManagerHome', () => {
       sendTo: (hostId, _surface, event) => order.push(`${event.type}→${hostId}`),
       registeredHostIds: () => registry.registeredHostIds(),
       onChanged: () => {},
+      rehomeThread: () => {},
       currentFolder: () => folder,
       resetFolder: () => {
         order.push('folder reset');
@@ -215,6 +228,7 @@ describe('ManagerHome with the real record: Speakers after a change of home', ()
       sendTo: (_h, _s, e) => sent.push(e),
       registeredHostIds: () => registry.registeredHostIds(),
       onChanged: () => {},
+      rehomeThread: () => {},
     });
     home.change('h2', '');
     const handover = sent.find((e) => e.type === 'host.manager_handover') as {
