@@ -24,7 +24,7 @@ describe('server-run queue through the hub', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function start(hostTakesQueue = true) {
+  async function start() {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(31));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
@@ -47,7 +47,7 @@ describe('server-run queue through the hub', () => {
     await client.connect();
     await client.waitFor('host.online');
 
-    // The host: announces itself as able to take queued messages, and a chat.
+    // The host announces itself, and a chat.
     hostLink.emit({
       type: 'host.host',
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
@@ -63,7 +63,6 @@ describe('server-run queue through the hub', () => {
       permissionModeDefault: 'auto',
       permissionOverrides: 0,
       runsManager: true,
-      ...(hostTakesQueue ? { serverQueue: true } : {}),
       backends: [],
       components: [],
     } as never);
@@ -166,19 +165,6 @@ describe('server-run queue through the hub', () => {
       const modes = t.hostLink.sent.filter((s) => s.event.type === 'server.queue_mode');
       expect(modes.map((m) => m.hostId)).toContain('d2');
       expect((modes[0]!.event as { enabled: boolean }).enabled).toBe(true);
-    } finally {
-      await t.client.close();
-      await t.built.app.close();
-    }
-  });
-
-  it('leaves everything to the host when the host does not report that it takes queued messages', async () => {
-    const t = await start(false);
-    try {
-      t.state('running');
-      t.client.sendInput({ chatId: 'c1', message: 'one', localId: 'L1' });
-      await wait();
-      expect(t.hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
     } finally {
       await t.client.close();
       await t.built.app.close();

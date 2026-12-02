@@ -17,7 +17,8 @@ export type OwedCause = 'restart' | 'sleep' | 'failover' | 'error' | 'limit' | '
 
 /** Where a chat's owed turn is. A chat with no entry has nothing owed beyond what is running. */
 export type OwedState =
-  | { kind: 'reattached' }
+  /** The turn is accepted or being sent again and has not started: owed, with its head kept on disk. */
+  | { kind: 'sending'; head?: PendingTurn; retrying?: boolean }
   | { kind: 'parked'; reason: 'credit' | 'retry'; turn: PendingTurn }
   | { kind: 'interrupted' };
 
@@ -42,6 +43,8 @@ export interface OwedTurnInput {
   jobTrigger?: PendingTurn['jobTrigger'];
   /** The turn was parked after the provider refused it (a retry or a credit wait): a restart found it so. */
   refused?: boolean;
+  /** The turn is a retry going round again: the chat reads retrying until it runs. */
+  retrying?: boolean;
   /** A restart cut this turn off with the machine: it waits rather than runs. */
   cutOff?: boolean;
   /** The head of a restart's owed list, kept on disk until the run records itself. */
@@ -85,10 +88,10 @@ export interface OwedTurnHost {
 
 export class OwedTurns {
   private readonly states = new Map<string, OwedState>();
+  /** Chats holding a turn they have accepted and not yet started. */
+  private readonly accepted = new Set<string>();
   /** `deliverDrawn` by `chatId\0localId`, from `send` to the turn's run. */
   private readonly drawn = new Map<string, number>();
-  /** The head turn a restart put back, until the run records itself as running. */
-  private readonly headOwed = new Map<string, PendingTurn>();
 
   constructor(private readonly host: OwedTurnHost) {}
 
@@ -102,10 +105,10 @@ export class OwedTurns {
     return this.states.get(chatId)?.kind === 'interrupted';
   }
 
-  /** Reattached or parked: the host still holds a turn for this chat. */
+  /** Sending or parked: the host still holds a turn for this chat. */
   isOwed(chatId: string): boolean {
     const s = this.states.get(chatId)?.kind;
-    return s === 'reattached' || s === 'parked';
+    return s === 'sending' || s === 'parked';
   }
 
   parked(chatId: string): PendingTurn | undefined {
@@ -125,9 +128,26 @@ export class OwedTurns {
     return false;
   }
 
-  /** The owed head to keep on disk while a restart's re-send has not started running. */
+  /** The owed head to keep on disk while its turn has not started running. */
   headOwedTurn(chatId: string): PendingTurn | undefined {
-    return this.headOwed.get(chatId);
+    const s = this.states.get(chatId);
+    return s?.kind === 'sending' ? s.head : undefined;
+  }
+
+  /** A turn is accepted and not yet running: the chat is owed work from now. */
+  accept(chatId: string): void {
+    this.accepted.add(chatId);
+  }
+
+  /** A turn is accepted or being sent again and has not started. */
+  isSending(chatId: string): boolean {
+    return this.accepted.has(chatId) || this.states.get(chatId)?.kind === 'sending';
+  }
+
+  /** The chat's owed work is a retry going round again. */
+  isRetrying(chatId: string): boolean {
+    const s = this.states.get(chatId);
+    return s?.kind === 'sending' && s.retrying === true;
   }
 
   /** Put a park back after a restart; its record is already on disk. */
@@ -155,13 +175,13 @@ export class OwedTurns {
 
   /** The turn is now recorded as running. */
   turnStarted(chatId: string): void {
-    this.headOwed.delete(chatId);
+    this.pumpEnded(chatId);
   }
 
-  /** The chat's pump finished: nothing is being re-sent for it any more. */
+  /** The chat's pump finished, or its turn started: nothing is being sent for it any more. */
   pumpEnded(chatId: string): void {
-    if (this.states.get(chatId)?.kind === 'reattached') this.states.delete(chatId);
-    this.headOwed.delete(chatId);
+    this.accepted.delete(chatId);
+    if (this.states.get(chatId)?.kind === 'sending') this.states.delete(chatId);
   }
 
   // -- deliveries of a turn already in the record ---------------------------
@@ -198,7 +218,6 @@ export class OwedTurns {
       this.markInterrupted(chatId);
       return undefined;
     }
-    if (turn.head) this.holdHead(chatId, turn.head);
     const common = {
       chatId,
       ...(turn.origin ? { origin: turn.origin } : {}),
@@ -208,12 +227,17 @@ export class OwedTurns {
 
     // Never drawn: this is the turn's first delivery, not a re-send.
     if (turn.anchorSeq === undefined) {
-      return this.host.send({
-        ...common,
-        message: turn.prompt,
-        localId: turn.localId,
-        ...(turn.redeliver ? { redeliver: true } : {}),
-      });
+      return this.go(
+        chatId,
+        {
+          ...common,
+          message: turn.prompt,
+          localId: turn.localId,
+          ...(turn.redeliver ? { redeliver: true } : {}),
+        },
+        turn.head,
+        turn.retrying,
+      );
     }
 
     const record = this.host.providerRecord(chatId, turn.anchorSeq);
@@ -229,13 +253,18 @@ export class OwedTurns {
         { chatId, cause, anchorSeq: turn.anchorSeq },
         'owed turn: the provider never took it — delivering it once, without a second entry',
       );
-      return this.host.send({
-        ...common,
-        message: turn.prompt,
-        localId: turn.localId,
-        deliverDrawn: turn.anchorSeq,
-        ...(turn.redeliver ? { redeliver: true } : {}),
-      });
+      return this.go(
+        chatId,
+        {
+          ...common,
+          message: turn.prompt,
+          localId: turn.localId,
+          deliverDrawn: turn.anchorSeq,
+          ...(turn.redeliver ? { redeliver: true } : {}),
+        },
+        turn.head,
+        turn.retrying,
+      );
     }
 
     const model = this.host.model(chatId);
@@ -260,7 +289,12 @@ export class OwedTurns {
       { chatId, cause, resumes },
       'owed turn: the provider has it — continuing with one visible message',
     );
-    return this.host.send({ ...common, message: CONTINUE_TEXT, localId: randomUUID() });
+    return this.go(
+      chatId,
+      { ...common, message: CONTINUE_TEXT, localId: randomUUID() },
+      turn.head,
+      turn.retrying,
+    );
   }
 
   /** A restart's turn whose runner survived: sent on verbatim, it reattaches by its id. */
@@ -271,9 +305,11 @@ export class OwedTurns {
     index: number,
     send: Omit<SendRequest, 'chatId' | 'localId'>,
   ): Promise<void> {
-    this.states.set(chatId, { kind: 'reattached' });
-    if (index === 0) this.holdHead(chatId, turn);
-    return this.host.send({ ...send, chatId, localId, redeliver: true });
+    return this.go(
+      chatId,
+      { ...send, chatId, localId, redeliver: true },
+      index === 0 ? turn : undefined,
+    );
   }
 
   /**
@@ -282,16 +318,34 @@ export class OwedTurns {
    * before the turn starts finds it and delivers it.
    */
   holdAccepted(chatId: string, turn: PendingTurn): void {
-    this.headOwed.set(chatId, turn);
-    this.host.persist(chatId);
+    this.hold(chatId, turn);
   }
 
-  private holdHead(chatId: string, head: PendingTurn): void {
-    if (this.states.get(chatId)?.kind !== 'reattached') {
-      this.states.set(chatId, { kind: 'reattached' });
-    }
-    this.headOwed.set(chatId, head);
-    this.host.persist(chatId);
+  /** The turn is owed until it runs: `head` is kept on disk so a restart finds it. */
+  private hold(chatId: string, head?: PendingTurn, retrying?: boolean): void {
+    const s = this.states.get(chatId);
+    if (s !== undefined && s.kind !== 'sending') return;
+    const kept = head ?? s?.head;
+    this.states.set(chatId, {
+      kind: 'sending',
+      ...(kept ? { head: kept } : {}),
+      ...(retrying || s?.retrying ? { retrying: true } : {}),
+    });
+    if (head) this.host.persist(chatId);
+  }
+
+  /** Send a turn on, owed until it runs; if it cannot be started it is no longer owed. */
+  private go(
+    chatId: string,
+    req: SendRequest,
+    head?: PendingTurn,
+    retrying?: boolean,
+  ): Promise<void> {
+    this.hold(chatId, head, retrying);
+    return this.host.send(req).catch((err: unknown) => {
+      if (this.states.get(chatId)?.kind === 'sending') this.states.delete(chatId);
+      throw err;
+    });
   }
 
   // -- Interrupted and Continue ---------------------------------------------

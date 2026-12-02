@@ -10,10 +10,9 @@
 // So a queue survives a host restart or a host being offline, because it lives
 // in `<dataDir>/server-queue.json`, and every surface sees one queue.
 //
-// It only takes a message when it can decide for it: the mode is on, the host
-// is online and says it takes queued messages from the server, and the chat is
-// busy. Anything else goes straight to the host as before, which keeps its own
-// queue for the messages it starts itself (a goal resubmit, a self-wake).
+// Every message for an online host goes through it. A message handed to the host
+// stays here, marked sent, until the host acknowledges it: until then it is this
+// queue's own message in flight, and the chat reads running from it.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,6 +26,10 @@ interface QueueItem {
   event: ChatInputEvent;
   queueSeq: number;
   surfaceId: string;
+  /** Handed to the host, which has not acknowledged it yet: still this queue's message, in flight. */
+  sent?: boolean;
+  /** Announced to surfaces as waiting (`chat.queued`), so it is taken down when it goes. */
+  shown?: boolean;
 }
 
 interface Persisted {
@@ -39,8 +42,6 @@ export interface ServerQueueDeps {
   /** Send a frame to one host (buffered by the link while it is offline). */
   sendTo: (hostId: string, surfaceId: string, event: WireEvent) => void;
   isOnline: (hostId: string) => boolean;
-  /** Does this host take queued messages from the server? */
-  hostSupports: (hostId: string) => boolean;
   /** Put a frame through the same pipeline a host's own frame takes, so surfaces and observers see it. */
   inject: (event: WireEvent) => void;
   /** The work this queue owes a chat changed outside a host frame (a message cancelled). */
@@ -62,49 +63,57 @@ export class ServerQueue {
   /** Announce what was restored from disk, so observers and later surfaces know about it. */
   restore(): void {
     for (const [chatId, items] of this.queues) {
-      for (const item of items) this.announce(chatId, item);
+      for (const item of items) {
+        // What was in flight may not have landed: it goes again, and the host answers a duplicate.
+        delete item.sent;
+        this.announce(chatId, item);
+      }
     }
   }
 
-  /** True when this chat has messages waiting in the server queue. */
+  /** True when this chat has messages waiting (not yet handed to the host). */
   hasWaiting(chatId: string): boolean {
+    return this.queues.get(chatId)?.some((i) => !i.sent) === true;
+  }
+
+  /** The queue owes the chat work: a message waiting, or one in flight to the host. */
+  owes(chatId: string): boolean {
     return (this.queues.get(chatId)?.length ?? 0) > 0;
   }
 
   /**
-   * A surface sent a message. Returns true when the server took it into the
-   * queue (and acknowledged it); false when it should go to the host as usual.
+   * A surface sent a message. Returns true when the server took it (and
+   * acknowledged it); false when it goes to the host on another road (an
+   * offline host holds it in its inbox; an open question takes it as the answer).
+   * A message for a chat with nothing running goes straight on, as sent.
    */
-  enqueueIfBusy(surfaceId: string, event: ChatInputEvent): boolean {
-    if (!this.takes(event)) return false;
-    if (this.asking(event.chatId)) return false;
-    const existing = this.queues.get(event.chatId)?.find((i) => i.localId === event.localId);
-    if (existing) {
-      // A redelivery from a surface that did not see the acknowledgement.
-      this.ack(surfaceId, event);
+  enqueue(surfaceId: string, event: ChatInputEvent): boolean {
+    const chat = this.deps.chats.get(event.chatId);
+    if (!chat || !this.deps.isOnline(chat.hostId) || this.asking(event.chatId)) return false;
+    const held = this.queues.get(event.chatId)?.find((i) => i.localId === event.localId);
+    if (held) {
+      // A redelivery from a surface that did not see the acknowledgement. One in
+      // flight goes again: the host is the authority on whether it has it.
+      if (held.sent) this.deps.sendTo(chat.hostId, surfaceId, event);
+      else this.ack(surfaceId, event);
       return true;
-    }
-    if (!this.busy(this.activityOf(event.chatId)) && !this.hasWaiting(event.chatId)) {
-      return false;
     }
     const queueSeq = (this.seqs.get(event.chatId) ?? 0) + 1;
     this.seqs.set(event.chatId, queueSeq);
     const item: QueueItem = { localId: event.localId, event, queueSeq, surfaceId };
     const items = this.queues.get(event.chatId) ?? [];
+    const goesNow = items.length === 0 && !this.busy(this.activityOf(event.chatId));
     items.push(item);
     this.queues.set(event.chatId, items);
+    if (goesNow) this.hand(chat.hostId, event.chatId, item);
     this.save();
-    this.ack(surfaceId, event);
-    this.announce(event.chatId, item);
+    if (item.sent) this.deps.onOwedChange?.(event.chatId);
+    else {
+      // Waiting here: the server acknowledges it. One sent on is acknowledged by the host.
+      this.ack(surfaceId, event);
+      this.announce(event.chatId, item);
+    }
     return true;
-  }
-
-  /** Is this a message the server queue decides for (rather than the host)? */
-  private takes(event: ChatInputEvent): boolean {
-    if (event.branchId !== undefined || event.source !== undefined) return false;
-    const chat = this.deps.chats.get(event.chatId);
-    if (!chat) return false;
-    return this.deps.isOnline(chat.hostId) && this.deps.hostSupports(chat.hostId);
   }
 
   /**
@@ -113,10 +122,44 @@ export class ServerQueue {
    * `hostFactsChanged` is told when they change.
    */
   gate(event: WireEvent): WireEvent {
-    if (event.type === 'chat.state' && event.status !== undefined && event.status !== 'active') {
+    if (event.type === 'host.offline') {
+      // What was in flight to it may not have arrived: send it again on its return.
+      for (const [chatId, items] of this.queues) {
+        if (this.deps.chats.get(chatId)?.hostId !== event.hostId) continue;
+        for (const item of items) delete item.sent;
+      }
+      return event;
+    }
+    // The host has the message (or refused it): it is no longer in flight.
+    if (
+      (event.type === 'chat.input_ack' && typeof event.forSurfaceId !== 'string') ||
+      (event.type === 'chat.error' && event.rejectedLocalId !== undefined)
+    ) {
+      this.landed(
+        event.chatId,
+        event.type === 'chat.error' ? event.rejectedLocalId! : event.localId,
+      );
+    } else if (
+      event.type === 'chat.state' &&
+      event.status !== undefined &&
+      event.status !== 'active'
+    ) {
       this.clear(event.chatId);
     }
     return event;
+  }
+
+  /** An in-flight message was acknowledged or refused by the host. */
+  private landed(chatId: string, localId: string): void {
+    const items = this.queues.get(chatId);
+    const at = items?.findIndex((i) => i.localId === localId && i.sent) ?? -1;
+    if (!items || at < 0) return;
+    items.splice(at, 1);
+    if (items.length === 0) this.queues.delete(chatId);
+    this.save();
+    this.deps.onOwedChange?.(chatId);
+    const host = this.deps.chats.get(chatId)?.hostId;
+    if (host !== undefined) this.hostFactsChanged(chatId, host);
   }
 
   /** A question is open on the chat: the turn is blocked in it and cannot pull. */
@@ -134,48 +177,33 @@ export class ServerQueue {
     const activity = this.activityOf(chatId);
     if (!this.hasWaiting(chatId) || !this.deps.isOnline(hostId)) return;
     if (this.asking(chatId)) this.handOver(chatId, hostId);
-    else if (!this.busy(activity)) this.release(chatId, hostId);
+    else if (!this.busy(activity, chatId)) this.release(chatId, hostId);
   }
 
   /** Messages waiting for a blocked question are answers too; hand them over in order. */
   private handOver(chatId: string, host: string): void {
-    const items = this.queues.get(chatId) ?? [];
-    let handed = 0;
-    for (const item of items) {
-      try {
-        this.deps.sendTo(host, item.surfaceId, item.event);
-      } catch (err) {
-        // Not on the server's disk, so not handed over: the rest stay queued.
-        this.deps.logger.error(
-          { chatId, err },
-          'server-queue: could not hand a message over; it stays queued',
-        );
-        break;
-      }
-      this.deps.inject({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
-      handed += 1;
+    for (const item of this.queues.get(chatId) ?? []) {
+      if (!item.sent && !this.hand(host, chatId, item)) break;
     }
-    if (handed === items.length) {
-      if (this.queues.delete(chatId)) this.save();
-    } else if (handed > 0) {
-      items.splice(0, handed);
-      this.save();
-    }
+    this.save();
   }
 
   /** The host asked, at a tool boundary: everything waiting for this chat, oldest first. */
   pull(chatId: string): ChatInputEvent[] {
     const items = this.queues.get(chatId);
-    if (!items || items.length === 0) return [];
-    this.queues.delete(chatId);
+    const waiting = items?.filter((i) => !i.sent) ?? [];
+    if (!items || waiting.length === 0) return [];
+    const rest = items.filter((i) => i.sent);
+    if (rest.length === 0) this.queues.delete(chatId);
+    else this.queues.set(chatId, rest);
     this.save();
-    return items.map((i) => i.event);
+    return waiting.map((i) => i.event);
   }
 
   /** A surface cancelled a waiting message. True when it was ours. */
   unqueue(chatId: string, localId: string): boolean {
     const items = this.queues.get(chatId);
-    const at = items?.findIndex((i) => i.localId === localId) ?? -1;
+    const at = items?.findIndex((i) => i.localId === localId && !i.sent) ?? -1;
     if (!items || at < 0) return false;
     items.splice(at, 1);
     if (items.length === 0) this.queues.delete(chatId);
@@ -187,7 +215,7 @@ export class ServerQueue {
 
   /** A surface edited a waiting message. True when it was ours. */
   edit(chatId: string, localId: string, message: string): boolean {
-    const item = this.queues.get(chatId)?.find((i) => i.localId === localId);
+    const item = this.queues.get(chatId)?.find((i) => i.localId === localId && !i.sent);
     if (!item) return false;
     if (message.trim() === '' && (item.event.attachments?.length ?? 0) === 0) {
       return this.unqueue(chatId, localId);
@@ -205,7 +233,7 @@ export class ServerQueue {
    */
   promote(chatId: string, localId: string, surfaceId: string): boolean {
     const items = this.queues.get(chatId);
-    if (!items?.some((i) => i.localId === localId)) return false;
+    if (!items?.some((i) => i.localId === localId && !i.sent)) return false;
     const host = this.deps.chats.get(chatId)?.hostId;
     if (host !== undefined)
       this.deps.sendTo(host, surfaceId, { type: 'chat.stop_request', chatId });
@@ -221,34 +249,43 @@ export class ServerQueue {
     return facts ? legacyActivity(facts) : undefined;
   }
 
-  private busy(activity: string | undefined): boolean {
-    return activity === 'running' || activity === 'awaiting-permission';
+  /** A turn is running, or a message handed to the host has not landed yet. */
+  private busy(activity: string | undefined, chatId?: string): boolean {
+    return (
+      activity === 'running' ||
+      activity === 'awaiting-permission' ||
+      (chatId !== undefined && this.queues.get(chatId)?.some((i) => i.sent) === true)
+    );
   }
 
-  private release(chatId: string, hostHint: string | null): void {
-    const items = this.queues.get(chatId);
-    const item = items?.[0];
-    if (!items || !item) return;
-    const host = hostHint;
+  private release(chatId: string, host: string | null): void {
+    const item = this.queues.get(chatId)?.find((i) => !i.sent);
+    if (!item) return;
     if (host === null || !this.deps.isOnline(host)) {
       // Nothing is lost: it stays queued and goes when the chat next reports idle.
       this.deps.logger.warn({ chatId }, 'server-queue: host not reachable; message stays queued');
       return;
     }
+    if (this.hand(host, chatId, item)) this.save();
+  }
+
+  /** Send a message to the host. It stays here, in flight, until the host acknowledges it. */
+  private hand(host: string, chatId: string, item: QueueItem): boolean {
     try {
       this.deps.sendTo(host, item.surfaceId, item.event);
     } catch (err) {
-      // Not on the server's disk, so not released: it stays queued for the next idle.
+      // Not on the server's disk, so not handed over: it stays queued.
       this.deps.logger.error(
         { chatId, err },
         'server-queue: could not hand a message over; it stays queued',
       );
-      return;
+      return false;
     }
-    items.shift();
-    if (items.length === 0) this.queues.delete(chatId);
-    this.save();
-    this.deps.inject({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
+    if (item.shown) {
+      this.deps.inject({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
+    }
+    item.sent = true;
+    return true;
   }
 
   private clear(chatId: string): void {
@@ -277,6 +314,7 @@ export class ServerQueue {
   }
 
   private announce(chatId: string, item: QueueItem): void {
+    item.shown = true;
     this.deps.inject({
       type: 'chat.queued',
       chatId,

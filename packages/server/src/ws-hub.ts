@@ -2055,7 +2055,7 @@ export class WsHub {
         const { source: _spoofGuard, ...sanitized } = event;
         void _spoofGuard;
         const sanitizedEvent = sanitized as typeof event;
-        if (this.deps.serverQueue?.enqueueIfBusy(conn.surfaceId, sanitizedEvent)) return;
+        if (this.deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) return;
         this.relayToHost(conn, sanitizedEvent, slog);
         return;
       }
@@ -2438,11 +2438,6 @@ export class WsHub {
   /** Does this host honour Clear (`chat.rotate_request.carry: false`)? */
   hostManagerClear(hostId: string): boolean {
     return this.lastHostReport.get(hostId)?.managerClear === true;
-  }
-
-  /** Does this host say it takes queued messages from the server? */
-  hostServerQueue(hostId: string): boolean {
-    return this.lastHostReport.get(hostId)?.serverQueue === true;
   }
 
   // ---- host → surfaces ----

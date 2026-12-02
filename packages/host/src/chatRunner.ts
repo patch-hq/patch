@@ -2533,12 +2533,7 @@ export class Daemon {
     // turn its process left open.
     this.chatLog.onRecord((chatId, record) => {
       this.sendTurnBoundary(chatId, record);
-      if (record.rec.k === 'turn.start') this.failures.delete(chatId);
-      if (record.rec.k === 'turn.end') {
-        if (record.rec.outcome === 'failed' && record.rec.error) {
-          this.failures.set(chatId, record.rec.error);
-        } else this.failures.delete(chatId);
-      }
+      if (record.rec.k === 'turn.start') this.owed.turnStarted(chatId);
       if (record.rec.k === 'turn.start' || record.rec.k === 'turn.end') this.emitFacts(chatId);
       this.sendSideBranchEntry(chatId, record);
     });
@@ -3292,8 +3287,6 @@ export class Daemon {
     return this.anyAccountChats.has(chatId);
   }
 
-  /** Chats whose turn is being re-run on another account: idle for a moment, not finished. */
-  private readonly failoverRerunPending = new Set<string>();
   /**
    * The account each chat's most recent turn resolved onto, as `resolveOAuth`
    * reported it. Set as that turn starts, and left standing after it — a usage
@@ -4003,16 +3996,7 @@ export class Daemon {
           }),
         ),
       owedTurnNotReattached: (chatId, turn, localId, { index, cutOff }) => {
-        // A retry goes round again here and is shown like any other attempt; until it
-        // starts the chat reads retrying, not failed (hydrate still says it errored).
-        if (turn.waitingFor === 'retry') {
-          const held = this.chatState.get(chatId);
-          if (held) {
-            held.turnRetrying = true;
-            this.emitState(chatId);
-          }
-          this.recordNotice(chatId, 'Host restarted, retrying');
-        }
+        if (turn.waitingFor === 'retry') this.recordNotice(chatId, 'Host restarted, retrying');
         const anchorSeq = anchorOf(turn.retryOfSeq, this.chatLog.drawnSeqOf(chatId, localId));
         this.refuseVisibly(
           chatId,
@@ -4021,6 +4005,7 @@ export class Daemon {
             localId,
             redeliver: true,
             ...(turn.waitingFor !== undefined ? { refused: true } : {}),
+            ...(turn.waitingFor === 'retry' ? { retrying: true } : {}),
             // The persisted record may predate the message being drawn; the log
             // is what says whether it was.
             ...(anchorSeq !== undefined ? { anchorSeq } : {}),
@@ -6097,7 +6082,6 @@ export class Daemon {
     this.overloadRetryCount.delete(chatId);
     this.failoverTriedAccounts.delete(chatId);
     this.anyAccountChats.delete(chatId);
-    this.failoverRerunPending.delete(chatId);
     const goalPoll = this.goalWatchPollTimers.get(chatId);
     if (goalPoll !== undefined) clearTimeout(goalPoll);
     this.goalWatchPollTimers.delete(chatId);
@@ -6767,7 +6751,7 @@ export class Daemon {
       // A turn still being started (its preflight can wait seconds on a macOS
       // folder prompt) already holds its abort handle, and is work too.
       this.aborters.has(chatId) ||
-      this.failoverRerunPending.has(chatId) ||
+      this.owed.isOwed(chatId) ||
       // Cut off and waiting for Continue: the turn is still coming back.
       this.owed.isInterrupted(chatId) ||
       state?.turnRetrying === true ||
@@ -6837,7 +6821,7 @@ export class Daemon {
     return (
       this.aggregateActivity(chatId) === 'idle' &&
       !this.pumping.has(chatId) &&
-      !this.failoverRerunPending.has(chatId) &&
+      !this.owed.isOwed(chatId) &&
       !this.owed.isInterrupted(chatId) &&
       state.turnRetrying !== true &&
       !this.goalEvalsInFlight.has(chatId) &&
@@ -7582,6 +7566,10 @@ export class Daemon {
     // below (run-now and queued-behind-a-running-turn), since it precedes the
     // `pumping` branch. The server relays it to the originating surface, which
     // retires the message's `pending` state — never a silent forever-spinner.
+    // The facts first: from here the chat holds this turn, so the server never reads
+    // it idle between the acknowledgement and the turn starting.
+    if (!this.pumping.has(req.chatId)) this.owed.accept(req.chatId);
+    this.emitFacts(req.chatId);
     this.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
     this.noteInputAccepted(req.chatId, req.localId);
 
@@ -8075,6 +8063,7 @@ export class Daemon {
       releaseSleep?.();
       this.pumping.delete(chatId);
       this.owed.pumpEnded(chatId);
+      this.emitFacts(chatId);
       // Normally empty. When a turn threw, whatever queued behind it is dropped
       // here — each was announced with `chat.queued`, so say it is gone or the
       // surface shows it as QUEUED forever.
@@ -8147,6 +8136,7 @@ export class Daemon {
     if (hold !== 'memory' && this.memoryHeld.has(chatId)) return;
     const item = this.turnQueues.get(chatId)?.shift();
     if (!item) return;
+    this.owed.accept(chatId);
     this.emit({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
     this.runTurnsFrom(
       chatId,
@@ -8191,6 +8181,7 @@ export class Daemon {
       }
       const item = this.turnQueues.get(chatId)?.shift();
       if (!item) return;
+      this.owed.accept(chatId);
       // It was announced via chat.queued → tell surfaces it's now running, so
       // they flip it from a pending chip to a live user turn.
       if (!this.isDrawnDelivery(chatId, item.localId)) {
@@ -11165,7 +11156,6 @@ export class Daemon {
     // like a fresh one.
     const assistantSeqBeforeTurn = lastAssistantMessage(state)?.seq ?? -1;
 
-    this.failoverRerunPending.delete(chatId);
     this.owed.clearInterrupted(chatId);
     this.chatState.setActivity(chatId, 'running');
     // A turn is starting, so a goal held by an earlier stop is live again.
@@ -11876,7 +11866,6 @@ export class Daemon {
               'account out of credit — re-running this turn on an account that has some',
             );
             if (prompt !== undefined) {
-              this.failoverRerunPending.add(chatId);
               void this.owed
                 .settle(chatId, 'failover', {
                   refused: true,
@@ -17102,9 +17091,6 @@ export class Daemon {
    * status), stated whole from its own records: the log's open turns, the
    * questions pending, the owed turn, a retry, an interruption and a failure.
    */
-  /** How each chat's last turn failed, until the next turn starts. */
-  private readonly failures = new Map<string, { code: string; message: string }>();
-
   private hostFacts(chatId: string): HostChatFacts | undefined {
     const s = this.chatState.get(chatId);
     if (!s || s.subagent) return undefined;
@@ -17125,14 +17111,13 @@ export class Daemon {
       requests,
       pending: this.turnsOwed(chatId),
       owed: holdsOwed ? (this.limitHolds.get(chatId) ?? { scope: 'unknown', message: '' }) : null,
-      retrying: s.turnRetrying === true || overloaded,
+      retrying: s.turnRetrying === true || overloaded || this.owed.isRetrying(chatId),
       interrupted: this.owed.isInterrupted(chatId),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       failed:
-        this.failures.get(chatId) ??
-        (s.activity === 'errored' && s.lastError
+        s.activity === 'errored' && s.lastError
           ? { code: s.lastError.code, message: s.lastError.message }
-          : null),
+          : null,
       accountId: this.runningOnAccount.get(chatId) ?? null,
     };
   }
@@ -17160,20 +17145,9 @@ export class Daemon {
     return { type: 'host.chat_facts', hostId: this.opts.hostId, chats, complete: true };
   }
 
-  /**
-   * Turns this host owes the chat beyond the one its log has open, while it
-   * is still working (a drain holds `running` until its queue is empty): those
-   * queued behind it, and one it has begun setting up but not yet started.
-   * The server counts them as work still to do, so a drain does not read idle
-   * between its turns.
-   */
+  /** What the host owes the chat beyond the turn its log has open: the turns queued, and one accepted but not started. */
   private turnsOwed(chatId: string): number {
-    // A chat that settled has finished its piece of work: a turn queued after
-    // that (a todo auto-advance, a self-wake) is new work, owed once it starts.
-    if (this.chatState.get(chatId)?.activity !== 'running') return 0;
-    const queued = this.turnQueues.get(chatId)?.length ?? 0;
-    const starting = this.chatLog.currentTurnId(chatId) === undefined ? 1 : 0;
-    return queued + starting;
+    return (this.turnQueues.get(chatId)?.length ?? 0) + (this.owed.isSending(chatId) ? 1 : 0);
   }
 
   /**

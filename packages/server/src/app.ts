@@ -637,13 +637,12 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chats: chatRegistry,
     sendTo: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
     isOnline: (hostId) => hostLink.isOnline(hostId),
-    hostSupports: (hostId: string): boolean => wsHub.hostServerQueue(hostId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => chatRegistry.recompute(chatId),
     ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
     logger: log.child({ component: 'server-queue' }),
   });
-  chatRegistry.setOwedWork((chatId) => serverQueue.hasWaiting(chatId));
+  chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
   chatRegistry.onHostFacts((chatId, hostId) => serverQueue.hostFactsChanged(chatId, hostId));
   // The server alone decides a chat's status (spec/12 § Chat status): the
   // registry applies each host frame's facts before anything else sees it, so

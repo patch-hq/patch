@@ -61,8 +61,6 @@ export interface HostDescriptionInput {
    */
   defaultModel?: string | undefined;
   runsManager: boolean;
-  /** This host can take its queued messages from the server (spec/04). */
-  serverQueue?: boolean | undefined;
   /** This host hands a script fire its trigger event (`PATCH_PAYLOAD_FILE`). */
   scriptPayload?: boolean | undefined;
   /** Runs an ACP agent's own sign-in (`acp.login_request`). */
@@ -173,7 +171,6 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     permissionOverrides: input.permissionOverrides,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
     runsManager: input.runsManager,
-    ...(input.serverQueue !== undefined ? { serverQueue: input.serverQueue } : {}),
     ...(input.scriptPayload !== undefined ? { scriptPayload: input.scriptPayload } : {}),
     ...(input.acpLogin !== undefined ? { acpLogin: input.acpLogin } : {}),
     ...(input.managerFinished !== undefined ? { managerFinished: input.managerFinished } : {}),

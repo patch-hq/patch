@@ -3997,12 +3997,6 @@ export const HostInfoEvent = z
     /** Whether the server has this host running the special threads (spec/06). */
     runsManager: z.boolean(),
     /**
-     * This host can take the messages waiting behind a running turn from the
-     * server, at a tool boundary (`patch.queue_pull.*`), when the server is
-     * running the queue (`server.queue_mode`). Optional: an older host never says.
-     */
-    serverQueue: z.boolean().optional(),
-    /**
      * This host takes a script or gate fire's trigger event
      * (`job.exec_request.payload`) and hands it to the command in
      * `PATCH_PAYLOAD_FILE`. Optional: an older host never says, and is never
