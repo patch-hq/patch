@@ -753,7 +753,8 @@ export class DurableTurn {
     // Said before the directory goes: the runner's own record of whether the
     // prompt was handed to the provider is the only proof it never was.
     if (this.chatId !== undefined && this.link.ownsDir()) {
-      promptWrittenByChat.set(this.chatId, readAttachState(this.dir).promptSent);
+      const sent = readAttachState(this.dir).promptSent;
+      if (sent !== 'unknown') promptWrittenByChat.set(this.chatId, sent);
     }
     const proc = this.proc;
     if (!proc || proc.exited) {
@@ -808,8 +809,11 @@ export interface AttachState {
   initHooks: HookConfig;
   /** Control requests from claude that a host has already answered. */
   answered: Set<string>;
-  /** The first host got the turn's prompt to claude; a host killed before that left claude waiting for it. */
-  promptSent: boolean;
+  /**
+   * The first host got the turn's prompt to claude (a host killed before that left claude
+   * waiting for it). `unknown` when the runner kept no record: nothing then proves it was not.
+   */
+  promptSent: boolean | 'unknown';
 }
 
 function parseLine(line: string): Record<string, unknown> | undefined {
@@ -841,9 +845,10 @@ export function readAttachState(dir: string): AttachState {
     initRequestId: undefined,
     initHooks: null,
     answered: new Set(),
-    promptSent: false,
+    promptSent: 'unknown',
   };
   if (!existsSync(path)) return state;
+  state.promptSent = false;
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (line.length === 0) continue;
     const m = parseLine(line);
@@ -981,7 +986,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
         return;
       }
       this.issued.add(r.request_id);
-    } else if (m?.['type'] === 'user' && !this.promptDropped && this.attach?.promptSent) {
+    } else if (m?.['type'] === 'user' && !this.promptDropped && this.attach?.promptSent === true) {
       // claude has had this prompt since the first host sent it.
       this.promptDropped = true;
       return;

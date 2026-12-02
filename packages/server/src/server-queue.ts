@@ -67,14 +67,6 @@ export class ServerQueue {
    * if the queue took it as new it would wait for a turn that is not coming.
    */
   private readonly delivered = new Map<string, string[]>();
-  /**
-   * Chats with an AskUserQuestion on screen, by request id. The turn is blocked
-   * inside the question, so it never reaches a tool boundary: anything held here
-   * would wait for a pull that cannot come. A message sent now IS the answer
-   * (spec/02 § Questions are not approvals), and only the host can cancel the
-   * question with it, so it must go there.
-   */
-  private readonly openQuestions = new Map<string, Set<string>>();
   private readonly path: string | null;
   private readonly now: () => number;
 
@@ -113,8 +105,7 @@ export class ServerQueue {
    */
   enqueueIfBusy(surfaceId: string, event: ChatInputEvent): boolean {
     if (!this.takes(event)) return false;
-    if (this.openQuestions.has(event.chatId)) return false;
-    const chat = this.deps.chats.get(event.chatId)!;
+    if (this.asking(event.chatId)) return false;
     if (this.delivered.get(event.chatId)?.includes(event.localId)) {
       // Already with the host: only the acknowledgement was missed.
       this.ack(surfaceId, event);
@@ -126,10 +117,7 @@ export class ServerQueue {
       this.ack(surfaceId, event);
       return true;
     }
-    if (
-      !this.busy(event.chatId, this.activityOf(event.chatId, chat.activity)) &&
-      !this.hasWaiting(event.chatId)
-    ) {
+    if (!this.busy(event.chatId, this.activityOf(event.chatId)) && !this.hasWaiting(event.chatId)) {
       return false;
     }
     const queueSeq = (this.seqs.get(event.chatId) ?? 0) + 1;
@@ -175,7 +163,7 @@ export class ServerQueue {
       if (
         chat !== undefined &&
         this.hasWaiting(chatId) &&
-        !this.busy(chatId, this.activityOf(chatId, chat.activity))
+        !this.busy(chatId, this.activityOf(chatId))
       ) {
         this.release(chatId, chat.hostId);
       }
@@ -194,30 +182,14 @@ export class ServerQueue {
 
   /**
    * Look at a frame from a host before anything else does. Returns the frame
-   * to pass on: the same one, or `null` to drop it.
-   *
-   * Runs after the chat registry's gate, so a `chat.state`'s `activity` is the
-   * server's own reading of the chat, never a host's. A chat that goes idle
-   * while it still has messages waiting is not finished, so the idle report
-   * becomes `running` (the completion push and finished chats read idle as "done"),
-   * and the next message is released. Its status already says running: the
-   * registry counts what this queue owes (`owes`).
+   * to pass on. The chat's own status comes from the registry's facts, and
+   * `hostFactsChanged` is told when they change.
    */
-  gate(event: WireEvent, fromHostId: string | null): WireEvent {
+  gate(event: WireEvent): WireEvent {
     if (event.type === 'host.offline') {
       for (const [chatId] of this.releasing) {
         if (this.deps.chats.get(chatId)?.hostId === event.hostId) this.releasing.delete(chatId);
       }
-      return event;
-    }
-    if (event.type === 'chat.permission_request') {
-      if (event.request.tool === 'AskUserQuestion')
-        this.openQuestion(event.chatId, event.requestId, fromHostId);
-      return event;
-    }
-    if (event.type === 'chat.permission_response') {
-      if (event.chatId !== undefined && event.requestId !== undefined)
-        this.closeQuestion(event.chatId, event.requestId);
       return event;
     }
     // The host has this message (it recorded it, or answered that it already
@@ -233,34 +205,29 @@ export class ServerQueue {
       if (typeof localId === 'string') this.hostHas(event.chatId, localId);
       return event;
     }
-    if (event.type !== 'chat.state') return event;
-    const chatId = event.chatId;
-    const activity = this.activityOf(chatId, event.activity);
-    if (activity === 'idle' || (event.status !== undefined && event.status !== 'active')) {
-      this.openQuestions.delete(chatId);
+    if (event.type === 'chat.state' && event.status !== undefined && event.status !== 'active') {
+      this.clear(event.chatId);
     }
-    if (event.status !== undefined && event.status !== 'active') {
-      this.clear(chatId);
-      return event;
-    }
-    if (activity === 'running' || activity === 'awaiting-permission') {
-      if (activity === 'running') this.releasing.delete(chatId);
-      return event;
-    }
-    if (activity !== 'idle' || !this.hasWaiting(chatId)) return event;
-    // A host that cannot be reached cannot be handed the message, and nothing
-    // would ever turn a `running` report back into idle: report the truth and
-    // let `hostOnline` send the message when the host returns.
-    const reach = fromHostId ?? this.deps.chats.get(chatId)?.hostId ?? null;
-    if (reach === null || !this.deps.isOnline(reach)) {
-      this.deps.logger.warn({ chatId }, 'server-queue: host not reachable; message stays queued');
-      return event;
-    }
-    // Defer the release: this frame has not been seen by the registry yet, and
-    // the release looks the chat's host up.
-    const host = fromHostId ?? this.deps.chats.get(chatId)?.hostId ?? null;
-    queueMicrotask(() => this.release(chatId, host));
-    return { ...event, activity: 'running' };
+    return event;
+  }
+
+  /** A question is open on the chat: the turn is blocked in it and cannot pull. */
+  private asking(chatId: string): boolean {
+    return this.deps.chats.factsOf(chatId)?.host.requests.some((r) => r.question) === true;
+  }
+
+  /**
+   * The host's facts for a chat changed. A turn that started ends the release
+   * guard. Waiting messages go to a host that can take them: all of them to a
+   * chat blocked in a question, which a message answers (spec/02 § Questions are
+   * not approvals), the next one to a chat with nothing running.
+   */
+  hostFactsChanged(chatId: string, hostId: string): void {
+    const activity = this.activityOf(chatId);
+    if (activity === 'running') this.releasing.delete(chatId);
+    if (!this.hasWaiting(chatId) || !this.deps.isOnline(hostId)) return;
+    if (this.asking(chatId)) this.handOver(chatId, hostId);
+    else if (!this.busy(chatId, activity)) this.release(chatId, hostId);
   }
 
   private noteDelivered(chatId: string, localId: string): void {
@@ -283,14 +250,8 @@ export class ServerQueue {
     if (items.length === 0) this.deps.onOwedChange?.(chatId);
   }
 
-  private openQuestion(chatId: string, requestId: string, fromHostId: string | null): void {
-    const ids = this.openQuestions.get(chatId) ?? new Set<string>();
-    ids.add(requestId);
-    this.openQuestions.set(chatId, ids);
-    // Messages already waiting are answers too; hand them over in order. The
-    // host queues them behind the blocked turn after cancelling the question.
-    const host = fromHostId ?? this.deps.chats.get(chatId)?.hostId ?? null;
-    if (host === null || !this.deps.isOnline(host)) return;
+  /** Messages waiting for a blocked question are answers too; hand them over in order. */
+  private handOver(chatId: string, host: string): void {
     const items = this.queues.get(chatId) ?? [];
     let handed = 0;
     for (const item of items) {
@@ -313,32 +274,6 @@ export class ServerQueue {
       items.splice(0, handed);
       this.save();
     }
-  }
-
-  private closeQuestion(chatId: string, requestId: string): void {
-    const ids = this.openQuestions.get(chatId);
-    if (!ids) return;
-    ids.delete(requestId);
-    if (ids.size === 0) this.openQuestions.delete(chatId);
-  }
-
-  /** A host attached: send the next message of every idle chat of its that was left waiting. */
-  hostOnline(hostId: string): void {
-    for (const chatId of [...this.queues.keys()]) {
-      const chat = this.deps.chats.get(chatId);
-      if (chat?.hostId !== hostId || this.busy(chatId, this.activityOf(chatId, chat.activity))) {
-        continue;
-      }
-      this.release(chatId, hostId);
-    }
-  }
-
-  /** A chat the queue believed busy is not (its host holds no turn for it): send what waits. */
-  chatRecovered(chatId: string, hostId: string): void {
-    const chat = this.deps.chats.get(chatId);
-    if (!chat || !this.queues.has(chatId) || !this.deps.isOnline(hostId)) return;
-    if (this.busy(chatId, this.activityOf(chatId, chat.activity))) return;
-    this.release(chatId, hostId);
   }
 
   /** The host asked, at a tool boundary: everything waiting for this chat, oldest first. */
@@ -394,9 +329,9 @@ export class ServerQueue {
    * What the chat is doing apart from this queue. The registry's own reading
    * counts what the queue owes as running, which must not hold back a release.
    */
-  private activityOf(chatId: string, fallback: string | undefined): string | undefined {
+  private activityOf(chatId: string): string | undefined {
     const facts = this.deps.chats.factsOf(chatId);
-    return facts ? legacyActivity(facts) : fallback;
+    return facts ? legacyActivity(facts) : undefined;
   }
 
   private busy(chatId: string, activity: string | undefined): boolean {

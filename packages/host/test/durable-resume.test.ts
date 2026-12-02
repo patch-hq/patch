@@ -2,6 +2,8 @@
 // that turn instead of re-sending it as "cut off" (spec/02 § Turns outlive the
 // host). A turn with no runner left is cut off as before.
 
+import type { WireEvent } from '@patch/wire';
+import { lastFacts } from './serverView.js';
 import { describe, expect, it } from 'vitest';
 import {
   existsSync,
@@ -250,7 +252,7 @@ describe('resuming a turn that outlived the host', () => {
     // Not re-sent under a hidden reminder: the chat is Interrupted and waits for
     // Continue (spec/12 § Continue).
     expect(seen).toHaveLength(0);
-    expect(lastState(secondEvents, chatId)).toMatchObject({ interrupted: true });
+    expect(lastFacts(secondEvents as WireEvent[], chatId)).toMatchObject({ interrupted: true });
     expect(existsSync(dir)).toBe(false);
   });
 
@@ -337,7 +339,7 @@ describe('a corrupt durable turn file', () => {
       logger,
     );
     expect(seen).toHaveLength(0);
-    expect(lastState(secondEvents, chatId)).toMatchObject({ interrupted: true });
+    expect(lastFacts(secondEvents as WireEvent[], chatId)).toMatchObject({ interrupted: true });
     expect(lines.some((l) => l.chatId === chatId && String(l.dir).includes(chatId))).toBe(true);
   });
 });

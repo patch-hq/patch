@@ -651,12 +651,12 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'server-queue' }),
   });
   chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
-  chatRegistry.onTurnsLost((chatId, hostId) => serverQueue.chatRecovered(chatId, hostId));
+  chatRegistry.onHostFacts((chatId, hostId) => serverQueue.hostFactsChanged(chatId, hostId));
   // The server alone decides a chat's status (spec/12 § Chat status): the
   // registry applies each host frame's facts before anything else sees it, so
   // every reader downstream gets the server's status, never a host's.
-  hostLink.setEventGate?.((event, from) => {
-    const out = serverQueue.gate(chatRegistry.gate(event), from);
+  hostLink.setEventGate?.((event) => {
+    const out = serverQueue.gate(chatRegistry.gate(event));
     chatRegistry.markGated(out);
     return out;
   });
@@ -664,7 +664,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   hostLink.onHostStatus((hostId, status) => {
     if (status === 'online') {
       hostLink.sendTo(hostId, '_server', { type: 'server.queue_mode', enabled: true });
-      serverQueue.hostOnline(hostId);
       // The server decides which host runs the Manager; each host is told as it attaches.
       const manager = registry.managerHostId();
       if (manager !== null) {
@@ -940,7 +939,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // the account it ran on (spec/12 § Limits and sign-in).
   chatRegistry.setAccounts({
     state: (accountId) => accountSettings?.accountState(accountId),
-    hostLimitFacts: (hostId) => wsHub.hostLimitFacts(hostId),
   });
   if (accountSettings) {
     accountSettings.onAccountStates(() => chatRegistry.accountStatesChanged());

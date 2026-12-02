@@ -1686,7 +1686,6 @@ async function startHost(
       // Script and gate fires get their trigger event (spec/08).
       scriptPayload: true,
       // A turn that met a limit is said on its end; the server reads the account (spec/12).
-      limitFacts: true,
       // An ACP agent's own sign-in can be run here (spec/10 § Signing in).
       acpLogin: true,
       // Finished chats and Clear reach the Manager here (spec/06).
@@ -3399,6 +3398,8 @@ async function startHost(
       sender(codexAccounts.report());
       sender(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
       for (const state of daemon.list()) announceChat(state);
+      // The facts behind every chat's status, whole; a chat left out is at rest.
+      sender(daemon.factsSnapshot());
       // spec/04 § Folders: publish the host-owned folder list so every
       // surface's new-chat / schedule-editor picker is populated from the same
       // source. `snapshot()` records the baseline so a later identical

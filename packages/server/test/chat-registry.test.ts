@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { ChatRegistry, type ChatSummary } from '../src/chat-registry.js';
-import { turnEnded, turnStarted } from './support/turn-facts.js';
+import { hostSnapshot, turnEnded, turnStarted } from './support/turn-facts.js';
 
 function silentLogger() {
   return { warn: () => undefined };
@@ -422,13 +422,7 @@ describe('ChatRegistry midTurnChatIds', () => {
     reg.observe({ type: 'chat.spawned', hostId: 'd2', chatId: 'elsewhere', folder: '/a' });
     reg.observe(turnStarted('running-one'));
     reg.observe(turnStarted('elsewhere'));
-    reg.observe({
-      type: 'chat.permission_request',
-      chatId: 'asking-one',
-      requestId: 'r1',
-      request: { tool: 'AskUserQuestion', args: {} },
-      seq: 1,
-    } as never);
+    reg.observe(hostSnapshot('asking-one', { requests: [{ id: 'r1', question: true }] }, 'd1'));
     expect(reg.midTurnChatIds('d1').sort()).toEqual(['asking-one', 'running-one']);
   });
 });

@@ -162,6 +162,8 @@ interface ChatLogState {
   indexHw: number;
   index: IndexEntry[] | undefined;
   turn: { turnId: string; dedupe: Set<string> } | undefined;
+  /** Turns started and not yet ended, by turn id, with the branch each runs on. */
+  open: Map<string, string>;
   localIds: Set<string> | undefined;
   /** Set when the log cannot be written; every append refuses with this. */
   broken: string | undefined;
@@ -253,14 +255,16 @@ export class ChatLog {
     // Every turn.start is closed by exactly one turn.end: branches run turns side
     // by side, so more than one can be open when the host dies.
     let interruptedTurnId: string | null = null;
+    let left: { turnId: string; branchId: string } | null = null;
     if (!state.broken) {
       for (const open of openTurns) {
-        this.append(
-          chatId,
-          { k: 'turn.end', outcome: 'interrupted' },
-          { branchId: open.branchId, sync: true },
-          open.turnId,
-        );
+        // With `leaveOpenTurn` the last one is the caller's to carry on or close.
+        if (options.leaveOpenTurn && open === openTurns[openTurns.length - 1]) {
+          left = open;
+          state.open.set(open.turnId, open.branchId);
+          continue;
+        }
+        this.closeInterrupted(chatId, open);
         interruptedTurnId ??= open.turnId;
       }
     }
@@ -300,6 +304,7 @@ export class ChatLog {
       indexHw: -1,
       index: undefined,
       turn: undefined,
+      open: new Map(),
       localIds: undefined,
       broken: undefined,
       lastBranchId: `${chatId}-b0`,
@@ -645,6 +650,12 @@ export class ChatLog {
     if (s) s.turn = undefined;
   }
 
+  /** The turns the log holds open: started, not ended. */
+  openTurns(chatId: string): { turnId: string; branchId: string }[] {
+    const open = this.chats.get(chatId)?.open;
+    return open ? [...open].map(([turnId, branchId]) => ({ turnId, branchId })) : [];
+  }
+
   currentTurnId(chatId: string): string | undefined {
     return this.chats.get(chatId)?.turn?.turnId;
   }
@@ -737,7 +748,12 @@ export class ChatLog {
       state.lastBranchId = record.branchId;
       state.recordedHw = Math.max(state.recordedHw, record.seq);
       const said = messageHead(record);
-      if (record.rec.k === 'turn.start') state.turnOrigin = record.rec.origin;
+      if (record.rec.k === 'turn.start') {
+        state.turnOrigin = record.rec.origin;
+        if (record.turnId !== undefined) state.open.set(record.turnId, record.branchId);
+      } else if (record.rec.k === 'turn.end' && record.turnId !== undefined) {
+        state.open.delete(record.turnId);
+      }
       if (said !== null) {
         state.lastMessage = said;
         if (!(isReservedSpecialThread(chatId) && state.turnOrigin === 'machine')) {

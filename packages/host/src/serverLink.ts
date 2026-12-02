@@ -689,7 +689,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
         buffer.push({
           type: 'chat.state',
           chatId,
-          queuedTurns: i,
+          lastUpdated: i,
         } as WireEvent);
       }
       return buffer.size();

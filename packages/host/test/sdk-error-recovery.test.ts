@@ -285,67 +285,26 @@ describe('a restart mid-wait does not lose the turn', () => {
   }, 20_000);
 });
 
-describe('a session the SDK aborted unasked is re-sent, not laddered', () => {
+describe('a session the SDK aborted unasked is never re-sent', () => {
   function abortErr(): Error {
     const e = new Error('Request was aborted');
     e.name = 'AbortError';
     return e;
   }
 
-  it('re-sends at once and the chat recovers', async () => {
-    let calls = 0;
+  it('the original prompt is not sent again, and there is no backoff ladder', async () => {
+    const prompts: string[] = [];
     const backend: SdkBackend = {
-      async *run() {
-        calls++;
-        if (calls === 1) throw abortErr();
-        yield { type: 'assistant', content: 'back' } as SdkEnvelope;
-        yield { type: 'result', sessionId: 's-abort' } as SdkEnvelope;
+      async *run(opts: { prompt: unknown }) {
+        prompts.push(typeof opts.prompt === 'string' ? opts.prompt : JSON.stringify(opts.prompt));
+        throw abortErr();
       },
     };
     const { daemon, folder } = makeHost(backend, 'abort1');
     const chatId = await daemon.spawnChat({ folder, prompt: 'hung scan' });
-    await new Promise((r) => setTimeout(r, 100));
-    expect(calls).toBe(2);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    daemon.shutdown();
-  });
-
-  it('gives up after one re-send, with no backoff ladder', async () => {
-    let calls = 0;
-    const backend: SdkBackend = {
-      async *run() {
-        calls++;
-        throw abortErr();
-      },
-    };
-    const { daemon, folder } = makeHost(backend, 'abort2');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));
-    expect(calls).toBe(2);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
+    expect(prompts.filter((p) => p === 'hung scan')).toHaveLength(1);
     expect(daemon.chatState.get(chatId)?.turnRetrying).toBe(false);
-    daemon.shutdown();
-  });
-
-  it('a turn the provider never took is given the message itself once, never a fresh session', async () => {
-    const prompts: string[] = [];
-    let calls = 0;
-    const backend: SdkBackend = {
-      async *run(opts: { prompt: unknown }) {
-        calls++;
-        prompts.push(typeof opts.prompt === 'string' ? opts.prompt : JSON.stringify(opts.prompt));
-        if (calls <= 1) throw abortErr();
-        yield { type: 'assistant', content: 'carrying on' } as SdkEnvelope;
-        yield { type: 'result', sessionId: 's-fresh' } as SdkEnvelope;
-      },
-    } as SdkBackend;
-    const { daemon, folder } = makeHost(backend, 'abort3');
-    await daemon.spawnChat({ folder, prompt: 'latest question' });
-    await new Promise((r) => setTimeout(r, 150));
-    expect(calls).toBe(2);
-    // The first attempt got no further than the provider refusing it, so the
-    // message itself is delivered once more, under the entry it already has.
-    expect(prompts).toEqual(['latest question', 'latest question']);
     daemon.shutdown();
   });
 });

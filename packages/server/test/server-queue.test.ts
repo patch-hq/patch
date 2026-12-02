@@ -49,8 +49,8 @@ describe('ServerQueue', () => {
   let supports: boolean;
   let nowMs: number;
 
-  const make = (): ServerQueue =>
-    new ServerQueue({
+  const make = (): ServerQueue => {
+    const queue = new ServerQueue({
       chats,
       sendTo: (hostId, surfaceId, event) => sent.push({ hostId, surfaceId, event }),
       isOnline: () => online,
@@ -60,27 +60,31 @@ describe('ServerQueue', () => {
       logger,
       now: () => nowMs,
     });
+    chats.onHostFacts((chatId, hostId) => queue.hostFactsChanged(chatId, hostId));
+    chats.setOwedWork((chatId) => queue.owes(chatId));
+    return queue;
+  };
 
   /**
    * What production does: the registry's gate applies a host frame's facts,
    * then the queue's gate sees it. A frame describing the host as running or
    * idle is sent as the facts a host reports.
    */
-  let hostFacts = createHostFacts();
+  let hostFacts = createHostFacts('d1');
   const hostFrame = (
     queue: ServerQueue,
     event: WireEvent,
     from: string | null = 'd1',
   ): WireEvent | null => {
     let gated: WireEvent | null = null;
-    for (const e of hostFacts(event)) gated = queue.gate(chats.gate(e), from);
+    for (const e of hostFacts(event)) gated = queue.gate(chats.gate(e));
     return gated;
   };
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-sq-'));
     chats = new ChatRegistry({ logger });
-    hostFacts = createHostFacts();
+    hostFacts = createHostFacts('d1');
     injected = [];
     sent = [];
     online = true;
@@ -256,9 +260,10 @@ describe('ServerQueue', () => {
     q.enqueueIfBusy('srf-1', input('L2'));
     injected.length = 0;
 
-    const passed = hostFrame(q, state('idle'));
-    expect((passed as { activity: string }).activity).toBe('running');
+    hostFrame(q, state('idle'));
     await Promise.resolve();
+    // What the queue owes keeps the chat running between turns.
+    expect(chats.get('c1')?.chatStatus?.state).toBe('running');
 
     expect(sent.map((s) => (s.event as { localId: string }).localId)).toEqual(['L1']);
     expect(sent[0]).toMatchObject({ hostId: 'd1', surfaceId: 'srf-1' });
@@ -268,14 +273,15 @@ describe('ServerQueue', () => {
 
     // The host started it, finished it, and the last message goes the same way.
     hostFrame(q, state('running'));
-    const second = hostFrame(q, state('idle'));
-    expect((second as { activity: string }).activity).toBe('running');
+    hostFrame(q, state('idle'));
     await Promise.resolve();
     expect(sent.map((s) => (s.event as { localId: string }).localId)).toEqual(['L1', 'L2']);
 
     // With nothing left, idle is idle.
     hostFrame(q, state('running'));
-    expect((hostFrame(q, state('idle')) as { activity: string }).activity).toBe('idle');
+    hostFrame(q, state('idle'));
+    q.hostFactsChanged('c1', 'd1');
+    expect(chats.get('c1')?.chatStatus?.state).toBe('idle');
   });
 
   test('a tool-boundary pull takes everything waiting, in order, once', () => {
@@ -355,7 +361,7 @@ describe('ServerQueue', () => {
     hostFrame(q, state('running'));
     q.enqueueIfBusy('srf-1', input('L1'));
     injected.length = 0;
-    hostFrame(q, state('idle', { status: 'archived' }));
+    hostFrame(q, state('idle', { status: 'archived', activity: undefined }));
     expect(q.hasWaiting('c1')).toBe(false);
     expect(injected).toEqual([
       { type: 'chat.dequeued', chatId: 'c1', localId: 'L1', reason: 'cancelled' },
@@ -390,56 +396,36 @@ describe('ServerQueue', () => {
   });
 
   describe('a message left waiting when the chat idles with the host unreachable', () => {
-    test('the idle report passes through as idle, not as a running chat with nothing running', async () => {
-      const q = make();
-      hostFrame(q, state('running'));
-      expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
-      online = false;
-      const out = hostFrame(q, state('idle'));
-      await Promise.resolve();
-      expect(sent).toEqual([]);
-      expect((out as { activity: string }).activity).toBe('idle');
-      expect(chats.get('c1')?.activity).toBe('idle');
-    });
-
-    test('the waiting message goes the moment the host is reachable again', async () => {
+    test('the waiting message goes the moment the host states its facts again', () => {
       const q = make();
       hostFrame(q, state('running'));
       q.enqueueIfBusy('srf-1', input('L1'));
       q.enqueueIfBusy('srf-1', input('L2'));
       online = false;
       hostFrame(q, state('idle'));
-      await Promise.resolve();
       online = true;
-      q.hostOnline('d1');
+      hostFrame(q, state('idle'));
       expect(sent.map((s) => (s.event as ChatInputEvent).localId)).toEqual(['L1']);
     });
 
-    test('a host coming back does not release into a chat that is running a turn', () => {
+    test('a host stating a running turn releases nothing into it', () => {
       const q = make();
       hostFrame(q, state('running'));
       q.enqueueIfBusy('srf-1', input('L1'));
-      q.hostOnline('d1');
+      hostFrame(q, state('running'));
       expect(sent).toEqual([]);
       expect(q.hasWaiting('c1')).toBe(true);
     });
 
-    test('a host coming back leaves other hosts chats alone', () => {
-      chats.observe({
-        type: 'chat.spawned',
-        chatId: 'c2',
-        hostId: 'd2',
-        folder: '/w',
-        seq: 1,
-        ts: 0,
-      } as WireEvent);
+    test('a host’s facts release only that chat’s message', () => {
+      chats.observe(spawned('c2', 'd2'));
       const q = make();
       hostFrame(q, state('running'));
       q.enqueueIfBusy('srf-1', input('L1'));
       online = false;
       hostFrame(q, state('idle'));
       online = true;
-      q.hostOnline('d2');
+      q.hostFactsChanged('c2', 'd2');
       expect(sent).toEqual([]);
     });
   });
@@ -461,7 +447,7 @@ describe('ServerQueue', () => {
       expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true); // c1 is being started
       expect(q.enqueueIfBusy('srf-1', input('L2', { chatId: 'c2' }))).toBe(true);
 
-      q.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent, 'd1');
+      q.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent);
       // c1's release guard is gone; c2's is not. Nothing waits on c1 any more but L1.
       q.pull('c1');
       expect(q.enqueueIfBusy('srf-1', input('L3'))).toBe(false);
@@ -471,9 +457,9 @@ describe('ServerQueue', () => {
     test('passes any frame that is not about a chat through untouched', () => {
       const q = make();
       const other = { type: 'folders.list', hostId: 'd1', roots: [], recent: [] } as WireEvent;
-      expect(q.gate(other, 'd1')).toBe(other);
+      expect(q.gate(other)).toBe(other);
       const noActivity = { ...state('idle'), activity: undefined } as WireEvent;
-      expect(q.gate(noActivity, 'd1')).toBe(noActivity);
+      expect(q.gate(noActivity)).toBe(noActivity);
     });
 
     test('lets an idle chat go to the host after the release guard runs out', () => {
@@ -486,22 +472,21 @@ describe('ServerQueue', () => {
       expect(q.enqueueIfBusy('srf-1', input('L2'))).toBe(false);
     });
 
-    test('takes the host from its own mirror when a frame does not say where it came from', async () => {
+    test('takes the host from its own mirror', async () => {
       const q = make();
       hostFrame(q, state('running'));
       q.enqueueIfBusy('srf-1', input('L1'));
-      const passed = hostFrame(q, state('idle'), null);
-      expect((passed as { activity: string }).activity).toBe('running');
+      hostFrame(q, state('idle'));
       await Promise.resolve();
       expect(sent.map((s) => s.hostId)).toEqual(['d1']);
     });
 
-    test('sends nothing when what it meant to release was taken or cancelled in the meantime', async () => {
+    test('sends nothing for a message cancelled before the chat went idle', async () => {
       const q = make();
       hostFrame(q, state('running'));
       q.enqueueIfBusy('srf-1', input('L1'));
-      hostFrame(q, state('idle')); // schedules the release
-      q.unqueue('c1', 'L1'); // the surface cancelled it first
+      q.unqueue('c1', 'L1'); // the surface cancelled it before the host went idle
+      hostFrame(q, state('idle'));
       await Promise.resolve();
       expect(sent).toEqual([]);
     });
@@ -596,28 +581,29 @@ describe('ServerQueue', () => {
   // question is on screen must reach the host at once (which cancels the
   // question), not wait here for a tool boundary the blocked turn never reaches.
   describe('open AskUserQuestion', () => {
-    const ask = (requestId = 'r1'): WireEvent =>
-      ({
-        type: 'chat.permission_request',
-        chatId: 'c1',
-        requestId,
-        request: { tool: 'AskUserQuestion', args: {} },
-        seq: 3,
-        ts: 0,
-      }) as unknown as WireEvent;
-    const answered = (requestId = 'r1'): WireEvent =>
-      ({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId,
-        approve: false,
-      }) as unknown as WireEvent;
+    const asking = (question: boolean): WireEvent => ({
+      type: 'host.chat_facts',
+      hostId: 'd1',
+      chats: [
+        {
+          chatId: 'c1',
+          turns: [{ turnId: 't', branchId: 'main' }],
+          requests: [{ id: 'r1', question }],
+          pending: 0,
+          owed: null,
+          retrying: false,
+          interrupted: false,
+          declaredQuestion: false,
+          failed: null,
+          accountId: null,
+        },
+      ],
+    });
 
     test('a message sent while a question is open goes to the host, not the queue', () => {
       const q = make();
       hostFrame(q, state('running'));
-      hostFrame(q, ask());
-      hostFrame(q, state('awaiting-permission'));
+      hostFrame(q, asking(true));
       expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(false);
       expect(q.hasWaiting('c1')).toBe(false);
     });
@@ -625,22 +611,15 @@ describe('ServerQueue', () => {
     test('queues again once the question is answered', () => {
       const q = make();
       hostFrame(q, state('running'));
-      hostFrame(q, ask());
-      hostFrame(q, answered());
+      hostFrame(q, asking(true));
+      hostFrame(q, state('running'));
       expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
     });
 
     test('an ordinary approval does not bypass the queue', () => {
       const q = make();
       hostFrame(q, state('running'));
-      hostFrame(q, {
-        type: 'chat.permission_request',
-        chatId: 'c1',
-        requestId: 'r2',
-        request: { tool: 'Bash', args: {} },
-        seq: 3,
-        ts: 0,
-      } as unknown as WireEvent);
+      hostFrame(q, asking(false));
       expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
     });
 
@@ -649,7 +628,7 @@ describe('ServerQueue', () => {
       hostFrame(q, state('running'));
       q.enqueueIfBusy('srf-1', input('L1'));
       q.enqueueIfBusy('srf-1', input('L2'));
-      hostFrame(q, ask());
+      hostFrame(q, asking(true));
       expect(sent.map((s) => (s.event as ChatInputEvent).localId)).toEqual(['L1', 'L2']);
       expect(q.hasWaiting('c1')).toBe(false);
       expect(injected.filter((e) => e.type === 'chat.dequeued')).toHaveLength(2);
@@ -658,7 +637,7 @@ describe('ServerQueue', () => {
     test('the open question is forgotten when the chat goes idle', () => {
       const q = make();
       hostFrame(q, state('running'));
-      hostFrame(q, ask());
+      hostFrame(q, asking(true));
       hostFrame(q, state('idle'));
       hostFrame(q, state('running'));
       expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);

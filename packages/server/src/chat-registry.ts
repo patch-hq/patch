@@ -32,15 +32,11 @@ import {
   deriveStatus,
   type AccountStateLookup,
   emptyFacts,
-  factsFromHostState,
-  factsOnRequestRaised,
+  AT_REST,
   factsOnHeldResolved,
-  factsOnRequestResolved,
-  factsOnTurnEnded,
-  factsOnTurnStarted,
+  factsOnHostSnapshot,
   isAllowedTransition,
   isMidTurn,
-  factsOnTurnsLost,
   legacyActivity,
   nextStatus,
   restoredFacts,
@@ -58,6 +54,7 @@ import type {
   WireEvent,
   ChatContextUsage,
   GoalProgress,
+  HostChatFacts,
   FinishedGoal,
   ReminderEvery,
   ChatBranch,
@@ -298,8 +295,6 @@ export const WORK_EVIDENCE_MS = 10_000;
 /** Spawn-time error codes that should remove the chat from the registry. */
 const SPAWN_TIME_ERROR_CODES = new Set<ChatErrorCode>(['folder_not_found']);
 
-const SEEN_BOUNDARIES_PER_CHAT = 64;
-
 export class ChatRegistry {
   private readonly chats = new Map<string, ChatSummary>();
   /** chatIds we've observed `chat.spawned` for. Gates `chat.state` admission. */
@@ -311,11 +306,6 @@ export class ChatRegistry {
    * this mirror does not know is not on that host.
    */
   private readonly syncedHosts = new Set<string>();
-  /**
-   * Chats each freshly attached host has reported a live turn for since it
-   * attached, until its `folders.list` closes the announcement.
-   */
-  private readonly announcing = new Map<string, Set<string>>();
   private readonly logger: Pick<Logger, 'warn'> | undefined;
   private readonly now: () => number;
   private readonly jobChatLinks: { get(chatId: string): string | null } | undefined;
@@ -338,13 +328,9 @@ export class ChatRegistry {
   private owed: (chatId: string) => boolean = () => false;
   /** Each account's state, as the shared settings hold it (spec/10 § Account states). */
   private accountState: AccountStateLookup = () => undefined;
-  /** Whether a host reports limits on a turn's end (`host.host.limitFacts`). */
-  private hostLimitFacts: (hostId: string) => boolean = () => false;
   /** Told of every status change a fact made that no host `chat.state` carries. */
   private readonly statusListeners = new Set<(event: ChatStateEvent) => void>();
   /** The latest turn details each chat's host reported, carried on the server's own frames. */
-  /** The last turn boundaries applied per chat, so a resend is not applied twice. */
-  private readonly seenBoundaries = new Map<string, Map<string, string>>();
   private readonly turnDetails = new Map<
     string,
     Pick<ChatStateEvent, 'turnOrigin' | 'turnStopped' | 'turnSummary'>
@@ -537,17 +523,9 @@ export class ChatRegistry {
     this.owed = owed;
   }
 
-  /**
-   * Where account states come from, and which hosts report limits as facts on
-   * a turn's end. A chat stopped on a limit or a sign-in reads its status from
-   * the state of the account it ran on.
-   */
-  setAccounts(opts: {
-    state: AccountStateLookup;
-    hostLimitFacts: (hostId: string) => boolean;
-  }): void {
+  /** Where account states come from: a chat stopped on a limit or a sign-in reads its status from the account it ran on. */
+  setAccounts(opts: { state: AccountStateLookup }): void {
     this.accountState = opts.state;
-    this.hostLimitFacts = opts.hostLimitFacts;
   }
 
   /**
@@ -557,7 +535,7 @@ export class ChatRegistry {
    */
   accountStatesChanged(): void {
     for (const [chatId, facts] of this.facts) {
-      if (facts.limit === null && facts.lastEnd?.outcome !== 'failed') continue;
+      if (facts.host.owed === null && facts.host.failed === null) continue;
       this.applyFacts(chatId, facts, { tell: true, own: true });
     }
   }
@@ -590,16 +568,10 @@ export class ChatRegistry {
     if (this.gated.has(event)) return;
     if (event.type === 'folders.list') {
       this.syncedHosts.add(event.hostId);
-      this.dropLostTurns(event.hostId);
-      this.markHostBack(event.hostId);
     }
-    // A host says it holds a live turn by starting one, or by reporting the chat running.
-    if (
-      event.type === 'chat.turn_started' ||
-      (event.type === 'chat.state' && typeof event.runningSince === 'number')
-    ) {
-      const host = this.chats.get(event.chatId)?.hostId;
-      if (host) this.announcing.get(host)?.add(event.chatId);
+    if (event.type === 'host.chat_facts') {
+      this.replaceHostFacts(event.hostId, event.chats, event.complete === true);
+      return;
     }
     if (event.type === 'chat.spawned') {
       this.spawnedSet.add(event.chatId);
@@ -653,31 +625,6 @@ export class ChatRegistry {
       if (!this.facts.has(event.chatId)) this.facts.set(event.chatId, emptyFacts());
       return;
     }
-    if (event.type === 'chat.turn_started' || event.type === 'chat.turn_ended') {
-      if (!this.chats.has(event.chatId)) return;
-      // A boundary the host sends again (its outbox resends what the link
-      // dropped before the acknowledgement) already did its work: applying it
-      // a second time would rewind the chat to how that turn began, and a chat
-      // waiting on a retry would read failed until the host spoke again.
-      const { forSurfaceId: _route, ...whole } = event as typeof event & { forSurfaceId?: string };
-      void _route;
-      let seen = this.seenBoundaries.get(event.chatId);
-      if (!seen) this.seenBoundaries.set(event.chatId, (seen = new Map()));
-      const key = `${event.type}:${event.turnId}`;
-      const json = JSON.stringify(whole);
-      if (seen.get(key) === json) return;
-      seen.delete(key);
-      seen.set(key, json);
-      while (seen.size > SEEN_BOUNDARIES_PER_CHAT) seen.delete(seen.keys().next().value as string);
-      const prev = this.facts.get(event.chatId) ?? emptyFacts();
-      const next =
-        event.type === 'chat.turn_started'
-          ? factsOnTurnStarted(prev, event.turnId, event.branchId)
-          : factsOnTurnEnded(prev, event.turnId, event.outcome, event.error, event.limit);
-      if (event.type === 'chat.turn_started') this.workedAt.set(event.chatId, this.now());
-      this.applyFacts(event.chatId, next, { tell: true });
-      return;
-    }
     // The host took a message the server held for it, or refused it (spec/12 §
     // Chat status): it is no longer queued for an offline host. An ack the
     // server's own queue makes for one surface is not the host's.
@@ -691,34 +638,6 @@ export class ChatRegistry {
       if (!prev || !this.chats.has(event.chatId)) return;
       const next = factsOnHeldResolved(prev, localId);
       if (next !== prev) this.applyFacts(event.chatId, next, { tell: true, own: true });
-      return;
-    }
-    if (event.type === 'patch.browser_handoff.state') {
-      // The agent waiting for the user to take over a tab is blocked on them as
-      // an approval is; a shared view for review blocks nothing.
-      if (event.shared === true || !this.chats.has(event.chatId)) return;
-      const prev = this.facts.get(event.chatId) ?? emptyFacts();
-      const id = `handoff:${event.handoffId}`;
-      const next =
-        event.status === 'waiting'
-          ? factsOnRequestRaised(prev, id, 'browser_handoff')
-          : factsOnRequestResolved(prev, id);
-      if (JSON.stringify(next) !== JSON.stringify(prev)) {
-        this.applyFacts(event.chatId, next, { tell: true });
-      }
-      return;
-    }
-    if (event.type === 'chat.permission_request' || event.type === 'chat.permission_response') {
-      // A request replayed to one surface is history, not a new fact.
-      if (typeof (event as { forSurfaceId?: unknown }).forSurfaceId === 'string') return;
-      const chatId = event.chatId;
-      if (chatId === undefined || !this.chats.has(chatId)) return;
-      const prev = this.facts.get(chatId) ?? emptyFacts();
-      const next =
-        event.type === 'chat.permission_request'
-          ? factsOnRequestRaised(prev, event.requestId, event.request.tool)
-          : factsOnRequestResolved(prev, event.requestId);
-      this.applyFacts(chatId, next, { tell: true });
       return;
     }
     if (event.type === 'chat.branches') {
@@ -874,13 +793,8 @@ export class ChatRegistry {
         ...(event.turnStopped !== undefined ? { turnStopped: event.turnStopped } : {}),
         ...(event.turnSummary !== undefined ? { turnSummary: event.turnSummary } : {}),
       });
-      const facts = factsFromHostState(
-        this.facts.get(event.chatId) ?? emptyFacts(),
-        event,
-        this.hostLimitFacts(next.hostId),
-      );
       // This frame is the host's own word for the chat; it reaches surfaces itself.
-      this.applyFacts(event.chatId, facts, { tell: false });
+      this.applyFacts(event.chatId, this.facts.get(event.chatId) ?? emptyFacts(), { tell: false });
       this.markDirty();
       return;
     }
@@ -1066,53 +980,36 @@ export class ChatRegistry {
     return events;
   }
 
-  private readonly turnsLostListeners = new Set<(chatId: string, hostId: string) => void>();
-  /** Hear each chat whose open turns were closed because its host holds none. */
-  onTurnsLost(listener: (chatId: string, hostId: string) => void): void {
-    this.turnsLostListeners.add(listener);
-  }
-
-  /** A host attached: which chats it reports a live turn for, until its `folders.list` closes the announcement. */
-  hostAttached(hostId: string): void {
-    this.announcing.set(hostId, new Set());
-  }
-
   /**
-   * The host closed its announcement. A chat it reported no live turn for has none, whatever the server still holds open (a missed end, or facts
-   * restored from disk): those turns are closed as interrupted, never re-sent.
+   * A host's snapshot: each chat named takes its facts whole and the host is
+   * speaking for it again. With `complete` the host named every chat it holds
+   * work for, so any other chat of that host is at rest.
    */
-  private dropLostTurns(hostId: string): void {
-    const spoken = this.announcing.get(hostId);
-    this.announcing.delete(hostId);
-    if (!spoken) return;
-    for (const [chatId, row] of this.chats) {
-      if (row.hostId !== hostId || spoken.has(chatId)) continue;
-      const facts = this.facts.get(chatId);
-      if (!facts || facts.openTurns.length === 0) continue;
-      this.logger?.warn(
-        { chatId, hostId, turns: facts.openTurns },
-        'chat-registry: the host holds no turn for this chat; closing its open turns as interrupted',
-      );
-      this.applyFacts(chatId, factsOnTurnsLost(facts), { tell: true, own: true });
-      for (const listener of this.turnsLostListeners) listener(chatId, hostId);
+  private replaceHostFacts(
+    hostId: string,
+    chats: readonly HostChatFacts[],
+    complete: boolean,
+  ): void {
+    const named = new Map(chats.map(({ chatId, ...host }) => [chatId, host]));
+    if (complete) {
+      for (const [chatId, row] of this.chats) {
+        if (row.hostId === hostId && !named.has(chatId)) named.set(chatId, AT_REST);
+      }
+    }
+    for (const [chatId, host] of named) {
+      if (!this.chats.has(chatId)) continue;
+      if (host.turns.length > 0) this.workedAt.set(chatId, this.now());
+      const facts = factsOnHostSnapshot(this.facts.get(chatId) ?? emptyFacts(), host);
+      this.applyFacts(chatId, facts, { tell: true });
+      const owner = this.chats.get(chatId)?.hostId ?? hostId;
+      for (const listener of this.hostFactsListeners) listener(chatId, owner);
     }
   }
 
-  /**
-   * The host is back and has finished announcing what it holds (`folders.list`).
-   * A chat it spoke for has already had its away mark cleared by the host's
-   * own frame; one it did not speak for, with nothing in flight, is as its
-   * kept facts say. A chat that was mid-turn stays away until the host speaks
-   * for it: only the host can say whether that turn is still going. Status
-   * listeners are told of each change.
-   */
-  markHostBack(hostId: string): void {
-    for (const [chatId, row] of this.chats) {
-      if (row.hostId !== hostId) continue;
-      const facts = this.facts.get(chatId);
-      if (!facts || facts.away === null || isMidTurn(facts)) continue;
-      this.applyFacts(chatId, { ...facts, away: null, awaySince: null }, { tell: true, own: true });
-    }
+  private readonly hostFactsListeners = new Set<(chatId: string, hostId: string) => void>();
+  /** Hear each chat whose facts a host snapshot just replaced. */
+  onHostFacts(listener: (chatId: string, hostId: string) => void): void {
+    this.hostFactsListeners.add(listener);
   }
 
   /**
@@ -1495,8 +1392,8 @@ function lastErrorOf(
   let next: { code: string; message: string } | null = null;
   if (facts.heldExpired !== null) {
     next = { code: 'held_message_expired', message: facts.heldExpired };
-  } else if (facts.openTurns.length === 0 && facts.lastEnd?.outcome === 'failed') {
-    next = facts.lastEnd.error ?? { code: 'unknown', message: 'The turn failed.' };
+  } else if (facts.host.turns.length === 0 && facts.host.failed) {
+    next = facts.host.failed;
   }
   if (next === null) return null;
   if (prev && prev.code === next.code && prev.message === next.message) return prev;

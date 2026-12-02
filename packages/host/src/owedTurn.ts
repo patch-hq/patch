@@ -227,7 +227,6 @@ export class OwedTurns {
       turn.refused === true ||
       cause === 'error' ||
       cause === 'limit' ||
-      cause === 'abort' ||
       cause === 'failover' ||
       cause === 'credit';
     if (!record.received && refused) {

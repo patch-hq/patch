@@ -30,6 +30,7 @@ import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent } from '@patch/wire';
+import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from '../src/in-process-host-link.js';
@@ -562,7 +563,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
   /** A spawned chat with a turn open, as a host reports it. */
   const runningChat = (h: { hostLink: { emit(e: WireEvent): void } }, chatId: string): void => {
     h.hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/work' });
-    h.hostLink.emit({ type: 'chat.turn_started', chatId, turnId: `t-${chatId}`, seq: -1, at: 1 });
+    h.hostLink.emit(turnStarted(chatId));
     h.hostLink.emit({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
@@ -645,12 +646,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
       expect(states.map((s) => s.chatStatus?.state)).toEqual(['host_offline']);
       // The host comes back and speaks for the chat: its turn is still open.
       h.hostLink.setStatus('online');
-      h.hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'chat-g',
-        lastUpdated: 2,
-      });
+      h.hostLink.emit(turnStarted('chat-g'));
       await new Promise((r) => setTimeout(r, 30));
       expect(states.at(-1)?.chatStatus?.state).toBe('running');
       await c.close();

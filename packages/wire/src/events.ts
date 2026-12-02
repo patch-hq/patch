@@ -1707,6 +1707,55 @@ export const TurnLimit = z
   .strict();
 export type TurnLimit = z.infer<typeof TurnLimit>;
 
+/**
+ * What a host holds for one chat that decides its status (spec/12 § Chat
+ * status): the one owner of these facts, stated whole every time. The server
+ * replaces its copy, never adds changes up.
+ */
+export const HostChatFacts = z
+  .object({
+    chatId: z.string().min(1),
+    /** Turns running, one per branch that has one. */
+    turns: z.array(z.object({ turnId: z.string().min(1), branchId: z.string().min(1) }).strict()),
+    /** Questions and permission requests open; `question` marks the question tool. */
+    requests: z.array(z.object({ id: z.string().min(1), question: z.boolean() }).strict()),
+    /** Turns the host has accepted and is about to start, or holds to run next. */
+    pending: z.number().int().nonnegative(),
+    /** The limit a turn owed on it met; null when no turn is owed. */
+    owed: TurnLimit.nullable(),
+    /** Another attempt is scheduled for a turn that met a transient error. */
+    retrying: z.boolean(),
+    /** The last turn was cut off by its machine going down and nothing has continued it. */
+    interrupted: z.boolean(),
+    /** The agent declared it is blocked on the user. */
+    declaredQuestion: z.boolean(),
+    /** The last turn failed, and why. */
+    failed: z
+      .object({ code: z.string().min(1), message: z.string() })
+      .strict()
+      .nullable(),
+    /** The account the chat's latest turn ran on. */
+    accountId: z.string().min(1).nullable(),
+  })
+  .strict();
+export type HostChatFacts = z.infer<typeof HostChatFacts>;
+
+/**
+ * Host → server. The status facts of the chats named, each whole. With
+ * `complete`, these are every chat the host holds work for and any chat of the
+ * host left out is at rest: sent on attach, so nothing the server held from
+ * before survives it.
+ */
+export const HostChatFactsEvent = z
+  .object({
+    type: z.literal('host.chat_facts'),
+    hostId: z.string().min(1),
+    chats: z.array(HostChatFacts),
+    complete: z.boolean().optional(),
+  })
+  .strict();
+export type HostChatFactsEvent = z.infer<typeof HostChatFactsEvent>;
+
 export const ChatStateEvent = z
   .object({
     type: z.literal('chat.state'),
@@ -1776,13 +1825,6 @@ export const ChatStateEvent = z
      * it decodes; an older server still needs it from the host.
      */
     activity: ChatActivity.optional(),
-    /**
-     * How many turns the host holds queued for this chat, to run once the
-     * current one ends. A fact: the server counts them as owed work, so a
-     * chat draining its queue reads running throughout (spec/12 § Chat
-     * status). Optional: absent is an older host, read as none.
-     */
-    queuedTurns: z.number().int().nonnegative().optional(),
     lastUpdated: z.number().int(),
     /**
      * ms epoch of the user's own last activity on this chat (spec/14 §
@@ -2130,13 +2172,6 @@ export const ChatStateEvent = z
      */
     rateLimitResumingAt: z.number().int().nullable().optional(),
     /**
-     * Host fact: the chat's last turn was cut off because its process died with
-     * the machine, and the host is back without it (spec/12 § Continue). The
-     * server turns it into the `interrupted` status; Continue
-     * (`chat.continue_request`) clears it. Absent means no turn was cut off.
-     */
-    interrupted: z.boolean().optional(),
-    /**
      * Distinguishes the reason for an auto-resume pause: `'rate_limit'` for a
      * 429/usage-limit block (resumes at a known `resetsAt`), `'overloaded'`
      * for a transient 529 overload (resumes after a short backoff). Absent when
@@ -2156,16 +2191,6 @@ export const ChatStateEvent = z
       .enum(['resume_at_reset', 'other_account', 'switch_provider', 'ask'])
       .nullable()
       .optional(),
-    /**
-     * Host fact: the limit the turn this host holds owed met (the account, the
-     * pool, the stated reset and the provider's words), stated whole on every
-     * frame while it holds the turn, a park restored after a restart included
-     * (spec/12 § Limits and sign-in). The server reads the chat's status from
-     * it and the account's state, so a frame that comes before the turn's end,
-     * or after a restart that end will never be sent again, still says paused.
-     * Null or absent when nothing is held. Absent from an older host.
-     */
-    limitHold: TurnLimit.nullable().optional(),
     /**
      * Credit has been seen on an account since this chat stopped for credit.
      * Patch does not re-run the turn on its own (decision 25): the surface
@@ -3987,14 +4012,6 @@ export const HostInfoEvent = z
      * sent one.
      */
     scriptPayload: z.boolean().optional(),
-    /**
-     * This host reports a turn that ended on a limit as a fact on
-     * `chat.turn_ended.limit`, and the server derives paused, waiting for
-     * sign-in and out of credit from the account's state (spec/12 § Limits and
-     * sign-in). Optional: an older host never says, and the server keeps reading
-     * its `chat.state.limitBlock` as the pause.
-     */
-    limitFacts: z.boolean().optional(),
     /**
      * This host can run an ACP agent's own sign-in (`acp.login_request`).
      * Optional: an older host never says, and is never asked.
@@ -8425,14 +8442,6 @@ export const ChatTurnEndedEvent = z
     at: z.number().int().nonnegative(),
     outcome: TurnOutcome,
     error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
-    /**
-     * The turn ended on a provider limit and the host holds it owed (spec/12 §
-     * Limits and sign-in). A fact, not a status: the server reads the account's
-     * own state (spec/10 § Account states) to decide whether the chat is paused
-     * until a reset, waiting for sign-in or out of credit. Sent only by a host
-     * that says `limitFacts` on `host.host`.
-     */
-    limit: TurnLimit.optional(),
     branchId: z.string().min(1).optional(),
   })
   .strict();
@@ -11640,6 +11649,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatToolRunSummaryEvent,
   ChatVoiceHandoffEvent,
   ChatStateEvent,
+  HostChatFactsEvent,
   ChatStoppedEvent,
   ChatDelegateUpdateEvent,
   ChatQueuedEvent,
@@ -12009,6 +12019,7 @@ export const EVENT_SCHEMAS = {
   'chat.tool_run_summary': ChatToolRunSummaryEvent,
   'chat.voice_handoff': ChatVoiceHandoffEvent,
   'chat.state': ChatStateEvent,
+  'host.chat_facts': HostChatFactsEvent,
   'chat.stopped': ChatStoppedEvent,
   'chat.delegate_update': ChatDelegateUpdateEvent,
   'chat.queued': ChatQueuedEvent,

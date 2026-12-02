@@ -1,9 +1,10 @@
-// A turn that meets a limit is said on its end as a fact (spec/12 § Limits and
+// A turn that meets a limit is held owed, and said in the host's facts (spec/12 § Limits and
 // sign-in): the account it ran on, the pool, the stated reset and the
 // provider's own words. The server reads the account's state to decide whether
 // the chat is paused, waiting for sign-in or out of credit; the host's frame
 // says only that it still holds the owed turn (`limitNext`).
 
+import { lastFacts } from './serverView.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,23 +56,17 @@ function setup(resetsAt: number | undefined) {
   return { daemon, events, folder };
 }
 
-const turnEnd = (events: WireEvent[]) =>
-  events
-    .filter(
-      (e): e is Extract<WireEvent, { type: 'chat.turn_ended' }> => e.type === 'chat.turn_ended',
-    )
-    .at(-1);
 const lastState = (events: WireEvent[]) =>
   asServerSees(events)
     .filter((e): e is Extract<WireEvent, { type: 'chat.state' }> => e.type === 'chat.state')
     .at(-1);
 
-describe('a turn that meets a limit says so on its end', () => {
+describe('a turn that meets a limit is held owed, and the host’s facts say so', () => {
   it('carries the account, pool, reset and the provider words, and the host holds the turn', async () => {
     const { daemon, events, folder } = setup(RESET);
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    expect(turnEnd(events)?.limit).toEqual({
+    expect(lastFacts(events, chatId)?.owed).toEqual({
       accountId: 'a1',
       scope: 'session',
       resetsAt: RESET,
@@ -85,7 +80,7 @@ describe('a turn that meets a limit says so on its end', () => {
     const { daemon, events, folder } = setup(undefined);
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    const limit = turnEnd(events)?.limit;
+    const limit = lastFacts(events, chatId)?.owed;
     expect(limit).toMatchObject({ accountId: 'a1', message: LIMIT });
     expect(limit?.resetsAt).toBeUndefined();
     expect(lastState(events)?.limitNext).toBe('ask');

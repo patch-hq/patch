@@ -866,20 +866,13 @@ export class WsHub {
   }
 
   /**
-   * spec/12 § Continue: with automatic continue on, the server alone sends it,
-   * once per interruption, the moment the chat reads Interrupted — whether that
-   * comes with the host's frame or a turn end that follows it.
+   * spec/12 § Continue: with automatic continue on, the server asks the host to
+   * continue the moment a chat reads Interrupted. The host answers from its own
+   * state, so asking again is harmless.
    */
   private noteStatus(chatId: string, state: string | undefined): void {
-    if (state === 'interrupted') {
-      if (this.deps.autoContinueInterrupted?.() === true) {
-        this.forwardContinue(chatId, this.serverSurfaceId);
-      }
-    } else if (state === 'running' || state === 'idle' || state === 'waiting_for_user') {
-      // The interruption is resolved only when the chat's turn started or ended.
-      // Host offline, restarting and the like are the same interruption still
-      // waiting, so a flap back to Interrupted must not send a second Continue.
-      this.continueForwarded.delete(chatId);
+    if (state === 'interrupted' && this.deps.autoContinueInterrupted?.() === true) {
+      this.forwardContinue(chatId, this.serverSurfaceId);
     }
   }
 
@@ -892,14 +885,11 @@ export class WsHub {
 
   /** The label the server's own sends to a host carry, in place of a surface's. */
   private readonly serverSurfaceId = `server-${randomUUID()}`;
-  /** Chats a Continue has been sent for during their current interruption. */
-  private readonly continueForwarded = new Set<string>();
 
   /**
    * Relay a Continue to the chat's host: only for a chat the server reads as
-   * Interrupted (or Failed, for the error row's Continue), and once per
-   * interruption, so a surface's press and the automatic setting racing each
-   * other send one.
+   * Interrupted (or Failed, for the error row's Continue). The host decides
+   * from its own state; the server keeps no record of having asked.
    */
   forwardContinue(chatId: string, surfaceId: string): boolean {
     const row = this.deps.chatRegistry.get(chatId);
@@ -908,8 +898,6 @@ export class WsHub {
       this.deps.logger.info({ chatId, state }, 'continue: the chat is not interrupted; dropped');
       return false;
     }
-    if (this.continueForwarded.has(chatId)) return false;
-    this.continueForwarded.add(chatId);
     const event = { type: 'chat.continue_request', chatId } as const;
     if (surfaceId === this.serverSurfaceId && row?.hostId !== undefined) {
       this.deps.hostLink.sendTo(row.hostId, surfaceId, event);
@@ -1043,7 +1031,7 @@ export class WsHub {
   }
 
   /**
-   * The host is back and has finished announcing: each chat its outage touched
+   * The host is back and has stated everything it holds (its complete snapshot): each chat its outage touched
    * gets one quiet line in its record saying how long the host was gone. The
    * host writes it, as it writes every entry of the record.
    */
@@ -1701,7 +1689,6 @@ export class WsHub {
       this.replacingHosts.delete(claims.daemon_id);
     }
     this.connectedHosts.set(claims.daemon_id, { socket, version: hello.clientVersion, log });
-    this.deps.chatRegistry.hostAttached(claims.daemon_id);
     this.bringHostInStep(socket, claims.daemon_id, hello.clientVersion, log);
 
     return HOST_CONN;
@@ -2451,14 +2438,9 @@ export class WsHub {
     }
   }
 
-  /** Does this host report a turn that met a limit as a fact on its end (`chat.turn_ended.limit`)? */
   /** Can this host run an ACP agent's own sign-in (`host.host.acpLogin`)? */
   hostAcpLogin(hostId: string): boolean {
     return this.lastHostReport.get(hostId)?.acpLogin === true;
-  }
-
-  hostLimitFacts(hostId: string): boolean {
-    return this.lastHostReport.get(hostId)?.limitFacts === true;
   }
 
   /** Does this host take `manager.finished_run`? Undefined until it has described itself. */
@@ -2538,7 +2520,9 @@ export class WsHub {
         this.endedCalls.delete(call.sessionId);
       }
     }
-    if (event.type === 'folders.list') this.recordHostReturn(event.hostId);
+    if (event.type === 'host.chat_facts' && event.complete === true) {
+      this.recordHostReturn(event.hostId);
+    }
     if (event.type === 'host.restarting') {
       this.hostAway.announceRestart(event.hostId);
       return;

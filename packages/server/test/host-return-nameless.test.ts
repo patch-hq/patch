@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
 import { decode, encode, type WireEvent } from '@patch/wire';
+import { hostSnapshot } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
@@ -97,7 +98,7 @@ describe('a host with no name returns from an outage', () => {
             clientType: 'host',
             clientVersion: '1',
             auth: key,
-            protocol: 2,
+            protocol: 3,
             outboxEpoch: 'test',
           }),
         );
@@ -109,11 +110,7 @@ describe('a host with no name returns from an outage', () => {
         encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }),
       );
       first.ws.send(
-        encode({
-          type: 'host.outbox',
-          position: 1,
-          event: { type: 'chat.turn_started', chatId: 'c1', turnId: 't1', seq: -1, at: 1 },
-        }),
+        encode(hostSnapshot('c1', { turns: [{ turnId: 't1', branchId: 'main' }] }, 'daemon-1')),
       );
       first.ws.send(
         encode({
@@ -128,7 +125,9 @@ describe('a host with no name returns from an outage', () => {
       await sleep(600);
       const back = await connectHost();
       await sleep(300);
-      back.ws.send(encode({ type: 'folders.list', hostId: 'daemon-1', roots: [], recent: [] }));
+      back.ws.send(
+        encode({ type: 'host.chat_facts', hostId: 'daemon-1', chats: [], complete: true }),
+      );
       await sleep(500);
       expect(back.frames.some((f) => f.type === 'chat.host_offline_span')).toBe(false);
       expect(logged.join('')).toContain('the host has no name, line not written');

@@ -4,6 +4,7 @@
 // Continue then sends one visible message; the original prompt reaches the
 // provider and the record once.
 
+import { lastFacts } from './serverView.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -154,9 +155,7 @@ describe('a turn whose runner died with its machine', () => {
     await sleep(300);
 
     expect(prompts).toEqual([PROMPT]);
-    expect(events.filter((e) => e.type === 'chat.state').at(-1)).toMatchObject({
-      interrupted: true,
-    });
+    expect(lastFacts(events, chatId)).toMatchObject({ interrupted: true });
 
     expect(await second.continueChat(chatId)).toBe(true);
     await until(() => prompts.length === 2, 'the Continue to reach the provider');

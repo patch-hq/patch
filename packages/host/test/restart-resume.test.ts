@@ -19,7 +19,7 @@ import { createMetaStore, type MetaStore } from '../src/meta.js';
 import { entryText, transcriptFor } from './helpers/chatTranscript.js';
 import { createMockSdkBackend, TurnFailedError, type SdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastFacts } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -284,8 +284,7 @@ describe('resuming turns a host restart interrupted', () => {
     third.daemon.hydrate();
     await tick();
     expect(g3.prompts).toEqual([]);
-    const states = third.events.filter((e) => e.type === 'chat.state' && e.chatId === chatId);
-    expect(states.at(-1)).toMatchObject({ interrupted: true });
+    expect(lastFacts(third.events, chatId)).toMatchObject({ interrupted: true });
     // The line in the chat is said once, not once per restart.
     const lines = (h: typeof second): number =>
       h.events.filter(
@@ -494,9 +493,8 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    const stateOf = () =>
-      second.events.filter((e) => e.type === 'chat.state' && e.chatId === chatId).at(-1);
-    expect(stateOf()).toMatchObject({ interrupted: true });
+    const factsOf = () => lastFacts(second.events, chatId);
+    expect(factsOf()).toMatchObject({ interrupted: true });
     expect(
       second.events.filter((e) => e.type === 'chat.message' && e.role === 'user'),
     ).toHaveLength(0);
@@ -516,7 +514,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(sent[0]!.retryOfSeq).toBeUndefined();
     // The Continue started a real turn: the server reads the chat as running.
     expect(asServerSees(second.events).at(-1)).toMatchObject({ activity: 'running' });
-    expect(stateOf()).not.toHaveProperty('interrupted');
+    expect(factsOf()).toMatchObject({ interrupted: false });
     expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
 
     // A second Continue (another surface pressed it too) does nothing.
@@ -594,8 +592,7 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    const states = second.events.filter((e) => e.type === 'chat.state' && e.chatId === chatId);
-    expect(states.at(-1)).toMatchObject({ interrupted: true });
+    expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true });
     expect(second.metaStore.read(chatId)?.lastError ?? null).toBeNull();
   });
 
@@ -656,9 +653,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
     // hidden text: the user continues, and the agent is told in a visible
     // message like any other.
     expect(g2.prompts).toEqual([]);
-    expect(
-      second.events.filter((e) => e.type === 'chat.state' && e.chatId === chatId).at(-1),
-    ).toMatchObject({ interrupted: true });
+    expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true });
     // The answer died with the process; a stale record would only mislead a later restart.
     expect(existsSync(decisionsFile)).toBe(false);
     // The server holds a request open until its host resolves it, so the

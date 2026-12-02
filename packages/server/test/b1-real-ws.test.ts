@@ -204,7 +204,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: daemonKey,
-        protocol: 2,
+        protocol: 3,
         outboxEpoch: 'test',
       }),
     );
@@ -236,7 +236,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: forgedKey,
-        protocol: 2,
+        protocol: 3,
         outboxEpoch: 'test',
       }),
     );

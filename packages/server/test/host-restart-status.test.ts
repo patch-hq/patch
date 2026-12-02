@@ -151,16 +151,38 @@ describe('host restart statuses', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: key,
-        protocol: 2,
+        protocol: 3,
         outboxEpoch: 'test',
       }),
     );
     return { ws, log };
   }
 
-  /** A host reattaching to (or starting) a turn: the turn fact, then the chat's state. */
+  const facts = (chatId: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    chatId,
+    turns: [],
+    requests: [],
+    pending: 0,
+    owed: null,
+    retrying: false,
+    interrupted: false,
+    declaredQuestion: false,
+    failed: null,
+    accountId: null,
+    ...over,
+  });
+  /** What a host sends when it holds these chats (and, with `complete`, only these). */
+  const snapshot = (chats: Record<string, unknown>[], complete = false): string =>
+    encode({
+      type: 'host.chat_facts',
+      hostId: 'daemon-1',
+      chats,
+      ...(complete ? { complete } : {}),
+    } as never);
+  const turnOf = (chatId: string) => [{ turnId: `t-${chatId}`, branchId: 'main' }];
+  /** A host reattaching to (or starting) a turn: its facts, then the chat's state. */
   const running = (chatId: string): string[] => [
-    outbox({ type: 'chat.turn_started', chatId, turnId: `t-${chatId}`, seq: -1, at: 1 }),
+    snapshot([facts(chatId, { turns: turnOf(chatId) })]),
     encode({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
@@ -168,24 +190,12 @@ describe('host restart statuses', () => {
       lastUpdated: Date.now(),
     }),
   ];
-  /** A host back after its machine went down: the turn it left open ended interrupted. */
+  /** A host back after its machine went down: the turn it left open is cut off. */
   const interrupted = (chatId: string): string[] => [
-    outbox({
-      type: 'chat.turn_ended',
-      chatId,
-      turnId: `t-${chatId}`,
-      seq: -1,
-      at: 2,
-      outcome: 'interrupted',
-    }),
-    encode({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions',
-      chatId,
-      interrupted: true,
-      lastUpdated: Date.now(),
-    }),
+    snapshot([facts(chatId, { interrupted: true })], true),
   ];
+  /** A host back with nothing in flight: it names no chat. */
+  const attached = (...chats: Record<string, unknown>[]): string => snapshot(chats, true);
   const send = (ws: WebSocket, frames: string[]): void => frames.forEach((f) => ws.send(f));
 
   it('an announced restart shows Host restarting with no error, and the host reporting the turn live clears it', async () => {
@@ -262,7 +272,7 @@ describe('host restart statuses', () => {
       () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
       'back',
     );
-    back.ws.send(encode({ type: 'folders.list', hostId: 'daemon-1', roots: [], recent: [] }));
+    back.ws.send(attached());
     await s.log.until(() => s.log.statuses('quiet').at(-1) === 'idle', 'idle again');
     back.ws.close();
   });
@@ -282,14 +292,13 @@ describe('host restart statuses', () => {
         s.log.statuses('busy').at(-1) === 'host_offline',
       'both offline',
     );
-    // The host closes its list without the busy one: it holds no turn for it,
-    // so the turn it was in is cut off.
+    // The host states the busy chat's turn was cut off, and names nothing else.
     const back = await host();
     await s.log.until(
       () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
       'back',
     );
-    back.ws.send(encode({ type: 'folders.list', hostId: 'daemon-1', roots: [], recent: [] }));
+    back.ws.send(attached(facts('busy', { interrupted: true })));
     await s.log.until(() => s.log.statuses('quiet').at(-1) === 'idle', 'quiet idle');
     await s.log.until(() => s.log.statuses('busy').at(-1) === 'interrupted', 'busy interrupted');
     back.ws.close();
@@ -311,7 +320,7 @@ describe('host restart statuses', () => {
       () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
       'back',
     );
-    back.ws.send(encode({ type: 'folders.list', hostId: 'daemon-1', roots: [], recent: [] }));
+    back.ws.send(attached());
     await back.log.until(() => back.log.has('chat.host_offline_span'), 'the offline line');
     const lines = back.log.frames.filter((f) => f.type === 'chat.host_offline_span') as Array<{
       chatId: string;
@@ -336,7 +345,7 @@ describe('host restart statuses', () => {
     await s.log.until(() => s.log.statuses('busy').at(-1) === 'host_restarting', 'restarting');
     h.ws.close();
     const back = await host();
-    back.ws.send(encode({ type: 'folders.list', hostId: 'daemon-1', roots: [], recent: [] }));
+    back.ws.send(attached());
     await new Promise((r) => setTimeout(r, 150));
     expect(back.log.has('chat.host_offline_span')).toBe(false);
     back.ws.close();
@@ -386,16 +395,13 @@ describe('host restart statuses', () => {
     );
     send(back.ws, interrupted('c1'));
     await back.log.until(() => back.log.has('chat.continue_request'), 'auto continue at host');
-    // Another report of the same interruption, and a surface pressing Continue
-    // at the same moment, add nothing: one Continue reaches the host.
-    send(back.ws, interrupted('c1'));
-    s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
-    await new Promise((r) => setTimeout(r, 300));
-    expect(back.log.frames.filter((f) => f.type === 'chat.continue_request')).toHaveLength(1);
     back.ws.close();
   });
 
-  it('a host that drops and returns still Interrupted gets one Continue, not a second', async () => {
+  // The server keeps no record of having asked: the host answers each Continue
+  // from its own state, so a Continue after a restart that cut off the retry is
+  // sent again, never swallowed.
+  it('a host that drops and returns still Interrupted is asked again', async () => {
     await patchSettings({ autoContinueInterrupted: true });
     const s = await surface();
     const h = await host();
@@ -412,7 +418,6 @@ describe('host restart statuses', () => {
     );
     send(back.ws, interrupted('c1'));
     await back.log.until(() => back.log.has('chat.continue_request'), 'first continue');
-    // The link flaps before the Continue took: the chat reads offline, then Interrupted again.
     back.ws.close();
     await s.log.until(() => s.log.statuses('c1').at(-1) === 'host_offline', 'offline again');
     const again = await host();
@@ -421,10 +426,24 @@ describe('host restart statuses', () => {
       'back again',
     );
     send(again.ws, interrupted('c1'));
-    await s.log.until(() => s.log.statuses('c1').at(-1) === 'interrupted', 'interrupted again');
-    await new Promise((r) => setTimeout(r, 300));
-    expect(again.log.has('chat.continue_request')).toBe(false);
+    await again.log.until(() => again.log.has('chat.continue_request'), 'second continue');
     again.ws.close();
+  });
+
+  it('a Continue the surface presses again reaches the host again', async () => {
+    const s = await surface();
+    const h = await host();
+    await s.log.until(() => s.log.has('host.online'), 'host.online');
+    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
+    send(h.ws, interrupted('c1'));
+    await s.log.until(() => s.log.statuses('c1').at(-1) === 'interrupted', 'interrupted');
+    s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
+    s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
+    await h.log.until(
+      () => h.log.frames.filter((f) => f.type === 'chat.continue_request').length === 2,
+      'both continues at the host',
+    );
+    h.ws.close();
   });
 
   it('drops a Continue for a chat that is not interrupted', async () => {
@@ -474,11 +493,22 @@ describe('after a server restart', () => {
       folder: '/p',
     });
     first.chatRegistry.observe({
-      type: 'chat.turn_started',
-      chatId: 'busy',
-      turnId: 't1',
-      seq: -1,
-      at: 1,
+      type: 'host.chat_facts',
+      hostId: 'daemon-1',
+      chats: [
+        {
+          chatId: 'busy',
+          turns: [{ turnId: 't1', branchId: 'main' }],
+          requests: [],
+          pending: 0,
+          owed: null,
+          retrying: false,
+          interrupted: false,
+          declaredQuestion: false,
+          failed: null,
+          accountId: null,
+        },
+      ],
     } as WireEvent);
     first.chatRegistry.flush();
     await first.app.close();
@@ -499,15 +529,16 @@ describe('after a server restart', () => {
       await new Promise((r) => setTimeout(r, 500));
       expect(status('quiet')).toBe('host_offline');
       expect(status('busy')).toBe('host_offline');
-      // The host comes back and closes its list.
+      // The host comes back and states everything it holds: the chat that was
+      // running is not among it, so whatever the server last knew of it is gone.
       second.chatRegistry.observe({
-        type: 'folders.list',
+        type: 'host.chat_facts',
         hostId: 'daemon-1',
-        roots: [],
-        recent: [],
+        chats: [],
+        complete: true,
       } as WireEvent);
       expect(status('quiet')).toBe('idle');
-      expect(status('busy')).toBe('host_offline');
+      expect(status('busy')).toBe('idle');
     } finally {
       await second.app.close();
     }

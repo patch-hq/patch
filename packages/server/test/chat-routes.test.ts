@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
+import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from '../src/in-process-host-link.js';
@@ -1525,13 +1526,7 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'thread_manager', folder: '/m' });
-      hostLink.emit({
-        type: 'chat.turn_started',
-        chatId: 'thread_manager',
-        turnId: 't1',
-        seq: -1,
-        at: 0,
-      });
+      hostLink.emit(turnStarted('thread_manager'));
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',

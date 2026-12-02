@@ -110,6 +110,8 @@ import type {
   PermissionDecisionBy,
   TurnOutcome,
   TurnLimit,
+  HostChatFacts,
+  HostChatFactsEvent,
   McpServerConfig,
   EffortLevel,
 } from '@patch/wire';
@@ -2260,6 +2262,8 @@ export class Daemon {
    * card. Covers EVERY permission tool (not just file edits, unlike
    * `pendingPermissions` which is edit-specific). Cleared on resolution.
    */
+  /** The facts last sent for each chat, so only a change is sent again. */
+  private readonly sentFacts = new Map<string, string>();
   private readonly pendingPermissionEvents = new Map<string, ChatPermissionRequestEvent>();
   /**
    * The echo each recently settled request went out with, by requestId, so a
@@ -2540,6 +2544,7 @@ export class Daemon {
     // turn its process left open.
     this.chatLog.onRecord((chatId, record) => {
       this.sendTurnBoundary(chatId, record);
+      if (record.rec.k === 'turn.start' || record.rec.k === 'turn.end') this.emitFacts(chatId);
       this.sendSideBranchEntry(chatId, record);
     });
     this.sessionStoreRoot = options.sessionStoreRoot;
@@ -11306,8 +11311,6 @@ export class Daemon {
     const turnStartedAt = this.opts.now();
     let turnOutcome: TurnOutcome = 'failed';
     let turnError: { code: ChatErrorCode; message: string } | undefined;
-    /** The turn ended on a limit and is owed: said on its end as a fact (`chat.turn_ended.limit`). */
-    let turnLimit: TurnLimit | undefined;
     this.branchIds.delete(chatId);
     // This turn opens a new track (fork/side thread): it is that track's OWN
     // inaugural turn, so it belongs to `activeBranchId` directly — `forkChat`/
@@ -12107,14 +12110,7 @@ export class Daemon {
               at: this.opts.now(),
               outOfCredit: true as const,
             };
-            // The turn's end carries the same words: the server reads the
-            // failure from it (spec/12 § Chat status).
             turnError = { code: detail.code, message: reportedMsg };
-            // And the limit itself, as a fact: the turn is owed, on this
-            // account, with the provider's words and stated reset. The server
-            // reads the account's state to say whether that is a pause, a
-            // sign-in or out of credit (spec/12 § Limits and sign-in).
-            if (prompt !== undefined && hold) turnLimit = hold;
             this.chatState.setLastError(chatId, detail);
             this.chatState.setActivity(chatId, 'errored');
             // A wait that is not coming back soon is an error to read, not a
@@ -12444,7 +12440,7 @@ export class Daemon {
       } finally {
         this.aborters.delete(chatId);
         this.runs.delete(chatId);
-        this.closeTurnInHistory(chatId, turnOutcome, turnError, turnLimit);
+        this.closeTurnInHistory(chatId, turnOutcome, turnError);
         // However it ended, the line need not wait on it any longer; a refusal
         // has parked it again by now, and the line holds on that.
         this.admitResume(chatId);
@@ -16162,17 +16158,12 @@ export class Daemon {
     chatId: string,
     outcome: TurnOutcome,
     error: { code: ChatErrorCode; message: string } | undefined,
-    limit?: TurnLimit,
   ): void {
     this.closeToolRun(chatId);
     this.historyFailures.delete(chatId);
     this.runningForks.delete(chatId);
     const usage = this.turnUsage.get(chatId);
     this.turnUsage.delete(chatId);
-    // The server decides the chat's status from the turn's end (spec/12 § Chat
-    // status). Say first what this host still holds queued for the chat, so a
-    // drain reads as one piece of work rather than idle between its turns.
-    this.emitState(chatId);
     try {
       this.chatLog.append(
         chatId,
@@ -16180,7 +16171,6 @@ export class Daemon {
           k: 'turn.end',
           outcome,
           ...(error !== undefined ? { error } : {}),
-          ...(limit !== undefined ? { limit } : {}),
           ...(usage !== undefined ? { usage } : {}),
         },
         { branchId: this.branchIdFor(chatId), sync: true },
@@ -17188,7 +17178,68 @@ export class Daemon {
     const ev = this.buildStateEvent(chatId);
     /* v8 ignore next -- defensive only: every caller fetches/mutates the same chat's state synchronously (no `await`) immediately before calling emitState, so chatState can never go missing out from under it via the public API. */
     if (!ev) return;
+    // The facts first: whoever reads the chat's status on its state frame finds it current.
+    this.emitFacts(chatId);
     this.emit(ev);
+  }
+
+  /**
+   * What this host holds for a chat that decides its status (spec/12 § Chat
+   * status), stated whole from its own records: the log's open turns, the
+   * questions pending, the owed turn, a retry, an interruption and a failure.
+   */
+  private hostFacts(chatId: string): HostChatFacts | undefined {
+    const s = this.chatState.get(chatId);
+    if (!s || s.subagent) return undefined;
+    const requests = [...this.pendingPermissionEvents.values()]
+      .filter((ev) => ev.chatId === chatId)
+      .map((ev) => ({ id: ev.requestId, question: ev.request.tool === 'AskUserQuestion' }));
+    if (this.browserHandoff_.isWaiting(chatId))
+      requests.push({ id: 'browser_handoff', question: false });
+    const holdsOwed =
+      (this.limitNext.get(chatId) ??
+        (this.rateLimitPendingTurns.has(chatId) ? this.limitBehaviour : null)) !== null;
+    const overloaded =
+      this.rateLimitResumingAt.get(chatId) != null &&
+      this.resumeKindMap.get(chatId) === 'overloaded';
+    return {
+      chatId,
+      turns: this.chatLog.openTurns(chatId),
+      requests,
+      pending: this.turnsOwed(chatId),
+      owed: holdsOwed ? (this.limitHolds.get(chatId) ?? { scope: 'unknown', message: '' }) : null,
+      retrying: s.turnRetrying === true || overloaded,
+      interrupted: this.owed.isInterrupted(chatId),
+      declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
+      failed:
+        s.activity === 'errored' && s.lastError
+          ? { code: s.lastError.code, message: s.lastError.message }
+          : null,
+      accountId: this.runningOnAccount.get(chatId) ?? null,
+    };
+  }
+
+  /** Tell the server a chat's facts when they differ from what it was last told. */
+  private emitFacts(chatId: string): void {
+    const facts = this.hostFacts(chatId);
+    if (!facts) return;
+    const json = JSON.stringify(facts);
+    if (this.sentFacts.get(chatId) === json) return;
+    this.sentFacts.set(chatId, json);
+    this.opts.emit({ type: 'host.chat_facts', hostId: this.opts.hostId, chats: [facts] });
+  }
+
+  /** The facts of every chat this host holds work for, on attach: a chat not named is at rest. */
+  factsSnapshot(): HostChatFactsEvent {
+    this.sentFacts.clear();
+    const chats: HostChatFacts[] = [];
+    for (const { chatId } of this.chatState.list()) {
+      const facts = this.hostFacts(chatId);
+      if (!facts || isAtRest(facts)) continue;
+      this.sentFacts.set(chatId, JSON.stringify(facts));
+      chats.push(facts);
+    }
+    return { type: 'host.chat_facts', hostId: this.opts.hostId, chats, complete: true };
   }
 
   /**
@@ -17312,14 +17363,8 @@ export class Daemon {
       // are only for a server too old to (no `serverStatus` in its auth.ok):
       // the server link strips them for any server that does.
       activity: this.aggregateActivity(chatId),
-      // A fact the server counts as owed work: turns this host holds queued
-      // to run once the current one ends, and one it is already setting up.
-      queuedTurns: this.turnsOwed(chatId),
       // spec/06 § Bounded context — a special thread's current session.
       ...(isReservedSpecialThread(chatId) ? { session: this.sessionInfo(chatId, lastSeq) } : {}),
-      // spec/12 § Continue — a fact for the server: the last turn's process died
-      // with the machine and nothing has continued it yet.
-      ...(this.owed.isInterrupted(chatId) ? { interrupted: true } : {}),
       // spec/09 § Whose turn it was — who started the turn this state belongs
       // to. Carried on every emit, not just the settling one, so a surface (or
       // the server) that joins mid-turn already knows what the idle frame will
@@ -17397,10 +17442,6 @@ export class Daemon {
       limitNext:
         this.limitNext.get(chatId) ??
         (this.rateLimitPendingTurns.has(chatId) ? this.limitBehaviour : null),
-      // The limit the held turn met, whole, on every frame while it is held.
-      limitHold: this.rateLimitPendingTurns.has(chatId)
-        ? (this.limitHolds.get(chatId) ?? null)
-        : null,
       creditReturned: this.creditReturned.has(chatId),
       // spec/02 § Background task completions — how many of this chat's
       // patch_watch tasks are still running after the turn that launched them
@@ -17432,6 +17473,20 @@ export class Daemon {
     };
     return ev;
   }
+}
+
+/** A chat the host holds nothing for: the server reads one it is not told of the same way. */
+function isAtRest(f: HostChatFacts): boolean {
+  return (
+    f.turns.length === 0 &&
+    f.requests.length === 0 &&
+    f.pending === 0 &&
+    f.owed === null &&
+    !f.retrying &&
+    !f.interrupted &&
+    !f.declaredQuestion &&
+    f.failed === null
+  );
 }
 
 /**

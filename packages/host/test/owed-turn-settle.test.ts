@@ -36,7 +36,13 @@ describe('settling an owed turn the record shows no output for', () => {
     expect(sent.map((r) => r.message)).toEqual(['Continue']);
   });
 
-  it.each<OwedCause>(['error', 'limit', 'failover', 'abort', 'credit'])(
+  it('abort: not a refusal, so the original is not sent again; one Continue is', async () => {
+    const { owed, sent } = make(false);
+    await owed.settle('c1', 'abort', input);
+    expect(sent.map((r) => r.message)).toEqual(['Continue']);
+  });
+
+  it.each<OwedCause>(['error', 'limit', 'failover', 'credit'])(
     '%s: the provider refused it, so it is delivered once, under its entry',
     async (cause) => {
       const { owed, sent } = make(false);

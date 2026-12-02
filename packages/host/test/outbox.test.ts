@@ -46,7 +46,7 @@ class FakeSocket extends EventEmitter {
 
 const authOk = (extra: Record<string, unknown> = {}) => ({
   type: 'auth.ok',
-  protocol: 2,
+  protocol: 3,
   accountId: 'a',
   surfaceId: 'h1',
   hosts: [],
@@ -201,7 +201,7 @@ describe('server link with an outbox and an inbox', () => {
     sockets[0]!.open();
     expect(sockets[0]!.sent[0]).toMatchObject({
       type: 'hello',
-      protocol: 2,
+      protocol: 3,
       outboxEpoch: outbox.epoch(),
     });
   });
