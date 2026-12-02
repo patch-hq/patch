@@ -507,12 +507,14 @@ export function callTotalUsd(c: CallCosting): number {
 }
 
 /**
- * Text-to-speech on ElevenLabs. The account is on the Starter plan, $5 for
- * 30,000 credits a month. Flash and Turbo models bill half a credit a
- * character, the others one. A model not in the table is `null` — price
- * unknown — never guessed (NO FALLBACK).
+ * Text-to-speech on ElevenLabs: $0.08 per 1,000 credits, the rate every plan's
+ * credits and pay-as-you-go top-ups convert at (https://elevenlabs.io/pricing/api,
+ * read 2026-12-02: v4, v3 and Multilingual v2 $0.08 per 1,000 characters, Flash
+ * and Turbo $0.04). Flash and Turbo models bill half a credit a character, the
+ * others one. A model not in the table is `null` — price unknown — never
+ * guessed (NO FALLBACK).
  */
-export const ELEVENLABS_USD_PER_CREDIT = 5 / 30_000;
+export const ELEVENLABS_USD_PER_CREDIT = 0.08 / 1_000;
 const ELEVENLABS_CREDITS_PER_CHAR: Record<string, number> = {
   eleven_flash_v2_5: 0.5,
   eleven_flash_v2: 0.5,
