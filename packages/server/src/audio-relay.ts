@@ -78,6 +78,9 @@ export interface AudioRelayDeps {
   takeSpeech?: (sessionId: string) => string | undefined;
   /** Test seam: substitute the upstream WebSocket client (direct-dial path only). */
   wsCtor?: new (url: string) => WebSocket;
+  /** Test seams for the liveness check (defaults AUDIO_HEARTBEAT_MS / AUDIO_STALE_MS). */
+  heartbeatMs?: number;
+  staleMs?: number;
 }
 
 /** Surface id this relay uses when addressing frames through `hostLink.sendTo` — it is not a real surface, just the bridge's own identity for buffering. */
@@ -92,7 +95,14 @@ interface RelaySocket {
   on(event: 'close', handler: (code: number, reason: Buffer) => void): void;
   on(event: 'error', handler: (err: Error) => void): void;
   on(event: 'open', handler: () => void): void;
+  on(event: 'pong', handler: () => void): void;
+  ping?(): void;
+  terminate?(): void;
 }
+
+/** How often each surface socket is pinged; a socket that has not answered (or sent audio) within STALE_MS is dead. */
+export const AUDIO_HEARTBEAT_MS = 20_000;
+export const AUDIO_STALE_MS = 60_000;
 
 /** A WebSocket close reason is capped at 123 BYTES (not chars); `ws` throws past it. Cut on a code point. */
 function closeReason(message: string): string {
@@ -161,7 +171,24 @@ export interface AudioCalls {
 
 export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDeps): AudioCalls {
   const WsCtor = deps.wsCtor ?? WebSocket;
-  const open = new Set<RelaySocket>();
+  /** socket → last time it proved alive (opened, sent a frame, or answered a ping). */
+  const open = new Map<RelaySocket, number>();
+  const staleMs = deps.staleMs ?? AUDIO_STALE_MS;
+  const isLive = (s: RelaySocket, at: number): boolean =>
+    s.readyState === WebSocket.OPEN && Date.now() - at < staleMs;
+  // A half-dead socket (phone lost network, laptop slept) never emits 'close', and
+  // would otherwise count as an open call and hold self-update for hours.
+  const heartbeat = setInterval(() => {
+    for (const [s, at] of open) {
+      if (s.readyState !== WebSocket.OPEN || Date.now() - at >= staleMs) {
+        open.delete(s);
+        s.terminate?.();
+        continue;
+      }
+      s.ping?.();
+    }
+  }, deps.heartbeatMs ?? AUDIO_HEARTBEAT_MS);
+  heartbeat.unref();
 
   /** sessionId → the tunnelled session's surface-facing socket + owning host, for as long as the bridge is open. */
   const tunnelled = new Map<
@@ -225,6 +252,7 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
   });
 
   app.addHook('onClose', async () => {
+    clearInterval(heartbeat);
     unsubEvent();
     unsubStatus();
     for (const entry of tunnelled.values()) clearReady(entry);
@@ -303,8 +331,14 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
     '/audio/:sessionId',
     { websocket: true },
     (socket: RelaySocket, req) => {
-      open.add(socket);
+      open.set(socket, Date.now());
+      const seen = (): void => {
+        if (open.has(socket)) open.set(socket, Date.now());
+      };
+      socket.on('message', seen);
+      socket.on('pong', seen);
       socket.on('close', () => open.delete(socket));
+      socket.on('error', () => open.delete(socket));
       const sessionId = req.params.sessionId;
       const hostId = deps.router.hostFor(sessionId);
       if (!hostId) {
@@ -354,5 +388,11 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
       pipeOnceOpen(upstream, socket);
     },
   );
-  return { active: () => open.size };
+  return {
+    active: () => {
+      let n = 0;
+      for (const [s, at] of open) if (isLive(s, at)) n++;
+      return n;
+    },
+  };
 }
