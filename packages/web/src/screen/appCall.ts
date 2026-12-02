@@ -13,6 +13,7 @@ import {
   type ScreenCallReport,
 } from '@patch/wire/screen-call';
 import { formatCallCost } from '@patch/wire/audio';
+import { lineStatusText } from '@patch/wire/call-line';
 import { useChatStore } from '../stores/chatStore.js';
 import { useVoiceStore, type VoiceCallState } from '../stores/voiceStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -49,6 +50,11 @@ export function screenCallOf(
     muted: call.muted,
     paused: call.paused !== null,
     cost: call.cost === null ? null : formatCallCost(call.cost),
+    line: lineStatusText({
+      paused: call.paused !== null,
+      reconnecting: call.reconnecting,
+      connecting: call.phase === 'connecting',
+    }),
     sessionId,
   };
 }

@@ -8,25 +8,37 @@ import org.junit.Test
 class CallNotificationTextTest {
   @Test
   fun aPlainCallWithNoCostSaysNothingBeyondTheCaller() {
-    assertNull(CallNotificationText.body("call", paused = false, cost = null))
+    assertNull(CallNotificationText.body("call", paused = false, line = null, cost = null))
   }
 
   @Test
   fun theCostIsTheBodyOfAPlainCall() {
-    assertEquals("$0.02", CallNotificationText.body("call", paused = false, cost = "$0.02"))
+    assertEquals("$0.02", CallNotificationText.body("call", paused = false, line = null, cost = "$0.02"))
   }
 
   @Test
   fun handsFreeIsNamedBesideTheCost() {
     assertEquals(
       "Hands-free · ≈ $0.02",
-      CallNotificationText.body("hands-free", paused = false, cost = "≈ $0.02"),
+      CallNotificationText.body("hands-free", paused = false, line = null, cost = "≈ $0.02"),
     )
   }
 
   @Test
   fun aPausedCallSaysPausedAndShowsNoCost() {
-    assertEquals("Paused", CallNotificationText.body("call", paused = true, cost = "$0.02"))
+    assertEquals("Paused", CallNotificationText.body("call", paused = true, line = "Lost contact", cost = "$0.02"))
+  }
+
+  @Test
+  fun aLineThatIsNotLiveSaysSoFirst() {
+    assertEquals(
+      "Lost contact · $0.02",
+      CallNotificationText.body("call", paused = false, line = "Lost contact", cost = "$0.02"),
+    )
+    assertEquals(
+      "Connecting… · Hands-free",
+      CallNotificationText.body("hands-free", paused = false, line = "Connecting…", cost = null),
+    )
   }
 
   @Test

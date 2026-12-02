@@ -22,6 +22,8 @@ export const ScreenCallReport = z.object({
       paused: z.boolean(),
       /** The cost so far as the notification prints it; null until the host has said. */
       cost: z.string().nullable(),
+      /** What the line is doing when it is not simply live (`lineStatusText`); null when it is. */
+      line: z.string().nullable(),
       /** The session to end if the page goes away holding it; null before it has one. */
       sessionId: z.string().nullable(),
     })

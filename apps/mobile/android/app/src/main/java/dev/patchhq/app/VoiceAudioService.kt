@@ -79,6 +79,7 @@ class VoiceAudioService : Service() {
     const val EXTRA_MUTED = "muted"
     const val EXTRA_PAUSED = "paused"
     const val EXTRA_COST = "cost"
+    const val EXTRA_LINE = "line"
     const val EXTRA_TRANSIENT_FOCUS = "transientFocus"
     const val ACTION_START = "dev.patchhq.app.voice.START"
     /**
@@ -128,6 +129,8 @@ class VoiceAudioService : Service() {
   private var paused: Boolean = false
   /** What the call has cost so far, as the app formats it; null until the host has said. */
   private var cost: String? = null
+  /** What the line is doing when it is not simply live ("Connecting…", "Lost contact"); null when it is. */
+  private var line: String? = null
   private var transientFocus: Boolean = false
   private var inForeground = false
 
@@ -173,6 +176,7 @@ class VoiceAudioService : Service() {
     Companion.muted = muted
     paused = intent.getBooleanExtra(EXTRA_PAUSED, false)
     cost = intent.getStringExtra(EXTRA_COST)
+    line = intent.getStringExtra(EXTRA_LINE)
     transientFocus = intent.getBooleanExtra(EXTRA_TRANSIENT_FOCUS, false)
     ensureChannel()
     watchHeadsetChanges()
@@ -440,7 +444,7 @@ class VoiceAudioService : Service() {
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setContentIntent(contentIntent)
-      .setContentText(CallNotificationText.body(mode, paused, cost))
+      .setContentText(CallNotificationText.body(mode, paused, line, cost))
     if (callStyle) {
       val caller =
         Person.Builder()

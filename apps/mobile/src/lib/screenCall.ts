@@ -38,6 +38,7 @@ function serviceState(call: ScreenCall): VoiceServiceState {
     paused: call.paused,
     transientFocus: false,
     cost: call.cost,
+    line: call.line,
   };
 }
 

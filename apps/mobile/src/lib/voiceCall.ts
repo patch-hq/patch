@@ -52,7 +52,7 @@ import {
   type AudioVideoStateEvent,
   type LiveCallCost,
 } from '@patch/wire/audio';
-import { CallLine, type CallLinePhase } from '@patch/wire/call-line';
+import { CallLine, lineStatusText, type CallLinePhase } from '@patch/wire/call-line';
 import {
   flushCallPlayback,
   nativeCallClock,
@@ -729,13 +729,18 @@ function callTitle(chatId: string): string | null {
   return row === undefined ? null : deriveChatTitle(row);
 }
 
-// The notification carries the running cost beside the call (spec/07 § Call cost)
-// and names the chat: it is re-rendered each time either changes, while the
-// service is up.
+// The notification carries the running cost beside the call (spec/07 § Call cost),
+// what the line is doing, and names the chat: it is re-rendered each time any
+// of them changes, while the service is up.
 useVoiceStore.subscribe((st, prev) => {
   if (_serviceActions === null || st.activeSession === null) return;
   if (st.callPaused !== null) return;
-  if (st.callCost === prev.callCost) return;
+  // The cost, and the line connecting or losing contact (said in the
+  // notification as on the bar), re-render it.
+  const lineChanged =
+    (st.callReconnectingSince !== null) !== (prev.callReconnectingSince !== null) ||
+    (st.callPhase === 'connecting') !== (prev.callPhase === 'connecting');
+  if (st.callCost === prev.callCost && !lineChanged) return;
   void updateVoiceAudioService(st.activeSession.chatId, serviceState()).catch(() => undefined);
 });
 useChatStore.subscribe((st, prev) => {
@@ -767,6 +772,11 @@ function serviceState(change: Partial<VoiceServiceState> = {}): VoiceServiceStat
     paused: st.callPaused !== null,
     transientFocus: _transientFocus,
     cost: costText(st.callCost),
+    line: lineStatusText({
+      paused: (change.paused ?? st.callPaused !== null) === true,
+      reconnecting: st.callReconnectingSince !== null,
+      connecting: st.callPhase === 'connecting',
+    }),
     ...change,
   };
 }

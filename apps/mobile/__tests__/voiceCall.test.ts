@@ -237,6 +237,8 @@ describe('startVoiceCall — happy path', () => {
       paused: false,
       transientFocus: false,
       cost: null,
+      // The service comes up while the line is still connecting, and says so.
+      line: 'Connecting…',
     });
 
     const sock = FakeCallTransport.last();
@@ -836,6 +838,8 @@ describe('session modes + the notification as a control surface', () => {
       paused: false,
       transientFocus: false,
       cost: null,
+      // The service comes up while the line is still connecting, and says so.
+      line: 'Connecting…',
     });
     FakeCallTransport.last().emitOpen();
     await flush();
@@ -864,6 +868,8 @@ describe('session modes + the notification as a control surface', () => {
       paused: false,
       transientFocus: false,
       cost: null,
+      // The service comes up while the line is still connecting, and says so.
+      line: 'Connecting…',
     });
     // Flipping to what it already is does nothing at all.
     sock.sent.length = 0;
@@ -910,6 +916,8 @@ describe('session modes + the notification as a control surface', () => {
       paused: false,
       transientFocus: false,
       cost: null,
+      // The service comes up while the line is still connecting, and says so.
+      line: 'Connecting…',
     });
 
     serviceActionHandler!('mode');
