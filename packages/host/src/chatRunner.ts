@@ -7895,6 +7895,16 @@ export class Daemon {
       );
       return;
     }
+    // Owed from the moment it is taken: the ack above and the inbox position the
+    // server is told about must not outrun the record that this turn exists.
+    this.owed.holdAccepted(req.chatId, {
+      message: req.message,
+      localId: req.localId,
+      ...(req.fork ? { fork: { throughNativeId: req.fork.throughNativeId } } : {}),
+      ...(req.origin && req.origin !== 'user' ? { origin: req.origin } : {}),
+      ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
+      ...(req.jobTrigger ? { jobTrigger: true } : {}),
+    });
     // Idle: run THIS turn now, then drain anything that queues up while it (and
     // each subsequent queued turn) runs. Awaiting the full drain preserves the
     // "await sendInput ⇒ my turn ran" contract callers/tests rely on.

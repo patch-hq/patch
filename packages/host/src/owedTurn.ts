@@ -266,6 +266,16 @@ export class OwedTurns {
     return this.host.send({ ...send, chatId, localId, redeliver: true });
   }
 
+  /**
+   * A message the host has just accepted and is about to start: owed from this
+   * moment, on disk before the server is told it was taken, so a host killed
+   * before the turn starts finds it and delivers it.
+   */
+  holdAccepted(chatId: string, turn: PendingTurn): void {
+    this.headOwed.set(chatId, turn);
+    this.host.persist(chatId);
+  }
+
   private holdHead(chatId: string, head: PendingTurn): void {
     if (this.states.get(chatId)?.kind !== 'reattached') {
       this.states.set(chatId, { kind: 'reattached' });

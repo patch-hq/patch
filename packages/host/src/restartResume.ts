@@ -230,7 +230,9 @@ function resumeChat(
 
   // Issued in one synchronous pass: a resend sets the chat's pump guard before
   // its first await, so the later turns queue behind the first, in order.
-  const cutOff = !settledTerminally && waitingHead !== 'retry' && !reattach;
+  // Cut off means the log shows a turn the dead host never ended; a message it accepted but
+  // had not started was never cut off, only owed.
+  const cutOff = outcome === 'interrupted' && waitingHead !== 'retry' && !reattach;
   for (const [index, turn] of pending.entries()) {
     const localId = turn.localId ?? randomUUID();
     if (reattach) host.reattachOwedTurn(m.chatId, turn, localId, index);
