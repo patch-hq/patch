@@ -97,6 +97,18 @@ as a child of the host: each turn under a detached runner, each terminal session
 and each script job's command (`08-triggers-and-jobs.md` § Action — `script`). The host
 reattaches to each on start.
 
+An uncaught exception ends the host, and the service manager starts another:
+because the work runs as its own processes, a crash is a restart like any other.
+Writes to a dead child are answered where each stream is opened, so a dead child
+is reported once by its exit, never as a host crash.
+
+A script job's command and a `patch_watch` command share one detached-process
+module: the wrapper that records the exit code in a sidecar, the pid with the
+OS start time of that pid, the check that a recorded pid is still the same
+process (a pid reused after a reboot is not adopted), killing the whole group,
+and telling a command that finished from one that was lost, and whether the
+machine rebooted since.
+
 A turn's runner owns the provider process's stdio and keeps everything said to
 and by it on disk, under `<patchHome>/turns/<chatId>/`. On start the host reads
 those directories against the chats' owed turns. A turn whose runner is still up,
