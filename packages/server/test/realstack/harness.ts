@@ -707,9 +707,12 @@ export class RealStack {
   failNextPrompts(count: number): void {
     writeFileSync(join(this.fakeDir, 'fault-error'), String(count));
   }
-  /** Every prompt ends in a usage-limit error until `releaseLimit()`. */
-  hitLimit(): void {
-    writeFileSync(join(this.fakeDir, 'fault-limit'), '');
+  /**
+   * Every prompt ends in a stated usage limit (a `rate_limit_event`, as Claude
+   * Code sends it) resetting `resetInSeconds` ahead, until `releaseLimit()`.
+   */
+  hitLimit(resetInSeconds = 30): void {
+    writeFileSync(join(this.fakeDir, 'fault-limit'), String(resetInSeconds));
   }
   releaseLimit(): void {
     rmSync(join(this.fakeDir, 'fault-limit'), { force: true });

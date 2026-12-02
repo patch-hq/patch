@@ -2841,7 +2841,8 @@ export class Daemon {
     // Before the re-send, not after it and not only on the empty path: a
     // `sendInput` that re-acks a duplicate localId emits no state, and the pause
     // is over either way.
-    this.emitState(chatId);
+    if (pending) this.holdAsRetrying(chatId);
+    else this.emitState(chatId);
     if (!pending) return true;
     const state = this.chatState.get(chatId);
     this.recordNotice(chatId, 'Retrying now');
@@ -2948,6 +2949,16 @@ export class Daemon {
     admit();
   }
 
+  /**
+   * The pause is lifted and its turn is about to start: until it does the chat
+   * is owed work, never idle (decision 34), so it says it is retrying.
+   */
+  private holdAsRetrying(chatId: string): void {
+    const state = this.chatState.get(chatId);
+    if (state) state.turnRetrying = true;
+    this.emitState(chatId);
+  }
+
   /** Lift one parked chat's pause and re-send its owed turn. */
   private releaseParkedChat(chatId: string, kind: 'acct' | 'rl'): Promise<void> | undefined {
     const pending = this.rateLimitPendingTurns.get(chatId);
@@ -2968,7 +2979,7 @@ export class Daemon {
     // The pause is lifted here, and a `sendInput` that takes the
     // duplicate-localId branch emits no state, so the bubble would survive the
     // thing it is describing.
-    this.emitState(chatId);
+    this.holdAsRetrying(chatId);
     this.recordNotice(chatId, 'Usage limit lifted, retrying');
     const state = this.chatState.get(chatId);
     return this.owed.settle(chatId, 'limit', {
@@ -3476,6 +3487,14 @@ export class Daemon {
       { count: metas.length, tookMs: Date.now() - started },
       'chat_state hydrated from disk (chats with live or owed work)',
     );
+    // A turn parked on credit is held from the first frame this host sends:
+    // reporting the chat idle until its resume runs would read as finished.
+    for (const m of metas) {
+      const head = m.pendingTurns?.[0];
+      if (head?.waitingFor === 'credit' && this.chatState.loaded(m.chatId)) {
+        this.restoreCreditHold(m.chatId, head);
+      }
+    }
     this.startLiveListTrim();
     this.armDueOpeners();
     // spec/02 § Self-wake: re-arm persisted self-wakes; fire any that came due
@@ -3944,6 +3963,15 @@ export class Daemon {
     }
   }
 
+  /** Put a credit-parked turn back on hold (idempotent: hydrate and resume both call it). */
+  private restoreCreditHold(chatId: string, head: PendingTurn): void {
+    this.owed.restoreParked(chatId, 'credit', head);
+    this.rateLimitPendingTurns.set(chatId, head);
+    if (head.limitNext !== undefined) this.limitNext.set(chatId, head.limitNext);
+    // The same hold as before the restart: the limit, its account and reset.
+    if (head.limit !== undefined) this.limitHolds.set(chatId, head.limit);
+  }
+
   private restartHost: RestartResumeHost | undefined;
   private restartResumeHost(): RestartResumeHost {
     this.restartHost ??= {
@@ -3955,11 +3983,7 @@ export class Daemon {
       restoreCreditPark: (chatId, recorded) => {
         const [head, ...behind] = recorded;
         if (!head) return;
-        this.owed.restoreParked(chatId, 'credit', head);
-        this.rateLimitPendingTurns.set(chatId, head);
-        if (head.limitNext !== undefined) this.limitNext.set(chatId, head.limitNext);
-        // The same hold as before the restart: the limit, its account and reset.
-        if (head.limit !== undefined) this.limitHolds.set(chatId, head.limit);
+        this.restoreCreditHold(chatId, head);
         for (const q of behind) {
           this.enqueueQueued(
             chatId,
@@ -4027,6 +4051,8 @@ export class Daemon {
     void sending?.catch((err: unknown) => {
       const reason = err instanceof Error ? err.message : String(err);
       this.opts.logger.error({ chatId, err }, 'owed turn: could not be sent');
+      const held = this.chatState.get(chatId);
+      if (held) held.turnRetrying = false;
       this.failPreflight(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
     });
   }

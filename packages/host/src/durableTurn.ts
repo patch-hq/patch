@@ -683,6 +683,17 @@ export class DurableTurn {
       const retired = proc.superseded || proc.killed || !existsSync(this.dir);
       if (retired && !proc.finished) {
         proc.finish(code, signal);
+      } else if (
+        !proc.finished &&
+        !proc.connected &&
+        !detaching &&
+        existsSync(join(this.dir, RUNNER_EXIT))
+      ) {
+        // claude was over before the host connected, and the runner wrote down
+        // everything it said and how it ended: read that, whole, rather than
+        // reporting a runner that "did not report" — the lost-session text sits
+        // in claude's stderr, and a half-read exit is what let it be retried.
+        proc.finishFromDisk();
       } else if (!proc.finished && !proc.connected && !detaching) {
         proc.fail(
           new Error(
@@ -959,7 +970,11 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
       this.connect();
       return;
     }
-    // claude finished while no host was attached: everything is on disk.
+    this.finishFromDisk();
+  }
+
+  /** claude finished while no host was attached: everything it said is on disk. */
+  finishFromDisk(): void {
     const outPath = join(this.turn.dir, RUNNER_OUT);
     const text = existsSync(outPath) ? readFileSync(outPath) : Buffer.alloc(0);
     let start = 0;
