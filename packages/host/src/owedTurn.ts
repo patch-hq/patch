@@ -217,15 +217,15 @@ export class OwedTurns {
     }
 
     const record = this.host.providerRecord(chatId, turn.anchorSeq);
-    // The original is only ever sent again when the provider is known to have
-    // refused it: it answered with an error (a sleep ends the attempt with one,
-    // from the host's own live process), or the turn was parked for one. A process
-    // that died with the host (a restart) may well have been thinking about it, and
-    // a prompt that went to it once is not sent twice (spec/12 § Continue).
+    // The original is only ever sent again when the provider is known not to
+    // have it: it answered with an error, the turn was parked for one, or the
+    // caller proves from the runner's own record that the prompt was never
+    // written (`refused`). A process that died with the host (a restart) or a
+    // machine that slept with the turn in flight may well have had it, and a
+    // prompt that went to the provider once is not sent twice (spec/12 § Continue).
     const refused =
       turn.refused === true ||
       cause === 'error' ||
-      cause === 'sleep' ||
       cause === 'limit' ||
       cause === 'abort' ||
       cause === 'failover' ||

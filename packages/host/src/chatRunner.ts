@@ -6,7 +6,13 @@ import {
   harnessModesInclude,
   type CredentialRejection,
 } from './harnesses.js';
-import { listTurnDirs, survivingTurn, agentPidFor, type DurableTurnConfig } from './durableTurn.js';
+import {
+  listTurnDirs,
+  survivingTurn,
+  takePromptWritten,
+  agentPidFor,
+  type DurableTurnConfig,
+} from './durableTurn.js';
 import { cancelBashCall } from './cancelCommand.js';
 import { spokenTime } from '@patch/wire';
 import { accountTimeZone } from './accountTime.js';
@@ -11843,10 +11849,15 @@ export class Daemon {
           turnOutcome = 'interrupted';
           turnError = undefined;
           const cur = this.chatState.get(chatId);
+          const promptWritten = takePromptWritten(chatId);
           this.refuseVisibly(
             chatId,
             this.owed.settle(chatId, 'sleep', {
               prompt,
+              // Delivered again only when the runner's own record shows the
+              // prompt was never written to the provider; otherwise the turn
+              // may be under way there and the chat waits for Continue.
+              ...(promptWritten === false ? { refused: true } : { cutOff: true }),
               localId: `sleep-retry-${chatId}-${++this.sleepRetrySeq}-${this.opts.now()}`,
               ...(turnAnchorSeq !== undefined ? { anchorSeq: turnAnchorSeq } : {}),
               ...(cur?.turnOrigin ? { origin: cur.turnOrigin } : {}),

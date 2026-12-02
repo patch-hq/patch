@@ -195,11 +195,12 @@ A stop (SIGTERM, a self-update, `POST /stop`) takes seconds, however many chats 
 
 At start the host loads only the chats with live or owed work: a turn to
 reattach, a queued or held message, a pending wake, a running watch or run, a
-just-ended snooze, a turn parked on credit. It keeps a list of those chats so
-start-up reads no others. A chat that is only waiting on a clock (an armed
-snooze) or was cut off and awaits Continue (interrupted) has nothing to resume
-and is not loaded: the list also holds when each armed snooze is due, and the
-host opens the chat then. A chat joins the list the moment it gains
+just-ended snooze, a turn parked on credit, a turn cut off that awaits Continue
+(interrupted: its Continue needs the chat loaded, after any number of restarts).
+It keeps a list of those chats so start-up reads no others. A chat that is only
+waiting on a clock (an armed snooze) has nothing to resume and is not loaded:
+the list also holds when each armed snooze is due, and the host opens the chat
+then. A chat joins the list the moment it gains
 work and leaves it only after the host has found it idle, so a crash never loses
 a chat's work. A host with no list (its first start with this behaviour) builds
 one from a single scan of its chats; a list that cannot be read is an error.

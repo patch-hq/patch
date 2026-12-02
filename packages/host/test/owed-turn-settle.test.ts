@@ -36,7 +36,7 @@ describe('settling an owed turn the record shows no output for', () => {
     expect(sent.map((r) => r.message)).toEqual(['Continue']);
   });
 
-  it.each<OwedCause>(['error', 'sleep', 'limit', 'failover', 'abort', 'credit'])(
+  it.each<OwedCause>(['error', 'limit', 'failover', 'abort', 'credit'])(
     '%s: the provider refused it, so it is delivered once, under its entry',
     async (cause) => {
       const { owed, sent } = make(false);
@@ -44,6 +44,19 @@ describe('settling an owed turn the record shows no output for', () => {
       expect(sent.map((r) => [r.message, r.deliverDrawn])).toEqual([['the original', 4]]);
     },
   );
+
+  it('sleep: delivered again only when the runner proves the prompt was never written', async () => {
+    const { owed, sent } = make(false);
+    await owed.settle('c1', 'sleep', { ...input, refused: true });
+    expect(sent.map((r) => [r.message, r.deliverDrawn])).toEqual([['the original', 4]]);
+  });
+
+  it('sleep with the prompt possibly written: not delivered, the chat waits for Continue', async () => {
+    const { owed, sent } = make(false);
+    await owed.settle('c1', 'sleep', { ...input, cutOff: true });
+    expect(sent).toEqual([]);
+    expect(owed.isInterrupted('c1')).toBe(true);
+  });
 
   it('a restart that finds the turn parked after a refusal delivers it once', async () => {
     const { owed, sent } = make(false);

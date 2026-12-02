@@ -750,6 +750,11 @@ export class DurableTurn {
   release(): void {
     if (detaching) return;
     liveTurns.delete(this);
+    // Said before the directory goes: the runner's own record of whether the
+    // prompt was handed to the provider is the only proof it never was.
+    if (this.chatId !== undefined && this.link.ownsDir()) {
+      promptWrittenByChat.set(this.chatId, readAttachState(this.dir).promptSent);
+    }
     const proc = this.proc;
     if (!proc || proc.exited) {
       this.removeDirIfOwned();
@@ -814,6 +819,19 @@ function parseLine(line: string): Record<string, unknown> | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Whether the last turn of a chat had its prompt written to claude, by the runner's own record. */
+const promptWrittenByChat = new Map<string, boolean>();
+
+/**
+ * Read and forget it. Undefined when no runner record was kept (not a durable
+ * turn): nothing proves the prompt was not written.
+ */
+export function takePromptWritten(chatId: string): boolean | undefined {
+  const v = promptWrittenByChat.get(chatId);
+  promptWrittenByChat.delete(chatId);
+  return v;
 }
 
 /** Read what was said TO claude: its initialisation, and every answer it was given. */

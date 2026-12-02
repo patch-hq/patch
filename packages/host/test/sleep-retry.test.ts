@@ -105,14 +105,18 @@ describe('the wake gate', () => {
     daemon.shutdown();
   });
 
-  it('a turn the host slept through goes round again with no error and no rung spent', async () => {
+  it('a turn the host slept through is not sent again unless the runner proves its prompt was never written: the chat waits for Continue, with no error', async () => {
     const { backend, calls } = failsThenSucceeds(SLEPT, 6);
     const { daemon, folder, events } = makeHost(backend, fakeWatch({ v: true }), 'slept');
     await daemon.spawnChat({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(calls()).toBe(7);
+    // No runner record here, so nothing proves the provider never had the prompt.
+    expect(calls()).toBe(1);
     expect(events.some((e) => e.type === 'chat.error')).toBe(false);
     expect(states(events).some((s) => s.activity === 'errored')).toBe(false);
+    expect(states(events).some((s) => (s as { interrupted?: boolean }).interrupted === true)).toBe(
+      true,
+    );
     daemon.shutdown();
   });
 

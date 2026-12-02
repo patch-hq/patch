@@ -134,13 +134,25 @@ the turn carries on:
   The host sends the one visible "Continue" as a new entry, on the same session.
   If the session that holds the turn is gone, nothing is sent: the chat says it
   can't continue.
-- The provider never took it, shown by the record: nothing the provider produced
-  follows the message. Only then is the original delivered once more, and the
-  record does NOT take it again: no second user entry. This is an explicit
-  branch decided from the record, never a guess.
+- The provider never took it. Only when it is known not to have the prompt is the
+  original delivered once more, and the record does NOT take it again: no second
+  user entry. That is known in two ways. The provider itself refused the turn
+  (an error, a limit, an abort, a failover, a credit or retry park), and nothing
+  it produced follows the message. Or the runner's own record of what it wrote
+  to the provider shows the prompt was never written. "Nothing came back" alone
+  proves nothing: a process that died with its host (a restart) or a machine
+  that slept with the turn in flight may already have had the prompt, so those
+  turns show Interrupted with Continue unless the runner's record clears them.
+  This is an explicit branch, never a guess.
 - A turn the host's machine cut off is not sent at all: it shows Interrupted
   with Continue (§ Continue), including when no owed record names it but the
   log shows a turn that never ended.
+
+- The record never trails the host. The host's chat log is written before its
+  outbox, and the two are not one atomic step, so a host that dies between them
+  would leave the server a turn short. On start the host re-offers the last few
+  records of each chat it loads; the server already holds the ones it has and
+  takes only the missing, so nothing is duplicated and nothing is lost.
 
 So the record holds the original message exactly once on every path, and the
 only text ever added is "Continue". `retryOfSeq` is left to a person's own
@@ -321,7 +333,7 @@ A user's `chat.input` is either delivered or reported as failed. There are two h
 
 ### A host restarts
 
-- Turns, terminals, watches and background jobs run as their own processes and keep going. The host reattaches to them on start and loads only the chats with live or owed work (`02-host.md` § Host restarts, § Chat loading).
+- Turns, terminals, watches and background jobs run as their own processes and keep going. The host reattaches to them on start and loads only the chats with live or owed work, which includes a chat waiting on Continue, so its Continue still has a chat to act on after any number of restarts (`02-host.md` § Host restarts, § Chat loading).
 - Every stop the host chooses (a self-update, a service restart, a signal) announces itself first, so the chats it was working on show Host restarting rather than Host offline (§ Chat status). A host that crashed is Host offline until it returns.
 - When the host is back each turn is live again, or ended while it was away and reported through the outbox, or, if its process is gone, Interrupted.
 
