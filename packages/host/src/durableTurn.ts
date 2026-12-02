@@ -803,6 +803,8 @@ export interface AttachState {
   initHooks: HookConfig;
   /** Control requests from claude that a host has already answered. */
   answered: Set<string>;
+  /** The first host got the turn's prompt to claude; a host killed before that left claude waiting for it. */
+  promptSent: boolean;
 }
 
 function parseLine(line: string): Record<string, unknown> | undefined {
@@ -817,7 +819,12 @@ function parseLine(line: string): Record<string, unknown> | undefined {
 /** Read what was said TO claude: its initialisation, and every answer it was given. */
 export function readAttachState(dir: string): AttachState {
   const path = join(dir, RUNNER_IN);
-  const state: AttachState = { initRequestId: undefined, initHooks: null, answered: new Set() };
+  const state: AttachState = {
+    initRequestId: undefined,
+    initHooks: null,
+    answered: new Set(),
+    promptSent: false,
+  };
   if (!existsSync(path)) return state;
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (line.length === 0) continue;
@@ -832,6 +839,8 @@ export function readAttachState(dir: string): AttachState {
     } else if (m['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
       if (typeof id === 'string') state.answered.add(id);
+    } else if (m['type'] === 'user') {
+      state.promptSent = true;
     }
   }
   return state;
@@ -954,7 +963,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
         return;
       }
       this.issued.add(r.request_id);
-    } else if (m?.['type'] === 'user' && !this.promptDropped) {
+    } else if (m?.['type'] === 'user' && !this.promptDropped && this.attach?.promptSent) {
       // claude has had this prompt since the first host sent it.
       this.promptDropped = true;
       return;
