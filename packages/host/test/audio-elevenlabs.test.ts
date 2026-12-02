@@ -206,13 +206,12 @@ describe('createTtsRouter', () => {
       openai: fake('openai'),
       gemini: fake('gemini'),
       deepgram: fake('deepgram'),
-      deepinfra: fake('deepinfra'),
     };
     let choice: TtsBackendId = 'elevenlabs';
     const tts = createTtsRouter(backends, () => choice);
     await expect(tts.synthesize('x', 'v')).rejects.toThrow('elevenlabs down');
     expect(tts.isReady()).toBe(false);
-    for (const id of ['openai', 'gemini', 'deepgram', 'deepinfra'] as const) {
+    for (const id of ['openai', 'gemini', 'deepgram'] as const) {
       choice = id;
       await expect(tts.synthesize('x', 'v')).rejects.toThrow(`${id} down`);
     }
@@ -251,18 +250,18 @@ describe('createTtsRouter — the voice', () => {
     ) as Record<TtsBackendId, TtsBackend>;
     let choice: TtsBackendId = 'deepgram';
     const voiceFor = (id: TtsBackendId): string | undefined =>
-      ({ deepgram: 'aura-2-thalia-en', deepinfra: 'af_bella' })[id as 'deepgram' | 'deepinfra'];
+      ({ deepgram: 'aura-2-thalia-en', gemini: 'Kore' })[id as 'deepgram' | 'gemini'];
     const tts = createTtsRouter(backends, () => choice, voiceFor);
     await tts.synthesize('Build finished.');
     tts.openReply();
     await tts.synthesize('Build finished.', 'aura-2-draco-en');
-    choice = 'deepinfra';
+    choice = 'gemini';
     await tts.synthesize('Build finished.');
     expect(asked).toEqual([
       ['deepgram', 'aura-2-thalia-en'],
       ['deepgram', 'aura-2-thalia-en'],
       ['deepgram', 'aura-2-draco-en'],
-      ['deepinfra', 'af_bella'],
+      ['gemini', 'Kore'],
     ]);
   });
 });

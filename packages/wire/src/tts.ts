@@ -5,14 +5,7 @@
 
 import { z } from 'zod';
 
-export const TtsBackendId = z.enum([
-  'kokoro',
-  'elevenlabs',
-  'openai',
-  'gemini',
-  'deepgram',
-  'deepinfra',
-]);
+export const TtsBackendId = z.enum(['kokoro', 'elevenlabs', 'openai', 'gemini', 'deepgram']);
 export type TtsBackendId = z.infer<typeof TtsBackendId>;
 
 /** How each engine is named on every screen. */
@@ -22,7 +15,6 @@ export const TTS_BACKEND_LABEL: Record<TtsBackendId, string> = {
   openai: 'OpenAI',
   gemini: 'Gemini',
   deepgram: 'Deepgram Aura-2',
-  deepinfra: 'Kokoro (DeepInfra)',
 };
 
 /** The provider whose key an engine speaks with; Kokoro runs on the host and needs none. */
@@ -31,7 +23,6 @@ export const TTS_BACKEND_PROVIDER = {
   openai: 'openai',
   gemini: 'gemini',
   deepgram: 'deepgram',
-  deepinfra: 'deepinfra',
 } as const satisfies Partial<Record<TtsBackendId, string>>;
 
 /** The account setting that holds the voice chosen for each engine. */
@@ -41,7 +32,6 @@ export const TTS_VOICE_SETTING = {
   openai: 'openaiVoice',
   gemini: 'geminiVoice',
   deepgram: 'deepgramVoice',
-  deepinfra: 'deepinfraVoice',
 } as const satisfies Record<TtsBackendId, string>;
 
 /** One voice an engine can speak in. */
