@@ -125,10 +125,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
         { type: 'meeting.writeup_request', chatId: 'chat-mtg', regenerate: true },
         { type: 'chat.archive_request', chatId: 'chat-arc', archived: true },
         { type: 'chat.stop_request', chatId: 'chat-stop' },
-        { type: 'chat.unqueue_request', chatId: 'chat-unq', localId: 'L1' },
-        { type: 'chat.promote_request', chatId: 'chat-pro', localId: 'L2' },
         // spec/04 ## Message queueing § Edit — replace a queued turn's text.
-        { type: 'chat.edit_queued_request', chatId: 'chat-edq', localId: 'L4', message: 'meant' },
         // spec/04 § Branching — switch tracks. (Edit and side-thread requests need a
         // fork point from the record: see fork-point.test.ts.)
         { type: 'chat.branch_switch_request', chatId: 'chat-fork', branchId: 'chat-fork-b0' },

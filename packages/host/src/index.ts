@@ -9033,11 +9033,6 @@ export async function handleServerEvent(
         logger.info({ chatId: event.chatId, resumed }, 'manual resume from a usage-limit pause');
         return;
       }
-      case 'chat.unqueue_request':
-      case 'chat.edit_queued_request':
-        // The server's queue holds every waiting message and answers these itself;
-        // one it no longer holds has already been handed over.
-        return;
       case 'chat.promote_request': {
         // spec/04 ## Message queueing: interrupt the running turn so the server's
         // queue starts handing over now. Does not reorder the queue.

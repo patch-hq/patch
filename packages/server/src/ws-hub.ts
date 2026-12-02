@@ -103,10 +103,7 @@ const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
   'chat.stop_request',
   'chat.continue_request',
   'chat.tool_cancel_request',
-  'chat.unqueue_request',
   'chat.resume_now_request',
-  'chat.promote_request',
-  'chat.edit_queued_request',
 ]);
 
 export const CLOSE_HELLO_TIMEOUT = 4408;
@@ -1938,23 +1935,21 @@ export class WsHub {
       return;
     }
 
-    // The server-run queue (spec/04 § Message queueing) answers the controls
-    // for the messages it holds itself; any other message is the host's.
+    // The server's queue holds every waiting message (spec/04 § Message queueing) and
+    // answers the controls for them itself. One it no longer holds has already been
+    // handed to the host, which has no queue to ask.
     const queue = this.deps.serverQueue;
     if (queue) {
-      if (event.type === 'chat.unqueue_request' && queue.unqueue(event.chatId, event.localId)) {
+      if (event.type === 'chat.unqueue_request') {
+        queue.unqueue(event.chatId, event.localId);
         return;
       }
-      if (
-        event.type === 'chat.edit_queued_request' &&
-        queue.edit(event.chatId, event.localId, event.message)
-      ) {
+      if (event.type === 'chat.edit_queued_request') {
+        queue.edit(event.chatId, event.localId, event.message);
         return;
       }
-      if (
-        event.type === 'chat.promote_request' &&
-        queue.promote(event.chatId, event.localId, conn.surfaceId)
-      ) {
+      if (event.type === 'chat.promote_request') {
+        queue.promote(event.chatId, event.localId, conn.surfaceId);
         return;
       }
       // A person's Stop ends the turn they were watching; what an agent or the host
@@ -2225,10 +2220,7 @@ export class WsHub {
       }
       case 'chat.stop_request':
       case 'chat.tool_cancel_request':
-      case 'chat.unqueue_request':
       case 'chat.resume_now_request':
-      case 'chat.promote_request':
-      case 'chat.edit_queued_request':
       case 'chat.branch_switch_request':
       case 'chat.branch_rename_request':
       case 'chat.send_back_request':

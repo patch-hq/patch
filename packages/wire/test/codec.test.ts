@@ -237,6 +237,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
         retrying: false,
         interrupted: false,
         declaredQuestion: false,
+        toolSince: null,
         failed: null,
         accountId: null,
       },
@@ -1271,7 +1272,11 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     dataBase64: 'YmFzZTY0',
     warnings: [],
   },
-  'server.queue_mode': { type: 'server.queue_mode', enabled: true },
+  'host.queue_input': {
+    type: 'host.queue_input',
+    hostId: 'h1',
+    event: { type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'L1' },
+  },
   'patch.queue_pull.request': {
     type: 'patch.queue_pull.request',
     requestId: 'qp1',

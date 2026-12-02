@@ -9,8 +9,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatInputEvent, WireEvent } from '@patch/wire';
 import { ChatRegistry } from '../src/chat-registry.js';
-import { ServerQueue } from '../src/server-queue.js';
-import { createHostFacts } from './support/turn-facts.js';
+import { ServerQueue, type ServerQueueDeps } from '../src/server-queue.js';
+import { createHostFacts, hostSnapshot } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -47,7 +47,7 @@ describe('ServerQueue', () => {
   let sent: Array<{ hostId: string; surfaceId: string; event: WireEvent }>;
   let online: boolean;
 
-  const make = (): ServerQueue => {
+  const make = (extra: Partial<ServerQueueDeps> = {}): ServerQueue => {
     const queue = new ServerQueue({
       chats,
       sendTo: (hostId, surfaceId, event) => sent.push({ hostId, surfaceId, event }),
@@ -56,6 +56,7 @@ describe('ServerQueue', () => {
       onOwedChange: (chatId) => chats.recompute(chatId),
       dataDir: dir,
       logger,
+      ...extra,
     });
     chats.onHostFacts((chatId, hostId) => queue.hostFactsChanged(chatId, hostId));
     chats.setOwedWork((chatId) => queue.owes(chatId));
@@ -249,10 +250,112 @@ describe('ServerQueue', () => {
     q.enqueue('srf-1', input('L1'));
     q.enqueue('srf-1', input('L2'));
     expect(q.promote('c1', 'L2', 'srf-9')).toBe(true);
-    expect(sent.at(-1)).toMatchObject({ surfaceId: 'srf-9', event: { type: 'chat.stop_request' } });
+    expect(sent.at(-1)).toMatchObject({
+      surfaceId: 'srf-9',
+      event: { type: 'chat.promote_request', chatId: 'c1', localId: 'L2' },
+    });
     hostFrame(q, state('idle'));
     expect(sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
     expect(sent.at(-1)?.event).toMatchObject({ localId: 'L1' });
+  });
+
+  const bounced = (localId: string, over: Partial<ChatInputEvent> = {}): WireEvent =>
+    ({ type: 'host.queue_input', hostId: 'd1', event: input(localId, over) }) as WireEvent;
+
+  test('a turn the host sends back returns to its place and goes again when the chat is free', () => {
+    const q = make();
+    hostFrame(q, state('idle'));
+    q.enqueue('srf-1', input('L1'));
+    hostFrame(q, state('running'));
+    q.gate(bounced('L1'));
+    expect(q.owes('c1')).toBe(true);
+    expect(ids()).toEqual(['L1']);
+    hostFrame(q, state('idle'));
+    expect(ids()).toEqual(['L1', 'L1']);
+  });
+
+  test('a turn the host began itself joins the end of the queue and is shown as waiting', () => {
+    const q = make();
+    hostFrame(q, state('running'));
+    q.enqueue('srf-1', input('L1'));
+    q.gate(bounced('G1', { origin: 'machine' }));
+    expect(
+      injected
+        .filter((e) => e.type === 'chat.queued')
+        .map((e) => (e as { localId: string }).localId),
+    ).toEqual(['L1', 'G1']);
+    hostFrame(q, state('idle'));
+    expect(ids()).toEqual(['L1']);
+    ack(q, 'L1');
+    hostFrame(q, state('running'));
+    hostFrame(q, state('idle'));
+    expect(ids()).toEqual(['L1', 'G1']);
+  });
+
+  test('a tool-boundary pull stops at a turn that needs a run of its own', () => {
+    const q = make();
+    hostFrame(q, state('running'));
+    q.enqueue('srf-1', input('L1'));
+    q.enqueue('srf-1', input('L2', { source: { kind: 'job' } } as never));
+    q.enqueue('srf-1', input('L3'));
+    expect(q.pull('c1').map((e) => e.localId)).toEqual(['L1']);
+    expect(q.pull('c1')).toEqual([]);
+  });
+
+  test("a person's Stop drops what agents queued and keeps their own messages", () => {
+    const q = make();
+    hostFrame(q, state('running'));
+    q.enqueue('srf-1', input('L1'));
+    q.enqueue('srf-1', input('M1', { origin: 'machine' }));
+    q.dropMachine('c1');
+    expect(
+      injected
+        .filter((e) => e.type === 'chat.dequeued')
+        .map((e) => (e as { localId: string }).localId),
+    ).toEqual(['M1']);
+    expect(q.pull('c1').map((e) => e.localId)).toEqual(['L1']);
+  });
+
+  test('holds everything while the host is short of memory, and sends it when it recovers', () => {
+    let critical = true;
+    const q = make({ hostCritical: () => critical });
+    hostFrame(q, state('idle'));
+    hostFrame(q, state('running'));
+    q.enqueue('srf-1', input('L1'));
+    hostFrame(q, state('idle'));
+    expect(ids()).toEqual([]);
+    critical = false;
+    q.hostHealthChanged('d1');
+    expect(ids()).toEqual(['L1']);
+  });
+
+  test('stops a turn stuck on one tool call once the message and the call have both waited too long', () => {
+    let clock = 1_000;
+    const q = make({ now: () => clock, stallMs: 500, stallSweepMs: 5 });
+    const facts = (toolSince: number | null): void => {
+      q.gate(
+        chats.gate(
+          hostSnapshot('c1', { turns: [{ turnId: 't', branchId: 'main' }], toolSince }, 'd1'),
+        ),
+      );
+    };
+    facts(1_000);
+    q.enqueue('srf-1', input('L1'));
+    clock = 1_300;
+    (q as unknown as { stalled(): void }).stalled();
+    expect(sent).toEqual([]);
+    clock = 1_700;
+    (q as unknown as { stalled(): void }).stalled();
+    expect(sent.at(-1)?.event).toMatchObject({ type: 'chat.promote_request', localId: 'L1' });
+    q.stop();
+  });
+
+  test('tells the notifier a person is waiting when it takes their message', () => {
+    const waiting: string[] = [];
+    const q = make({ userWaiting: (chatId) => waiting.push(chatId) });
+    hostFrame(q, state('running'));
+    q.enqueue('srf-1', input('L1'));
+    expect(waiting).toEqual(['c1']);
   });
 
   test('keeps a message when the host cannot be reached at release, and sends it on the next idle', () => {
@@ -355,6 +458,7 @@ describe('ServerQueue', () => {
           retrying: false,
           interrupted: false,
           declaredQuestion: false,
+          toolSince: null,
           failed: null,
           accountId: null,
         },

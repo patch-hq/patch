@@ -157,20 +157,6 @@ describe('server-run queue through the hub', () => {
     }
   });
 
-  it('tells a host, as it attaches, that the server is running its queue', async () => {
-    const t = await start();
-    try {
-      t.hostLink.addOnlineHost('d2');
-      await wait();
-      const modes = t.hostLink.sent.filter((s) => s.event.type === 'server.queue_mode');
-      expect(modes.map((m) => m.hostId)).toContain('d2');
-      expect((modes[0]!.event as { enabled: boolean }).enabled).toBe(true);
-    } finally {
-      await t.client.close();
-      await t.built.app.close();
-    }
-  });
-
   it('edits a message it holds in place, and tells the surface', async () => {
     const t = await start();
     try {
@@ -205,9 +191,8 @@ describe('server-run queue through the hub', () => {
       await wait();
       t.client.send({ type: 'chat.promote_request', chatId: 'c1', localId: 'L2' });
       await wait();
-      const stops = t.hostLink.sent.filter((s) => s.event.type === 'chat.stop_request');
-      expect(stops).toHaveLength(1);
-      expect(t.hostLink.sent.filter((s) => s.event.type === 'chat.promote_request')).toEqual([]);
+      const promotes = t.hostLink.sent.filter((s) => s.event.type === 'chat.promote_request');
+      expect(promotes).toHaveLength(1);
 
       // The turn ends; the queue drains in order, so L1 still goes first.
       t.state('idle');
@@ -220,7 +205,7 @@ describe('server-run queue through the hub', () => {
     }
   });
 
-  it('hands a control for a message the host holds on to the host', async () => {
+  it('does not pass a control for a message it no longer holds on to the host', async () => {
     const t = await start();
     try {
       t.state('running');
@@ -234,9 +219,9 @@ describe('server-run queue through the hub', () => {
       t.client.send({ type: 'chat.promote_request', chatId: 'c1', localId: 'host-held' });
       await wait();
       const types = t.hostLink.sent.map((s) => s.event.type);
-      expect(types).toContain('chat.unqueue_request');
-      expect(types).toContain('chat.edit_queued_request');
-      expect(types).toContain('chat.promote_request');
+      expect(types).not.toContain('chat.unqueue_request');
+      expect(types).not.toContain('chat.edit_queued_request');
+      expect(types).not.toContain('chat.promote_request');
     } finally {
       await t.client.close();
       await t.built.app.close();

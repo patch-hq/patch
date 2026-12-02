@@ -16,6 +16,7 @@ const restFacts = (chatId: string): HostChatFacts => ({
   retrying: false,
   interrupted: false,
   declaredQuestion: false,
+  toolSince: null,
   failed: null,
   accountId: null,
 });
