@@ -1335,6 +1335,9 @@ function parseAttachmentBlock(content: string): {
 /** What releases a paused chat, as surfaces are told it (`chat.state.limitNext`). */
 type LimitNext = NonNullable<ChatStateEvent['limitNext']>;
 
+const anchorOf = (recorded: number | undefined, drawn: number | undefined): number | undefined =>
+  recorded ?? drawn;
+
 export { OUT_OF_BAND_SEQ } from '@patch/wire';
 import {
   HARNESS_PERMISSION_MODES,
@@ -4023,13 +4026,16 @@ export class Daemon {
           }
           this.recordNotice(chatId, 'Host restarted, retrying');
         }
+        const anchorSeq = anchorOf(turn.retryOfSeq, this.chatLog.drawnSeqOf(chatId, localId));
         this.refuseVisibly(
           chatId,
           this.owed.settle(chatId, 'restart', {
             prompt: turn.message,
             localId,
             redeliver: true,
-            ...(turn.retryOfSeq !== undefined ? { anchorSeq: turn.retryOfSeq } : {}),
+            // The persisted record may predate the message being drawn; the log
+            // is what says whether it was.
+            ...(anchorSeq !== undefined ? { anchorSeq } : {}),
             ...(turn.origin ? { origin: turn.origin } : {}),
             ...(turn.fork ? { fork: turn.fork } : {}),
             ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),

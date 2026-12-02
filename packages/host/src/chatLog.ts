@@ -1126,6 +1126,22 @@ export class ChatLog {
    * on turn starts — so a surface redelivering one after a restart is still
    * recognised as a redelivery.
    */
+  /** The seq the user's message of the turn sent under `localId` was drawn at, or undefined if it never was. */
+  drawnSeqOf(chatId: string, localId: string): number | undefined {
+    for (const rec of this.read(chatId)) {
+      const r = rec.rec;
+      if (
+        r.k === 'event' &&
+        r.event.type === 'chat.message' &&
+        r.event.role === 'user' &&
+        r.event.localId === localId
+      ) {
+        return r.event.seq;
+      }
+    }
+    return undefined;
+  }
+
   localIds(chatId: string): Set<string> {
     const state = this.stateOf(chatId);
     if (!state.localIds) {
