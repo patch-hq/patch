@@ -3,8 +3,7 @@ import { chooseSidebarView } from './sidebarView';
 
 // Todoist: "sidebar rows have four different right edges". Every row and toggle
 // carried its own literal inset — `.sb-row`/`.batch-row`/the sidebar
-// `.empty-hint`s on 6px, the toggles and boxes on 8px, `.ch-row` on 14px (its
-// box's 8 plus its own 6), `.recent-folder-row` on 0 — and on top of that the
+// `.empty-hint`s on 6px, the toggles and boxes on 8px, `.recent-folder-row` on 0 — and on top of that the
 // scrolling bands lost another 10px to a scrollbar the fixed bands never paid,
 // so the hover highlights ragged down the right side of the column.
 //
@@ -25,9 +24,6 @@ const HARNESS = '/app/dev-harness.html';
 const ROW_SELECTORS = [
   '.sb-row',
   '.sb-row.special',
-  '.channels',
-  '.ch-toggle',
-  '.ch-row',
   '.sb-top-row',
   '.sb .empty-hint',
   '.nav-tabs',
@@ -70,13 +66,10 @@ test.describe('sidebar row edges', () => {
   test('every row and toggle shares one left and one right edge', async ({ page }) => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
-    // Expand the collapsible sections so their rows are in the same stack.
-    await page.getByTestId('channels-toggle').click();
-    await expect(page.getByTestId('channels-list')).toBeVisible();
 
-    // 8 of the 9 selectors render in this seed (`.sb .empty-hint` needs an
+    // 5 of the 6 selectors render in this seed (`.sb .empty-hint` needs an
     // open, empty lifecycle view).
-    expectOneColumn(await edges(page, ROW_SELECTORS), 8);
+    expectOneColumn(await edges(page, ROW_SELECTORS), 5);
 
     // An open lifecycle view replaces the chat list; its rows keep the column.
     await page.getByTestId('archived-toggle').click();
@@ -87,8 +80,6 @@ test.describe('sidebar row edges', () => {
   test('the edges hold once the scroll band grows a scrollbar', async ({ page }) => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
-    await page.getByTestId('channels-toggle').click();
-    await expect(page.getByTestId('channels-list')).toBeVisible();
 
     const before = await edges(page, ROW_SELECTORS);
 
@@ -104,26 +95,10 @@ test.describe('sidebar row edges', () => {
     expect(scrollbar, 'the scroll band should actually be showing a scrollbar').toBeGreaterThan(0);
 
     const after = await edges(page, ROW_SELECTORS);
-    expectOneColumn(after, 8);
+    expectOneColumn(after, 5);
     // And nothing moved: the gutter is reserved whether or not it is in use.
     expect(after[0].left).toBe(before[0].left);
     expect(after[0].right).toBe(before[0].right);
-  });
-
-  test('a channel row is indented by its text, not by its highlight', async ({ page }) => {
-    await page.goto(HARNESS);
-    await page.getByTestId('channels-toggle').click();
-    await expect(page.getByTestId('channels-list')).toBeVisible();
-
-    const box = (await page.locator('.channels').boundingBox())!;
-    const row = (await page.locator('.ch-row').first().boundingBox())!;
-    // Same box as the Channels header it sits under…
-    expect(row.x).toBeCloseTo(box.x, 0);
-    expect(row.width).toBeCloseTo(box.width, 0);
-    // …but the label still starts further in than the header's.
-    const label = (await page.locator('.ch-row .ch-name').first().boundingBox())!;
-    const head = (await page.locator('.ch-toggle').boundingBox())!;
-    expect(label.x).toBeGreaterThan(head.x + 14);
   });
 
   test('recent-folder rows take the same inset', async ({ page }) => {

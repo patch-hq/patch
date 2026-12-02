@@ -32,8 +32,7 @@ describe('awaitsReply', () => {
   it('takes a finished, unread chat', () => {
     expect(awaitsReply(row())).toBe(true);
   });
-  it('skips the Manager and Speakers threads', () => {
-    expect(awaitsReply(row({ chatId: 'thread_speakers', name: 'speakers' }))).toBe(false);
+  it('skips the Manager thread', () => {
     expect(awaitsReply(row({ chatId: 'thread_manager' }))).toBe(false);
   });
   it('skips a chat already read', () => {

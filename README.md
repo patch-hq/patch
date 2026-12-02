@@ -174,7 +174,7 @@ must boot the genuine stack):
 
 Open `http://localhost:5173/?credential=<jwt>` — the app loads authenticated (the
 param is stripped after the credential is persisted to localStorage). To populate
-the Manager/Speakers threads in the sidebar, register and boot a host
+the Manager thread in the sidebar, register and boot a host
 the same way (`fixtures:mint-daemon-key` → `<dataDir>/daemon.key` →
 `pnpm --filter @patch/host dev`). The host runs against its **real** SDK
 backend via your `claude login` OAuth (Keychain on macOS,

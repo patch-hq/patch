@@ -22,20 +22,6 @@ export const SHORT_ROSTER = [
     lastUpdated: 3,
   },
   {
-    chatId: 'thread_speakers',
-    hostId: 'd1',
-    permissionMode: 'auto',
-    name: 'speakers',
-    // Spoken to, so the sidebar draws Channels (it stays out of the way until used).
-    preview: 'turn the kitchen lights off',
-    folder: '/home/tom/.patch/threads/speakers',
-    chatStatus: { state: 'idle', since: 0 },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    lastUpdated: 1,
-  },
-  {
     chatId: 'chat_bus',
     hostId: 'd1',
     permissionMode: 'auto',

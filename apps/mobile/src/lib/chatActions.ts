@@ -3,7 +3,7 @@
 // ChatHeader.tsx): New chat, Call, Tools, Show (a hidden chat), Pin, Snooze,
 // Archive, Disable, and Delete last. Each item appears only where it applies:
 //
-// - Manager / Speakers occupy fixed slots, so they cannot be pinned,
+// - Manager occupy fixed slots, so they cannot be pinned,
 //   snoozed, archived or deleted — but they CAN be turned off (Disable, spec/06
 //   § Disabled) or have their session rotated (Clear context, spec/06 §
 //   Session rotation), and still start a new chat.
@@ -13,7 +13,7 @@
 // The raw wire event log is NOT reachable from the chat view — it is a
 // developer surface available via the CLI (`patch history` / `patch doctor`).
 
-import { isReadOnlyMirrorThread, isReservedSpecialThread } from '@patch/wire';
+import { isReservedSpecialThread } from '@patch/wire';
 
 export interface ChatMenuState {
   pinned: boolean;
@@ -45,9 +45,9 @@ export const READ_SPEED_PREFIX = 'Reading speed ';
 export function chatKebabItems(chatId: string, state: ChatMenuState): string[] {
   const items = ['New chat', state.readAll ? 'Stop reading everything' : 'Read everything aloud'];
   if (state.readRate !== undefined) items.push(`${READ_SPEED_PREFIX}${state.readRate}×`);
-  if (!isReadOnlyMirrorThread(chatId)) items.push('Call', 'Tools', 'Documents');
+  items.push('Call', 'Tools', 'Documents');
   if (state.noTasks) items.push('Add tasks');
-  if (!isReadOnlyMirrorThread(chatId)) items.push('Loop or wake…');
+  items.push('Loop or wake…');
   if (isReservedSpecialThread(chatId)) {
     items.push(state.disabled ? 'Enable' : 'Disable', 'Clear context');
     return items;

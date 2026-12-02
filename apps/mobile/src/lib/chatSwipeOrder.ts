@@ -1,21 +1,19 @@
 // Swipe left/right on a chat to step to its neighbour. The order is the Chats
 // tab's own top-to-bottom order of live chats: Manager, Pinned, then each
-// project folder (A→Z) with its chats by the user's last activity. Channels,
-// Hidden, Snoozed and Archived are outside it — a chat opened from one of those
+// project folder (A→Z) with its chats by the user's last activity. Hidden,
+// Snoozed and Archived are outside it — a chat opened from one of those
 // has no neighbours, so swiping there does nothing.
 
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
 
 const MANAGER_ID = SPECIAL_THREAD_IDS.manager;
-const SPEAKERS_ID = SPECIAL_THREAD_IDS.speakers;
 
 export function swipeOrder(chats: Record<string, ChatRow>): string[] {
   const all = Object.values(chats);
   const live = all.filter(
     (c) =>
       c.chatId !== MANAGER_ID &&
-      c.chatId !== SPEAKERS_ID &&
       c.status !== 'archived' &&
       c.status !== 'deleted' &&
       !isHidden(c) &&

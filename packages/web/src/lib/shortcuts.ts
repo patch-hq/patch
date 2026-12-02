@@ -11,7 +11,6 @@
 //   ⌘←/⌘→  back/forward through nav history (handled by NavHistoryControls,
 //          not this file — it owns the stack the chord walks)
 //   ⌘1   jump to Manager
-//   ⌘2   toggle Channels (expand/collapse)
 //   ⌘⌥A  archive current chat (⌘A is left to the OS: select all)
 //   ⌘⇧A  toggle archived view
 //   ⌘P   open the editor rail's file picker
@@ -70,7 +69,6 @@ export interface ShortcutHandlers {
   onGlobalVoiceEnd(heldMs: number): void;
   onToggleSidebar(): void;
   onToggleZen(): void;
-  onToggleChannels(): void;
   onToggleArchived(): void;
   onPrevChat(): void;
   onNextChat(): void;
@@ -238,7 +236,6 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     scope: other('Chat panel shown, no field focused'),
   },
   { keys: '⌘ 1', ids: ['jumpManager'], action: 'Jump to Manager', scope: CHAT_VIEW },
-  { keys: '⌘ 2', ids: ['toggleChannels'], action: 'Toggle Channels', scope: CHAT_VIEW },
   { keys: '⌘ J', ids: ['jumpUnread'], action: 'Jump to oldest unread chat', scope: CHAT_VIEW },
   { keys: '⌘ ⌥ A', ids: ['archiveCurrent'], action: 'Archive current chat', scope: CHAT_VIEW },
   { keys: '⌘ ⇧ A', ids: ['toggleArchived'], action: 'Toggle archived view', scope: CHAT_VIEW },
@@ -465,12 +462,6 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
         if (!scopeAllows(CHAT_VIEW, e, scope)) return;
         e.preventDefault();
         handlers.onJumpManager();
-        return;
-      }
-      if (is('toggleChannels')) {
-        if (!scopeAllows(CHAT_VIEW, e, scope)) return;
-        e.preventDefault();
-        handlers.onToggleChannels();
         return;
       }
       if (is('jumpUnread')) {

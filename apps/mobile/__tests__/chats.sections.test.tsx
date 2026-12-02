@@ -1,7 +1,7 @@
 // Chats tab — the `items` section-building memo (spec/15 ## Chats tab):
 // Manager pinned at top, then user-pinned (sorted by pinnedAt desc, nulls
 // last), then folders (alphabetical, "(no folder)" fallback, rows sorted by
-// lastUpdated desc), then Channels, then Snoozed, then Archived — Snoozed and
+// lastUpdated desc), then Snoozed, then Archived — Snoozed and
 // Archived collapsed by default with a count, every toggle remembered across
 // launches, and Archived's rows fetched when it opens. Also covers the two
 // defensive branches in `renderItem`/`keyExtractor` (`!item.row` / optional
@@ -299,40 +299,28 @@ describe('items memo — Archived: chronological order', () => {
 });
 
 describe('collapse defaults', () => {
-  it('opens Channels (it has one) but keeps Snoozed and Archived collapsed on a first launch', () => {
+  it('keeps Snoozed and Archived collapsed on a first launch', () => {
     useChatStore
       .getState()
       .hydrate([
-        row({ chatId: 'thread_speakers' }),
         row({ chatId: 's1', name: 'Sleeping', snoozedUntil: Date.now() + 3_600_000 }),
         row({ chatId: 'a1', name: 'Filed away', status: 'archived' }),
       ]);
     const r = renderRN(<ChatsScreen />);
-    expect(hasText(r.root, 'Channels ▾')).toBe(true);
     expect(hasText(r.root, 'Snoozed ▸')).toBe(true);
     expect(hasText(r.root, 'Archived ▸')).toBe(true);
     expect(hasText(r.root, 'Sleeping')).toBe(false);
     expect(hasText(r.root, 'Filed away')).toBe(false);
   });
 
-  it('closes an empty Channels on a first launch', () => {
-    const r = renderRN(<ChatsScreen />);
-    expect(hasText(r.root, 'Channels ▸')).toBe(true);
-    expect(hasText(r.root, 'No channels yet')).toBe(false);
-  });
-
   it('remembers a toggle across launches (a fresh mount reads the stored choice)', () => {
-    useChatStore.getState().hydrate([row({ chatId: 'thread_speakers' })]);
     const first = renderRN(<ChatsScreen />);
     actSync(() => headerPressable(first, 'Snoozed').props.onPress());
-    actSync(() => headerPressable(first, 'Channels').props.onPress());
     expect(getSectionOpen('snoozed', false)).toBe(true);
-    expect(getSectionOpen('channels', true)).toBe(false);
     first.unmount();
 
     const second = renderRN(<ChatsScreen />);
     expect(hasText(second.root, 'Snoozed ▾')).toBe(true);
-    expect(hasText(second.root, 'Channels ▸')).toBe(true);
     expect(hasText(second.root, 'Archived ▸')).toBe(true);
   });
 });

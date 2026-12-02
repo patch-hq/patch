@@ -1,4 +1,4 @@
-// Settings → Manager → Home: which host runs the Manager and Speakers threads
+// Settings → Manager → Home: which host runs the Manager thread
 // (spec/06 § Where special threads run, § Changing home).
 //
 // The user chooses; nothing moves it by itself. Choosing another host opens
@@ -79,7 +79,7 @@ export function ManagerHomeSection({ folder }: { folder: string }): React.ReactE
     <SettingsSection title="Home" testID="settings-manager-home">
       <Row
         title="Home host"
-        subtitle="Runs the Manager and Speakers"
+        subtitle="Runs the Manager"
         right={
           <OptionPicker
             testID="manager-home"

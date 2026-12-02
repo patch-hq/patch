@@ -1,4 +1,4 @@
-// Settings → Manager → Home: which host runs the Manager and Speakers threads
+// Settings → Manager → Home: which host runs the Manager thread
 // (spec/06 § Where special threads run, § Changing home).
 //
 // The user chooses; nothing moves it by itself. Choosing another host opens
@@ -84,7 +84,7 @@ export function ManagerHomeGroup(): JSX.Element {
               {serverSays(home.error)}
             </span>
           ) : (
-            'Runs the Manager and Speakers'
+            'Runs the Manager'
           )
         }
       >

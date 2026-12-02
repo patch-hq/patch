@@ -1361,49 +1361,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/send-to rejects read-only mirror threads (H1-d2)', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      for (const chatId of ['thread_speakers']) {
-        hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: `/${chatId}` });
-        const res = await built.app.inject({
-          method: 'POST',
-          url: `/api/chats/${chatId}/send-to`,
-          headers: { authorization: `Bearer ${jwt}` },
-          payload: { message: 'should be refused' },
-        });
-        expect(res.statusCode).toBe(403);
-        expect((res.json() as { error: string }).error).toContain(
-          'read-only mirror; composer disabled',
-        );
-      }
-      // Manager (also a special thread) is NOT read-only — it still accepts.
-      hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'thread_manager',
-        folder: '/mgr',
-      });
-      const ok = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/thread_manager/send-to',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { message: 'accepted' },
-      });
-      expect(ok.statusCode).toBe(200);
-      // No chat.input was forwarded for the two refused mirror threads.
-      const forwarded = hostLink.sent
-        .filter((s) => s.event.type === 'chat.input')
-        .map((s) => (s.event.type === 'chat.input' ? s.event.chatId : ''));
-      expect(forwarded).not.toContain('thread_speakers');
-      expect(forwarded).toContain('thread_manager');
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('POST /api/chats/:id/stop returns 404 on unknown chat', async () => {
     const { registry, jwt } = await bootstrap();
     const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
@@ -2304,24 +2261,19 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/threads/:thread/send-to rejects read-only mirrors (speakers)', async () => {
-    // spec/06 ## Composer policy: a surface cannot inject a user turn into the
-    // Speakers mirror via this HTTP route — composer is disabled.
+  it('POST /api/threads/:thread/send-to refuses the retired speakers thread', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      for (const thread of ['speakers']) {
-        const res = await built.app.inject({
-          method: 'POST',
-          url: `/api/threads/${thread}/send-to`,
-          headers: { authorization: `Bearer ${jwt}` },
-          payload: { message: 'typed from a desk' },
-        });
-        expect(res.statusCode).toBe(403);
-      }
-      const sent = hostLink.sent.filter((s) => s.event.type === 'chat.input');
-      expect(sent).toHaveLength(0);
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/threads/speakers/send-to',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { message: 'typed from a desk' },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(0);
     } finally {
       await built.app.close();
     }
@@ -2662,7 +2614,7 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       // Bootstrap the two reserved special threads into the registry mirror.
-      for (const id of ['thread_manager', 'thread_speakers']) {
+      for (const id of ['thread_manager']) {
         hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: id, folder: `/${id}` });
         hostLink.emit({
           type: 'chat.state',
@@ -2677,7 +2629,7 @@ describe('chat REST routes', () => {
         });
       }
 
-      for (const id of ['thread_manager', 'thread_speakers']) {
+      for (const id of ['thread_manager']) {
         const res = await built.app.inject({
           method: 'DELETE',
           url: `/api/chats/${id}`,
@@ -2698,7 +2650,7 @@ describe('chat REST routes', () => {
         ).toBe(false);
       }
 
-      // Both reserved threads must still be present after the rejected deletes.
+      // The reserved thread must still be present after the rejected deletes.
       const listRes = await built.app.inject({
         method: 'GET',
         url: '/api/chats',
@@ -2708,7 +2660,7 @@ describe('chat REST routes', () => {
       const ids = (listRes.json() as { chats: Array<{ chatId: string }> }).chats.map(
         (c) => c.chatId,
       );
-      expect(ids).toEqual(expect.arrayContaining(['thread_manager', 'thread_speakers']));
+      expect(ids).toEqual(expect.arrayContaining(['thread_manager']));
     } finally {
       await built.app.close();
     }

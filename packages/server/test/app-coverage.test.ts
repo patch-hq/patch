@@ -1114,9 +1114,9 @@ describe('app.ts — presence sweep uses opts.nowMs when provided', () => {
   });
 });
 
-describe('app.ts — dev-diag mounted when speakersRecorder is enabled', () => {
+describe('app.ts — dev-diag mounted when PATCH_DEV_DIAG is set', () => {
   const savedEnv: Record<string, string | undefined> = {};
-  const ENV_KEYS = ['NODE_ENV', 'PATCH_SPEAKERS_MOCK'] as const;
+  const ENV_KEYS = ['NODE_ENV', 'PATCH_DEV_DIAG'] as const;
   let dir: string;
 
   beforeEach(() => {
@@ -1132,8 +1132,8 @@ describe('app.ts — dev-diag mounted when speakersRecorder is enabled', () => {
     }
   });
 
-  it('speakersRecorder mounts dev-diag routes', async () => {
-    process.env.PATCH_SPEAKERS_MOCK = '1';
+  it('PATCH_DEV_DIAG=1 mounts dev-diag routes', async () => {
+    process.env.PATCH_DEV_DIAG = '1';
     const registry = Registry.load(dir);
     const built = await buildAll({
       logger: false,
@@ -1144,11 +1144,12 @@ describe('app.ts — dev-diag mounted when speakersRecorder is enabled', () => {
     });
     try {
       const res = await built.app.inject({
-        method: 'GET',
-        url: '/internal/diag/speakers/sent',
+        method: 'POST',
+        url: '/internal/diag/permission-request',
         headers: { 'x-patch-internal-token': 'a'.repeat(20) },
+        payload: { chatId: 'thread_manager' },
       });
-      expect(res.statusCode).toBe(200);
+      expect(res.statusCode).toBe(202);
     } finally {
       await built.app.close();
     }

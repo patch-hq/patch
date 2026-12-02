@@ -483,7 +483,7 @@ describe('ChatHeader', () => {
     confirmSpy.mockRestore();
   });
 
-  it.each(['thread_manager', 'thread_speakers'])(
+  it.each(['thread_manager'])(
     'hides Archive for the special thread %s, but keeps Editor/Open in new window/the ⋯ menu',
     (chatId) => {
       render(<ChatHeader row={row({ chatId })} />);
@@ -851,14 +851,14 @@ describe('ChatHeader', () => {
 
   // A4 (DESKTOP-REVIEW — "manager manager"): a special thread shows its name
   // exactly ONCE and carries no folder · host tooltip.
-  it.each([
-    ['thread_manager', 'Manager'],
-    ['thread_speakers', 'Speakers'],
-  ])('A4: special thread %s shows the name once ("%s") with no folder tooltip', (chatId, label) => {
-    render(<ChatHeader row={row({ chatId, name: label, folder: '.patch/threads/x' })} />);
-    expect(screen.getByTestId('chat-title').textContent).toBe(label);
-    expect(screen.getByTestId('chat-title')).not.toHaveAttribute('title');
-  });
+  it.each([['thread_manager', 'Manager']])(
+    'A4: special thread %s shows the name once ("%s") with no folder tooltip',
+    (chatId, label) => {
+      render(<ChatHeader row={row({ chatId, name: label, folder: '.patch/threads/x' })} />);
+      expect(screen.getByTestId('chat-title').textContent).toBe(label);
+      expect(screen.getByTestId('chat-title')).not.toHaveAttribute('title');
+    },
+  );
 
   // spec/14 § Chat panel header — rename in place. Clicking the name turns it
   // into a text field; Enter commits, Esc cancels, blur commits, empty clears.

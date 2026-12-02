@@ -751,7 +751,7 @@ export function Composer({
   // spec/04 § Provider switches — a chat keeps one provider for its life.
   // Picking another provider's model starts a new chat linked to this one: the
   // server drafts it and it opens on the new-chat screen, its first message
-  // ready to read, edit and send. The Manager and Speakers change in place.
+  // ready to read, edit and send. The Manager change in place.
   const linkedRouter = useRouter();
   const startLinkedChat = (modelId: string): void => {
     draftLinkedChat(chatId, modelId).then(

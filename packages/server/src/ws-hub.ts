@@ -28,7 +28,6 @@ import {
   FEED_CATCH_UP_REQUEST_ID,
   FEED_LAST_SCREEN_REQUEST_ID,
   isHostAddressedSurfaceEvent,
-  isReadOnlyMirrorThread,
   MIN_HOST_PROTOCOL,
   OUT_OF_BAND_SEQ,
   WIRE_PROTOCOL_VERSION,
@@ -1996,18 +1995,6 @@ export class WsHub {
         return;
       }
       case 'chat.input': {
-        // spec/06 ## Composer policy: Speakers is a read-only
-        // mirror. The web/mobile composer is hidden there, but a buggy or
-        // hostile surface could still emit a raw `chat.input`. Reject it at
-        // the hub so a desk-typed turn can never land on a passive-mirror
-        // thread (whose real ingress is the voice device).
-        if (isReadOnlyMirrorThread(event.chatId)) {
-          slog.warn(
-            { chatId: event.chatId, localId: event.localId },
-            'chat.input rejected: read-only mirror thread (composer disabled)',
-          );
-          return;
-        }
         // Delivery is the host inbox's job (spec/01 § Host inbox): the message
         // is on the server's disk before this surface is told it was accepted,
         // and the host applies it once, by `(chatId, localId)` in its own log. A

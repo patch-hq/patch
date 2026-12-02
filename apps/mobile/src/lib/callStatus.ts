@@ -58,6 +58,5 @@ export function callChatName(
   row: { name: string | null; chatId: string; folder: string } | undefined,
 ): string {
   if (chatId === SPECIAL_THREAD_IDS.manager) return 'Manager';
-  if (chatId === SPECIAL_THREAD_IDS.speakers) return 'Speakers';
   return row ? deriveChatTitle(row) : 'Chat';
 }

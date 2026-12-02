@@ -48,7 +48,7 @@ describe('FolderRegistry', () => {
     expect(reg.list()).toEqual(['/proj/root', '/proj/recent']);
   });
 
-  it('excludes reserved special threads (Manager / Speakers)', () => {
+  it('excludes reserved special threads (Manager)', () => {
     const { reg } = makeRegistry([
       { chatId: SPECIAL_THREAD_IDS.manager, folder: '/daemon/cwd', lastUpdated: 999 },
       { chatId: 'a', folder: '/proj/one', lastUpdated: 100 },

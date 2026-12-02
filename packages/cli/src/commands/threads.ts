@@ -1,5 +1,4 @@
-// `patch threads *` — primitives for the two special threads
-// (manager / speakers).
+// `patch threads *` — primitives for the special thread (manager).
 //
 // Filters the chats list to those whose chatId matches `thread_*` per
 // spec/06. send-to is identical to `chats send-to`, but resolved by name.
@@ -20,7 +19,6 @@ interface ChatSummary {
 
 const NAME_TO_ID: Record<string, string> = {
   manager: 'thread_manager',
-  speakers: 'thread_speakers',
 };
 
 export function registerThreadsCommands(program: Command): void {
@@ -28,7 +26,7 @@ export function registerThreadsCommands(program: Command): void {
 
   threads
     .command('list')
-    .description('List the two special threads')
+    .description('List the special threads')
     .option('--json', 'JSON output')
     .action(async (opts: CommonOpts) => {
       await run(opts, async () => {
@@ -53,7 +51,7 @@ export function registerThreadsCommands(program: Command): void {
     .action(async (name: string, message: string, opts: CommonOpts) => {
       await run(opts, async () => {
         const id = NAME_TO_ID[name];
-        if (!id) throw new Error(`unknown thread name: ${name} (try manager/speakers)`);
+        if (!id) throw new Error(`unknown thread name: ${name} (try manager)`);
         const t = getTransport(opts);
         if (t.kind === 'uds') {
           const res = await t.post<{ ok: true; queued: boolean }>('/internal/send-to', {

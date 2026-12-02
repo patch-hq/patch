@@ -2,11 +2,10 @@ import React from 'react';
 import type { ChatRow } from '../../stores/types';
 import { CHAT_LOADING_TITLE, EMPTY_STATES } from '../../lib/emptyStates';
 import { type ChatEventEntry, useChatStore } from '../../stores/chatStore';
-import { ChevronDown, ChevronUp, MessageSquare } from 'lucide-react-native';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { ContinuationDivider } from '../ContinuationDivider';
 import { EarlierFooter } from './timeline/EarlierFooter';
 import { EmptyChatArt } from '../EmptyChatArt';
-import { EmptyState } from '../EmptyState';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { SnoozeDivider } from '../SnoozeDivider';
 import { TimelineItem } from './timeline/TimelineItem';
@@ -34,7 +33,6 @@ export function Transcript({
   queuedEdit,
   onQueuedDraft,
   onEditQueued,
-  readOnlyMirror,
   scroll,
 }: {
   chatId: string;
@@ -46,7 +44,6 @@ export function Transcript({
   queuedEdit: { localId: string; text: string } | null;
   onQueuedDraft: (localId: string, text: string | null) => void;
   onEditQueued: (entry: ChatEventEntry, text: string) => void;
-  readOnlyMirror: boolean;
   scroll: TranscriptScroll;
 }): React.ReactElement {
   const colors = useTheme();
@@ -126,13 +123,7 @@ export function Transcript({
         // long chat in the background and visibly slows Android.
         windowSize={5}
         ListEmptyComponent={
-          working ? null : readOnlyMirror ? (
-            <EmptyState
-              icon={MessageSquare}
-              title={EMPTY_STATES.mirror.title}
-              body={EMPTY_STATES.mirror.body}
-            />
-          ) : (
+          working ? null : (
             // spec/15 § Empty states — the illustration and title only.
             <View
               style={{

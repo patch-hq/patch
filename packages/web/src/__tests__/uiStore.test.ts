@@ -129,10 +129,8 @@ describe('uiStore layout widths (spec/14 ## Layout — drag-resize persists)', (
 });
 
 describe('uiStore simple boolean/string setters', () => {
-  it('toggles channels/archived/sidebar/cheatsheet/search/editor state', () => {
+  it('toggles archived/sidebar/cheatsheet/search/editor state', () => {
     const s = useUiStore.getState();
-    s.setChannelsOpen(true);
-    expect(useUiStore.getState().channelsOpen).toBe(true);
     s.setArchivedOpen(true);
     expect(useUiStore.getState().archivedOpen).toBe(true);
     s.setSidebarCollapsed(true);

@@ -294,22 +294,6 @@ with `chat.call_response { callId, response: 'accept' | 'decline' }`. First
 to all surfaces (others stop ringing). 30s timeout → `chat.call_timeout`
 plus a fallback push.
 
-### Special-thread ingress
-
-- **Voice-device transcripts**: hook `routeVoiceDeviceTranscript({ deviceId,
-transcript })` (group 23 will own the WSS) → `chat.input` on
-  `thread_speakers` with `source: { kind: 'voice-device', deviceId }`.
-
-### Reply routing
-
-When the host emits a `chat.message` (assistant role) on
-`thread_speakers` with a pending source, the server's
-ReplyRouter forwards back to the originating channel:
-
-- Voice device: `notify { channel: 'speakers', deviceId: source.deviceId }`
-
-Sources are consumed on first assistant reply.
-
 ### REST routes (auth)
 
 - `POST /api/auth/push/register { token }` — JWT-authed; binds an Expo

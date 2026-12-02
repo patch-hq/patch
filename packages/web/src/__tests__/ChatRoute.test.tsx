@@ -165,35 +165,6 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('composer')).toBeInTheDocument();
   });
 
-  it('shows a read-only mirror (no composer) for thread_speakers (spec/06 composer policy)', () => {
-    const chatId = 'thread_speakers';
-    useChatStore.getState().hydrate([
-      {
-        chatId,
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'speakers',
-        folder: 'speakers',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 0,
-      },
-    ]);
-    render(
-      <MemoryRouter initialEntries={[`/chats/${chatId}`]}>
-        <Routes>
-          <Route path="/chats/:chatId" element={<ChatRoute ws={null} />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-    expect(screen.getByTestId('composer-readonly')).toBeInTheDocument();
-    expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
-    expect(screen.getByTestId('composer-readonly').textContent).toContain('voice device');
-  });
-
   it('keeps the full composer for the Manager thread (spec/06 composer policy)', () => {
     useChatStore.getState().hydrate([
       {

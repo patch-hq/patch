@@ -891,7 +891,7 @@ export const api = {
     }),
   // spec/06 § Session rotation — manual trigger for a reserved special
   // thread: retire its Claude session and start fresh, seeded with a handoff
-  // digest. Refused server-side for anything that isn't Manager/Speakers.
+  // digest. Refused server-side for anything that isn't Manager.
   // `{carry: false}` is Clear (spec/06 § Bounded context): a fresh session with nothing carried.
   // Finished chats → the Manager: what is waiting and the last delivery (spec/06 § Finished chats).
   getManagerFinished: () => request<ManagerFinishedStatus>('/api/manager/finished'),

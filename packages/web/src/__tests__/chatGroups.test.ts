@@ -415,7 +415,6 @@ describe('chatsInProject', () => {
     const all = [
       row({ chatId: 'mine', folder: '~/p', lastUpdated: 300 }),
       row({ chatId: 'thread_manager', folder: '~/p', lastUpdated: 200 }),
-      row({ chatId: SPECIAL_THREAD_IDS.speakers, folder: '~/p', lastUpdated: 120 }),
       row({ chatId: 'elsewhere', folder: '~/other', lastUpdated: 100 }),
     ];
     expect(chatsInProject(all, '~/p', 'd1').map((c) => c.chatId)).toEqual(['mine']);
@@ -499,10 +498,10 @@ describe('groupChats — recentFolders seeded from the folder roster', () => {
     const chats: ChatRow[] = [];
     const roster = [{ folder: '~/proj', hostId: 'd1', lastUpdated: 5 }];
     expect(groupChats(chats, roster).recentFolders.map((f) => f.folder)).toEqual(['~/proj']);
-    // Manager/Speakers folders are filtered server-side, but the
+    // The Manager's folder is filtered server-side, but the
     // store's own special rows must not sneak one in either.
     const withSpecial = [
-      row({ chatId: SPECIAL_THREAD_IDS.speakers, folder: '~/speakers', lastUpdated: 99 }),
+      row({ chatId: SPECIAL_THREAD_IDS.manager, folder: '~/manager', lastUpdated: 99 }),
     ];
     expect(groupChats(withSpecial, roster).recentFolders.map((f) => f.folder)).toEqual(['~/proj']);
   });

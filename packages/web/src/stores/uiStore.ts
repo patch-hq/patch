@@ -748,7 +748,6 @@ interface UiState {
   pushSnoozeToast(title: string, subline: string | null, undo: () => void): void;
   codexSignInHost: string | null;
   setCodexSignInHost(hostId: string | null): void;
-  channelsOpen: boolean;
   /** Hidden section expanded? Collapsed by default (spec/04 § Hidden). */
   hiddenOpen: boolean;
   archivedOpen: boolean;
@@ -963,7 +962,6 @@ interface UiState {
   forgottenFolders: string[];
   /** Projects collapsed in the sidebar's Folders list, by full path (§4). */
   collapsedFolders: string[];
-  setChannelsOpen(v: boolean): void;
   setHiddenOpen(v: boolean): void;
   setArchivedOpen(v: boolean): void;
   setDeletedOpen(v: boolean): void;
@@ -1113,7 +1111,6 @@ const NO_LIFECYCLE_OPEN = {
 export const useUiStore = create<UiState>((set, get) => ({
   codexSignInHost: null,
   setCodexSignInHost: (hostId) => set({ codexSignInHost: hostId }),
-  channelsOpen: false,
   hiddenOpen: false,
   archivedOpen: false,
   deletedOpen: false,
@@ -1178,9 +1175,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   errors: [],
   confirmDialog: null,
   promptDialog: null,
-  setChannelsOpen(v) {
-    set({ channelsOpen: v });
-  },
   setArchivedOpen(v) {
     set(v ? { ...NO_LIFECYCLE_OPEN, archivedOpen: true } : { archivedOpen: false });
   },

@@ -430,31 +430,6 @@ describe('WS hub relay', () => {
     }
   });
 
-  it('rejects surface chat.input to read-only mirror threads (speakers)', async () => {
-    // spec/06 ## Composer policy: Speakers is a read-only mirror.
-    // A surface must not be able to inject a user turn there — the only valid
-    // ingress is the voice device (which bypasses this hub).
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(44));
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount({ keypair: user });
-    const h = await startServer({ registry });
-    try {
-      const client = await makeAuthedClient(h, user, 'srf-ro');
-      client.send({
-        type: 'chat.input',
-        chatId: 'thread_speakers',
-        message: 'typed from a desk',
-        localId: 'ro-2',
-      });
-      await new Promise((r) => setTimeout(r, 100));
-      const inputs = h.hostLink.sent.filter((s) => s.event.type === 'chat.input');
-      expect(inputs).toHaveLength(0);
-      await client.close();
-    } finally {
-      await h.close();
-    }
-  });
-
   it('forwards chat.input to the host link, INCLUDING redeliveries (host is the dedup authority)', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(11));
     const registry = Registry.load(dir);

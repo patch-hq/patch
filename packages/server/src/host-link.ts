@@ -559,7 +559,7 @@ export class InboundHostLink implements HostLink {
    */
   private handleHostFrame(event: WireEvent, hostId: string): 'taken' | string {
     if (this.opts.ingest.isForeignSpecialThread(event, hostId)) {
-      // The Manager and Speakers threads are the account's, and live on the host
+      // The Manager thread are the account's, and live on the host
       // running the Manager (spec/06 § Where special threads run). A copy a
       // different host still carries is not the account's thread: what it says
       // about one is not recorded.

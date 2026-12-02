@@ -101,27 +101,6 @@ test.describe('Sidebar section counts, icon row', () => {
     );
   });
 
-  test('Channels badges the rows it expands to, and the badge matches on expand', async ({
-    page,
-  }) => {
-    await stubCounts(page);
-    await page.goto(HARNESS);
-
-    const badge = page.getByTestId('channels-count');
-    await expect(badge).toBeVisible();
-    const claimed = Number(await badge.innerText());
-    expect(claimed).toBeGreaterThan(0);
-
-    // Channels needs no server total: it is a fixed pair of links that render
-    // whether or not a chat backs them. Opening it must produce exactly what
-    // the badge promised.
-    await page.getByTestId('channels-toggle').click();
-    await expect(page.getByTestId('channels-list')).toBeVisible();
-    expect(await page.locator('[data-testid^="channel-row-"]').count()).toBe(claimed);
-    // And the number does not change on expand.
-    await expect(badge).toHaveText(String(claimed));
-  });
-
   test('the count refreshes when a chat is archived, without a reload', async ({ page }) => {
     // Freshness is the point: a total fetched once at boot is wrong the moment
     // the user archives anything, and a stale tooltip is worse than none because it

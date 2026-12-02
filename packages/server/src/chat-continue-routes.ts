@@ -69,13 +69,12 @@ export function registerChatContinueRoutes(
       return { status: 404, body: { error: 'chat_not_found', message: `no chat ${chatId}` } };
     }
     if (isReservedSpecialThread(chatId)) {
-      // The Manager and Speakers change home and model in place (spec/06).
+      // The Manager change home and model in place (spec/06).
       return {
         status: 400,
         body: {
           error: 'special_thread',
-          message:
-            'The Manager and Speakers continue in place; change their home or model in Settings',
+          message: 'The Manager continue in place; change their home or model in Settings',
         },
       };
     }

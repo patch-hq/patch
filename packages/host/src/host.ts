@@ -148,7 +148,7 @@ export interface HostDescriptionInput {
   agentToolGroupsOff: ToolGroup[];
   /** The tools each MCP server offered when last read, by server name. */
   mcpTools: Record<string, McpServerTools>;
-  /** Always true now: the shipped Manager/Speakers CLAUDE.md always loads. */
+  /** Always true now: the shipped Manager CLAUDE.md always loads. */
   harnessClaudeMdEnabled: boolean;
   /** Why this host's server link last dropped (`host.host.lastDisconnect`). */
   lastDisconnect?: LinkDrop | undefined;

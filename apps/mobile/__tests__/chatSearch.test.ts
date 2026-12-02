@@ -114,7 +114,6 @@ describe('sectionOf / sectionLabel', () => {
   it('places a row in the section the list draws it under', () => {
     const now = 1000;
     expect(sectionOf(chat({ chatId: 'thread_manager' }), now)).toBe('manager');
-    expect(sectionOf(chat({ chatId: 'thread_speakers' }), now)).toBe('channels');
     expect(sectionOf(chat({ chatId: 'a', status: 'archived', pinned: true }), now)).toBe(
       'archived',
     );
@@ -134,7 +133,6 @@ describe('sectionOf / sectionLabel', () => {
 
   it('labels each section, a folder by its basename', () => {
     expect(sectionLabel({ section: 'manager', folder: '' })).toBe('Manager');
-    expect(sectionLabel({ section: 'channels', folder: '' })).toBe('Channels');
     expect(sectionLabel({ section: 'pinned', folder: '' })).toBe('Pinned');
     expect(sectionLabel({ section: 'snoozed', folder: '' })).toBe('Snoozed');
     expect(sectionLabel({ section: 'hidden', folder: '' })).toBe('Hidden');

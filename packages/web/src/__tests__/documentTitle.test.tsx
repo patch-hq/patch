@@ -70,11 +70,8 @@ describe('documentTitleFor (pure derivation)', () => {
     expect(documentTitleFor(null, undefined)).toBe('patch');
   });
 
-  it('falls back to plain "patch" for every special thread, regardless of its folder', () => {
+  it('falls back to plain "patch" for the special thread, regardless of its folder', () => {
     expect(documentTitleFor(SPECIAL_THREAD_IDS.manager, '/home/tom/.patch/threads/manager')).toBe(
-      'patch',
-    );
-    expect(documentTitleFor(SPECIAL_THREAD_IDS.speakers, '/home/tom/.patch/threads/speakers')).toBe(
       'patch',
     );
   });

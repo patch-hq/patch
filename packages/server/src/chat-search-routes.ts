@@ -72,7 +72,6 @@ function sectionOf(
   now: number,
 ): ChatSearchSection {
   if (chat.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
-  if (chat.chatId === SPECIAL_THREAD_IDS.speakers) return 'channels';
   if (chat.status === 'archived') return 'archived';
   if (chat.hidden) return 'hidden';
   if (chat.status === 'active' && chat.snoozedUntil !== null && chat.snoozedUntil > now) {

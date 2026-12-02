@@ -1,4 +1,4 @@
-// Chats tab (spec/15 ## Chats tab) — header, ManagerRow and ChannelRow. Pins:
+// Chats tab (spec/15 ## Chats tab) — header and ManagerRow. Pins:
 //   - the slim header: wordmark, a connection dot coloured by the WS link
 //     (none while first connecting), a search button — one fixed 44dp row
 //   - no "Manager" section header over the Manager row
@@ -310,113 +310,6 @@ describe('ChatsScreen — ManagerRow', () => {
     expect(startCallSpy).toHaveBeenCalledWith('thread_manager');
     actSync(() => findHost(r.root, byLabel('Hands-free with Manager')).props.onPress());
     expect(startVoiceCallSpy).toHaveBeenLastCalledWith('thread_manager', 'hands-free');
-  });
-});
-
-describe('ChatsScreen — ChannelRow', () => {
-  it('labels a Speakers row "Speakers" when unnamed, with a read-only badge', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'thread_speakers',
-        name: null,
-        folder: '',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        lastUpdated: 1,
-      },
-    ]);
-    const r = renderRN(<ChatsScreen />);
-    expect(hasText(r.root, 'Speakers')).toBe(true);
-    expect(hasText(r.root, 'read-only')).toBe(true);
-  });
-
-  it('shows a custom name when set', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'thread_speakers',
-        name: 'Kitchen speaker',
-        folder: '',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        lastUpdated: 1,
-      },
-    ]);
-    const r = renderRN(<ChatsScreen />);
-    expect(hasText(r.root, 'Kitchen speaker')).toBe(true);
-  });
-
-  it('tap pushes to the channel chat detail route', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'thread_speakers',
-        name: null,
-        folder: '',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        lastUpdated: 1,
-      },
-    ]);
-    const r = renderRN(<ChatsScreen />);
-    findHost(r.root, byLabel('Open channel Speakers')).props.onPress();
-    expect(routerMock.push).toHaveBeenCalledWith('/chats/thread_speakers');
-  });
-});
-
-describe('ChatsScreen — Channels section (empty state + collapse toggle)', () => {
-  it('starts closed, with no empty state, when no channel chats are hydrated', () => {
-    const r = renderRN(<ChatsScreen />);
-    expect(hasText(r.root, 'Channels ▸')).toBe(true);
-    expect(hasText(r.root, 'No channels yet')).toBe(false);
-  });
-
-  it('opening the empty Channels section shows the channels empty state', () => {
-    const r = renderRN(<ChatsScreen />);
-    const header = findAllHost(r.root, byType('Pressable')).find((p) => hasText(p, 'Channels'))!;
-    actSync(() => header.props.onPress());
-    expect(hasText(r.root, 'Channels ▾')).toBe(true);
-    expect(hasText(r.root, 'No channels yet')).toBe(true);
-  });
-
-  it('opens by default once a channel chat exists', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'thread_speakers',
-        name: null,
-        folder: '',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        lastUpdated: 1,
-      },
-    ]);
-    const r = renderRN(<ChatsScreen />);
-    expect(hasText(r.root, 'Channels ▾')).toBe(true);
-  });
-
-  it('collapsing the Channels header hides the empty state, expanding again shows it', () => {
-    const r = renderRN(<ChatsScreen />);
-    actSync(() =>
-      findAllHost(r.root, byType('Pressable'))
-        .find((p) => hasText(p, 'Channels'))!
-        .props.onPress(),
-    );
-    // The header row is a Pressable wrapping the "Channels ▾/▸" Text — pick it
-    // out by its text content rather than index (there are several headers).
-    const headerPressable = (): ReturnType<typeof findHost> =>
-      findAllHost(r.root, byType('Pressable')).find((p) => hasText(p, 'Channels'))!;
-    actSync(() => headerPressable().props.onPress());
-    expect(hasText(r.root, 'Channels ▸')).toBe(true);
-    expect(hasText(r.root, 'No channels yet')).toBe(false);
-    actSync(() => headerPressable().props.onPress());
-    expect(hasText(r.root, 'Channels ▾')).toBe(true);
-    expect(hasText(r.root, 'No channels yet')).toBe(true);
   });
 });
 

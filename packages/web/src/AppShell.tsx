@@ -142,7 +142,6 @@ export function AppShell(): JSX.Element {
   const sidebarMini = useUiStore((s) => s.sidebarMini);
   const setSidebarWidth = useUiStore((s) => s.setSidebarWidth);
   const resetSidebarWidth = useUiStore((s) => s.resetSidebarWidth);
-  const setChannelsOpen = useUiStore((s) => s.setChannelsOpen);
   const setArchivedOpen = useUiStore((s) => s.setArchivedOpen);
   const setCheatSheetOpen = useUiStore((s) => s.setCheatSheetOpen);
   const navigate = useNavigate();
@@ -586,10 +585,6 @@ export function AppShell(): JSX.Element {
           ui.setZenMode(!ui.zenMode);
         }
       },
-      onToggleChannels: () => {
-        const cur = useUiStore.getState().channelsOpen;
-        setChannelsOpen(!cur);
-      },
       onToggleArchived: () => {
         const cur = useUiStore.getState().archivedOpen;
         setArchivedOpen(!cur);
@@ -882,11 +877,7 @@ function navigateFolder(
 ): void {
   const chats = Object.values(useChatStore.getState().chats).filter(
     (c) =>
-      c.status !== 'archived' &&
-      !c.pinned &&
-      c.chatId !== SPECIAL_THREAD_IDS.manager &&
-      c.chatId !== SPECIAL_THREAD_IDS.speakers &&
-      c.folder,
+      c.status !== 'archived' && !c.pinned && c.chatId !== SPECIAL_THREAD_IDS.manager && c.folder,
   );
   if (chats.length === 0) return;
   const byFolder = new Map<string, typeof chats>();

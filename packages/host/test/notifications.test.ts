@@ -1,15 +1,8 @@
-// Group 11 — host side: special-thread bootstrap, broadcast sidecar,
-// patch_notify + patch_call UDS endpoints, system-reminder injection.
+// Group 11 — host side: special-thread bootstrap,
+// patch_notify + patch_call UDS endpoints.
 
 import { describe, it, expect } from 'vitest';
-import {
-  mkdtempSync,
-  mkdirSync,
-  existsSync,
-  readFileSync,
-  writeFileSync,
-  appendFileSync,
-} from 'node:fs';
+import { mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -19,17 +12,7 @@ import { buildControl } from '../src/control.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import {
-  ensureSpecialThreads,
-  appendBroadcast,
-  readPendingBroadcasts,
-  flushBroadcasts,
-  buildBroadcastNote,
-  specialThreadFolder,
-  broadcastSidecarPath,
-  threadForChannel,
-  isBroadcastSelfLoop,
-} from '../src/specialThreads.js';
+import { ensureSpecialThreads, specialThreadFolder } from '../src/specialThreads.js';
 
 // The control socket is gated as a whole (spec/02 § Control IPC): every
 // route but /healthz needs the host's local key.
@@ -71,7 +54,7 @@ describe('special threads — bootstrap', () => {
       logger: silent,
       permissionModeDefault: 'auto',
     });
-    for (const id of ['thread_manager', 'thread_speakers']) {
+    for (const id of ['thread_manager']) {
       const folder = specialThreadFolder(cwd, id as 'thread_manager');
       expect(existsSync(folder)).toBe(true);
       const claude = join(folder, 'CLAUDE.md');
@@ -107,139 +90,15 @@ describe('special threads — bootstrap', () => {
   });
 });
 
-describe('broadcast sidecar', () => {
-  it('append → read → flush round trip', () => {
-    const { cwd, metaStore, daemon } = setup();
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => 1_700_000_000_000,
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
-    appendBroadcast(cwd, 'thread_speakers', {
-      ts: 1_700_000_000_000,
-      sourceChatName: 'bus-watch',
-      message: 'bus arriving in 8 min',
-    });
-    appendBroadcast(cwd, 'thread_speakers', {
-      ts: 1_700_000_001_000,
-      sourceChatName: 'washing-host',
-      message: 'washing host done',
-    });
-    const entries = readPendingBroadcasts(cwd, 'thread_speakers');
-    expect(entries).toHaveLength(2);
-    expect(entries[0]?.sourceChatName).toBe('bus-watch');
-    flushBroadcasts(cwd, 'thread_speakers');
-    expect(readPendingBroadcasts(cwd, 'thread_speakers')).toHaveLength(0);
-  });
-
-  it('a torn last line (crash mid-write) does not swallow the next broadcast', () => {
-    const { cwd, metaStore, daemon } = setup();
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => 1_700_000_000_000,
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
-    appendBroadcast(cwd, 'thread_speakers', { ts: 1, sourceChatName: 'a', message: 'one' });
-    appendFileSync(broadcastSidecarPath(cwd, 'thread_speakers'), '{"ts":2,"sourceChat');
-    appendBroadcast(cwd, 'thread_speakers', { ts: 3, sourceChatName: 'a', message: 'three' });
-    expect(readPendingBroadcasts(cwd, 'thread_speakers').map((e) => e.message)).toEqual([
-      'one',
-      'three',
-    ]);
-  });
-
-  it('builds a labelled note with relative timestamps', () => {
-    const now = 1_700_000_300_000;
-    const block = buildBroadcastNote(
-      [
-        { ts: 1_700_000_000_000, sourceChatName: 'bus-watch', message: 'bus arriving in 8 min' },
-        { ts: 1_700_000_240_000, sourceChatName: 'washer', message: 'washing done' },
-      ],
-      now,
-    );
-    expect(block).toContain('[Note: Broadcast digest]');
-    expect(block).not.toContain('system-reminder');
-    expect(block).toContain('bus-watch');
-    expect(block).toContain('5 min ago');
-    expect(block).toContain('1 min ago');
-  });
-
-  it('returns null when no broadcasts pending', () => {
-    expect(buildBroadcastNote([], Date.now())).toBeNull();
-  });
-
-  it('caps the sidecar at 10k chars, truncating oldest first (spec/09 ## Cap)', () => {
-    const { cwd, metaStore, daemon } = setup();
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => 1_700_000_000_000,
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
-    // ~1k chars each; 15 entries ≈ 15k > 10k cap.
-    const big = 'x'.repeat(1000);
-    for (let i = 0; i < 15; i++) {
-      appendBroadcast(cwd, 'thread_speakers', {
-        ts: 1_700_000_000_000 + i,
-        sourceChatName: `chat-${i}`,
-        message: `${i}-${big}`,
-      });
-    }
-    const entries = readPendingBroadcasts(cwd, 'thread_speakers');
-    // Oldest dropped first: the surviving set must fit under the cap and the
-    // newest entry must always be retained.
-    const totalChars = entries.reduce(
-      (s, e) => s + e.message.length + e.sourceChatName.length + 32,
-      0,
-    );
-    expect(totalChars).toBeLessThanOrEqual(10_000);
-    expect(entries.length).toBeLessThan(15);
-    // Newest survives, oldest dropped.
-    expect(entries[entries.length - 1]?.sourceChatName).toBe('chat-14');
-    expect(entries.find((e) => e.sourceChatName === 'chat-0')).toBeUndefined();
-  });
-});
-
-describe('threadForChannel', () => {
-  it('maps speakers to its thread, push/desktop to null', () => {
-    expect(threadForChannel('speakers')).toBe('thread_speakers');
-    expect(threadForChannel('push')).toBeNull();
-    expect(threadForChannel('desktop')).toBeNull();
-  });
-});
-
-describe('isBroadcastSelfLoop (group 12 DX-1)', () => {
-  it('flags same-channel broadcasts from the mediating thread', () => {
-    expect(isBroadcastSelfLoop('speakers', 'thread_speakers')).toBe(true);
-  });
-  it('does NOT flag broadcasts from a normal chat to any channel', () => {
-    expect(isBroadcastSelfLoop('speakers', 'chat-abc')).toBe(false);
-  });
-  it('returns false for channels with no mediating thread', () => {
-    expect(isBroadcastSelfLoop('push', 'thread_speakers')).toBe(false);
-    expect(isBroadcastSelfLoop('desktop', 'thread_speakers')).toBe(false);
-  });
-});
-
 describe('UDS /internal/notify', () => {
   it('emits a notify wire event when caller chat exists', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    const broadcasts: { channel: string; message: string; sourceChatId: string }[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
       jobs,
       emitWire: (e) => upstream.push(e),
-      onBroadcast: (entry) => broadcasts.push(entry),
     });
     try {
       const res = await app.inject({
@@ -257,8 +116,6 @@ describe('UDS /internal/notify', () => {
         channel: 'speakers',
         message: 'bus delayed',
       });
-      expect(broadcasts).toHaveLength(1);
-      expect(broadcasts[0]).toMatchObject({ channel: 'speakers', sourceChatId: chatId });
     } finally {
       await app.close();
     }
@@ -497,126 +354,5 @@ describe('UDS /internal/call', () => {
     } finally {
       await app.close();
     }
-  });
-});
-
-describe('preprocessInput injects the broadcast note on next user reply', () => {
-  it('on thread_speakers a pending broadcast is prepended once and then flushed', async () => {
-    const { home, cwd, sdk, events } = setup();
-    const captured: string[] = [];
-    const metaStore = createMetaStore(home);
-    const daemon = new Daemon({
-      hostId: 'd1',
-      metaStore,
-      sdkBackend: {
-        run: async function* (opts) {
-          captured.push(opts.prompt);
-          yield { type: 'assistant', content: 'ok', sessionId: 'S' };
-          yield { type: 'result', sessionId: 'S' };
-        },
-      },
-      oauthAccessToken: 'x',
-      emit: (e) => events.push(e),
-      logger: silent,
-      now: () => 1_700_000_500_000,
-      preprocessInput: (req) => {
-        if (req.chatId !== 'thread_speakers') return undefined;
-        const entries = readPendingBroadcasts(cwd, 'thread_speakers');
-        const block = buildBroadcastNote(entries, 1_700_000_500_000);
-        if (!block) return undefined;
-        return block + req.message;
-      },
-      onTurnCommitted: (chatId) => {
-        if (chatId === 'thread_speakers') flushBroadcasts(cwd, 'thread_speakers');
-      },
-    });
-    void sdk;
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => 1_700_000_000_000,
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
-    appendBroadcast(cwd, 'thread_speakers', {
-      ts: 1_700_000_400_000,
-      sourceChatName: 'bus-watch',
-      message: 'bus delayed',
-    });
-    await daemon.sendInput({
-      chatId: 'thread_speakers',
-      message: 'snooze 10 min',
-      localId: 'l1',
-    });
-    expect(captured[0]).toContain('[Note: Broadcast digest]');
-    expect(captured[0]).toContain('bus-watch');
-    expect(captured[0]).toContain('snooze 10 min');
-    // Flushed: a second turn with no new broadcasts gets no reminder block.
-    await daemon.sendInput({
-      chatId: 'thread_speakers',
-      message: 'thanks',
-      localId: 'l2',
-    });
-    expect(captured[1]).toBe('thanks');
-    expect(existsSync(broadcastSidecarPath(cwd, 'thread_speakers'))).toBe(true);
-    expect(readPendingBroadcasts(cwd, 'thread_speakers')).toHaveLength(0);
-  });
-
-  it('does NOT flush the sidecar when the agent invocation FAILS (spec/09 ## Flush)', async () => {
-    const { home, cwd, events } = setup();
-    const metaStore = createMetaStore(home);
-    const daemon = new Daemon({
-      hostId: 'd1',
-      metaStore,
-      // SDK backend that throws — simulates a network drop / SDK error so the
-      // turn never commits a response.
-      sdkBackend: {
-        run: async function* () {
-          throw new Error('simulated SDK failure');
-          yield { type: 'assistant', content: 'unreachable', sessionId: 'S' };
-        },
-      },
-      oauthAccessToken: 'x',
-      emit: (e) => events.push(e),
-      logger: silent,
-      now: () => 1_700_000_500_000,
-      preprocessInput: (req) => {
-        if (req.chatId !== 'thread_speakers') return undefined;
-        const entries = readPendingBroadcasts(cwd, 'thread_speakers');
-        const block = buildBroadcastNote(entries, 1_700_000_500_000);
-        if (!block) return undefined;
-        return block + req.message;
-      },
-      onTurnCommitted: (chatId) => {
-        if (chatId === 'thread_speakers') flushBroadcasts(cwd, 'thread_speakers');
-      },
-    });
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => 1_700_000_000_000,
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
-    appendBroadcast(cwd, 'thread_speakers', {
-      ts: 1_700_000_400_000,
-      sourceChatName: 'bus-watch',
-      message: 'bus delayed',
-    });
-    // The SDK throws; runQuery catches it and marks the chat errored. The
-    // broadcast must persist for the next attempt — NOT be flushed.
-    await daemon.sendInput({
-      chatId: 'thread_speakers',
-      message: 'snooze 10 min',
-      localId: 'fail-1',
-    });
-    // Turn errored — verify the chat is in the errored state.
-    expect(daemon.chatState.get('thread_speakers')?.activity).toBe('errored');
-    // Sidecar still holds the broadcast (NOT flushed on failure).
-    const pending = readPendingBroadcasts(cwd, 'thread_speakers');
-    expect(pending).toHaveLength(1);
-    expect(pending[0]?.message).toBe('bus delayed');
   });
 });

@@ -51,7 +51,7 @@ export type HookPrompt = z.infer<typeof HookPrompt>;
  * Which chats a hook applies to (spec/20-hooks.md § Gate) — the structural
  * half, matched before the hook ever runs. `hosts` / `folders` / `chatIds`
  * are each an optional allow-list: null/absent means no restriction on that
- * axis. `specialThreads` decides whether Manager/Speakers are in
+ * axis. `specialThreads` decides whether Manager are in
  * scope at all — absent/false means ordinary chats only, true means special
  * threads only. `filter` is the same JSONata shape a job's filter is
  * (spec/08 § Filter), evaluated against `{ payload, now }`.

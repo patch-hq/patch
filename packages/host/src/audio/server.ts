@@ -338,8 +338,8 @@ export interface AudioServerOptions {
    * Fired when a physical voice-device session (surfaceKind === 'device')
    * opens (`active: true`) or closes (`active: false`). The host wires this
    * to emit a `device.session` wire event so surfaces can show the "mid-session"
-   * pill on the Speakers row (spec/14 ## Sidebar, spec/16 voice device). Not
-   * fired for app surfaces (web/desktop/mobile) — those are not Speakers devices.
+   * pill on the voice device (spec/16). Not
+   * fired for app surfaces (web/desktop/mobile) — those are not voice devices.
    */
   onDeviceSession?: (deviceId: string, active: boolean) => void;
   /**
@@ -1033,7 +1033,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           return;
         }
         // spec/16: a `device` session must carry the originating deviceId so
-        // the Speakers turn can be tagged + TTS routed back to it.
+        // the turn can be tagged + TTS routed back to it.
         const couplingError = validateDeviceIdCoupling(start);
         if (couplingError !== null) {
           rejectConn(ws, 'invalid_frame', couplingError);
@@ -1796,8 +1796,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         }
         if (isAppCall) opts.onCallStarted?.(sessionInit);
         if (callSwitched) opts.onCallSwitched?.(start.chatId);
-        // spec/14 ## Sidebar — a live device session lights the Speakers-row
-        // pill on every surface. `validateDeviceIdCoupling` above guarantees a
+        // a live device session is announced to every surface. `validateDeviceIdCoupling` above guarantees a
         // `device` session carries a deviceId.
         if (start.surfaceKind === 'device' && start.deviceId !== undefined) {
           opts.onDeviceSession?.(start.deviceId, true);

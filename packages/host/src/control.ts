@@ -340,16 +340,6 @@ export interface BuildOptions {
     err?: string;
   }) => void;
   /**
-   * Sidecar hook (group 11): called when patch_notify is invoked. The host
-   * mounts this to append broadcast log entries on the relevant special
-   * thread (speakers).
-   */
-  onBroadcast?: (entry: {
-    channel: 'push' | 'desktop' | 'speakers';
-    message: string;
-    sourceChatId: string;
-  }) => void;
-  /**
    * Invoked by POST /stop (spec/02-host.md Control IPC). Shuts the host
    * process down. When unset the endpoint 503s — the in-process test harness
    * has nothing to stop.
@@ -1511,7 +1501,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   );
 
   // POST /chats/:id/disable — turn a special thread on/off over the local UDS.
-  // spec/06 § Disabled: the real "off" switch for Manager/Speakers,
+  // spec/06 § Disabled: the real "off" switch for Manager,
   // since `setArchived` refuses them. Body `{disabled?: boolean}` (defaults
   // to true, matching /archive's default-to-true shape).
   app.post<{ Params: { id: string }; Body: { disabled?: boolean } | undefined }>(
@@ -4326,15 +4316,6 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
           : {}),
       };
       opts.emitWire(event);
-    }
-    // Per spec/06 + spec/09 broadcast sidecar:
-    // when a non-thread chat fires patch_notify on a thread channel, the
-    // message is appended to the special thread's broadcasts.jsonl.
-    // Only a notify that NAMED a thread-mediated channel belongs in that
-    // thread's broadcast log. A routed one did not choose speakers,
-    // so it is not context for that thread.
-    if (opts.onBroadcast && channel !== undefined) {
-      opts.onBroadcast({ channel, message, sourceChatId: callerChatId });
     }
     // A speakers notify needs nothing more here: the server speaks it on a
     // connected voice device, or pushes it (spec/09 § speakers, spec/16).

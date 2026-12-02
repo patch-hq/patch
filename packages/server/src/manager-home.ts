@@ -2,7 +2,7 @@
 //
 // The user chooses the home; it never moves by itself. A change is a visible
 // handover: the new home continues every special thread's record from the
-// server's high-water mark for it (Speakers as well as the Manager), and the thread's recent conversation reaches its fresh
+// server's high-water mark for it (the Manager), and the thread's recent conversation reaches its fresh
 // provider session only as an ordinary message the user has seen and approved.
 
 import { headCodePoints, tailCodePoints, SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';

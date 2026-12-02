@@ -41,7 +41,6 @@ export type ActionId =
   | 'prevFolder'
   | 'nextFolder'
   | 'jumpManager'
-  | 'toggleChannels'
   | 'jumpUnread'
   | 'toggleArchived'
   | 'archiveCurrent'
@@ -115,7 +114,6 @@ export const ACTIONS: ActionDef[] = [
   def('historyBack', 'Back through the navigation history', '⌘←'),
   def('historyForward', 'Forward through the navigation history', '⌘→'),
   def('jumpManager', 'Jump to Manager', '⌘1'),
-  def('toggleChannels', 'Toggle Channels', '⌘2'),
   def('jumpUnread', 'Jump to oldest unread chat', '⌘J'),
   def('archiveCurrent', 'Archive current chat', '⌘⌥A'),
   def('toggleArchived', 'Toggle archived view', '⌘⇧A'),
