@@ -1149,7 +1149,7 @@ describe('shared settings routes', () => {
         built.app.inject({ method: 'PATCH', url: '/api/settings', headers: auth, payload });
       const before = await built.app.inject({ method: 'GET', url: '/api/settings', headers: auth });
       expect(before.json().preferences).toMatchObject({
-        smallJobModels: ['claude-haiku-4-5-20251001', 'claude-sonnet-4-5'],
+        smallJobModels: ['claude-haiku-5-5', 'claude-sonnet-5-5'],
         voiceConfig: { speechToText: 'groq' },
       });
       const voiceConfig = (before.json() as { preferences: { voiceConfig: object } }).preferences
