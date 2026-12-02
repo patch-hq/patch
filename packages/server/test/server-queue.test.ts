@@ -2,14 +2,14 @@
 // arrive behind a running turn wait on the server, which decides when each one
 // reaches the agent.
 
-import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatInputEvent, WireEvent } from '@patch/wire';
 import { ChatRegistry } from '../src/chat-registry.js';
-import { ServerQueue, RELEASE_GUARD_MS } from '../src/server-queue.js';
+import { ServerQueue } from '../src/server-queue.js';
 import { createHostFacts } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
