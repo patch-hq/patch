@@ -51,6 +51,9 @@ test.describe('an emptied composer is not a draft', () => {
   test('a new chat typed into and emptied loses its sidebar row', async ({ page }) => {
     await page.goto(HARNESS);
     await page.getByTestId('new-chat-fab').click();
+    // The page opens on the Manager, whose own composer is already there: wait for
+    // the new chat's screen so the text goes into its composer, not the Manager's.
+    await expect(page.getByTestId('new-chat-main')).toBeVisible();
     await expect(page.getByTestId('composer-input')).toBeVisible();
 
     await page.getByTestId('composer-input').fill('a new chat I am not going to send');
