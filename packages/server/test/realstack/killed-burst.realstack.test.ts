@@ -22,23 +22,37 @@ for (const delayMs of [300, 500, 700, 900, 1100, 1400]) {
       await sleep(delayMs);
       await st.killHost();
       await st.startHost();
-      await until('every message answered', 120_000, () =>
+      // A turn whose process died with the host reads Interrupted (spec/12); the
+      // person presses Continue once, and that is the only thing that moves it.
+      const continued = new Set<string>();
+      const answered = (): boolean =>
         chats.every(({ s, chat }, i) =>
           [`first-${i}`, `second-${i}`].every((t) =>
             s.frames('chat.message', chat).some((m) => m.content === `reply: ${t}`),
           ),
-        ),
-      );
+        );
+      await until('every message answered', 120_000, () => {
+        for (const { s, chat } of chats) {
+          if (s.status(chat) === 'interrupted' && !continued.has(chat)) {
+            continued.add(chat);
+            s.pressContinue(chat);
+          }
+        }
+        return answered();
+      });
+      c.note('chats that read Interrupted and were continued', continued.size);
       for (const { s, chat } of chats) await waitStatus(s, chat, 'idle', 60_000);
       for (const [i, { s, chat }] of chats.entries()) {
         const page = await s.history(chat);
         c.note(`record ${i}`, messages(page.entries));
         expect(userCount(page.entries, `first-${i}`), `first-${i} once`).toBe(1);
         expect(userCount(page.entries, `second-${i}`), `second-${i} once`).toBe(1);
-        const replies = page.entries.filter(
-          (e) => e['type'] === 'chat.message' && e['role'] === 'assistant',
-        );
-        expect(replies, `chat ${i}: two replies`).toHaveLength(2);
+        for (const t of [`first-${i}`, `second-${i}`]) {
+          const replies = page.entries.filter(
+            (e) => e['type'] === 'chat.message' && e['content'] === `reply: ${t}`,
+          );
+          expect(replies, `chat ${i}: one reply to ${t}`).toHaveLength(1);
+        }
       }
     },
   );
