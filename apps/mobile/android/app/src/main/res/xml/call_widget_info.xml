@@ -8,4 +8,6 @@
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:initialLayout="@layout/call_widget"
+    android:previewLayout="@layout/call_widget"
+    android:previewImage="@drawable/call_widget_preview"
     android:description="@string/call_widget_label" />
