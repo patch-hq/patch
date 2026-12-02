@@ -7531,6 +7531,20 @@ export class Daemon {
       seen = new Set(this.chatLog.localIds(req.chatId));
       this.seenLocalIds.set(req.chatId, seen);
     }
+    // A re-delivery of a turn this host already holds — queued, or running — is
+    // the same turn arriving by two roads (the server's inbox and the restart's
+    // own re-send); it runs once.
+    if (
+      req.redeliver &&
+      (this.turnQueues.get(req.chatId)?.some((q) => q.localId === req.localId) ||
+        this.runningTurn.get(req.chatId)?.localId === req.localId)
+    ) {
+      this.opts.logger.info(
+        { chatId: req.chatId, localId: req.localId },
+        'redelivery of a turn already held: not run a second time',
+      );
+      return;
+    }
     if (seen.has(req.localId) && !req.redeliver) {
       // spec/12 § Guaranteed input delivery — a duplicate is a REDELIVERY (the
       // surface's pending-timeout retry, or a reconnect flush). Re-emit the ack
