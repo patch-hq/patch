@@ -50,5 +50,14 @@ export const TtsVoiceList = z.union([
 export type TtsVoiceList = z.infer<typeof TtsVoiceList>;
 
 /** Every engine's voice list as a host reports it; an engine it cannot list is absent. */
-export const HostTtsVoices = z.record(TtsBackendId, TtsVoiceList);
-export type HostTtsVoices = z.infer<typeof HostTtsVoices>;
+// An engine this build does not know is dropped, not an error: a newer host
+// adds engines, and an older reader that rejected the whole list was dropped
+// from the server (Deepgram, #1485).
+export const HostTtsVoices = z.preprocess(
+  (raw) =>
+    raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      ? Object.fromEntries(Object.entries(raw).filter(([id]) => TtsBackendId.safeParse(id).success))
+      : raw,
+  z.record(TtsBackendId, TtsVoiceList),
+);
+export type HostTtsVoices = z.output<typeof HostTtsVoices>;
