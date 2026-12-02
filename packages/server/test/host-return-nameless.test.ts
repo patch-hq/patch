@@ -90,7 +90,16 @@ describe('a host with no name returns from an outage', () => {
           }
         });
         await open(ws);
-        ws.send(encode({ type: 'hello', clientType: 'host', clientVersion: '1', auth: key }));
+        ws.send(
+          encode({
+            type: 'hello',
+            clientType: 'host',
+            clientVersion: '1',
+            auth: key,
+            protocol: 2,
+            outboxEpoch: 'test',
+          }),
+        );
         return { ws, frames };
       };
       const first = await connectHost();
