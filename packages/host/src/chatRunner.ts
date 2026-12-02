@@ -4038,6 +4038,7 @@ export class Daemon {
           }),
         );
       },
+      turnWasLogged: (chatId, localId) => this.chatLog.localIds(chatId).has(localId),
       cutOffWithoutOwedTurn: (chatId) => this.owed.markInterrupted(chatId),
     };
     return this.restartHost;
