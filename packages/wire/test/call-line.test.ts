@@ -636,3 +636,17 @@ describe('the session the call ends', () => {
     expect(line.sessionId).toBe('s2');
   });
 });
+
+describe('what the notification says about the line', () => {
+  test('says Lost contact over Connecting, and nothing when live or paused', async () => {
+    const { lineStatusText } = await import('../src/call-line.js');
+    expect(lineStatusText({ paused: false, reconnecting: false, connecting: false })).toBeNull();
+    expect(lineStatusText({ paused: false, reconnecting: false, connecting: true })).toBe(
+      'Connecting…',
+    );
+    expect(lineStatusText({ paused: false, reconnecting: true, connecting: true })).toBe(
+      'Lost contact',
+    );
+    expect(lineStatusText({ paused: true, reconnecting: true, connecting: true })).toBeNull();
+  });
+});

@@ -6,12 +6,20 @@ package dev.patchhq.app
  * CallStyle draws the timer, so the body only carries what the call adds.
  */
 object CallNotificationText {
-  /** Mode (when not a plain call) and cost, joined; null when there is nothing to add. A paused call has no cost running. */
-  fun body(mode: String, paused: Boolean, cost: String?): String? =
-    listOfNotNull(
-        if (paused) "Paused" else if (mode == "hands-free") "Hands-free" else null,
-        cost?.takeIf { !paused && it.isNotBlank() },
-      )
+  /**
+   * What the line is doing when it is not simply live (`line`: "Connecting…",
+   * "Lost contact"), the mode (when not a plain call) and the cost, joined;
+   * null when there is nothing to add. A paused call says only that: it has no
+   * line and no cost running.
+   */
+  fun body(mode: String, paused: Boolean, line: String?, cost: String?): String? =
+    (if (paused) listOf("Paused")
+      else
+        listOfNotNull(
+          line?.takeIf { it.isNotBlank() },
+          if (mode == "hands-free") "Hands-free" else null,
+          cost?.takeIf { it.isNotBlank() },
+        ))
       .joinToString(" · ")
       .takeIf { it.isNotEmpty() }
 

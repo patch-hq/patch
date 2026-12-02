@@ -15,6 +15,7 @@ const CALL = {
   muted: false,
   paused: false,
   cost: null,
+  line: null,
   sessionId: 'sess-1',
 };
 
@@ -65,7 +66,14 @@ describe('a call on a screen', () => {
       paused: false,
       transientFocus: false,
       cost: null,
+      line: null,
     });
+    // Lost contact is said on the notification.
+    h.onMessage(report({ ...CALL, line: 'Lost contact' }));
+    expect(deps.update).toHaveBeenLastCalledWith(
+      'c1',
+      expect.objectContaining({ line: 'Lost contact' }),
+    );
     // Paused stays on the notification, reading Paused.
     h.onMessage(report({ ...CALL, paused: true }));
     expect(deps.update).toHaveBeenLastCalledWith('c1', expect.objectContaining({ paused: true }));

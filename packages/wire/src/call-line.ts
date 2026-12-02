@@ -518,3 +518,19 @@ export class CallLine {
     this.clear('silenceTimer');
   }
 }
+
+/**
+ * What a call's notification says about its line when it is not simply live:
+ * the same words as the call bar (`Connecting…`, `Lost contact`). Null when
+ * the line is live, or the call is paused (which says so itself).
+ */
+export function lineStatusText(line: {
+  paused: boolean;
+  reconnecting: boolean;
+  connecting: boolean;
+}): string | null {
+  if (line.paused) return null;
+  if (line.reconnecting) return 'Lost contact';
+  if (line.connecting) return 'Connecting…';
+  return null;
+}

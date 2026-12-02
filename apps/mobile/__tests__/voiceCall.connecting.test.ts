@@ -353,6 +353,27 @@ describe('a dropped call says so', () => {
     return sock;
   }
 
+  it('the notification says Lost contact while the line is down, and nothing once it is back', async () => {
+    const { updateVoiceAudioService } = await import('../src/lib/voiceAudioService');
+    startVoiceCall('c1');
+    const sock = await liveCall();
+    vi.mocked(updateVoiceAudioService).mockClear();
+    sock.emitClose(1006);
+    await flush();
+    expect(vi.mocked(updateVoiceAudioService).mock.calls.at(-1)?.[1]).toMatchObject({
+      line: 'Lost contact',
+      paused: false,
+    });
+    vi.advanceTimersByTime(CALL_RESUME_DELAYS_MS[0]!);
+    await flush();
+    const again = FakeCallTransport.last();
+    again.emitOpen();
+    await flush();
+    again.emitMessage(stateFrame('listening'));
+    await flush();
+    expect(vi.mocked(updateVoiceAudioService).mock.calls.at(-1)?.[1]).toMatchObject({ line: null });
+  });
+
   it('an unexpected socket close mid-call redials by itself, with no banner', async () => {
     startVoiceCall('c1');
     const sock = await liveCall();

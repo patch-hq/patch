@@ -612,7 +612,7 @@ The bar carries, left to right:
 - Running session timer (`02:14`).
 - A mute-mic button, a mode switch (not on a direct call), a pause button, and an end (red phone) button beside it.
 
-Being in flow, the bar pushes the app down rather than covering the transcript, and it persists across alt-tab. On desktop the bar starts clear of the window controls and is draggable like the title bar it sits in. Its text is high-contrast on its background in every state. Mobile foreground service keeps audio alive when the app backgrounds.
+Being in flow, the bar pushes the app down rather than covering the transcript, and it persists across alt-tab. On desktop the bar starts clear of the window controls and is draggable like the title bar it sits in. Its text is high-contrast on its background in every state. Mobile foreground service keeps audio alive when the app backgrounds. The phone's call notification says what the line is doing when it is not simply live, in the bar's words (`Connecting…`, `Lost contact`, `Paused`), beside the mode and the cost.
 
 While a session is open on a chat, that chat's call control shows it: lit in the live colour, and pressing it ends the session.
 

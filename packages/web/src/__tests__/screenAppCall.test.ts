@@ -39,6 +39,7 @@ describe('the display page’s call, told to the app', () => {
       title: 'New chat',
       mode: 'call',
       paused: false,
+      line: 'Connecting…',
       sessionId: null,
     });
   });
