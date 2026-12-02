@@ -10,8 +10,9 @@
 
 import { useCallback, useEffect, useState, type JSX } from 'react';
 import { LoaderCircle, X } from 'lucide-react';
-import type { StrayProcessRow } from '@patch/wire';
+import { isHostAway, type StrayProcessRow } from '@patch/wire';
 import { api } from '../api/rest.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { formatElapsed } from '../lib/backgroundTasks.js';
 import { StatusRow } from './StatusRow.js';
 
@@ -27,7 +28,10 @@ export function strayErrorText(error: string): string {
 
 export function StrayProcessBar({ chatId }: { chatId: string }): JSX.Element | null {
   const [rows, setRows] = useState<StrayProcessRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [rawError, setError] = useState<string | null>(null);
+  // A host that is away already says so once; its timeouts add no second message.
+  const hostAway = useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
+  const error = hostAway ? null : rawError;
   const [unsupported, setUnsupported] = useState(false);
   const [showEnded, setShowEnded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
