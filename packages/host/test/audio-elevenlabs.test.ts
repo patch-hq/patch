@@ -88,8 +88,8 @@ describe('ElevenLabsBackend.synthesize', () => {
     expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe(ELEVENLABS_ANNOUNCE_MODEL);
   });
 
-  test('speech defaults to the current v4 models and prices each at the rate ElevenLabs lists', () => {
-    expect(ELEVENLABS_LIVE_MODEL).toBe('eleven_v4_turbo');
+  test('a conversation defaults to Flash v2.5, an announcement to v4, each priced at the rate ElevenLabs lists', () => {
+    expect(ELEVENLABS_LIVE_MODEL).toBe('eleven_flash_v2_5');
     expect(ELEVENLABS_ANNOUNCE_MODEL).toBe('eleven_v4');
     // Per character, from each model's `character_cost_multiplier` in GET /v1/models.
     expect(speechCostUsd('eleven_v4_turbo', 1000)).toBe(speechCostUsd('eleven_flash_v2_5', 1000));

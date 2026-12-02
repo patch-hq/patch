@@ -17,17 +17,16 @@
 // text, or a socket that closes before the reply is spoken all throw with
 // Deepgram's own words.
 
-import WebSocket from 'ws';
 import type { Logger } from 'pino';
 import type { TtsVoice } from '@patch/wire';
 import { readKey, type KeySource } from './keySource.js';
-import { providerLimitFrom, ProviderLimitError, throwIfProviderLimit } from './providerLimits.js';
+import { throwIfProviderLimit } from './providerLimits.js';
+import { socketReply, type SocketEvent } from './socket-reply.js';
 import {
   bodyBytes,
   synthesisFromBytes,
   type SynthOptions,
   type TtsBackend,
-  type TtsChunk,
   type TtsReply,
   type TtsSynthesis,
 } from './tts.js';
@@ -90,21 +89,23 @@ function voiceOf(m: DeepgramModel): TtsVoice | null {
   };
 }
 
-/** PCM16 little-endian bytes as samples; an odd trailing byte is carried to the next frame. */
-function samplesOf(bytes: Buffer, carry: { byte?: number }): Int16Array | null {
-  let part = bytes;
-  if (carry.byte !== undefined) {
-    part = Buffer.concat([Buffer.from([carry.byte]), part]);
-    delete carry.byte;
+/** Audio is binary; `Flushed` is the end of the reply; a warning means text was not spoken (a flush over the limit, text too long). */
+function readDeepgram(data: Buffer, isBinary: boolean): SocketEvent {
+  if (isBinary) return { kind: 'audio', bytes: data };
+  let msg: { type?: string; description?: string; code?: string; err_msg?: string };
+  try {
+    msg = JSON.parse(data.toString()) as typeof msg;
+  } catch {
+    return { kind: 'error', message: `sent a message that is not JSON: ${data.toString()}` };
   }
-  if (part.length % 2 === 1) {
-    carry.byte = part[part.length - 1];
-    part = part.subarray(0, part.length - 1);
+  if (msg.type === 'Flushed') return { kind: 'done' };
+  if (msg.type === 'Warning' || msg.type === 'Error') {
+    return {
+      kind: 'error',
+      message: msg.description ?? msg.err_msg ?? msg.code ?? JSON.stringify(msg),
+    };
   }
-  if (part.length === 0) return null;
-  const pcm = new Int16Array(part.length / 2);
-  for (let i = 0; i < pcm.length; i++) pcm[i] = part.readInt16LE(i * 2);
-  return pcm;
+  return { kind: 'ignore' };
 }
 
 export class DeepgramTtsBackend implements TtsBackend {
@@ -221,158 +222,22 @@ export class DeepgramTtsBackend implements TtsBackend {
   openReply(voice?: string, _opts?: SynthOptions): TtsReply {
     const key = this.key();
     const model = DeepgramTtsBackend.voice(voice);
-    const logger = this.opts.logger;
-    const openedAt = this.now();
-    const ws = new WebSocket(`${this.wsUrl}?model=${encodeURIComponent(model)}&${AUDIO_PARAMS}`, {
+    return socketReply({
+      label: 'Deepgram',
+      provider: 'deepgram',
+      url: `${this.wsUrl}?model=${encodeURIComponent(model)}&${AUDIO_PARAMS}`,
       headers: { authorization: `Token ${key}` },
+      speak: (sentence) => ({ type: 'Speak', text: sentence }),
+      end: { type: 'Flush' },
+      close: { type: 'Close' },
+      read: readDeepgram,
+      refusal: refusalText,
+      makeError: (m) => new DeepgramTtsError(m),
+      bill: (characters) => this.usage(model, characters),
+      logger: this.opts.logger,
+      now: this.now,
+      logContext: { model },
     });
-
-    const outbox: string[] = [];
-    const chunks: TtsChunk[] = [];
-    const carry: { byte?: number } = {};
-    let characters = 0;
-    let ended = false;
-    let cancelled = false;
-    let finished = false;
-    let failure: Error | undefined;
-    let first = true;
-    let billed = false;
-    /** What was sent is billed once, whether it was heard, cut off or failed. */
-    const bill = (): void => {
-      if (billed) return;
-      billed = true;
-      this.usage(model, characters);
-    };
-    let wake: (() => void) | null = null;
-    const poke = (): void => {
-      const w = wake;
-      wake = null;
-      w?.();
-    };
-    const send = (msg: object): void => {
-      const line = JSON.stringify(msg);
-      if (ws.readyState === WebSocket.OPEN) ws.send(line);
-      else outbox.push(line);
-    };
-    const fail = (err: Error): void => {
-      if (finished || cancelled || failure !== undefined) return;
-      failure = err;
-      bill();
-      ws.terminate();
-      poke();
-    };
-    const finish = (): void => {
-      if (finished) return;
-      finished = true;
-      bill();
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'Close' }));
-      poke();
-    };
-
-    ws.on('open', () => {
-      logger.info({ model, ms: this.now() - openedAt }, 'deepgram tts: reply socket open');
-      for (const line of outbox.splice(0)) ws.send(line);
-    });
-    ws.on('unexpected-response', (_req, res) => {
-      let body = '';
-      res.on('data', (d: Buffer) => (body += d.toString()));
-      res.on('end', () => {
-        const status = res.statusCode ?? 0;
-        const why = refusalText(status, body);
-        const limit = providerLimitFrom('deepgram', { status, text: why });
-        fail(
-          limit !== null
-            ? new ProviderLimitError(limit)
-            : new DeepgramTtsError(`Deepgram refused speech: ${why}`),
-        );
-      });
-    });
-    ws.on('message', (data: Buffer, isBinary: boolean) => {
-      if (isBinary) {
-        const pcm = samplesOf(data, carry);
-        if (pcm === null) return;
-        chunks.push({ pcm, first });
-        first = false;
-        poke();
-        return;
-      }
-      let msg: { type?: string; description?: string; code?: string; err_msg?: string };
-      try {
-        msg = JSON.parse(data.toString()) as typeof msg;
-      } catch {
-        fail(new DeepgramTtsError(`Deepgram sent a message that is not JSON: ${data.toString()}`));
-        return;
-      }
-      if (msg.type === 'Flushed') finish();
-      else if (msg.type === 'Warning' || msg.type === 'Error') {
-        // A warning means text was not spoken (a flush over the limit, text too long).
-        fail(
-          new DeepgramTtsError(
-            `Deepgram: ${msg.description ?? msg.err_msg ?? msg.code ?? JSON.stringify(msg)}`,
-          ),
-        );
-      }
-    });
-    ws.on('error', (err: Error) => {
-      fail(new DeepgramTtsError(`Deepgram stream failed: ${err.message}`));
-    });
-    ws.on('close', (code: number, reason: Buffer) => {
-      if (finished || cancelled) return;
-      // A socket that closes with nothing to say was asked for nothing.
-      if (ended && characters === 0) {
-        finished = true;
-        poke();
-        return;
-      }
-      fail(
-        new DeepgramTtsError(
-          `Deepgram closed the stream before the reply was spoken (${code}${reason.length > 0 ? ` ${reason.toString()}` : ''})`,
-        ),
-      );
-    });
-
-    async function* audio(): AsyncIterableIterator<TtsChunk> {
-      for (;;) {
-        const chunk = chunks.shift();
-        if (chunk !== undefined) {
-          yield chunk;
-          continue;
-        }
-        if (cancelled) return;
-        if (failure !== undefined) throw failure;
-        if (finished) return;
-        await new Promise<void>((r) => (wake = r));
-      }
-    }
-
-    return {
-      say(sentence) {
-        if (cancelled || ended || sentence.trim() === '') return;
-        characters += sentence.length;
-        send({ type: 'Speak', text: sentence });
-      },
-      end() {
-        if (cancelled || ended) return;
-        ended = true;
-        if (characters === 0) {
-          // Nothing was said: there is nothing to flush.
-          finished = true;
-          ws.terminate();
-          poke();
-          return;
-        }
-        send({ type: 'Flush' });
-      },
-      async cancel() {
-        if (cancelled) return;
-        cancelled = true;
-        chunks.length = 0;
-        bill();
-        ws.terminate();
-        poke();
-      },
-      audio: audio(),
-    };
   }
 }
 
