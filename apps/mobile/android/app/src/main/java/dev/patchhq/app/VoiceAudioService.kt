@@ -16,6 +16,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -422,10 +423,19 @@ class VoiceAudioService : Service() {
 
   // The notification is the call. On Android 12+ it is the call as Android knows
   // calls (CallStyle): the chat is the caller, with the app's icon; the system
-  // draws the End button and the status-bar call chip. Below that there is
-  // no CallStyle, so the same call is an ordinary ongoing notification titled
-  // with the chat, with End as its first action. Either way the timer, the
-  // body and the tap (opening the call in its chat) are the same.
+  // draws the hang-up button (its own label) and the status-bar call chip with
+  // the timer, which Android shows whenever Patch itself is not on screen. Below
+  // that there is no CallStyle, so the same call is an ordinary ongoing
+  // notification with End as its first action. Either way it is titled with the
+  // chat, and the timer, the body and the tap (opening the call in its chat) are
+  // the same.
+  //
+  // It asks to be promoted (Android 16 Live Updates): a promoted call sits at
+  // the top of the lock screen and the shade, expanded, so End is there without
+  // opening it. Promotion needs a content title, which is why CallStyle gets one
+  // too. Public visibility keeps the lock screen showing the call and its
+  // buttons when the user hides notification content there. Older Android
+  // ignores the request.
   private fun buildNotification(): Notification {
     val open =
       Intent(Intent.ACTION_VIEW, Uri.parse(CallNotificationText.chatLink(chat))).apply {
@@ -453,8 +463,11 @@ class VoiceAudioService : Service() {
       .setCategory(Notification.CATEGORY_CALL)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
+      .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setContentIntent(contentIntent)
+      .setContentTitle(name)
       .setContentText(CallNotificationText.body(mode, paused, line, cost))
+      .addExtras(Bundle().apply { putBoolean(CallNotificationText.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
     if (callStyle) {
       val caller =
         Person.Builder()
@@ -465,8 +478,6 @@ class VoiceAudioService : Service() {
       builder.setStyle(
         Notification.CallStyle.forOngoingCall(caller, serviceAction(ACTION_END_FROM_NOTIFICATION, 1))
       )
-    } else {
-      builder.setContentTitle(name)
     }
     // The timer runs while the call does; a paused call has none to show.
     if (!paused && startedAt > 0) {
