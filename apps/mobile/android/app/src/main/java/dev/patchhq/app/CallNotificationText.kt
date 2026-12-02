@@ -35,7 +35,7 @@ object CallNotificationText {
   enum class Action { HANG_UP, MUTE, MODE, RESUME }
 
   /**
-   * The buttons, in order. CallStyle draws Hang up itself, so it is only an
+   * The buttons, in order. CallStyle draws End itself, so it is only an
    * action of its own where there is no CallStyle.
    */
   fun actions(callStyle: Boolean, paused: Boolean): List<Action> {

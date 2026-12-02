@@ -15,6 +15,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { clearScreenToken, getScreenToken, screenUrl } from '../src/lib/screenMode';
 import { ScreenCallHolder } from '../src/lib/screenCall';
 import { callEnds } from '../src/lib/callEnds';
+import { forgetCallSession, rememberCallSession } from '../src/lib/callRecord';
 import {
   onVoiceServiceAction,
   startVoiceAudioService,
@@ -39,6 +40,8 @@ export default function ScreenRoute(): React.ReactElement {
         stop: stopVoiceAudioService,
         inject: (script) => webView.current?.injectJavaScript(script),
         endSession: (chatId, sessionId) => callEnds.end(chatId, sessionId),
+        remember: rememberCallSession,
+        forget: forgetCallSession,
         onAction: onVoiceServiceAction,
         fail: (message) => useUiStore.getState().pushError(message),
       }),
