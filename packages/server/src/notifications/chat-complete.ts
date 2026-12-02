@@ -96,6 +96,16 @@ export class ChatCompletionNotifier {
     this.expired.delete(chatId);
   }
 
+  /**
+   * A person's message reached the chat's queue: they are waiting on the work it
+   * starts, whichever turn ends it (spec/09 § Whose turn it was). A self-wake or
+   * another agent's send queued behind their turn must not leave the end of it
+   * silent.
+   */
+  userWaiting(chatId: string): void {
+    this.owed.add(chatId);
+  }
+
   /** Observe the chat stream and notify on each completed or failed turn. */
   observe(event: WireEvent): void {
     if (event.type === 'chat.permission_response') {

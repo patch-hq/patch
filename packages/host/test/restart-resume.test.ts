@@ -138,7 +138,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(second.metaStore.read(chatId)?.sessionId).toBe('account-b-session');
   });
 
-  it('records the running turn and everything queued behind it, in order', async () => {
+  it('records the running turn; what waits behind it is the server queue’s, not the host’s', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const { daemon, metaStore } = hostOver(home, g.backend);
@@ -150,20 +150,14 @@ describe('resuming turns a host restart interrupted', () => {
     void daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     void daemon.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
-    void daemon.sendInput({ chatId, message: 'queued-b', localId: 'L3' });
     await tick();
 
-    // Head is the turn actually in the SDK; the rest are its queue, in arrival
-    // order — i.e. exactly what a kill right now would destroy.
-    // The head also carries `retryOfSeq` — the seq of the user bubble it is
+    // Only the turn actually in the SDK is the host's to resend: what a kill right
+    // now would destroy. It carries `retryOfSeq` — the seq of the user bubble it is
     // ALREADY drawn as on every surface (spec/12 § A turn is owed until it
-    // settles). Without it the resume below re-sends a message every surface
-    // already has and draws it a second time, which is the duplicate-bubble
-    // bug. The queued two have never run, so they have no bubble to name.
+    // settles), so the resume below does not draw it a second time.
     expect(pendingOf(metaStore, chatId)).toEqual([
       { message: 'running', localId: 'L1', retryOfSeq: 2 },
-      { message: 'queued-a', localId: 'L2' },
-      { message: 'queued-b', localId: 'L3' },
     ]);
 
     await g.drain();
@@ -434,24 +428,7 @@ describe('resuming turns a host restart interrupted', () => {
     await g2.drain();
   });
 
-  it('a cancelled queued turn stops being owed', async () => {
-    const g = gatedBackend();
-    const { home, folder } = setup();
-    const { daemon, metaStore } = hostOver(home, g.backend);
-    const chatId = await chatWithHistory(daemon, folder, g);
-
-    void daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
-    await tick();
-    void daemon.sendInput({ chatId, message: 'doomed', localId: 'L2' });
-    await tick();
-    daemon.unqueueInput(chatId, 'L2');
-
-    expect(pendingOf(metaStore, chatId)).toEqual([
-      { message: 'running', localId: 'L1', retryOfSeq: 2 },
-    ]);
-  });
-
-  it('hydrate does not re-send the cut-off turn: it is interrupted, and queued turns go back verbatim', async () => {
+  it('hydrate does not re-send the cut-off turn: it is interrupted, and what waited behind it stays with the server', async () => {
     const g1 = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
@@ -469,10 +446,9 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     // The turn that was mid-flight is NOT sent again, with a hidden reminder or
-    // without one (spec/12 § Continue). The one queued behind it never began, so
-    // it goes out as it was.
-    expect(g2.prompts).toEqual(['queued-a']);
-    expect(g2.prompts.join('')).not.toContain('system-reminder');
+    // without one (spec/12 § Continue). The one queued behind it is the server's:
+    // it goes out when the server hands it over.
+    expect(g2.prompts).toEqual([]);
     await g2.drain();
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });

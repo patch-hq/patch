@@ -4,7 +4,7 @@
 
 import type { WireEvent } from '@patch/wire';
 import { lastFacts } from './serverView.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   existsSync,
   mkdirSync,
@@ -236,7 +236,7 @@ describe('resuming a turn that outlived the host', () => {
       localId: 'L1',
       attach: { consumed: { offset: 42, envelopes: 2 } },
     });
-    expect(seen).toHaveLength(2);
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
     expect(seen[1]?.prompt).toContain('sent during the restart');
     expect(seen[1]?.durableTurn?.attach).toBeUndefined();
   });

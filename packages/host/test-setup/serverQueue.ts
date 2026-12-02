@@ -33,6 +33,15 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
 
       const release = (chatId: string): void => {
         const queue = queues.get(chatId);
+        // A message waiting for a chat blocked in a question answers it: all go over.
+        if (queue?.length && facts.get(chatId)?.requests.some((r) => r.question)) {
+          for (const next of queue.splice(0)) {
+            setTimeout(() => {
+              self!.sendInput(actual.chatInputToSendOptions(next)).catch(() => undefined);
+            }, 0);
+          }
+          return;
+        }
         if (!queue?.length || inFlight.has(chatId) || !free(facts.get(chatId))) return;
         const next = queue.shift()!;
         inFlight.set(chatId, next.localId);
@@ -62,6 +71,9 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
               if (!event.chats.some((c) => c.chatId === known)) facts.delete(known);
             }
           }
+        } else if (event.type === 'chat.state' && event.status && event.status !== 'active') {
+          // The server drops what it holds for a chat that is archived or deleted.
+          queues.delete(event.chatId);
         } else if (event.type === 'chat.input_ack') {
           if (inFlight.get(event.chatId) === event.localId) inFlight.delete(event.chatId);
         } else if (event.type === 'chat.error' && event.rejectedLocalId !== undefined) {

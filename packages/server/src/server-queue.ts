@@ -47,6 +47,8 @@ export interface ServerQueueDeps {
   inject: (event: WireEvent) => void;
   /** The work this queue owes a chat changed outside a host frame (a message cancelled). */
   onOwedChange?: (chatId: string) => void;
+  /** A person's message was taken for a chat: they are waiting on it until the queue is empty and the work ends. */
+  userWaiting?: (chatId: string) => void;
   /** The host is too short of memory to start more work: nothing is handed to it until it recovers. */
   hostCritical?: (hostId: string) => boolean;
   now?: () => number;
@@ -119,6 +121,7 @@ export class ServerQueue {
     }
     const queueSeq = (this.seqs.get(event.chatId) ?? 0) + 1;
     this.seqs.set(event.chatId, queueSeq);
+    if (event.origin !== 'machine') this.deps.userWaiting?.(event.chatId);
     const item: QueueItem = {
       localId: event.localId,
       event,
@@ -449,6 +452,8 @@ export class ServerQueue {
   }
 
   private announce(chatId: string, item: QueueItem): void {
+    // Already in the chat where it was said: a waiting chip would draw it twice.
+    if (item.event.drawnAtSeq !== undefined) return;
     item.shown = true;
     this.deps.inject({
       type: 'chat.queued',

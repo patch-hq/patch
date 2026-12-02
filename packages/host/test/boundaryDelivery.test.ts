@@ -69,7 +69,8 @@ describe('delivery at a tool boundary (spec/04)', () => {
     void daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
     void daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
     await tick();
-    expect(events.filter((e) => e.type === 'chat.queued')).toHaveLength(2);
+    // The host holds nothing: both went back to the server's queue.
+    expect(events.filter((e) => e.type === 'host.queue_input')).toHaveLength(2);
 
     b.releaseNext(); // the tool batch finishes, the boundary fires
     await tick();
@@ -103,27 +104,6 @@ describe('delivery at a tool boundary (spec/04)', () => {
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
   });
 
-  it('announces a plain queued message without ownTurn and a job turn with it', async () => {
-    const b = boundaryBackend();
-    const { daemon, events, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
-
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    void daemon.sendInput({ chatId, message: 'plain', localId: 'L2' });
-    void daemon.sendInput({ chatId, message: 'job', localId: 'L3', jobTrigger: true });
-    await tick();
-
-    const queued = events.filter((e) => e.type === 'chat.queued') as {
-      localId: string;
-      ownTurn?: boolean;
-    }[];
-    expect(queued.map((e) => [e.localId, e.ownTurn])).toEqual([
-      ['L2', undefined],
-      ['L3', true],
-    ]);
-  });
-
   it('holds a "send, wait until agent finished" message for a turn of its own', async () => {
     const b = boundaryBackend();
     const { daemon, events, folder } = setup(b.backend);
@@ -135,17 +115,16 @@ describe('delivery at a tool boundary (spec/04)', () => {
     void daemon.sendInput({ chatId, message: 'behind', localId: 'L3' });
     await tick();
 
-    const queued = events.filter((e) => e.type === 'chat.queued') as {
-      localId: string;
-      ownTurn?: boolean;
+    const sentBack = events.filter((e) => e.type === 'host.queue_input') as {
+      event: ChatInputEvent;
     }[];
-    expect(queued.map((e) => [e.localId, e.ownTurn])).toEqual([
+    expect(sentBack.map((e) => [e.event.localId, e.event.afterTurn])).toEqual([
       ['L2', true],
       ['L3', undefined],
     ]);
 
     b.releaseNext(); // the first turn's boundary fires: nothing may be handed over
-    await tick();
+    await tick(80);
     expect(b.boundaryText[0]).toBeUndefined();
     expect(b.prompts).toEqual(['one', expect.stringContaining('later')]);
   });
@@ -267,27 +246,6 @@ describe('delivery of what the server holds (spec/04 server-run queue)', () => {
       (e) => e.type === 'chat.dequeued' && (e as { delivered?: boolean }).delivered === true,
     );
     expect(delivered.map((e) => (e as { localId: string }).localId)).toEqual(['S1', 'S2']);
-  });
-
-  it("puts the server's messages behind what the host already holds", async () => {
-    const b = boundaryBackend();
-    const { daemon, folder } = setup(b.backend, {
-      pullQueued: async () => [
-        { type: 'chat.input', chatId: 'chat-1', message: 'from server', localId: 'S1' },
-      ],
-    });
-    const chatId = await daemon.spawnChat({ folder });
-
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    void daemon.sendInput({ chatId, message: 'host held', localId: 'H1' });
-    await tick();
-    b.releaseNext();
-    await tick(60);
-
-    expect(b.boundaryText[0]!.indexOf('host held')).toBeLessThan(
-      b.boundaryText[0]!.indexOf('from server'),
-    );
   });
 
   it('a message the host cannot take does not lose the ones behind it', async () => {

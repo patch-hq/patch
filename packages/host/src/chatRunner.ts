@@ -1505,6 +1505,7 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
         : {}),
     ...(event.source !== undefined ? { source: event.source } : {}),
     ...(event.reveal ? { fromAgent: true } : {}),
+    ...(event.drawnAtSeq !== undefined ? { deliverDrawn: event.drawnAtSeq } : {}),
     ...(event.fork ? { fork: event.fork } : {}),
     ...(event.trigger?.kind === 'goal' ? { goalTrigger: { reason: event.trigger.reason } } : {}),
     ...(event.trigger?.kind === 'hook' ? { hookTrigger: { hooks: event.trigger.hooks } } : {}),
@@ -1556,6 +1557,7 @@ export function sendOptionsToChatInput(req: SendInputOptions): ChatInputEvent {
     ...(req.afterTurn ? { afterTurn: true } : {}),
     ...(req.origin === 'machine' ? { origin: 'machine' as const } : {}),
     ...(req.fromAgent ? { reveal: true } : {}),
+    ...(req.deliverDrawn !== undefined ? { drawnAtSeq: req.deliverDrawn } : {}),
     ...(req.fork
       ? {
           fork: {
@@ -2357,7 +2359,7 @@ export class Daemon {
       warn: (...a: Parameters<Logger['warn']>) => this.opts.logger.warn(...a),
       error: (...a: Parameters<Logger['error']>) => this.opts.logger.error(...a),
     },
-    send: (req) => this.sendInput(req),
+    send: (req) => this.sendInput({ ...req, own: true }),
     persist: (chatId) => this.persistPendingTurns(chatId),
     emitState: (chatId) => this.emitState(chatId),
     recordInterruption: (chatId) => this.recordInterruption(chatId),
@@ -2829,6 +2831,7 @@ export class Daemon {
     this.limitBlocks.delete(chatId);
     this.clearLimitWait(chatId);
     this.resumeKindMap.delete(chatId);
+    this.refused.delete(chatId);
     this.rateLimitPendingTurns.delete(chatId);
     this.owed.unpark(chatId);
     // The account that ran out is eligible again for this attempt: the user is
@@ -7341,6 +7344,13 @@ export class Daemon {
 
   /** Fork turns the host sent back to the server's queue, not yet started: their branch is already the active one. */
   private readonly forkWaiting = new Set<string>();
+  /** Why a turn was refused before it started (no credential, no account may run it): the chat's failed fact until the next turn starts. */
+  private readonly refused = new Map<string, { code: string; message: string }>();
+  /**
+   * What runs after the current turn without the server: the turn this host itself owes
+   * (a failover re-run, a retry), and a message for a subagent, which the server never sees.
+   */
+  private readonly owedNext = new Map<string, Array<{ message: string; req: SendInputOptions }>>();
   /** Chats that sent a turn back while their pump ran: the facts are stated again as it ends, which is what frees the queue. */
   private readonly sentBack = new Set<string>();
 
@@ -7349,11 +7359,14 @@ export class Daemon {
    * queue, which holds the one list of what waits (spec/04 § Message queueing);
    * it comes again when the chat is free. Decided before anything of the turn is
    * taken — no reminder used, nothing acknowledged — so it arrives whole.
-   * Returns true when it went back.
+   * Says whether it went back, and whether it also answered a question that must
+   * now be stopped.
    */
-  private async sendBackIfBusy(req: SendInputOptions): Promise<boolean> {
+  private sendBackIfBusy(req: SendInputOptions): false | 'sent' | 'and-stop' {
     if (req.own === true || req.deliver !== undefined) return false;
     const { chatId } = req;
+    // A subagent is the host's own: the server holds nothing for it.
+    if (this.chatState.get(chatId)?.subagent) return false;
     // A message for another branch runs on that branch's own pump.
     if (req.branchId !== undefined) {
       const meta = this.opts.metaStore.read(chatId);
@@ -7387,10 +7400,7 @@ export class Daemon {
       event: sendOptionsToChatInput(req),
     });
     this.noteInputAccepted(chatId, req.localId);
-    // A turn parked on a question was not working: the message that replaced the
-    // question must not wait for the agent to finish its reply to the refusal.
-    if (cancelled > 0) await this.stopChat(chatId);
-    return true;
+    return cancelled > 0 ? 'and-stop' : 'sent';
   }
 
   /** Every localId the chat has accepted a turn under, read from its history log once. */
@@ -7415,7 +7425,13 @@ export class Daemon {
     if (req.deliverDrawn !== undefined && req.localId !== undefined) {
       this.owed.noteDrawn(req.chatId, req.localId, req.deliverDrawn);
     }
-    if (await this.sendBackIfBusy(req)) return;
+    const sentBack = this.sendBackIfBusy(req);
+    if (sentBack !== false) {
+      // A turn parked on a question was not working: the message that replaced the
+      // question must not wait for the agent to finish its reply to the refusal.
+      if (sentBack === 'and-stop') await this.stopChat(req.chatId);
+      return;
+    }
 
     // `/goal` is Patch's, not Claude Code's: a person's turn that still leads
     // with it (a surface that did not strip it) sets the goal here and sends
@@ -7772,6 +7788,13 @@ export class Daemon {
       req.deliver(this.deliverMidTurn(req, message));
       return;
     }
+    // The turn this host itself owes (a retry, a failover re-run) is sent while the turn
+    // that failed is still ending, and a subagent's messages wait for its turn: they run
+    // as soon as that one is over.
+    if ((req.own === true || state.subagent) && this.pumping.has(req.chatId)) {
+      this.owedNext.set(req.chatId, [...(this.owedNext.get(req.chatId) ?? []), { message, req }]);
+      return;
+    }
     // Owed from the moment it is taken: the ack above and the inbox position the
     // server is told about must not outrun the record that this turn exists.
     this.owed.holdAccepted(req.chatId, {
@@ -7937,7 +7960,30 @@ export class Daemon {
       // A stop that ended the turn has to be on the wire before anything else is
       // said about the chat (see `announceStopped`).
       this.announceStopped(chatId);
+      // The turn the host owes (a failover re-run, a retry) runs next; everything
+      // else waits in the server's queue.
+      for (
+        let next = this.owedNext.get(chatId)?.shift();
+        next;
+        next = this.owedNext.get(chatId)?.shift()
+      ) {
+        const { req } = next;
+        const ran = await this.runQuery(
+          chatId,
+          next.message,
+          req.fork,
+          req.localId,
+          req.origin,
+          req.retryOfSeq,
+          req.jobTrigger,
+          req.hookTrigger,
+          req.goalTrigger,
+        );
+        if (ran) this.opts.onTurnCommitted?.(chatId);
+        this.announceStopped(chatId);
+      }
     } finally {
+      this.owedNext.delete(chatId);
       releaseSleep?.();
       this.pumping.delete(chatId);
       this.owed.pumpEnded(chatId);
@@ -10622,6 +10668,7 @@ export class Daemon {
       const refusal = { code: oauth.code, message: oauth.reason };
       this.emit({ type: 'chat.error', chatId, error: refusal, seq: OUT_OF_BAND_SEQ });
       this.recordRefusedTurn(chatId, refusal);
+      this.refused.set(chatId, refusal);
       this.chatState.setActivity(chatId, 'idle');
       this.emitState(chatId);
       return false;
@@ -10657,7 +10704,7 @@ export class Daemon {
         },
         seq: OUT_OF_BAND_SEQ,
       });
-      this.recordRefusedTurn(chatId, {
+      const signedOut = {
         code: ChatErrorCode.parse(
           providerDescriptor(harnessOfModel(state.model)).loginRequiredCode,
         ),
@@ -10665,7 +10712,9 @@ export class Daemon {
           this.opts.hostId,
           oauth.reason,
         ),
-      });
+      };
+      this.recordRefusedTurn(chatId, signedOut);
+      this.refused.set(chatId, signedOut);
       this.chatState.setActivity(chatId, 'idle');
       this.emitState(chatId);
       return false;
@@ -16653,9 +16702,10 @@ export class Daemon {
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),
       failed:
-        s.activity === 'errored' && s.lastError
+        this.refused.get(chatId) ??
+        (s.activity === 'errored' && s.lastError
           ? { code: s.lastError.code, message: s.lastError.message }
-          : null,
+          : null),
       accountId: this.runningOnAccount.get(chatId) ?? null,
     };
   }

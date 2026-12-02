@@ -1,5 +1,7 @@
 // Messages queued behind a turn that hits a usage limit are not lost, and run
-// by themselves, in the order they were typed, once the limit lifts.
+// by themselves, in the order they were typed, once the limit lifts. The server's
+// queue holds them (the host's test stand-in plays it here): the host owes only
+// the turn the limit stopped.
 //
 // Reported 12 Oct 2026: the subscription limit lifted and the model was usable
 // again, but the queued messages never started — they had to be noticed and
@@ -74,15 +76,15 @@ describe('queue behind a usage limit', () => {
       await first;
       await vi.advanceTimersByTimeAsync(0);
 
-      // Limit hit: nothing ran, and all three are still owed on disk, in order.
+      // Limit hit: nothing ran, and the turn it stopped is still owed on disk.
       expect(state.ran).toEqual([]);
       const owed = metaStore.read(chatId)?.pendingTurns?.map((t) => t.message);
-      expect(owed).toEqual(['one', 'two', 'three']);
+      expect(owed).toEqual(['one']);
 
       // The limit lifts and the stated reset time passes.
       state.limited = false;
       await vi.advanceTimersByTimeAsync(10 * 3600_000);
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(200);
 
       const prompts = state.ran.map((p) => ['one', 'two', 'three'].find((m) => p.includes(m)));
       expect(prompts).toEqual(['one', 'two', 'three']);
@@ -100,11 +102,11 @@ describe('queue behind a usage limit', () => {
       state.release?.();
       await first;
       await daemon.sendInput({ chatId, message: 'two', localId: 'l2' });
-      expect(metaStore.read(chatId)?.pendingTurns?.map((t) => t.message)).toEqual(['one', 'two']);
+      expect(metaStore.read(chatId)?.pendingTurns?.map((t) => t.message)).toEqual(['one']);
 
       state.limited = false;
       await vi.advanceTimersByTimeAsync(10 * 3600_000);
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(200);
       const prompts = state.ran.map((p) => ['one', 'two'].find((m) => p.includes(m)));
       expect(prompts).toEqual(['one', 'two']);
       daemon.shutdown();
@@ -127,11 +129,11 @@ describe('queue behind a usage limit', () => {
       await daemon.sendInput({ chatId, message: 'two', localId: 'l2' });
       await vi.advanceTimersByTimeAsync(0);
       expect(state.ran).toEqual([]);
-      expect(metaStore.read(chatId)?.pendingTurns?.map((t) => t.message)).toEqual(['one', 'two']);
+      expect(metaStore.read(chatId)?.pendingTurns?.map((t) => t.message)).toEqual(['one']);
 
       // The retry control (resume now) is how someone who knows better lifts it.
       expect(daemon.resumeRateLimitedNow(chatId)).toBe(true);
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(200);
       const prompts = state.ran.map((p) => ['one', 'two'].find((m) => p.includes(m)));
       expect(prompts).toEqual(['one', 'two']);
       daemon.shutdown();

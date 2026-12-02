@@ -165,12 +165,8 @@ describe('Host lifecycle (group 7)', () => {
     const { daemon, folder } = setup({ now: () => now });
     const c1 = await daemon.spawnChat({ folder });
     // The removed public/module surface is gone.
-    expect(
-      (chatRunnerModule as unknown as Record<string, unknown>).AUTO_ARCHIVE_INACTIVITY_MS,
-    ).toBeUndefined();
-    expect(
-      (chatRunnerModule as unknown as Record<string, unknown>).AUTO_ARCHIVE_SWEEP_INTERVAL_MS,
-    ).toBeUndefined();
+    expect('AUTO_ARCHIVE_INACTIVITY_MS' in chatRunnerModule).toBe(false);
+    expect('AUTO_ARCHIVE_SWEEP_INTERVAL_MS' in chatRunnerModule).toBe(false);
     expect((daemon as unknown as Record<string, unknown>).runArchiveSweep).toBeUndefined();
     // No amount of idle time archives an idle chat.
     now += 24 * 60 * 60 * 1000;

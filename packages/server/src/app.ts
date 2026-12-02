@@ -649,6 +649,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       hostLink.sendTo(hostId, surfaceId, event, { direct: true }),
     isOnline: (hostId) => hostLink.isOnline(hostId),
     hostCritical: (hostId) => hostHealth.critical(hostId),
+    userWaiting: (chatId) => chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => chatRegistry.recompute(chatId),
     ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),

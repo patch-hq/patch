@@ -5402,22 +5402,7 @@ describe('handleServerEvent', () => {
       sender,
       silent,
     );
-    expect(spy).toHaveBeenCalledWith('c-promote', 'L7');
-    expect(sent).toHaveLength(0);
-  });
-
-  // spec/04 ## Message queueing § Edit — replace a queued turn's typed text.
-  it('chat.edit_queued_request is routed to daemon.editQueuedInput', async () => {
-    const { daemon } = makeHost();
-    const spy = vi.spyOn(daemon, 'editQueuedInput').mockReturnValue(undefined);
-    const { sender, sent } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.edit_queued_request', chatId: 'c-edit', localId: 'L8', message: 'meant' },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(spy).toHaveBeenCalledWith('c-edit', 'L8', 'meant');
+    expect(spy).toHaveBeenCalledWith('c-promote');
     expect(sent).toHaveLength(0);
   });
 
@@ -5571,12 +5556,12 @@ describe('handleServerEvent', () => {
 
   it('a non-Error thrown value falls back to String(err) in the catch mapping', async () => {
     const { daemon } = makeHost();
-    vi.spyOn(daemon, 'unqueueInput').mockImplementation(() => {
+    vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw 'a raw string, not an Error instance';
     });
     const { sender, sent } = captureSender();
     await handleServerEvent(
-      { type: 'chat.unqueue_request', chatId: 'c-does-not-matter', localId: 'l1' },
+      { type: 'chat.promote_request', chatId: 'c-does-not-matter', localId: 'l1' },
       daemon,
       sender,
       silent,
@@ -5670,12 +5655,12 @@ describe('handleServerEvent', () => {
 
   it('any other thrown error -> sdk_error, chatId taken from the event when present', async () => {
     const { daemon } = makeHost();
-    vi.spyOn(daemon, 'unqueueInput').mockImplementation(() => {
+    vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw new Error('boom');
     });
     const { sender, sent } = captureSender();
     await handleServerEvent(
-      { type: 'chat.unqueue_request', chatId: 'c-does-not-matter', localId: 'l1' },
+      { type: 'chat.promote_request', chatId: 'c-does-not-matter', localId: 'l1' },
       daemon,
       sender,
       silent,
@@ -5689,7 +5674,7 @@ describe('handleServerEvent', () => {
 
   it('an event with no chatId at all, of a type other than chat.spawn_request, emits no chat.error (it would draw a ghost chat)', async () => {
     const { daemon } = makeHost();
-    vi.spyOn(daemon, 'unqueueInput').mockImplementation(() => {
+    vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw new Error('boom');
     });
     const { sender, sent } = captureSender();
@@ -5699,7 +5684,7 @@ describe('handleServerEvent', () => {
     // make this kind of internal-branch test practical without contriving
     // an otherwise-impossible real wire event.
     await handleServerEvent(
-      { type: 'chat.unqueue_request', localId: 'l1' } as unknown as Parameters<
+      { type: 'chat.promote_request', localId: 'l1' } as unknown as Parameters<
         typeof handleServerEvent
       >[0],
       daemon,

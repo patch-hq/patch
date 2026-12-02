@@ -27,7 +27,7 @@ const { createClaudeSessionProbe } = await import('../src/history.js');
 const { createMetaStore } = await import('../src/meta.js');
 const { createMockSdkBackend } = await import('../src/sdkBackend.js');
 
-function setup() {
+function setup(extra: Partial<import('../src/chatRunner.js').HostOptions> = {}) {
   const home = mkdtempSync(join(tmpdir(), 'patch-capgate-'));
   const folder = mkdtempSync(join(tmpdir(), 'patch-capgate-folder-'));
   const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-capgate-projects-'));
@@ -43,6 +43,7 @@ function setup() {
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
+    ...extra,
   });
   return { daemon, events, folder };
 }
@@ -51,11 +52,6 @@ const codes = (events: WireEvent[]): string[] =>
   events
     .filter((e) => e.type === 'chat.error')
     .map((e) => (e as { error: { code: string } }).error.code);
-
-type Internals = {
-  turnQueues: Map<string, Array<Record<string, unknown>>>;
-  deliverQueuedAtBoundary(chatId: string): string | undefined;
-};
 
 describe('interrupt', () => {
   it('is refused, and said, on a provider that does not declare it', async () => {
@@ -78,25 +74,31 @@ describe('interrupt', () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, model: 'local/qwen' });
     const stop = vi.spyOn(daemon, 'stopChat');
-    (daemon as unknown as Internals).turnQueues.set(chatId, [
-      { localId: 'q1', message: 'next', queuedAt: 0 },
-    ]);
     events.length = 0;
-    await daemon.promoteInput(chatId, 'q1');
+    await daemon.promoteInput(chatId);
     expect(stop).not.toHaveBeenCalled();
     expect(codes(events)).toEqual(['capability_unsupported']);
   });
 });
 
 describe('steer', () => {
-  it('hands nothing into a running turn on a provider that does not declare it', async () => {
-    const { daemon, folder } = setup();
+  it('asks the server for nothing at a tool boundary on a provider that does not declare it', async () => {
+    let boundary: (() => unknown) | undefined;
+    const pull = vi.fn(async () => []);
+    const { daemon, folder } = setup({
+      pullQueued: pull,
+      sdkBackend: {
+        async *run(opts) {
+          boundary = opts.onToolBoundary;
+          yield { type: 'result', sessionId: 's1' };
+        },
+      },
+    });
     const chatId = await daemon.spawnChat({ folder, model: 'local/qwen' });
-    const internals = daemon as unknown as Internals;
-    internals.turnQueues.set(chatId, [{ localId: 'q1', message: 'next', queuedAt: 0 }]);
-    expect(internals.deliverQueuedAtBoundary(chatId)).toBeUndefined();
-    // Still queued: it runs as its own turn when this one ends.
-    expect(internals.turnQueues.get(chatId)).toHaveLength(1);
+    await daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
+    // Still waiting on the server: it runs as its own turn when this one ends.
+    expect(await boundary?.()).toBeUndefined();
+    expect(pull).not.toHaveBeenCalled();
   });
 });
 

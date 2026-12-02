@@ -39,7 +39,7 @@ const onDisk = (home: string, chatId: string): string => {
 };
 
 describe('accepting an inbox message', () => {
-  it('has the message in the host log by the time it counts as accepted, running turn or queued behind one', async () => {
+  it('has the message in the host log by the time it counts as accepted', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-accept-'));
     const folder = mkdtempSync(join(tmpdir(), 'patch-accept-folder-'));
     const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-accept-projects-'));
@@ -51,13 +51,8 @@ describe('accepting an inbox message', () => {
     // The turn is still running; the host dies here. Its log is all a restart has.
     expect(onDisk(home, chatId)).toContain('"localId":"L1"');
 
-    await daemon.submitInput({ chatId, message: 'queued behind it', localId: 'L2' });
-    const log = onDisk(home, chatId);
-    const meta = createMetaStore(home).read(chatId)!;
-    const queuedDurably =
-      log.includes('"localId":"L2"') ||
-      (meta.pendingTurns ?? []).some((t) => (t as { localId?: string }).localId === 'L2');
-    expect(queuedDurably).toBe(true);
+    // A message behind it is not accepted here at all: the host sends it back to the
+    // server's queue, which keeps it on its own disk.
   });
 
   it('a restarted host that is sent the same position again runs the message once', async () => {

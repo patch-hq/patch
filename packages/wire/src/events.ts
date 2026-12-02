@@ -4745,6 +4745,8 @@ export const ChatInputEvent = z
     voicePrefix: z.string().optional(),
     /** An agent's send that brings a hidden or snoozed chat back (`revealTarget`). */
     reveal: z.boolean().optional(),
+    /** The message is already in the chat at this seq (a voice hand-off): delivered without a second entry or a waiting chip. */
+    drawnAtSeq: z.number().int().nonnegative().optional(),
     /** An edit forks the session at this point (spec/04 § Branching); the turn runs on the new branch. */
     fork: z
       .object({

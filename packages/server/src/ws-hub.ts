@@ -2063,9 +2063,10 @@ export class WsHub {
           fork: _fork,
           voicePrefix: _prefix,
           reveal: _reveal,
+          drawnAtSeq: _drawn,
           ...sanitized
         } = event;
-        void [_spoofGuard, _trigger, _fork, _prefix, _reveal];
+        void [_spoofGuard, _trigger, _fork, _prefix, _reveal, _drawn];
         const sanitizedEvent = sanitized as typeof event;
         if (this.deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) return;
         this.relayToHost(conn, sanitizedEvent, slog);

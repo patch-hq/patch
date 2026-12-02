@@ -123,13 +123,14 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
       message: 'a later job tick',
       localId: 'j1',
       jobTrigger: true,
+      source: { kind: 'job', jobId: 'job-1' },
     });
     await tick();
     gates.shift()?.();
-    await tick();
+    await tick(60);
     gates.shift()?.();
     await Promise.all([first, second]);
-    await tick();
+    await tick(60);
 
     const msgs = userMessages(events, chatId);
     expect(msgs.map((m) => m.content)).toEqual(['from Tom', 'a later job tick']);

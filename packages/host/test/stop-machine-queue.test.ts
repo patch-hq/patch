@@ -1,5 +1,5 @@
-// A user Stop must end the turn the user was watching, not hand the chat
-// straight on to a message another agent queued behind it.
+// A user Stop ends the turn running; a message the user queued behind it still runs.
+// (Dropping another agent's queued messages on a stop is the server's, tested there.)
 
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
@@ -10,7 +10,6 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
 
 const tick = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -47,38 +46,6 @@ function setup() {
 }
 
 describe('user stop with turns queued behind it', () => {
-  it('cancels a queued message from another agent instead of running it', async () => {
-    const { daemon, folder, events, prompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await tick();
-    const running = daemon.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
-    await tick();
-    void daemon.sendInput({
-      chatId,
-      message: 'from another agent',
-      localId: 'm1',
-      origin: 'machine',
-    });
-    await tick();
-    await daemon.stopAllBranches(chatId);
-    await running;
-    await tick();
-
-    expect(prompts).toHaveLength(1);
-    expect(
-      events.some(
-        (e) =>
-          e.type === 'chat.dequeued' &&
-          (e as { localId?: string }).localId === 'm1' &&
-          (e as { reason?: string }).reason === 'cancelled',
-      ),
-    ).toBe(true);
-    const last = [...asServerSees(events)]
-      .reverse()
-      .find((e) => e.type === 'chat.state' && e.chatId === chatId);
-    expect((last as { activity?: string }).activity).toBe('idle');
-  });
-
   it('keeps a message the user queued themselves', async () => {
     const { daemon, folder, prompts } = setup();
     const chatId = await daemon.spawnChat({ folder });

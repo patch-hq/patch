@@ -476,15 +476,22 @@ describe('Host ChatRunner', () => {
     const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' });
     await Promise.all([p1, p2]);
 
-    // B was queued behind A (type-ahead) AND still got its delivery receipt —
-    // the two concepts are distinct: chat.queued is type-ahead; chat.input_ack
-    // is the delivery receipt.
+    // B met a busy host, so it went back to the server's queue; it is handed over
+    // again once A is done, and only then acknowledged.
     expect(
-      events.some((e) => e.type === 'chat.queued' && (e as { localId: string }).localId === 'B'),
+      events.some(
+        (e) =>
+          e.type === 'host.queue_input' &&
+          (e as { event: { localId: string } }).event.localId === 'B',
+      ),
     ).toBe(true);
-    expect(
-      events.some((e) => e.type === 'chat.input_ack' && (e as { localId: string }).localId === 'B'),
-    ).toBe(true);
+    await vi.waitFor(() =>
+      expect(
+        events.some(
+          (e) => e.type === 'chat.input_ack' && (e as { localId: string }).localId === 'B',
+        ),
+      ).toBe(true),
+    );
     // A (run-now) is acked too.
     expect(
       events.some((e) => e.type === 'chat.input_ack' && (e as { localId: string }).localId === 'A'),
@@ -3550,7 +3557,7 @@ describe('Host ChatRunner', () => {
     });
   });
 
-  describe('drainQueue: a queued turn that fails does not fire onTurnCommitted', () => {
+  describe('a queued turn that fails does not fire onTurnCommitted', () => {
     it('a queued turn erroring settles without calling onTurnCommitted for it', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-queue-fail-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-queue-fail-folder-')));
@@ -3594,8 +3601,9 @@ describe('Host ChatRunner', () => {
       await new Promise((r) => setTimeout(r, 5));
       const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // queues behind A
       await Promise.all([p1, p2]);
+      // B goes back to the server's queue and runs once A is done.
+      await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('errored'));
       expect(committed).toEqual([chatId]); // only turn A committed; B errored
-      expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
     });
 
     it('a queued turn that SUCCEEDS with no onTurnCommitted hook configured is a safe no-op', async () => {
@@ -3624,12 +3632,12 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawnChat({ folder });
       const p1 = daemon.sendInput({ chatId, message: 'a', localId: 'A' });
       await new Promise((r) => setTimeout(r, 5));
-      const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // queues behind A, then succeeds via drainQueue
+      const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // goes back to the queue behind A, then succeeds
       await expect(Promise.all([p1, p2])).resolves.toBeDefined();
       expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     });
 
-    it('a queued turn that SUCCEEDS calls a configured onTurnCommitted hook (drainQueue path)', async () => {
+    it('a queued turn that SUCCEEDS calls a configured onTurnCommitted hook', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-queue-hook-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-queue-hook-folder-')));
       mkdirSync(folder, { recursive: true });
@@ -3656,11 +3664,11 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawnChat({ folder });
       const p1 = daemon.sendInput({ chatId, message: 'a', localId: 'A' });
       await new Promise((r) => setTimeout(r, 5));
-      const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // queues behind A, then succeeds via drainQueue
+      const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // goes back to the queue behind A, then succeeds
       await Promise.all([p1, p2]);
-      // Turn A commits via the run-now path, turn B via drainQueue — both call
-      // the hook.
-      expect(committed).toEqual([chatId, chatId]);
+      // Turn A commits where it was sent, turn B once the server's queue hands it
+      // over — both call the hook.
+      await vi.waitFor(() => expect(committed).toEqual([chatId, chatId]));
     });
   });
 

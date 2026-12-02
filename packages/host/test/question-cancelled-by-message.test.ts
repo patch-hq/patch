@@ -129,16 +129,15 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
 
   it('cancels a question raised AFTER the message was already queued', async () => {
     // The mirror of the case above: the user types while the agent is still
-    // working, so the message queues "for the next tool call" — and then the
-    // agent asks. The question blocks the turn before any tool call happens, so
-    // the queued message waited behind the very question it answers.
+    // working, so the message waits "for the next tool call" in the server's queue
+    // — and then the agent asks. The question blocks the turn before any tool call
+    // happens, so the server hands the message over at once: it answers the question.
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]][[late-ask]]' });
     await tick(20);
     await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick(400);
 
-    expect(events.find((e) => e.type === 'chat.permission_request')).toBeUndefined();
     expect(toolResult(events, 'AskUserQuestion')).toBe(QUESTION_SUPERSEDED_MESSAGE);
     expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
