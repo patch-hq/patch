@@ -58,6 +58,11 @@ export interface AudioSessionCallbacks {
    * phase indicator to drive, a sustained session does.
    */
   onState?(state: AudioSessionStateName, sessionId: string): void;
+  /**
+   * The session's id, the moment its token is minted and before the host has
+   * it: a call ended or failed from here on has a session to end on the host.
+   */
+  onSessionId?(sessionId: string): void;
   /** Host began streaming a TTS reply (agent is speaking). */
   onTtsStart(): void;
   /** A chunk of the reply's audio arrived. */
@@ -213,6 +218,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   }
   // 2. Mint a one-shot token bound to this surface + chat.
   const minted = await api.voiceToken(chatId, role);
+  callbacks.onSessionId?.(minted.sessionId);
 
   // 3. Mic capture — skipped entirely for a play-only session, which must not
   // hold the microphone (spec/07 § Speaking with no session open).
