@@ -18,6 +18,8 @@ export const HOST_LINK_GRACE_MS = 3_000;
  * ping interval and the grace the chats read offline within the deadline.
  */
 export const HOST_SILENCE_TIMEOUT_MS = 10_000;
+/** An outage shorter than this is not written into any chat. */
+export const HOST_MIN_REPORTED_OUTAGE_MS = 60_000;
 /** How long a host that announced a restart, or has not yet reached a freshly started server, has to attach. */
 export const HOST_RESTART_WINDOW_MS = 2 * 60_000;
 
@@ -26,6 +28,8 @@ export type HostAwayKind = 'restarting' | 'offline';
 export interface HostAwayDeps {
   graceMs?: number;
   restartWindowMs?: number;
+  /** An outage shorter than this is not reported (tests shorten it). */
+  minReportedOutageMs?: number;
   now?: () => number;
   /** Whether the host's link is up right now. */
   isLinkUp: (hostId: string) => boolean;
@@ -46,6 +50,7 @@ export interface HostReturn {
 export class HostAway {
   private readonly graceMs: number;
   private readonly windowMs: number;
+  private readonly minOutageMs: number;
   private readonly now: () => number;
   private readonly graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly windowTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -56,6 +61,7 @@ export class HostAway {
   constructor(private readonly deps: HostAwayDeps) {
     this.graceMs = deps.graceMs ?? HOST_LINK_GRACE_MS;
     this.windowMs = deps.restartWindowMs ?? HOST_RESTART_WINDOW_MS;
+    this.minOutageMs = deps.minReportedOutageMs ?? HOST_MIN_REPORTED_OUTAGE_MS;
     this.now = deps.now ?? Date.now;
     // The server's own start: a host not attached when the window ends is offline.
     for (const hostId of deps.hostIds()) {
@@ -82,11 +88,16 @@ export class HostAway {
     }
     if (status === 'online') {
       this.clearWindow(hostId);
-      this.restarting.delete(hostId);
+      const announced = this.restarting.delete(hostId);
       const from = this.offlineSince.get(hostId);
       if (from !== undefined) {
         this.offlineSince.delete(hostId);
-        this.returned.set(hostId, { from, to: this.now() });
+        // Only a real outage is worth a line in a chat: not a restart the host announced, and
+        // not a drop so short that nobody could have been waiting on it.
+        const to = this.now();
+        if (!announced && to - from >= this.minOutageMs) {
+          this.returned.set(hostId, { from, to });
+        }
       }
       // A drop that came back inside the grace was never announced.
       if (!pending) this.deps.announce(hostId, 'online');

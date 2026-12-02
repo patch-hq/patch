@@ -236,6 +236,8 @@ export interface WsHubDeps {
    * Host offline (spec/12 § Chat status). Default 2 minutes.
    */
   hostRestartWindowMs?: number;
+  /** An outage shorter than this writes no line into the chats (default one minute). */
+  hostMinReportedOutageMs?: number;
   /**
    * Whether an interrupted turn continues by itself as soon as its host is
    * back (Settings → Agent behavior, off by default; spec/12 § Continue).
@@ -863,6 +865,9 @@ export class WsHub {
       ...(deps.hostOfflineGraceMs !== undefined ? { graceMs: deps.hostOfflineGraceMs } : {}),
       ...(deps.hostRestartWindowMs !== undefined
         ? { restartWindowMs: deps.hostRestartWindowMs }
+        : {}),
+      ...(deps.hostMinReportedOutageMs !== undefined
+        ? { minReportedOutageMs: deps.hostMinReportedOutageMs }
         : {}),
       isLinkUp: (hostId) => deps.hostLink.isOnline(hostId),
       hostIds: () => this.registeredHostIds(),

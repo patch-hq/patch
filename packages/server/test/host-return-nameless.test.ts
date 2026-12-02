@@ -44,6 +44,7 @@ describe('a host with no name returns from an outage', () => {
       logger: { level: 'error', stream: { write: (line: string) => void logged.push(line) } },
       hostOfflineGraceMs: 0,
       hostRestartWindowMs: 400,
+      hostMinReportedOutageMs: 0,
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
