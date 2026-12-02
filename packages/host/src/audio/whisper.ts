@@ -330,6 +330,16 @@ const GROQ_RPM_LIMIT = 20;
  * half give way instead.
  */
 const GROQ_PARTIAL_BUDGET = 12;
+/**
+ * Partials are paced, not burst. Spending the budget at one a second froze the
+ * live words about twelve seconds into a dictation until the rolling minute
+ * freed slots. A partial is admitted only if this long has passed since the
+ * previous one, so the budget lasts the whole minute and the preview keeps
+ * moving (a little slower) for as long as the user talks.
+ */
+const GROQ_PARTIAL_SPACING_MS = Math.ceil(60_000 / GROQ_PARTIAL_BUDGET);
+/** The first few partials go at full speed so a short dictation still feels live. */
+const GROQ_PARTIAL_BURST = 3;
 /** How many times a final retries a 429 before giving up. */
 const FINAL_RETRIES = 3;
 /**
@@ -379,6 +389,8 @@ export class GroqWhisperBackend implements WhisperBackend {
   private readonly opts: CreateWhisperOptions;
   /** ms timestamps of requests sent in the last minute, for the quota gate. */
   private recent: number[] = [];
+  /** ms timestamps of partials admitted in the last minute, for pacing. */
+  private recentPartials: number[] = [];
   constructor(opts: CreateWhisperOptions) {
     this.opts = opts;
   }
@@ -394,10 +406,19 @@ export class GroqWhisperBackend implements WhisperBackend {
   private admit(priority: 'final' | 'partial'): void {
     const cutoff = this.now() - 60_000;
     this.recent = this.recent.filter((t) => t > cutoff);
-    if (priority === 'partial' && this.recent.length >= GROQ_PARTIAL_BUDGET) {
-      throw new PartialBudgetExhaustedError(
-        `partial skipped: ${this.recent.length}/${GROQ_RPM_LIMIT} groq requests used this minute`,
-      );
+    this.recentPartials = this.recentPartials.filter((t) => t > cutoff);
+    if (priority === 'partial') {
+      const last = this.recentPartials[this.recentPartials.length - 1];
+      const tooSoon =
+        this.recentPartials.length >= GROQ_PARTIAL_BURST &&
+        last !== undefined &&
+        this.now() - last < GROQ_PARTIAL_SPACING_MS;
+      if (this.recent.length >= GROQ_PARTIAL_BUDGET || tooSoon) {
+        throw new PartialBudgetExhaustedError(
+          `partial skipped: ${this.recent.length}/${GROQ_RPM_LIMIT} groq requests used this minute`,
+        );
+      }
+      this.recentPartials.push(this.now());
     }
     this.recent.push(this.now());
   }
