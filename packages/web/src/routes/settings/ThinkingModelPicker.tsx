@@ -32,7 +32,10 @@ function GroupModels({
           label={`${group.label} models`}
           options={shown.map((m) => m.id)}
           labels={Object.fromEntries(
-            shown.map((m) => [m.id, m.offered ? m.label : `${m.label} (no longer offered)`]),
+            shown.map((m) => [
+              m.id,
+              m.unavailable === undefined ? m.label : `${m.label} (unavailable)`,
+            ]),
           )}
           value={value}
           disabled={disabled}

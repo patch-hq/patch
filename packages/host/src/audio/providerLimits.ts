@@ -28,11 +28,14 @@ const QUOTA_TEXT: Record<LimitedProvider, RegExp> = {
   elevenlabs:
     /quota_exceeded|exceeds your quota|insufficient credits|character limit|out of credits/i,
   openai: /insufficient_quota|exceeded your current quota/i,
-  gemini: /RESOURCE_EXHAUSTED|exceeded your current quota|quota exceeded/i,
+  gemini: /RESOURCE_EXHAUSTED|exceeded your current quota|quota exceeded|prepayment credits/i,
   anthropic: /credit balance is too low/i,
   groq: /insufficient_quota|exceeded your current quota|quota exceeded/i,
   deepgram: /insufficient credits|not have enough credits|out of credits/i,
 };
+
+/** How Gemini names the per-model quota a refusal hit (`Quota exceeded for metric: …, limit: 15, model: …`). */
+const GEMINI_RATE_QUOTA = /quota exceeded for metric/i;
 
 /**
  * The limit a provider's refusal means, or null when it is any other failure.
@@ -49,6 +52,10 @@ export function providerLimitFrom(
     return { provider };
   }
   const said = `${failure.errorCode ?? ''} ${failure.text ?? ''}`;
+  // Gemini answers RESOURCE_EXHAUSTED for a busy minute, a spent daily allowance and a model
+  // its plan does not include (`limit: 0`) alike, naming the quota it hit: none of those is
+  // the account out of credits, and each is about one model, not every Gemini feature.
+  if (provider === 'gemini' && GEMINI_RATE_QUOTA.test(said)) return null;
   return QUOTA_TEXT[provider].test(said) ? { provider } : null;
 }
 

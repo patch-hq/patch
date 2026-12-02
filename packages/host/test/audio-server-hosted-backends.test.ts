@@ -1226,7 +1226,7 @@ describe('audio server — hosted backends on every app surface', () => {
           type: 'audio.error',
           code: 'local_unavailable',
           message:
-            "The Local voice agent's model gpt-5.4-nano is no longer offered by OpenAI. Choose another in Settings → Voice calls.",
+            'The saved Thinking model, GPT-5.4 Nano, is unavailable: OpenAI no longer lists it. Choose another in Settings → Voice calls → Thinking model.',
         },
       ]);
     });

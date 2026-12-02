@@ -413,7 +413,7 @@ describe('Local models from the providers’ own lists', () => {
       'claude-sonnet-5-5',
       'openai/gpt-oss-20b',
     ]);
-    expect(models.every((m) => m.offered)).toBe(true);
+    expect(models.every((m) => m.unavailable === undefined)).toBe(true);
     expect(notes).toEqual([]);
   });
 
@@ -441,19 +441,52 @@ describe('Local models from the providers’ own lists', () => {
 
   test('the chosen model stays listed when its key is gone', () => {
     const { models } = localModelChoices([], {}, chosen);
-    expect(models.map((m) => [m.id, m.offered])).toEqual([['gpt-6-luna', true]]);
+    expect(models.map((m) => [m.id, m.unavailable])).toEqual([['gpt-6-luna', undefined]]);
   });
 
-  test('a chosen model a successful read no longer lists stays selected, marked no longer offered', () => {
+  test('a chosen model a successful read no longer lists stays selected, marked unavailable with why', () => {
     const stale = { provider: 'openai' as const, id: 'gpt-4-retired' };
-    const { models } = localModelChoices(
+    const { models, notes } = localModelChoices(
       host({ openai: listing('gpt-6-luna') }),
       { openai: true },
       stale,
     );
-    expect(models.map((m) => [m.id, m.offered])).toEqual([
-      ['gpt-4-retired', false],
-      ['gpt-6-luna', true],
+    expect(models.map((m) => [m.id, m.unavailable])).toEqual([
+      ['gpt-4-retired', 'OpenAI no longer lists it'],
+      ['gpt-6-luna', undefined],
+    ]);
+    expect(notes).toEqual([
+      'Thinking model gpt-4-retired is unavailable, so calls will fail until you choose another: OpenAI no longer lists it',
+    ]);
+  });
+
+  test('a chosen model the provider lists but refused its test request shows the provider’s reason', () => {
+    const closed = { provider: 'gemini' as const, id: 'gemini-2.5-flash' };
+    const { models, notes } = localModelChoices(
+      host({
+        gemini: {
+          at: 1,
+          localModels: [{ id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' }],
+          unavailableLocalModels: [
+            {
+              id: 'gemini-2.5-flash',
+              label: 'Gemini 2.5 Flash',
+              reason: 'This model is no longer available to new users.',
+            },
+          ],
+        },
+      }),
+      { gemini: true },
+      closed,
+    );
+    expect(models.find((m) => m.id === 'gemini-2.5-flash')?.unavailable).toBe(
+      'This model is no longer available to new users.',
+    );
+    expect(
+      models.some((m) => m.id === 'gemini-3.5-flash-lite' && m.unavailable === undefined),
+    ).toBe(true);
+    expect(notes).toEqual([
+      'Thinking model Gemini 2.5 Flash is unavailable, so calls will fail until you choose another: This model is no longer available to new users.',
     ]);
   });
 
@@ -478,11 +511,11 @@ describe('Local models from the providers’ own lists', () => {
     ]);
     const snap = { provider: 'openai' as const, id: 'gpt-5.4-nano-2026-03-17' };
     expect(
-      localModelChoices(list, { openai: true }, snap).models.map((m) => [m.id, m.offered]),
+      localModelChoices(list, { openai: true }, snap).models.map((m) => [m.id, m.unavailable]),
     ).toEqual([
-      ['gpt-4o', true],
-      ['gpt-5.4-nano', true],
-      ['gpt-5.4-nano-2026-03-17', true],
+      ['gpt-4o', undefined],
+      ['gpt-5.4-nano', undefined],
+      ['gpt-5.4-nano-2026-03-17', undefined],
     ]);
   });
 
