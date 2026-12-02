@@ -289,9 +289,6 @@ const PERSIST_DELAY_MS = 1_000;
 /** Superseded lines the index may carry past two per chat before it is rewritten. */
 const COMPACT_SLACK_LINES = 1_000;
 
-/** How far past a slot's start a host's own report must be before an idle chat counts as having worked. */
-export const WORK_EVIDENCE_MS = 10_000;
-
 /** Spawn-time error codes that should remove the chat from the registry. */
 const SPAWN_TIME_ERROR_CODES = new Set<ChatErrorCode>(['folder_not_found']);
 
@@ -313,12 +310,9 @@ export class ChatRegistry {
   private readonly legacyPath: string | null;
   /** The row object last written for each chat. Rows are replaced, never edited, so a different object means a change. */
   private written = new Map<string, ChatSummary>();
-  private writtenWorked = new Map<string, number>();
   /** Lines now in the index file, superseded ones included. */
   private indexLines = 0;
   private persistTimer: NodeJS.Timeout | null = null;
-  /** When each chat was last seen working (running, or waiting on a permission). Saved with the mirror. */
-  private readonly workedAt = new Map<string, number>();
   /** The account feed's latest position: one more each time a row changes. */
   private feedCounter = 0;
   /** What the server knows of each chat, from which its status is derived (`chat-status.ts`). Saved with the mirror. */
@@ -366,9 +360,6 @@ export class ChatRegistry {
       for (const chatId of this.written.keys()) {
         if (!this.chats.has(chatId)) lines.push(JSON.stringify({ x: chatId }));
       }
-      for (const [chatId, at] of this.workedAt) {
-        if (this.writtenWorked.get(chatId) !== at) lines.push(JSON.stringify({ w: [chatId, at] }));
-      }
       for (const [chatId, f] of this.facts) {
         if (this.writtenFacts.get(chatId) !== f) lines.push(JSON.stringify({ f: [chatId, f] }));
       }
@@ -376,7 +367,6 @@ export class ChatRegistry {
         appendFileSync(this.persistPath, lines.join('\n') + '\n');
         this.indexLines += lines.length;
         this.written = new Map(this.chats);
-        this.writtenWorked = new Map(this.workedAt);
         this.writtenFacts = new Map(this.facts);
       }
       if (this.legacyPath && existsSync(this.legacyPath)) unlinkSync(this.legacyPath);
@@ -392,7 +382,6 @@ export class ChatRegistry {
     const tmp = `${this.persistPath}.tmp`;
     const lines: string[] = [];
     for (const row of this.chats.values()) lines.push(JSON.stringify({ c: row }));
-    for (const [chatId, at] of this.workedAt) lines.push(JSON.stringify({ w: [chatId, at] }));
     for (const [chatId, f] of this.facts) lines.push(JSON.stringify({ f: [chatId, f] }));
     writeFileSync(tmp, lines.length > 0 ? lines.join('\n') + '\n' : '');
     renameSync(tmp, this.persistPath);
@@ -422,7 +411,6 @@ export class ChatRegistry {
           let entry: {
             c?: ChatSummary;
             x?: string;
-            w?: [string, number];
             f?: [string, ChatStatusFacts];
           };
           try {
@@ -442,39 +430,30 @@ export class ChatRegistry {
           else if (typeof entry.x === 'string') {
             this.chats.delete(entry.x);
             this.spawnedSet.delete(entry.x);
-            this.workedAt.delete(entry.x);
             this.facts.delete(entry.x);
-          } else if (Array.isArray(entry.w) && typeof entry.w[1] === 'number') {
-            this.workedAt.set(entry.w[0], entry.w[1]);
           } else if (Array.isArray(entry.f) && typeof entry.f[1] === 'object') {
             this.facts.set(entry.f[0], restoredFacts(entry.f[1]));
           }
         });
         this.indexLines = lines.length;
         // Once per start, drop every superseded line.
-        if (this.indexLines > this.chats.size + this.workedAt.size + this.facts.size) {
+        if (this.indexLines > this.chats.size + this.facts.size) {
           this.compact();
         }
       } else if (this.legacyPath && existsSync(this.legacyPath)) {
         const parsed = parsePersisted(readFileSync(this.legacyPath, 'utf8')) as {
           chats?: ChatSummary[];
-          worked?: Record<string, number>;
         };
-        for (const [chatId, at] of Object.entries(parsed.worked ?? {})) {
-          if (typeof at === 'number') this.workedAt.set(chatId, at);
-        }
         for (const chat of parsed.chats ?? []) this.adopt(chat);
         // Write the whole index now; the old file goes at the first flush.
         this.compact();
       }
       this.written = new Map(this.chats);
-      this.writtenWorked = new Map(this.workedAt);
       this.writtenFacts = new Map(this.facts);
     } catch (err) {
       // NO FALLBACK: say so, then start empty rather than guess at a damaged file.
       this.chats.clear();
       this.spawnedSet.clear();
-      this.workedAt.clear();
       this.facts.clear();
       this.logger?.warn(
         { err },
@@ -840,25 +819,6 @@ export class ChatRegistry {
     return this.chats.get(chatId);
   }
 
-  /**
-   * Has this chat done work since `since`? A chat is reported idle before its
-   * first turn starts, so an idle chat is only known to be FINISHED if there is
-   * evidence it worked. Two kinds count:
-   *
-   *   - the mirror saw it working after `since` (kept across restarts), or
-   *   - failing that, its host reports it idle with a first message accepted and
-   *     its own clock well past `since`: a turn that has been accepted and
-   *     started runs at once, so one still at rest that long afterwards has run.
-   *     This covers a chat that finished while the server was down, or before
-   *     this was kept.
-   */
-  hasWorkedSince(chatId: string, since: number): boolean {
-    if ((this.workedAt.get(chatId) ?? -1) >= since) return true;
-    const chat = this.chats.get(chatId);
-    if (!chat || chat.preview === null) return false;
-    return chat.lastUpdated >= since + WORK_EVIDENCE_MS;
-  }
-
   /** Whether this host has re-announced its chats since the server started. */
   hasSynced(hostId: string): boolean {
     return this.syncedHosts.has(hostId);
@@ -998,7 +958,6 @@ export class ChatRegistry {
     }
     for (const [chatId, host] of named) {
       if (!this.chats.has(chatId)) continue;
-      if (host.turns.length > 0) this.workedAt.set(chatId, this.now());
       const facts = factsOnHostSnapshot(this.facts.get(chatId) ?? emptyFacts(), host);
       this.applyFacts(chatId, facts, { tell: true });
       const owner = this.chats.get(chatId)?.hostId ?? hostId;
@@ -1188,7 +1147,6 @@ export class ChatRegistry {
   remove(chatId: string): void {
     this.chats.delete(chatId);
     this.spawnedSet.delete(chatId);
-    this.workedAt.delete(chatId);
     this.facts.delete(chatId);
     this.markDirty();
   }

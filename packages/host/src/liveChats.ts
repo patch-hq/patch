@@ -9,28 +9,23 @@
 // the moment it gains work, synchronously, and only ever removed after
 // the host has looked at it and found none.
 //
-// A chat that is only waiting on a clock (a snooze) has no work to resume, so
-// it is not loaded: the list instead carries when each such chat is due, and the
-// host opens it then.
-//
-// No fallback: a list that is missing, or written before it carried due times,
-// means the host builds it once from a full scan (logged). A list that exists
-// but cannot be read is an error, not a reason to scan quietly.
+// No fallback: a list that is missing means a host from before the list
+// existed, and the host builds it once from a full scan (logged). A list that
+// exists but cannot be read is an error, not a reason to scan quietly.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Logger } from 'pino';
-import { backRecord, openSnoozeRecord } from '@patch/wire';
+import { backRecord } from '@patch/wire';
 import type { ChatMeta } from './meta.js';
-import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 
 /** What a chat's own meta says about owed work. Wakes and watches live in their own files. */
 export function metaHasLiveWork(m: ChatMeta): boolean {
   if ((m.pendingTurns?.length ?? 0) > 0) return true;
   if (m.status === 'deleted') return false;
-  // A turn cut off by a restart waits for its person to Continue it: until then the
-  // chat is loaded after every restart, or the Continue has nothing to act on.
+  // A turn cut off by a restart leaves the chat interrupted until its user continues it.
   if (m.interrupted === true) return true;
+  if (m.snoozedUntil !== undefined && m.snoozedUntil !== null) return true;
   // A snooze that came back stays one set until its first interaction clears
   // it (spec/04 § Snooze → Back): every member must be loaded to clear together.
   if (backRecord(m.snoozeRecords) !== null) return true;
@@ -40,22 +35,8 @@ export function metaHasLiveWork(m: ChatMeta): boolean {
   return false;
 }
 
-/**
- * When a chat that is only waiting on a clock is due to be opened, or undefined.
- * A timed snooze is due when it ends; one that lasts until its goal is met is
- * due when its time limit runs out (`untilDoneLimitMs`).
- */
-export function metaDueAt(m: ChatMeta, untilDoneLimitMs: number): number | undefined {
-  if (m.status === 'deleted') return undefined;
-  if (m.snoozedUntil === undefined || m.snoozedUntil === null) return undefined;
-  if (m.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return m.snoozedUntil;
-  const open = openSnoozeRecord(m.snoozeRecords ?? []);
-  return open ? open.startedAt + untilDoneLimitMs : undefined;
-}
-
 export class LiveChats {
   private ids = new Set<string>();
-  private due = new Map<string, number>();
   /** Set once the list is known to be complete: loaded from disk, or built from a scan. */
   private established = false;
   private readonly path: string;
@@ -79,40 +60,16 @@ export class LiveChats {
     ) {
       throw new Error(`live-chats list is malformed: ${this.path}`);
     }
-    const dueRaw = (parsed as { due?: unknown }).due;
-    if (dueRaw === undefined) return undefined;
-    if (
-      typeof dueRaw !== 'object' ||
-      dueRaw === null ||
-      !Object.values(dueRaw).every((v) => typeof v === 'number')
-    ) {
-      throw new Error(`live-chats list is malformed: ${this.path}`);
-    }
     const chats = (parsed as { chats: string[] }).chats;
     this.ids = new Set(chats);
-    this.due = new Map(Object.entries(dueRaw as Record<string, number>));
     this.established = true;
     return [...chats];
   }
 
   /** Replace the whole list (after a full scan). */
-  reset(ids: Iterable<string>, due: Iterable<[string, number]>): void {
+  reset(ids: Iterable<string>): void {
     this.ids = new Set(ids);
-    this.due = new Map(due);
     this.established = true;
-    this.write();
-  }
-
-  /** Chats waiting on a clock, with when each is due to be opened. */
-  dueChats(): Array<[string, number]> {
-    return [...this.due];
-  }
-
-  /** The chat's due time changed (`undefined`: it is not waiting on a clock). */
-  setDue(chatId: string, at: number | undefined): void {
-    if (this.due.get(chatId) === at) return;
-    if (at === undefined) this.due.delete(chatId);
-    else this.due.set(chatId, at);
     this.write();
   }
 
@@ -143,11 +100,7 @@ export class LiveChats {
     if (!this.established) return;
     mkdirSync(dirname(this.path), { recursive: true });
     const tmp = `${this.path}.tmp.${process.pid}`;
-    writeFileSync(
-      tmp,
-      JSON.stringify({ chats: [...this.ids].sort(), due: Object.fromEntries(this.due) }),
-      { mode: 0o600 },
-    );
+    writeFileSync(tmp, JSON.stringify({ chats: [...this.ids].sort() }), { mode: 0o600 });
     renameSync(tmp, this.path);
     this.logger.debug({ count: this.ids.size }, 'live-chats list written');
   }

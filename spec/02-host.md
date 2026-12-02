@@ -97,11 +97,6 @@ as a child of the host: each turn under a detached runner, each terminal session
 and each script job's command (`08-triggers-and-jobs.md` § Action — `script`). The host
 reattaches to each on start.
 
-An uncaught exception ends the host, and the service manager starts another:
-because the work runs as its own processes, a crash is a restart like any other.
-Writes to a dead child are answered where each stream is opened, so a dead child
-is reported once by its exit, never as a host crash.
-
 A turn's runner owns the provider process's stdio and keeps everything said to
 and by it on disk, under `<patchHome>/turns/<chatId>/`. On start the host reads
 those directories against the chats' owed turns. A turn whose runner is still up,
@@ -161,13 +156,6 @@ never started) is handed to a single hook in restart resume
 (`owedTurnNotReattached`); what is said to the provider for it is decided there,
 not by the matching.
 
-A script job's command and a `patch_watch` command share one detached-process
-module: the wrapper that records the exit code in a sidecar, the pid with the
-OS start time of that pid, the check that a recorded pid is still the same
-process (a pid reused after a reboot is not adopted), killing the whole group,
-and telling a command that finished from one that was lost, and whether the
-machine rebooted since.
-
 Each runner states the protocol it speaks in `runner.json` (`protocol`; absent means
 1). Runners are tiny and change rarely. Because a runner lives for exactly one turn,
 a new protocol needs no coordination: the old runner finishes its own turn, the
@@ -194,13 +182,9 @@ A stop (SIGTERM, a self-update, `POST /stop`) takes seconds, however many chats 
 ### Chat loading
 
 At start the host loads only the chats with live or owed work: a turn to
-reattach, a queued or held message, a pending wake, a running watch or run, a
-just-ended snooze, a turn parked on credit, a turn cut off that awaits Continue
-(interrupted: its Continue needs the chat loaded, after any number of restarts).
-It keeps a list of those chats so start-up reads no others. A chat that is only
-waiting on a clock (an armed snooze) has nothing to resume and is not loaded:
-the list also holds when each armed snooze is due, and the host opens the chat
-then. A chat joins the list the moment it gains
+reattach, a queued or held message, a pending wake, a running watch or run, an
+armed or just-ended snooze, a turn parked on credit. It keeps a list of those
+chats so start-up reads no others. A chat joins the list the moment it gains
 work and leaves it only after the host has found it idle, so a crash never loses
 a chat's work. A host with no list (its first start with this behaviour) builds
 one from a single scan of its chats; a list that cannot be read is an error.

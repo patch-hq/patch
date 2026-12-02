@@ -76,61 +76,25 @@ describe('start-up loads only chats with live or owed work', () => {
     second.shutdown();
   });
 
-  it('loads chats with a pending wake, an owed turn or a turn waiting on Continue, but not ones only snoozed', async () => {
+  it('loads chats with a snooze, a pending wake or an owed turn', async () => {
     const { home, folder, host } = setup();
     const metaStore = createMetaStore(home);
     const first = host(metaStore);
     const idleChat = await first.spawnChat({ folder });
     const snoozed = await first.spawnChat({ folder });
-    const interrupted = await first.spawnChat({ folder });
     const woken = await first.spawnChat({ folder });
     const owed = await first.spawnChat({ folder });
     metaStore.update(snoozed, (m) => ({ ...m, snoozedUntil: NOW + 3_600_000 }));
-    metaStore.update(interrupted, (m) => ({ ...m, interrupted: true }));
     first.scheduleWake(woken, { in: '2h', message: 'later' });
     metaStore.update(owed, (m) => ({ ...m, pendingTurns: [{ message: 'carry on' }] }));
     first.shutdown();
 
     const second = host(metaStore);
     second.hydrate();
-    for (const id of [woken, owed, interrupted]) {
+    for (const id of [snoozed, woken, owed]) {
       expect(second.chatState.loaded(id), id).toBeDefined();
     }
-    for (const id of [idleChat, snoozed]) {
-      expect(second.chatState.loaded(id), id).toBeUndefined();
-    }
-    second.shutdown();
-  });
-
-  it('opens a snoozed chat when its snooze is due, without having loaded it at start', async () => {
-    const { home, folder } = setup();
-    const metaStore = createMetaStore(home);
-    const clock = { t: NOW };
-    let n = 0;
-    const build = () =>
-      new Daemon({
-        hostId: 'd1',
-        metaStore,
-        sdkBackend: idle,
-        oauthAccessToken: 'tok',
-        emit: () => {},
-        logger: pino({ level: 'silent' }),
-        now: () => clock.t,
-        generateChatId: () => `chat-${++n}`,
-      });
-    const first = build();
-    const snoozed = await first.spawnChat({ folder });
-    metaStore.update(snoozed, (m) => ({ ...m, snoozedUntil: NOW + 60 }));
-    first.shutdown();
-
-    const second = build();
-    second.hydrate();
-    expect(second.chatState.loaded(snoozed)).toBeUndefined();
-    clock.t = NOW + 200;
-    await new Promise((r) => setTimeout(r, 150));
-    const opened = second.chatState.loaded(snoozed);
-    expect(opened).toBeDefined();
-    expect(opened?.snoozedUntil).toBeNull();
+    expect(second.chatState.loaded(idleChat)).toBeUndefined();
     second.shutdown();
   });
 
@@ -141,7 +105,7 @@ describe('start-up loads only chats with live or owed work', () => {
     const idleChats: string[] = [];
     for (let i = 0; i < 5; i++) idleChats.push(await first.spawnChat({ folder }));
     const owed = await first.spawnChat({ folder });
-    first.scheduleWake(owed, { in: '2h', message: 'later' });
+    store.update(owed, (m) => ({ ...m, pendingTurns: [{ message: 'carry on' }] }));
     first.shutdown();
 
     // First start since the list existed: one scan builds it.

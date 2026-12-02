@@ -46,7 +46,6 @@ import { uptime } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
-import { isAlive } from './detachedProcess.js';
 import { linkUserConfigIntoChatDir } from './claudeSpawn.js';
 import { inWorkSlice } from './workSlice.js';
 import {
@@ -144,6 +143,15 @@ export function writeJsonAtomic(path: string, value: unknown): void {
 export function readJson<T>(path: string): T | undefined {
   if (!existsSync(path)) return undefined;
   return JSON.parse(readFileSync(path, 'utf8')) as T;
+}
+
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
 }
 
 /** The runner protocols this host can talk to. */
@@ -750,12 +758,6 @@ export class DurableTurn {
   release(): void {
     if (detaching) return;
     liveTurns.delete(this);
-    // Said before the directory goes: the runner's own record of whether the
-    // prompt was handed to the provider is the only proof it never was.
-    if (this.chatId !== undefined && this.link.ownsDir()) {
-      const sent = readAttachState(this.dir).promptSent;
-      if (sent !== 'unknown') promptWrittenByChat.set(this.chatId, sent);
-    }
     const proc = this.proc;
     if (!proc || proc.exited) {
       this.removeDirIfOwned();
@@ -823,19 +825,6 @@ function parseLine(line: string): Record<string, unknown> | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Whether the last turn of a chat had its prompt written to claude, by the runner's own record. */
-const promptWrittenByChat = new Map<string, boolean>();
-
-/**
- * Read and forget it. Undefined when no runner record was kept (not a durable
- * turn): nothing proves the prompt was not written.
- */
-export function takePromptWritten(chatId: string): boolean | undefined {
-  const v = promptWrittenByChat.get(chatId);
-  promptWrittenByChat.delete(chatId);
-  return v;
 }
 
 /** Read what was said TO claude: its initialisation, and every answer it was given. */

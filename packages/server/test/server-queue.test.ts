@@ -61,7 +61,7 @@ describe('ServerQueue', () => {
       now: () => nowMs,
     });
     chats.onHostFacts((chatId, hostId) => queue.hostFactsChanged(chatId, hostId));
-    chats.setOwedWork((chatId) => queue.owes(chatId));
+    chats.setOwedWork((chatId) => queue.hasWaiting(chatId));
     return queue;
   };
 
@@ -118,109 +118,11 @@ describe('ServerQueue', () => {
     ]);
   });
 
-  test('a message already handed to the host is not queued again when its surface sends it once more', async () => {
-    const q = make();
-    hostFrame(q, state('running'));
-    expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
-    hostFrame(q, state('idle'));
-    await Promise.resolve();
-    expect(sent.map((s) => (s.event as ChatInputEvent).localId)).toEqual(['L1']);
-    injected = [];
-    // The chat reads busy again (the release guard), and the surface never saw the ack.
-    expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
-    expect(q.hasWaiting('c1')).toBe(false);
-    expect(injected).toEqual([
-      { type: 'chat.input_ack', chatId: 'c1', localId: 'L1', forSurfaceId: 'srf-1' },
-    ]);
-  });
-
   test('leaves a message for the host when the chat is idle', () => {
     const q = make();
     hostFrame(q, state('idle'));
     expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(false);
   });
-
-  test('a message sent right behind one just handed to an idle host queues behind it', () => {
-    const q = make();
-    hostFrame(q, state('idle'));
-    q.noteForwarded(input('F1'));
-    expect(q.enqueueIfBusy('srf-1', input('L2'))).toBe(true);
-    nowMs += RELEASE_GUARD_MS + 1; // the host never started: not waited on for ever
-    expect(make().enqueueIfBusy('srf-1', input('L3'))).toBe(true); // the queue still holds L2
-  });
-
-  test('the chat is worked out again when the release guard ends, so a settled turn stops reading running', () => {
-    vi.useFakeTimers();
-    try {
-      const changed: string[] = [];
-      const q = new ServerQueue({
-        chats,
-        sendTo: () => undefined,
-        isOnline: () => online,
-        hostSupports: () => supports,
-        inject: (e) => injected.push(e),
-        dataDir: dir,
-        logger,
-        now: () => nowMs,
-        onOwedChange: (chatId) => changed.push(chatId),
-      });
-      hostFrame(q, state('idle'));
-      q.noteForwarded(input('F1'));
-      // The host already had this turn and starts none: no frame will say so.
-      expect(changed).toEqual([]);
-      vi.advanceTimersByTime(RELEASE_GUARD_MS + 200);
-      expect(changed).toEqual(['c1']);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('a message the host recorded is no longer owed by the queue', () => {
-    const q = make();
-    hostFrame(q, state('running'));
-    expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
-    expect(q.owes('c1')).toBe(true);
-    // The host got it another way (a surface sent it again after a restart).
-    q.gate(
-      {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'user',
-        content: 'text L1',
-        localId: 'L1',
-        seq: 5,
-      } as WireEvent,
-      'd1',
-    );
-    expect(q.owes('c1')).toBe(false);
-    expect(q.hasWaiting('c1')).toBe(false);
-  });
-
-  test.each([
-    [
-      'it is for a side branch',
-      input('F1', { branchId: 'b1' } as Partial<ChatInputEvent>),
-      () => undefined,
-    ],
-    [
-      'it came from a voice device',
-      input('F1', { source: { kind: 'voice' } } as unknown as Partial<ChatInputEvent>),
-      () => undefined,
-    ],
-    ['the host is offline', input('F1'), () => (online = false)],
-    ['the host does not take queued messages', input('F1'), () => (supports = false)],
-  ])(
-    'a message the queue would not hold does not make the next one wait when %s',
-    (_n, forwarded, change) => {
-      const q = make();
-      hostFrame(q, state('idle'));
-      change();
-      q.noteForwarded(forwarded);
-      online = true;
-      supports = true;
-      expect(q.enqueueIfBusy('srf-1', input('L2'))).toBe(false);
-    },
-  );
 
   test.each([
     ['the host is offline', () => (online = false)],
@@ -431,45 +333,12 @@ describe('ServerQueue', () => {
   });
 
   describe('edges', () => {
-    test('a host going offline lets go of the chats it was starting, and only those', () => {
-      chats.observe({
-        type: 'chat.spawned',
-        chatId: 'c2',
-        hostId: 'd2',
-        folder: '/w',
-        seq: 1,
-        ts: 0,
-      } as WireEvent);
-      const q = make();
-      hostFrame(q, state('idle'));
-      q.noteForwarded(input('F1'));
-      q.noteForwarded(input('F2', { chatId: 'c2' }));
-      expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true); // c1 is being started
-      expect(q.enqueueIfBusy('srf-1', input('L2', { chatId: 'c2' }))).toBe(true);
-
-      q.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent);
-      // c1's release guard is gone; c2's is not. Nothing waits on c1 any more but L1.
-      q.pull('c1');
-      expect(q.enqueueIfBusy('srf-1', input('L3'))).toBe(false);
-      expect(q.enqueueIfBusy('srf-1', input('L4', { chatId: 'c2' }))).toBe(true);
-    });
-
     test('passes any frame that is not about a chat through untouched', () => {
       const q = make();
       const other = { type: 'folders.list', hostId: 'd1', roots: [], recent: [] } as WireEvent;
       expect(q.gate(other)).toBe(other);
       const noActivity = { ...state('idle'), activity: undefined } as WireEvent;
       expect(q.gate(noActivity)).toBe(noActivity);
-    });
-
-    test('lets an idle chat go to the host after the release guard runs out', () => {
-      const q = make();
-      hostFrame(q, state('idle'));
-      q.noteForwarded(input('F1'));
-      expect(q.enqueueIfBusy('srf-1', input('L1'))).toBe(true);
-      q.pull('c1');
-      nowMs += RELEASE_GUARD_MS + 1;
-      expect(q.enqueueIfBusy('srf-1', input('L2'))).toBe(false);
     });
 
     test('takes the host from its own mirror', async () => {

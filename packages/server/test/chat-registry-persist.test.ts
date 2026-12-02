@@ -140,74 +140,16 @@ describe('ChatRegistry persistence', () => {
     expect(r.size()).toBe(1);
   });
 
-  describe('knowing a chat has worked', () => {
-    const at = (nowMs: number): ChatRegistry =>
-      new ChatRegistry({ logger, persistPath: path, now: () => nowMs });
-
-    test('a chat seen working has worked since before it, and not since after', () => {
-      const r = at(5_000);
-      r.observe(spawned('c1'));
-      expect(r.hasWorkedSince('c1', 0)).toBe(false); // announced, not yet seen working
-      r.observe(turnStarted('c1'));
-      expect(r.hasWorkedSince('c1', 4_000)).toBe(true);
-      expect(r.hasWorkedSince('c1', 6_000)).toBe(false);
-    });
-
-    test('is remembered across a restart', () => {
-      const first = at(5_000);
-      first.observe(spawned('c1'));
-      first.observe(turnStarted('c1'));
-      first.flush();
-      expect(at(9_000).hasWorkedSince('c1', 4_000)).toBe(true);
-    });
-
-    test('the facts behind a status survive a restart: a turn still open goes host offline when its host stays away', () => {
-      const first = at(5_000);
-      first.observe(spawned('c1'));
-      first.observe(turnStarted('c1'));
-      first.flush();
-      const second = at(9_000);
-      expect(second.get('c1')?.chatStatus?.state).toBe('running');
-      expect(second.markHostAway('d1', 'offline').map((e) => e.chatStatus?.state)).toEqual([
-        'host_offline',
-      ]);
-    });
-
-    test('a chat its host reports idle with a first message and its own clock well past the start has worked', () => {
-      const r = at(1);
-      r.observe(spawned('c1'));
-      r.observe(state('c1', 'idle', { preview: 'first message', lastUpdated: 100_000 }));
-      expect(r.hasWorkedSince('c1', 50_000)).toBe(true);
-      expect(r.hasWorkedSince('c1', 95_000)).toBe(false); // only just after: not enough
-    });
-
-    test('a chat with no first message accepted is not known to have worked', () => {
-      const r = at(1);
-      r.observe(spawned('c1'));
-      r.observe(state('c1', 'idle', { lastUpdated: 100_000 }));
-      expect(r.hasWorkedSince('c1', 0)).toBe(false);
-    });
-
-    test('an unknown chat has not', () => {
-      expect(at(1).hasWorkedSince('nope', 0)).toBe(false);
-    });
-  });
-
   describe('reading an odd saved file', () => {
     // `body` is the old whole-file shape; write it as index lines.
-    const read = (body: { chats?: unknown[]; worked?: Record<string, unknown> }): ChatRegistry => {
-      const lines = [
-        ...(body.chats ?? []).map((c) => JSON.stringify({ c })),
-        ...Object.entries(body.worked ?? {}).map(([k, v]) => JSON.stringify({ w: [k, v] })),
-      ];
+    const read = (body: { chats?: unknown[] }): ChatRegistry => {
+      const lines = (body.chats ?? []).map((c) => JSON.stringify({ c }));
       writeFileSync(path, lines.join('\n') + (lines.length ? '\n' : ''));
       return new ChatRegistry({ logger, persistPath: path });
     };
 
-    test('a file with no chats and no record of work is an empty mirror', () => {
-      const r = read({});
-      expect(r.size()).toBe(0);
-      expect(r.hasWorkedSince('c1', 0)).toBe(false);
+    test('a file with no chats is an empty mirror', () => {
+      expect(read({}).size()).toBe(0);
     });
 
     test('skips an entry with no chat id, an empty one, or that is not an object', () => {
@@ -215,13 +157,6 @@ describe('ChatRegistry persistence', () => {
       const r = read({ chats: [null, {}, { chatId: '' }, { chatId: 7 }, good] });
       expect(r.size()).toBe(1);
       expect(r.get('c1')).toBeDefined();
-    });
-
-    test('keeps a record of work only when it is a time', () => {
-      const r = read({ chats: [], worked: { a: 5_000, b: 'yesterday', c: null } });
-      expect(r.hasWorkedSince('a', 4_000)).toBe(true);
-      expect(r.hasWorkedSince('b', 0)).toBe(false);
-      expect(r.hasWorkedSince('c', 0)).toBe(false);
     });
   });
 });

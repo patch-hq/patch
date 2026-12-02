@@ -136,13 +136,14 @@ the turn carries on:
   can't continue.
 - The provider never took it. Only when it is known not to have the prompt is the
   original delivered once more, and the record does NOT take it again: no second
-  user entry. That is known in two ways. The provider itself refused the turn
-  (an error, a limit, an abort, a failover, a credit or retry park), and nothing
-  it produced follows the message. Or the runner's own record of what it wrote
-  to the provider shows the prompt was never written. "Nothing came back" alone
-  proves nothing: a process that died with its host (a restart) or a machine
-  that slept with the turn in flight may already have had the prompt, so those
-  turns show Interrupted with Continue unless the runner's record clears them.
+  user entry. That is known in two ways. The provider itself reported a refusal
+  (an error, a limit, a failover, a credit or retry park), and nothing it
+  produced follows the message. Or the runner's own record of what it wrote to
+  the provider shows the prompt was never written; a turn with no runner record
+  proves nothing. A cause alone is never enough, and "nothing came back" proves
+  nothing: a process that died with its host (a restart), a machine that slept
+  with the turn in flight, or a session the SDK aborted unasked may already have
+  had the prompt, so those turns show Interrupted with Continue.
   This is an explicit branch, never a guess.
 - A turn the host's machine cut off is not sent at all: it shows Interrupted
   with Continue (§ Continue), including when no owed record names it but the

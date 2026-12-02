@@ -96,7 +96,6 @@ describe('a job slot across a server restart', () => {
       logger,
       idGenerator: seqIds(),
       chatActivity: (chatId) => registry.get(chatId)?.activity ?? null,
-      chatHasWorked: (chatId, since) => registry.hasWorkedSince(chatId, since),
     });
     return { link, registry, dispatcher };
   }
@@ -206,61 +205,6 @@ describe('a job slot across a server restart', () => {
     await Promise.resolve();
     expect(spawnRequests(p.link)).toHaveLength(0);
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
-    p.dispatcher.close();
-  });
-
-  it('a chat last known idle that was never seen working keeps its slot: it may not have started yet', async () => {
-    const chatId = await firstProcess('never-ran');
-    const p = boot();
-    p.link.setStatus('offline');
-    p.link.setStatus('online');
-    expect(spawnRequests(p.link)).toHaveLength(0);
-    expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
-
-    // Once it does run and finish, the slot goes.
-    emitHost(p.link, state(chatId, 'running'));
-    emitHost(p.link, state(chatId, 'idle'));
-    expect(spawnRequests(p.link)).toHaveLength(1);
-    p.dispatcher.close();
-  });
-
-  it('with nothing saved, a chat the host reports idle only just after its slot began keeps it', async () => {
-    const chatId = await firstProcess('idle');
-    rmSync(registryPath);
-    const p = boot();
-    p.link.setStatus('offline');
-    p.link.setStatus('online');
-    emitHost(p.link, spawned(chatId));
-    emitHost(p.link, state(chatId, 'idle', { preview: 'go', lastUpdated: Date.now() + 1_000 }));
-    emitHost(p.link, foldersList());
-    await Promise.resolve();
-    expect(spawnRequests(p.link)).toHaveLength(0);
-    expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
-    p.dispatcher.close();
-  });
-
-  it('with nothing saved, a chat the host reports idle with no first message accepted keeps its slot', async () => {
-    const chatId = await firstProcess('idle');
-    rmSync(registryPath);
-    const p = boot();
-    p.link.setStatus('offline');
-    p.link.setStatus('online');
-    emitHost(p.link, spawned(chatId));
-    emitHost(p.link, state(chatId, 'idle', { lastUpdated: Date.now() + 60_000 }));
-    emitHost(p.link, foldersList());
-    await Promise.resolve();
-    expect(spawnRequests(p.link)).toHaveLength(0);
-    p.dispatcher.close();
-  });
-
-  it('an errored chat gives its slot back whether or not it was seen working', async () => {
-    const chatId = await firstProcess('never-ran');
-    const p = boot();
-    p.link.setStatus('offline');
-    p.link.setStatus('online');
-    expect(spawnRequests(p.link)).toHaveLength(0);
-    emitHost(p.link, state(chatId, 'errored'));
-    expect(spawnRequests(p.link)).toHaveLength(1);
     p.dispatcher.close();
   });
 });

@@ -13,7 +13,7 @@ import type { PendingTurn } from './restartResume.js';
 
 export type { PendingTurn };
 
-export type OwedCause = 'restart' | 'sleep' | 'abort' | 'failover' | 'error' | 'limit' | 'credit';
+export type OwedCause = 'restart' | 'sleep' | 'failover' | 'error' | 'limit' | 'credit';
 
 /** Where a chat's owed turn is. A chat with no entry has nothing owed beyond what is running. */
 export type OwedState =
@@ -217,18 +217,10 @@ export class OwedTurns {
     }
 
     const record = this.host.providerRecord(chatId, turn.anchorSeq);
-    // The original is only ever sent again when the provider is known not to
-    // have it: it answered with an error, the turn was parked for one, or the
-    // caller proves from the runner's own record that the prompt was never
-    // written (`refused`). A process that died with the host (a restart) or a
-    // machine that slept with the turn in flight may well have had it, and a
-    // prompt that went to the provider once is not sent twice (spec/12 § Continue).
-    const refused =
-      turn.refused === true ||
-      cause === 'error' ||
-      cause === 'limit' ||
-      cause === 'failover' ||
-      cause === 'credit';
+    // The original is only sent again when the caller shows the provider never
+    // took it: it reported a refusal, or the runner's own record proves the prompt
+    // was never written. A cause alone proves nothing (spec/12 § Continue).
+    const refused = turn.refused === true;
     if (!record.received && refused) {
       // The explicit never-received branch: nothing the provider produced
       // follows the message, so it was refused or lost before the provider

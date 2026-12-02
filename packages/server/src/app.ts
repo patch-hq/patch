@@ -643,7 +643,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
     logger: log.child({ component: 'server-queue' }),
   });
-  chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
+  chatRegistry.setOwedWork((chatId) => serverQueue.hasWaiting(chatId));
   chatRegistry.onHostFacts((chatId, hostId) => serverQueue.hostFactsChanged(chatId, hostId));
   // The server alone decides a chat's status (spec/12 § Chat status): the
   // registry applies each host frame's facts before anything else sees it, so
@@ -2903,7 +2903,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     // reconciles slots that outlived a restart against this same mirror
     // (spec/08 ## Concurrency).
     chatActivity: (chatId) => chatRegistry.get(chatId)?.activity ?? null,
-    chatHasWorked: (chatId, since) => chatRegistry.hasWorkedSince(chatId, since),
     // Records the chatId→jobId link at the exact moment a `spawn` action
     // allocates a fresh chatId, so the sidebar's Automations group
     // (spec/14 § Sidebar) can tag it before the host even confirms.

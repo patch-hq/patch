@@ -46,7 +46,7 @@ describe('settling an owed turn the record shows no output for', () => {
     '%s: the provider refused it, so it is delivered once, under its entry',
     async (cause) => {
       const { owed, sent } = make(false);
-      await owed.settle('c1', cause, input);
+      await owed.settle('c1', cause, { ...input, refused: true });
       expect(sent.map((r) => [r.message, r.deliverDrawn])).toEqual([['the original', 4]]);
     },
   );

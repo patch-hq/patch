@@ -332,13 +332,6 @@ export interface DispatcherOptions {
    */
   chatActivity?: (chatId: string) => ChatActivity | null;
   /**
-   * Whether a chat has done work since `since` (ms epoch). A restored slot is only
-   * given back for a chat that is idle if it has: a chat is reported idle before
-   * its first turn, and releasing on that would start a second build beside one
-   * that is about to begin. Absent means any idle chat counts, as before.
-   */
-  chatHasWorked?: (chatId: string, since: number) => boolean;
-  /**
    * Records a `spawn` fire's chatId against its jobId (spec/08 § Action,
    * spec/14 § Sidebar — the Automations group). Only `spawn` actions are
    * recorded: `ensure`/`message` deliver into a chat the user already owns
@@ -706,7 +699,6 @@ export class JobDispatcher {
   private readonly inflightDir: string;
   private readonly slotTimeoutMs: number;
   private readonly chatActivity: (chatId: string) => ChatActivity | null;
-  private readonly chatHasWorked: ((chatId: string, since: number) => boolean) | undefined;
   private readonly defaultModel: () => string | undefined;
   private readonly autonomyPrompt: () => string;
 
@@ -779,7 +771,6 @@ export class JobDispatcher {
     this.hostReported = opts.hostReported ?? ((): boolean => true);
     this.hostTakesPayload = opts.hostTakesPayload ?? ((): boolean => false);
     this.chatActivity = opts.chatActivity ?? ((): ChatActivity | null => null);
-    this.chatHasWorked = opts.chatHasWorked;
     this.defaultModel = opts.defaultModel ?? ((): string | undefined => undefined);
     this.autonomyPrompt = opts.autonomyPrompt ?? ((): string => DEFAULT_JOB_AUTONOMY_PROMPT);
     this.chatLinks = opts.chatLinks;
@@ -1825,21 +1816,6 @@ export class JobDispatcher {
         continue;
       }
       for (const slot of restored) {
-        // An errored chat will do nothing more. An idle one may simply not have
-        // started yet: only one that has been seen working since the slot was
-        // taken is known to be finished. Otherwise it keeps the slot until it
-        // reports working, finishes, or the bounded wait gives it back.
-        if (
-          activity === 'idle' &&
-          this.chatHasWorked !== undefined &&
-          !this.chatHasWorked(chatId, slot.acquiredAt)
-        ) {
-          this.logger.warn(
-            { jobId: slot.jobId, chatId },
-            'jobs: chat is idle but has not been seen working since its slot was taken, keeping the slot',
-          );
-          continue;
-        }
         const taken = this.takeSlot(chatId, slot.localId);
         if (!taken) continue;
         this.logger.warn(

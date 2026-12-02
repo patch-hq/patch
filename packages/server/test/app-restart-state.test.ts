@@ -87,18 +87,6 @@ describe('the app after a restart', () => {
     }
   });
 
-  it('keeps the slot for a chat last known idle that was never seen working', async () => {
-    const slot = leaveBehind({ activity: 'idle' });
-    const { built, link } = await boot();
-    try {
-      link.setStatus('offline');
-      link.setStatus('online');
-      expect(existsSync(slot)).toBe(true);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('keeps the slot for a chat last known to be working', async () => {
     const slot = leaveBehind({ activity: 'running', workedAt: ACQUIRED + 5_000 });
     const { built, link } = await boot();

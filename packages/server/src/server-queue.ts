@@ -22,9 +22,6 @@ import type { ChatInputEvent, WireEvent } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import { legacyActivity } from './chat-status.js';
 
-/** A release the host never started on is not waited on for ever. */
-export const RELEASE_GUARD_MS = 10_000;
-
 interface QueueItem {
   localId: string;
   event: ChatInputEvent;
@@ -50,28 +47,14 @@ export interface ServerQueueDeps {
   onOwedChange?: (chatId: string) => void;
   dataDir?: string;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
-  now?: () => number;
 }
-
-const DELIVERED_PER_CHAT = 64;
 
 export class ServerQueue {
   private queues = new Map<string, QueueItem[]>();
   private seqs = new Map<string, number>();
-  /** Chats whose next message was just handed to the host; it has not reported `running` yet. */
-  private readonly releasing = new Map<string, number>();
-  private readonly guardTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /**
-   * Message ids this queue handed to the host (or the host said it holds), newest
-   * last. A surface that did not see the acknowledgement sends the message again;
-   * if the queue took it as new it would wait for a turn that is not coming.
-   */
-  private readonly delivered = new Map<string, string[]>();
   private readonly path: string | null;
-  private readonly now: () => number;
 
   constructor(private readonly deps: ServerQueueDeps) {
-    this.now = deps.now ?? (() => Date.now());
     this.path = deps.dataDir ? join(deps.dataDir, 'server-queue.json') : null;
     this.load();
   }
@@ -89,35 +72,19 @@ export class ServerQueue {
   }
 
   /**
-   * Work this queue owes the chat: a message waiting, or one just handed to its
-   * host that has not started yet. The server reads it as the chat still
-   * running between turns (spec/12 § Chat status).
-   */
-  owes(chatId: string): boolean {
-    if (this.hasWaiting(chatId)) return true;
-    const since = this.releasing.get(chatId);
-    return since !== undefined && this.now() - since <= RELEASE_GUARD_MS;
-  }
-
-  /**
    * A surface sent a message. Returns true when the server took it into the
    * queue (and acknowledged it); false when it should go to the host as usual.
    */
   enqueueIfBusy(surfaceId: string, event: ChatInputEvent): boolean {
     if (!this.takes(event)) return false;
     if (this.asking(event.chatId)) return false;
-    if (this.delivered.get(event.chatId)?.includes(event.localId)) {
-      // Already with the host: only the acknowledgement was missed.
-      this.ack(surfaceId, event);
-      return true;
-    }
     const existing = this.queues.get(event.chatId)?.find((i) => i.localId === event.localId);
     if (existing) {
       // A redelivery from a surface that did not see the acknowledgement.
       this.ack(surfaceId, event);
       return true;
     }
-    if (!this.busy(event.chatId, this.activityOf(event.chatId)) && !this.hasWaiting(event.chatId)) {
+    if (!this.busy(this.activityOf(event.chatId)) && !this.hasWaiting(event.chatId)) {
       return false;
     }
     const queueSeq = (this.seqs.get(event.chatId) ?? 0) + 1;
@@ -130,46 +97,6 @@ export class ServerQueue {
     this.ack(surfaceId, event);
     this.announce(event.chatId, item);
     return true;
-  }
-
-  /**
-   * The hub handed a message straight to an idle host: the next one must queue
-   * behind it. Only a message this queue would itself hold counts — a side
-   * branch, voice-device, offline-host or unsupported-host message starts no
-   * turn on the chat's main line, so nothing would ever release what queued
-   * behind it.
-   */
-  noteForwarded(event: ChatInputEvent): void {
-    if (!this.takes(event)) return;
-    this.markReleasing(event.chatId);
-  }
-
-  /**
-   * A message was just handed to the host and its turn has not started. The chat reads
-   * as still running for the guard's length; and because nothing else says when the guard
-   * ends (a host that already had the turn answers with no new state), the status is
-   * worked out again the moment it does, so a settled turn never keeps reading running.
-   */
-  private markReleasing(chatId: string): void {
-    this.releasing.set(chatId, this.now());
-    const old = this.guardTimers.get(chatId);
-    if (old) clearTimeout(old);
-    const timer = setTimeout(() => {
-      this.guardTimers.delete(chatId);
-      this.deps.onOwedChange?.(chatId);
-      // A message left waiting with nothing running (its release was missed:
-      // the idle report it waited for came before it was queued) goes now.
-      const chat = this.deps.chats.get(chatId);
-      if (
-        chat !== undefined &&
-        this.hasWaiting(chatId) &&
-        !this.busy(chatId, this.activityOf(chatId))
-      ) {
-        this.release(chatId, chat.hostId);
-      }
-    }, RELEASE_GUARD_MS + 100);
-    timer.unref?.();
-    this.guardTimers.set(chatId, timer);
   }
 
   /** Is this a message the server queue decides for (rather than the host)? */
@@ -186,25 +113,6 @@ export class ServerQueue {
    * `hostFactsChanged` is told when they change.
    */
   gate(event: WireEvent): WireEvent {
-    if (event.type === 'host.offline') {
-      for (const [chatId] of this.releasing) {
-        if (this.deps.chats.get(chatId)?.hostId === event.hostId) this.releasing.delete(chatId);
-      }
-      return event;
-    }
-    // The host has this message (it recorded it, or answered that it already
-    // had it): what the queue still holds of it is not owed any more. Without
-    // this a message that reached the host another way (a surface sending it
-    // again after a restart) would be released a second time, or never, and
-    // the chat would read running with nothing left to do.
-    if (
-      (event.type === 'chat.message' && event.role === 'user') ||
-      (event.type === 'chat.input_ack' && typeof event.forSurfaceId !== 'string')
-    ) {
-      const localId = event.localId;
-      if (typeof localId === 'string') this.hostHas(event.chatId, localId);
-      return event;
-    }
     if (event.type === 'chat.state' && event.status !== undefined && event.status !== 'active') {
       this.clear(event.chatId);
     }
@@ -224,30 +132,9 @@ export class ServerQueue {
    */
   hostFactsChanged(chatId: string, hostId: string): void {
     const activity = this.activityOf(chatId);
-    if (activity === 'running') this.releasing.delete(chatId);
     if (!this.hasWaiting(chatId) || !this.deps.isOnline(hostId)) return;
     if (this.asking(chatId)) this.handOver(chatId, hostId);
-    else if (!this.busy(chatId, activity)) this.release(chatId, hostId);
-  }
-
-  private noteDelivered(chatId: string, localId: string): void {
-    const ids = this.delivered.get(chatId) ?? [];
-    if (!ids.includes(localId)) ids.push(localId);
-    while (ids.length > DELIVERED_PER_CHAT) ids.shift();
-    this.delivered.set(chatId, ids);
-  }
-
-  /** A message the host already holds is dropped from the queue's waiting list. */
-  private hostHas(chatId: string, localId: string): void {
-    this.noteDelivered(chatId, localId);
-    const items = this.queues.get(chatId);
-    const at = items?.findIndex((i) => i.localId === localId) ?? -1;
-    if (!items || at < 0) return;
-    items.splice(at, 1);
-    if (items.length === 0) this.queues.delete(chatId);
-    this.save();
-    this.deps.inject({ type: 'chat.dequeued', chatId, localId, reason: 'running' });
-    if (items.length === 0) this.deps.onOwedChange?.(chatId);
+    else if (!this.busy(activity)) this.release(chatId, hostId);
   }
 
   /** Messages waiting for a blocked question are answers too; hand them over in order. */
@@ -334,15 +221,8 @@ export class ServerQueue {
     return facts ? legacyActivity(facts) : undefined;
   }
 
-  private busy(chatId: string, activity: string | undefined): boolean {
-    if (activity === 'running' || activity === 'awaiting-permission') return true;
-    const since = this.releasing.get(chatId);
-    if (since === undefined) return false;
-    if (this.now() - since > RELEASE_GUARD_MS) {
-      this.releasing.delete(chatId);
-      return false;
-    }
-    return true;
+  private busy(activity: string | undefined): boolean {
+    return activity === 'running' || activity === 'awaiting-permission';
   }
 
   private release(chatId: string, hostHint: string | null): void {
@@ -366,10 +246,8 @@ export class ServerQueue {
       return;
     }
     items.shift();
-    this.noteDelivered(chatId, item.localId);
     if (items.length === 0) this.queues.delete(chatId);
     this.save();
-    this.markReleasing(chatId);
     this.deps.inject({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
   }
 

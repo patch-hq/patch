@@ -6,13 +6,7 @@ import {
   harnessModesInclude,
   type CredentialRejection,
 } from './harnesses.js';
-import {
-  listTurnDirs,
-  survivingTurn,
-  takePromptWritten,
-  agentPidFor,
-  type DurableTurnConfig,
-} from './durableTurn.js';
+import { listTurnDirs, survivingTurn, agentPidFor, type DurableTurnConfig } from './durableTurn.js';
 import { cancelBashCall } from './cancelCommand.js';
 import { spokenTime } from '@patch/wire';
 import { accountTimeZone } from './accountTime.js';
@@ -140,7 +134,7 @@ import { eventIdentity, identityHash, persistedUserContent, type SessionProbe } 
 import { extractNotes, noteBlock, type NoteItem } from './notes.js';
 import { randomUUID } from 'node:crypto';
 import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
-import { LiveChats, metaDueAt, metaHasLiveWork } from './liveChats.js';
+import { LiveChats, metaHasLiveWork } from './liveChats.js';
 import { resumeAfterRestart, type PendingTurn, type RestartResumeHost } from './restartResume.js';
 import { OwedTurns, type ProviderRecord } from './owedTurn.js';
 import {
@@ -942,9 +936,6 @@ const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
 
 /** How often a turn held for a sleeping host asks whether it has woken. */
 const WAKE_POLL_MS = 15_000;
-
-/** Continues for a session the SDK aborted unasked, before the failure is reported. */
-const SESSION_ABORT_RESTARTS = 1;
 
 /**
  * How old a failed turn may be and still be re-fired automatically.
@@ -2527,7 +2518,6 @@ export class Daemon {
     // A chat gaining work joins the live list the moment its meta says so.
     options.metaStore.observeWrites?.((m) => {
       if (metaHasLiveWork(m)) this.liveChats.add(m.chatId);
-      this.liveChats.setDue(m.chatId, this.dueAt(m));
     });
     this.chatLog =
       options.chatLog ??
@@ -2543,6 +2533,12 @@ export class Daemon {
     // turn its process left open.
     this.chatLog.onRecord((chatId, record) => {
       this.sendTurnBoundary(chatId, record);
+      if (record.rec.k === 'turn.start') this.failures.delete(chatId);
+      if (record.rec.k === 'turn.end') {
+        if (record.rec.outcome === 'failed' && record.rec.error) {
+          this.failures.set(chatId, record.rec.error);
+        } else this.failures.delete(chatId);
+      }
       if (record.rec.k === 'turn.start' || record.rec.k === 'turn.end') this.emitFacts(chatId);
       this.sendSideBranchEntry(chatId, record);
     });
@@ -2865,6 +2861,7 @@ export class Daemon {
     this.refuseVisibly(
       chatId,
       this.owed.settle(chatId, 'limit', {
+        refused: true,
         prompt: pending.message,
         localId: this.resumeLocalId('manual', chatId),
         ...(pending.retryOfSeq !== undefined ? { anchorSeq: pending.retryOfSeq } : {}),
@@ -2999,6 +2996,7 @@ export class Daemon {
     this.recordNotice(chatId, 'Usage limit lifted, retrying');
     const state = this.chatState.get(chatId);
     return this.owed.settle(chatId, 'limit', {
+      refused: true,
       prompt: pending.message,
       localId: this.resumeLocalId(kind, chatId),
       ...(pending.retryOfSeq !== undefined ? { anchorSeq: pending.retryOfSeq } : {}),
@@ -3294,11 +3292,7 @@ export class Daemon {
     return this.anyAccountChats.has(chatId);
   }
 
-  /**
-   * Chats whose turn is being re-run on another account. The chat sits idle for
-   * a moment between the failed run and the re-run, but its work is not done —
-   * so a snooze "until complete" must not read that gap as completion.
-   */
+  /** Chats whose turn is being re-run on another account: idle for a moment, not finished. */
   private readonly failoverRerunPending = new Set<string>();
   /**
    * The account each chat's most recent turn resolved onto, as `resolveOAuth`
@@ -3317,16 +3311,12 @@ export class Daemon {
    * rather than a chat's lifetime total.
    */
   private readonly sdkRetryCount = new Map<string, number>();
-  /** Consecutive session aborts per chat; cleared by a settled turn. */
-  private readonly sessionAbortCount = new Map<string, number>();
   /** Armed generic-error retries, so shutdown can cancel them. */
   private readonly sdkRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Chats whose turn is held until the host is fully awake, and since when. */
   private readonly waitingForWakeSince = new Map<string, number>();
   /** Set once the host starts going down; see `beginShutdown`. */
   private stopping = false;
-  /** Keeps each sleep re-send's localId unique, however fast they come. */
-  private sleepRetrySeq = 0;
   /**
    * Turns parked waiting for a retry — a rate-limit reset or a backoff step.
    * Held here as well as in the timer's closure so `persistPendingTurns` can
@@ -3390,7 +3380,6 @@ export class Daemon {
     for (const t of this.sdkRetryTimers.values()) clearTimeout(t);
     this.sdkRetryTimers.clear();
     this.sdkRetryCount.clear();
-    this.sessionAbortCount.clear();
     // NOT persisted away on shutdown: a parked turn is still owed, and
     // meta.json is exactly how the next host finds out about it.
     this.owed.forgetParks();
@@ -3513,7 +3502,6 @@ export class Daemon {
     }
     this.resendLogTails(metas);
     this.startLiveListTrim();
-    this.armDueOpeners();
     // spec/02 § Self-wake: re-arm persisted self-wakes; fire any that came due
     // while the host was down (restart catch-up). Runs after chat hydrate so
     // deliveries resolve against in-memory state.
@@ -3586,46 +3574,8 @@ export class Daemon {
       (m) =>
         metaHasLiveWork(m) || this.wake.peek(m.chatId) !== null || this.watch.count(m.chatId) > 0,
     );
-    this.liveChats.reset(
-      live.map((m) => m.chatId),
-      all.flatMap((m): Array<[string, number]> => {
-        const at = this.dueAt(m);
-        return at === undefined ? [] : [[m.chatId, at]];
-      }),
-    );
+    this.liveChats.reset(live.map((m) => m.chatId));
     return live;
-  }
-
-  private dueAt(m: ChatMeta): number | undefined {
-    return metaDueAt(m, this.opts.snoozeUntilDoneLimitMs ?? SNOOZE_UNTIL_DONE_LIMIT_MS);
-  }
-
-  private readonly dueOpeners = new Map<string, ReturnType<typeof setTimeout>>();
-
-  /**
-   * A chat only waiting on a clock is not loaded at start. Open it when it is
-   * due: loading is what lapses its snooze or arms the rest of it.
-   */
-  private armDueOpeners(): void {
-    for (const [chatId, at] of this.liveChats.dueChats()) {
-      if (this.chatState.loaded(chatId) || this.dueOpeners.has(chatId)) continue;
-      const wait = (): void => {
-        const delay = Math.max(0, at - this.opts.now());
-        const t = setTimeout(
-          () => {
-            this.dueOpeners.delete(chatId);
-            if (this.opts.now() < at) return wait();
-            // Opening is the work: a chat that does not load says so in the log.
-            if (!this.chatState.get(chatId))
-              this.opts.logger.error({ chatId }, 'chat due to open could not be opened');
-          },
-          Math.min(delay, 2 ** 31 - 1),
-        );
-        t.unref();
-        this.dueOpeners.set(chatId, t);
-      };
-      wait();
-    }
   }
 
   /** A chat's meta for loading, or undefined if it has none; an unreadable one is logged, not thrown. */
@@ -4053,11 +4003,9 @@ export class Daemon {
           }),
         ),
       owedTurnNotReattached: (chatId, turn, localId, { index, cutOff }) => {
-        // A turn parked for a retry or for credit goes round again here: that
-        // attempt is shown like any other.
+        // A retry goes round again here and is shown like any other attempt; until it
+        // starts the chat reads retrying, not failed (hydrate still says it errored).
         if (turn.waitingFor === 'retry') {
-          // The chat reads waiting, not failed, until the attempt starts: the
-          // state a restart hydrated still says the last attempt errored.
           const held = this.chatState.get(chatId);
           if (held) {
             held.turnRetrying = true;
@@ -8711,6 +8659,7 @@ export class Daemon {
     this.refuseVisibly(
       chatId,
       this.owed.settle(chatId, 'error', {
+        refused: true,
         prompt: parked.message,
         localId: `${localIdPrefix}-${this.opts.now()}`,
         ...(parked.retryOfSeq !== undefined ? { anchorSeq: parked.retryOfSeq } : {}),
@@ -11216,7 +11165,6 @@ export class Daemon {
     // like a fresh one.
     const assistantSeqBeforeTurn = lastAssistantMessage(state)?.seq ?? -1;
 
-    // The re-run (if any) has begun: from here activity itself says it is working.
     this.failoverRerunPending.delete(chatId);
     this.owed.clearInterrupted(chatId);
     this.chatState.setActivity(chatId, 'running');
@@ -11726,7 +11674,6 @@ export class Daemon {
         // next one starts from the first backoff step rather than inheriting
         // an old chat's exhausted budget.
         this.sdkRetryCount.delete(chatId);
-        this.sessionAbortCount.delete(chatId);
         // A turn that got through owes nothing to the accounts it was bounced
         // between: the next turn starts with every account eligible again.
         this.failoverTriedAccounts.delete(chatId);
@@ -11851,16 +11798,13 @@ export class Daemon {
           turnOutcome = 'interrupted';
           turnError = undefined;
           const cur = this.chatState.get(chatId);
-          const promptWritten = takePromptWritten(chatId);
           this.refuseVisibly(
             chatId,
             this.owed.settle(chatId, 'sleep', {
               prompt,
-              // Delivered again only when the runner's own record shows the
-              // prompt was never written to the provider; otherwise the turn
-              // may be under way there and the chat waits for Continue.
-              ...(promptWritten === false ? { refused: true } : { cutOff: true }),
-              localId: `sleep-retry-${chatId}-${++this.sleepRetrySeq}-${this.opts.now()}`,
+              // The turn may be under way at the provider: the chat waits for Continue.
+              cutOff: true,
+              localId: `sleep-retry-${chatId}-${randomUUID()}`,
               ...(turnAnchorSeq !== undefined ? { anchorSeq: turnAnchorSeq } : {}),
               ...(cur?.turnOrigin ? { origin: cur.turnOrigin } : {}),
             }),
@@ -11935,6 +11879,7 @@ export class Daemon {
               this.failoverRerunPending.add(chatId);
               void this.owed
                 .settle(chatId, 'failover', {
+                  refused: true,
                   prompt,
                   localId: `acct-failover-${chatId}-${this.opts.now()}`,
                   ...(userMessageSeq !== undefined ? { anchorSeq: userMessageSeq } : {}),
@@ -11942,7 +11887,6 @@ export class Daemon {
                 })
                 ?.catch((err: unknown) => {
                   // The re-run never started: nothing is pending, so a snooze may end.
-                  this.failoverRerunPending.delete(chatId);
                   this.wakeIfSnoozeComplete(chatId);
                   this.opts.logger.error(
                     { chatId, err },
@@ -12224,35 +12168,15 @@ export class Daemon {
           );
           return false;
         }
-        // The SDK aborted a turn nobody stopped (the user-stop branch above has
-        // already returned), typically after a long or hung tool call. It is a
-        // dead session, not a transient fault: the ladder re-sends into the
-        // same wedged state and cannot succeed, so it is skipped. Re-send at
-        // once, resuming the session; if that aborts too, leave the chat errored.
+        // The SDK aborted a turn nobody stopped, typically after a long or hung tool
+        // call. It may have taken the prompt, so nothing is sent again: the chat
+        // reads Interrupted and Continue is the way on (spec/12 § Continue).
         if (isSessionAbort(err, errMsg)) {
-          const aborts = (this.sessionAbortCount.get(chatId) ?? 0) + 1;
-          if (aborts <= SESSION_ABORT_RESTARTS) {
-            this.sessionAbortCount.set(chatId, aborts);
-            const cur = this.chatState.get(chatId);
-            this.opts.logger.warn(
-              { chatId, aborts, error: errMsg },
-              'session aborted without a stop — continuing the turn instead of the retry ladder',
-            );
-            this.refuseVisibly(
-              chatId,
-              this.owed.settle(chatId, 'abort', {
-                prompt,
-                localId: `session-abort-${chatId}-${aborts}-${this.opts.now()}`,
-                ...(turnAnchorSeq !== undefined ? { anchorSeq: turnAnchorSeq } : {}),
-                ...(cur?.turnOrigin ? { origin: cur.turnOrigin } : {}),
-              }),
-            );
-            this.chatState.setActivity(chatId, 'idle');
-            this.emitState(chatId);
-            return false;
-          }
-          // Restarts spent: fall through and report the failure. The ladder
-          // below still does not run for it (see `scheduleSdkRetry` call).
+          this.opts.logger.warn({ chatId, error: errMsg }, 'session aborted without a stop');
+          this.owed.markInterrupted(chatId);
+          this.chatState.setActivity(chatId, 'idle');
+          this.emitState(chatId);
+          return false;
         }
         // Distinguish a stale/missing session from generic SDK failures
         // (spec/04 line 46), in the provider's own words: clear the session so
@@ -12350,11 +12274,7 @@ export class Daemon {
           // the credit-return sweep and the next host boot each have the turn
           // to run, and a turn that settles clears it.
           this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit');
-        } else if (
-          !isSessionInvalid &&
-          failureClass.kind === 'transient' &&
-          !isSessionAbort(err, errMsg)
-        ) {
+        } else if (!isSessionInvalid && failureClass.kind === 'transient') {
           this.scheduleSdkRetry(chatId, prompt, errMsg, turnAnchorSeq);
         }
         turnError = { code, message: reportedMsg };
@@ -12419,11 +12339,6 @@ export class Daemon {
           this.opts.logger.warn(
             { chatId, errMsg, reason: failureClass.reason },
             'failure classified permanent — not retrying',
-          );
-        } else if (isSessionAbort(err, errMsg)) {
-          this.opts.logger.error(
-            { chatId, errMsg },
-            'session aborted again after its restarts — leaving the chat errored',
           );
         } else if (!isSessionInvalid) {
           // Loud on purpose: a failure that reaches the ladder carried no reset
@@ -17187,6 +17102,9 @@ export class Daemon {
    * status), stated whole from its own records: the log's open turns, the
    * questions pending, the owed turn, a retry, an interruption and a failure.
    */
+  /** How each chat's last turn failed, until the next turn starts. */
+  private readonly failures = new Map<string, { code: string; message: string }>();
+
   private hostFacts(chatId: string): HostChatFacts | undefined {
     const s = this.chatState.get(chatId);
     if (!s || s.subagent) return undefined;
@@ -17211,9 +17129,10 @@ export class Daemon {
       interrupted: this.owed.isInterrupted(chatId),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       failed:
-        s.activity === 'errored' && s.lastError
+        this.failures.get(chatId) ??
+        (s.activity === 'errored' && s.lastError
           ? { code: s.lastError.code, message: s.lastError.message }
-          : null,
+          : null),
       accountId: this.runningOnAccount.get(chatId) ?? null,
     };
   }

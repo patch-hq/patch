@@ -2056,7 +2056,6 @@ export class WsHub {
         void _spoofGuard;
         const sanitizedEvent = sanitized as typeof event;
         if (this.deps.serverQueue?.enqueueIfBusy(conn.surfaceId, sanitizedEvent)) return;
-        this.deps.serverQueue?.noteForwarded(sanitizedEvent);
         this.relayToHost(conn, sanitizedEvent, slog);
         return;
       }

@@ -35,7 +35,7 @@ import { CodexSessions } from '../src/codexSessions.js';
 import type { DurableCodexProcess } from '../src/codexDurable.js';
 import { WatchScheduler } from '../src/watch.js';
 import { JobRuns } from '../src/jobExec.js';
-import { isAlive } from '../src/detachedProcess.js';
+import { isAlive } from '../src/durableTurn.js';
 import type { WireEvent as Wire } from '@patch/wire';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -422,9 +422,9 @@ describe('other ways a host goes away', () => {
     expect(second.chatState.loaded(live)).toBeDefined();
     // Interrupted waits on a Continue, which needs the chat loaded to act on.
     expect(second.chatState.loaded(interrupted)).toBeDefined();
-    for (const id of [idle, snoozed]) expect(second.chatState.loaded(id), id).toBeUndefined();
+    expect(second.chatState.loaded(idle)).toBeUndefined();
+    expect(second.chatState.loaded(snoozed)).toBeDefined();
     expect(agentPidFor(cfg, live)).toBe(pid);
-    // Left as they were, and opened when named.
     expect(metaStore.read(interrupted)?.interrupted).toBe(true);
     expect(metaStore.read(snoozed)?.snoozedUntil).toBeGreaterThan(Date.now());
     expect(second.chatState.get(snoozed)?.snoozedUntil).not.toBeNull();

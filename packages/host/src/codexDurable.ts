@@ -21,12 +21,12 @@
 
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { isAlive } from './detachedProcess.js';
 import {
   RUNNER_LOG,
   RunnerLink,
   agentPidFor,
   inspectTurnDir,
+  isAlive,
   isDetachingDurableTurns,
   runnerLogTail,
   keepRunnerLog,

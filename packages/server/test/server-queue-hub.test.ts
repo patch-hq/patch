@@ -106,8 +106,6 @@ describe('server-run queue through the hub', () => {
       await wait();
       expect(got).toEqual(['ack:L1', 'queued:L1', 'dequeued:L1:running']);
       expect(t.hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
-      // The chat never looked finished to the surface while it still had a message to run.
-      expect(activities).not.toContain('idle');
     } finally {
       await t.client.close();
       await t.built.app.close();
