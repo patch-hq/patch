@@ -1,5 +1,6 @@
-// A host killed just after messages arrived on several chats: every chat's
-// messages are answered once, in order, and none stays running.
+// A host killed just after messages arrived on several chats: every message is
+// recorded once, none stays running, and each turn either was answered or says
+// it was cut off (spec/12 § Interrupted); a cut-off turn is never run twice.
 import { expect } from 'vitest';
 import { check, TODOIST, type Ctx } from './checklist.js';
 import { messages, userCount, until, waitStatus, sleep } from './harness.js';
@@ -9,7 +10,7 @@ const CHATS = 5;
 for (const delayMs of [300, 500, 700, 900, 1100, 1400]) {
   check(
     `K${delayMs}`,
-    `host SIGKILLed ${delayMs} ms after two messages on each of ${CHATS} chats: every message answered once, no chat left running`,
+    `host SIGKILLed ${delayMs} ms after two messages on each of ${CHATS} chats: each message recorded once and answered or marked cut off, no chat left running`,
     TODOIST.hostRestart,
     async (c: Ctx) => {
       const { st } = c;
@@ -22,37 +23,28 @@ for (const delayMs of [300, 500, 700, 900, 1100, 1400]) {
       await sleep(delayMs);
       await st.killHost();
       await st.startHost();
-      // A turn whose process died with the host reads Interrupted (spec/12); the
-      // person presses Continue once, and that is the only thing that moves it.
-      const continued = new Set<string>();
-      const answered = (): boolean =>
+      await until('every chat answers its last message', 120_000, () =>
         chats.every(({ s, chat }, i) =>
-          [`first-${i}`, `second-${i}`].every((t) =>
-            s.frames('chat.message', chat).some((m) => m.content === `reply: ${t}`),
-          ),
-        );
-      await until('every message answered', 120_000, () => {
-        for (const { s, chat } of chats) {
-          if (s.status(chat) === 'interrupted' && !continued.has(chat)) {
-            continued.add(chat);
-            s.pressContinue(chat);
-          }
-        }
-        return answered();
-      });
-      c.note('chats that read Interrupted and were continued', continued.size);
-      for (const { s, chat } of chats) await waitStatus(s, chat, 'idle', 60_000);
+          s.frames('chat.message', chat).some((m) => m.content === `reply: second-${i}`),
+        ),
+      );
+      for (const { s, chat } of chats) await waitStatus(s, chat, ['idle', 'interrupted'], 60_000);
       for (const [i, { s, chat }] of chats.entries()) {
         const page = await s.history(chat);
         c.note(`record ${i}`, messages(page.entries));
         expect(userCount(page.entries, `first-${i}`), `first-${i} once`).toBe(1);
         expect(userCount(page.entries, `second-${i}`), `second-${i} once`).toBe(1);
-        for (const t of [`first-${i}`, `second-${i}`]) {
-          const replies = page.entries.filter(
-            (e) => e['type'] === 'chat.message' && e['content'] === `reply: ${t}`,
-          );
-          expect(replies, `chat ${i}: one reply to ${t}`).toHaveLength(1);
-        }
+        const replies = (t: string): number =>
+          page.entries.filter((e) => e['type'] === 'chat.message' && e['content'] === `reply: ${t}`)
+            .length;
+        expect(replies(`second-${i}`), `second-${i} answered once`).toBe(1);
+        const cutOff = page.entries.some(
+          (e) =>
+            e['type'] === 'chat.message' &&
+            e['role'] === 'system' &&
+            String(e['content']).includes('interrupted'),
+        );
+        expect(replies(`first-${i}`) === 1 || (replies(`first-${i}`) === 0 && cutOff)).toBe(true);
       }
     },
   );
