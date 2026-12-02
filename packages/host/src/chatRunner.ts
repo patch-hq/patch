@@ -4062,6 +4062,7 @@ export class Daemon {
             prompt: turn.message,
             localId,
             redeliver: true,
+            ...(turn.waitingFor !== undefined ? { refused: true } : {}),
             // The persisted record may predate the message being drawn; the log
             // is what says whether it was.
             ...(anchorSeq !== undefined ? { anchorSeq } : {}),

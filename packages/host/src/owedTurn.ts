@@ -40,6 +40,8 @@ export interface OwedTurnInput {
   origin?: PendingTurn['origin'];
   fork?: PendingTurn['fork'];
   jobTrigger?: PendingTurn['jobTrigger'];
+  /** The turn was parked after the provider refused it (a retry or a credit wait): a restart found it so. */
+  refused?: boolean;
   /** A restart cut this turn off with the machine: it waits rather than runs. */
   cutOff?: boolean;
   /** The head of a restart's owed list, kept on disk until the run records itself. */
@@ -215,7 +217,18 @@ export class OwedTurns {
     }
 
     const record = this.host.providerRecord(chatId, turn.anchorSeq);
-    if (!record.received) {
+    // The original is only ever sent again when the provider is known to have
+    // refused it: it answered with an error, or the turn was parked for one. A process
+    // that died (a restart, a sleep) may well have been thinking about it, and
+    // a prompt that went to it once is not sent twice (spec/12 § Continue).
+    const refused =
+      turn.refused === true ||
+      cause === 'error' ||
+      cause === 'limit' ||
+      cause === 'abort' ||
+      cause === 'failover' ||
+      cause === 'credit';
+    if (!record.received && refused) {
       // The explicit never-received branch: nothing the provider produced
       // follows the message, so it was refused or lost before the provider
       // took it. Delivered once, under the entry already in the record.
@@ -235,11 +248,13 @@ export class OwedTurns {
     const model = this.host.model(chatId);
     const resumes = modelHasCapability(model, 'resume');
     const current = this.host.currentSessionId(chatId);
-    if (resumes && (current === undefined || record.sessionId !== current)) {
+    // With nothing of the turn in the record there is no session of its to compare: the
+    // chat's current one is the only place it can be.
+    if (resumes && (current === undefined || (record.received && record.sessionId !== current))) {
       // What the provider holds of this turn lives in a session the chat no
       // longer has. Nothing can carry it on, and nothing is sent in its place.
       this.host.logger.warn(
-        { chatId, cause, turnSession: record.sessionId ?? null },
+        { chatId, cause, turnSession: (record.received ? record.sessionId : undefined) ?? null },
         "owed turn: the provider's session for it is gone — not sent again",
       );
       this.host.cannotContinue(
