@@ -387,7 +387,7 @@ describe('other ways a host goes away', () => {
     expect(createMetaStore(home).read(chatId)?.interrupted).not.toBe(true);
   }, 60000);
 
-  it('loads only the live chat among idle, snoozed, interrupted and live ones, and keeps the others as they were', async () => {
+  it('loads the live and the interrupted chat among idle, snoozed, interrupted and live ones, and keeps the others as they were', async () => {
     const { folder, cfg, prompts, attached } = setupLive();
     let n = 0;
     const metaStore = createMetaStore(home);
@@ -420,13 +420,13 @@ describe('other ways a host goes away', () => {
     await until(() => attached.length === 2, 'the live turn to reattach');
 
     expect(second.chatState.loaded(live)).toBeDefined();
-    for (const id of [idle, snoozed, interrupted])
-      expect(second.chatState.loaded(id), id).toBeUndefined();
+    // Interrupted waits on a Continue, which needs the chat loaded to act on.
+    expect(second.chatState.loaded(interrupted)).toBeDefined();
+    for (const id of [idle, snoozed]) expect(second.chatState.loaded(id), id).toBeUndefined();
     expect(agentPidFor(cfg, live)).toBe(pid);
     // Left as they were, and opened when named.
     expect(metaStore.read(interrupted)?.interrupted).toBe(true);
     expect(metaStore.read(snoozed)?.snoozedUntil).toBeGreaterThan(Date.now());
-    expect(second.chatState.get(interrupted)?.chatId).toBe(interrupted);
     expect(second.chatState.get(snoozed)?.snoozedUntil).not.toBeNull();
     writeFileSync(join(folder, 'go'), '');
     await until(() => !existsSync(join(cfg.turnsDir, live)), 'the turn to finish');

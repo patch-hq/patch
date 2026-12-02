@@ -76,7 +76,7 @@ describe('start-up loads only chats with live or owed work', () => {
     second.shutdown();
   });
 
-  it('loads chats with a pending wake or an owed turn, but not ones only snoozed or interrupted', async () => {
+  it('loads chats with a pending wake, an owed turn or a turn waiting on Continue, but not ones only snoozed', async () => {
     const { home, folder, host } = setup();
     const metaStore = createMetaStore(home);
     const first = host(metaStore);
@@ -93,10 +93,10 @@ describe('start-up loads only chats with live or owed work', () => {
 
     const second = host(metaStore);
     second.hydrate();
-    for (const id of [woken, owed]) {
+    for (const id of [woken, owed, interrupted]) {
       expect(second.chatState.loaded(id), id).toBeDefined();
     }
-    for (const id of [idleChat, snoozed, interrupted]) {
+    for (const id of [idleChat, snoozed]) {
       expect(second.chatState.loaded(id), id).toBeUndefined();
     }
     second.shutdown();

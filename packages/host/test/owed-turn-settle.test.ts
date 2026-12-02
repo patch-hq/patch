@@ -1,5 +1,5 @@
 // The original message is sent again only when the provider is known to have refused
-// it. A process that died with its machine (a restart, a sleep) may have been thinking
+// it. A process that died with its host (a restart) may have been thinking
 // about the prompt; sending it again would hand it over twice (spec/12 § Continue).
 import { describe, expect, it } from 'vitest';
 import { OwedTurns, type OwedCause, type SendRequest } from '../src/owedTurn.js';
@@ -30,16 +30,13 @@ function make(received: boolean) {
 const input = { prompt: 'the original', localId: 'L1', anchorSeq: 4 };
 
 describe('settling an owed turn the record shows no output for', () => {
-  it.each<[OwedCause, boolean]>([
-    ['restart', false],
-    ['sleep', false],
-  ])('%s: the original is not sent again; one Continue is', async (cause) => {
+  it('restart: the original is not sent again; one Continue is', async () => {
     const { owed, sent } = make(false);
-    await owed.settle('c1', cause, input);
+    await owed.settle('c1', 'restart', input);
     expect(sent.map((r) => r.message)).toEqual(['Continue']);
   });
 
-  it.each<OwedCause>(['error', 'limit', 'failover', 'abort', 'credit'])(
+  it.each<OwedCause>(['error', 'sleep', 'limit', 'failover', 'abort', 'credit'])(
     '%s: the provider refused it, so it is delivered once, under its entry',
     async (cause) => {
       const { owed, sent } = make(false);

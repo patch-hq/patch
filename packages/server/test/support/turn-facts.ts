@@ -6,6 +6,9 @@ import type { ChatTurnEndedEvent, ChatTurnStartedEvent, TurnOutcome, WireEvent }
 
 let next = 0;
 const open = new Map<string, string>();
+// Shared by every instance: a host never reuses a turn id, so two hosts' worth of
+// facts in one chat must not either (the server drops a boundary it already applied).
+let hostTurns = 0;
 
 /** A turn began in `chatId`. */
 export function turnStarted(chatId: string, at = Date.now()): ChatTurnStartedEvent {
@@ -44,7 +47,6 @@ export function turnEnded(
 export function createHostFacts(): (event: WireEvent) => WireEvent[] {
   const turns = new Map<string, string>();
   const asking = new Map<string, string>();
-  let n = 0;
   return (event) => {
     if (event.type !== 'chat.state' || event.activity === undefined) return [event];
     const { activity, lastError, ...rest } = event;
@@ -52,7 +54,7 @@ export function createHostFacts(): (event: WireEvent) => WireEvent[] {
     const out: WireEvent[] = [];
     const at = typeof event.lastUpdated === 'number' ? event.lastUpdated : 0;
     const start = (): string => {
-      const turnId = `ht${++n}`;
+      const turnId = `ht${++hostTurns}`;
       turns.set(chatId, turnId);
       out.push({ type: 'chat.turn_started', chatId, turnId, seq: -1, at });
       return turnId;
