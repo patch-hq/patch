@@ -85,6 +85,7 @@ describe('host restart statuses', () => {
       logger: false,
       hostOfflineGraceMs: 0,
       hostRestartWindowMs: 400,
+      hostMinReportedOutageMs: 0,
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
