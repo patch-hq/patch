@@ -1,7 +1,7 @@
 // Text to speech for everything the host says: spoken alerts, read-aloud, house
 // speakers, direct-call replies and the Local voice agent's replies. ONE
-// interface for every engine (Kokoro, ElevenLabs, OpenAI, Gemini, Deepgram,
-// Kokoro on DeepInfra): stream PCM16 mono at 24 kHz, list the voices the engine
+// interface for every engine (Kokoro, ElevenLabs, OpenAI, Gemini, Deepgram):
+// stream PCM16 mono at 24 kHz, list the voices the engine
 // offers, and refuse in the provider's own words — an out-of-credits refusal
 // through the shared mapping (providerLimits.ts) so "<Provider> is out of
 // credits" is loud.

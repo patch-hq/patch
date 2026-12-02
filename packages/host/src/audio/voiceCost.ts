@@ -180,8 +180,8 @@ export interface CascadeSpeech {
 
 /**
  * The dollars of a Local call's text to speech: Kokoro runs on the host and costs
- * nothing; OpenAI and Gemini by the audio they made; ElevenLabs, Deepgram and
- * DeepInfra by character.
+ * nothing; OpenAI and Gemini by the audio they made; ElevenLabs and Deepgram by
+ * character.
  */
 export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
   switch (speech.backend) {
@@ -193,7 +193,6 @@ export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
     case 'elevenlabs':
       return speechCostUsd(ELEVENLABS_LIVE_MODEL, speech.characters);
     case 'deepgram':
-    case 'deepinfra':
       return ttsCharacterUsd(speech.backend, speech.characters);
   }
 }
@@ -566,13 +565,10 @@ export function ttsAudioUsd(
 
 /**
  * Speech billed by the characters of text it reads, USD per character, read
- * 2026-12-02: Deepgram Aura-2 $0.030 per 1,000 (https://deepgram.com/pricing),
- * Kokoro on DeepInfra $0.99 per million (DeepInfra's model page for
- * hexgrad/Kokoro-82M).
+ * 2026-12-02: Deepgram Aura-2 $0.030 per 1,000 (https://deepgram.com/pricing).
  */
 export const TTS_USD_PER_CHARACTER = {
   deepgram: 0.03 / 1_000,
-  deepinfra: 0.99 / 1_000_000,
 } as const;
 
 export function ttsCharacterUsd(

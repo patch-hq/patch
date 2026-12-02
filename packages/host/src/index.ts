@@ -389,7 +389,6 @@ import { createElevenLabs } from './audio/elevenlabs.js';
 import { createOpenAiTts } from './audio/openai-tts.js';
 import { createGeminiTts } from './audio/gemini-tts.js';
 import { createDeepgramTts } from './audio/deepgram-tts.js';
-import { createDeepInfraTts } from './audio/deepinfra-tts.js';
 import { createTtsRouter, type TtsBackend } from './audio/tts.js';
 import {
   TTS_BACKEND_PROVIDER,
@@ -1998,14 +1997,6 @@ async function startHost(
   const deepgramTts = createDeepgramTts({
     apiKey: () => providerKeys.get('deepgram'),
     logger: logger.child({ component: 'deepgram-tts' }),
-    onUsage: (usage) => {
-      voiceLedger.recordSpeech(usage);
-      publishHost();
-    },
-  });
-  const deepinfraTts = createDeepInfraTts({
-    apiKey: () => providerKeys.get('deepinfra'),
-    logger: logger.child({ component: 'deepinfra-tts' }),
     onUsage: (usage) => {
       voiceLedger.recordSpeech(usage);
       publishHost();
@@ -7285,7 +7276,6 @@ async function startHost(
     openai: openaiTts,
     gemini: geminiTts,
     deepgram: deepgramTts,
-    deepinfra: deepinfraTts,
   };
   /**
    * The voice an engine speaks in for the account: the one chosen in Settings,

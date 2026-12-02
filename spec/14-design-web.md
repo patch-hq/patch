@@ -1291,7 +1291,7 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
 - Every account row states its account state (`10-auth.md`): Ready, Near limit, Limited until <time>, Out of credit, Signed out, or Broken with the provider's message. Signed out and Broken carry Sign in, which offers the device-code flow wherever the browser flow cannot finish; Out of credit says it needs the user and links to the provider.
 - Each provider's own settings, session retention and auto-delete among them, as the provider names them, set per provider (`10-auth.md`).
 - Connected services — the provider keys (`02-host.md` § Provider keys): Gemini,
-  OpenAI Realtime, ElevenLabs, Groq, Deepgram, DeepInfra, AssemblyAI and Anthropic, one row
+  OpenAI Realtime, ElevenLabs, Groq, Deepgram, AssemblyAI and Anthropic, one row
   each, stating _Set_ with its last four characters or _Not set_. Add / Replace
   opens a write-only password field with Save and Cancel; Revoke asks first.
   The value is never shown back. Below them, Claude Code settings.json

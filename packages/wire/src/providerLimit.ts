@@ -16,7 +16,6 @@ export const LimitedProvider = z.enum([
   'anthropic',
   'groq',
   'deepgram',
-  'deepinfra',
 ]);
 export type LimitedProvider = z.infer<typeof LimitedProvider>;
 
@@ -27,7 +26,6 @@ const PROVIDER_NAME: Record<LimitedProvider, string> = {
   anthropic: 'Anthropic',
   groq: 'Groq',
   deepgram: 'Deepgram',
-  deepinfra: 'DeepInfra',
 };
 
 /** What a host reports for a provider it has found out of credits. */

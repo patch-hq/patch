@@ -232,13 +232,10 @@ describe('a Local call on a Claude subscription', () => {
 });
 
 describe('a Local call’s speech on the engines billed by character', () => {
-  it('prices Deepgram Aura-2 at $0.030 and Kokoro on DeepInfra at $0.99 per thousand / million characters', () => {
+  it('prices Deepgram Aura-2 at $0.030 per thousand characters', () => {
     expect(
       cascadeSpeechUsd({ backend: 'deepgram', characters: 1000, audioSeconds: 60 }),
     ).toBeCloseTo(0.03, 12);
-    expect(
-      cascadeSpeechUsd({ backend: 'deepinfra', characters: 1_000_000, audioSeconds: 0 }),
-    ).toBeCloseTo(0.99, 12);
   });
 
   it('puts the speech in the call’s cost with the model’s tokens', () => {

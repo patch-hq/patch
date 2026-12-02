@@ -1059,7 +1059,7 @@ the same operations (§ Control IPC).
 
 Every paid service Patch calls for the account — Gemini and OpenAI Realtime for
 the voice agent (`07-voice-app.md` § Provider keys and failures), Groq for
-Whisper and fast hosted models, ElevenLabs, Deepgram, DeepInfra and AssemblyAI for speech,
+Whisper and fast hosted models, ElevenLabs, Deepgram and AssemblyAI for speech,
 and Anthropic for Claude models — is called with the ACCOUNT's key. These are
 not the agent's credentials (those are its provider's, `10-auth.md`), and not
 Secrets (which are injected into chats, `15-design-mobile.md` § Settings tab).
