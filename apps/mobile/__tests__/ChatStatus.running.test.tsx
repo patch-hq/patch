@@ -325,6 +325,21 @@ describe('stray processes', () => {
     await tick();
     expect(hasText(findHost(r.root, byTestId('status-strays-error')), 'daemon_timeout')).toBe(true);
   });
+
+  it("adds no second message while the chat's host is away: the host-away status already says it", async () => {
+    apiMocks.strayProcesses.mockRejectedValue(
+      Object.assign(new Error('daemon_timeout'), { status: 504 }),
+    );
+    useChatStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        c1: { ...s.chats['c1']!, chatStatus: { state: 'host_offline', since: 1 } },
+      },
+    }));
+    const r = renderRN(<Harness />);
+    await tick();
+    expect(queryHost(r.root, byTestId('status-strays-error'))).toBeNull();
+  });
 });
 
 describe('job ticks', () => {

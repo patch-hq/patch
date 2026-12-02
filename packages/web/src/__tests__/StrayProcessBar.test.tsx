@@ -28,6 +28,7 @@ vi.mock('../api/rest.js', async () => {
 });
 
 import { StrayProcessBar } from '../components/StrayProcessBar.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { ApiError } from '../api/rest.js';
 
 const running: StrayProcessRow = {
@@ -106,5 +107,15 @@ describe('StrayProcessBar', () => {
     expect(screen.getByTestId('stray-process-error').textContent).toContain(
       'The host did not answer in time',
     );
+  });
+
+  it("adds no second message while the chat's host is away: the host banner already says it", async () => {
+    useChatStore.setState({
+      chats: { c1: { chatId: 'c1', chatStatus: { state: 'host_offline', since: 1 } } as never },
+    });
+    strayProcesses.mockRejectedValue(new ApiError(504, 'daemon_timeout', null));
+    await mount();
+    expect(screen.queryByTestId('stray-process-error')).toBeNull();
+    useChatStore.setState({ chats: {} });
   });
 });

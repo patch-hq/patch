@@ -4,7 +4,7 @@
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { Bot, CalendarClock, Globe, Terminal } from 'lucide-react-native';
-import type { StrayProcessRow, WatchTaskRow } from '@patch/wire';
+import { isHostAway, type StrayProcessRow, type WatchTaskRow } from '@patch/wire';
 import { api } from '../../../api/rest';
 import { getWs } from '../../../api/ws';
 import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
@@ -156,6 +156,8 @@ export function useStrayItems(chatId: string): StatusItem[] {
   const [rows, setRows] = React.useState<StrayProcessRow[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [unsupported, setUnsupported] = React.useState(false);
+  // A host that is away already says so once; its timeouts add no second message.
+  const hostAway = useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
 
   React.useEffect(() => {
     setUnsupported(false);
@@ -211,7 +213,7 @@ export function useStrayItems(chatId: string): StatusItem[] {
       : undefined,
     testID: 'status-stray',
   }));
-  return error === null
+  return error === null || hostAway
     ? items
     : [errorItem('strays-error', `Can't list background processes: ${error}`), ...items];
 }
