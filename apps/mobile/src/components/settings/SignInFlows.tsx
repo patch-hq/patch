@@ -159,7 +159,7 @@ export function ClaudeSignInFlow({ accountId, onDone }: Props): React.ReactEleme
     <View style={{ gap: space.sm }} testID="claude-signin-flow">
       {started ? (
         <View style={{ gap: space.xs }}>
-          <Muted>Sign in at claude.ai, copy the code it shows, and paste it here.</Muted>
+          <Muted>Paste the code</Muted>
           <Field
             testID="claude-signin-code"
             accessibilityLabel="Claude sign-in code"
