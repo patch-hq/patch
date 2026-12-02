@@ -33,6 +33,7 @@ import {
   inferLanguage,
 } from './EditorRail.js';
 import { isNoHeadBaseline, relativeToChatFolder } from '../lib/openDiff.js';
+import { isHostAway } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { DocumentEditor } from './DocumentEditor.js';
 import { DocModeSelect, SuggestionsPanel, CommentsPanel, HistoryPanel } from './DocToolsPanel.js';
@@ -139,7 +140,12 @@ export function FileEditorTab({
       tabId={tabId}
       focused={focused}
       // An offline host is a calm state, not a failure (spec/12 § Host-offline UX).
-      onError={(msg) => (msg === 'host_offline' ? undefined : pushError(`files: ${msg}`))}
+      // An away host already says so once; its timeouts add no second message.
+      onError={(msg) =>
+        msg === 'host_offline' || isHostAway(useChatStore.getState().chats[chatId]?.chatStatus)
+          ? undefined
+          : pushError(`files: ${msg}`)
+      }
       onNotice={(msg) => pushNotice(msg)}
       onSave={(p, content) => onSendEvent({ type: 'file.write', chatId, path: p, content })}
     />

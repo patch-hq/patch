@@ -32,6 +32,7 @@ import {
 } from './EditorRail.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { Breadcrumb, PlacesMenu } from './HostFilesPage.js';
+import { isHostAway } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore, EMPTY_BROWSE_STATE } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -73,9 +74,11 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     queryFn: async () => api.listFilesRecursive(chatId),
   });
 
+  // A host that is away already says so once; its timeouts add no second message.
+  const hostAway = useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
   useEffect(() => {
-    if (recursiveError) pushError(`files: ${(recursiveError as Error).message}`);
-  }, [recursiveError, pushError]);
+    if (recursiveError && !hostAway) pushError(`files: ${(recursiveError as Error).message}`);
+  }, [recursiveError, hostAway, pushError]);
 
   // spec/14 § File browser — live updates: a `patch.file_changed` push for
   // this chat invalidates the recursive listing, same as the old rail.
