@@ -72,6 +72,11 @@
       "import": "./dist/loop-lag.js",
       "default": "./dist/loop-lag.js"
     },
+    "./screen-call": {
+      "types": "./dist/screen-call.d.ts",
+      "import": "./dist/screen-call.js",
+      "default": "./dist/screen-call.js"
+    },
     "./call-line": {
       "types": "./dist/call-line.d.ts",
       "import": "./dist/call-line.js",
