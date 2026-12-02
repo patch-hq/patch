@@ -329,6 +329,20 @@ describe('ChatRegistry status', () => {
     expect(told.map((e) => e.chatStatus?.state)).toEqual(['running', 'idle']);
   });
 
+  test('a turn boundary the host sends again does not rewind a chat waiting on a retry', () => {
+    const { reg } = make();
+    const failed = ended('failed', { code: 'sdk_error', message: 'x' });
+    reg.observe(spawned);
+    reg.observe(started());
+    reg.observe(failed);
+    reg.observe(state({ turnRetrying: true, activity: 'errored' }));
+    expect(reg.get('c1')?.chatStatus?.state).toBe('running');
+    // The link dropped before the acknowledgement: the host resends both.
+    reg.observe(started());
+    reg.observe(failed);
+    expect(reg.get('c1')?.chatStatus?.state).toBe('running');
+  });
+
   test("a host's chat.state saying running does not make a chat run", () => {
     const { reg } = make();
     reg.observe(spawned);

@@ -297,6 +297,8 @@ export const WORK_EVIDENCE_MS = 10_000;
 /** Spawn-time error codes that should remove the chat from the registry. */
 const SPAWN_TIME_ERROR_CODES = new Set<ChatErrorCode>(['folder_not_found']);
 
+const SEEN_BOUNDARIES_PER_CHAT = 64;
+
 export class ChatRegistry {
   private readonly chats = new Map<string, ChatSummary>();
   /** chatIds we've observed `chat.spawned` for. Gates `chat.state` admission. */
@@ -335,6 +337,8 @@ export class ChatRegistry {
   /** Told of every status change a fact made that no host `chat.state` carries. */
   private readonly statusListeners = new Set<(event: ChatStateEvent) => void>();
   /** The latest turn details each chat's host reported, carried on the server's own frames. */
+  /** The last turn boundaries applied per chat, so a resend is not applied twice. */
+  private readonly seenBoundaries = new Map<string, Map<string, string>>();
   private readonly turnDetails = new Map<
     string,
     Pick<ChatStateEvent, 'turnOrigin' | 'turnStopped' | 'turnSummary'>
@@ -636,6 +640,20 @@ export class ChatRegistry {
     }
     if (event.type === 'chat.turn_started' || event.type === 'chat.turn_ended') {
       if (!this.chats.has(event.chatId)) return;
+      // A boundary the host sends again (its outbox resends what the link
+      // dropped before the acknowledgement) already did its work: applying it
+      // a second time would rewind the chat to how that turn began, and a chat
+      // waiting on a retry would read failed until the host spoke again.
+      const { forSurfaceId: _route, ...whole } = event as typeof event & { forSurfaceId?: string };
+      void _route;
+      let seen = this.seenBoundaries.get(event.chatId);
+      if (!seen) this.seenBoundaries.set(event.chatId, (seen = new Map()));
+      const key = `${event.type}:${event.turnId}`;
+      const json = JSON.stringify(whole);
+      if (seen.get(key) === json) return;
+      seen.delete(key);
+      seen.set(key, json);
+      while (seen.size > SEEN_BOUNDARIES_PER_CHAT) seen.delete(seen.keys().next().value as string);
       const prev = this.facts.get(event.chatId) ?? emptyFacts();
       const next =
         event.type === 'chat.turn_started'

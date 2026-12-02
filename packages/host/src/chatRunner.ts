@@ -12362,7 +12362,6 @@ export class Daemon {
           // (spec/12) instead of a standalone error row.
           ...(userMessageSeq !== undefined ? { causeSeq: userMessageSeq } : {}),
         };
-        this.emit(errorEvent);
         // m6: stash on chat_state so patch_peek and chat.state surface the
         // most-recent error reason without forcing surfaces to read history.
         const lastErr = {
@@ -12394,6 +12393,9 @@ export class Daemon {
           failing.turnRetrying = this.owed.parked(chatId)?.waitingFor === 'retry';
         }
         this.emitState(chatId);
+        // After the state frame, so the server never sees a failure it has not
+        // yet been told is being retried.
+        this.emit(errorEvent);
         this.opts.logger.error({ chatId, err, code }, 'SDK run errored');
         // Everything above reports the failure; this retries it. A turn should
         // only die for a reason someone chose - the user stopped it, the
