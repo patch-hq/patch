@@ -7837,6 +7837,23 @@ export class Daemon {
     if (this.movingOut.has(req.chatId)) {
       throw new Error('This chat is moving to another host; send it again once it has arrived.');
     }
+    // Archived means stopped, and only a deliberate write brings a chat back:
+    // a person, another agent's `patch_send_to`, or a job's own fire. Patch's
+    // internal deliveries (a background-task check-in, a goal check, a wake)
+    // are dropped, not run — they would restart a chat its owner had put away
+    // and notify them long after.
+    if (
+      state.status === 'archived' &&
+      req.fromUser !== true &&
+      req.fromAgent === undefined &&
+      req.jobTrigger !== true
+    ) {
+      this.opts.logger.info(
+        { chatId: req.chatId, origin: req.origin ?? 'user' },
+        'dropped an internal delivery to an archived chat',
+      );
+      return;
+    }
     this.rearmDelegate(req.chatId);
     // Read by the run of this turn, by its localId: it carries the turn
     // through the queue without a field of its own on every hop.
