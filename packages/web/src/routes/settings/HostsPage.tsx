@@ -28,12 +28,13 @@ import { isSubmitChord } from '../../lib/submitChord.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
 import { hostLabel, sortHosts, useSettingsHost } from './hostScope.js';
-import { agoLabel, sendToHost, useHostUpdate } from './hostWrite.js';
+import { agoLabel, sendHostSettings, sendToHost, useHostUpdate } from './hostWrite.js';
 import { writeShared } from './sharedWrite.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
 import { ClaudeSettingsEditor } from './ProvidersPage.js';
 import { PROVIDERS, type SharedRow } from './providers.js';
+import { Toggle } from '../../components/Toggle.js';
 import { KeepRunningGroup } from './KeepRunningGroup.js';
 import { ReplaceHostGroup } from './ReplaceHostGroup.js';
 import { serverSays } from './ManagerHomeGroup.js';
@@ -371,6 +372,20 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
               />
             ) : null}
             <SettingsVersionRow host={host} />
+            {report.platform === 'darwin' && report.keepAwakeOnAc !== undefined ? (
+              <Row
+                title="Keep this Mac awake when plugged in"
+                sub="So your phone can reach it. Running turns always keep it awake."
+              >
+                <Toggle
+                  testid={`host-${host.hostId}-keep-awake`}
+                  ariaLabel="Keep this Mac awake when plugged in"
+                  checked={report.keepAwakeOnAc}
+                  disabled={!host.online}
+                  onChange={(v) => void sendHostSettings(host, { keepAwakeOnAc: v })}
+                />
+              </Row>
+            ) : null}
             {report.permissionOverrides > 0 ? (
               <Row
                 title="Permission mode"
