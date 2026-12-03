@@ -15,7 +15,6 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -55,11 +54,6 @@ function setup(resetsAt: number | undefined) {
   daemon.setLimitBehaviour('resume_at_reset');
   return { daemon, events, folder };
 }
-
-const lastState = (events: WireEvent[]) =>
-  asServerSees(events)
-    .filter((e): e is Extract<WireEvent, { type: 'chat.state' }> => e.type === 'chat.state')
-    .at(-1);
 
 describe('a turn that meets a limit is held owed, and the host’s facts say so', () => {
   it('carries the account, pool, reset and the provider words, and the host holds the turn', async () => {

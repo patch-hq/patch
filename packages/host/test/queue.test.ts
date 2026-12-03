@@ -5,7 +5,7 @@
 // a promote do to the turns behind the one that is running.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -166,7 +166,7 @@ describe('message queueing (spec/04)', () => {
   it('messages sent right after a bare stop run, however the stop races the send', async () => {
     for (const awaitStop of [true, false]) {
       const g = abortableGatedBackend();
-      const { daemon, events, folder } = setup(g.backend);
+      const { daemon, folder } = setup(g.backend);
       const chatId = await daemon.spawnChat({ folder });
 
       void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });

@@ -14,18 +14,15 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { LimitFacts, SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees, lastOwed } from './serverView.js';
+import { lastOwed } from './serverView.js';
 
 const NOW = 1_700_000_000_000;
 const STATED_RESET = NOW + 3 * 3_600_000;
-/** `FALLBACK_DELAY_MS` — the minute auto-resume invents when told nothing. */
-const INVENTED = NOW + 60_000;
-
 /** A limit stated as prose only, with no reset instant anywhere in it. */
 const NO_RESET_SENTENCE =
   'Claude Code returned an error result: You have hit your usage limit for this account.';
@@ -63,11 +60,6 @@ function setup(opts: { err: () => Error; accountResetsAt?: number }) {
   daemon.setLimitBehaviour('other_account');
   return { daemon, events, folder };
 }
-
-const lastState = (events: WireEvent[]): ChatStateEvent | undefined =>
-  asServerSees(events)
-    .filter((e): e is ChatStateEvent => e.type === 'chat.state')
-    .at(-1);
 
 const stated = (facts: LimitFacts) => (): TurnFailedError =>
   new TurnFailedError(NO_RESET_SENTENCE, facts);
