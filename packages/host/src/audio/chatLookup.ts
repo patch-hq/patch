@@ -363,8 +363,14 @@ export interface ChatLookup {
   resolve(chat: string, callerChatId: string): Promise<ChatEntry>;
 }
 
+const ROSTER_CACHE_MS = 30_000;
+
 export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
   const now = deps.now ?? Date.now;
+  // The start roster only orients a call, so a list read in the last few seconds
+  // is reused: a call start does not wait on the server round trip every time.
+  // Only a successful read is kept; a failed one throws and is not cached.
+  const rosterCache = new Map<string, { at: number; entries: ChatEntry[] }>();
 
   const resolve = async (chat: string, callerChatId: string): Promise<ChatEntry> =>
     resolveChat(await deps.listChats(callerChatId), chat);
@@ -383,7 +389,12 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
     },
 
     async openChatsRoster(callerChatId) {
-      return openChatsRoster(await deps.listOpenChats(callerChatId), now());
+      const t = now();
+      const hit = rosterCache.get(callerChatId);
+      if (hit && t - hit.at < ROSTER_CACHE_MS) return openChatsRoster(hit.entries, t);
+      const entries = await deps.listOpenChats(callerChatId);
+      rosterCache.set(callerChatId, { at: t, entries });
+      return openChatsRoster(entries, t);
     },
 
     async findChats(query, callerChatId, scope = 'active') {
