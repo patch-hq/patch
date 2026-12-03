@@ -1148,6 +1148,8 @@ export const api = {
         lastHeartbeat: number | null;
         /** When it last connected, to the hour; null until it has. */
         lastSeenAt: number | null;
+        /** A voice device's firmware version, while it is connected. */
+        fwVersion?: string;
         isCurrent: boolean;
         /** What it last reported it can run for a direct call; absent: never reported (spec/05 § Speech engines). */
         speechEngines?: SpeechEngineReport;

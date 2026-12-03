@@ -83,6 +83,10 @@ The commands are the device's USB console lines, minus those that change what it
 - `inject [wake|uplink|both] [gain_db] [capture]`: mix a clip sent with the command (`audio` in the request, base64 PCM16 16 kHz mono, 15 s at most; the server sends it to the device in chunks of `diag` frames carrying `audio` and `more`) into the microphone as the wake word and/or the uplink take it, on top of what the microphone hears; it reports any wakes, and with `capture` returns the uplink meanwhile. It is how a conversation or a mic study is run with nobody near the device.
 - `wake`: as if the wake word were heard (a real conversation with the Manager). `update-check`: look for new firmware now.
 
+## Firmware updates
+
+A device checks the firmware's latest release every six hours and installs anything newer; that stays as the backstop. The server also follows the release feed itself (every ten minutes). When a new release is published it sends the `update-check` diagnostic to every connected voice device, so they look at once. The first time a server looks it only records the current release and nudges nothing. A device that is offline gets the release from its own check when it is next on. A device installs only when no conversation is open: while one is, it retries every minute, and while it installs it ignores the wake word and button, since the install ends in a restart. The device's firmware version (from its `hello`) is shown in Settings → Voice devices while it is connected.
+
 ## A conversation
 
 1. The device hears its wake word (or a button) and sends `wake_detected`.

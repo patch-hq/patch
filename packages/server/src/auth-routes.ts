@@ -367,6 +367,8 @@ export interface AuthRoutesDeps {
   speechEngines?: SpeechEngineStore;
   /** Whether a device (voice device or screen) is connected to the control socket right now. */
   isDeviceOnline?: (surfaceId: string) => boolean;
+  /** The firmware version a connected device reported when it connected; undefined when it is not connected. */
+  deviceFirmware?: (surfaceId: string) => string | undefined;
   /**
    * spec/10 ## Revocation — used to terminate a revoked surface's live WS.
    * Optional only so unit tests can exercise the registry side in isolation;
@@ -1095,6 +1097,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
               : 'offline'
             : (p?.status ?? 'offline'),
           lastHeartbeat: p?.lastHeartbeat ?? null,
+          ...(isDeviceSurfaceKind(s.surfaceKind) && deps.deviceFirmware?.(s.surfaceId)
+            ? { fwVersion: deps.deviceFirmware(s.surfaceId) }
+            : {}),
           isCurrent: s.surfaceId === auth.surfaceId,
           // Absent: the device has never reported (spec/05 § Speech engines).
           ...(() => {
