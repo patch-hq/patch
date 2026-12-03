@@ -3,7 +3,7 @@
 // mirror check this keeps the newest few versions plus anything a manifest
 // (*-latest.json, latest-*.yml) still names, and deletes the rest.
 
-import { readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const KEEP_VERSIONS = 3;
@@ -19,17 +19,22 @@ function versionOf(name: string): [number, number, number] | null {
 
 const cmp = (a: number[], b: number[]): number => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
 
-/** Deletes old versioned release files; returns the names removed. Never touches unversioned files or directories. */
-export function pruneDownloads(
+/**
+ * Deletes old versioned release files; resolves to the names removed. Never
+ * touches unversioned files or directories. Asynchronous: the files are large,
+ * and deleting them runs while the server is serving.
+ */
+export async function pruneDownloads(
   dir: string,
   log: (msg: string) => void = () => {},
   keep = KEEP_VERSIONS,
-): string[] {
-  const names = readdirSync(dir);
-  const manifestText = names
-    .filter((n) => MANIFEST.test(n))
-    .map((n) => readFileSync(join(dir, n), 'utf8'))
-    .join('\n');
+): Promise<string[]> {
+  const names = await readdir(dir);
+  const manifestText = (
+    await Promise.all(
+      names.filter((n) => MANIFEST.test(n)).map((n) => readFile(join(dir, n), 'utf8')),
+    )
+  ).join('\n');
   const versions = new Map<string, [number, number, number]>();
   for (const n of names) {
     const v = versionOf(n);
@@ -47,9 +52,9 @@ export function pruneDownloads(
     const v = versionOf(n);
     if (!v || newest.has(v.join('.')) || manifestText.includes(n)) continue;
     const p = join(dir, n);
-    const st = statSync(p);
+    const st = await stat(p);
     if (!st.isFile()) continue;
-    unlinkSync(p);
+    await unlink(p);
     removed.push(n);
     bytes += st.size;
   }

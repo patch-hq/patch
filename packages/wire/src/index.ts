@@ -3,6 +3,9 @@
 // See spec/03-wire-protocol.md for the full event catalogue.
 // Per spec/18-tech-stack.md: pure TS, zero runtime deps beyond zod.
 
+import type { LoopLagSummary } from './loop-lag.js';
+export type { LoopLagSummary } from './loop-lag.js';
+
 /**
  * The protocol hosts and the server speak to each other. Version 2: a numbered,
  * persisted inbox per host (`host.inbox`), the outbox as the only transcript
@@ -20,6 +23,12 @@ export interface HealthzResponse {
   ok: true;
   version: string;
   gitSha: string;
+  /**
+   * The process's event-loop stalls over the last `windowMs` (spec/07 § A
+   * dropped call comes back). A stalled loop answers nothing, so a high
+   * `maxMs` is why calls start late and links drop.
+   */
+  loopLag: LoopLagSummary;
 }
 
 // ---------------------------------------------------------------------------

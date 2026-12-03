@@ -37,6 +37,7 @@ import { buildVersionReport, readPublishedArtifact, readWebLayer } from './versi
 import { UpdateControl } from './update-control.js';
 import { isNewer } from './self-update.js';
 import { readAvailableRelease, readMirrorState, releaseCheckProblem } from './release-mirror.js';
+import { processLoopLag } from '@patch/wire/loop-lag';
 import { Registry, UNREPORTED_HOST_TTL_MS } from './registry.js';
 import { PresenceTracker } from './presence.js';
 import { createActivityReader } from './activity.js';
@@ -1474,7 +1475,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       logLevel: 'warn',
     },
     async (): Promise<HealthzResponse> => {
-      return { ok: true, version: VERSION, gitSha: GIT_SHA };
+      return { ok: true, version: VERSION, gitSha: GIT_SHA, loopLag: processLoopLag.summary() };
     },
   );
 
