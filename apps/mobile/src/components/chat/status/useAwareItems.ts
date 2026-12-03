@@ -24,13 +24,13 @@ import type { StatusItem } from './types';
 
 /** The limit line's text, or null when the chat has no limit to speak about. */
 export function limitText(
-  row: Pick<ChatRow, 'limitNext' | 'creditReturned' | 'resumeKind'>,
+  row: Pick<ChatRow, 'chatStatus'>,
 ): { text: string; canContinue: boolean } | null {
-  if (row.creditReturned === true) {
+  const limit = row.chatStatus?.limit;
+  if (limit?.creditReturned === true) {
     return { text: 'Credit available again', canContinue: true };
   }
-  if (row.resumeKind === 'overloaded') return null;
-  switch (row.limitNext) {
+  switch (limit?.next) {
     case 'resume_at_reset':
       return { text: 'Usage limit · resumes when it resets', canContinue: false };
     case 'other_account':

@@ -468,7 +468,13 @@ describe('Signed out (chat waiting for sign-in)', () => {
 
 describe('Usage limit', () => {
   it('is a waiting line; Continue re-sends the owed turn only where the user has to act', () => {
-    seed({ limitNext: 'ask', resumeKind: 'rate_limit' });
+    seed({
+      chatStatus: {
+        state: 'paused',
+        since: 0,
+        limit: { scope: 'session', message: '', next: 'ask' },
+      },
+    });
     const r = renderRN(<Harness />);
     expect(hasText(findHost(r.root, byTestId('status-limit')), 'Out of credit')).toBe(true);
     actSync(() => findHost(r.root, byTestId('status-limit-action')).props.onPress());
@@ -476,7 +482,13 @@ describe('Usage limit', () => {
   });
 
   it('a chat that resumes by itself shows no button, and an ordinary chat no line', () => {
-    seed({ limitNext: 'resume_at_reset', resumeKind: 'rate_limit' });
+    seed({
+      chatStatus: {
+        state: 'paused',
+        since: 0,
+        limit: { scope: 'session', message: '', next: 'resume_at_reset' },
+      },
+    });
     const r = renderRN(<Harness />);
     expect(queryHost(r.root, byTestId('status-limit'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('status-limit-action'))).toBeNull();
