@@ -326,27 +326,6 @@ describe('server link with an outbox and an inbox', () => {
     expect(s.sent).toEqual([{ type: 'host.outbox', position: 0, event: log }]);
   });
 
-  it('sends chat.state as facts only: no activity, no lastError', () => {
-    link.start();
-    const s = connect();
-    s.sent.length = 0;
-    link.send({
-      type: 'chat.state',
-      chatId: 'c1',
-      hostId: 'h1',
-      activity: 'running',
-      lastError: { code: 'x', message: 'y' },
-      permissionMode: 'auto',
-      folder: '/w',
-      lastUpdated: 1,
-      queuedTurns: 2,
-    } as unknown as WireEvent);
-    const sent = s.sent[0] as Record<string, unknown>;
-    expect(sent['activity']).toBeUndefined();
-    expect(sent['lastError']).toBeUndefined();
-    expect(sent['queuedTurns']).toBe(2);
-  });
-
   it('never puts what the record keeps in the lossy buffer', () => {
     expect(() => new EventBuffer().push(say(1))).toThrow(/outbox/);
   });

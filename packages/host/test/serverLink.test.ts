@@ -141,7 +141,6 @@ const stateEvent = (chatId: string): WireEvent => ({
   type: 'chat.state',
   permissionMode: 'bypassPermissions',
   chatId,
-  activity: 'idle',
   lastUpdated: 1,
 });
 
@@ -871,9 +870,9 @@ describe('serverLink', () => {
       socket.emit('open');
       socket.emit(
         'message',
-        // `activity` is an enum; 'vibing' is not one of its values. An added
+        // `permissionMode` is an enum; 'vibing' is not one of its values. An added
         // enum VALUE stays a breaking change, deliberately (spec/03).
-        Buffer.from(JSON.stringify({ ...stateEvent('bad'), activity: 'vibing' })),
+        Buffer.from(JSON.stringify({ ...stateEvent('bad'), permissionMode: 'vibing' })),
       );
       expect(frames).toHaveLength(0);
     });

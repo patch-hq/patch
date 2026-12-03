@@ -114,8 +114,6 @@ export interface HydrateResult {
   repaired: { droppedBytes: number } | null;
   /** A turn the previous process started and never ended, now closed as `interrupted`. */
   interruptedTurnId: string | null;
-  /** With `leaveOpenTurn`: the turn left open for the caller to carry on or `closeInterrupted`. */
-  openTurn: { turnId: string; branchId: string } | null;
   /**
    * The outcome the log itself recorded for the chat's last turn, when that
    * turn was already closed (null while `interruptedTurnId` is set, or before
@@ -213,7 +211,6 @@ export class ChatLog {
         nextSeq: Math.max(existing.nextSeq, floor),
         repaired: null,
         interruptedTurnId: null,
-        openTurn: null,
         lastTurnOutcome: null,
         lastTurnLocalId: undefined,
       };
@@ -255,12 +252,10 @@ export class ChatLog {
     // Every turn.start is closed by exactly one turn.end: branches run turns side
     // by side, so more than one can be open when the host dies.
     let interruptedTurnId: string | null = null;
-    let left: { turnId: string; branchId: string } | null = null;
     if (!state.broken) {
       for (const open of openTurns) {
-        // With `leaveOpenTurn` the last one is the caller's to carry on or close.
+        // With `leaveOpenTurn` the last one stays open (`openTurns`) for the caller to carry on or `closeInterrupted`.
         if (options.leaveOpenTurn && open === openTurns[openTurns.length - 1]) {
-          left = open;
           state.open.set(open.turnId, open.branchId);
           continue;
         }
@@ -272,7 +267,6 @@ export class ChatLog {
       nextSeq: state.nextSeq,
       repaired,
       interruptedTurnId,
-      openTurn: left,
       lastTurnOutcome,
       lastTurnLocalId,
     };

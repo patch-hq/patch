@@ -16,7 +16,7 @@ import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees, lastOwed } from './serverView.js';
+import { asServerSees, lastFacts, lastOwed } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -168,7 +168,8 @@ describe('a transient SDK error is retried, not dropped', () => {
     let prev: string | undefined;
     for (const e of asServerSees(events)) {
       if (e.type !== 'chat.state' || e.chatId !== chatId) continue;
-      if (e.activity === 'errored' && prev !== 'errored') edges.push(e.turnRetrying);
+      if (e.activity === 'errored' && prev !== 'errored')
+        edges.push((e as { turnRetrying?: boolean }).turnRetrying);
       prev = e.activity;
     }
     expect(edges).toEqual([true, true, true, false]);
@@ -294,11 +295,11 @@ describe('a session the SDK aborted unasked is never re-sent', () => {
         throw abortErr();
       },
     };
-    const { daemon, folder } = makeHost(backend, 'abort1');
+    const { daemon, folder, events } = makeHost(backend, 'abort1');
     const chatId = await daemon.spawnChat({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));
     expect(prompts.filter((p) => p === 'hung scan')).toHaveLength(1);
-    expect(daemon.chatState.get(chatId)?.turnRetrying).toBe(false);
+    expect(lastFacts(events, chatId)?.retrying).toBe(false);
     daemon.shutdown();
   });
 });

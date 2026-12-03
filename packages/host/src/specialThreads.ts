@@ -153,7 +153,6 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
         // chat-completion notifier outright (spec/09 § Chat completion).
         turnOrigin: 'user',
         turnStopped: false,
-        turnRetrying: false,
         lastMessages: [],
         lastUpdated: meta.updatedAt,
         sessionId: meta.sessionId,

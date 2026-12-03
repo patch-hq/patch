@@ -2350,7 +2350,6 @@ export class Daemon {
    */
   private readonly hydratedFromDisk = new Set<string>();
   /** Turns the log shows open at start, until resume carries one on or closes it as interrupted. */
-  private readonly openTurnsAtHydrate = new Map<string, { turnId: string; branchId: string }>();
   /** The one owner of a cut-off or owed turn (`owedTurn.ts`). */
   private readonly owed = new OwedTurns({
     logger: {
@@ -2894,8 +2893,7 @@ export class Daemon {
    * is owed work, never idle (decision 34), so it says it is retrying.
    */
   private holdAsRetrying(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (state) state.turnRetrying = true;
+    this.owed.markRetrying(chatId);
     this.emitState(chatId);
   }
 
@@ -3516,7 +3514,6 @@ export class Daemon {
           leaveOpenTurn: (m.pendingTurns?.length ?? 0) > 0,
         });
         state.nextSeq = opened.nextSeq;
-        if (opened.openTurn) this.openTurnsAtHydrate.set(m.chatId, opened.openTurn);
         // A turn the previous process never ended reads `interrupted`: the log
         // holds no outcome for it, and restart resume is the only thing that acts on it.
         lastTurnOutcomeByChatId.set(
@@ -3770,9 +3767,8 @@ export class Daemon {
     );
     // Only the chats resumed in this pass: another chat's resume may still be waiting.
     for (const { chatId } of metas) {
-      const turn = this.openTurnsAtHydrate.get(chatId);
+      const turn = this.chatLog.openTurns(chatId).at(-1);
       if (turn === undefined || reattached.has(chatId)) continue;
-      this.openTurnsAtHydrate.delete(chatId);
       this.chatLog.closeInterrupted(chatId, turn);
       // A turn nothing carries on and nothing owes reads Interrupted.
       if (!this.owed.isOwed(chatId) && this.chatState.get(chatId)?.status !== 'deleted') {
@@ -3845,8 +3841,6 @@ export class Daemon {
     void sending?.catch((err: unknown) => {
       const reason = err instanceof Error ? err.message : String(err);
       this.opts.logger.error({ chatId, err }, 'owed turn: could not be sent');
-      const held = this.chatState.get(chatId);
-      if (held) held.turnRetrying = false;
       this.failPreflight(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
     });
   }
@@ -4587,7 +4581,6 @@ export class Daemon {
       // origin (spec/09 § Whose turn it was).
       turnOrigin: 'user',
       turnStopped: false,
-      turnRetrying: false,
       lastMessages: [],
       lastUpdated: now,
       sessionId: undefined,
@@ -4876,7 +4869,7 @@ export class Daemon {
         !this.aborters.has(meta.chatId) &&
         !this.owed.parkedOnCredit(meta.chatId) &&
         live.activity === 'errored' &&
-        !live.turnRetrying;
+        !this.owed.retrying(meta.chatId);
       const status: DelegateStatus =
         meta.subagent.outcome ??
         (stranded
@@ -5124,7 +5117,7 @@ export class Daemon {
         return;
       }
       this.finishDelegate(chatId, 'done');
-    } else if (state.activity === 'errored' && !state.turnRetrying) {
+    } else if (state.activity === 'errored' && !this.owed.retrying(chatId)) {
       // Out of credit is a state, not an error: parked or not, the chat is
       // resumable and settles later. Tell the parent it is waiting, never FAILED.
       if (this.owed.parkedOnCredit(chatId)) this.announceDelegatePaused(chatId, state.subagent);
@@ -6549,7 +6542,7 @@ export class Daemon {
       this.owed.isOwed(chatId) ||
       // Cut off and waiting for Continue: the turn is still coming back.
       this.owed.isInterrupted(chatId) ||
-      state?.turnRetrying === true ||
+      this.owed.retrying(chatId) ||
       (state?.goal ?? null) !== null ||
       (wake !== null && wake.every === undefined) ||
       // A running patch_watch is the chat waiting for an outside event (an email
@@ -6579,7 +6572,7 @@ export class Daemon {
     if (!waiting) this.snoozeWaitingAtStart.delete(chatId);
     const needsPerson =
       (waiting && !this.snoozeWaitingAtStart.has(chatId)) ||
-      (activity === 'errored' && !state.turnRetrying);
+      (activity === 'errored' && !this.owed.retrying(chatId));
     if (needsPerson) {
       this.wakeFromSnooze(
         chatId,
@@ -6618,7 +6611,7 @@ export class Daemon {
       !this.pumping.has(chatId) &&
       !this.owed.isOwed(chatId) &&
       !this.owed.isInterrupted(chatId) &&
-      state.turnRetrying !== true &&
+      !this.owed.retrying(chatId) &&
       !this.goalEvalsInFlight.has(chatId) &&
       !this.goalWatchPollTimers.has(chatId) &&
       !this.goalHoldTimers.has(chatId) &&
@@ -6929,7 +6922,7 @@ export class Daemon {
         if (state.activity === 'awaiting-permission') continue;
         if (this.delegateHasPendingWork(chatId)) continue;
         if (this.owed.parkedOnCredit(chatId)) continue;
-        if (this.sdkRetryTimers.has(chatId) || state.turnRetrying) continue;
+        if (this.sdkRetryTimers.has(chatId) || this.owed.retrying(chatId)) continue;
         if (this.delegateOrphanSeen.has(chatId)) {
           this.opts.logger.warn(
             { chatId },
@@ -8300,8 +8293,6 @@ export class Daemon {
     this.overloadRetryCount.delete(chatId);
     this.owed.unpark(chatId);
     this.persistPendingTurns(chatId);
-    const state = this.chatState.get(chatId);
-    if (state) state.turnRetrying = false;
     this.opts.logger.info({ chatId }, 'stop: cancelled the retry a failed turn was waiting on');
     this.emitState(chatId);
     return true;
@@ -10577,7 +10568,6 @@ export class Daemon {
     // completion like any other, and a promoted turn that starts because the
     // one before it was stopped is a completion in its own right too.
     state.turnStopped = false;
-    state.turnRetrying = false;
     // spec/09 § What the message says. The closing text describes ONE settled
     // turn, so it is cleared here for the same reason `turnStopped` is: without
     // this, a turn that ends on a tool call — or that is stopped, or that dies
@@ -10673,14 +10663,13 @@ export class Daemon {
     // anything it produces is written there.
     // A turn whose runner survived the restart is still the log's open turn:
     // it carries on under that turn's id and writes no second start.
-    const openTurn = this.openTurnsAtHydrate.get(chatId);
-    const carriesOnOpenTurn =
-      openTurn !== undefined &&
+    const carriedTurn =
       localId !== undefined &&
       this.opts.durableTurns !== undefined &&
-      survivingTurn(this.opts.durableTurns, chatId, localId) !== undefined;
-    if (carriesOnOpenTurn) this.openTurnsAtHydrate.delete(chatId);
-    const turnId = carriesOnOpenTurn ? openTurn.turnId : randomUUID();
+      survivingTurn(this.opts.durableTurns, chatId, localId) !== undefined
+        ? this.chatLog.openTurns(chatId).at(-1)
+        : undefined;
+    const turnId = carriedTurn?.turnId ?? randomUUID();
     const turnStartedAt = this.opts.now();
     let turnOutcome: TurnOutcome = 'failed';
     let turnError: { code: ChatErrorCode; message: string } | undefined;
@@ -10700,7 +10689,7 @@ export class Daemon {
     if (fork) this.runningForks.set(chatId, fork);
     this.chatLog.beginTurn(chatId, turnId);
     try {
-      if (!carriesOnOpenTurn)
+      if (carriedTurn === undefined)
         this.logRecord(chatId, {
           k: 'turn.start',
           harness: this.harnessOf(chatId),
@@ -11678,10 +11667,6 @@ export class Daemon {
         // below will run the turn again, because the server decides whether to
         // notify on the edge into `errored` and the retry is armed after it.
         // Same condition as the branch below plus `scheduleSdkRetry`'s budget.
-        const failing = this.chatState.get(chatId);
-        if (failing) {
-          failing.turnRetrying = this.owed.parked(chatId)?.waitingFor === 'retry';
-        }
         this.emitState(chatId);
         // After the state frame, so the server never sees a failure it has not
         // yet been told is being retried.
@@ -16460,10 +16445,7 @@ export class Daemon {
             ...this.owed.parkState(chatId),
           }
         : null,
-      retrying:
-        s.turnRetrying === true ||
-        this.owed.parked(chatId)?.waitingFor === 'retry' ||
-        this.owed.isRetrying(chatId),
+      retrying: this.owed.retrying(chatId),
       interrupted: this.owed.isInterrupted(chatId),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),
@@ -16617,7 +16599,7 @@ export class Daemon {
       turnStopped: s.turnStopped,
       // spec/09 § A turn that failed — whether this errored turn is final. Read
       // by the server on the edge into `errored` to decide whether to notify.
-      turnRetrying: s.turnRetrying,
+      turnRetrying: this.owed.retrying(chatId),
       permissionMode: this.chatPermissionMode(chatId),
       lastUpdated: s.lastUpdated,
       // spec/14 § Sidebar ordering — drives sidebar ordering instead of

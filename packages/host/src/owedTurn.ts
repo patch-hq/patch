@@ -180,10 +180,17 @@ export class OwedTurns {
     return this.accepted.has(chatId) || this.states.get(chatId)?.kind === 'sending';
   }
 
-  /** The chat's owed work is a retry going round again. */
-  isRetrying(chatId: string): boolean {
+  /** The chat's owed turn is a retry: parked waiting for one, or lifted and about to run again. */
+  retrying(chatId: string): boolean {
     const s = this.states.get(chatId);
-    return s?.kind === 'sending' && s.retrying === true;
+    return s?.kind === 'parked'
+      ? s.turn.waitingFor === 'retry'
+      : s?.kind === 'sending' && s.retrying === true;
+  }
+
+  /** A pause is lifted and its turn is about to start: owed work, never idle, until it runs. */
+  markRetrying(chatId: string): void {
+    this.hold(chatId, undefined, true);
   }
 
   /** Put a park back after a restart; its record is already on disk. */

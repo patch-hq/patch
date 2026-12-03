@@ -218,18 +218,18 @@ describe('Stop while a turn waits on its retry', () => {
   // to find no turn in flight and do nothing, and the retry ran 10 s later.
   it('cancels the retry: the turn is not sent again and the chat stops reading as retrying', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { daemon, runs } = await cutTurn([
+    const { daemon, runs, events } = await cutTurn([
       FIRST,
       { out: [], end: 'error' },
       { out: [], end: 'ok' },
     ]);
-    expect(daemon.chatState.get('chat-1')?.turnRetrying).toBe(true);
+    expect(lastFacts(events, 'chat-1')?.retrying).toBe(true);
 
     await daemon.stopChat('chat-1');
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
-    expect(daemon.chatState.get('chat-1')?.turnRetrying).toBe(false);
+    expect(lastFacts(events, 'chat-1')?.retrying).toBe(false);
     daemon.shutdown();
   });
 
@@ -256,8 +256,9 @@ describe('Stop while a turn waits on its retry', () => {
 
     await daemon.stopChat('chat-1');
 
-    expect(events.filter((e) => e.type === 'chat.state').at(-1)).toMatchObject({
-      activity: 'errored',
+    expect(lastFacts(events, 'chat-1')).toMatchObject({
+      retrying: false,
+      failed: expect.objectContaining({ code: expect.any(String) }),
     });
     expect(createMetaStore(home).read('chat-1')?.pendingTurns ?? []).toEqual([]);
     daemon.shutdown();
