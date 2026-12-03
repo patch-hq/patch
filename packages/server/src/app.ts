@@ -283,6 +283,8 @@ export interface BuiltApp {
   /** What is owed to each host: messages not yet acknowledged (spec/01 § Host inbox). */
   hostInbox: HostInbox;
   issueFiler: IssueFiler;
+  /** Ask every connected voice device to check for new firmware now; resolves with how many took it. */
+  checkVoiceFirmware: () => Promise<number>;
   /** Voice calls open right now. */
   audioCalls: { active(): number };
 }
@@ -2745,6 +2747,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'auth-routes' }),
     registry,
     isDeviceOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
+    deviceFirmware: (id) => deviceControl?.list().find((d) => d.deviceId === id)?.fwVersion,
     checkManagerFolder: (path) =>
       managerFolderProblem(
         {
@@ -3283,6 +3286,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chatLogStore,
     hostInbox,
     issueFiler,
+    checkVoiceFirmware: async () => (await deviceControl?.checkFirmware()) ?? 0,
     audioCalls,
   };
 }

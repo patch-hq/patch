@@ -149,6 +149,11 @@ export interface DeviceControlHandle {
   sendTo(deviceId: string, frame: DeviceControlOutbound): boolean;
   /** Close a device's connection (after its token is revoked). */
   disconnect(deviceId: string): void;
+  /**
+   * Ask every connected voice device to check for new firmware now (the diag
+   * `update-check`). Resolves with how many took it; each that did not is logged.
+   */
+  checkFirmware(): Promise<number>;
 }
 
 export function registerDeviceControlRoute(
@@ -632,6 +637,27 @@ export function registerDeviceControlRoute(
     disconnect: (deviceId: string): void => {
       const entry = live.get(deviceId);
       if (entry) entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');
+    },
+    checkFirmware: async (): Promise<number> => {
+      const ids = [...live.values()]
+        .filter((e) => e.presence.kind === 'voice-device')
+        .map((e) => e.presence.deviceId);
+      const results = await Promise.all(
+        ids.map(async (deviceId) => {
+          try {
+            const a = await diag.run(deviceId, 'update-check');
+            if (!a.ok) throw new Error(a.output || 'the device refused update-check');
+            return true;
+          } catch (err) {
+            deps.logger.error(
+              { deviceId, err: err instanceof Error ? err.message : String(err) },
+              'device-control: update-check not taken',
+            );
+            return false;
+          }
+        }),
+      );
+      return results.filter(Boolean).length;
     },
   };
 }

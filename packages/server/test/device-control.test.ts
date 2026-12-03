@@ -45,6 +45,7 @@ describe('voice device control on the server', () => {
   let registry: Registry;
   let hostLink: InProcessHostLink;
   let upstream: WebSocketServer;
+  let checkFirmware: () => Promise<number>;
   const upstreamGot: string[] = [];
 
   const deviceJwt = (surfaceId: string): Promise<string> =>
@@ -88,7 +89,7 @@ describe('voice device control on the server', () => {
     );
     hostLink = new InProcessHostLink();
     hostLink.setHostId(HOST_ID);
-    const { app } = await buildAll({
+    const built = await buildAll({
       registry,
       presence: new PresenceTracker(),
       logger: false,
@@ -96,6 +97,8 @@ describe('voice device control on the server', () => {
       hostLink,
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
+    const { app } = built;
+    checkFirmware = built.checkVoiceFirmware;
     await app.listen({ port: 0, host: '127.0.0.1' });
     hostLink.emit({
       type: 'host.host',
@@ -163,6 +166,52 @@ describe('voice device control on the server', () => {
     expect(upstreamGot[0]).toBe('{"type":"audio.session_start"}');
     audio.close();
     ws.close();
+  });
+
+  it('firmware: a connected device is told to check now, and its version shows in settings', async () => {
+    await start({ managerChat: true });
+    expect(await checkFirmware()).toBe(0);
+    const { ws } = connect(await deviceJwt('dev-kitchen'));
+    await new Promise<void>((r) => ws.once('open', () => r()));
+    hello(ws, 'dev-kitchen');
+    const asked: string[] = [];
+    ws.on('message', (d: Buffer) => {
+      const f = JSON.parse(d.toString('utf8')) as {
+        type: string;
+        requestId: string;
+        command: string;
+      };
+      if (f.type !== 'diag') return;
+      asked.push(f.command);
+      ws.send(
+        JSON.stringify({
+          type: 'diag_result',
+          requestId: f.requestId,
+          ok: true,
+          output: 'ok\n',
+          more: false,
+        }),
+      );
+    });
+    await vi.waitFor(async () => expect(await checkFirmware()).toBe(1));
+    expect(asked).toContain('update-check');
+    const owner = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-owner',
+      surfaceKind: 'web',
+      label: 'browser',
+    });
+    registry.upsertSurface({
+      surfaceId: 'dev-kitchen',
+      surfaceKind: 'voice-device',
+      label: 'kitchen',
+      issuedAt: 1,
+    });
+    const res = await fetch(`${url.replace('ws://', 'http://')}/api/settings`, {
+      headers: { authorization: `Bearer ${owner}` },
+    });
+    const body = (await res.json()) as { devices: { surfaceId: string; fwVersion?: string }[] };
+    expect(body.devices.find((d) => d.surfaceId === 'dev-kitchen')?.fwVersion).toBe('0.1.0');
   });
 
   it('diagnostics: a command reaches the device and its answer, a capture in chunks, comes back to the owner only', async () => {

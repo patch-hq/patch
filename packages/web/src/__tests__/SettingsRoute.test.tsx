@@ -1339,6 +1339,7 @@ describe('Settings → Dictation and Voice', () => {
           issuedAt: 4,
           status: 'online',
           lastHeartbeat: 1,
+          fwVersion: '0.2.6',
           isCurrent: false,
         },
       ],
@@ -1381,6 +1382,7 @@ describe('Settings → Dictation and Voice', () => {
       await openDevices();
       await waitFor(() => expect(screen.getByTestId('device-vd-1')).toHaveTextContent('kitchen'));
       expect(screen.getByTestId('device-vd-1-state')).toHaveTextContent('Online');
+      expect(screen.getByTestId('device-vd-1')).toHaveTextContent('Firmware 0.2.6');
       expect(screen.getByTestId('voice-device-add-open')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('device-revoke-vd-1'));
       await waitFor(() =>

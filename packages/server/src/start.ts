@@ -13,6 +13,7 @@ import {
 import { buildAll } from './app.js';
 import type { ServerConfig } from './config.js';
 import { RelayService } from './relay-service.js';
+import { firmwareStateFile, startFirmwareWatch } from './voice-firmware-watch.js';
 import { startReleaseMirror } from './release-mirror.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
 import { createSelfUpdater } from './self-update.js';
@@ -58,7 +59,7 @@ export async function startServer(
     : undefined;
   // One switch for every part of Patch; the app wires it to account settings.
   const updateControl = new UpdateControl({ dataDir: config.dataDir });
-  const { app, issueFiler, audioCalls } = await buildAll({
+  const { app, issueFiler, audioCalls, checkVoiceFirmware } = await buildAll({
     logger,
     dataDir: config.dataDir,
     updateControl,
@@ -160,6 +161,14 @@ export async function startServer(
         }
       : {}),
   });
+  // A new voice-device firmware release is announced to connected devices at once.
+  const stopFirmwareWatch = startFirmwareWatch({
+    stateFile: firmwareStateFile(config.dataDir),
+    nudge: () => checkVoiceFirmware(),
+    log: (msg) => app.log.info(msg),
+    logError: (msg) => app.log.error(msg),
+  });
+  app.addHook('onClose', async () => stopFirmwareWatch());
   // systemd stops the unit with SIGTERM, which would kill the process with every
   // socket still open: hosts and surfaces would see a bare drop instead of the
   // going-away notice. Closing the app sends it first (app.ts preClose).
