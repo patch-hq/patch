@@ -755,6 +755,8 @@ export interface HostOptions {
   queuedStallSweepMs?: number;
   /** Test seam: how often unsettled subagents are checked for a dead session. */
   delegateOrphanSweepMs?: number;
+  /** How long a subagent may sit idle on pending background work before its parent is told. */
+  delegateIdleNoticeMs?: number;
   /** How often a live subagent's last-activity time is restated; default 15 s. */
   delegateActivityRefreshMs?: number;
   /**
@@ -1434,6 +1436,8 @@ const QUEUED_STALL_MS = 180_000;
 const QUEUED_STALL_SWEEP_MS = 15_000;
 /** How often unsettled subagents are checked for a dead session. */
 const DELEGATE_ORPHAN_SWEEP_MS = 60_000;
+/** A subagent idle this long with only a watch/wake pending is reported to its parent as quiet. */
+const DELEGATE_IDLE_NOTICE_MS = 30 * 60_000;
 /** How often a live subagent's last-activity time is restated to its parent's surfaces. */
 const DELEGATE_ACTIVITY_REFRESH_MS = 15_000;
 
@@ -2656,6 +2660,9 @@ export class Daemon {
   private readonly delegateActivitySent = new Map<string, number>();
   /** Unsettled subagents seen with no turn running on the previous sweep. */
   private readonly delegateOrphanSeen = new Set<string>();
+  /** chatId → when an idle subagent was first seen waiting only on pending background work. */
+  private readonly delegateIdlePendingSince = new Map<string, number>();
+  private readonly delegateIdleNoticed = new Set<string>();
   /** chatId → callId → start time of tool calls that have not returned yet. */
   private readonly toolsInFlight = new Map<string, Map<string, number>>();
   /** The goal judge's view of tool work: args by callId while in flight, then the latest finished calls per chat. */
@@ -5610,6 +5617,8 @@ export class Daemon {
     const state = this.chatState.get(chatId);
     if (!state?.subagent || state.subagent.outcome !== undefined) return;
     const { parentChatId, label } = state.subagent;
+    this.delegateIdlePendingSince.delete(chatId);
+    this.delegateIdleNoticed.delete(chatId);
     const finishedAt = this.opts.now();
     state.subagent = { ...state.subagent, outcome, finishedAt };
     this.opts.metaStore.update(chatId, (m) => ({
@@ -7529,6 +7538,38 @@ export class Daemon {
     this.delegateActivityRefresh.unref?.();
   }
 
+  /**
+   * An idle subagent whose only reason to stay unsettled is a pending watch or
+   * wake is not failed (it may genuinely fire), but it must not be silent
+   * either: after a while the parent is told once, with the child's last
+   * message, so it can wait, resume or stop it.
+   */
+  private noticeIdleDelegate(chatId: string, state: ChatState): void {
+    if (!state.subagent || this.delegateIdleNoticed.has(chatId)) return;
+    const now = this.opts.now();
+    const since = this.delegateIdlePendingSince.get(chatId);
+    if (since === undefined) {
+      this.delegateIdlePendingSince.set(chatId, now);
+      return;
+    }
+    const limit = this.opts.delegateIdleNoticeMs ?? DELEGATE_IDLE_NOTICE_MS;
+    if (now - since < limit) return;
+    this.delegateIdleNoticed.add(chatId);
+    const last = lastAssistantMessage(state)?.content.trim() || '(no message)';
+    this.opts.logger.warn(
+      { chatId },
+      'subagent idle on pending background work: telling its parent',
+    );
+    this.deliverToParent(
+      state.subagent.parentChatId,
+      formatAgentReturn(
+        state.subagent.label,
+        chatId,
+        `STILL WAITING, NO FINAL REPORT — the agent ended its turn and has been idle for ${Math.round((now - since) / 60_000)} min with a watch or wake pending. It is not finished. Its last message: ${last}\nWait, message it to resume it, or stop it.`,
+      ),
+    );
+  }
+
   private ensureDelegateOrphanSweep(): void {
     this.ensureDelegateActivityRefresh();
     if (this.delegateOrphanSweep !== null) return;
@@ -7537,9 +7578,17 @@ export class Daemon {
       for (const state of this.chatState.list()) {
         const chatId = state.chatId;
         if (!state.subagent || state.subagent.outcome !== undefined) continue;
-        if (this.runs.has(chatId) || this.hasQueuedTurns(chatId)) continue;
+        if (this.runs.has(chatId) || this.hasQueuedTurns(chatId)) {
+          this.delegateIdlePendingSince.delete(chatId);
+          this.delegateIdleNoticed.delete(chatId);
+          continue;
+        }
         if (state.activity === 'awaiting-permission') continue;
-        if (this.delegateHasPendingWork(chatId)) continue;
+        if (this.delegateHasPendingWork(chatId)) {
+          this.noticeIdleDelegate(chatId, state);
+          continue;
+        }
+        this.delegateIdlePendingSince.delete(chatId);
         if (this.limitBlocks.has(chatId) || this.rateLimitPendingTurns.has(chatId)) continue;
         if (this.sdkRetryTimers.has(chatId) || state.turnRetrying) continue;
         if (this.delegateOrphanSeen.has(chatId)) {
