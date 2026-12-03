@@ -3718,7 +3718,7 @@ export class Daemon {
     const reattached = resumeAfterRestart(this.restartResumeHost(), metas, retireLeftovers);
     // Only the chats resumed in this pass: another chat's resume may still be waiting.
     for (const { chatId } of metas) {
-      const open = this.chatLog.openTurns(chatId);
+      const open = this.chatLog.leftOpenTurns(chatId);
       if (open.length === 0) continue;
       const carried = reattached.has(chatId) ? open.at(-1) : undefined;
       for (const turn of open) if (turn !== carried) this.chatLog.closeInterrupted(chatId, turn);
@@ -3781,7 +3781,7 @@ export class Daemon {
         );
       },
       turnUnderway: (chatId) => this.pumping.has(chatId) || this.runs.has(chatId),
-      hasOpenTurn: (chatId) => this.chatLog.openTurns(chatId).length > 0,
+      hasOpenTurn: (chatId) => this.chatLog.leftOpenTurns(chatId).length > 0,
     };
     return this.restartHost;
   }

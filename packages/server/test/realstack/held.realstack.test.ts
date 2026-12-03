@@ -1,39 +1,57 @@
 // Todoist 6j4P6rRGQ4Gq3Wjj — Messages to an offline host are held (D21).
 import { expect } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { check, TODOIST } from './checklist.js';
-import { messages, userCount, until, waitStatus, sendAndSettle, sleep } from './harness.js';
+import { check, TODOIST, type Ctx } from './checklist.js';
+import {
+  mentioning,
+  messages,
+  userCount,
+  until,
+  waitStatus,
+  sendAndSettle,
+  sleep,
+} from './harness.js';
+
+async function heldMessageDeliveredOnce(c: Ctx): Promise<void> {
+  const { st } = c;
+  const { s, chat } = await c.newChat();
+  await sendAndSettle(s, chat, 'warm up', 'L0');
+  await st.killHost();
+  await waitStatus(s, chat, ['host_offline', 'host_restarting'], 30_000);
+  s.send(chat, 'sent while the host is off', 'L1');
+  await waitStatus(s, chat, 'queued_offline', 15_000);
+  c.note('status while away', s.status(chat));
+  await st.startHost();
+  await until('the held message to be answered', 60_000, () =>
+    s.frames('chat.message', chat).some((m) => m.content === 'reply: sent while the host is off'),
+  );
+  await waitStatus(s, chat, 'idle', 30_000);
+  await sleep(2_000);
+  const page = await s.history(chat);
+  c.note('status run', s.statusRun(chat));
+  c.note('record', messages(page.entries));
+  c.note(
+    'provider received',
+    st.received().map((r) => r.text),
+  );
+  expect(userCount(page.entries, 'sent while the host is off')).toBe(1);
+  expect(st.received().filter((r) => r.text === 'sent while the host is off')).toHaveLength(1);
+  // A turn that finished before the kill, and one that was only handed over, are not cut off.
+  expect(mentioning(page.entries, /interrupted/i), 'no false "interrupted" line').toEqual([]);
+  expect(s.status(chat)).toBe('idle');
+}
 
 check(
   'M1',
   'host off, send: the chat reads queued; host back: delivered once and answered',
   TODOIST.held,
-  async (c) => {
-    const { st } = c;
-    const { s, chat } = await c.newChat();
-    await sendAndSettle(s, chat, 'warm up', 'L0');
-    await st.killHost();
-    await waitStatus(s, chat, ['host_offline', 'host_restarting'], 30_000);
-    s.send(chat, 'sent while the host is off', 'L1');
-    await waitStatus(s, chat, 'queued_offline', 15_000);
-    c.note('status while away', s.status(chat));
-    await st.startHost();
-    await until('the held message to be answered', 60_000, () =>
-      s.frames('chat.message', chat).some((m) => m.content === 'reply: sent while the host is off'),
-    );
-    await waitStatus(s, chat, 'idle', 30_000);
-    await sleep(2_000);
-    const page = await s.history(chat);
-    c.note('status run', s.statusRun(chat));
-    c.note('record', messages(page.entries));
-    c.note(
-      'provider received',
-      st.received().map((r) => r.text),
-    );
-    expect(userCount(page.entries, 'sent while the host is off')).toBe(1);
-    expect(st.received().filter((r) => r.text === 'sent while the host is off')).toHaveLength(1);
-  },
+  heldMessageDeliveredOnce,
 );
+
+// The same, ten times over: a race that shows in three runs of ten is not a pass.
+for (let i = 1; i <= 10; i++) {
+  check(`M1x${i}`, `M1 repeat ${i} of 10`, TODOIST.held, heldMessageDeliveredOnce);
+}
 
 check('M2', 'a held message that expires shows why', TODOIST.held, async (c) => {
   const { st } = c;

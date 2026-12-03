@@ -280,6 +280,47 @@ describe('resuming turns a host restart interrupted', () => {
     expect(second.metaStore.read(chatId)?.strayTurns).toBeUndefined();
   });
 
+  // The restart's resume ends the turns the previous process left open. A turn this
+  // host started itself while the start-up work waited (a held message delivered the
+  // moment it connected) is open too, and is not left over.
+  it('does not end, as interrupted, a turn this host started before its start-up work ran', async () => {
+    const g = gatedBackend();
+    const { home, folder } = setup();
+    const first = hostOver(home, g.backend);
+    const chatId = await chatWithHistory(first.daemon, folder, g);
+    first.daemon.shutdown();
+
+    // The live list the previous host kept still names the chat, so the start-up work covers it.
+    writeFileSync(
+      join(dirname(dirname(dirname(first.metaStore.pathFor('_')))), 'live-chats.json'),
+      JSON.stringify({ chats: [chatId] }),
+    );
+    // A turn that has started (it has said something) and is still going.
+    let release: () => void = () => {};
+    const slow: SdkBackend = {
+      async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
+        yield { type: 'result', sessionId: 'sess' };
+        await new Promise<void>((resolve) => (release = resolve));
+        yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      },
+    };
+    const second = hostOver(home, slow);
+    second.daemon.hydrate({ deferWorkUntilReconciled: true });
+    void second.daemon.sendInput({ chatId, message: 'while waiting', localId: 'L5' });
+    await tick();
+    expect(second.daemon.chatLog.openTurns(chatId)).toHaveLength(1);
+
+    second.daemon.resumeAfterReconciliation();
+    release();
+    await tick();
+
+    expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
+    const ends = transcriptFor(second.events, chatId).filter((e) =>
+      /interrupted/i.test(entryText(e)),
+    );
+    expect(ends).toEqual([]);
+  });
+
   // The turn a restart cut off is not owed any more: it is recorded as
   // interrupted, and stays so across further restarts until it is continued.
   it('records a cut-off turn as interrupted, not owed, and keeps it so across restarts', async () => {

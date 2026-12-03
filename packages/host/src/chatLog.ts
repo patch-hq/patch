@@ -148,6 +148,8 @@ interface ChatLogState {
   turn: { turnId: string; dedupe: Set<string> } | undefined;
   /** Turns started and not yet ended, by turn id, with the branch each runs on. */
   open: Map<string, string>;
+  /** The turns a dead process left open, found when the log was loaded: the only ones a restart's resume may end. */
+  inherited: Set<string>;
   localIds: Set<string> | undefined;
   /** Set when the log cannot be written; every append refuses with this. */
   broken: string | undefined;
@@ -231,7 +233,12 @@ export class ChatLog {
     // Turns a dead process left open stay open (`openTurns`): the caller carries one on,
     // or ends each with `closeInterrupted`. Branches run turns side by side, so more
     // than one can be open when the host dies.
-    if (!state.broken) for (const open of openTurns) state.open.set(open.turnId, open.branchId);
+    if (!state.broken) {
+      for (const open of openTurns) {
+        state.open.set(open.turnId, open.branchId);
+        state.inherited.add(open.turnId);
+      }
+    }
     return { nextSeq: state.nextSeq, repaired };
   }
 
@@ -262,6 +269,7 @@ export class ChatLog {
       index: undefined,
       turn: undefined,
       open: new Map(),
+      inherited: new Set(),
       localIds: undefined,
       broken: undefined,
       lastBranchId: `${chatId}-b0`,
@@ -575,6 +583,16 @@ export class ChatLog {
   openTurns(chatId: string): { turnId: string; branchId: string }[] {
     const open = this.chats.get(chatId)?.open;
     return open ? [...open].map(([turnId, branchId]) => ({ turnId, branchId })) : [];
+  }
+
+  /**
+   * The turns the previous process left open and nothing has ended since. A turn this
+   * process started is open too, but it is not left over: a restart's resume must
+   * never end it.
+   */
+  leftOpenTurns(chatId: string): { turnId: string; branchId: string }[] {
+    const inherited = this.chats.get(chatId)?.inherited;
+    return this.openTurns(chatId).filter((t) => inherited?.has(t.turnId));
   }
 
   currentTurnId(chatId: string): string | undefined {
