@@ -125,7 +125,7 @@ import { watchSpeakers } from './meeting-speakers';
 import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
-import { createFileLogger, ignoreStreamEpipe } from './stdio-guard';
+import { createFileLogger, ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
 import { initUiLog } from './ui-activity-log';
 import { attachUiActivityLog } from './ui-activity-hooks';
 import {
@@ -174,6 +174,7 @@ if (QUIET) app.setPath('userData', QUIET.userDataDir);
 // A dead stdout (terminal/parent gone) must never throw in main.
 ignoreStreamEpipe(process.stdout);
 ignoreStreamEpipe(process.stderr);
+survivesNetworkErrors(process, (line) => console.error(line));
 
 const GLOBAL_HOTKEY = process.env['PATCH_GLOBAL_HOTKEY'] ?? 'Control+Space';
 // spec/14 ## Global hotkey: ⌃⇧Space → toggle a voice CALL with Manager
