@@ -851,17 +851,42 @@ export class WsHub {
    */
   private follow(conn: ConnectedSurface, follow: readonly FeedFollow[]): void {
     for (const f of follow) {
-      conn.watchedChats.add(f.chatId);
       const holdsNothing = f.after < 0 && f.branchId === undefined;
-      this.sendHistory(conn, {
-        requestId: holdsNothing ? FEED_LAST_SCREEN_REQUEST_ID : FEED_CATCH_UP_REQUEST_ID,
-        chatId: f.chatId,
-        ...(f.branchId !== undefined ? { branchId: f.branchId } : {}),
-        ...(holdsNothing
-          ? { limit: HISTORY_PAGE_DEFAULT }
-          : { after: f.after, limit: HISTORY_PAGE_MAX }),
-      });
+      this.watchFromHistory(
+        conn,
+        {
+          requestId: holdsNothing ? FEED_LAST_SCREEN_REQUEST_ID : FEED_CATCH_UP_REQUEST_ID,
+          chatId: f.chatId,
+          ...(f.branchId !== undefined ? { branchId: f.branchId } : {}),
+          ...(holdsNothing
+            ? { limit: HISTORY_PAGE_DEFAULT }
+            : { after: f.after, limit: HISTORY_PAGE_MAX }),
+        },
+        // Unfollowed while its record was being read: nothing to start.
+        () => conn.followedChats === undefined || conn.followedChats.has(f.chatId),
+      );
     }
+  }
+
+  /**
+   * Start watching a chat and send its history, together: once the chat's
+   * record is held in memory (`ChatLogStore.warm`, read off the event loop),
+   * the watch and the history page start in the same tick, so every entry is
+   * either in the page or sent live after it, never both and never neither.
+   */
+  private watchFromHistory(
+    conn: ConnectedSurface,
+    ask: Parameters<WsHub['sendHistory']>[1],
+    stillWanted: () => boolean = () => true,
+  ): void {
+    const store = this.deps.chatLogStore;
+    const start = (): void => {
+      if (conn.socket.readyState !== conn.socket.OPEN || !stillWanted()) return;
+      conn.watchedChats.add(ask.chatId);
+      this.sendHistory(conn, ask);
+    };
+    if (!store) return start();
+    void store.warm(ask.chatId).then(start);
   }
 
   /** Send a `chat.state` the server itself produced to every surface. */
@@ -2334,8 +2359,7 @@ export class WsHub {
           );
           return;
         }
-        conn.watchedChats.add(event.chatId);
-        this.sendHistory(conn, event);
+        this.watchFromHistory(conn, event);
         return;
       }
       case 'feed.resume': {

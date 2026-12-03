@@ -813,6 +813,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       return sendUnknownChat(reply, req.params.id);
     }
     if (!deps.chatLogStore) return reply.code(503).send({ error: 'chat_log_unavailable' });
+    await deps.chatLogStore.warm(req.params.id);
     const latest = new Map<string, ChatArtifactEvent>();
     for (const e of deps.chatLogStore.read(req.params.id, -1)) {
       if (e.type !== 'chat.artifact') continue;

@@ -828,3 +828,46 @@ describe('ChatLogStore: branch tracks (spec/04 § Branching)', () => {
     ]);
   });
 });
+
+// After a restart nothing is held in memory, and a busy chat's file is tens of
+// megabytes: read synchronously on a cold disk it froze the server for seconds.
+// `warm` reads it off the event loop first.
+describe('ChatLogStore.warm', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-chatlog-warm-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const written = (n: number): void => {
+    const first = new ChatLogStore({ logger, dataDir: dir });
+    for (let seq = 0; seq < n; seq += 1) first.commit(message('c1', seq));
+  };
+
+  test('holds the record afterwards, so reading it no longer touches the disk', async () => {
+    written(3);
+    const store = new ChatLogStore({ logger, dataDir: dir });
+    await store.warm('c1');
+    rmSync(join(dir, 'chat-logs'), { recursive: true, force: true });
+    expect(store.read('c1', -1).map((e) => (e as { seq: number }).seq)).toEqual([0, 1, 2]);
+  });
+
+  test('an event committed while the file is being read is kept once', async () => {
+    written(2);
+    const store = new ChatLogStore({ logger, dataDir: dir });
+    const reading = store.warm('c1');
+    store.commit(message('c1', 2));
+    await reading;
+    expect(store.read('c1', -1).map((e) => (e as { seq: number }).seq)).toEqual([0, 1, 2]);
+  });
+
+  test('two callers share one read, and a chat with no file is simply empty', async () => {
+    written(1);
+    const store = new ChatLogStore({ logger, dataDir: dir });
+    await Promise.all([store.warm('c1'), store.warm('c1'), store.warm('nothing')]);
+    expect(store.read('c1', -1)).toHaveLength(1);
+    expect(store.read('nothing', -1)).toEqual([]);
+  });
+});

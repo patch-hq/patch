@@ -41,7 +41,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
@@ -250,6 +250,11 @@ export class ChatLogStore {
     string,
     Map<string, { request: WireEvent; response?: WireEvent; branchId?: string }>
   >();
+
+  /** Reads of chat files in progress (`warm`), so two callers share one. */
+  private readonly warming = new Map<string, Promise<void>>();
+  /** Lines appended to each chat's file by this process, so a read that raced an append is done again. */
+  private readonly appends = new Map<string, number>();
 
   /** Chat files appended to since the last `makeDurable`, not yet fsynced. */
   private readonly unsynced = new Map<string, string>();
@@ -888,6 +893,7 @@ export class ChatLogStore {
 
   private append(chatId: string, line: string, durable: boolean): void {
     if (this.dir === null) return;
+    this.appends.set(chatId, (this.appends.get(chatId) ?? 0) + 1);
     const path = join(this.dir, `${fileName(chatId)}.jsonl`);
     try {
       if (!durable) {
@@ -909,20 +915,60 @@ export class ChatLogStore {
     }
   }
 
-  private load(chatId: string): Map<number, WireEvent> {
+  /**
+   * Read a chat's record from disk off the event loop, so the reads that follow
+   * find it held. A busy chat's file is tens of megabytes; read synchronously on
+   * a cold disk it froze the whole server for seconds after every restart, when
+   * surfaces open their chats again. Entry points that can wait (a surface
+   * following a chat, a history request, a cross-chat read) call this first.
+   * Never rejects: a file that cannot be read is reported by the read that needs it.
+   */
+  warm(chatId: string): Promise<void> {
+    if (this.dir === null || this.chats.has(chatId)) return Promise.resolve();
+    let reading = this.warming.get(chatId);
+    if (!reading) {
+      reading = this.readAhead(chatId).finally(() => this.warming.delete(chatId));
+      this.warming.set(chatId, reading);
+    }
+    return reading;
+  }
+
+  private async readAhead(chatId: string): Promise<void> {
+    const path = join(this.dir as string, `${fileName(chatId)}.jsonl`);
+    for (;;) {
+      const appendsBefore = this.appends.get(chatId) ?? 0;
+      let text: string;
+      try {
+        text = await readFile(path, 'utf8');
+      } catch {
+        return;
+      }
+      if (this.chats.has(chatId)) return;
+      // Written to while it was read: what was read may lack the newest line.
+      if ((this.appends.get(chatId) ?? 0) !== appendsBefore) continue;
+      this.load(chatId, text);
+      return;
+    }
+  }
+
+  private load(chatId: string, read?: string): Map<number, WireEvent> {
     const held = this.chats.get(chatId);
     if (held) return held;
     const log = new Map<number, WireEvent>();
     this.chats.set(chatId, log);
     if (this.dir === null) return log;
     const path = join(this.dir, `${fileName(chatId)}.jsonl`);
-    if (!existsSync(path)) return log;
     let text: string;
-    try {
-      text = readFileSync(path, 'utf8');
-    } catch (err) {
-      this.logger.warn({ err, chatId }, 'chat-log-store: could not read the chat log');
-      return log;
+    if (read !== undefined) {
+      text = read;
+    } else {
+      if (!existsSync(path)) return log;
+      try {
+        text = readFileSync(path, 'utf8');
+      } catch (err) {
+        this.logger.warn({ err, chatId }, 'chat-log-store: could not read the chat log');
+        return log;
+      }
     }
     // A crash can leave a last line with no newline. End it, or the next append
     // would share its line and be skipped on every later load along with it.
