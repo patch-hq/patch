@@ -165,6 +165,101 @@ describe('voice device control on the server', () => {
     ws.close();
   });
 
+  it('diagnostics: a command reaches the device and its answer, a capture in chunks, comes back to the owner only', async () => {
+    await start({ managerChat: true });
+    const http = url.replace('ws://', 'http://');
+    const owner = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-owner',
+      surfaceKind: 'web',
+      label: 'browser',
+    });
+    const diag = (who: string, id: string, command: string): Promise<Response> =>
+      fetch(`${http}/api/devices/${id}/diag`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${who}` },
+        body: JSON.stringify({ command }),
+      });
+    // Nothing connected: said so, not waited out.
+    const offline = await diag(owner, 'dev-kitchen', 'info');
+    expect(offline.status).toBe(409);
+    expect(((await offline.json()) as { error: string }).error).toBe('device_offline');
+
+    const { ws, log } = connect(await deviceJwt('dev-kitchen'));
+    await new Promise<void>((r) => ws.once('open', () => r()));
+    hello(ws, 'dev-kitchen');
+    // The device answers what it is asked: text, then two audio chunks.
+    ws.on('message', (d: Buffer) => {
+      const f = JSON.parse(d.toString('utf8')) as {
+        type: string;
+        requestId: string;
+        command: string;
+      };
+      if (f.type !== 'diag') return;
+      const reply = (r: Record<string, unknown>): void =>
+        ws.send(JSON.stringify({ type: 'diag_result', requestId: f.requestId, ...r }));
+      if (f.command === 'capture 100') {
+        reply({ ok: true, output: 'level uplink: rms=-40.0 dBFS\n', more: true });
+        reply({
+          ok: true,
+          output: '',
+          audio: Buffer.from([1, 0, 2, 0]).toString('base64'),
+          more: true,
+        });
+        reply({ ok: true, output: '', audio: Buffer.from([3, 0]).toString('base64'), more: false });
+      } else if (f.command === 'nonsense') {
+        reply({ ok: false, output: "unknown command 'nonsense'\n", more: false });
+      } else {
+        reply({ ok: true, output: `ran ${f.command}\n`, more: false });
+      }
+    });
+    await log.waitFor(() => true);
+    const info = await diag(owner, 'dev-kitchen', 'info');
+    expect(info.status).toBe(200);
+    expect(await info.json()).toEqual({ ok: true, output: 'ran info\n' });
+
+    const cap = await diag(owner, 'dev-kitchen', 'capture 100');
+    expect(cap.status).toBe(200);
+    const capBody = (await cap.json()) as {
+      output: string;
+      audio: { format: string; sampleRate: number; base64: string };
+    };
+    expect(capBody.output).toBe('level uplink: rms=-40.0 dBFS\n');
+    expect(capBody.audio.format).toBe('pcm_s16le');
+    expect(capBody.audio.sampleRate).toBe(16000);
+    expect([...Buffer.from(capBody.audio.base64, 'base64')]).toEqual([1, 0, 2, 0, 3, 0]);
+
+    // A command the device does not know is a failure, with its words.
+    const bad = await diag(owner, 'dev-kitchen', 'nonsense');
+    expect(bad.status).toBe(422);
+    expect(((await bad.json()) as { output: string }).output).toContain('unknown command');
+
+    // A screen (whose token otherwise reaches the account's API) cannot drive a
+    // device's microphone; an answer nobody asked for is refused.
+    const screen = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-screen',
+      surfaceKind: 'screen',
+      label: 'hall',
+    });
+    const asScreen = await diag(screen, 'dev-kitchen', 'info');
+    expect(asScreen.status).toBe(403);
+    expect((await diag(await deviceJwt('dev-other'), 'dev-kitchen', 'info')).status).toBe(401);
+    const anon = await fetch(`${http}/api/devices/dev-kitchen/diag`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ command: 'info' }),
+    });
+    expect(anon.status).toBe(401);
+    ws.send(
+      JSON.stringify({ type: 'diag_result', requestId: 'nope', ok: true, output: '', more: false }),
+    );
+    await log.waitFor(() =>
+      log.frames.some((f) => f.type === 'error' && String(f.message).includes('nope')),
+    );
+    ws.close();
+  });
+
   it('refuses a credential that is not a voice device', async () => {
     await start({ managerChat: true });
     const web = await mintSurfaceCredential({

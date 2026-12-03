@@ -17,6 +17,7 @@ import {
   mintSurfaceCredential,
   verifySurfaceCredential,
   type DeviceSurfaceKind,
+  type SurfaceKind,
 } from '@patch/auth';
 import { ulid } from 'ulid';
 import { z } from 'zod';
@@ -30,6 +31,7 @@ import {
 import type { Registry } from './registry.js';
 import type { ChatRegistry } from './chat-registry.js';
 import { mintVoiceToken } from './voice/token.js';
+import { DeviceDiag, DiagError } from './device-diag.js';
 import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
@@ -44,6 +46,8 @@ export const DEVICE_SUBPROTOCOL = 'patch.device';
 
 /** How long a device stays open for a follow-up after a reply, unless Patch says otherwise. */
 export const DEFAULT_FOLLOWUP_MS = 5000;
+
+const DiagBody = z.object({ command: z.string().trim().min(1).max(255) }).strict();
 
 const AddDeviceBody = z
   .object({
@@ -280,6 +284,17 @@ export function registerDeviceControlRoute(
     return true;
   };
 
+  const diag = new DeviceDiag({
+    send: (deviceId, frame) => {
+      const e = live.get(deviceId);
+      if (!e || e.presence.kind !== 'voice-device' || e.socket.readyState !== WebSocket.OPEN) {
+        return false;
+      }
+      send(e.socket, frame);
+      return true;
+    },
+  });
+
   app.get(DEVICE_CONTROL_PATH, { websocket: true }, (socket: Socket, req) => {
     // Frames that arrive while the credential is being checked are held, so
     // the device's hello (sent the instant the socket opens) isn't lost.
@@ -420,6 +435,11 @@ export function registerDeviceControlRoute(
                   send(socket, { type: 'error', message: `no card ${frame.cardId}` });
                 }
                 return;
+              case 'diag_result':
+                if (kind !== 'voice-device' || !diag.result(deviceId, frame)) {
+                  send(socket, { type: 'error', message: `no diag request ${frame.requestId}` });
+                }
+                return;
               case 'tv_result':
                 if (kind !== 'tv' || !deps.tv?.result(frame.requestId, frame)) {
                   send(socket, { type: 'error', message: `no TV request ${frame.requestId}` });
@@ -504,6 +524,53 @@ export function registerDeviceControlRoute(
     return reply
       .code(200)
       .send({ surfaceId, label: parsed.data.label, token, serverUrl: serverUrl || null });
+  });
+
+  // spec/16 § Diagnostics: run one console command on a connected voice device.
+  // The account's own surfaces only; a screen's or a device's token is refused.
+  app.post<{ Params: { id: string } }>('/api/devices/:id/diag', async (req, reply) => {
+    let callerKind: SurfaceKind;
+    try {
+      callerKind = (await requireAuth(req, deps.registry)).surfaceKind;
+    } catch {
+      return reply.code(401).send({ error: 'unauthenticated' });
+    }
+    if (isDeviceSurfaceKind(callerKind)) {
+      return reply
+        .code(403)
+        .send({ error: 'forbidden', message: 'a device cannot run diagnostics' });
+    }
+    const parsed = DiagBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: 'invalid_input', message: 'command is required (1-255 characters)' });
+    }
+    const deviceId = req.params.id;
+    deps.logger.info({ deviceId, command: parsed.data.command }, 'device-control: diag');
+    try {
+      const answer = await diag.run(deviceId, parsed.data.command);
+      return reply.code(answer.ok ? 200 : 422).send({
+        ok: answer.ok,
+        output: answer.output,
+        ...(answer.audio
+          ? {
+              audio: {
+                format: 'pcm_s16le',
+                sampleRate: 16000,
+                base64: answer.audio.toString('base64'),
+              },
+            }
+          : {}),
+      });
+    } catch (err) {
+      if (err instanceof DiagError) {
+        return reply
+          .code(err.code === 'device_offline' ? 409 : 504)
+          .send({ error: err.code, message: err.message });
+      }
+      throw err;
+    }
   });
 
   const announce = (a: Announcement): number => {

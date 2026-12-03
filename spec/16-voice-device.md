@@ -33,11 +33,13 @@ device → server
   { type: "wake_detected" }                       start a conversation
   { type: "session_end", reason }                 "vad-timeout" | "user-button" | "agent-finished"
   { type: "mute_changed", muted }
+  { type: "diag_result", requestId, ok, output, audio?, more }   § Diagnostics
 
 server → device
   { type: "session_start", sessionId, voiceToken, accountId, chatId,
                            conversational, followupMs? }
   { type: "error", message }
+  { type: "diag", requestId, command }                            § Diagnostics
 ```
 
 A bad or revoked token, or a `hello` naming a different device, closes the socket with code 4401.
@@ -65,6 +67,20 @@ The device keeps streaming its microphone for the whole of a reply. It relies on
 Patch decides that the user is speaking over the reply, the same way it does for an app: the voice agent's own detection on OpenAI, Gemini Live and ElevenLabs Agents, and the host's VAD in a host-speech conversation (`07-voice-app.md` § Barge-in). It then sends `audio.barge_in`. The device stops playing at once, drops everything it has buffered, shows listening and keeps the session open: the user's words are already on their way up, and nothing reconnects. The chat records the cut as `07-voice-app.md` § Barge-in describes.
 
 The wake word and the button also interrupt a reply, since the device hears them itself: it ends the session and opens a fresh one straight away to listen.
+
+## Diagnostics
+
+The account owner can run a diagnostic command on a connected voice device without touching it: `POST /api/devices/:id/diag` with `{ command }`. The server sends `diag` on the device's control socket and answers with what the device sends back: `{ ok, output }`, and for a capture `audio` (`format: "pcm_s16le"`, `sampleRate: 16000`, `base64`). An unknown or refused command is `422` with the device's words, a device that is not connected `409 device_offline`, one that does not answer in time (the measurement the command asks for plus 20 seconds) `504 device_timeout`. Only the account's own app surfaces may call it; a screen's or a device's token is refused, since it reaches the device's microphone.
+
+The commands are the device's USB console lines, minus those that change what it is set up with (a new server, token or Wi-Fi stays on the cable). The reference firmware's:
+
+- `info`: firmware, mute, volume, link, and the microphone settings below.
+- `logs [bytes]`: the end of the device's own log.
+- `miclevel [ms] [wake|uplink]`: the microphone's level (RMS and peak in dBFS, clipped samples) as the wake word or the uplink takes it, and any wakes in that time. `capture` is the same and also returns the audio (15 s at most).
+- `wakes [reset]`: wake-word detections and the highest probability since the last reset.
+- `wakemode count|session`: in `count` a wake is counted and opens nothing, for a study; it returns to `session` by itself after 30 minutes.
+- `wakecutoff <1-255>`, `micch wake|uplink <0|1>`, `micshift wake|uplink <12-20>`, `xmos <ch0> <ch1>`: the wake word's threshold, which of the XMOS chip's two processed channels each consumer takes, its gain (a shift of 16 is unity, each step less +6 dB) and the chip's pipeline stages. These last until the device restarts; the shipped defaults are the firmware's.
+- `wake`: as if the wake word were heard (a real conversation with the Manager). `update-check`: look for new firmware now.
 
 ## A conversation
 
