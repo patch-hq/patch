@@ -3361,8 +3361,10 @@ button.nav-row {
   min-width: 0;
   max-width: 100%;
   /* Room for the status dot's edge and descenders, which overflow:hidden was
-     shaving off. */
+     shaving off. The negative margin cancels the padding in layout, so the header
+     keeps the one height every page header shares (--page-head-height). */
   padding: 2px 3px;
+  margin: -2px -3px;
   overflow: hidden;
 }
 .chat-head-title-row > :not(.chat-title) {
