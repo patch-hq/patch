@@ -39,7 +39,7 @@ server → device
   { type: "session_start", sessionId, voiceToken, accountId, chatId,
                            conversational, followupMs? }
   { type: "error", message }
-  { type: "diag", requestId, command }                            § Diagnostics
+  { type: "diag", requestId, command, audio?, more? }             § Diagnostics
 ```
 
 A bad or revoked token, or a `hello` naming a different device, closes the socket with code 4401.
@@ -80,6 +80,7 @@ The commands are the device's USB console lines, minus those that change what it
 - `wakes [reset]`: wake-word detections and the highest probability since the last reset.
 - `wakemode count|session`: in `count` a wake is counted and opens nothing, for a study; it returns to `session` by itself after 30 minutes.
 - `wakecutoff <1-255>`, `micch wake|uplink <0|1>`, `micshift wake|uplink <12-20>`, `xmos <ch0> <ch1>`: the wake word's threshold, which of the XMOS chip's two processed channels each consumer takes, its gain (a shift of 16 is unity, each step less +6 dB) and the chip's pipeline stages. These last until the device restarts; the shipped defaults are the firmware's.
+- `inject [wake|uplink|both] [gain_db] [capture]`: mix a clip sent with the command (`audio` in the request, base64 PCM16 16 kHz mono, 15 s at most; the server sends it to the device in chunks of `diag` frames carrying `audio` and `more`) into the microphone as the wake word and/or the uplink take it, on top of what the microphone hears; it reports any wakes, and with `capture` returns the uplink meanwhile. It is how a conversation or a mic study is run with nobody near the device.
 - `wake`: as if the wake word were heard (a real conversation with the Manager). `update-check`: look for new firmware now.
 
 ## A conversation

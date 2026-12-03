@@ -31,7 +31,7 @@ import {
 import type { Registry } from './registry.js';
 import type { ChatRegistry } from './chat-registry.js';
 import { mintVoiceToken } from './voice/token.js';
-import { DeviceDiag, DiagError } from './device-diag.js';
+import { DIAG_CLIP_MAX_BYTES, DeviceDiag, DiagError } from './device-diag.js';
 import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
@@ -47,7 +47,13 @@ export const DEVICE_SUBPROTOCOL = 'patch.device';
 /** How long a device stays open for a follow-up after a reply, unless Patch says otherwise. */
 export const DEFAULT_FOLLOWUP_MS = 5000;
 
-const DiagBody = z.object({ command: z.string().trim().min(1).max(255) }).strict();
+const DiagBody = z
+  .object({
+    command: z.string().trim().min(1).max(255),
+    /** A clip for the command (`inject`): base64 PCM16 16 kHz mono, 15 s at most. */
+    audio: z.string().min(1).optional(),
+  })
+  .strict();
 
 const AddDeviceBody = z
   .object({
@@ -549,7 +555,18 @@ export function registerDeviceControlRoute(
     const deviceId = req.params.id;
     deps.logger.info({ deviceId, command: parsed.data.command }, 'device-control: diag');
     try {
-      const answer = await diag.run(deviceId, parsed.data.command);
+      const clip =
+        parsed.data.audio === undefined ? undefined : Buffer.from(parsed.data.audio, 'base64');
+      if (
+        clip !== undefined &&
+        (clip.length === 0 || clip.length % 2 !== 0 || clip.length > DIAG_CLIP_MAX_BYTES)
+      ) {
+        return reply.code(400).send({
+          error: 'invalid_input',
+          message: 'audio is base64 PCM16 16 kHz mono, 15 seconds at most',
+        });
+      }
+      const answer = await diag.run(deviceId, parsed.data.command, clip);
       return reply.code(answer.ok ? 200 : 422).send({
         ok: answer.ok,
         output: answer.output,

@@ -317,6 +317,12 @@ export const DeviceDiagFrame = z
     // The firmware keeps 39 characters of the id and 255 of the command.
     requestId: z.string().min(1).max(39),
     command: z.string().min(1).max(255),
+    /**
+     * A clip for the command (`inject`): base64 PCM16 16 kHz mono, sent in
+     * chunks, each frame repeating the command, `more` true until the last.
+     */
+    audio: z.string().optional(),
+    more: z.boolean().optional(),
   })
   .strict();
 export type DeviceDiagFrame = z.infer<typeof DeviceDiagFrame>;
