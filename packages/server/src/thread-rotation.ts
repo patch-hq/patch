@@ -85,7 +85,8 @@ export class ThreadRotator {
       // checking here avoids sending a request that can only be rejected —
       // and per the day-key above, this thread simply waits for tomorrow's
       // window rather than being hammered for the rest of today's minute.
-      if (chat.activity === 'running' || chat.activity === 'awaiting-permission') continue;
+      if (chat.chatStatus?.state === 'running' || chat.chatStatus?.state === 'waiting_for_user')
+        continue;
       this.deps.rotate(chatId);
       this.deps.logger.info({ chatId }, 'thread-rotation: rotation requested');
       rotatedAny = true;

@@ -653,12 +653,11 @@ describe('WS hub relay', () => {
       const c = await makeAuthedClient(h, user, 'srf-status');
       const seen: string[] = [];
       c.on('chat.state', (e) => seen.push(e.chatStatus?.state ?? 'none'));
-      // A host's activity is not the server's word: only the turn fact makes it run.
+      // A host's chat.state is not the server's word: only the turn fact makes it run.
       h.hostLink.emit({
         type: 'chat.state',
         chatId: 'chat-1',
         hostId: 'd1',
-        activity: 'running',
         permissionMode: 'auto',
         lastUpdated: 2,
       });
@@ -885,7 +884,6 @@ describe('WS hub relay', () => {
           type: 'chat.state',
           chatId: 'chat-2',
           hostId: 'd1',
-          activity: 'running',
           permissionMode: 'auto',
           lastUpdated: 5,
         });

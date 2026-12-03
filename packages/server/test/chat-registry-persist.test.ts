@@ -45,7 +45,7 @@ describe('ChatRegistry persistence', () => {
   const make = (jobId: string | null = null): ChatRegistry =>
     new ChatRegistry({ logger, persistPath: path, jobChatLinks: { get: () => jobId } });
 
-  test('starts from what it knew: activity, status, host, job and time survive a restart', () => {
+  test('starts from what it knew: status, host, job and time survive a restart', () => {
     const first = make('j_1');
     first.observe(spawned('c1'));
     first.observe(state('c1', 'idle', { lastUpdated: 777, status: 'active' }));
@@ -54,7 +54,6 @@ describe('ChatRegistry persistence', () => {
     const second = make();
     expect(second.get('c1')).toMatchObject({
       chatId: 'c1',
-      activity: 'idle',
       status: 'active',
       hostId: 'd1',
       jobId: 'j_1',
@@ -70,7 +69,7 @@ describe('ChatRegistry persistence', () => {
 
     const second = make();
     second.observe(state('c1', 'idle', { lastUpdated: 900 }));
-    expect(second.get('c1')).toMatchObject({ activity: 'idle', lastUpdated: 900 });
+    expect(second.get('c1')).toMatchObject({ lastUpdated: 900 });
   });
 
   test('a chat the server never knew is still refused a row from a bare chat.state', () => {
@@ -99,7 +98,6 @@ describe('ChatRegistry persistence', () => {
     first.flush();
 
     const second = make();
-    expect(second.get('c1')?.activity).toBe('errored');
     expect(second.get('c1')?.chatStatus).toMatchObject({ state: 'failed', reason: 'internal' });
     expect(second.get('c2')).toBeUndefined();
     expect(second.get('c3')?.status).toBe('deleted');

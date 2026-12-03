@@ -83,3 +83,29 @@ export function createHostFacts(hostId = 'h1'): (event: WireEvent) => WireEvent[
     return [{ type: 'host.chat_facts', hostId, chats: [facts] }, rest as WireEvent];
   };
 }
+
+/**
+ * A test that names a chat's old reading (`activity`, `lastError`) on a
+ * `chat.state` gets the server's status for it instead (spec/12 § Chat status),
+ * which is all a reader of the stream has.
+ */
+export function withStatus<T extends Record<string, unknown>>(event: T): T {
+  const { activity, lastError, ...rest } = event as Record<string, unknown> & {
+    activity?: string;
+    lastError?: { code?: string; message?: string };
+  };
+  if (activity === undefined) return event;
+  const failed = {
+    reason: lastError?.code ?? 'unknown',
+    ...(lastError?.message !== undefined ? { message: lastError.message } : {}),
+  };
+  const status =
+    activity === 'running'
+      ? { state: 'running' }
+      : activity === 'awaiting-permission'
+        ? { state: 'waiting_for_user', reason: 'permission' }
+        : activity === 'errored'
+          ? { state: 'failed', ...failed }
+          : { state: 'idle' };
+  return { ...rest, chatStatus: { ...status, since: 0 } } as unknown as T;
+}

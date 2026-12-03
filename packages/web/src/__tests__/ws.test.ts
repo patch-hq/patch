@@ -867,8 +867,7 @@ describe('PatchWs message dispatch — frames from a NEWER host (spec/03 § Forw
       fake.receive({
         type: 'chat.state',
         chatId: 'c1',
-        activity: 'vibing', // not a real activity — this IS a bug
-        permissionMode: 'bypassPermissions',
+        permissionMode: 'vibing', // not a real mode — this IS a bug
         lastUpdated: 1700000000,
       });
 

@@ -20,6 +20,7 @@ import type {
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import type { AccountSettings } from './settings.js';
+import { turnPhase, type TurnPhase } from './chat-status.js';
 
 /**
  * How long a delivery may go without its result before the collector stops
@@ -95,7 +96,7 @@ export class ManagerFinishedCollector {
   private readonly idGenerator: () => string;
   /** Chats that finished since the last delivery, in the order they finished. */
   private pending = new Set<string>();
-  private readonly lastActivity = new Map<string, ChatSummaryActivity>();
+  private readonly lastActivity = new Map<string, TurnPhase>();
   /** Each chat's goal as last seen, so a goal being cleared on an idle chat is noticed. */
   private readonly lastGoal = new Map<string, string | null>();
   /** When the first chat joined an empty batch; the batched interval runs from here. */
@@ -217,19 +218,19 @@ export class ManagerFinishedCollector {
   private observeState(event: ChatStateEvent): void {
     const chatId = event.chatId;
     const previous = this.lastActivity.get(chatId);
-    if (event.activity !== undefined) this.lastActivity.set(chatId, event.activity);
+    const phase = turnPhase(event.chatStatus);
+    if (phase !== undefined) this.lastActivity.set(chatId, phase);
     const previousGoal = this.lastGoal.get(chatId);
     if (event.goal !== undefined) this.lastGoal.set(chatId, event.goal);
     if (SPECIAL_IDS.has(chatId)) return;
     // It started working again before the delivery went: it has not finished.
-    if (event.activity === 'running') {
+    if (phase === 'running') {
       this.removePending(chatId);
       return;
     }
     // Off means nothing is collected, so no backlog floods in when it is turned on.
     if (this.isOff()) return;
-    const wentIdle =
-      event.activity === 'idle' && previous === 'running' && event.turnStopped !== true;
+    const wentIdle = phase === 'idle' && previous === 'running' && event.turnStopped !== true;
     // A goal met or given up ends the chat's work as surely as a turn does:
     // the host clears it in a later frame, with the chat already idle.
     const goalEnded =
@@ -255,7 +256,7 @@ export class ManagerFinishedCollector {
     if (chat.status !== 'active') return false;
     // As the host last said: the registry's own activity is the server's verdict.
     const activity = this.lastActivity.get(chatId);
-    if (activity === 'running' || activity === 'awaiting-permission') return false;
+    if (activity === 'running' || activity === 'permission') return false;
     if (chat.snoozedUntil !== null && chat.snoozedUntil > this.now()) return false;
     if (chat.hidden) return false;
     // A goal keeps the chat working on its own; it is not finished yet.
@@ -460,5 +461,3 @@ export class ManagerFinishedCollector {
     return [...this.pending];
   }
 }
-
-type ChatSummaryActivity = NonNullable<ChatStateEvent['activity']>;

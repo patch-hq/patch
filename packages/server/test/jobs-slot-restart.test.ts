@@ -16,6 +16,7 @@ import { JobLogs } from '../src/jobs/logs.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
 import type { Job } from '../src/jobs/types.js';
 import { createHostFacts } from './support/turn-facts.js';
+import { turnPhase } from '../src/chat-status.js';
 
 const logger = pino({ level: 'debug' });
 const JOB_ID = 'j_00000000000000000000000012';
@@ -95,7 +96,7 @@ describe('a job slot across a server restart', () => {
       hostLink: link,
       logger,
       idGenerator: seqIds(),
-      chatActivity: (chatId) => registry.get(chatId)?.activity ?? null,
+      chatPhase: (chatId) => turnPhase(registry.get(chatId)?.chatStatus) ?? null,
     });
     return { link, registry, dispatcher };
   }

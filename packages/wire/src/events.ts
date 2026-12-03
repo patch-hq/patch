@@ -1866,14 +1866,6 @@ export const ChatStateEvent = z
      * `chat.state` is the first thing it hears about a chat.
      */
     ...hostIdOptionalField,
-    /**
-     * Legacy: the server's status said the old way, for surfaces that predate
-     * `chatStatus` (spec/12 § Chat status). The server fills it from its own
-     * status on every `chat.state` it sends; a host does not send it, and a
-     * surface reads `chatStatus`, never this. Optional so a host frame without
-     * it decodes; an older server still needs it from the host.
-     */
-    activity: ChatActivity.optional(),
     lastUpdated: z.number().int(),
     /**
      * ms epoch of the user's own last activity on this chat (spec/14 §
@@ -2203,15 +2195,6 @@ export const ChatStateEvent = z
     chatStatus: ChatStatusInfo.optional(),
     /** Position in the account feed (spec/03 § Account feed); set by the server. */
     feedPos: z.number().int().nonnegative().optional(),
-    lastError: z
-      .object({
-        code: ChatErrorCode,
-        message: z.string(),
-        at: z.number().int(),
-      })
-      .strict()
-      .nullable()
-      .optional(),
     /**
      * ms-epoch since when this chat's turn has been held because its host is
      * in a dark wake (a Mac with its lid shut, waking briefly for maintenance).
@@ -7249,11 +7232,9 @@ export const PatchListChatsResponseEvent = z
           preview: z.string().nullable().optional(),
           folder: z.string().optional(),
           status: z.enum(['active', 'archived', 'errored', 'deleted']).optional(),
-          activity: z.enum(['idle', 'running', 'awaiting-permission', 'errored']).optional(),
           /**
            * The chat's status as the server decides it (spec/12 § Chat status) —
-           * what a listing shows. `activity` is the same said the old way, for
-           * readers that predate this.
+           * what a listing shows.
            */
           chatStatus: ChatStatusInfo.optional(),
           /** The chat is hidden (spec/04 § Hidden). */

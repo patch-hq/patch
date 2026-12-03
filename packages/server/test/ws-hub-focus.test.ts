@@ -125,7 +125,6 @@ describe('WS hub per-chat subscription routing', () => {
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'chat-Z',
-        activity: 'idle',
         lastUpdated: 100,
       });
       await new Promise((r) => setTimeout(r, 50));

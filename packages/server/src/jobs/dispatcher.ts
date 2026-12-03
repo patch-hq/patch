@@ -68,7 +68,6 @@ import Mustache from 'mustache';
 import { monotonicFactory } from 'ulid';
 import type { Logger } from 'pino';
 import type {
-  ChatActivity,
   ChatInputEvent,
   ChatSpawnRequestEvent,
   JobExecRequestEvent,
@@ -93,6 +92,7 @@ import type { HostLink } from '../host-link.js';
 import { digestPayload, type JobLogs, type RunLogEntry } from './logs.js';
 import { evaluateFilter, filterContext } from './filter.js';
 import { jobFires, type Job, type JobAction, type JobsInterface } from './types.js';
+import { turnPhase, type TurnPhase } from '../chat-status.js';
 
 // Escaping is off for every render here, passed PER RENDER: nothing rendered is
 // HTML (a prompt is a user turn in a chat, a key is a chat-key slug). Assigning
@@ -109,7 +109,7 @@ const DEFAULT_PENDING_CAP_PER_JOB = 100;
  */
 const DEFAULT_SLOT_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 /** Chat activities that mean the chat is doing something (spec/04 ## Activity). */
-const WORKING_ACTIVITIES = new Set<ChatActivity>(['running', 'awaiting-permission']);
+const WORKING_PHASES = new Set<TurnPhase>(['running', 'permission']);
 const DISPATCH_SURFACE_ID = 'jobs-dispatcher';
 /**
  * How long the server waits for the host's own answer (`chat.spawned` /
@@ -330,7 +330,7 @@ export interface DispatcherOptions {
    * back. Defaults to "unknown", which frees the slot — a restart must not
    * wedge a job's queue on a chat nobody can vouch for.
    */
-  chatActivity?: (chatId: string) => ChatActivity | null;
+  chatPhase?: (chatId: string) => TurnPhase | null;
   /**
    * Records a `spawn` fire's chatId against its jobId (spec/08 § Action,
    * spec/14 § Sidebar — the Automations group). Only `spawn` actions are
@@ -698,7 +698,7 @@ export class JobDispatcher {
   private readonly queuedDir: string;
   private readonly inflightDir: string;
   private readonly slotTimeoutMs: number;
-  private readonly chatActivity: (chatId: string) => ChatActivity | null;
+  private readonly chatPhase: (chatId: string) => TurnPhase | null;
   private readonly defaultModel: () => string | undefined;
   private readonly autonomyPrompt: () => string;
 
@@ -770,7 +770,7 @@ export class JobDispatcher {
     this.chatModel = opts.chatModel ?? ((): string | null => null);
     this.hostReported = opts.hostReported ?? ((): boolean => true);
     this.hostTakesPayload = opts.hostTakesPayload ?? ((): boolean => false);
-    this.chatActivity = opts.chatActivity ?? ((): ChatActivity | null => null);
+    this.chatPhase = opts.chatPhase ?? ((): TurnPhase | null => null);
     this.defaultModel = opts.defaultModel ?? ((): string | undefined => undefined);
     this.autonomyPrompt = opts.autonomyPrompt ?? ((): string => DEFAULT_JOB_AUTONOMY_PROMPT);
     this.chatLinks = opts.chatLinks;
@@ -1000,14 +1000,11 @@ export class JobDispatcher {
     // A held slot lasts until its chat stops working (spec/08 ## Concurrency).
     // This is the same stream the ChatRegistry mirrors, so the gate sees a
     // chat's activity at the moment the registry does.
-    // `activity` is the server's own reading, put on by the registry's gate.
+    // The status is the server's own, put on by the registry's gate.
     if (event.type === 'chat.state') {
-      if (event.activity === undefined) return;
-      this.observeChatActivity(
-        event.chatId,
-        event.activity,
-        event.chatStatus?.limit?.resumeAt ?? null,
-      );
+      const phase = turnPhase(event.chatStatus);
+      if (phase === undefined) return;
+      this.observeChatActivity(event.chatId, phase, event.chatStatus?.limit?.resumeAt ?? null);
       return;
     }
     if (event.type === 'chat.spawned') {
@@ -1475,10 +1472,10 @@ export class JobDispatcher {
     now: number,
   ): boolean {
     const chatId = ensureChatId(jobId, keySlug, state.generation);
-    const activity = this.chatActivity(chatId);
+    const activity = this.chatPhase(chatId);
     // Unknown (mirror has not heard of it, e.g. after a restart): cannot vouch
     // that it finished, and splitting a running chat is worse than not.
-    if (activity === null || WORKING_ACTIVITIES.has(activity)) return false;
+    if (activity === null || WORKING_PHASES.has(activity)) return false;
     // A chat reports idle before its first turn begins.
     return now - state.lastFireAt >= APPEND_START_GRACE_MS;
   }
@@ -1728,11 +1725,11 @@ export class JobDispatcher {
    */
   private observeChatActivity(
     chatId: string,
-    activity: ChatActivity,
+    activity: TurnPhase,
     rateLimitResumingAt: number | null,
   ): void {
     if (!this.slots.has(chatId)) return;
-    if (WORKING_ACTIVITIES.has(activity)) {
+    if (WORKING_PHASES.has(activity)) {
       this.workedSince.add(chatId);
       return;
     }
@@ -1796,7 +1793,7 @@ export class JobDispatcher {
       // process is tracked live by the events that created it.
       const restored = held.filter((s) => s.restored);
       if (restored.length === 0) continue;
-      const activity = this.chatActivity(chatId);
+      const activity = this.chatPhase(chatId);
       if (activity === null) {
         // No answer is not the same as "finished". The mirror is restored from
         // disk at startup, so this is a chat the server has never heard of (or
@@ -1811,7 +1808,7 @@ export class JobDispatcher {
         );
         continue;
       }
-      if (WORKING_ACTIVITIES.has(activity)) {
+      if (WORKING_PHASES.has(activity)) {
         // Still working: keep the slot, but stop treating it as restored so a
         // later reconnect doesn't re-check a slot this process now owns. The
         // chat has demonstrably worked, so its next idle frees the slot.

@@ -21,6 +21,7 @@ import { isReservedSpecialThread, isTransientChatError } from '@patch/wire';
 import type { Job } from '../jobs/types.js';
 import type { ChatRegistry, ChatSummary } from '../chat-registry.js';
 import type { NotificationRouter } from './router.js';
+import { turnPhase, type TurnPhase } from '../chat-status.js';
 
 /**
  * The job half of the doorbell (spec/08 § Action — `notifyOnComplete`). A job's
@@ -65,7 +66,7 @@ export class ChatCompletionNotifier {
   private readonly deps: ChatCompletionNotifierDeps;
   private readonly now: () => number;
   /** Last observed activity per chat, so a transition can be told from a repeat. */
-  private readonly lastActivity = new Map<string, ChatSummary['activity']>();
+  private readonly lastActivity = new Map<string, TurnPhase>();
   /**
    * Chats whose user turn has settled but which still owe work (spec/09 § A
    * chat that is not done yet). The ring waits for the real finish, which may
@@ -91,7 +92,7 @@ export class ChatCompletionNotifier {
    * over. A turn the host resumes goes `running` again and rings when it ends.
    */
   hostLinkLost(chatId: string): void {
-    this.lastActivity.set(chatId, 'errored');
+    this.lastActivity.set(chatId, 'away');
     this.owed.delete(chatId);
     this.expired.delete(chatId);
   }
@@ -112,17 +113,23 @@ export class ChatCompletionNotifier {
       if (event.by === 'expiry' && event.chatId !== undefined) this.expired.add(event.chatId);
       return;
     }
-    // `activity` is the server's own reading, put on by the registry's gate.
-    if (event.type !== 'chat.state' || event.activity === undefined) return;
+    // The status is the server's own, put on by the registry's gate.
+    const phase = event.type === 'chat.state' ? turnPhase(event.chatStatus) : undefined;
+    if (event.type !== 'chat.state' || phase === undefined) return;
     const chatId = event.chatId;
     const previous = this.lastActivity.get(chatId);
-    this.lastActivity.set(chatId, event.activity);
+    this.lastActivity.set(chatId, phase);
 
     // spec/09 § A turn that failed — the edge INTO `errored`. `idle` counts as
     // a source because a pre-flight failure (folder gone, session missing)
     // errors a turn before it ever went `running`. `undefined` does not: that
     // is the first frame this process has seen for the chat, not a transition.
-    if (event.activity === 'errored' && previous !== undefined && previous !== 'errored') {
+    if (
+      phase === 'failed' &&
+      previous !== undefined &&
+      previous !== 'failed' &&
+      previous !== 'away'
+    ) {
       this.notifyFailed(event);
       return;
     }
@@ -132,7 +139,7 @@ export class ChatCompletionNotifier {
     // `chat.state` carrying the async-generated status summary is idle → idle;
     // neither is a completed turn unless something is owed.
     const edge = previous === 'running';
-    if (event.activity !== 'idle' || !(edge || (previous === 'idle' && this.owed.has(chatId)))) {
+    if (phase !== 'idle' || !(edge || (previous === 'idle' && this.owed.has(chatId)))) {
       return;
     }
 
@@ -262,7 +269,7 @@ export class ChatCompletionNotifier {
     // The turn an expired question was silencing has ended here, so the mark
     // goes with it rather than muting whatever the user sends next.
     this.expired.delete(chatId);
-    if (isTransientChatError(event.lastError?.code)) return;
+    if (isTransientChatError(event.chatStatus?.reason)) return;
     if (event.turnOrigin === 'machine') return;
     if (event.turnStopped === true) return;
     if (isReservedSpecialThread(chatId)) return;
@@ -279,7 +286,7 @@ export class ChatCompletionNotifier {
     if (this.deps.batch?.isSuppressedMember(chatId)) return;
 
     const name = chat?.name ?? chat?.preview ?? 'unnamed chat';
-    const reason = event.lastError?.message;
+    const reason = event.chatStatus?.message;
     const message = `${name} failed${reason ? `: ${oneLine(reason)}` : ''}`;
     this.send('desktop', chatId, message, true);
     this.send('push', chatId, message, true);

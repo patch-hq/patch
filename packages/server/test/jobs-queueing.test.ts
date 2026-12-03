@@ -7,11 +7,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatActivity, WireEvent } from '@patch/wire';
+import type { TurnPhase } from '../src/chat-status.js';
 import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
 import { JobStore } from '../src/jobs/store.js';
 import type { Job } from '../src/jobs/types.js';
+import { withStatus } from './support/turn-facts.js';
 
 const silentLogger = pino({ level: 'silent' });
 const JOB_ID = 'j_00000000000000000000000077';
@@ -38,13 +40,13 @@ const continueAction = {
 };
 
 function stateEvent(chatId: string, activity: ChatActivity): WireEvent {
-  return {
+  return withStatus({
     type: 'chat.state',
     chatId,
     activity,
     lastUpdated: 1,
     permissionMode: 'bypassPermissions',
-  };
+  }) as WireEvent;
 }
 
 describe('job queueing modes', () => {
@@ -52,7 +54,7 @@ describe('job queueing modes', () => {
   let now: number;
   let link: InProcessHostLink;
   let disp: JobDispatcher;
-  let activity: Map<string, ChatActivity>;
+  let activity: Map<string, TurnPhase>;
   beforeEach(() => {
     activity = new Map();
     dir = mkdtempSync(join(tmpdir(), 'patch-queueing-'));
@@ -66,7 +68,7 @@ describe('job queueing modes', () => {
       logger: silentLogger,
       idGenerator: () => `id${++n}`,
       nowMs: () => now,
-      chatActivity: (id) => activity.get(id) ?? null,
+      chatPhase: (id) => activity.get(id) ?? null,
     });
   });
   afterEach(() => {

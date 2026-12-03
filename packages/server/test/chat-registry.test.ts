@@ -5,6 +5,7 @@
 // Also: pinned-by-pinnedAt sort order (group 8 task 4).
 
 import { describe, it, expect } from 'vitest';
+import type { WireEvent } from '@patch/wire';
 import { ChatRegistry, type ChatSummary } from '../src/chat-registry.js';
 import { hostSnapshot, turnEnded, turnStarted } from './support/turn-facts.js';
 
@@ -311,7 +312,7 @@ describe('ChatRegistry seed', () => {
     });
     reg.observe(turnStarted('seeded'));
     expect(reg.get('seeded')?.lastUpdated).toBe(5);
-    expect(reg.get('seeded')?.activity).toBe('running');
+    expect(reg.get('seeded')?.chatStatus?.state).toBe('running');
   });
 });
 
@@ -407,7 +408,7 @@ describe('ChatRegistry chat.stopped handling', () => {
     reg.observe(turnStarted('live'));
     reg.observe({ type: 'chat.stopped', chatId: 'live', reason: 'user_stop' });
     // No-op: the row is unchanged (host separately emits chat.state).
-    expect(reg.get('live')?.activity).toBe('running');
+    expect(reg.get('live')?.chatStatus?.state).toBe('running');
   });
 });
 
@@ -459,7 +460,7 @@ describe('ChatRegistry markHostAway', () => {
     // The host-owned lastUpdated is kept, so its next frame is not dropped as stale.
     expect(ev?.lastUpdated).toBe(1_000);
     // Never a failure: nothing says the turn did not finish.
-    expect(ev?.lastError).toBeUndefined();
+    expect(ev?.chatStatus?.state).not.toBe('failed');
   });
 
   it('omits `folder` from the emitted event when the mirrored folder is empty', () => {
@@ -695,7 +696,7 @@ describe('ChatRegistry chat.spawned is idempotent', () => {
     // Re-spawning must not reset the row back to its initial idle/zero state.
     reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/a' });
     const c = reg.get('c1');
-    expect(c?.activity).toBe('running');
+    expect(c?.chatStatus?.state).toBe('running');
     expect(c?.lastUpdated).toBe(5);
   });
 });
@@ -1078,15 +1079,15 @@ describe('latest message mirror', () => {
 describe('ChatRegistry keeps why a chat failed', () => {
   const spawn = (reg: ChatRegistry) =>
     reg.observe({ type: 'chat.spawned', hostId: 'h1', chatId: 'c1', folder: '/x' });
-  const hostState = (lastError?: { code: 'sdk_error'; message: string; at: number }) =>
+  const hostState = (chatStatus?: { state: string; since: number }) =>
     ({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId: 'c1',
       lastUpdated: 1,
       folder: '/x',
-      ...(lastError ? { lastError } : {}),
-    }) as const;
+      ...(chatStatus ? { chatStatus } : {}),
+    }) as WireEvent;
 
   it("serves the reason from the turn's own end, so a REST cold start can explain the failure", () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
@@ -1095,20 +1096,21 @@ describe('ChatRegistry keeps why a chat failed', () => {
     reg.observe(
       turnEnded('c1', 'failed', { code: 'sdk_error', message: 'Claude session expired' }),
     );
-    expect(reg.get('c1')?.lastError).toMatchObject({
-      code: 'sdk_error',
+    expect(reg.get('c1')?.chatStatus).toMatchObject({
+      state: 'failed',
+      reason: 'sdk_error',
       message: 'Claude session expired',
     });
   });
 
-  it('keeps the reason across later chat.state frames, and ignores one a host made up', () => {
+  it('keeps the reason across later chat.state frames, and ignores a status a host made up', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     spawn(reg);
     reg.observe(turnStarted('c1'));
     reg.observe(turnEnded('c1', 'failed', { code: 'sdk_error', message: 'boom' }));
     reg.observe(hostState());
-    reg.observe(hostState({ code: 'sdk_error', message: 'something else', at: 9 }));
-    expect(reg.get('c1')?.lastError?.message).toBe('boom');
+    reg.observe(hostState({ state: 'idle', since: 9 }));
+    expect(reg.get('c1')?.chatStatus).toMatchObject({ state: 'failed', message: 'boom' });
   });
 
   it('drops the reason once a turn starts again', () => {
@@ -1117,7 +1119,7 @@ describe('ChatRegistry keeps why a chat failed', () => {
     reg.observe(turnStarted('c1'));
     reg.observe(turnEnded('c1', 'failed', { code: 'sdk_error', message: 'boom' }));
     reg.observe(turnStarted('c1'));
-    expect(reg.get('c1')?.lastError).toBeNull();
+    expect(reg.get('c1')?.chatStatus?.state).toBe('running');
   });
 
   it('a host going silent is not a failure, so there is no reason to keep', () => {
@@ -1125,7 +1127,6 @@ describe('ChatRegistry keeps why a chat failed', () => {
     spawn(reg);
     reg.observe(turnStarted('c1'));
     reg.markHostAway('h1', 'offline');
-    expect(reg.get('c1')?.lastError).toBeNull();
     expect(reg.get('c1')?.chatStatus?.state).toBe('host_offline');
   });
 });

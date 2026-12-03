@@ -29,7 +29,9 @@ describe('deriveStatus with account states', () => {
   });
 
   test('a limit the account confirms pauses until the account says it resets', () => {
-    expect(deriveStatus(limited, false, lookup({ a: { state: 'limited', until: 900 } }))).toEqual({
+    expect(
+      deriveStatus(limited, false, lookup({ a: { state: 'limited', until: 900 } })),
+    ).toMatchObject({
       state: 'paused',
       reason: 'session',
       resetsAt: 900,
@@ -39,7 +41,7 @@ describe('deriveStatus with account states', () => {
   });
 
   test('a signed-out account waits for sign-in, whatever the limit said', () => {
-    expect(deriveStatus(limited, false, lookup({ a: { state: 'signed_out' } }))).toEqual({
+    expect(deriveStatus(limited, false, lookup({ a: { state: 'signed_out' } }))).toMatchObject({
       state: 'waiting_for_sign_in',
       reason: 'signed_out',
       accountId: 'a',
@@ -49,7 +51,12 @@ describe('deriveStatus with account states', () => {
   test('an account out of credit stops with that reason and the provider words', () => {
     expect(
       deriveStatus(limited, false, lookup({ a: { state: 'out', message: 'no credit' } })),
-    ).toEqual({ state: 'failed', reason: 'out_of_credit', message: 'no credit', accountId: 'a' });
+    ).toMatchObject({
+      state: 'failed',
+      reason: 'out_of_credit',
+      message: 'no credit',
+      accountId: 'a',
+    });
   });
 
   test('a broken account fails with its message', () => {
@@ -69,7 +76,7 @@ describe('deriveStatus with account states', () => {
     const noReset = facts({
       owed: { scope: 'unknown', accountId: 'a', message: 'Quota exceeded' },
     });
-    expect(deriveStatus(noReset, false, lookup({ a: { state: 'limited' } }))).toEqual({
+    expect(deriveStatus(noReset, false, lookup({ a: { state: 'limited' } }))).toMatchObject({
       state: 'failed',
       reason: 'limit_no_reset',
       message: 'Quota exceeded',

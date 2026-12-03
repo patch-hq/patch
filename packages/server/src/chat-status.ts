@@ -10,13 +10,7 @@
 // waiting for sign-in or out of credit is read from the account it ran on.
 // Status = derive(host facts + server facts + account state).
 
-import type {
-  AccountState,
-  ChatActivity,
-  ChatStatusInfo,
-  ChatStatusState,
-  HostChatFacts,
-} from '@patch/wire';
+import type { AccountState, ChatStatusInfo, ChatStatusState, HostChatFacts } from '@patch/wire';
 
 export type StatusTarget = Omit<ChatStatusInfo, 'since'> & { state: ChatStatusState };
 
@@ -119,6 +113,35 @@ function limitStatus(
   }
 }
 
+/** Where a chat is in its turn, as the notifiers and the job gate read the server's status. */
+export type TurnPhase = 'running' | 'permission' | 'failed' | 'away' | 'idle';
+
+/** The coarse reading of a status: a turn working, held on a permission, failed, its host away, or at rest. */
+export function turnPhase(
+  status: { state: string; reason?: string } | undefined,
+): TurnPhase | undefined {
+  if (!status) return undefined;
+  switch (status.state) {
+    case 'running':
+      return 'running';
+    case 'waiting_for_user':
+      return status.reason === 'permission' ? 'permission' : 'idle';
+    case 'failed':
+    case 'waiting_for_sign_in':
+      return 'failed';
+    case 'host_restarting':
+    case 'host_offline':
+      return 'away';
+    default:
+      return 'idle';
+  }
+}
+
+/** True while a turn is in flight or a permission is open: the host is occupied, whatever the server queues. */
+export function hostBusy(facts: ChatStatusFacts): boolean {
+  return facts.host.turns.length > 0 || facts.host.requests.some((r) => !r.question);
+}
+
 /** True when the chat has a turn in flight or a request waiting on the user. */
 export function isMidTurn(facts: ChatStatusFacts): boolean {
   return facts.host.turns.length > 0 || facts.host.requests.length > 0;
@@ -151,7 +174,12 @@ export function deriveStatus(
     return { state: facts.away === 'restarting' ? 'host_restarting' : 'host_offline' };
   }
   const host = facts.host;
-  if (host.requests.length > 0) return { state: 'waiting_for_user' };
+  // A permission asked inside a turn, or still open after it, is `permission`; a
+  // question left open once the turn has ended is `question`.
+  if (host.requests.length > 0) {
+    const permission = host.turns.length > 0 || host.requests.some((r) => !r.question);
+    return { state: 'waiting_for_user', reason: permission ? 'permission' : 'question' };
+  }
   if (host.turns.length > 0) return { state: 'running' };
   if (facts.heldExpired !== null) {
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
@@ -167,7 +195,7 @@ export function deriveStatus(
     };
   }
   if (host.interrupted) return { state: 'interrupted' };
-  if (host.declaredQuestion) return { state: 'waiting_for_user' };
+  if (host.declaredQuestion) return { state: 'waiting_for_user', reason: 'question' };
   if (host.failed) {
     const err = host.failed;
     // A failed turn on an account that is signed out or out of credit stops and
@@ -337,28 +365,4 @@ export function nextStatus(
 ): ChatStatusInfo {
   const since = prev && prev.state === target.state ? prev.since : now;
   return { ...target, since };
-}
-
-/**
- * The server's status said the old way, for surfaces and server readers that
- * predate `chatStatus`. Worked out from the same facts as the status, never
- * taken from anything a host concluded. It keeps the old meaning: `running` and
- * `awaiting-permission` only while a turn is in flight, so a chat parked on a question after its
- * turn ended still takes a message as an idle one did. Work the server's queue owes reads as
- * `running`; the queue itself asks without it, to know when to release.
- */
-export function legacyActivity(facts: ChatStatusFacts, owed = false): ChatActivity {
-  const host = facts.host;
-  // The old meaning: only a turn cut off by its host going is an error. An idle
-  // chat on an away host reads idle to a reader that predates `chatStatus`.
-  if (facts.away === 'offline' && isMidTurn(facts)) return 'errored';
-  if (host.turns.length > 0) return host.requests.length > 0 ? 'awaiting-permission' : 'running';
-  if (host.requests.some((r) => !r.question)) return 'awaiting-permission';
-  if (facts.heldExpired !== null) return 'errored';
-  if (facts.held.length > 0) return 'idle';
-  if (owed || host.pending > 0) return 'running';
-  if (host.retrying) return 'errored';
-  if (host.owed || host.interrupted) return 'idle';
-  if (host.failed) return 'errored';
-  return 'idle';
 }

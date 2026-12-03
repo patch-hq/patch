@@ -140,7 +140,6 @@ export function peekChat(
     lastMessages,
     // The latest thing the chat's agent said.
     lastMessage,
-    lastError: row.lastError,
     // How much the chat has ever said: true whether or not any of it is in `events`.
     eventCount: page.through + 1,
   };

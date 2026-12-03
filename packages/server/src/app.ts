@@ -158,6 +158,7 @@ import { registerTtsRoutes } from './tts-routes.js';
 import { registerDevDiagRoutes, registerJobsDiagRoutes } from './dev-diag.js';
 import { ExpoPushBackend, sendExpoData } from './notifications/expo.js';
 import { startHandoverPush } from './view-position-push.js';
+import { turnPhase } from './chat-status.js';
 
 /** How long a socket has to answer the going-away notice before a stop cuts it. */
 export const WS_CLOSE_GRACE_MS = 2_000;
@@ -2907,7 +2908,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     // The concurrency gate holds a slot until its chat stops working, and
     // reconciles slots that outlived a restart against this same mirror
     // (spec/08 ## Concurrency).
-    chatActivity: (chatId) => chatRegistry.get(chatId)?.activity ?? null,
+    chatPhase: (chatId) => turnPhase(chatRegistry.get(chatId)?.chatStatus) ?? null,
     // Records the chatId→jobId link at the exact moment a `spawn` action
     // allocates a fresh chatId, so the sidebar's Automations group
     // (spec/14 § Sidebar) can tag it before the host even confirms.

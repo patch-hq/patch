@@ -2416,8 +2416,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       }
       // The host refuses a thread mid-turn and nothing would answer this
       // request with it, so the refusal is made here where it can be seen.
-      const activity = deps.chatRegistry.get(req.params.id)!.activity;
-      if (activity === 'running' || activity === 'awaiting-permission') {
+      const working = deps.chatRegistry.get(req.params.id)!.chatStatus?.state;
+      if (working === 'running' || working === 'waiting_for_user') {
         const name = 'the Manager';
         const action = carry === false ? 'clear' : 'rotate';
         return reply.code(409).send({

@@ -15,7 +15,7 @@ import {
   factsOnHeldResolved,
   factsOnHostSnapshot,
   isAllowedTransition,
-  legacyActivity,
+  turnPhase,
   nextStatus,
   restoredFacts,
   type ChatStatusFacts,
@@ -110,7 +110,13 @@ describe('deriveStatus: every status from its facts', () => {
       deriveStatus(
         facts({ owed: { scope: 'session', resetsAt: 5, accountId: 'a', message: 'm' } }),
       ),
-    ).toEqual({ state: 'paused', reason: 'session', resetsAt: 5, accountId: 'a', message: 'm' });
+    ).toMatchObject({
+      state: 'paused',
+      reason: 'session',
+      resetsAt: 5,
+      accountId: 'a',
+      message: 'm',
+    });
     expect(
       deriveStatus(facts({ failed: { code: 'claude_session_missing', message: 'gone' } })),
     ).toEqual({ state: 'failed', reason: 'session_gone', message: 'gone' });
@@ -237,19 +243,31 @@ describe('transitions', () => {
   });
 });
 
-describe('legacyActivity', () => {
-  test('keeps the old meaning for readers that predate chatStatus', () => {
-    expect(legacyActivity(facts({ turns: [turn] }))).toBe('running');
-    expect(legacyActivity(facts({ turns: [turn], requests: [ask(false)] }))).toBe(
-      'awaiting-permission',
-    );
+describe('turnPhase', () => {
+  test('reads a status the way the notifiers and the job gate need it', () => {
+    const phase = (f: ReturnType<typeof facts>, owed = false) =>
+      turnPhase({ ...deriveStatus(f, owed), since: 0 });
+    expect(phase(facts({ turns: [turn] }))).toBe('running');
+    expect(phase(facts({ turns: [turn], requests: [ask(false)] }))).toBe('permission');
     // A chat parked on the agent's own question takes a message as an idle one did.
-    expect(legacyActivity(facts({ declaredQuestion: true }))).toBe('idle');
-    expect(legacyActivity(facts({ failed: { code: 'x', message: 'y' } }))).toBe('errored');
-    expect(legacyActivity(facts({ turns: [turn] }, { away: 'offline' }))).toBe('errored');
-    // An idle chat on an away host keeps the old meaning for older readers.
-    expect(legacyActivity(facts({}, { away: 'offline' }))).toBe('idle');
-    expect(legacyActivity(facts({}, { away: 'restarting' }))).toBe('idle');
+    expect(phase(facts({ declaredQuestion: true }))).toBe('idle');
+    expect(phase(facts({ requests: [ask(true)] }))).toBe('idle');
+    expect(phase(facts({ failed: { code: 'x', message: 'y' } }))).toBe('failed');
+    expect(phase(facts({}, { away: 'offline' }))).toBe('away');
+    expect(phase(facts({}, { away: 'restarting' }))).toBe('away');
+    expect(phase(facts({ owed: { scope: 'session', resetsAt: 5, message: '' } }))).toBe('idle');
+    expect(turnPhase(undefined)).toBeUndefined();
+  });
+
+  test('a question is told from a permission by the reason on the waiting status', () => {
+    expect(deriveStatus(facts({ turns: [turn], requests: [ask(true)] }))).toMatchObject({
+      state: 'waiting_for_user',
+      reason: 'permission',
+    });
+    expect(deriveStatus(facts({ requests: [ask(true)] }))).toMatchObject({
+      state: 'waiting_for_user',
+      reason: 'question',
+    });
   });
 });
 
@@ -278,7 +296,6 @@ describe('ChatRegistry status', () => {
     tick(200);
     reg.observe(snapshot({ turns: [turn] }));
     expect(reg.get('c1')?.chatStatus).toEqual({ state: 'running', since: 200 });
-    expect(reg.get('c1')?.activity).toBe('running');
     tick(300);
     reg.observe(snapshot());
     expect(reg.get('c1')?.chatStatus).toEqual({ state: 'idle', since: 300 });
@@ -311,7 +328,7 @@ describe('ChatRegistry status', () => {
     expect(status(reg)).toBe('running');
   });
 
-  test('a failed turn reads failed with its reason, and says why to older readers', () => {
+  test('a failed turn reads failed with its reason, and running again drops it', () => {
     const { reg } = make();
     reg.observe(spawned());
     reg.observe(snapshot({ failed: { code: 'sdk_error', message: 'boom' } }));
@@ -320,9 +337,8 @@ describe('ChatRegistry status', () => {
       reason: 'sdk_error',
       message: 'boom',
     });
-    expect(reg.get('c1')?.lastError).toMatchObject({ code: 'sdk_error', message: 'boom' });
     reg.observe(snapshot({ turns: [turn] }));
-    expect(reg.get('c1')?.lastError).toBeNull();
+    expect(reg.get('c1')?.chatStatus?.state).toBe('running');
   });
 
   test('a limit pauses with its reset; the account the turn ran on can change that', () => {

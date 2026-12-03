@@ -37,7 +37,6 @@ import {
   factsOnHostSnapshot,
   isAllowedTransition,
   isMidTurn,
-  legacyActivity,
   nextStatus,
   restoredFacts,
   type ChatStatusFacts,
@@ -140,11 +139,6 @@ export interface ChatSummary {
    */
   permissionMode: PermissionMode;
   folder: string;
-  /**
-   * The server's status said the old way, for readers that predate
-   * `chatStatus` (`chat-status.ts` § legacyActivity). Never a host's word.
-   */
-  activity: 'idle' | 'running' | 'awaiting-permission' | 'errored';
   status: 'active' | 'archived' | 'errored' | 'deleted';
   pinned: boolean;
   /**
@@ -233,13 +227,6 @@ export interface ChatSummary {
   backgroundTasks: number | null;
   /** The running sub-agent share of `backgroundTasks`; `null` is unknown. */
   runningAgents: number | null;
-  /**
-   * Why the chat is `errored`, mirrored from the host's `chat.state`. Held here
-   * so a surface that cold-starts from REST (a reload, a reconnect) can still
-   * say what failed instead of a bare "Failed". `null` whenever the chat is not
-   * errored.
-   */
-  lastError: { code: string; message: string; at: number } | null;
   /**
    * How full the chat's context window is, as the host last reported on
    * `chat.state` (spec/14 § Composer — context ring). Mirrored for the same
@@ -475,16 +462,12 @@ export class ChatRegistry {
       const row = this.chats.get(event.chatId);
       if (row) {
         // Whatever a host put in these is not the server's word, so it goes.
-        const { activity: _activity, lastError: _lastError, chatStatus: _status, ...facts } = event;
-        void _activity;
-        void _lastError;
+        const { chatStatus: _status, ...facts } = event;
         void _status;
         out = {
           ...facts,
-          activity: row.activity,
           ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
           ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
-          ...(row.lastError ? { lastError: row.lastError as ChatStateEvent['lastError'] } : {}),
         };
       }
     }
@@ -576,7 +559,6 @@ export class ChatRegistry {
         hostId: event.hostId,
         permissionMode: 'auto',
         folder: event.folder,
-        activity: 'idle',
         status: 'active',
         pinned: false,
         pinnedAt: null,
@@ -590,7 +572,6 @@ export class ChatRegistry {
         jobId: this.jobChatLinks?.get(event.chatId) ?? null,
         model: event.model ?? null,
         effort: null,
-        lastError: null,
         // Nothing has reported on this chat's background work yet — unknown,
         // which is not the same as none.
         backgroundTasks: null,
@@ -699,7 +680,6 @@ export class ChatRegistry {
         hostId: existing?.hostId ?? event.hostId ?? '',
         permissionMode: event.permissionMode,
         folder: event.folder ?? existing?.folder ?? '',
-        activity: existing?.activity ?? 'idle',
         status: event.status ?? existing?.status ?? 'active',
         pinned: event.pinned ?? existing?.pinned ?? false,
         // Unpinning sends `null`, which is meaningful — only keep the existing
@@ -760,7 +740,6 @@ export class ChatRegistry {
           : existing?.session !== undefined
             ? { session: existing.session }
             : {}),
-        lastError: existing?.lastError ?? null,
         branches: existing?.branches ?? [],
         activeBranchId: existing?.activeBranchId ?? null,
         ...(existing?.chatStatus ? { chatStatus: existing.chatStatus } : {}),
@@ -850,20 +829,10 @@ export class ChatRegistry {
       );
     }
     const chatStatus = nextStatus(prev ?? null, target, this.now());
-    const activity = legacyActivity(facts, owed);
-    const lastError = lastErrorOf(facts, row.lastError, chatStatus.since);
-    if (
-      JSON.stringify(prev) === JSON.stringify(chatStatus) &&
-      activity === row.activity &&
-      JSON.stringify(lastError) === JSON.stringify(row.lastError)
-    ) {
-      return null;
-    }
+    if (JSON.stringify(prev) === JSON.stringify(chatStatus)) return null;
     const next: ChatSummary = {
       ...row,
       chatStatus,
-      activity,
-      lastError,
       feedPos: ++this.feedCounter,
     };
     this.chats.set(chatId, next);
@@ -1046,7 +1015,6 @@ export class ChatRegistry {
       type: 'chat.state',
       chatId: next.chatId,
       hostId: next.hostId,
-      activity: next.activity,
       permissionMode: next.permissionMode,
       status: next.status,
       lastUpdated: next.lastUpdated,
@@ -1066,7 +1034,6 @@ export class ChatRegistry {
       snoozeRecords: next.snoozeRecords,
       runningSince: next.runningSince,
       hidden: next.hidden,
-      ...(next.lastError ? { lastError: next.lastError as ChatStateEvent['lastError'] } : {}),
       ...(next.chatStatus ? { chatStatus: next.chatStatus } : {}),
       ...(next.feedPos !== undefined ? { feedPos: next.feedPos } : {}),
       goal: next.goal,
@@ -1335,25 +1302,4 @@ export function compareChatOrder(
     return order === 'asc' ? a.lastUpdated - b.lastUpdated : b.lastUpdated - a.lastUpdated;
   }
   return a.chatId < b.chatId ? -1 : a.chatId > b.chatId ? 1 : 0;
-}
-
-/**
- * The failure behind a status, in the shape older surfaces read (`lastError`).
- * Taken from the turn's own ended fact, never from a host's conclusion; `at`
- * holds while the failure is the same one.
- */
-function lastErrorOf(
-  facts: ChatStatusFacts,
-  prev: ChatSummary['lastError'],
-  since: number,
-): ChatSummary['lastError'] {
-  let next: { code: string; message: string } | null = null;
-  if (facts.heldExpired !== null) {
-    next = { code: 'held_message_expired', message: facts.heldExpired };
-  } else if (facts.host.turns.length === 0 && facts.host.failed) {
-    next = facts.host.failed;
-  }
-  if (next === null) return null;
-  if (prev && prev.code === next.code && prev.message === next.message) return prev;
-  return { ...next, at: since };
 }

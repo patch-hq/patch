@@ -27,7 +27,6 @@ import {
 const CHAT_STATE: Extract<WireEvent, { type: 'chat.state' }> = {
   type: 'chat.state',
   chatId: 'c1',
-  activity: 'running',
   permissionMode: 'bypassPermissions',
   lastUpdated: 1700000000,
 };
@@ -147,7 +146,7 @@ describe('forward compatibility is not a fallback', () => {
   });
 
   test('a bad enum value still throws', () => {
-    expect(() => decodeCompat(JSON.stringify({ ...CHAT_STATE, activity: 'vibing' }))).toThrow(
+    expect(() => decodeCompat(JSON.stringify({ ...CHAT_STATE, permissionMode: 'vibing' }))).toThrow(
       WireDecodeError,
     );
   });
@@ -157,7 +156,7 @@ describe('forward compatibility is not a fallback', () => {
   });
 
   test('an unknown key riding along with a REAL error throws — the bug does not hide', () => {
-    const frame = JSON.stringify({ ...CHAT_STATE, activity: 'vibing', limitResetsAt: 1 });
+    const frame = JSON.stringify({ ...CHAT_STATE, permissionMode: 'vibing', limitResetsAt: 1 });
 
     expect(() => decodeCompat(frame)).toThrow(WireDecodeError);
     // And nothing was counted as tolerated: the frame was refused outright.

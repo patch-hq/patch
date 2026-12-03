@@ -1921,14 +1921,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
               event.waitingForWakeSince !== undefined
                 ? event.waitingForWakeSince
                 : (row.waitingForWakeSince ?? null),
-            // Why the chat failed, for the failed badge's tooltip, as the server
-            // sent it. Only meaningful while the server says it failed.
-            lastError:
-              state !== 'failed' && state !== 'waiting_for_sign_in'
-                ? null
-                : event.lastError !== undefined
-                  ? event.lastError
-                  : (row.lastError ?? null),
             // spec/04 § Model — a chat's model can change mid-chat, and this is
             // how the change reaches every surface holding the chat, including
             // the ones that did not ask for it. It is also the acknowledgement of

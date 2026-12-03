@@ -215,8 +215,6 @@ export interface ChatRow {
   effort: EffortLevel | null;
   /** Since when the turn has been held for its host to wake fully; `null` when not held. */
   waitingForWakeSince?: number | null;
-  /** Why the chat's last turn failed (`chat.state` while errored); `null` otherwise. */
-  lastError?: ChatStateEvent['lastError'] | null;
   /**
    * The account the chat's latest turn ran on (`chat.state`, spec/10 § Backend
    * credentials). Null until a turn has run on the host holding the chat.

@@ -60,7 +60,7 @@ describe('chat index', () => {
     a.remove('c2');
     a.flush();
     const b = make();
-    expect(b.get('c1')).toMatchObject({ activity: 'idle', lastUpdated: 2 });
+    expect(b.get('c1')).toMatchObject({ lastUpdated: 2 });
     expect(b.get('c2')).toBeUndefined();
   });
 

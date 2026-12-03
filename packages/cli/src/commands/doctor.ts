@@ -35,10 +35,9 @@ interface ChatRow {
   chatId: string;
   name?: string | null;
   /** The chat's status as the server decided it (spec/12 § Chat status). */
-  chatStatus?: { state: string };
+  chatStatus?: { state: string; reason?: string; message?: string };
   status?: string;
   hostId?: string | null;
-  lastError?: { code: string; message: string; at: number } | null;
 }
 
 /** Count buffered cron/webhook fires in the server dispatcher's pending dir. */
@@ -203,12 +202,13 @@ export function registerDoctorCommand(program: Command): void {
           checks['erroredChats'] = errored.length;
           checks['erroredChatsScope'] = 'account-wide (all hosts)';
           // Dedicated field so the user can SEE which chats errored and why,
-          // rather than just a count. lastError is the persisted error detail.
+          // rather than just a count. the status carries why.
           checks['erroredChatDetails'] = errored.map((c) => ({
             chatId: c.chatId,
             name: c.name ?? null,
             hostId: c.hostId ?? null,
-            lastError: c.lastError ?? null,
+            reason: c.chatStatus?.reason ?? null,
+            message: c.chatStatus?.message ?? null,
           }));
         } catch (err) {
           checks['erroredChats'] = `error: ${(err as Error).message}`;

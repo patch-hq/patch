@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { ownsTurn, type ChatInputEvent, type WireEvent } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
-import { legacyActivity } from './chat-status.js';
+import { hostBusy } from './chat-status.js';
 
 interface QueueItem {
   localId: string;
@@ -130,7 +130,7 @@ export class ServerQueue {
       queuedAt: this.now(),
     };
     const items = this.queues.get(event.chatId) ?? [];
-    const goesNow = items.length === 0 && !this.busy(this.activityOf(event.chatId));
+    const goesNow = items.length === 0 && !this.busy(event.chatId);
     items.push(item);
     this.queues.set(event.chatId, items);
     if (goesNow) this.hand(chat.hostId, event.chatId, item);
@@ -207,11 +207,9 @@ export class ServerQueue {
    * not approvals), the next one to a chat with nothing running.
    */
   hostFactsChanged(chatId: string, hostId: string): void {
-    const activity = this.activityOf(chatId);
     if (!this.hasWaiting(chatId) || !this.deps.isOnline(hostId)) return;
     if (this.asking(chatId)) this.handOver(chatId, hostId);
-    else if (!this.busy(activity, chatId) && !this.deps.hostCritical?.(hostId))
-      this.release(chatId, hostId);
+    else if (!this.busy(chatId) && !this.deps.hostCritical?.(hostId)) this.release(chatId, hostId);
   }
 
   /** A host's memory went critical or recovered: what waits for it goes when it can take it. */
@@ -379,20 +377,15 @@ export class ServerQueue {
   }
 
   /**
-   * What the chat is doing apart from this queue. The registry's own reading
-   * counts what the queue owes as running, which must not hold back a release.
+   * A turn is running on the host, or a message handed to it has not landed
+   * yet. The host's own facts, not the chat's status, which reads running for
+   * what this queue owes and must not hold back a release.
    */
-  private activityOf(chatId: string): string | undefined {
+  private busy(chatId: string): boolean {
     const facts = this.deps.chats.factsOf(chatId);
-    return facts ? legacyActivity(facts) : undefined;
-  }
-
-  /** A turn is running, or a message handed to the host has not landed yet. */
-  private busy(activity: string | undefined, chatId?: string): boolean {
     return (
-      activity === 'running' ||
-      activity === 'awaiting-permission' ||
-      (chatId !== undefined && this.queues.get(chatId)?.some((i) => i.sent) === true)
+      (facts !== undefined && hostBusy(facts)) ||
+      this.queues.get(chatId)?.some((i) => i.sent) === true
     );
   }
 
@@ -409,10 +402,13 @@ export class ServerQueue {
 
   /** Send a message to the host. It stays here, in flight, until the host acknowledges it. */
   private hand(host: string, chatId: string, item: QueueItem): boolean {
+    // In flight before it leaves: a host in this process answers inside the send.
+    item.sent = true;
     try {
       this.deps.sendTo(host, item.surfaceId, item.event);
     } catch (err) {
       // Not on the server's disk, so not handed over: it stays queued.
+      delete item.sent;
       this.deps.logger.error(
         { chatId, err },
         'server-queue: could not hand a message over; it stays queued',
@@ -422,7 +418,6 @@ export class ServerQueue {
     if (item.shown) {
       this.deps.inject({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
     }
-    item.sent = true;
     return true;
   }
 

@@ -140,7 +140,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'chat.state',
     permissionMode: 'bypassPermissions',
     chatId: 'c1',
-    activity: 'running',
     lastUpdated: 1700000000,
   },
   'chat.stopped': { type: 'chat.stopped', chatId: 'c1', reason: 'user' },
@@ -2556,7 +2555,6 @@ describe('codec', () => {
     const settled = {
       type: 'chat.state',
       chatId: 'c1',
-      activity: 'idle',
       permissionMode: 'auto',
       lastUpdated: 1700000000,
     } as const;
@@ -2593,12 +2591,12 @@ describe('codec', () => {
     });
   });
 
-  // Spec constraint: activity must be exactly idle|running|awaiting-permission|errored
-  test('decode rejects chat.state with invalid activity value', () => {
+  // Spec constraint: permissionMode must be one of the known modes
+  test('decode rejects chat.state with invalid permissionMode value', () => {
     const bad = {
       type: 'chat.state',
       chatId: 'c1',
-      activity: 'paused',
+      permissionMode: 'paused',
       lastUpdated: 1700000000,
     };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);

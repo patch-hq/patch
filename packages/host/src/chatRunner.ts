@@ -16603,11 +16603,6 @@ export class Daemon {
       ...(this.chatLog.lastMessageSeq(chatId) >= 0
         ? { lastMessageSeq: this.chatLog.lastMessageSeq(chatId) }
         : {}),
-      // The server decides the chat's status from the turn and question facts
-      // this host reports (spec/12 § Chat status). `activity` and `lastError`
-      // are only for a server too old to (no `serverStatus` in its auth.ok):
-      // the server link strips them for any server that does.
-      activity: this.aggregateActivity(chatId),
       // spec/06 § Bounded context — a special thread's current session.
       ...(isReservedSpecialThread(chatId) ? { session: this.sessionInfo(chatId, lastSeq) } : {}),
       // spec/09 § Whose turn it was — who started the turn this state belongs
@@ -16667,12 +16662,6 @@ export class Daemon {
       // mirroring it onto chat_state, where it could drift.
       pendingWake: toPendingWake(this.wake.peek(chatId)),
       folder: s.folder,
-      // The wire's shape only: `outOfCredit` is the host's own note (meta.json)
-      // and a frame carrying it fails the server's decode and is dropped.
-      lastError:
-        s.lastError === null
-          ? null
-          : { code: s.lastError.code, message: s.lastError.message, at: s.lastError.at },
       waitingForWakeSince: this.waitingForWakeSince.get(chatId) ?? null,
       // spec/02 § Background task completions — how many of this chat's
       // patch_watch tasks are still running after the turn that launched them
