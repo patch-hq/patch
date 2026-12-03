@@ -118,9 +118,7 @@ describe('a restart resume names the bubble the dead host drew', () => {
     await new Promise((r) => setTimeout(r, 50));
 
     const original = userMessages(events, chatId)[0]!.seq;
-    const pending = metaStore.read(chatId)?.pendingTurns ?? [];
-    expect(pending).toHaveLength(1);
-    expect(pending[0]?.retryOfSeq).toBe(original);
+    expect(metaStore.read(chatId)?.pendingTurn?.retryOfSeq).toBe(original);
     gate.release();
     daemon.shutdown();
   });

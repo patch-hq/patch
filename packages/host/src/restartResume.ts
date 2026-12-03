@@ -2,7 +2,7 @@
 //
 // A host restart must look like a blip. Turns run under their own runners, so
 // the new host finds what the previous one left and carries it on: it matches
-// each owed turn in `meta.pendingTurns` to the turn directory with the same id,
+// the owed turn in `meta.pendingTurn` to the turn directory with the same id,
 // reattaches the ones whose runner survived, and retires every directory no owed
 // turn claims. What to SAY to the provider for an owed turn that did not survive
 // is not decided here: `RestartResumeHost.owedTurnNotReattached` is the one hook.
@@ -16,7 +16,7 @@ import type { DurableTurnConfig } from './durableTurn.js';
 import type { ChatMeta, MetaStore } from './meta.js';
 import { clearAllPendingDecisions, readPendingDecisions } from './pendingDecisions.js';
 
-export type PendingTurn = NonNullable<ChatMeta['pendingTurns']>[number];
+export type PendingTurn = NonNullable<ChatMeta['pendingTurn']>;
 
 export interface OwedTurnPlace {
   /** The chat's log holds the turn open: the restart really cut it off. */
@@ -27,6 +27,7 @@ export interface RestartResumeHost {
   readonly logger: Pick<Logger, 'info' | 'warn' | 'error'>;
   readonly durableTurns: DurableTurnConfig | undefined;
   readonly metaStore: Pick<MetaStore, 'update' | 'pathFor'>;
+  readonly hostId: string;
   now(): number;
   emit(event: WireEvent): void;
   /** A turn parked on credit stays parked, as before the restart. */
@@ -96,7 +97,30 @@ function retireOrphans(
 }
 
 function clearOwed(host: RestartResumeHost, chatId: string): void {
-  host.metaStore.update(chatId, (meta) => ({ ...meta, pendingTurns: [], updatedAt: host.now() }));
+  host.metaStore.update(chatId, (meta) => {
+    const { pendingTurn: _owed, strayTurns: _stray, ...rest } = meta;
+    return { ...rest, updatedAt: host.now() };
+  });
+}
+
+/**
+ * One-off migration: an older host could record several owed turns. It owes one
+ * now, and the rest go to the server's queue as ordinary messages.
+ */
+function handStraysToQueue(host: RestartResumeHost, m: ChatMeta): void {
+  for (const stray of m.strayTurns ?? []) {
+    host.emit({
+      type: 'host.queue_input',
+      hostId: host.hostId,
+      event: {
+        type: 'chat.input',
+        chatId: m.chatId,
+        message: stray.message,
+        localId: stray.localId ?? randomUUID(),
+        ...(stray.origin === 'machine' ? { origin: 'machine' as const } : {}),
+      },
+    });
+  }
 }
 
 function resumeChat(
@@ -108,14 +132,14 @@ function resumeChat(
   // The host owes a chat at most one turn: the one that was running, or parked, or accepted
   // and not yet started. A turn the log holds open that nothing owes is closed as Interrupted
   // by the caller.
-  const recorded = m.pendingTurns ?? [];
-  const turn = recorded[0];
+  const turn = m.pendingTurn;
   if (!turn) return;
-  if (recorded.length > 1) {
-    host.logger.error(
-      { chatId: m.chatId, dropped: recorded.length - 1 },
-      'resume: more than one owed turn was recorded; only the first is kept',
-    );
+  if (m.strayTurns?.length) {
+    handStraysToQueue(host, m);
+    host.metaStore.update(m.chatId, (meta) => {
+      const { strayTurns: _stray, ...rest } = meta;
+      return rest;
+    });
   }
   if (turn.waitingFor === 'credit') {
     host.restoreCreditPark(m.chatId, turn);

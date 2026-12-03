@@ -123,7 +123,7 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
     await daemon.sendInput({ chatId, message: 'go' });
 
     // Not retrying must not mean dropping it. The turn is on disk...
-    expect(metaStore.read(chatId)?.pendingTurns?.[0]?.message).toBe('go');
+    expect(metaStore.read(chatId)?.pendingTurn?.message).toBe('go');
     // ...and the credit-return path finds it. This is `resumeParked` in
     // `creditResume.ts`, the thing a key being added or a usage reading calls.
     // Out of credit stops and asks, so it is offered Continue, not re-run.
@@ -203,7 +203,7 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     // a message it has no account of, only to say what else it knows.
     expect(message).toContain(PROCESS_KILLED);
     // Parked, so there is a turn for the resume to run.
-    expect(metaStore.read(chatId)?.pendingTurns?.[0]?.message).toBe('go');
+    expect(metaStore.read(chatId)?.pendingTurn?.message).toBe('go');
     // AND THE SWEEP FINDS IT. This failure says nothing about a limit, but the
     // turn is parked on credit like any other, so the sweep that offers Continue
     // sees it — this is the exact turn that sat dead for thirteen hours.
@@ -245,7 +245,7 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     expect(runs.n).toBe(1);
     const meta = metaStore.read(chatId);
     expect(meta?.lastError?.outOfCredit).toBe(true);
-    expect(meta?.pendingTurns?.[0]?.message).toBe('go');
+    expect(meta?.pendingTurn?.message).toBe('go');
     expect(daemon.resumeAllRateLimited()).toBe(0);
     expect(lastOwed(events, chatId)?.creditReturned).toBe(true);
     daemon.shutdown();

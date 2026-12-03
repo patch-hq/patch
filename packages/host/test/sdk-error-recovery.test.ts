@@ -246,7 +246,7 @@ describe('a restart mid-wait does not lose the turn', () => {
     await new Promise((r) => setTimeout(r, 40));
 
     const meta = metaStore.read(chatId);
-    expect(meta?.pendingTurns?.map((t) => t.message)).toContain('owed work');
+    expect(meta?.pendingTurn?.message).toBe('owed work');
     daemon.shutdown();
   });
 
@@ -256,7 +256,7 @@ describe('a restart mid-wait does not lose the turn', () => {
     await new Promise((r) => setTimeout(r, 40));
 
     const meta = metaStore.read(chatId);
-    expect(meta?.pendingTurns?.map((t) => t.message)).toContain('retry me');
+    expect(meta?.pendingTurn?.message).toBe('retry me');
     daemon.shutdown();
   });
 
@@ -270,11 +270,11 @@ describe('a restart mid-wait does not lose the turn', () => {
     );
     const chatId = await daemon.spawnChat({ folder, prompt: 'transient' });
     await new Promise((r) => setTimeout(r, 40));
-    expect(metaStore.read(chatId)?.pendingTurns?.length).toBe(1);
+    expect(metaStore.read(chatId)?.pendingTurn).toBeDefined();
 
     // Let the 10s first rung fire for real.
     await new Promise((r) => setTimeout(r, 10_500));
-    expect(metaStore.read(chatId)?.pendingTurns ?? []).toHaveLength(0);
+    expect(metaStore.read(chatId)?.pendingTurn).toBeUndefined();
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     daemon.shutdown();
   }, 20_000);

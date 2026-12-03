@@ -78,7 +78,7 @@ describe('queue behind a usage limit', () => {
 
       // Limit hit: nothing ran, and the turn it stopped is still owed on disk.
       expect(state.ran).toEqual([]);
-      const owed = metaStore.read(chatId)?.pendingTurns?.map((t) => t.message);
+      const owed = [metaStore.read(chatId)?.pendingTurn?.message];
       expect(owed).toEqual(['one']);
 
       // The limit lifts and the stated reset time passes.
@@ -102,7 +102,7 @@ describe('queue behind a usage limit', () => {
       state.release?.();
       await first;
       await daemon.sendInput({ chatId, message: 'two', localId: 'l2' });
-      expect(metaStore.read(chatId)?.pendingTurns?.map((t) => t.message)).toEqual(['one']);
+      expect([metaStore.read(chatId)?.pendingTurn?.message]).toEqual(['one']);
 
       state.limited = false;
       await vi.advanceTimersByTimeAsync(10 * 3600_000);
@@ -129,7 +129,7 @@ describe('queue behind a usage limit', () => {
       await daemon.sendInput({ chatId, message: 'two', localId: 'l2' });
       await vi.advanceTimersByTimeAsync(0);
       expect(state.ran).toEqual([]);
-      expect(metaStore.read(chatId)?.pendingTurns?.map((t) => t.message)).toEqual(['one']);
+      expect([metaStore.read(chatId)?.pendingTurn?.message]).toEqual(['one']);
 
       // The retry control (resume now) is how someone who knows better lifts it.
       expect(daemon.resumeRateLimitedNow(chatId)).toBe(true);

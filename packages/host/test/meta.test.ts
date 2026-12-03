@@ -11,12 +11,12 @@ import { ChatMeta as ChatMetaSchema, createMetaStore, type ChatMeta } from '../s
  * The meta a build before the provider-neutral names reads: the same strict
  * shape with the session fields, and a queued fork's point, under their old names.
  */
-const PENDING_TURN = (ChatMetaSchema.shape.pendingTurns.unwrap() as z.ZodArray<z.AnyZodObject>)
-  .element;
+const PENDING_TURN = ChatMetaSchema.shape.pendingTurn.unwrap() as z.AnyZodObject;
 const OLD_READER = ChatMetaSchema.omit({
   sessionId: true,
   sessionAccountId: true,
-  pendingTurns: true,
+  pendingTurn: true,
+  strayTurns: true,
 })
   .extend({
     claudeSessionId: z.string().min(1).optional(),
@@ -107,6 +107,26 @@ describe('meta store', () => {
     expect(JSON.parse(readFileSync(path, 'utf8'))).not.toHaveProperty('accountId');
   });
 
+  it("reads an older host's list of owed turns as one turn and the strays", () => {
+    const store = createMetaStore(home);
+    store.write(makeMeta({ chatId: 'old', folder: home }));
+    const path = join(home, 'chats', 'old', 'meta.json');
+    const onDisk = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...onDisk,
+        pendingTurns: [{ message: 'first' }, { message: 'second', localId: 'L2' }],
+      }),
+    );
+    const got = createMetaStore(home).read('old');
+    expect(got?.pendingTurn?.message).toBe('first');
+    expect(got?.strayTurns?.map((t) => t.message)).toEqual(['second']);
+    // Written back, only the one turn remains, in the shape older builds read.
+    createMetaStore(home).write(got!);
+    expect(JSON.parse(readFileSync(path, 'utf8')).pendingTurns).toEqual([{ message: 'first' }]);
+  });
+
   it('keeps the session fields under the names older builds read, and reads either', () => {
     const store = createMetaStore(home);
     const m = makeMeta({
@@ -114,7 +134,7 @@ describe('meta store', () => {
       folder: home,
       sessionId: 'sess-1',
       sessionAccountId: 'acct-a',
-      pendingTurns: [{ message: 'edit', fork: { throughNativeId: 'u-7' } }],
+      pendingTurn: { message: 'edit', fork: { throughNativeId: 'u-7' } },
     });
     store.write(m);
     const path = join(home, 'chats', 'named', 'meta.json');

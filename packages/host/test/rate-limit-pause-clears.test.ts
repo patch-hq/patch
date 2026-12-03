@@ -22,7 +22,6 @@ import { asServerSees, lastOwed } from './serverView.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
-const DELAY_MS = RESETS_AT - NOW;
 
 const PROVIDER_SENTENCE =
   "Claude Code returned an error result: You've hit your monthly spend limit · " +
@@ -80,32 +79,8 @@ const statesIn = (events: WireEvent[]): ChatStateEvent[] =>
 // The pause is one record (the owed turn's park), so a surface can no longer hold a
 // pause the host has dropped. What remains to check is that the pause lifts when
 // the timer fires or Try now is pressed, in every way those can end.
-type Internals = { seenLocalIds: Map<string, Set<string | undefined>> };
-const internals = (daemon: Daemon): Internals => daemon as unknown as Internals;
-
 afterEach(() => {
   vi.useRealTimers();
-});
-
-describe('the auto-resume timer firing', () => {
-  it('clears the pause on the surface even when the re-send is deduped', async () => {
-    vi.useFakeTimers();
-    const { daemon, events, logs, folder, runs } = setup({ autoResume: true });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
-    expect(lastOwed(events)?.scope).toBe('week');
-
-    // `sendInput` has already seen the id this resume will mint, so it will
-    // re-ack it and run nothing — emitting no state of its own.
-    internals(daemon).seenLocalIds.get(chatId)?.add(`rl-resume-${chatId}-${NOW}`);
-    events.length = 0;
-    await vi.advanceTimersByTimeAsync(DELAY_MS + 10);
-
-    expect(logs.join('\n')).toContain('duplicate localId, re-acked without re-running');
-    expect(runs.n, 'the turn should NOT have re-run — that is the premise').toBe(1);
-    expect(lastOwed(events), 'the pause is still held').toBeNull();
-    daemon.shutdown();
-  });
 });
 
 describe('Try now on a chat with nothing parked', () => {

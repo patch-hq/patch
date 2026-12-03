@@ -182,7 +182,7 @@ export function deriveStatus(
     return {
       state: 'running',
       reason: 'retrying',
-      ...(host.retrying.resumeAt !== undefined ? { resetsAt: host.retrying.resumeAt } : {}),
+      ...(host.retrying.retryAt !== undefined ? { retryAt: host.retrying.retryAt } : {}),
     };
   }
   if (owed || host.pending > 0) return { state: 'running' };

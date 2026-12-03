@@ -159,7 +159,7 @@ describe('a host restart is a blip', () => {
     // One identity: the id the turn was accepted under is on the owed-turn
     // record and on the turn directory, and they are the same id.
     const owedId = (): string | undefined =>
-      createMetaStore(home).read(chatId)?.pendingTurns?.[0]?.localId;
+      createMetaStore(home).read(chatId)?.pendingTurn?.localId;
     const turnId = inspectTurn(cfg, chatId)?.localId;
     expect(turnId).toBeDefined();
     expect(owedId()).toBe(turnId);

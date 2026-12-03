@@ -223,7 +223,7 @@ describe('Stop while a turn waits on its retry', () => {
       { out: [], end: 'error' },
       { out: [], end: 'ok' },
     ]);
-    expect(lastFacts(events, 'chat-1')?.retrying).toEqual({ resumeAt: expect.any(Number) });
+    expect(lastFacts(events, 'chat-1')?.retrying).toEqual({ retryAt: expect.any(Number) });
 
     await daemon.stopChat('chat-1');
     await vi.advanceTimersByTimeAsync(120_000);
@@ -241,7 +241,7 @@ describe('Stop while a turn waits on its retry', () => {
       { out: [], end: 'ok' },
     ]);
     expect(lastFacts(events, 'chat-1')).toMatchObject({
-      retrying: { resumeAt: expect.any(Number) },
+      retrying: { retryAt: expect.any(Number) },
       owed: null,
     });
 
@@ -255,7 +255,7 @@ describe('Stop while a turn waits on its retry', () => {
 
   it('does not come back after a host restart either', async () => {
     const { daemon, events, home } = await cutTurn([FIRST, { out: [], end: 'error' }]);
-    expect(createMetaStore(home).read('chat-1')?.pendingTurns).toHaveLength(1);
+    expect(createMetaStore(home).read('chat-1')?.pendingTurn).toBeDefined();
 
     await daemon.stopChat('chat-1');
 
@@ -263,7 +263,7 @@ describe('Stop while a turn waits on its retry', () => {
       retrying: null,
       failed: expect.objectContaining({ code: expect.any(String) }),
     });
-    expect(createMetaStore(home).read('chat-1')?.pendingTurns ?? []).toEqual([]);
+    expect(createMetaStore(home).read('chat-1')?.pendingTurn).toBeUndefined();
     daemon.shutdown();
   });
 });

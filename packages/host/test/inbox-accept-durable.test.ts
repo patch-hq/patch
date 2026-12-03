@@ -3,7 +3,7 @@
 // acknowledgement, the message is in its own log, so the server's resend of the
 // position (or a surface's redelivery) is recognised and the message runs once.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -71,5 +71,32 @@ describe('accepting an inbox message', () => {
       (e) => e.type === 'chat.message' && e.role === 'user' && e.content === 'run me once',
     );
     expect(ran).toHaveLength(1);
+  });
+
+  it('a restarted host acknowledges, and never runs, an id it holds only as an owed turn', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'patch-accept3-'));
+    const folder = mkdtempSync(join(tmpdir(), 'patch-accept3-folder-'));
+    const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-accept3-projects-'));
+    mkdirSync(folder, { recursive: true });
+    const first = boot(home, projectsRoot, 0);
+    const chatId = await first.daemon.spawnChat({ folder });
+    // Accepted, then the host died before the message reached the log: the owed
+    // record is the only place the id lives.
+    createMetaStore(home).update(chatId, (m) => ({
+      ...m,
+      pendingTurn: { message: 'owed message', localId: 'L9' },
+    }));
+    const second = boot(home, projectsRoot, 0);
+    await second.daemon.sendInput({ chatId, message: 'owed message', localId: 'L9' });
+    await vi.waitFor(() =>
+      expect(second.events.some((e) => e.type === 'chat.message' && e.role === 'assistant')).toBe(
+        true,
+      ),
+    );
+    // The restart's own send ran it once; the server's repeat was only acknowledged.
+    expect(
+      second.events.filter((e) => e.type === 'chat.message' && e.content === 'owed message'),
+    ).toHaveLength(1);
+    expect(second.events.filter((e) => e.type === 'chat.input_ack')).toHaveLength(2);
   });
 });

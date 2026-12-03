@@ -21,7 +21,7 @@ import type { ChatMeta } from './meta.js';
 
 /** What a chat's own meta says about owed work. Wakes and watches live in their own files. */
 export function metaHasLiveWork(m: ChatMeta): boolean {
-  if ((m.pendingTurns?.length ?? 0) > 0) return true;
+  if (m.pendingTurn !== undefined) return true;
   if (m.status === 'deleted') return false;
   // A turn cut off by a restart leaves the chat interrupted until its user continues it.
   if (m.interrupted === true) return true;

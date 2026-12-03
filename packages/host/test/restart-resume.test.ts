@@ -8,7 +8,14 @@
 // (`pendingTurns`), and `hydrate` puts it back.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, existsSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import pino from 'pino';
@@ -92,8 +99,10 @@ function setup() {
 
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-const pendingOf = (metaStore: MetaStore, chatId: string) =>
-  metaStore.read(chatId)?.pendingTurns ?? [];
+const pendingOf = (metaStore: MetaStore, chatId: string) => {
+  const turn = metaStore.read(chatId)?.pendingTurn;
+  return turn ? [turn] : [];
+};
 
 /** Spawn a chat and settle one turn, so it has a resumable claudeSessionId. */
 async function chatWithHistory(daemon: Daemon, folder: string, g: ReturnType<typeof gatedBackend>) {
@@ -177,7 +186,7 @@ describe('resuming turns a host restart interrupted', () => {
     void daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     // The kill lands after the record is cleared and before the turn's end is written.
-    metaStore.update(chatId, (m) => ({ ...m, pendingTurns: [] }));
+    metaStore.update(chatId, (m) => ({ ...m, pendingTurn: undefined }));
     // The live list a running host keeps already names the chat.
     writeFileSync(
       join(dirname(dirname(dirname(metaStore.pathFor('_')))), 'live-chats.json'),
@@ -224,7 +233,7 @@ describe('resuming turns a host restart interrupted', () => {
     // chat log has no `turn.start` for it at all.
     metaStore.update(chatId, (m) => ({
       ...m,
-      pendingTurns: [{ message: 'queued-next', localId: 'L2' }],
+      pendingTurn: { message: 'queued-next', localId: 'L2' },
     }));
 
     const g2 = gatedBackend();
@@ -237,6 +246,38 @@ describe('resuming turns a host restart interrupted', () => {
     // stale duplicate of 'running', which is a different turn entirely.
     expect(g2.prompts).toEqual(['queued-next']);
     expect(second.daemon.chatState.get(chatId)?.activity).toBe('running');
+  });
+
+  // An older host could record several owed turns. The new one owes one; the rest are
+  // handed to the server's queue as ordinary messages, once.
+  it('hands the extra turns an older host recorded to the server queue', async () => {
+    const g = gatedBackend();
+    const { home, folder } = setup();
+    const { daemon } = hostOver(home, g.backend);
+    const chatId = await chatWithHistory(daemon, folder, g);
+    const path = join(home, 'chats', chatId, 'meta.json');
+    const onDisk = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...onDisk,
+        pendingTurns: [
+          { message: 'owed', localId: 'L2' },
+          { message: 'extra', localId: 'L3' },
+        ],
+      }),
+    );
+
+    const g2 = gatedBackend();
+    const second = hostOver(home, g2.backend);
+    second.daemon.hydrate();
+    await tick();
+
+    const queued = second.events.filter((e) => e.type === 'host.queue_input');
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ event: { chatId, message: 'extra', localId: 'L3' } });
+    expect(g2.prompts).toEqual(['owed']);
+    expect(second.metaStore.read(chatId)?.strayTurns).toBeUndefined();
   });
 
   // The turn a restart cut off is not owed any more: it is recorded as
@@ -365,7 +406,7 @@ describe('resuming turns a host restart interrupted', () => {
     // failed attempt as owed but had no field explaining that it was parked.
     metaStore.update(chatId, (m) => ({
       ...m,
-      pendingTurns: (m.pendingTurns ?? []).map(({ waitingFor: _waitingFor, ...turn }) => turn),
+      pendingTurn: m.pendingTurn && (({ waitingFor: _w, ...turn }) => turn)(m.pendingTurn),
     }));
 
     const g2 = gatedBackend();
@@ -546,7 +587,7 @@ describe('resuming turns a host restart interrupted', () => {
     void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     // The turn is open in the log but nothing records it as owed.
-    first.metaStore.update(chatId, (m) => ({ ...m, pendingTurns: [] }));
+    first.metaStore.update(chatId, (m) => ({ ...m, pendingTurn: undefined }));
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);

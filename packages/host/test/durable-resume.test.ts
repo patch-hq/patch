@@ -156,7 +156,7 @@ describe('resuming a turn that outlived the host', () => {
     const first = host(home, firstBackend, cfg);
     const chatId = await first.daemon.spawnChat({ folder, prompt: 'job prompt' });
     await tick();
-    const owedId = first.metaStore.read(chatId)?.pendingTurns?.[0]?.localId;
+    const owedId = first.metaStore.read(chatId)?.pendingTurn?.localId;
     expect(owedId).toBeDefined();
     leaveTurn(cfg, chatId, owedId, 'live', { offset: 7, envelopes: -1 });
 

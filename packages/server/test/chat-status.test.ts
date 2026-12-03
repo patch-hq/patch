@@ -96,10 +96,10 @@ describe('deriveStatus: every status from its facts', () => {
   });
 
   test('a timed retry reads running with the reason retrying and when it goes round again', () => {
-    expect(deriveStatus(facts({ retrying: { resumeAt: 9_000 } }))).toEqual({
+    expect(deriveStatus(facts({ retrying: { retryAt: 9_000 } }))).toEqual({
       state: 'running',
       reason: 'retrying',
-      resetsAt: 9_000,
+      retryAt: 9_000,
     });
   });
 

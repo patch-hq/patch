@@ -173,7 +173,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     await tick(80);
 
     // On disk as owed, tagged jobTrigger — exactly like `origin`.
-    expect(metaStore.read(chatId)?.pendingTurns?.[0]?.jobTrigger).toBe(true);
+    expect(metaStore.read(chatId)?.pendingTurn?.jobTrigger).toBe(true);
 
     const reborn = new Daemon({
       hostId: 'd1',

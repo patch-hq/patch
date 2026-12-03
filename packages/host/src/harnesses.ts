@@ -62,8 +62,6 @@ export interface HarnessTraits {
   readonly rateLimitSweeps: boolean;
   /** May a failed turn be retried on another account? A provider that cannot say answers per error. */
   readonly turnRetrySafe: (err: unknown) => boolean;
-  /** Must a limit failure STATE when it lifts before the turn is parked for auto-resume? */
-  readonly limitMustStateReset: boolean;
   /** Make the chat's session ready for a turn that resumes it. */
   readonly prepareSession: (ctx: SessionContext) => Promise<void>;
   /** The private config dir the provider runs under for a chat, if it keeps one. */
@@ -100,7 +98,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     resolvesPermissionModeByModel: true,
     rateLimitSweeps: true,
     turnRetrySafe: () => true,
-    limitMustStateReset: false,
     prepareSession: prepareClaudeSession,
     configDir: chatClaudeDir,
     defaultSessionProbe: (root) =>
@@ -127,7 +124,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     resolvesPermissionModeByModel: false,
     rateLimitSweeps: false,
     turnRetrySafe: (err) => err instanceof CodexTurnError && err.retrySafe,
-    limitMustStateReset: true,
     // Codex keeps its threads in its own store; nothing to prepare.
     prepareSession: async () => {},
     configDir: () => undefined,
@@ -150,8 +146,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     rateLimitSweeps: false,
     // A limit refused before any tool ran can run again on the agent's next account.
     turnRetrySafe: (err) => err instanceof AcpLimitError && err.retrySafe,
-    // An agent's limit error states no reset: it fails visibly rather than parking.
-    limitMustStateReset: true,
     prepareSession: async () => {},
     configDir: () => undefined,
     defaultSessionProbe: () => agentHeldSession,

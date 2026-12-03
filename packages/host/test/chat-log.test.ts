@@ -680,7 +680,7 @@ describe('Host → history log', () => {
     const metaStore = createMetaStore(home);
     metaStore.update('ids', (m) => ({
       ...m,
-      pendingTurns: [{ message: 'second', localId: 'L-second' }],
+      pendingTurn: { message: 'second', localId: 'L-second' },
     }));
     {
       const { daemon, sdk } = makeHost(home);

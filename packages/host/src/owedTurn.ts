@@ -1,6 +1,6 @@
 // The one owner of "a turn was cut off" (spec/12 § Continue, plan decisions 22
-// and 25). Every cause that leaves a turn owed — a restart, a session aborting, an account failing over, a transient error, a limit or
-// credit release — calls `settle`, and it has only two outcomes: the chat waits
+// and 25). Everything that leaves a turn owed — a restart, an account failing over,
+// a transient error, a limit or credit release, and Continue itself — calls `settle`, and it has only two outcomes: the chat waits
 // visibly (Interrupted), or the turn carries on through one visible Continue.
 // The original prompt is never sent again, except in the one explicit branch
 // where the provider's own record shows it never received the turn.
@@ -11,8 +11,6 @@ import { CONTINUE_TEXT, modelHasCapability } from '@patch/wire';
 import type { PendingTurn } from './restartResume.js';
 
 export type { PendingTurn };
-
-export type OwedCause = 'restart' | 'failover' | 'error' | 'limit' | 'credit';
 
 /** Where a chat's owed turn is. A chat with no entry has nothing owed beyond what is running. */
 export type OwedState =
@@ -44,8 +42,6 @@ export interface OwedTurnInput {
   anchorSeq?: number;
   /** The id the never-received branch delivers it under. */
   localId: string;
-  /** The restart's own re-delivery of an id already in the chat's history. */
-  redeliver?: boolean;
   origin?: PendingTurn['origin'];
   fork?: PendingTurn['fork'];
   jobTrigger?: PendingTurn['jobTrigger'];
@@ -63,7 +59,6 @@ export interface SendRequest {
   chatId: string;
   message: string;
   localId: string;
-  redeliver?: boolean;
   origin?: PendingTurn['origin'];
   fork?: PendingTurn['fork'];
   jobTrigger?: PendingTurn['jobTrigger'];
@@ -88,9 +83,11 @@ export interface OwedTurnHost {
   model(chatId: string): string | undefined;
   /** A visible failure: the turn cannot be carried on. */
   cannotContinue(chatId: string, message: string): void;
-  /** The chat's last turn failed and nothing is running. */
-  lastTurnFailed(chatId: string): boolean;
-  /** Whether a background child nobody watches was cut off (continued at once). */
+  /**
+   * Whether the chat is an agent's background child nobody watches: its parent is waiting
+   * on it, so when it is cut off it is continued at once, whatever the user's
+   * automatic-continue setting (spec/12 § Continue).
+   */
   isUnattendedChild(chatId: string): boolean;
 }
 
@@ -264,7 +261,7 @@ export class OwedTurns {
    * original delivered once more, without a second entry. Returns what the send
    * is doing, or undefined when the chat waits.
    */
-  settle(chatId: string, cause: OwedCause, turn: OwedTurnInput): Promise<void> | undefined {
+  settle(chatId: string, turn: OwedTurnInput): Promise<void> | undefined {
     // A turn the record never drew (no message of it is in the log) was not cut
     // off mid-way: the provider was never given it, so it is delivered below.
     if (turn.cutOff && turn.anchorSeq !== undefined) {
@@ -286,7 +283,6 @@ export class OwedTurns {
           ...common,
           message: turn.prompt,
           localId: turn.localId,
-          ...(turn.redeliver ? { redeliver: true } : {}),
         },
         turn.head,
         turn.retrying,
@@ -296,14 +292,14 @@ export class OwedTurns {
     const record = this.host.providerRecord(chatId, turn.anchorSeq);
     // The original is only sent again when the caller shows the provider never
     // took it: it reported a refusal, or the runner's own record proves the prompt
-    // was never written. A cause alone proves nothing (spec/12 § Continue).
+    // was never written. The cause proves nothing (spec/12 § Continue).
     const refused = turn.refused === true;
     if (!record.received && refused) {
       // The explicit never-received branch: nothing the provider produced
       // follows the message, so it was refused or lost before the provider
       // took it. Delivered once, under the entry already in the record.
       this.host.logger.info(
-        { chatId, cause, anchorSeq: turn.anchorSeq },
+        { chatId, anchorSeq: turn.anchorSeq },
         'owed turn: the provider never took it — delivering it once, without a second entry',
       );
       return this.go(
@@ -313,7 +309,6 @@ export class OwedTurns {
           message: turn.prompt,
           localId: turn.localId,
           deliverDrawn: turn.anchorSeq,
-          ...(turn.redeliver ? { redeliver: true } : {}),
         },
         turn.head,
         turn.retrying,
@@ -329,7 +324,7 @@ export class OwedTurns {
       // What the provider holds of this turn lives in a session the chat no
       // longer has. Nothing can carry it on, and nothing is sent in its place.
       this.host.logger.warn(
-        { chatId, cause, turnSession: (record.received ? record.sessionId : undefined) ?? null },
+        { chatId, turnSession: (record.received ? record.sessionId : undefined) ?? null },
         "owed turn: the provider's session for it is gone — not sent again",
       );
       this.host.cannotContinue(
@@ -339,7 +334,7 @@ export class OwedTurns {
       return undefined;
     }
     this.host.logger.info(
-      { chatId, cause, resumes },
+      { chatId, resumes },
       'owed turn: the provider has it — continuing with one visible message',
     );
     return this.go(
@@ -357,7 +352,7 @@ export class OwedTurns {
     localId: string,
     send: Omit<SendRequest, 'chatId' | 'localId'>,
   ): Promise<void> {
-    return this.go(chatId, { ...send, chatId, localId, redeliver: true }, turn);
+    return this.go(chatId, { ...send, chatId, localId }, turn);
   }
 
   /**
@@ -406,7 +401,7 @@ export class OwedTurns {
     this.host.recordInterruption(chatId);
     this.host.emitState(chatId);
     this.host.logger.info({ chatId }, 'owed turn: cut off; the chat is interrupted');
-    if (this.host.isUnattendedChild(chatId)) void this.continueInterrupted(chatId);
+    if (this.host.isUnattendedChild(chatId)) void this.continue(chatId);
   }
 
   /** A start-up that finds a chat already flagged interrupted by an earlier host. */
@@ -422,35 +417,18 @@ export class OwedTurns {
   }
 
   /**
-   * Continue (`chat.continue_request`): the one way a cut-off turn carries on.
-   * A chat that is not waiting is left alone. Not awaited: a send settles when
-   * the whole turn does.
+   * Continue (`chat.continue_request`): the one way a cut-off or failed turn carries
+   * on, as one visible message through `settle`. The caller says the chat is
+   * eligible. Not awaited: a send settles when the whole turn does.
    */
-  continueInterrupted(chatId: string): Promise<boolean> {
-    if (!this.isInterrupted(chatId)) {
-      this.host.logger.info({ chatId }, 'continue: the chat is not interrupted; ignored');
-      return Promise.resolve(false);
-    }
-    return this.sendContinue(chatId);
-  }
-
-  /** Continue for a chat whose last turn failed (the error row): the same one message. */
-  continueFailed(chatId: string): Promise<boolean> {
-    if (!this.host.lastTurnFailed(chatId)) {
-      this.host.logger.info({ chatId }, 'continue: the chat has no failed turn; ignored');
-      return Promise.resolve(false);
-    }
-    return this.sendContinue(chatId);
-  }
-
-  private sendContinue(chatId: string): Promise<boolean> {
-    void this.host
-      .send({ chatId, message: CONTINUE_TEXT, localId: randomUUID() })
-      .catch((err: unknown) => {
+  continue(chatId: string): Promise<boolean> {
+    void this.settle(chatId, { prompt: CONTINUE_TEXT, localId: randomUUID() })?.catch(
+      (err: unknown) => {
         const reason = err instanceof Error ? err.message : String(err);
         this.host.logger.error({ chatId, err }, 'continue: the turn could not be started');
         this.host.cannotContinue(chatId, `Continue could not start the turn: ${reason}`);
-      });
+      },
+    );
     return Promise.resolve(true);
   }
 }

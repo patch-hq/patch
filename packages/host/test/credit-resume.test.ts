@@ -684,7 +684,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
     first.setLimitBehaviour('other_account');
     const chatId = await first.spawnChat({ folder, prompt: 'go' });
     await settle();
-    expect(meta.read(chatId)?.pendingTurns?.[0]?.limitNext).toBe('ask');
+    expect(meta.read(chatId)?.pendingTurn?.limitNext).toBe('ask');
     first.shutdown();
   });
 });

@@ -468,7 +468,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     await tick(80);
 
     // The turn is on disk as owed, tagged host.
-    expect(metaStore.read(chatId)?.pendingTurns?.[0]?.origin).toBe('machine');
+    expect(metaStore.read(chatId)?.pendingTurn?.origin).toBe('machine');
 
     // A fresh host over the same home re-sends it.
     const reborn = new Daemon({

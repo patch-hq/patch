@@ -1742,6 +1742,8 @@ export const ChatStatusInfo = z
     message: z.string().optional(),
     /** ms-epoch a pause lifts, when stated. */
     resetsAt: z.number().int().optional(),
+    /** ms-epoch a retry the host has scheduled goes round again, once it is timed. */
+    retryAt: z.number().int().optional(),
     /** The account a pause or sign-in is about. */
     accountId: z.string().min(1).optional(),
     /** On `queued_offline`: the host is still away, as restarting or offline. */
@@ -1770,8 +1772,8 @@ export const HostChatFacts = z
     pending: z.number().int().nonnegative(),
     /** The limit a turn owed on it met; null when no turn is owed. */
     owed: OwedLimit.nullable(),
-    /** Another attempt is scheduled for a turn that met a transient error; `resumeAt` is when, once it is timed. */
-    retrying: z.object({ resumeAt: z.number().int().optional() }).strict().nullable(),
+    /** Another attempt is scheduled for a turn that met a transient error; `retryAt` is when, once it is timed. */
+    retrying: z.object({ retryAt: z.number().int().optional() }).strict().nullable(),
     /** The last turn was cut off by its machine going down and nothing has continued it. */
     interrupted: z.boolean(),
     /** The agent declared it is blocked on the user. */

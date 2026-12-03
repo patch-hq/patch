@@ -133,7 +133,7 @@ describe('a limit failure nobody parked', () => {
     await daemon.sendInput({ chatId, message: 'go' });
     expect(logs.join('\n')).not.toContain('scheduling retry');
     expect(runs.n).toBe(1);
-    expect(metaStore.read(chatId)?.pendingTurns?.[0]?.message).toBe('go');
+    expect(metaStore.read(chatId)?.pendingTurn?.message).toBe('go');
     daemon.shutdown();
   });
 

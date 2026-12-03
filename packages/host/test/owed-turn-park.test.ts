@@ -18,7 +18,6 @@ function make() {
     currentSessionId: () => 's1',
     model: () => 'claude-opus-5',
     cannotContinue: vi.fn(),
-    lastTurnFailed: () => false,
     isUnattendedChild: () => false,
   });
   return { owed, persisted };
