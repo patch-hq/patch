@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
@@ -123,6 +124,56 @@ async function interruptedChat(
   return { seen, dir, chatId, cfg, secondEvents };
 }
 
+/**
+ * A chat whose turn L1 finished in the log, with the runner directory (and, if `owed`,
+ * the owed record) the previous host left behind; then a second host starts over it.
+ */
+async function finishedTurnLeftover(
+  state: 'live' | 'exited',
+  owed: boolean,
+  runner?: { pid: number; claudePid: number },
+) {
+  const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
+  const cfg: DurableTurnConfig = {
+    turnsDir: join(home, 'turns'),
+    runner: { command: 'unused', args: [] },
+  };
+  const done: SdkBackend = {
+    async *run() {
+      yield { type: 'result', sessionId: 'sess' };
+    },
+  };
+  const first = host(home, done, cfg);
+  const chatId = await first.daemon.spawnChat({ folder });
+  void first.daemon.sendInput({ chatId, message: 'finished', localId: 'L1' });
+  await tick(60);
+  const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
+  if (runner) {
+    writeFileSync(join(dir, 'runner.json'), JSON.stringify(runner));
+  }
+  if (owed) {
+    first.metaStore.update(chatId, (m) => ({
+      ...m,
+      pendingTurn: { message: 'finished', localId: 'L1' },
+    }));
+  }
+  const seen: SdkRunOptions[] = [];
+  const second = host(
+    home,
+    {
+      async *run(opts) {
+        seen.push(opts);
+        yield { type: 'result', sessionId: 'sess2' };
+      },
+    },
+    cfg,
+  );
+  second.daemon.hydrate();
+  await tick(60);
+  return { seen, dir, chatId, second };
+}
+
 describe('resuming a turn that outlived the host', () => {
   // The host died after recording a turn's end and before dropping the owed record or the
   // runner's directory. The log's end is the one authority: the turn is finished, so it is
@@ -189,53 +240,45 @@ describe('resuming a turn that outlived the host', () => {
 
   it.each([
     ['exited', true],
-    ['live', true],
     ['exited', false],
   ] as const)(
     'a %s runner directory (owed record still there: %s) for a turn the log shows finished is dropped',
     async (state, owed) => {
-      const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
-      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
-      const cfg: DurableTurnConfig = {
-        turnsDir: join(home, 'turns'),
-        runner: { command: 'unused', args: [] },
-      };
-      const done: SdkBackend = {
-        async *run() {
-          yield { type: 'result', sessionId: 'sess' };
-        },
-      };
-      const first = host(home, done, cfg);
-      const chatId = await first.daemon.spawnChat({ folder });
-      void first.daemon.sendInput({ chatId, message: 'finished', localId: 'L1' });
-      await tick(60);
-      const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
-      if (owed) {
-        first.metaStore.update(chatId, (m) => ({
-          ...m,
-          pendingTurn: { message: 'finished', localId: 'L1' },
-        }));
-      }
-
-      const seen: SdkRunOptions[] = [];
-      const second = host(
-        home,
-        {
-          async *run(opts) {
-            seen.push(opts);
-            yield { type: 'result', sessionId: 'sess2' };
-          },
-        },
-        cfg,
-      );
-      second.daemon.hydrate();
-      await tick(60);
-
+      const { seen, dir, chatId, second } = await finishedTurnLeftover(state, owed);
       expect(seen).toHaveLength(0);
       expect(existsSync(dir)).toBe(false);
       expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
     },
   );
+
+  // A runner still alive for a finished turn is stopped with its claude, not just
+  // forgotten: real processes stand in for the runner and its claude.
+  it('a live runner for a turn the log shows finished is stopped, and its directory removed', async () => {
+    const stand = (): ChildProcess =>
+      spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        detached: true,
+        stdio: 'ignore',
+      });
+    const runner = stand();
+    const claude = stand();
+    try {
+      const { seen, dir } = await finishedTurnLeftover('live', true, {
+        pid: runner.pid!,
+        claudePid: claude.pid!,
+      });
+      expect(seen).toHaveLength(0);
+      expect(existsSync(dir)).toBe(false);
+      for (const child of [runner, claude]) {
+        for (let i = 0; i < 100 && child.exitCode === null && child.signalCode === null; i++) {
+          await tick(20);
+        }
+        expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+      }
+    } finally {
+      runner.kill('SIGKILL');
+      claude.kill('SIGKILL');
+    }
+  });
 
   it.each(['live', 'exited'] as const)(
     'reattaches to a %s turn and re-sends the prompt verbatim',

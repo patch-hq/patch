@@ -144,9 +144,11 @@ function dropFinished(host: RestartResumeHost, m: ChatMeta, unclaimed: Set<strin
   const config = host.durableTurns;
   if (config && !host.turnUnderway(m.chatId)) {
     try {
-      const onDisk = inspectTurn(config, m.chatId)?.localId;
-      if (onDisk !== undefined && host.turnFinished(m.chatId, onDisk)) {
-        removeFinishedTurn(config, m.chatId, onDisk);
+      const onDisk = inspectTurn(config, m.chatId);
+      if (onDisk?.localId !== undefined && host.turnFinished(m.chatId, onDisk.localId)) {
+        // A runner still alive for a finished turn is stopped with its claude.
+        if (onDisk.state === 'exited') removeFinishedTurn(config, m.chatId, onDisk.localId);
+        else retireTurn(onDisk.dir);
         unclaimed.delete(m.chatId);
       }
     } catch (err) {
