@@ -7,7 +7,6 @@
 import { isHostAwayStatus } from '@patch/wire';
 import type {
   ChatContextUsage,
-  ChatStateEvent,
   ChatStatus,
   EffortLevel,
   FinishedGoal,

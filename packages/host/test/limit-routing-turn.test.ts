@@ -13,12 +13,12 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees, lastOwed } from './serverView.js';
+import { lastOwed } from './serverView.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -67,9 +67,6 @@ function setup(opts: { err: () => Error; autoResume?: boolean }) {
   daemon.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
 }
-
-const statesIn = (events: WireEvent[]): ChatStateEvent[] =>
-  asServerSees(events).filter((e): e is ChatStateEvent => e.type === 'chat.state');
 
 describe('a failure that states its reset in wording patch does not list', () => {
   it('parks on a structured resetsAt alone, off the retry ladder', async () => {
