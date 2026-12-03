@@ -97,3 +97,21 @@ describe('HostStateStore — a file from another version of the host', () => {
     expect(warnings).toHaveLength(0);
   });
 });
+
+describe('MCP servers saved before the Voice switch was stored', () => {
+  it('loads them as voice on, and says so, instead of refusing to start', () => {
+    write({
+      harnessMcpServers: [
+        { name: 'playwright', command: 'npx', args: ['@playwright/mcp'], env: {}, enabled: false },
+        { name: 'ha', command: 'ha-mcp', args: [], env: {}, enabled: true, voice: false },
+      ],
+    });
+    const store = new HostStateStore(home, logger);
+    const servers = store.get().harnessMcpServers ?? [];
+    expect(servers.map((s) => [s.name, s.voice])).toEqual([
+      ['playwright', true],
+      ['ha', false],
+    ]);
+    expect(warnings).toEqual([expect.objectContaining({ servers: ['playwright'] })]);
+  });
+});

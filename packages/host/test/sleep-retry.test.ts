@@ -133,10 +133,51 @@ describe('sleepWatch', () => {
 
   it('reads a full wake from Graphics being among the capabilities', () => {
     let out = FULL;
-    const w = createSleepWatch({ logger: silent, platform: 'darwin', readSystemState: () => out });
+    const w = createSleepWatch({
+      logger: silent,
+      platform: 'darwin',
+      readSystemState: () => out,
+      readSleepHold: () => "Now drawing from 'Battery Power'\n",
+    });
     expect(w.isFullyAwake()).toBe(true);
     out = DARK;
     expect(w.isFullyAwake()).toBe(false);
+    w.dispose();
+  });
+
+  it('treats a dark wake held on mains power by PreventSystemSleep as awake', () => {
+    const HELD = 'Assertion status system-wide:\n   PreventSystemSleep             1\n';
+    const FREE = 'Assertion status system-wide:\n   PreventSystemSleep             0\n';
+    const AC = "Now drawing from 'AC Power'\n";
+    const BATT = "Now drawing from 'Battery Power'\n";
+    let hold = HELD + AC;
+    const w = createSleepWatch({
+      logger: silent,
+      platform: 'darwin',
+      readSystemState: () => DARK,
+      readSleepHold: () => hold,
+    });
+    expect(w.isFullyAwake()).toBe(true);
+    hold = HELD + BATT;
+    expect(w.isFullyAwake()).toBe(false);
+    hold = FREE + AC;
+    expect(w.isFullyAwake()).toBe(false);
+    w.dispose();
+  });
+
+  it('holds a dark wake, loudly, when it cannot read the sleep assertions', () => {
+    const error = vi.fn();
+    const logger = { ...silent, error, info: vi.fn() } as unknown as pino.Logger;
+    const w = createSleepWatch({
+      logger,
+      platform: 'darwin',
+      readSystemState: () => DARK,
+      readSleepHold: () => {
+        throw new Error('pmset missing');
+      },
+    });
+    expect(w.isFullyAwake()).toBe(false);
+    expect(error).toHaveBeenCalledOnce();
     w.dispose();
   });
 
