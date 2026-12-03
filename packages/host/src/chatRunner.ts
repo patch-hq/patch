@@ -9965,13 +9965,23 @@ export class Daemon {
     const meta = this.opts.metaStore.read(chatId);
     if (!meta) throw new ChatNotFoundError(chatId);
     const branchId = meta.activeBranchId ?? this.branchIdFor(chatId);
-    const messages: StartMessage[] = [];
-    for (const { record, event } of readTrack(this.chatLog, chatId, meta, branchId, -1)) {
-      const e = event as WireEvent;
-      if (e.type !== 'chat.message' || (e.role !== 'user' && e.role !== 'assistant')) continue;
-      const text = stripVoiceTag(e.content).trim();
-      if (text.length === 0) continue;
-      messages.push({ role: e.role, text, at: record.at });
+    // Read only the tail of the log: a window of the latest seqs, widened until it
+    // holds `recent` messages or reaches the start of the chat.
+    const high = this.chatLog.recordedHighWater(chatId);
+    let window = Math.max(64, recent * 8);
+    let messages: StartMessage[] = [];
+    for (;;) {
+      const fromSeq = Math.max(-1, high - window);
+      messages = [];
+      for (const { record, event } of readTrack(this.chatLog, chatId, meta, branchId, fromSeq)) {
+        const e = event as WireEvent;
+        if (e.type !== 'chat.message' || (e.role !== 'user' && e.role !== 'assistant')) continue;
+        const text = stripVoiceTag(e.content).trim();
+        if (text.length === 0) continue;
+        messages.push({ role: e.role, text, at: record.at });
+      }
+      if (fromSeq <= -1 || messages.length >= recent) break;
+      window *= 4;
     }
     return {
       name: meta.name ?? null,

@@ -450,6 +450,23 @@ describe('chat_status', () => {
     expect(out).not.toContain('…');
   });
 
+  test('the start roster reuses a fresh list read and refreshes once it is stale', async () => {
+    let clock = NOW;
+    const list = vi.fn(async () => OPEN_CHATS);
+    const tools = createChatLookup({
+      now: () => clock,
+      listChats: async () => CHATS,
+      listOpenChats: list,
+      peekChat: vi.fn(),
+    });
+    await tools.openChatsRoster(CALLER);
+    await tools.openChatsRoster(CALLER);
+    expect(list).toHaveBeenCalledTimes(1);
+    clock += 31_000;
+    await tools.openChatsRoster(CALLER);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
   test('find_chats lists every match, not the first few', async () => {
     const many = Array.from({ length: 15 }, (_, i) => ({
       chatId: `x-${i}`,
