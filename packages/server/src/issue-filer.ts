@@ -352,8 +352,14 @@ export class IssueFiler {
 
   private readEnabled(): boolean {
     if (!existsSync(this.settingsFile)) return false;
-    const parsed = JSON.parse(readFileSync(this.settingsFile, 'utf8')) as { enabled?: unknown };
-    return parsed.enabled === true;
+    try {
+      const parsed = JSON.parse(readFileSync(this.settingsFile, 'utf8')) as { enabled?: unknown };
+      return parsed.enabled === true;
+    } catch (err) {
+      // A one-flag setting must not stop the server starting: log loudly, report disabled.
+      this.opts.logger.warn({ err }, 'issue-filer: settings unreadable, issue reporting disabled');
+      return false;
+    }
   }
 
   private readState(): State {
