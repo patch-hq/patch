@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFileLogger, ignoreStreamEpipe } from './stdio-guard';
+import { createFileLogger, ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
 
 test('ignoreStreamEpipe swallows EPIPE', () => {
   const s = new EventEmitter();
@@ -28,4 +28,22 @@ test('createFileLogger writes every level to the file', () => {
   assert.match(out, /info a/);
   assert.match(out, /debug b/);
   assert.match(out, /error Error: c/);
+});
+
+function installNetGuard() {
+  let handler: (err: Error) => void = () => {};
+  const lines: string[] = [];
+  survivesNetworkErrors({ on: (_e, l) => void (handler = l) }, (l) => lines.push(l));
+  return { handler: (e: Error) => handler(e), lines };
+}
+
+test('survivesNetworkErrors logs and survives a net::ERR error', () => {
+  const { handler, lines } = installNetGuard();
+  assert.doesNotThrow(() => handler(new Error('net::ERR_HTTP2_PROTOCOL_ERROR')));
+  assert.match(lines[0], /ERR_HTTP2_PROTOCOL_ERROR/);
+});
+
+test('survivesNetworkErrors rethrows anything else', () => {
+  const { handler } = installNetGuard();
+  assert.throws(() => handler(new Error('boom')), /boom/);
 });
