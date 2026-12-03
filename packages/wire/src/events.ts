@@ -4184,6 +4184,12 @@ export const HostInfoEvent = z
      * the host predates it.
      */
     patchMcpEnabled: z.boolean().optional(),
+    /**
+     * Whether this host holds system sleep off while on AC power, between
+     * turns as well as during them (Settings → Hosts). Absent means the host
+     * predates it.
+     */
+    keepAwakeOnAc: z.boolean().optional(),
     /** Patch's own tool groups switched off for the voice on this host. */
     voiceToolGroupsOff: z.array(ToolGroup).optional(),
     /** Patch's own tool groups switched off for every chat's agent on this host. */
@@ -6565,6 +6571,8 @@ export const HostSettingsEvent = z
     harnessMcpServers: McpServerList.optional(),
     /** Turn Patch's own tools server on or off for every chat on this host. */
     patchMcpEnabled: z.boolean().optional(),
+    /** Hold system sleep off while this host is on AC power (default on). */
+    keepAwakeOnAc: z.boolean().optional(),
     /** Patch's own tool groups switched off for the voice (replaces the list). */
     voiceToolGroupsOff: z.array(ToolGroup).optional(),
     /** Patch's own tool groups switched off for every chat's agent (replaces the list). */

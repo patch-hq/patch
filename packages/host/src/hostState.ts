@@ -185,6 +185,8 @@ const HostStateFile = z
     harnessMcpServers: McpServerList.optional(),
     /** Whether Patch's own tools server is wired into chats. Absent means on. */
     patchMcpEnabled: z.boolean().optional(),
+    /** Whether the host holds system sleep off on AC power between turns. Absent means on. */
+    keepAwakeOnAc: z.boolean().optional(),
     /** Patch's own voice tool groups switched off for the voice (Settings → MCP). */
     voiceToolGroupsOff: z.array(ToolGroup).optional(),
     /** Patch's own tool groups switched off for every chat's agent (Settings → Tools). */
