@@ -50,6 +50,7 @@ import {
 } from './agent-browser-cdp';
 
 import { stripAppTokens } from './agent-user-agent';
+import { blurPasswordFocus } from './secure-input-guard';
 
 /** The agent's signed-in profile: kept across restarts, shared by every chat. */
 export const AGENT_PROFILE_PARTITION = 'persist:patch-agent-browser';
@@ -179,6 +180,12 @@ export class AgentBrowser {
     t.shownIn = null;
     this.ensureHolder().contentView.addChildView(t.view);
     t.view.setBounds({ x: 0, y: 0, width: t.bounds.width, height: t.bounds.height });
+    void blurPasswordFocus(t.wc);
+  }
+
+  /** Drop password-field focus in every tab no view shows (see secure-input-guard). */
+  blurHiddenPasswordFields(): void {
+    for (const t of this.targets.values()) if (!t.shownIn) void blurPasswordFocus(t.wc);
   }
 
   private readonly watchedWindows = new WeakSet<BrowserWindow>();
