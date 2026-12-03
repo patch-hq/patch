@@ -23,17 +23,21 @@ import type { Logger } from 'pino';
 import {
   decode,
   encode,
-  heldMessageExpiredText,
   isInboxEvent,
   isOutboxEvent,
   OUT_OF_BAND_SEQ,
+  type ChatForkRequestEvent,
   type ChatInputEvent,
+  type ChatSideRequestEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { HostIngest } from './host-ingest.js';
-import type { ExpiredInboxEntry, HostInbox, InboxEntry } from './host-inbox.js';
+import type { HostInbox, InboxEntry } from './host-inbox.js';
 
 /** What a handler of a host frame says about it. `refused`: not recorded, do not acknowledge. */
+/** What the server's queue may take before it is sent: a message, an edit's fork or a side thread. */
+export type RoutedMessage = ChatInputEvent | ChatForkRequestEvent | ChatSideRequestEvent;
+
 export type HostFrameVerdict = 'refused' | void;
 export type HostEventHandler = (event: WireEvent, fromHostId: string | null) => HostFrameVerdict;
 
@@ -67,10 +71,11 @@ export interface HostLink {
    */
   sendTo(hostId: string, surfaceId: string, event: WireEvent, opts?: { direct?: boolean }): boolean;
   /**
-   * Let the server's message queue take every `chat.input` before it is sent,
-   * whoever sends it. `direct` sends one past the router: the queue's own hand-over.
+   * Let the server's message queue take every message (`chat.input`, an edit's
+   * fork, a side thread) before it is sent, whoever sends it. `direct` sends one
+   * past the router: the queue's own hand-over.
    */
-  setInputRouter?(router: (surfaceId: string, event: ChatInputEvent) => boolean): void;
+  setInputRouter?(router: (surfaceId: string, event: RoutedMessage) => boolean): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
   onHostStatus(handler: (hostId: string, status: 'online' | 'offline') => void): () => void;
   /**
@@ -180,10 +185,6 @@ export interface InboundHostLinkOptions {
    * server shows it to the account, not only the log.
    */
   onRefused?: (refused: { hostId: string; chatId?: string; message: string }) => void;
-  /** A request other than a message was set down for a host that is away. */
-  onAwayRequest?: (chatId: string) => void;
-  /** A held message expired undelivered (after the link has told surfaces). */
-  onHeldExpired?: (expired: readonly ExpiredInboxEntry[]) => void;
   /**
    * Which host a chat lives on (the server's ChatRegistry). A frame that names
    * no host but names a chat belongs to that chat's host — routing it to
@@ -248,15 +249,7 @@ export class InboundHostLink implements HostLink {
   private lastAttachedHostId: string | null = null;
   private closed = false;
 
-  constructor(private readonly opts: InboundHostLinkOptions) {
-    // The link owns what an expiry means to the people involved and tells
-    // surfaces; `onHeldExpired` lets the server move the chat's status as well.
-    // Not checked here: the server runs the first check once it is wired.
-    opts.inbox.setOnExpired((expired) => {
-      this.announceExpired(expired);
-      opts.onHeldExpired?.(expired);
-    });
-  }
+  constructor(private readonly opts: InboundHostLinkOptions) {}
 
   private linkFor(hostId: string): HostLinkState {
     let link = this.hosts.get(hostId);
@@ -554,7 +547,6 @@ export class InboundHostLink implements HostLink {
 
     this.opts.logger.info({ hostId }, 'host attached');
     this.setStatus(hostId, 'online');
-    this.opts.inbox.expireDue();
     this.deliverInbox(hostId, socket, true);
   }
 
@@ -678,28 +670,9 @@ export class InboundHostLink implements HostLink {
    * here, and every surface is told in the chat with a `held_message_expired`
    * error. Never silent.
    */
-  private announceExpired(expired: readonly ExpiredInboxEntry[]): void {
-    for (const { hostId, notice } of expired) {
-      const link = this.hosts.get(hostId);
-      if (link?.socket) this.transmit(hostId, link, notice);
-      const error: WireEvent = {
-        type: 'chat.error',
-        chatId: notice.event.chatId,
-        error: {
-          code: 'held_message_expired',
-          message: heldMessageExpiredText(notice.event.hostName, notice.event.text),
-        },
-        seq: OUT_OF_BAND_SEQ,
-      };
-      fanOut(this.eventHandlers, error, null, (err) =>
-        this.opts.logger.error({ err: err.message, type: error.type }, 'event handler threw'),
-      );
-    }
-  }
+  private inputRouter: ((surfaceId: string, event: RoutedMessage) => boolean) | undefined;
 
-  private inputRouter: ((surfaceId: string, event: ChatInputEvent) => boolean) | undefined;
-
-  setInputRouter(router: (surfaceId: string, event: ChatInputEvent) => boolean): void {
+  setInputRouter(router: (surfaceId: string, event: RoutedMessage) => boolean): void {
     this.inputRouter = router;
   }
 
@@ -710,7 +683,9 @@ export class InboundHostLink implements HostLink {
     opts?: { direct?: boolean },
   ): boolean {
     if (
-      event.type === 'chat.input' &&
+      (event.type === 'chat.input' ||
+        event.type === 'chat.fork_request' ||
+        event.type === 'chat.side_request') &&
       opts?.direct !== true &&
       this.inputRouter?.(surfaceId, event)
     )
@@ -721,8 +696,6 @@ export class InboundHostLink implements HostLink {
       // not accepted: the caller says so to whoever sent it.
       const entry = this.opts.inbox.append(hostId, surfaceId, event);
       if (link.socket && link.status === 'online') this.transmit(hostId, link, entry);
-      else if (event.type !== 'chat.input' && 'chatId' in event && typeof event.chatId === 'string')
-        this.opts.onAwayRequest?.(event.chatId);
       return true;
     }
     if (link.socket && link.status === 'online') {

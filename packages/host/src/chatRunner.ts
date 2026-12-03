@@ -2395,13 +2395,7 @@ export class Daemon {
    * message held by the server across a self-update).
    */
   private readonly awaitingRecovery = new Set<string>();
-  private deferredStartupWork:
-    | {
-        metas: ChatMeta[];
-        lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>;
-        lastTurnLocalIdByChatId: Map<string, string | undefined>;
-      }
-    | undefined;
+  private deferredStartupWork: ChatMeta[] | undefined;
   /**
    * Chats already told that their permission mode was degraded to fit their
    * model, keyed by (chat, model, from, to) so a later model change announces
@@ -3309,7 +3303,7 @@ export class Daemon {
   hydrate(options: { deferWorkUntilReconciled?: boolean } = {}): void {
     const started = Date.now();
     const metas = this.metasToLoadAtStart();
-    const { lastTurnOutcomeByChatId, lastTurnLocalIdByChatId } = this.loadChats(metas);
+    this.loadChats(metas);
     this.opts.logger.info(
       { count: metas.length, tookMs: Date.now() - started },
       'chat_state hydrated from disk (chats with live or owed work)',
@@ -3328,15 +3322,19 @@ export class Daemon {
     // while the host was down (restart catch-up). Runs after chat hydrate so
     // deliveries resolve against in-memory state.
     if (options.deferWorkUntilReconciled) {
-      this.deferredStartupWork = { metas, lastTurnOutcomeByChatId, lastTurnLocalIdByChatId };
+      this.deferredStartupWork = metas;
       const onDisk = new Set(this.opts.durableTurns ? listTurnDirs(this.opts.durableTurns) : []);
       for (const m of metas) {
-        if (onDisk.has(m.chatId) || (m.pendingTurns?.length ?? 0) > 0) {
+        if (
+          onDisk.has(m.chatId) ||
+          (m.pendingTurns?.length ?? 0) > 0 ||
+          this.chatLog.openTurns(m.chatId).length > 0
+        ) {
           this.awaitingRecovery.add(m.chatId);
         }
       }
     } else {
-      this.startHydratedWork(metas, lastTurnOutcomeByChatId, lastTurnLocalIdByChatId);
+      this.startHydratedWork(metas);
     }
   }
 
@@ -3424,7 +3422,7 @@ export class Daemon {
     if (!meta) return undefined;
     this.opening.add(chatId);
     try {
-      const maps = this.loadChats([meta]);
+      this.loadChats([meta]);
       if (!this.chatState.loaded(chatId)) return undefined;
       if (metaHasLiveWork(meta)) {
         this.opts.logger.warn(
@@ -3432,12 +3430,7 @@ export class Daemon {
           'chat with owed work was not on the live list; loaded on demand and resumed',
         );
       }
-      this.startHydratedWork(
-        [meta],
-        maps.lastTurnOutcomeByChatId,
-        maps.lastTurnLocalIdByChatId,
-        true,
-      );
+      this.startHydratedWork([meta], true);
       return this.chatState.loaded(chatId);
     } finally {
       this.opening.delete(chatId);
@@ -3477,11 +3470,8 @@ export class Daemon {
     return this.liveChats.list();
   }
 
-  /** Load these chats' state and history positions. Returns what start-up work needs from their logs. */
-  private loadChats(metas: ChatMeta[]): {
-    lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>;
-    lastTurnLocalIdByChatId: Map<string, string | undefined>;
-  } {
+  /** Load these chats' state and history positions. */
+  private loadChats(metas: ChatMeta[]): void {
     for (let i = 0; i < metas.length; i++) metas[i] = this.reconcileFolder(metas[i]!);
     this.chatState.hydrate(metas);
     // Mark every restored chat as hydrated-from-disk: its next query is a
@@ -3494,33 +3484,16 @@ export class Daemon {
     // Replay must never reuse a seq. Opening the log also repairs a torn last
     // record and closes a turn the previous process never ended.
     const repaired: Array<{ chatId: string; droppedBytes: number }> = [];
-    // `pendingTurns` (meta.json) and the chat's own log can disagree about
-    // whether the turn meta.json still calls owed actually settled — a crash
-    // between the log's own turn.end (fsynced) and the later meta.json rewrite
-    // that would have cleared it leaves the stale entry behind. The log is
-    // read here, once, while it is open anyway; `resumeInterruptedTurns` below
-    // is what actually acts on it.
-    const lastTurnOutcomeByChatId = new Map<string, TurnOutcome | null>();
-    const lastTurnLocalIdByChatId = new Map<string, string | undefined>();
     for (const m of metas) {
       const state = this.chatState.get(m.chatId);
       if (!state) continue;
       const persisted = this.opts.metaStore.readSeq(m.chatId);
       const floor = Math.max(state.nextSeq, persisted ?? 0);
       try {
-        // A chat that owes a turn leaves its open turn to restart resume: a turn
-        // whose runner survived is carried on, not interrupted.
-        const opened = this.chatLog.hydrate(m.chatId, floor, {
-          leaveOpenTurn: (m.pendingTurns?.length ?? 0) > 0,
-        });
+        // A turn the log holds open is left for restart resume: one whose runner
+        // survived is carried on, any other is closed there as interrupted.
+        const opened = this.chatLog.hydrate(m.chatId, floor);
         state.nextSeq = opened.nextSeq;
-        // A turn the previous process never ended reads `interrupted`: the log
-        // holds no outcome for it, and restart resume is the only thing that acts on it.
-        lastTurnOutcomeByChatId.set(
-          m.chatId,
-          opened.interruptedTurnId !== null ? 'interrupted' : opened.lastTurnOutcome,
-        );
-        lastTurnLocalIdByChatId.set(m.chatId, opened.lastTurnLocalId);
         if (opened.repaired) {
           repaired.push({ chatId: m.chatId, droppedBytes: opened.repaired.droppedBytes });
         }
@@ -3529,7 +3502,9 @@ export class Daemon {
         // a ChatLog state for every historical chat is unnecessary. A replay
         // or future append lazily reopens that one chat. Owed turns remain hot
         // because restart recovery needs their just-read terminal outcome.
-        if ((m.pendingTurns?.length ?? 0) === 0) this.chatLog.close(m.chatId);
+        if ((m.pendingTurns?.length ?? 0) === 0 && this.chatLog.openTurns(m.chatId).length === 0) {
+          this.chatLog.close(m.chatId);
+        }
       } catch (err) {
         // One unreadable log must not keep every other chat from loading. The
         // chat still loads; its next write fails loudly (history_write_failed).
@@ -3587,7 +3562,6 @@ export class Daemon {
         this.lapseSnooze(m.chatId);
       } else this.armSnoozeTimer(m.chatId, state.snoozedUntil);
     }
-    return { lastTurnOutcomeByChatId, lastTurnLocalIdByChatId };
   }
 
   /** Release work after the server has retired chats taken over while offline. */
@@ -3595,19 +3569,10 @@ export class Daemon {
     const pending = this.deferredStartupWork;
     if (!pending) return;
     this.deferredStartupWork = undefined;
-    this.startHydratedWork(
-      pending.metas,
-      pending.lastTurnOutcomeByChatId,
-      pending.lastTurnLocalIdByChatId,
-    );
+    this.startHydratedWork(pending);
   }
 
-  private startHydratedWork(
-    metas: ChatMeta[],
-    lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>,
-    lastTurnLocalIdByChatId: Map<string, string | undefined>,
-    onDemand = false,
-  ): void {
+  private startHydratedWork(metas: ChatMeta[], onDemand = false): void {
     const owned = metas.filter((m) => this.chatState.loaded(m.chatId));
     // A chat cut off before an earlier restart is still interrupted until its
     // user continues it.
@@ -3621,7 +3586,7 @@ export class Daemon {
     // held; what was queued meanwhile then runs behind the reattached turn.
     const held = onDemand ? [] : [...this.awaitingRecovery];
     if (!onDemand) this.awaitingRecovery.clear();
-    this.resumeInterruptedTurns(owned, lastTurnOutcomeByChatId, lastTurnLocalIdByChatId, !onDemand);
+    this.resumeInterruptedTurns(owned, !onDemand);
     // What reached these chats meanwhile went back to the server's queue; telling it
     // the facts again is what hands it on.
     for (const chatId of held) this.emitFacts(chatId, true);
@@ -3753,25 +3718,20 @@ export class Daemon {
   }
 
   /** Restart catch-up for turns (`restartResume.ts`): put back what the previous host still owed. */
-  private resumeInterruptedTurns(
-    metas: ChatMeta[],
-    lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>,
-    lastTurnLocalIdByChatId: Map<string, string | undefined>,
-    retireLeftovers = true,
-  ): void {
-    const reattached = resumeAfterRestart(
-      this.restartResumeHost(),
-      metas,
-      { lastTurnOutcomeByChatId, lastTurnLocalIdByChatId },
-      retireLeftovers,
-    );
+  private resumeInterruptedTurns(metas: ChatMeta[], retireLeftovers = true): void {
+    const reattached = resumeAfterRestart(this.restartResumeHost(), metas, retireLeftovers);
     // Only the chats resumed in this pass: another chat's resume may still be waiting.
     for (const { chatId } of metas) {
-      const turn = this.chatLog.openTurns(chatId).at(-1);
-      if (turn === undefined || reattached.has(chatId)) continue;
-      this.chatLog.closeInterrupted(chatId, turn);
+      const open = this.chatLog.openTurns(chatId);
+      if (open.length === 0) continue;
+      const carried = reattached.has(chatId) ? open.at(-1) : undefined;
+      for (const turn of open) if (turn !== carried) this.chatLog.closeInterrupted(chatId, turn);
       // A turn nothing carries on and nothing owes reads Interrupted.
-      if (!this.owed.isOwed(chatId) && this.chatState.get(chatId)?.status !== 'deleted') {
+      if (
+        carried === undefined &&
+        !this.owed.isOwed(chatId) &&
+        this.chatState.get(chatId)?.status !== 'deleted'
+      ) {
         this.owed.markInterrupted(chatId);
       }
     }
@@ -3790,14 +3750,11 @@ export class Daemon {
       metaStore: this.opts.metaStore,
       now: () => this.opts.now(),
       emit: (e) => this.emit(e),
-      restoreCreditPark: (chatId, recorded) => {
-        const [head] = recorded;
-        if (head) this.restoreCreditHold(chatId, head);
-      },
-      reattachOwedTurn: (chatId, turn, localId, index) =>
+      restoreCreditPark: (chatId, turn) => this.restoreCreditHold(chatId, turn),
+      reattachOwedTurn: (chatId, turn, localId) =>
         this.refuseVisibly(
           chatId,
-          this.owed.reattach(chatId, turn, localId, index, {
+          this.owed.reattach(chatId, turn, localId, {
             message: turn.message,
             ...(turn.fork ? { fork: turn.fork } : {}),
             ...(turn.origin ? { origin: turn.origin } : {}),
@@ -3805,7 +3762,7 @@ export class Daemon {
             ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
           }),
         ),
-      owedTurnNotReattached: (chatId, turn, localId, { index, cutOff }) => {
+      owedTurnNotReattached: (chatId, turn, localId, { cutOff }) => {
         if (turn.waitingFor === 'retry') this.recordNotice(chatId, 'Host restarted, retrying');
         const anchorSeq = anchorOf(turn.retryOfSeq, this.chatLog.drawnSeqOf(chatId, localId));
         this.refuseVisibly(
@@ -3823,12 +3780,12 @@ export class Daemon {
             ...(turn.fork ? { fork: turn.fork } : {}),
             ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
             ...(cutOff ? { cutOff: true } : {}),
-            ...(index === 0 ? { head: turn } : {}),
+            head: turn,
           }),
         );
       },
       turnUnderway: (chatId) => this.pumping.has(chatId) || this.runs.has(chatId),
-      cutOffWithoutOwedTurn: (chatId) => this.owed.markInterrupted(chatId),
+      hasOpenTurn: (chatId) => this.chatLog.openTurns(chatId).length > 0,
     };
     return this.restartHost;
   }
@@ -8075,7 +8032,12 @@ export class Daemon {
     const delayMs = overloaded
       ? overloadBackoffMs(next, 5_000, 60_000)
       : (SDK_RETRY_BACKOFF_MS[next - 1] ?? 0);
-    this.owed.park(chatId, 'retry', this.retryPark(chatId, prompt, retryOfSeq));
+    this.owed.park(
+      chatId,
+      'retry',
+      this.retryPark(chatId, prompt, retryOfSeq),
+      this.opts.now() + delayMs,
+    );
     this.opts.logger.warn(
       { chatId, attempt: next, delayMs, overloaded, err: errMsg },
       'sdk error: scheduling retry',
@@ -11168,35 +11130,20 @@ export class Daemon {
         }
         const errMsg = (err as Error).message ?? String(err);
         turnError = { code: 'sdk_error', message: errMsg };
-        // A turn that died because the host slept under it did not fail:
-        // it is owed again once the host is properly awake, and none of the
-        // retry budgets below are spent on it.
+        // A turn that died because the host slept under it did not fail: it was cut
+        // off, and none of the retry budgets below are spent on it.
         this.opts.sleepWatch?.check();
         const sleptThrough =
           /went to sleep/i.test(errMsg) || this.opts.sleepWatch?.sleptSince(turnStartedAt) === true;
         if (sleptThrough) {
-          // Not reported as an error: nothing is wrong with the turn. It goes
-          // round again at once, the wake gate at the top of the next attempt
-          // holds it (visibly) until the host is fully awake, and the
-          // re-send folds onto the turn's own bubble.
           this.opts.logger.warn(
             { chatId, errMsg },
-            'turn died while the host slept — re-sending it, held until the host is fully awake',
+            'turn died while the host slept — the chat is interrupted until continued',
           );
           turnOutcome = 'interrupted';
           turnError = undefined;
-          const cur = this.chatState.get(chatId);
-          this.refuseVisibly(
-            chatId,
-            this.owed.settle(chatId, 'sleep', {
-              prompt,
-              // The turn may be under way at the provider: the chat waits for Continue.
-              cutOff: true,
-              localId: `sleep-retry-${chatId}-${randomUUID()}`,
-              ...(turnAnchorSeq !== undefined ? { anchorSeq: turnAnchorSeq } : {}),
-              ...(cur?.turnOrigin ? { origin: cur.turnOrigin } : {}),
-            }),
-          );
+          // The turn may be under way at the provider: the chat waits for Continue.
+          this.owed.markInterrupted(chatId);
           return false;
         }
         // What the provider said about the limit, structured — carried through
@@ -11703,15 +11650,16 @@ export class Daemon {
       } finally {
         this.aborters.delete(chatId);
         this.runs.delete(chatId);
+        // However the turn ended — settled, stopped, errored — it is no longer owed
+        // by the time its end is recorded: a crash between the two leaves the turn
+        // open in the log with nothing owing it, which a restart reads as Interrupted.
+        this.runningTurn.delete(chatId);
+        this.persistPendingTurns(chatId);
         this.closeTurnInHistory(chatId, turnOutcome, turnError);
         // However it ended, the line need not wait on it any longer; a refusal
         // has parked it again by now, and the line holds on that.
         this.admitResume(chatId);
-        // However the turn ended — settled, stopped, errored — it is no longer
-        // in flight, so it must stop looking like a turn a restart interrupted.
-        this.runningTurn.delete(chatId);
         this.toolsInFlight.delete(chatId);
-        this.persistPendingTurns(chatId);
         // A turn aborted/errored before its final `assistant` envelope leaves
         // a streaming accumulator: keep what had streamed as the reply (the
         // deltas are live-only, so dropping it makes the output vanish on
@@ -16445,7 +16393,13 @@ export class Daemon {
             ...this.owed.parkState(chatId),
           }
         : null,
-      retrying: this.owed.retrying(chatId),
+      retrying: this.owed.retrying(chatId)
+        ? {
+            ...(this.owed.retryAt(chatId) !== undefined
+              ? { resumeAt: this.owed.retryAt(chatId)! }
+              : {}),
+          }
+        : null,
       interrupted: this.owed.isInterrupted(chatId),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),

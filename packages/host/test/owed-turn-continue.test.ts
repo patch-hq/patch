@@ -223,13 +223,13 @@ describe('Stop while a turn waits on its retry', () => {
       { out: [], end: 'error' },
       { out: [], end: 'ok' },
     ]);
-    expect(lastFacts(events, 'chat-1')?.retrying).toBe(true);
+    expect(lastFacts(events, 'chat-1')?.retrying).toEqual({ resumeAt: expect.any(Number) });
 
     await daemon.stopChat('chat-1');
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
-    expect(lastFacts(events, 'chat-1')?.retrying).toBe(false);
+    expect(lastFacts(events, 'chat-1')?.retrying).toBeNull();
     daemon.shutdown();
   });
 
@@ -240,13 +240,16 @@ describe('Stop while a turn waits on its retry', () => {
       { out: [], end: 'overload' },
       { out: [], end: 'ok' },
     ]);
-    expect(lastFacts(events, 'chat-1')).toMatchObject({ retrying: true, owed: null });
+    expect(lastFacts(events, 'chat-1')).toMatchObject({
+      retrying: { resumeAt: expect.any(Number) },
+      owed: null,
+    });
 
     await daemon.stopChat('chat-1');
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
-    expect(lastFacts(events, 'chat-1')?.retrying).toBe(false);
+    expect(lastFacts(events, 'chat-1')?.retrying).toBeNull();
     daemon.shutdown();
   });
 
@@ -257,7 +260,7 @@ describe('Stop while a turn waits on its retry', () => {
     await daemon.stopChat('chat-1');
 
     expect(lastFacts(events, 'chat-1')).toMatchObject({
-      retrying: false,
+      retrying: null,
       failed: expect.objectContaining({ code: expect.any(String) }),
     });
     expect(createMetaStore(home).read('chat-1')?.pendingTurns ?? []).toEqual([]);

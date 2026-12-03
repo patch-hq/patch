@@ -299,7 +299,7 @@ describe('a session the SDK aborted unasked is never re-sent', () => {
     const chatId = await daemon.spawnChat({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));
     expect(prompts.filter((p) => p === 'hung scan')).toHaveLength(1);
-    expect(lastFacts(events, chatId)?.retrying).toBe(false);
+    expect(lastFacts(events, chatId)?.retrying).toBeNull();
     daemon.shutdown();
   });
 });

@@ -1,6 +1,5 @@
 // The one owner of "a turn was cut off" (spec/12 § Continue, plan decisions 22
-// and 25). Every cause that leaves a turn owed — a restart, the host sleeping,
-// a session aborting, an account failing over, a transient error, a limit or
+// and 25). Every cause that leaves a turn owed — a restart, a session aborting, an account failing over, a transient error, a limit or
 // credit release — calls `settle`, and it has only two outcomes: the chat waits
 // visibly (Interrupted), or the turn carries on through one visible Continue.
 // The original prompt is never sent again, except in the one explicit branch
@@ -13,7 +12,7 @@ import type { PendingTurn } from './restartResume.js';
 
 export type { PendingTurn };
 
-export type OwedCause = 'restart' | 'sleep' | 'failover' | 'error' | 'limit' | 'credit';
+export type OwedCause = 'restart' | 'failover' | 'error' | 'limit' | 'credit';
 
 /** Where a chat's owed turn is. A chat with no entry has nothing owed beyond what is running. */
 export type OwedState =
@@ -188,6 +187,12 @@ export class OwedTurns {
       : s?.kind === 'sending' && s.retrying === true;
   }
 
+  /** When the retry fires, once it is timed. */
+  retryAt(chatId: string): number | undefined {
+    const s = this.states.get(chatId);
+    return s?.kind === 'parked' && s.turn.waitingFor === 'retry' ? s.resumeAt : undefined;
+  }
+
   /** A pause is lifted and its turn is about to start: owed work, never idle, until it runs. */
   markRetrying(chatId: string): void {
     this.hold(chatId, undefined, true);
@@ -350,14 +355,9 @@ export class OwedTurns {
     chatId: string,
     turn: PendingTurn,
     localId: string,
-    index: number,
     send: Omit<SendRequest, 'chatId' | 'localId'>,
   ): Promise<void> {
-    return this.go(
-      chatId,
-      { ...send, chatId, localId, redeliver: true },
-      index === 0 ? turn : undefined,
-    );
+    return this.go(chatId, { ...send, chatId, localId, redeliver: true }, turn);
   }
 
   /**

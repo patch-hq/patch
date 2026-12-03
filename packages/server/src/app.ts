@@ -585,9 +585,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const hostInbox = new HostInbox({
     ...(accountDir ? { dataDir: accountDir } : {}),
     logger: log.child({ component: 'host-inbox' }),
-    hostName: (hostId: string) => registry.hostName(hostId),
   });
-  if (!opts.hostLink) app.addHook('onClose', async () => hostInbox.stop());
   const hostLink: HostLink =
     opts.hostLink ??
     new InboundHostLink({
@@ -595,20 +593,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       inbox: hostInbox,
       ingest: hostIngest,
       resolveChatHost: (chatId: string) => chatRegistry.get(chatId)?.hostId ?? null,
-      // A held message that expires is said in its chat, never dropped in
-      // silence (spec/12 § Host-offline UX): the link tells the host and
-      // surfaces; here the chat's status reads failed, with why.
-      onAwayRequest: (chatId) => chatRegistry.recompute(chatId),
-      onHeldExpired: (expiredList) => {
-        for (const expired of expiredList) {
-          const { notice } = expired;
-          const state = chatRegistry.markHeldExpired(
-            notice.event.chatId,
-            heldMessageExpiredText(notice.event.hostName, notice.event.text),
-          );
-          if (state) wsHubRef?.broadcastChatState(state);
-        }
-      },
       // An entry set aside, or a frame that could not be read, is on the bell for the
       // account, not only in the log.
       onRefused: ({ chatId, message }) =>
@@ -651,18 +635,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     userWaiting: (chatId) => chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => chatRegistry.recompute(chatId),
-    requestHeld: (chatId) => {
-      const hostId = chatRegistry.get(chatId)?.hostId;
-      return (
-        hostId !== undefined &&
-        hostInbox
-          .pending(hostId)
-          .some(
-            (e) =>
-              e.event.type !== 'chat.input' && (e.event as { chatId?: string }).chatId === chatId,
-          )
-      );
-    },
     // A message nobody picked up in time is said in its chat now, and in the host's own
     // record when it is back (spec/12 § Host-offline UX): never dropped in silence.
     expired: (chatId, event, heldAt) => {
@@ -690,7 +662,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'server-queue' }),
   });
   chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
-  chatRegistry.onHostFacts((chatId, hostId) => serverQueue.hostFactsChanged(chatId, hostId));
+  chatRegistry.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
   // The server alone decides a chat's status (spec/12 § Chat status): the
   // registry applies each host frame's facts before anything else sees it, so
   // every reader downstream gets the server's status, never a host's.
@@ -1253,9 +1225,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     onCallResponse: (surfaceId, event) => callOrchestrator.handleResponse(surfaceId, event),
   }));
 
-  // Messages that expired while the server was down are reported now that the
-  // registry and the hub exist to say so.
-  hostInbox.expireDue();
   broadcastSettings = (event) => void wsHub.sendToAll(event);
   broadcastNotifications = (unread) =>
     void wsHub.sendToAll({ type: 'notifications.changed', unread });

@@ -233,7 +233,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
         requests: [],
         pending: 0,
         owed: null,
-        retrying: false,
+        retrying: null,
         interrupted: false,
         declaredQuestion: false,
         toolSince: null,

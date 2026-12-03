@@ -18,7 +18,14 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import { HELD_INPUT_MAX_AGE_MS, ownsTurn, type ChatInputEvent, type WireEvent } from '@patch/wire';
+import {
+  HELD_INPUT_MAX_AGE_MS,
+  ownsTurn,
+  type ChatForkRequestEvent,
+  type ChatInputEvent,
+  type ChatSideRequestEvent,
+  type WireEvent,
+} from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import { hostBusy } from './chat-status.js';
 
@@ -34,7 +41,17 @@ interface QueueItem {
   shown?: boolean;
 }
 
+/** An edit's fork or a side thread for a host that is away: it carries a message, and waits here for the host. */
+export type HeldRequest = ChatForkRequestEvent | ChatSideRequestEvent;
+
+interface QueuedRequest {
+  event: HeldRequest;
+  surfaceId: string;
+  queuedAt: number;
+}
+
 interface Persisted {
+  requests?: Record<string, QueuedRequest[]>;
   queues: Record<string, QueueItem[]>;
   seq: Record<string, number>;
 }
@@ -51,7 +68,7 @@ export interface ServerQueueDeps {
   /** A person's message was taken for a chat: they are waiting on it until the queue is empty and the work ends. */
   userWaiting?: (chatId: string) => void;
   /** A message waited too long for its away host and was dropped: say so in the chat and to the host. */
-  expired?: (chatId: string, event: ChatInputEvent, heldAt: number) => void;
+  expired?: (chatId: string, event: { message: string }, heldAt: number) => void;
   /** The host is too short of memory to start more work: nothing is handed to it until it recovers. */
   hostCritical?: (hostId: string) => boolean;
   now?: () => number;
@@ -60,13 +77,12 @@ export interface ServerQueueDeps {
   /** How often waiting messages are checked against `stallMs`. */
   stallSweepMs?: number;
   dataDir?: string;
-  /** A request that is not a message (an edit's fork, a side thread) is waiting in the host's inbox. */
-  requestHeld?: (chatId: string) => boolean;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
 }
 
 export class ServerQueue {
   private queues = new Map<string, QueueItem[]>();
+  private requests = new Map<string, QueuedRequest[]>();
   private seqs = new Map<string, number>();
   private readonly path: string | null;
 
@@ -89,7 +105,7 @@ export class ServerQueue {
   /** Announce what was restored from disk, so observers and later surfaces know about it. */
   restore(): void {
     // What waited past the limit while the server was down is failed now, not at the next sweep.
-    for (const chatId of [...this.queues.keys()]) {
+    for (const chatId of new Set([...this.queues.keys(), ...this.requests.keys()])) {
       const hostId = this.deps.chats.get(chatId)?.hostId;
       if (hostId === undefined || !this.deps.isOnline(hostId)) this.expireAway(chatId);
     }
@@ -100,7 +116,7 @@ export class ServerQueue {
         this.announce(chatId, item);
       }
     }
-    if (this.queues.size > 0) this.watchStalls();
+    if (this.queues.size > 0 || this.requests.size > 0) this.watchStalls();
   }
 
   /** True when this chat has messages waiting (not yet handed to the host). */
@@ -110,7 +126,7 @@ export class ServerQueue {
 
   /** The queue owes the chat work: a message waiting, or one in flight to the host. */
   owes(chatId: string): boolean {
-    return (this.queues.get(chatId)?.length ?? 0) > 0 || this.deps.requestHeld?.(chatId) === true;
+    return (this.queues.get(chatId)?.length ?? 0) > 0 || this.requests.has(chatId);
   }
 
   /**
@@ -119,8 +135,9 @@ export class ServerQueue {
    * an open question takes it as the answer).
    * A message for a chat with nothing running goes straight on, as sent.
    */
-  enqueue(surfaceId: string, event: ChatInputEvent): boolean {
+  enqueue(surfaceId: string, event: ChatInputEvent | HeldRequest): boolean {
     const chat = this.deps.chats.get(event.chatId);
+    if (event.type !== 'chat.input') return this.holdRequest(surfaceId, event, chat?.hostId);
     if (!chat || this.asking(event.chatId)) return false;
     const held = this.queues.get(event.chatId)?.find((i) => i.localId === event.localId);
     if (held) {
@@ -153,6 +170,20 @@ export class ServerQueue {
       // Waiting here: the server acknowledges it. One sent on is acknowledged by the host.
       this.ack(surfaceId, event);
       this.announce(event.chatId, item);
+      this.deps.onOwedChange?.(event.chatId);
+    }
+    return true;
+  }
+
+  /** An edit's fork or a side thread: held here only while its host is away; otherwise it goes straight on. */
+  private holdRequest(surfaceId: string, event: HeldRequest, hostId: string | undefined): boolean {
+    if (hostId === undefined || this.deps.isOnline(hostId)) return false;
+    const held = this.requests.get(event.chatId) ?? [];
+    if (!held.some((r) => r.event.localId === event.localId)) {
+      held.push({ event, surfaceId, queuedAt: this.now() });
+      this.requests.set(event.chatId, held);
+      this.save();
+      this.watchStalls();
       this.deps.onOwedChange?.(event.chatId);
     }
     return true;
@@ -220,9 +251,42 @@ export class ServerQueue {
    * not approvals), the next one to a chat with nothing running.
    */
   hostFactsChanged(chatId: string, hostId: string): void {
-    if (!this.hasWaiting(chatId) || !this.deps.isOnline(hostId)) return;
+    if (!this.deps.isOnline(hostId)) return;
+    this.flushRequests(chatId, hostId);
+    if (!this.hasWaiting(chatId)) return;
     if (this.asking(chatId)) this.handOver(chatId, hostId);
     else if (!this.busy(chatId) && !this.deps.hostCritical?.(hostId)) this.release(chatId, hostId);
+  }
+
+  /**
+   * The host stated what it holds for a chat. A message handed to it that the
+   * host neither acknowledged nor holds (running, about to start, owed or
+   * retrying) was dropped on the way: it is waiting here again.
+   */
+  hostSnapshot(chatId: string, hostId: string): void {
+    const facts = this.deps.chats.factsOf(chatId)?.host;
+    const items = this.queues.get(chatId);
+    const holds =
+      facts !== undefined &&
+      (facts.turns.length > 0 ||
+        facts.pending > 0 ||
+        facts.owed !== null ||
+        facts.retrying !== null);
+    if (!holds && items?.some((i) => i.sent)) {
+      for (const item of items) delete item.sent;
+      this.save();
+    }
+    this.hostFactsChanged(chatId, hostId);
+  }
+
+  /** Requests held for a host that is back go to it now, in order. */
+  private flushRequests(chatId: string, hostId: string): void {
+    const held = this.requests.get(chatId);
+    if (!held) return;
+    this.requests.delete(chatId);
+    this.save();
+    for (const r of held) this.deps.sendTo(hostId, r.surfaceId, r.event);
+    this.deps.onOwedChange?.(chatId);
   }
 
   /** A host's memory went critical or recovered: what waits for it goes when it can take it. */
@@ -274,6 +338,11 @@ export class ServerQueue {
   private stalled(): void {
     const stallMs = this.deps.stallMs ?? 180_000;
     let waiting = false;
+    for (const chatId of this.requests.keys()) {
+      const hostId = this.deps.chats.get(chatId)?.hostId;
+      if (hostId === undefined || !this.deps.isOnline(hostId)) this.expireAway(chatId);
+      waiting = true;
+    }
     for (const [chatId, items] of this.queues) {
       const next = items.find((i) => !i.sent);
       if (!next) continue;
@@ -306,8 +375,21 @@ export class ServerQueue {
   private expireAway(chatId: string): void {
     const items = this.queues.get(chatId) ?? [];
     const cutoff = this.now() - HELD_INPUT_MAX_AGE_MS;
+    const lateRequests = (this.requests.get(chatId) ?? []).filter((r) => r.queuedAt < cutoff);
+    if (lateRequests.length > 0) {
+      const kept = (this.requests.get(chatId) ?? []).filter((r) => !lateRequests.includes(r));
+      if (kept.length === 0) this.requests.delete(chatId);
+      else this.requests.set(chatId, kept);
+      for (const r of lateRequests) this.deps.expired?.(chatId, r.event, r.queuedAt);
+    }
     const late = items.filter((i) => !i.sent && i.queuedAt < cutoff);
-    if (late.length === 0) return;
+    if (late.length === 0) {
+      if (lateRequests.length > 0) {
+        this.save();
+        this.deps.onOwedChange?.(chatId);
+      }
+      return;
+    }
     const kept = items.filter((i) => !late.includes(i));
     if (kept.length === 0) this.queues.delete(chatId);
     else this.queues.set(chatId, kept);
@@ -326,6 +408,11 @@ export class ServerQueue {
 
   /** A host left the account: nothing waiting for it will be delivered. */
   dropHost(hostId: string): void {
+    for (const chatId of [...this.requests.keys()]) {
+      if (this.deps.chats.get(chatId)?.hostId !== hostId) continue;
+      this.requests.delete(chatId);
+      this.deps.onOwedChange?.(chatId);
+    }
     for (const [chatId, items] of [...this.queues]) {
       if (this.deps.chats.get(chatId)?.hostId !== hostId) continue;
       this.queues.delete(chatId);
@@ -481,6 +568,7 @@ export class ServerQueue {
   }
 
   private clear(chatId: string): void {
+    this.requests.delete(chatId);
     const items = this.queues.get(chatId);
     if (!items) return;
     this.queues.delete(chatId);
@@ -525,6 +613,7 @@ export class ServerQueue {
       const parsed = JSON.parse(readFileSync(this.path, 'utf8')) as Persisted;
       this.queues = new Map(Object.entries(parsed.queues ?? {}));
       this.seqs = new Map(Object.entries(parsed.seq ?? {}));
+      this.requests = new Map(Object.entries(parsed.requests ?? {}));
     } catch (err) {
       // NO FALLBACK: say so, then start empty rather than guess at a damaged file.
       this.deps.logger.warn({ err }, 'server-queue: could not read the queue; starting empty');
@@ -535,6 +624,7 @@ export class ServerQueue {
     if (this.path === null) return;
     const data: Persisted = {
       queues: Object.fromEntries(this.queues),
+      requests: Object.fromEntries(this.requests),
       seq: Object.fromEntries(this.seqs),
     };
     try {

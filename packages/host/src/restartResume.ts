@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { Logger } from 'pino';
-import type { TurnOutcome, WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { listTurnDirs, retireTurn, survivingTurn, turnDirFor } from './durableTurn.js';
 import type { DurableTurnConfig } from './durableTurn.js';
 import type { ChatMeta, MetaStore } from './meta.js';
@@ -19,9 +19,7 @@ import { clearAllPendingDecisions, readPendingDecisions } from './pendingDecisio
 export type PendingTurn = NonNullable<ChatMeta['pendingTurns']>[number];
 
 export interface OwedTurnPlace {
-  /** Position in the chat's owed list; 0 is the turn that was running. */
-  index: number;
-  /** The chat's log shows nothing settled the head: the restart really cut it off. */
+  /** The chat's log holds the turn open: the restart really cut it off. */
   cutOff: boolean;
 }
 
@@ -31,10 +29,10 @@ export interface RestartResumeHost {
   readonly metaStore: Pick<MetaStore, 'update' | 'pathFor'>;
   now(): number;
   emit(event: WireEvent): void;
-  /** A turn parked on credit stays parked, with the queue behind it, as before the restart. */
-  restoreCreditPark(chatId: string, recorded: PendingTurn[]): void;
+  /** A turn parked on credit stays parked, as before the restart. */
+  restoreCreditPark(chatId: string, turn: PendingTurn): void;
   /** The turn's runner survived: send it on verbatim; the turn reattaches by its id. */
-  reattachOwedTurn(chatId: string, turn: PendingTurn, localId: string, index: number): void;
+  reattachOwedTurn(chatId: string, turn: PendingTurn, localId: string): void;
   /** The turn is owed and was not reattached (its runner is gone, or it never had one). */
   owedTurnNotReattached(
     chatId: string,
@@ -44,13 +42,8 @@ export interface RestartResumeHost {
   ): void;
   /** This host is already running (or about to run) a turn for the chat. */
   turnUnderway(chatId: string): boolean;
-  /** The chat's log shows a turn the previous process never ended, and no owed record names it. */
-  cutOffWithoutOwedTurn(chatId: string): void;
-}
-
-export interface ResumeFacts {
-  lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>;
-  lastTurnLocalIdByChatId: Map<string, string | undefined>;
+  /** The chat's log holds a turn the previous process never ended. */
+  hasOpenTurn(chatId: string): boolean;
 }
 
 /**
@@ -64,14 +57,13 @@ export interface ResumeFacts {
 export function resumeAfterRestart(
   host: RestartResumeHost,
   metas: ChatMeta[],
-  facts: ResumeFacts,
   retireLeftovers: boolean,
 ): Set<string> {
   const reattached = new Set<string>();
   const config = host.durableTurns;
   const unclaimed = new Set(config ? listTurnDirs(config) : []);
   try {
-    for (const m of metas) resumeChat(host, m, facts, unclaimed, reattached);
+    for (const m of metas) resumeChat(host, m, unclaimed, reattached);
   } finally {
     if (retireLeftovers && config) retireOrphans(host, config, unclaimed);
   }
@@ -110,79 +102,44 @@ function clearOwed(host: RestartResumeHost, chatId: string): void {
 function resumeChat(
   host: RestartResumeHost,
   m: ChatMeta,
-  facts: ResumeFacts,
   unclaimed: Set<string>,
   reattached: Set<string>,
 ): void {
-  const recorded = m.pendingTurns;
-  if (!recorded || recorded.length === 0) {
-    // The one detector of a cut-off turn nothing owes: the log's unended turn.
-    if (facts.lastTurnOutcomeByChatId.get(m.chatId) === 'interrupted' && m.status !== 'deleted') {
-      host.cutOffWithoutOwedTurn(m.chatId);
-    }
-    return;
-  }
-  const head = recorded[0];
-  const waitingHead = head?.waitingFor;
-  if (waitingHead === 'credit') {
-    host.restoreCreditPark(m.chatId, recorded);
-    host.logger.info(
-      { chatId: m.chatId, turns: recorded.length },
-      'resume: credit-blocked turn remains parked; restart did not interrupt it',
+  // The host owes a chat at most one turn: the one that was running, or parked, or accepted
+  // and not yet started. A turn the log holds open that nothing owes is closed as Interrupted
+  // by the caller.
+  const recorded = m.pendingTurns ?? [];
+  const turn = recorded[0];
+  if (!turn) return;
+  if (recorded.length > 1) {
+    host.logger.error(
+      { chatId: m.chatId, dropped: recorded.length - 1 },
+      'resume: more than one owed turn was recorded; only the first is kept',
     );
-    return;
   }
-  const outcome = facts.lastTurnOutcomeByChatId.get(m.chatId);
-  // A turn parked for a transient-error retry (`waitingFor: 'retry'`) is owed
-  // like one cut off mid-query. A hold written without a reason whose attempt
-  // the log shows as `failed` is a legacy park: the restart did not interrupt it.
-  if (waitingHead === undefined && outcome === 'failed') {
-    clearOwed(host, m.chatId);
+  if (turn.waitingFor === 'credit') {
+    host.restoreCreditPark(m.chatId, turn);
     host.logger.info(
       { chatId: m.chatId },
-      'resume: legacy failed turn left failed; restart did not interrupt it',
+      'resume: credit-blocked turn remains parked; restart did not interrupt it',
     );
     return;
   }
   if (m.status === 'deleted') {
     clearOwed(host, m.chatId);
     host.logger.info(
-      { chatId: m.chatId, turns: recorded.length },
-      'resume: chat was deleted while running; dropping its interrupted turns',
+      { chatId: m.chatId },
+      'resume: chat was deleted while running; dropping its interrupted turn',
     );
     return;
   }
 
-  // The log showing `completed`/`stopped` makes the head a stale record only
-  // when the head IS the turn that settled (meta.json's clearing rewrite lost a
-  // race with the log's turn.end). When the rewrite won and a later crash caught
-  // the chat between that turn and the one queued behind it, the head is the
-  // queued turn and is still owed. No recorded id for the settled turn: read it
-  // as the stale head.
-  const settledLocalId = facts.lastTurnLocalIdByChatId.get(m.chatId);
-  const settledTerminally = outcome === 'completed' || outcome === 'stopped';
-  const headAlreadySettled =
-    settledTerminally && (settledLocalId === undefined || head?.localId === settledLocalId);
-  const pending = headAlreadySettled ? recorded.slice(1) : recorded;
-  if (headAlreadySettled) {
-    host.logger.info(
-      { chatId: m.chatId, outcome },
-      'resume: the recorded head turn already settled per the chat log; dropping the stale resend',
-    );
-  }
-
-  // The head turn may still be running under its runner. Then it is carried on,
-  // not cut off, and the one id on its owed record and its directory says so.
-  const owedHead = pending[0];
+  // The turn may still be running under its runner. Then it is carried on, not
+  // cut off, and the one id on its owed record and its directory says so.
   let reattach = false;
-  if (
-    host.durableTurns &&
-    owedHead?.localId !== undefined &&
-    !headAlreadySettled &&
-    waitingHead !== 'retry'
-  ) {
+  if (host.durableTurns && turn.localId !== undefined && turn.waitingFor !== 'retry') {
     try {
-      const survivor = survivingTurn(host.durableTurns, m.chatId, owedHead.localId);
+      const survivor = survivingTurn(host.durableTurns, m.chatId, turn.localId);
       if (survivor) {
         unclaimed.delete(m.chatId);
         reattach = true;
@@ -208,15 +165,11 @@ function resumeChat(
   }
 
   // A reattached turn is still owed under the same record, so the record is left
-  // exactly as it is. Otherwise the marker is cleared BEFORE re-sending: each
+  // exactly as it is. Otherwise the marker is cleared BEFORE re-sending: the
   // resumed turn re-persists itself as it starts, so a second interruption is
   // still caught, while a turn that takes the host down is not retried forever.
   if (!reattach) clearOwed(host, m.chatId);
-  if (pending.length === 0) return;
-  host.logger.info(
-    { chatId: m.chatId, turns: pending.length },
-    'resume: re-sending turns interrupted by the previous host',
-  );
+  host.logger.info({ chatId: m.chatId }, 'resume: carrying on the turn the previous host owed');
 
   // A question or permission the cut-off turn was blocked on died with its
   // process (spec/12 § Continue): clear the record and tell the server it is
@@ -233,13 +186,10 @@ function resumeChat(
   }
   clearAllPendingDecisions(chatDir);
 
-  // Issued in one synchronous pass: a resend sets the chat's pump guard before
-  // its first await, so the later turns queue behind the first, in order.
-  const cutOff = !settledTerminally && waitingHead !== 'retry' && !reattach;
-  for (const [index, turn] of pending.entries()) {
-    const localId = turn.localId ?? randomUUID();
-    if (reattach) host.reattachOwedTurn(m.chatId, turn, localId, index);
-    else
-      host.owedTurnNotReattached(m.chatId, turn, localId, { index, cutOff: index === 0 && cutOff });
-  }
+  const localId = turn.localId ?? randomUUID();
+  if (reattach) host.reattachOwedTurn(m.chatId, turn, localId);
+  else
+    host.owedTurnNotReattached(m.chatId, turn, localId, {
+      cutOff: turn.waitingFor !== 'retry' && host.hasOpenTurn(m.chatId),
+    });
 }

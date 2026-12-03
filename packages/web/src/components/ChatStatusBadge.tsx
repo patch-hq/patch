@@ -53,6 +53,9 @@ export function ChatStatusBadge({
 export function badgeDetail(badge: DisplayBadge, row: ChatRow): string | null {
   const status = row.chatStatus;
   if (badge === 'errored') return status?.message ?? null;
+  if (status?.reason === 'retrying' && status.resetsAt !== undefined) {
+    return `Retrying at ${formatWhen(status.resetsAt)}`;
+  }
   if (badge === 'paused' && status?.resetsAt !== undefined) {
     return `Paused until ${formatWhen(status.resetsAt)}`;
   }

@@ -99,20 +99,18 @@ describe('deriveStatus with account states', () => {
     });
   });
 
-  test('a failed turn on a limited account stops as a limit, never as out of credit', () => {
+  test('a failed turn on a limited account reads as the failure it was: a limit is only what the host owes', () => {
     const failed = facts({
       accountId: 'acp1',
       failed: { code: 'sdk_error', message: 'Gemini CLI: 429 quota' },
     });
-    expect(deriveStatus(failed, false, lookup({ acp1: { state: 'limited' } }))).toEqual({
-      state: 'failed',
-      reason: 'limit_no_reset',
-      message: 'Gemini CLI: 429 quota',
-      accountId: 'acp1',
-    });
     expect(
       deriveStatus(failed, false, lookup({ acp1: { state: 'limited', until: 9_000 } })),
-    ).toMatchObject({ state: 'failed', reason: 'limited', resetsAt: 9_000 });
+    ).toEqual({
+      state: 'failed',
+      reason: 'sdk_error',
+      message: 'Gemini CLI: 429 quota',
+    });
   });
 
   test('a failed turn on a signed-out or spent account stops and asks', () => {
@@ -241,7 +239,7 @@ describe('ChatRegistry: a turn owed on a limit', () => {
 
   test('an overload backoff is a transient retry: running, not paused', () => {
     const { reg } = make();
-    reg.observe(snapshot({ retrying: true, failed: { code: 'overloaded', message: 'busy' } }));
+    reg.observe(snapshot({ retrying: {}, failed: { code: 'overloaded', message: 'busy' } }));
     expect(reg.get('c1')?.chatStatus?.state).toBe('running');
   });
 

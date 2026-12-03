@@ -8,7 +8,7 @@
 // (`pendingTurns`), and `hydrate` puts it back.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import pino from 'pino';
@@ -164,14 +164,11 @@ describe('resuming turns a host restart interrupted', () => {
     expect(pendingOf(metaStore, chatId)).toEqual([]);
   });
 
-  // live: a restart sometimes seemed to reprompt a conversation that had
-  // already finished. The log's own `turn.end` is fsynced durably the moment
-  // the turn settles, but `persistPendingTurns` — the meta.json rewrite that
-  // would clear the now-stale head entry — is a SEPARATE write straight after
-  // it, with nothing atomic tying the two together. A process killed in that
-  // gap (a hard kill, not the graceful path above) leaves the log correctly
-  // showing the turn as `completed` while meta.json still calls it owed.
-  it('does not resend a pendingTurns head the chat log already shows settled', async () => {
+  // A restart used to reprompt a conversation that had already finished: the log's
+  // turn.end and the meta.json rewrite clearing the owed record were two writes, in
+  // that order. The record is now cleared first, so a kill between them leaves the
+  // turn open in the log with nothing owing it, and the chat reads Interrupted.
+  it('a turn nothing owes any more but the log never ended reads Interrupted, and is not resent', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const { daemon, metaStore } = hostOver(home, g.backend);
@@ -179,30 +176,21 @@ describe('resuming turns a host restart interrupted', () => {
 
     void daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
-    g.releaseNext();
-    await tick();
-    // The turn genuinely completed — nothing owed, exactly like any other
-    // settled turn.
-    expect(pendingOf(metaStore, chatId)).toEqual([]);
-
-    // Simulate the exact race: a process killed between the log's own
-    // turn.end (already durable) and the meta.json rewrite that would have
-    // cleared this. Force the stale head back the way that kill would leave it.
-    metaStore.update(chatId, (m) => ({
-      ...m,
-      pendingTurns: [{ message: 'running', localId: 'L1', retryOfSeq: 2 }],
-    }));
+    // The kill lands after the record is cleared and before the turn's end is written.
+    metaStore.update(chatId, (m) => ({ ...m, pendingTurns: [] }));
+    // The live list a running host keeps already names the chat.
+    writeFileSync(
+      join(dirname(dirname(dirname(metaStore.pathFor('_')))), 'live-chats.json'),
+      JSON.stringify({ chats: [chatId] }),
+    );
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
     second.daemon.hydrate();
     await tick();
 
-    // The chat's own transcript already has this turn's full reply — resending
-    // it as "Carry on" would reprompt a finished conversation, so nothing goes
-    // out, and the stale marker is cleared rather than repeatedly retried.
     expect(g2.prompts).toEqual([]);
-    expect(pendingOf(second.metaStore, chatId)).toEqual([]);
+    expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true, turns: [] });
   });
 
   // live (2026-10-15, "Mac Host Offline Issues", stuck 68 minutes): the

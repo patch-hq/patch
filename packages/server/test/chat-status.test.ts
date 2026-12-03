@@ -84,11 +84,7 @@ describe('deriveStatus: every status from its facts', () => {
       'paused',
     ],
     ['a turn about to start', facts({ pending: 1 }), 'running'],
-    [
-      'a retry scheduled',
-      facts({ retrying: true, failed: { code: 'x', message: 'y' } }),
-      'running',
-    ],
+    ['a retry scheduled', facts({ retrying: {}, failed: { code: 'x', message: 'y' } }), 'running'],
     [
       'a signed-out account',
       facts({ failed: { code: 'claude_oauth_missing', message: 'm' } }),
@@ -97,6 +93,14 @@ describe('deriveStatus: every status from its facts', () => {
     ['a failed turn', facts({ failed: { code: 'sdk_error', message: 'boom' } }), 'failed'],
   ] as const)('%s → %s', (_name, f, expected) => {
     expect(deriveStatus(f).state).toBe(expected);
+  });
+
+  test('a timed retry reads running with the reason retrying and when it goes round again', () => {
+    expect(deriveStatus(facts({ retrying: { resumeAt: 9_000 } }))).toEqual({
+      state: 'running',
+      reason: 'retrying',
+      resetsAt: 9_000,
+    });
   });
 
   test('work the server owes keeps a chat running between turns', () => {

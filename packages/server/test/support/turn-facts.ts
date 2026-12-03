@@ -13,7 +13,7 @@ const restFacts = (chatId: string): HostChatFacts => ({
   requests: [],
   pending: 0,
   owed: null,
-  retrying: false,
+  retrying: null,
   interrupted: false,
   declaredQuestion: false,
   toolSince: null,

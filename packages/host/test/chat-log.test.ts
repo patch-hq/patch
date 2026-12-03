@@ -307,7 +307,7 @@ describe('ChatLog', () => {
     expect(makeLog(home).hydrate('h', 0).nextSeq).toBe(40);
   });
 
-  it('closes a turn a dead process left open as interrupted', () => {
+  it('leaves a turn a dead process left open for the caller to close as interrupted', () => {
     const home = tmp('chatlog-open-');
     const log = makeLog(home);
     log.beginTurn('o', 'turn-1');
@@ -318,14 +318,16 @@ describe('ChatLog', () => {
     );
     appendEvent(log, 'o', msg('o', log.allocate('o', 0, 'o-b0'), 'half way'));
     // no turn.end — the process died
-    const r = makeLog(home).hydrate('o', 0);
-    expect(r.interruptedTurnId).toBe('turn-1');
+    const reopened = makeLog(home);
+    reopened.hydrate('o', 0);
+    expect(reopened.openTurns('o')).toEqual([{ turnId: 'turn-1', branchId: 'o-b0' }]);
+    reopened.closeInterrupted('o', reopened.openTurns('o')[0]!);
     const last = lines(home, 'o').at(-1)!;
     expect(last.rec).toEqual({ k: 'turn.end', outcome: 'interrupted' });
     expect(last.turnId).toBe('turn-1');
   });
 
-  it('closes every turn left open, branches running side by side included', () => {
+  it('leaves every turn open, branches running side by side included, and closes each as interrupted on request', () => {
     const home = tmp('chatlog-open-many-');
     const log = makeLog(home);
     const start = (turnId: string, branchId: string) =>
@@ -342,16 +344,18 @@ describe('ChatLog', () => {
     start('t1', 'm-b0');
     start('t2', 'm-b1');
     // no ends — the process died
-    const r = makeLog(home).hydrate('m', 0);
+    const reopened = makeLog(home);
+    reopened.hydrate('m', 0);
+    for (const turn of reopened.openTurns('m')) reopened.closeInterrupted('m', turn);
     const ended = lines(home, 'm')
       .filter((l) => l.rec.k === 'turn.end' && l.rec.outcome === 'interrupted')
       .map((l) => l.turnId)
       .sort();
     expect(ended).toEqual(['t1', 't2']);
-    expect(r.interruptedTurnId).toBe('t2');
     // a second load finds nothing left open
-    const again = makeLog(home).hydrate('m', 0);
-    expect(again.interruptedTurnId).toBeNull();
+    const again = makeLog(home);
+    again.hydrate('m', 0);
+    expect(again.openTurns('m')).toEqual([]);
   });
 
   it('stores a large or image-carrying tool result as a content-addressed blob and reads it back', () => {

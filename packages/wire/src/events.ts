@@ -1770,8 +1770,8 @@ export const HostChatFacts = z
     pending: z.number().int().nonnegative(),
     /** The limit a turn owed on it met; null when no turn is owed. */
     owed: OwedLimit.nullable(),
-    /** Another attempt is scheduled for a turn that met a transient error. */
-    retrying: z.boolean(),
+    /** Another attempt is scheduled for a turn that met a transient error; `resumeAt` is when, once it is timed. */
+    retrying: z.object({ resumeAt: z.number().int().optional() }).strict().nullable(),
     /** The last turn was cut off by its machine going down and nothing has continued it. */
     interrupted: z.boolean(),
     /** The agent declared it is blocked on the user. */

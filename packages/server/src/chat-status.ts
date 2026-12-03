@@ -27,7 +27,7 @@ export const AT_REST: HostFacts = {
   requests: [],
   pending: 0,
   owed: null,
-  retrying: false,
+  retrying: null,
   interrupted: false,
   declaredQuestion: false,
   toolSince: null,
@@ -178,7 +178,14 @@ export function deriveStatus(
   if (facts.heldExpired !== null) {
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
   }
-  if (owed || host.retrying || host.pending > 0) return { state: 'running' };
+  if (host.retrying) {
+    return {
+      state: 'running',
+      reason: 'retrying',
+      ...(host.retrying.resumeAt !== undefined ? { resetsAt: host.retrying.resumeAt } : {}),
+    };
+  }
+  if (owed || host.pending > 0) return { state: 'running' };
   if (host.owed) {
     const accountId = host.owed.accountId ?? host.accountId ?? undefined;
     const limit = { ...host.owed, ...(accountId !== undefined ? { accountId } : {}) };
@@ -208,17 +215,6 @@ export function deriveStatus(
         state: 'failed',
         reason: 'out_of_credit',
         message: account.message,
-        accountId: accountId!,
-      };
-    }
-    if (account?.state === 'limited') {
-      // A limit nobody parked (an ACP agent's states no reset): it stopped as a
-      // limit, in the provider's words, never as out of credit.
-      return {
-        state: 'failed',
-        reason: account.until !== undefined ? 'limited' : 'limit_no_reset',
-        ...(err ? { message: err.message } : {}),
-        ...(account.until !== undefined ? { resetsAt: account.until } : {}),
         accountId: accountId!,
       };
     }

@@ -58,7 +58,7 @@ describe('ServerQueue', () => {
       logger,
       ...extra,
     });
-    chats.onHostFacts((chatId, hostId) => queue.hostFactsChanged(chatId, hostId));
+    chats.onHostFacts((chatId, hostId) => queue.hostSnapshot(chatId, hostId));
     chats.setOwedWork((chatId) => queue.owes(chatId));
     return queue;
   };
@@ -211,6 +211,53 @@ describe('ServerQueue', () => {
       q.stop();
     });
 
+    test('holds an edit or a side thread for the host and sends it when the host is back', () => {
+      const q = make();
+      hostFrame(q, state('idle'));
+      online = false;
+      const fork = {
+        type: 'chat.fork_request',
+        chatId: 'c1',
+        seq: 3,
+        message: 'edited',
+        localId: 'E1',
+      } as never;
+      expect(q.enqueue('srf-1', fork)).toBe(true);
+      expect(q.owes('c1')).toBe(true);
+      chats.markHostAway('d1', 'offline');
+      expect(chats.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
+      online = true;
+      chats.observe(hostSnapshot('c1', {}, 'd1'));
+      expect(sent.map((x) => x.event.type)).toEqual(['chat.fork_request']);
+      expect(q.owes('c1')).toBe(false);
+    });
+
+    test('lets an edit through at once when the host is here', () => {
+      const q = make();
+      hostFrame(q, state('idle'));
+      expect(q.enqueue('srf-1', { type: 'chat.side_request', chatId: 'c1' } as never)).toBe(false);
+    });
+
+    test('expires a held edit like a held message', () => {
+      const expired = expiredWith();
+      let now = 1_000;
+      const q = make({ now: () => now, expired: (c, e, h) => expired.push([c, e.message, h]) });
+      hostFrame(q, state('idle'));
+      online = false;
+      q.enqueue('srf-1', {
+        type: 'chat.fork_request',
+        chatId: 'c1',
+        seq: 3,
+        message: 'edited',
+        localId: 'E1',
+      } as never);
+      now += HELD_INPUT_MAX_AGE_MS + 1;
+      (q as unknown as { stalled(): void }).stalled();
+      expect(expired).toEqual([['c1', 'edited', 1_000]]);
+      expect(q.owes('c1')).toBe(false);
+      q.stop();
+    });
+
     test('forgets what waited for a host that left the account', () => {
       const q = make();
       hostFrame(q, state('idle'));
@@ -220,6 +267,25 @@ describe('ServerQueue', () => {
       expect(q.owes('c1')).toBe(false);
       expect(injected.at(-1)).toMatchObject({ type: 'chat.dequeued', reason: 'cancelled' });
     });
+  });
+
+  test('a message the host neither acknowledged nor holds is taken back and sent again', () => {
+    const q = make();
+    hostFrame(q, state('idle'));
+    q.enqueue('srf-1', input('L1'));
+    expect(ids()).toEqual(['L1']);
+    // The host speaks for the chat and holds nothing: it dropped the message.
+    chats.observe(hostSnapshot('c1', {}, 'd1'));
+    expect(ids()).toEqual(['L1', 'L1']);
+  });
+
+  test('a message the host holds as a turn, owed or retrying stays in flight', () => {
+    const q = make();
+    hostFrame(q, state('idle'));
+    q.enqueue('srf-1', input('L1'));
+    chats.observe(hostSnapshot('c1', { pending: 1 }, 'd1'));
+    chats.observe(hostSnapshot('c1', { retrying: {} }, 'd1'));
+    expect(ids()).toEqual(['L1']);
   });
 
   test('a redelivered message is acknowledged again and held once', () => {
@@ -361,6 +427,7 @@ describe('ServerQueue', () => {
     expect(ids()).toEqual(['L1']);
     ack(q, 'L1');
     hostFrame(q, state('running'));
+    ack(q, 'G1');
     hostFrame(q, state('idle'));
     expect(ids()).toEqual(['L1', 'G1']);
   });
@@ -528,7 +595,7 @@ describe('ServerQueue', () => {
           requests: [{ id: 'r1', question }],
           pending: 0,
           owed: null,
-          retrying: false,
+          retrying: null,
           interrupted: false,
           declaredQuestion: false,
           toolSince: null,
