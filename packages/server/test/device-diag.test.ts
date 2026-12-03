@@ -38,6 +38,21 @@ describe('device diagnostics broker', () => {
     expect(d.result('dev-a', chunk({ more: false }))).toBe(false);
   });
 
+  it('sends a clip ahead of its command in chunks that fit the device frame, the last saying so', async () => {
+    const frames: DeviceDiagFrame[] = [];
+    const d = new DeviceDiag({ send: (_id, f) => (frames.push(f), true) });
+    const clip = Buffer.alloc(4000, 7);
+    void d.run('dev-a', 'inject both -6', clip).catch(() => undefined);
+    expect(frames.map((f) => [f.command, f.more])).toEqual([
+      ['inject both -6', true],
+      ['inject both -6', true],
+      ['inject both -6', false],
+    ]);
+    expect(Buffer.concat(frames.map((f) => Buffer.from(f.audio!, 'base64')))).toEqual(clip);
+    for (const f of frames) expect(JSON.stringify(f).length).toBeLessThan(4096);
+    expect(diagTimeoutMs('inject both', 32_000)).toBe(21_000);
+  });
+
   it('a failed chunk fails the answer', async () => {
     let requestId = '';
     const d = new DeviceDiag({ send: (_id, f) => ((requestId = f.requestId), true) });
