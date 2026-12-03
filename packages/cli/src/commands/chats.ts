@@ -323,6 +323,21 @@ export function registerChatsCommands(program: Command): void {
     });
 
   chats
+    .command('continue <id>')
+    .description('Continue a chat whose turn was cut off, with one visible "Continue" message')
+    .option('--json', 'JSON output')
+    .action(async (rawId: string, opts: CommonOpts) => {
+      await run(opts, async () => {
+        const t = getTransport(opts);
+        const id = await resolveChatId(t, rawId);
+        const path = pickPath(t, `/chats/${id}/continue-turn`, `/api/chats/${id}/continue-turn`);
+        const res = await t.post<{ ok: true; continued: boolean }>(path);
+        if (opts.json) emitJson(res);
+        else emitText(res.continued ? 'continued' : 'not interrupted');
+      });
+    });
+
+  chats
     .command('archive <id>')
     .description('Archive a chat (or unarchive with --archived false)')
     .option('--archived <bool>', 'true|false', 'true')
