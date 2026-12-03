@@ -97,6 +97,8 @@ export async function startServer(
   app.addHook('onClose', async () => stopLoopLag());
   let stopMirror: (() => void) | undefined;
   app.addHook('onClose', async () => stopMirror?.());
+  let stopFirmwareWatch: (() => void) | undefined;
+  app.addHook('onClose', async () => stopFirmwareWatch?.());
   const fd = activatedFd();
   try {
     if (fd !== undefined) {
@@ -162,13 +164,12 @@ export async function startServer(
       : {}),
   });
   // A new voice-device firmware release is announced to connected devices at once.
-  const stopFirmwareWatch = startFirmwareWatch({
+  stopFirmwareWatch = startFirmwareWatch({
     stateFile: firmwareStateFile(config.dataDir),
     nudge: () => checkVoiceFirmware(),
     log: (msg) => app.log.info(msg),
     logError: (msg) => app.log.error(msg),
   });
-  app.addHook('onClose', async () => stopFirmwareWatch());
   // systemd stops the unit with SIGTERM, which would kill the process with every
   // socket still open: hosts and surfaces would see a bare drop instead of the
   // going-away notice. Closing the app sends it first (app.ts preClose).
