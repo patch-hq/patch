@@ -43,8 +43,6 @@ function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
     lastUpdated: Date.now(),
     jobId: null,
     model: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
     ...overrides,
   } as ChatRow;
 }

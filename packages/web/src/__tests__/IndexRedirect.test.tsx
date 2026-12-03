@@ -38,8 +38,6 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     jobId: null,
     model: null,
     effort: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
     ...overrides,
   };
 }

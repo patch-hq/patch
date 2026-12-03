@@ -72,8 +72,6 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     lastSeq: 0,
     jobId: null,
     model: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
     snoozedUntil: null,
     effort: null,
     ...overrides,

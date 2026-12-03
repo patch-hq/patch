@@ -71,8 +71,6 @@ function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
     jobId: null,
     model: null,
     effort: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
     ...overrides,
   };
   // Most of this suite's fixtures only ever set `lastUpdated` — mirroring it

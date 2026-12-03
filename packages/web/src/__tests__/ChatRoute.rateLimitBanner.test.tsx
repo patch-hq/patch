@@ -1,6 +1,5 @@
-// Task 1 & 2: auto-resume once limit has reset — the RateLimitBanner shows
-// different text for a rate-limit vs an overloaded (529) pause. Absent or null
-// rateLimitResumingAt → no banner.
+// The limit bubble reads the chat's status limit (`chatStatus.limit`); a chat
+// whose status carries none shows no bubble.
 
 import { setModelCatalog, resetModelCatalog } from '../lib/models';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -46,11 +45,17 @@ vi.mock('../api/rest.js', async (importOriginal) => ({
 
 const RESUME_AT = new Date('2026-08-19T14:30:00.000Z').getTime();
 
-function seed(
-  rateLimitResumingAt: number | null,
-  resumeKind: 'rate_limit' | 'overloaded' | null = null,
-  limitBlock: import('../stores/types.js').ChatRow['limitBlock'] = null,
-): void {
+function seed(resumeAt: number | null, block: Partial<import('@patch/wire').OwedLimit> = {}): void {
+  const limit =
+    resumeAt === null
+      ? undefined
+      : {
+          scope: 'unknown',
+          message: '',
+          next: 'resume_at_reset' as const,
+          resumeAt,
+          ...block,
+        };
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -58,7 +63,7 @@ function seed(
       permissionMode: 'bypassPermissions' as const,
       name: 'test chat',
       folder: '/tmp/foo',
-      chatStatus: { state: 'idle', since: 0 },
+      chatStatus: limit ? { state: 'paused', since: 0, limit } : { state: 'idle', since: 0 },
       status: 'active',
       pinned: false,
       pinnedAt: null,
@@ -66,9 +71,6 @@ function seed(
       lastUpdated: 0,
       goal: null,
       reminder: null,
-      rateLimitResumingAt,
-      resumeKind,
-      limitBlock,
     },
   ]);
 }
@@ -98,44 +100,30 @@ describe('ChatRoute — the limit bubble', () => {
     setActiveWs(null);
   });
 
-  it('shows nothing when rateLimitResumingAt is null', () => {
+  it('shows nothing when there is no limit', () => {
     seed(null);
     renderChat();
     expect(screen.queryByTestId('rate-limit-bar')).toBeNull();
   });
 
   it('tells you which limit and how long, in a sentence', () => {
-    seed(RESUME_AT, 'rate_limit');
+    seed(RESUME_AT);
     renderChat();
     expect(screen.getByTestId('rate-limit-headline').textContent).toMatch(/usage limit/i);
     expect(screen.getByTestId('rate-limit-countdown').textContent?.trim()).not.toBe('');
   });
 
-  it('reads the same on an older host that sends no resumeKind', () => {
-    seed(RESUME_AT, null);
-    renderChat();
-    expect(screen.getByTestId('rate-limit-headline').textContent).toMatch(/usage limit/i);
-    expect(screen.getByTestId('rate-limit-bar').textContent).not.toMatch(/busy/i);
-  });
-
-  it('a 529 overload is a different sentence — nobody reached a limit', () => {
-    seed(RESUME_AT, 'overloaded');
-    renderChat();
-    expect(screen.getByTestId('rate-limit-headline').textContent).toMatch(/busy/i);
-    expect(screen.getByTestId('rate-limit-bar').textContent).not.toMatch(/reached your/i);
-  });
-
   // It is a message about the turn you sent, so it belongs under that turn —
   // not in the stack of permanent-looking strips above the transcript.
   it('sits inside the transcript, not in the banner stack', () => {
-    seed(RESUME_AT, 'rate_limit');
+    seed(RESUME_AT);
     renderChat();
     const stream = screen.getByTestId('chat-stream');
     expect(stream.contains(screen.getByTestId('rate-limit-bar'))).toBe(true);
   });
 
   it('has no model picker and no Try now — a model change cannot escape the limit', () => {
-    seed(RESUME_AT, 'rate_limit', { scope: 'session', resetsAt: Date.now() + 60_000 });
+    seed(RESUME_AT, { scope: 'session', resetsAt: Date.now() + 60_000 });
     renderChat();
     expect(screen.queryByTestId('rate-limit-change-model')).toBeNull();
     expect(screen.queryByTestId('rate-limit-retry')).toBeNull();
@@ -162,7 +150,7 @@ describe('ChatRoute — the limit bubble', () => {
     }): WireEvent[] {
       const sent: WireEvent[] = [];
       setActiveWs({ send: (e: WireEvent) => void sent.push(e) } as never);
-      seed(opts.resetsAt, 'rate_limit', {
+      seed(opts.resetsAt, {
         scope: 'session',
         accountId: 'a1',
         accountLabel: 'Work',
@@ -335,18 +323,12 @@ describe('ChatRoute — the limit bubble', () => {
     });
   });
 
-  it('a 529 overload keeps its own heading', () => {
-    seed(RESUME_AT, 'overloaded');
-    renderChat();
-    expect(screen.getByTestId('rate-limit-headline')).toHaveTextContent(/busy/i);
-  });
-
-  it('disappears when rateLimitResumingAt is cleared via chat.state', () => {
-    seed(RESUME_AT, 'rate_limit');
+  it('disappears when the chat reports a turn running', () => {
+    seed(RESUME_AT);
     renderChat();
     expect(screen.getByTestId('rate-limit-bar')).toBeInTheDocument();
 
-    // Simulate the host clearing rateLimitResumingAt (timer fired, retry sent).
+    // Simulate the host reporting the turn running (timer fired, retry sent).
     act(() => {
       useChatStore.getState().applyEvent({
         type: 'chat.state',
@@ -356,7 +338,6 @@ describe('ChatRoute — the limit bubble', () => {
         folder: '/tmp/foo',
         lastUpdated: 1,
         permissionMode: 'bypassPermissions' as const,
-        rateLimitResumingAt: null,
       });
     });
     expect(screen.queryByTestId('rate-limit-bar')).toBeNull();

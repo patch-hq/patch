@@ -11,7 +11,7 @@ import {
   harnessForModel,
   LIMIT_BEHAVIOUR_LABELS,
   LimitBehaviour,
-  type ChatStateEvent,
+  type LimitNext,
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -38,16 +38,15 @@ function capitalise(s: string): string {
 
 export function RateLimitCard({ row }: { row: ChatRow }): JSX.Element | null {
   // The body holds hooks that fetch; a chat with no limit must not run them.
-  if (!row.rateLimitResumingAt && !row.limitBlock && row.creditReturned !== true) return null;
+  if (!row.chatStatus?.limit) return null;
   return <RateLimitCardBody row={row} />;
 }
 
 function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
-  const resumingAt = row.rateLimitResumingAt;
-  const block = row.limitBlock ?? null;
+  const block = row.chatStatus?.limit ?? null;
   const behaviour = usePreferencesStore((s) => s.preferences.limitBehaviour);
-  const limitNext = row.limitNext ?? null;
-  const creditReturned = row.creditReturned === true;
+  const limitNext = block?.next ?? null;
+  const creditReturned = block?.creditReturned === true;
   const shared = usePreferencesStore((s) => s.shared);
   const navigate = useNavigate();
   const hosts = usePresenceStore((s) => s.hosts);
@@ -55,7 +54,7 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
 
   // Nothing said when nothing stated a reset — an invented one reads as a
   // promise the limit has not made. Epoch 0 is not a stated reset.
-  const rawResetsAt = block?.resetsAt ?? resumingAt ?? null;
+  const rawResetsAt = block?.resetsAt ?? block?.resumeAt ?? null;
   const resetsAt = rawResetsAt !== null && rawResetsAt > 0 ? rawResetsAt : null;
 
   const [now, setNow] = useState(() => Date.now());
@@ -66,7 +65,6 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
   }, [resetsAt]);
 
   const pastReset = resetsAt !== null && resetsAt <= now;
-  const isOverload = row.resumeKind === 'overloaded';
   const providerId = harnessForModel(row.model);
   const controls = limitControls({
     now,
@@ -79,22 +77,20 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
     creditReturned,
   });
 
-  const limitName = capitalise(LIMIT_NAME[block?.scope ?? 'unknown']);
+  const limitName = capitalise(
+    (LIMIT_NAME as Record<string, string>)[block?.scope ?? 'unknown'] ?? LIMIT_NAME.unknown,
+  );
   const account = block?.accountLabel ? ` · ${block.accountLabel}` : '';
   const heading = creditReturned
     ? `Credit available again${account}`
-    : isOverload
-      ? 'Claude is busy right now'
-      : `${limitName}${pastReset ? ' reset' : ''}${account}`;
+    : `${limitName}${pastReset ? ' reset' : ''}${account}`;
   const sendLabel = creditReturned || limitNext === 'ask' ? 'Continue' : 'Send';
   // With one account there is no "next account": say what is true instead,
   // and offer to add one.
   const noNextAccount = limitNext === 'other_account' && controls.onlyAccount;
-  const nextLine = isOverload
-    ? null
-    : noNextAccount
-      ? 'This is your only account. Add another to carry on now, or wait for the reset.'
-      : limitNextText(limitNext, creditReturned);
+  const nextLine = noNextAccount
+    ? 'This is your only account. Add another to carry on now, or wait for the reset.'
+    : limitNextText(limitNext, creditReturned);
 
   const send = (): void => {
     getActiveWs()?.send({ type: 'chat.resume_now_request', chatId: row.chatId });
@@ -265,10 +261,7 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
 }
 
 /** What happens next, in one line, for a paused chat (spec/12 § A usage or rate limit). */
-export function limitNextText(
-  next: ChatStateEvent['limitNext'] | null,
-  creditReturned: boolean,
-): string | null {
+export function limitNextText(next: LimitNext | null, creditReturned: boolean): string | null {
   if (creditReturned) return 'Continue sends the message again.';
   switch (next) {
     case 'resume_at_reset':

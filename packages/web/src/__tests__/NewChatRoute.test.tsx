@@ -100,8 +100,6 @@ function makeRow(
     lastSeq: 0,
     jobId,
     model,
-    rateLimitResumingAt: null,
-    resumeKind: null,
   };
 }
 

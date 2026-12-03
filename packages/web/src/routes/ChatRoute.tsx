@@ -2301,7 +2301,7 @@ export function ChatRoute({
   // failure that carry the same news in the provider's words are not drawn
   // under it. Only the trailing run is affected: an older failure further up
   // the transcript is history and stays.
-  const limitCardUp = Boolean(row && (row.rateLimitResumingAt || row.limitBlock));
+  const limitCardUp = Boolean(row?.chatStatus?.limit);
   let limitTailStart = timeline.length;
   if (limitCardUp) {
     while (limitTailStart > 0) {

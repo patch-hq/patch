@@ -45,8 +45,6 @@ function row(i: number): ChatRow {
     jobId: null,
     model: null,
     effort: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
   } as unknown as ChatRow;
 }
 

@@ -53,8 +53,6 @@ function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow 
     lastSeq: 5,
     jobId: null,
     model: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
   };
   return badge === 'working'
     ? { ...base, chatStatus: { state: 'running', since: 0 } }

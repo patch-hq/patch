@@ -221,8 +221,6 @@ interface ChatState {
         | 'jobId'
         | 'model'
         | 'effort'
-        | 'rateLimitResumingAt'
-        | 'resumeKind'
         | 'lastUserActivity'
         | 'createdAt'
       > & {
@@ -255,8 +253,6 @@ interface ChatState {
         model?: string | null;
         // Same reason as model: omitting it preserves the known effort.
         effort?: EffortLevel | null;
-        rateLimitResumingAt?: number | null;
-        resumeKind?: 'rate_limit' | 'overloaded' | null;
         // Optional: an older server predates the field. Store-side merge falls
         // back to the existing value, then to `lastUpdated` (spec/14 § Sidebar
         // ordering).
@@ -312,8 +308,6 @@ interface ChatState {
         | 'jobId'
         | 'model'
         | 'effort'
-        | 'rateLimitResumingAt'
-        | 'resumeKind'
         | 'lastUserActivity'
         | 'createdAt'
       > & {
@@ -348,8 +342,6 @@ interface ChatState {
         model?: string | null;
         // Same reason: omitting it preserves the known effort.
         effort?: EffortLevel | null;
-        rateLimitResumingAt?: number | null;
-        resumeKind?: 'rate_limit' | 'overloaded' | null;
         // Optional: an older server predates the field. Store-side merge falls
         // back to the existing value, then to `lastUpdated` (spec/14 § Sidebar
         // ordering).
@@ -1048,13 +1040,6 @@ function emptyRow(chatId: string, folder: string): ChatRow {
     // until then, and also correct forever for a chat with no override or one
     // on the Codex backend.
     effort: null,
-    // `null` until a rate-limit auto-resume is scheduled; cleared when it fires
-    // or is cancelled (host's `rateLimitResumingAt` field in `chat.state`).
-    rateLimitResumingAt: null,
-    resumeKind: null,
-    limitBlock: null,
-    limitNext: null,
-    creditReturned: false,
     // Nobody has counted this chat's background work yet. `null` is unknown,
     // not zero — the sidebar draws no background state until a host that
     // tracks them reports a number (spec/02 § Background task completions).
@@ -1223,16 +1208,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const model = r.model !== undefined ? r.model : (existing?.model ?? null);
       // See `hydrate`/`mergeChats` above: same rule for the effort override.
       const effort = r.effort !== undefined ? r.effort : (existing?.effort ?? null);
-      // rateLimitResumingAt can clear (timer fired) — `null` is meaningful.
-      const rateLimitResumingAt =
-        r.rateLimitResumingAt !== undefined
-          ? r.rateLimitResumingAt
-          : (existing?.rateLimitResumingAt ?? null);
-      const resumeKind = r.resumeKind !== undefined ? r.resumeKind : (existing?.resumeKind ?? null);
-      // Same rule as rateLimitResumingAt above: an explicit `null` CLEARS the
-      // block (the pause ended), an absent field preserves what is known — a
-      // host that predates the field must not blank it on every state frame.
-      const limitBlock = r.limitBlock !== undefined ? r.limitBlock : (existing?.limitBlock ?? null);
       // A status CAN clear (the user answered, the chat moved on), so `null` is
       // meaningful — only keep the known value when the field is OMITTED.
       const statusSummary =
@@ -1293,9 +1268,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           jobId,
           model,
           effort,
-          rateLimitResumingAt,
-          resumeKind,
-          limitBlock,
           statusSummary,
           statusKind,
           statusDeclared,
@@ -1334,9 +1306,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           jobId,
           model,
           effort,
-          rateLimitResumingAt,
-          resumeKind,
-          limitBlock,
           statusSummary,
           statusKind,
           statusDeclared,
@@ -1418,13 +1387,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const model = r.model !== undefined ? r.model : (existing?.model ?? null);
       // See `hydrate` above.
       const effort = r.effort !== undefined ? r.effort : (existing?.effort ?? null);
-      const rateLimitResumingAt =
-        r.rateLimitResumingAt !== undefined
-          ? r.rateLimitResumingAt
-          : (existing?.rateLimitResumingAt ?? null);
-      const resumeKind = r.resumeKind !== undefined ? r.resumeKind : (existing?.resumeKind ?? null);
-      // See `hydrate` above: an explicit null clears, an absent field preserves.
-      const limitBlock = r.limitBlock !== undefined ? r.limitBlock : (existing?.limitBlock ?? null);
       // A status CAN clear (the user answered, the chat moved on), so `null` is
       // meaningful — only keep the known value when the field is OMITTED.
       const statusSummary =
@@ -1476,9 +1438,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           jobId,
           model,
           effort,
-          rateLimitResumingAt,
-          resumeKind,
-          limitBlock,
           statusSummary,
           statusKind,
           statusDeclared,
@@ -1514,9 +1473,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           jobId,
           model,
           effort,
-          rateLimitResumingAt,
-          resumeKind,
-          limitBlock,
           statusSummary,
           statusKind,
           statusDeclared,
@@ -1961,31 +1917,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? { continuedIn: event.continuedIn ?? row.continuedIn }
               : {}),
             awaitingPermission: state === 'waiting_for_user',
-            // Rate-limit auto-resume timestamp — null when no retry is pending,
-            // set when the host schedules one, cleared when it fires. Null is
-            // meaningful so only keep the existing value when OMITTED (undefined).
-            rateLimitResumingAt:
-              event.rateLimitResumingAt !== undefined
-                ? event.rateLimitResumingAt
-                : row.rateLimitResumingAt,
-            // Resume kind (rate_limit vs overloaded) — cleared alongside
-            // rateLimitResumingAt. Absent on payloads from older hosts.
-            resumeKind: event.resumeKind !== undefined ? event.resumeKind : row.resumeKind,
             waitingForWakeSince:
               event.waitingForWakeSince !== undefined
                 ? event.waitingForWakeSince
                 : (row.waitingForWakeSince ?? null),
-            // The figures behind the pause — which account, which pool, how
-            // full, when it clears. Same absent/null rule as the two above.
-            limitBlock:
-              event.limitBlock !== undefined ? event.limitBlock : (row.limitBlock ?? null),
-            // What releases the pause, and whether credit has come back. Same
-            // absent/null rule: an older host never sends them.
-            limitNext: event.limitNext !== undefined ? event.limitNext : (row.limitNext ?? null),
-            creditReturned:
-              event.creditReturned !== undefined
-                ? event.creditReturned
-                : (row.creditReturned ?? false),
             // Why the chat failed, for the failed badge's tooltip, as the server
             // sent it. Only meaningful while the server says it failed.
             lastError:
@@ -2096,33 +2031,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
               timelines[event.chatId] = held.map((e) =>
                 e.queued === true ? { ...e, queued: false } : e,
               );
-            }
-          }
-          // The chat's turn is in flight, so it is not parked on a limit — the
-          // host clears the pause as the next turn starts, and the two states
-          // cannot both be true (spec/12 § A usage or rate limit). Drop the
-          // pause whatever this frame's own fields said, so a host path that
-          // forgets to publish the clear cannot leave a notice describing a
-          // limit that is blocking nothing, behind a `Try now` with nothing to
-          // run. `idle` and `errored` are NOT triggers: an armed pause is an
-          // idle chat and a limit nobody parked is an errored one.
-          if (state === 'running' || state === 'waiting_for_user') {
-            const settled = chats[event.chatId]!;
-            if (
-              settled.limitBlock !== null ||
-              settled.rateLimitResumingAt !== null ||
-              settled.resumeKind !== null ||
-              (settled.limitNext ?? null) !== null ||
-              settled.creditReturned === true
-            ) {
-              chats[event.chatId] = {
-                ...settled,
-                limitBlock: null,
-                rateLimitResumingAt: null,
-                resumeKind: null,
-                limitNext: null,
-                creditReturned: false,
-              };
             }
           }
           break;
