@@ -10,6 +10,7 @@ import {
   heardPart,
   startContextText,
   voiceAgentInstructions,
+  SPOKEN_REPLY_RULE,
   voiceAgentTools,
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
@@ -32,7 +33,7 @@ describe('voice instructions', () => {
     expect(DEFAULT_VOICE_INSTRUCTIONS).not.toMatch(/warm|concise|friendly|cheerful|tone/i);
   });
 
-  test('instructions, then extra user text, then tone, then start context — nothing else', () => {
+  test('instructions, then extra user text, then tone, then start context — then the spoken-reply rule', () => {
     expect(
       voiceAgentInstructions({
         instructions: 'Mine.',
@@ -40,8 +41,11 @@ describe('voice instructions', () => {
         tone: 'Calm.',
         startContext: 'CHAT',
       }),
-    ).toBe('Mine.\n\nSpoken aloud.\n\nCalm.\n\nCHAT');
-    expect(voiceAgentInstructions({ instructions: 'Mine.', tone: '  ' })).toBe('Mine.');
+    ).toBe(`Mine.\n\nSpoken aloud.\n\nCalm.\n\nCHAT\n\n${SPOKEN_REPLY_RULE}`);
+    expect(voiceAgentInstructions({ instructions: 'Mine.', tone: '  ' })).toBe(
+      `Mine.\n\n${SPOKEN_REPLY_RULE}`,
+    );
+    expect(SPOKEN_REPLY_RULE).toMatch(/no emoji.*markdown/);
   });
 
   test('everything about a tool is in its description', () => {

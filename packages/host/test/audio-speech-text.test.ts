@@ -1,5 +1,9 @@
 import { describe, test, expect } from 'vitest';
-import { stripMarkdownForSpeech, extractSentences } from '../src/audio/speechText.js';
+import {
+  stripMarkdownForSpeech,
+  extractSentences,
+  withoutSymbols,
+} from '../src/audio/speechText.js';
 
 describe('stripMarkdownForSpeech', () => {
   test('keeps underscores inside a word (file and identifier names) but still drops _emphasis_', () => {
@@ -69,5 +73,17 @@ describe('extractSentences', () => {
     const { sentences, rest } = extractSentences('Peas\nBroad beans\nrunner');
     expect(sentences).toEqual(['Peas', 'Broad beans']);
     expect(rest).toBe('runner');
+  });
+});
+
+describe('withoutSymbols', () => {
+  test('removes emoji of every shape and keeps the words and punctuation', () => {
+    const out = withoutSymbols(
+      'Choo choo 🚂! Thumbs 👍🏽, flag 🇬🇧, family 👨‍👩‍👧, heart ❤️, 1️⃣ go → now ✓.',
+    );
+    expect(out).not.toMatch(/\p{Extended_Pictographic}|‍|️|⃣|[\u{1F1E6}-\u{1F1FF}]/u);
+    expect(out).toContain('Choo choo');
+    expect(out).toContain('go');
+    expect(out).toContain('now');
   });
 });
