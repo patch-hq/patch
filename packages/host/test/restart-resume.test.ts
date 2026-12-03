@@ -174,9 +174,10 @@ describe('resuming turns a host restart interrupted', () => {
   });
 
   // A restart used to reprompt a conversation that had already finished: the log's
-  // turn.end and the meta.json rewrite clearing the owed record were two writes, in
-  // that order. The record is now cleared first, so a kill between them leaves the
-  // turn open in the log with nothing owing it, and the chat reads Interrupted.
+  // turn.end and the meta.json rewrite clearing the owed record are two writes. The
+  // end is written first; a kill between them leaves a record of a turn the log
+  // shows finished, which the restart drops (the test after this one). A turn the
+  // log holds open with nothing owing it is cut off, and the chat reads Interrupted.
   it('a turn nothing owes any more but the log never ended reads Interrupted, and is not resent', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
@@ -246,6 +247,31 @@ describe('resuming turns a host restart interrupted', () => {
     // stale duplicate of 'running', which is a different turn entirely.
     expect(g2.prompts).toEqual(['queued-next']);
     expect(second.daemon.chatState.get(chatId)?.activity).toBe('running');
+  });
+
+  it('an owed record for a turn the log already shows finished is dropped: no resend, no Interrupted', async () => {
+    const g = gatedBackend();
+    const { home, folder } = setup();
+    const { daemon, metaStore } = hostOver(home, g.backend);
+    const chatId = await chatWithHistory(daemon, folder, g);
+    void daemon.sendInput({ chatId, message: 'done', localId: 'L1' });
+    await tick();
+    await g.drain();
+    expect(pendingOf(metaStore, chatId)).toEqual([]);
+    // The kill lands after the turn's end is written and before its record is dropped.
+    metaStore.update(chatId, (m) => ({ ...m, pendingTurn: { message: 'done', localId: 'L1' } }));
+    writeFileSync(
+      join(dirname(dirname(dirname(metaStore.pathFor('_')))), 'live-chats.json'),
+      JSON.stringify({ chats: [chatId] }),
+    );
+
+    const g2 = gatedBackend();
+    const second = hostOver(home, g2.backend);
+    second.daemon.hydrate();
+    await tick();
+    expect(g2.prompts).toEqual([]);
+    expect(pendingOf(second.metaStore, chatId)).toEqual([]);
+    expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
   });
 
   // An older host could record several owed turns. The new one owes one; the rest are

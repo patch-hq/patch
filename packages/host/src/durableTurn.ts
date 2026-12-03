@@ -231,6 +231,24 @@ export function survivingTurn(
   return disk !== undefined && disk.state !== 'lost' && disk.localId === localId ? disk : undefined;
 }
 
+/**
+ * Where a turn leaves word that it finished: written as its directory is removed,
+ * before the host has recorded the end in the chat's log, and cleared once it has. A
+ * restart that finds it knows the turn completed, whatever the log says.
+ */
+function finishedMarker(config: DurableTurnConfig, chatId: string): string {
+  return `${turnDirFor(config, chatId)}.finished`;
+}
+
+/** The id of the turn that finished without the host recording it, if one did. */
+export function readFinished(config: DurableTurnConfig, chatId: string): string | undefined {
+  return readJson<{ localId?: string }>(finishedMarker(config, chatId))?.localId;
+}
+
+export function clearFinished(config: DurableTurnConfig, chatId: string): void {
+  rmSync(finishedMarker(config, chatId), { force: true });
+}
+
 /** Every chat that has a turn directory. */
 export function listTurnDirs(config: DurableTurnConfig): string[] {
   if (!existsSync(config.turnsDir)) return [];
@@ -780,6 +798,9 @@ export class DurableTurn {
   private removeDirIfOwned(): void {
     if (!this.link.ownsDir()) return;
     if (this.proc?.failure) keepRunnerLog(this.dir, 'failed');
+    else if (this.req.localId !== undefined) {
+      writeJsonAtomic(`${this.dir}.finished`, { localId: this.req.localId });
+    }
     rmSync(this.dir, { recursive: true, force: true });
   }
 

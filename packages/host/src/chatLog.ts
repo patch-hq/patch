@@ -150,6 +150,8 @@ interface ChatLogState {
   open: Map<string, string>;
   /** The turns a dead process left open, found when the log was loaded: the only ones a restart's resume may end. */
   inherited: Set<string>;
+  /** The newest turn in the log when it was loaded. */
+  lastTurnAtLoad: { localId?: string; outcome?: string } | undefined;
   localIds: Set<string> | undefined;
   /** Set when the log cannot be written; every append refuses with this. */
   broken: string | undefined;
@@ -213,6 +215,7 @@ export class ChatLog {
         state.lastMessageSeq = scan.lastMessageSeq;
         state.nextSeq = Math.max(state.nextSeq, scan.hw + 1);
         openTurns = scan.openTurns;
+        state.lastTurnAtLoad = scan.lastTurn;
         const first = this.readFirstRecord(chatId, state);
         if (first) {
           state.started = first.rec.k === 'log.start';
@@ -243,10 +246,14 @@ export class ChatLog {
   }
 
   /** End a turn a dead process left open, as `interrupted`. */
-  closeInterrupted(chatId: string, turn: { turnId: string; branchId: string }): void {
+  closeInterrupted(
+    chatId: string,
+    turn: { turnId: string; branchId: string },
+    outcome: 'interrupted' | 'completed' = 'interrupted',
+  ): void {
     this.append(
       chatId,
-      { k: 'turn.end', outcome: 'interrupted' },
+      { k: 'turn.end', outcome },
       { branchId: turn.branchId, sync: true },
       turn.turnId,
     );
@@ -270,6 +277,7 @@ export class ChatLog {
       turn: undefined,
       open: new Map(),
       inherited: new Set(),
+      lastTurnAtLoad: undefined,
       localIds: undefined,
       broken: undefined,
       lastBranchId: `${chatId}-b0`,
@@ -352,6 +360,8 @@ export class ChatLog {
     lastMessage: string | null;
     /** The seq of that message, or -1. */
     lastMessageSeq: number;
+    /** The newest turn started: the id it was sent under and how it ended (absent while open). */
+    lastTurn: { localId?: string; outcome?: string } | undefined;
   } {
     let hw = -1;
     let lastMessage: string | null = null;
@@ -366,6 +376,8 @@ export class ChatLog {
     // Turns whose end was seen and whose start is still further back.
     const endedAwaitingStart = new Set<string>();
     let lastStartWasOpen = false;
+    const outcomes = new Map<string, string>();
+    let lastTurn: { localId?: string; outcome?: string } | undefined;
     // The newest turn's start, or the log's start: the walk reaches it before it stops.
     let turnStartFound = false;
     this.walkBackwards(chatId, state, (rec) => {
@@ -385,8 +397,14 @@ export class ChatLog {
         hw = Math.max(hw, rec.seq);
         if (rec.rec.k !== 'event') hwSettled = true;
       }
-      if (rec.rec.k === 'turn.end' && rec.turnId) endedAwaitingStart.add(rec.turnId);
-      else if (rec.rec.k === 'turn.start' && rec.turnId) {
+      if (rec.rec.k === 'turn.end' && rec.turnId) {
+        endedAwaitingStart.add(rec.turnId);
+        outcomes.set(rec.turnId, rec.rec.outcome);
+      } else if (rec.rec.k === 'turn.start' && rec.turnId) {
+        lastTurn ??= {
+          ...(rec.rec.localId !== undefined ? { localId: rec.rec.localId } : {}),
+          ...(outcomes.has(rec.turnId) ? { outcome: outcomes.get(rec.turnId)! } : {}),
+        };
         if (endedAwaitingStart.delete(rec.turnId)) lastStartWasOpen = false;
         else {
           openTurns.push({ turnId: rec.turnId, branchId: rec.branchId });
@@ -405,7 +423,7 @@ export class ChatLog {
     });
     // A reply with no turn record before it (the start of the log) is counted.
     if (special && lastMessageSeq < 0 && candidate >= 0) lastMessageSeq = candidate;
-    return { hw, openTurns, lastMessage, lastMessageSeq };
+    return { hw, openTurns, lastMessage, lastMessageSeq, lastTurn };
   }
 
   private walkBackwards(
@@ -593,6 +611,19 @@ export class ChatLog {
   leftOpenTurns(chatId: string): { turnId: string; branchId: string }[] {
     const inherited = this.chats.get(chatId)?.inherited;
     return this.openTurns(chatId).filter((t) => inherited?.has(t.turnId));
+  }
+
+  /**
+   * Whether the turn sent under `localId` was the chat's newest when the log was loaded
+   * and had ended in the log as finished or stopped: nothing is owed for it.
+   */
+  finishedAtLoad(chatId: string, localId: string | undefined): boolean {
+    const last = this.chats.get(chatId)?.lastTurnAtLoad;
+    return (
+      localId !== undefined &&
+      last?.localId === localId &&
+      (last.outcome === 'completed' || last.outcome === 'stopped')
+    );
   }
 
   currentTurnId(chatId: string): string | undefined {

@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,7 +19,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import type { DurableTurnConfig } from '../src/durableTurn.js';
+import { turnDirFor, type DurableTurnConfig } from '../src/durableTurn.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
 
 const silent = pino({ level: 'silent' });
@@ -123,6 +124,17 @@ async function interruptedChat(
 }
 
 describe('resuming a turn that outlived the host', () => {
+  it('a turn whose runner finished and removed its directory before the host recorded the end is complete, not cut off', async () => {
+    const { seen, chatId, cfg, secondEvents } = await interruptedChat('lost', (c, id) => {
+      rmSync(turnDirFor(c, id), { recursive: true, force: true });
+      writeFileSync(`${turnDirFor(c, id)}.finished`, JSON.stringify({ localId: 'L1' }));
+    });
+    expect(seen).toHaveLength(0);
+    expect(lastFacts(secondEvents as WireEvent[], chatId)?.interrupted).not.toBe(true);
+    expect(existsSync(`${turnDirFor(cfg, chatId)}.finished`)).toBe(false);
+    expect(createMetaStore(join(cfg.turnsDir, '..')).read(chatId)?.pendingTurn).toBeUndefined();
+  });
+
   it.each(['live', 'exited'] as const)(
     'reattaches to a %s turn and re-sends the prompt verbatim',
     async (state) => {

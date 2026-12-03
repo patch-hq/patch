@@ -54,6 +54,16 @@ describe('settling an owed turn the record shows no output for', () => {
     expect(sent.map((r) => r.message)).toEqual(['Continue']);
   });
 
+  it('two Continues at once send one: the first takes the cut-off state, the second finds nothing owed', async () => {
+    const { owed, sent } = make(false);
+    await owed.settle('c1', { ...input, cutOff: true });
+    expect(owed.isInterrupted('c1')).toBe(true);
+    const results = await Promise.all([owed.continue('c1'), owed.continue('c1')]);
+    expect(results).toEqual([true, false]);
+    expect(sent.map((r) => r.message)).toEqual(['Continue']);
+    expect(owed.isInterrupted('c1')).toBe(false);
+  });
+
   it('a turn the record never drew is delivered, whatever ended the last attempt', async () => {
     const { owed, sent } = make(false);
     await owed.settle('c1', { prompt: 'p', localId: 'L2' });

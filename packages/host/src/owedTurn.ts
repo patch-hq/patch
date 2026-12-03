@@ -419,9 +419,16 @@ export class OwedTurns {
   /**
    * Continue (`chat.continue_request`): the one way a cut-off or failed turn carries
    * on, as one visible message through `settle`. The caller says the chat is
-   * eligible. Not awaited: a send settles when the whole turn does.
+   * eligible. Taking it ends the cut-off state in the same step it starts the send,
+   * so any other Continue (pressed, or automatic) finds the chat already carrying
+   * on and does nothing. Not awaited: a send settles when the whole turn does.
    */
   continue(chatId: string): Promise<boolean> {
+    if (this.isSending(chatId)) {
+      this.host.logger.info({ chatId }, 'continue: already carrying on; ignored');
+      return Promise.resolve(false);
+    }
+    this.clearInterrupted(chatId);
     void this.settle(chatId, { prompt: CONTINUE_TEXT, localId: randomUUID() })?.catch(
       (err: unknown) => {
         const reason = err instanceof Error ? err.message : String(err);
