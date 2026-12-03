@@ -1,9 +1,8 @@
 // What the server makes of a host's frames (spec/12 § Chat status). A host no
 // longer says whether a chat is running: it states the facts it holds for each
-// chat (`host.chat_facts`), and the server derives the status and stamps its
-// old-style `activity` on each `chat.state`. Tests that check what a turn looks
-// like downstream read the frames through this, the same reading the server's
-// `legacyActivity` gives.
+// chat (`host.chat_facts`), and the server derives the status from them.
+// Tests that check what a turn looks like downstream read the frames through
+// this, the same reading the server gives.
 
 import type { ChatActivity, HostChatFacts, OwedLimit, WireEvent } from '@patch/wire';
 

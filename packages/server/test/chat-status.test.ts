@@ -12,7 +12,6 @@ import {
   AT_REST,
   deriveStatus,
   emptyFacts,
-  factsOnHeldResolved,
   factsOnHostSnapshot,
   isAllowedTransition,
   turnPhase,
@@ -72,7 +71,6 @@ describe('deriveStatus: every status from its facts', () => {
     ],
     ['a question after its turn ended', facts({ requests: [ask(true)] }), 'waiting_for_user'],
     ['a declared question', facts({ declaredQuestion: true }), 'waiting_for_user'],
-    ['a held message', facts({}, { held: ['L1'] }), 'queued_offline'],
     [
       'a planned restart mid-turn',
       facts({ turns: [turn] }, { away: 'restarting' }),
@@ -145,27 +143,23 @@ describe('a host snapshot replaces the host facts whole', () => {
     expect(later.host).toEqual({ ...AT_REST, interrupted: true });
   });
 
-  test('a turn running takes what the server held for the chat; the host speaking ends its away mark', () => {
-    const prev = facts({}, { held: ['L1'], heldExpired: 'x', away: 'offline', awaySince: 3 });
+  test('a turn running clears an expired message; the host speaking ends its away mark', () => {
+    const prev = facts({}, { heldExpired: 'x', away: 'offline', awaySince: 3 });
     const next = factsOnHostSnapshot(prev, { ...AT_REST, turns: [turn] });
-    expect(next).toMatchObject({ held: [], heldExpired: null, away: null, awaySince: null });
+    expect(next).toMatchObject({ heldExpired: null, away: null, awaySince: null });
   });
 
-  test('a snapshot without a turn leaves a held message held', () => {
-    const next = factsOnHostSnapshot(facts({}, { held: ['L1'] }), AT_REST);
-    expect(next.held).toEqual(['L1']);
+  test('a snapshot without a turn leaves an expired message as it was', () => {
+    const next = factsOnHostSnapshot(facts({}, { heldExpired: 'x' }), AT_REST);
+    expect(next.heldExpired).toBe('x');
   });
 
   test('only the server’s own facts are read back from disk', () => {
-    const saved = facts({ turns: [turn] }, { held: ['L1'], away: 'offline', awaySince: 4 });
+    const saved = facts({ turns: [turn] }, { heldExpired: 'x', away: 'offline', awaySince: 4 });
     expect(restoredFacts(JSON.parse(JSON.stringify(saved)) as ChatStatusFacts)).toEqual({
       ...saved,
       host: AT_REST,
     });
-  });
-
-  test('a message the host took is no longer held', () => {
-    expect(factsOnHeldResolved(facts({}, { held: ['L1', 'L2'] }), 'L1').held).toEqual(['L2']);
   });
 });
 
@@ -368,21 +362,21 @@ describe('ChatRegistry status', () => {
     ]);
   });
 
-  test('a held message queues an idle chat but not a running one, and a turn takes it', () => {
+  test('a message the server holds for an away host queues the chat, until the host takes it', () => {
     const { reg } = make();
+    let owed = true;
+    reg.setOwedWork(() => owed);
     reg.observe(spawned());
-    expect(reg.markQueued('c1', 'L1')?.chatStatus?.state).toBe('queued_offline');
-    expect(reg.markQueued('c1', 'L1')).toBeNull();
-    reg.observe(snapshot({ turns: [turn] }));
-    expect(status(reg)).toBe('running');
-    expect(reg.factsOf('c1')?.held).toEqual([]);
-    expect(reg.markQueued('c1', 'L1')).toBeNull();
+    reg.markHostAway('h1', 'offline');
+    expect(reg.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline', away: 'offline' });
+    owed = false;
+    reg.recompute('c1');
+    expect(status(reg)).toBe('host_offline');
   });
 
   test('a held message that expires fails the chat with why, as the server alone can', () => {
     const { reg, warnings } = make();
     reg.observe(spawned());
-    reg.markQueued('c1', 'L1');
     const ev = reg.markHeldExpired('c1', 'Not delivered');
     expect(ev?.chatStatus).toMatchObject({
       state: 'failed',
@@ -390,22 +384,6 @@ describe('ChatRegistry status', () => {
       message: 'Not delivered',
     });
     expect(warnings).toEqual([]);
-  });
-
-  test('one of two held messages expiring fails the chat with why', () => {
-    const { reg } = make();
-    reg.observe(spawned());
-    reg.markQueued('c1', 'L1');
-    reg.markQueued('c1', 'L2');
-    expect(reg.markHeldExpired('c1', 'Not delivered', 'L1')?.chatStatus?.state).toBe('failed');
-    expect(reg.factsOf('c1')?.held).toEqual(['L2']);
-  });
-
-  test('a host removed from the account drops what was held for it', () => {
-    const { reg } = make();
-    reg.observe(spawned());
-    reg.markQueued('c1', 'L1');
-    expect(reg.dropHeldForHost('h1').map((e) => e.chatStatus?.state)).toEqual(['idle']);
   });
 
   test('a change no allowed transition covers is applied and logged as a fault', () => {
@@ -465,16 +443,6 @@ describe('ChatRegistry status', () => {
       expect(status(reg)).toBe('interrupted');
     });
 
-    test('a message held for the away host wins over host offline, and the host taking it ends that', () => {
-      const { reg } = make();
-      reg.observe(spawned());
-      reg.markHostAway('h1', 'offline');
-      reg.markQueued('c1', 'L1');
-      expect(reg.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline', away: 'offline' });
-      reg.observe({ type: 'chat.input_ack', chatId: 'c1', localId: 'L1' });
-      expect(status(reg)).toBe('host_offline');
-    });
-
     test('the away mark survives a server restart, and the host’s snapshot clears it', () => {
       const dir = mkdtempSync(join(tmpdir(), 'chat-status-away-'));
       try {
@@ -491,29 +459,6 @@ describe('ChatRegistry status', () => {
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
-    });
-  });
-
-  describe('a held message the host takes', () => {
-    test('a message the host refuses (chat.error naming it): not queued any more', () => {
-      const { reg } = make();
-      reg.observe(spawned());
-      reg.markQueued('c1', 'L1');
-      reg.observe({
-        type: 'chat.error',
-        chatId: 'c1',
-        rejectedLocalId: 'L1',
-        error: { code: 'sdk_error', message: 'no' },
-      } as WireEvent);
-      expect(status(reg)).toBe('idle');
-    });
-
-    test("the server queue's own ack to one surface is not the host taking the message", () => {
-      const { reg } = make();
-      reg.observe(spawned());
-      reg.markQueued('c1', 'L1');
-      reg.observe({ type: 'chat.input_ack', chatId: 'c1', localId: 'L1', forSurfaceId: 's' });
-      expect(status(reg)).toBe('queued_offline');
     });
   });
 });

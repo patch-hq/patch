@@ -10,14 +10,15 @@
 // So a queue survives a host restart or a host being offline, because it lives
 // in `<dataDir>/server-queue.json`, and every surface sees one queue.
 //
-// Every message for an online host goes through it. A message handed to the host
+// Every message for a host goes through it, an away one's included: it waits here
+// until the host is back, and expires if nobody picks it up. A message handed to the host
 // stays here, marked sent, until the host acknowledges it: until then it is this
 // queue's own message in flight, and the chat reads running from it.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import { ownsTurn, type ChatInputEvent, type WireEvent } from '@patch/wire';
+import { HELD_INPUT_MAX_AGE_MS, ownsTurn, type ChatInputEvent, type WireEvent } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import { hostBusy } from './chat-status.js';
 
@@ -49,6 +50,8 @@ export interface ServerQueueDeps {
   onOwedChange?: (chatId: string) => void;
   /** A person's message was taken for a chat: they are waiting on it until the queue is empty and the work ends. */
   userWaiting?: (chatId: string) => void;
+  /** A message waited too long for its away host and was dropped: say so in the chat and to the host. */
+  expired?: (chatId: string, event: ChatInputEvent, heldAt: number) => void;
   /** The host is too short of memory to start more work: nothing is handed to it until it recovers. */
   hostCritical?: (hostId: string) => boolean;
   now?: () => number;
@@ -83,6 +86,11 @@ export class ServerQueue {
 
   /** Announce what was restored from disk, so observers and later surfaces know about it. */
   restore(): void {
+    // What waited past the limit while the server was down is failed now, not at the next sweep.
+    for (const chatId of [...this.queues.keys()]) {
+      const hostId = this.deps.chats.get(chatId)?.hostId;
+      if (hostId === undefined || !this.deps.isOnline(hostId)) this.expireAway(chatId);
+    }
     for (const [chatId, items] of this.queues) {
       for (const item of items) {
         // What was in flight may not have landed: it goes again, and the host answers a duplicate.
@@ -90,6 +98,7 @@ export class ServerQueue {
         this.announce(chatId, item);
       }
     }
+    if (this.queues.size > 0) this.watchStalls();
   }
 
   /** True when this chat has messages waiting (not yet handed to the host). */
@@ -105,12 +114,12 @@ export class ServerQueue {
   /**
    * A surface sent a message. Returns true when the server took it (and
    * acknowledged it); false when it goes to the host on another road (an
-   * offline host holds it in its inbox; an open question takes it as the answer).
+   * an open question takes it as the answer).
    * A message for a chat with nothing running goes straight on, as sent.
    */
   enqueue(surfaceId: string, event: ChatInputEvent): boolean {
     const chat = this.deps.chats.get(event.chatId);
-    if (!chat || !this.deps.isOnline(chat.hostId) || this.asking(event.chatId)) return false;
+    if (!chat || this.asking(event.chatId)) return false;
     const held = this.queues.get(event.chatId)?.find((i) => i.localId === event.localId);
     if (held) {
       // A redelivery from a surface that did not see the acknowledgement. One in
@@ -130,7 +139,8 @@ export class ServerQueue {
       queuedAt: this.now(),
     };
     const items = this.queues.get(event.chatId) ?? [];
-    const goesNow = items.length === 0 && !this.busy(event.chatId);
+    const goesNow =
+      items.length === 0 && this.deps.isOnline(chat.hostId) && !this.busy(event.chatId);
     items.push(item);
     this.queues.set(event.chatId, items);
     if (goesNow) this.hand(chat.hostId, event.chatId, item);
@@ -141,6 +151,7 @@ export class ServerQueue {
       // Waiting here: the server acknowledges it. One sent on is acknowledged by the host.
       this.ack(surfaceId, event);
       this.announce(event.chatId, item);
+      this.deps.onOwedChange?.(event.chatId);
     }
     return true;
   }
@@ -264,6 +275,12 @@ export class ServerQueue {
     for (const [chatId, items] of this.queues) {
       const next = items.find((i) => !i.sent);
       if (!next) continue;
+      const hostId = this.deps.chats.get(chatId)?.hostId;
+      if (hostId === undefined || !this.deps.isOnline(hostId)) {
+        this.expireAway(chatId);
+        waiting = true;
+        continue;
+      }
       waiting = true;
       const facts = this.deps.chats.factsOf(chatId)?.host;
       if (!facts || facts.toolSince === null || facts.requests.length > 0) continue;
@@ -281,6 +298,46 @@ export class ServerQueue {
       });
     }
     if (!waiting) this.stop();
+  }
+
+  /** Messages that waited past the limit for a host that is still away are dropped, and said so. */
+  private expireAway(chatId: string): void {
+    const items = this.queues.get(chatId) ?? [];
+    const cutoff = this.now() - HELD_INPUT_MAX_AGE_MS;
+    const late = items.filter((i) => !i.sent && i.queuedAt < cutoff);
+    if (late.length === 0) return;
+    const kept = items.filter((i) => !late.includes(i));
+    if (kept.length === 0) this.queues.delete(chatId);
+    else this.queues.set(chatId, kept);
+    this.save();
+    for (const item of late) {
+      this.deps.inject({
+        type: 'chat.dequeued',
+        chatId,
+        localId: item.localId,
+        reason: 'cancelled',
+      });
+      this.deps.expired?.(chatId, item.event, item.queuedAt);
+    }
+    this.deps.onOwedChange?.(chatId);
+  }
+
+  /** A host left the account: nothing waiting for it will be delivered. */
+  dropHost(hostId: string): void {
+    for (const [chatId, items] of [...this.queues]) {
+      if (this.deps.chats.get(chatId)?.hostId !== hostId) continue;
+      this.queues.delete(chatId);
+      for (const item of items) {
+        this.deps.inject({
+          type: 'chat.dequeued',
+          chatId,
+          localId: item.localId,
+          reason: 'cancelled',
+        });
+      }
+      this.deps.onOwedChange?.(chatId);
+    }
+    this.save();
   }
 
   /** A person stopped the chat: what an agent or the host had queued for it goes too. */

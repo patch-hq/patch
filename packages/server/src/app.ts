@@ -28,6 +28,7 @@ import {
   CLOSE_SERVER_RESTARTING,
   restartingReason,
   heldMessageExpiredText,
+  OUT_OF_BAND_SEQ,
   SPECIAL_THREAD_IDS,
   DEFAULT_RELAY_URL,
 } from '@patch/wire';
@@ -260,6 +261,7 @@ export interface BuiltApp {
   hostLink: HostLink;
   wsHub: WsHub;
   chatRegistry: ChatRegistry;
+  serverQueue: ServerQueue;
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
   newChatDrafts: NewChatDraftStore;
@@ -593,10 +595,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       inbox: hostInbox,
       ingest: hostIngest,
       resolveChatHost: (chatId: string) => chatRegistry.get(chatId)?.hostId ?? null,
-      onHeld: (chatId: string, localId: string) => {
-        const state = chatRegistry.markQueued(chatId, localId);
-        if (state) wsHubRef?.broadcastChatState(state);
-      },
       // A held message that expires is said in its chat, never dropped in
       // silence (spec/12 § Host-offline UX): the link tells the host and
       // surfaces; here the chat's status reads failed, with why.
@@ -606,7 +604,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
           const state = chatRegistry.markHeldExpired(
             notice.event.chatId,
             heldMessageExpiredText(notice.event.hostName, notice.event.text),
-            (expired.expired.event as { localId?: string }).localId,
           );
           if (state) wsHubRef?.broadcastChatState(state);
         }
@@ -653,6 +650,29 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     userWaiting: (chatId) => chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => chatRegistry.recompute(chatId),
+    // A message nobody picked up in time is said in its chat now, and in the host's own
+    // record when it is back (spec/12 § Host-offline UX): never dropped in silence.
+    expired: (chatId, event, heldAt) => {
+      const hostId = chatRegistry.get(chatId)?.hostId;
+      if (hostId === undefined) return;
+      const hostName = registry.hostName(hostId) ?? hostId;
+      hostLink.sendTo(hostId, '_server', {
+        type: 'chat.held_input_expired',
+        chatId,
+        text: event.message,
+        heldAt,
+        hostName,
+      });
+      const text = heldMessageExpiredText(hostName, event.message);
+      const state = chatRegistry.markHeldExpired(chatId, text);
+      if (state) wsHubRef?.broadcastChatState(state);
+      hostLink.injectHostEvent({
+        type: 'chat.error',
+        chatId,
+        error: { code: 'held_message_expired', message: text },
+        seq: OUT_OF_BAND_SEQ,
+      });
+    },
     ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
     logger: log.child({ component: 'server-queue' }),
   });
@@ -2048,7 +2068,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     registry.removeHost(hostId);
     const linkClosed = wsHub.disconnectHostNow(hostId, () => hostLink.forget(hostId));
     // What the server held for it will never be delivered (spec/12 § Chat status).
-    for (const state of chatRegistry.dropHeldForHost(hostId)) wsHub.broadcastChatState(state);
+    serverQueue.dropHost(hostId);
     const told = wsHub.removeHost(hostId);
     log.info(
       { hostId, removedBy: by, linkClosed, surfacesTold: told },
@@ -2129,6 +2149,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     registry,
     hostLink,
     chatRegistry,
+    chatMoved: (chatId, hostId) => serverQueue.hostFactsChanged(chatId, hostId),
     chatLogStore,
     idGenerator,
     broadcastChatState: (state) => wsHub.broadcastChatState(state),
@@ -3265,6 +3286,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hostLink,
     wsHub,
     chatRegistry,
+    serverQueue,
     composerDrafts,
     viewPosition,
     newChatDrafts,

@@ -2,12 +2,12 @@
 // arrive behind a running turn wait on the server, which decides when each one
 // reaches the agent.
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { ChatInputEvent, WireEvent } from '@patch/wire';
+import { HELD_INPUT_MAX_AGE_MS, type ChatInputEvent, type WireEvent } from '@patch/wire';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { ServerQueue, type ServerQueueDeps } from '../src/server-queue.js';
 import { createHostFacts, hostSnapshot } from './support/turn-facts.js';
@@ -142,11 +142,84 @@ describe('ServerQueue', () => {
     expect(q.hasWaiting('c1')).toBe(true);
   });
 
-  test('leaves a message for the host inbox when the host is offline', () => {
-    const q = make();
-    hostFrame(q, state('idle'));
-    online = false;
-    expect(q.enqueue('srf-1', input('L1'))).toBe(false);
+  describe('a host that is away', () => {
+    const expiredWith = (): Array<[string, string, number]> => [];
+
+    test('takes the message and holds it, acknowledged to the surface and shown as waiting', () => {
+      const q = make();
+      hostFrame(q, state('idle'));
+      online = false;
+      expect(q.enqueue('srf-1', input('L1'))).toBe(true);
+      expect(ids()).toEqual([]);
+      expect(q.hasWaiting('c1')).toBe(true);
+      expect(injected.map((e) => e.type)).toEqual(['chat.input_ack', 'chat.queued']);
+      chats.markHostAway('d1', 'offline');
+      expect(chats.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
+    });
+
+    test('hands it over when the host is back and speaks for the chat', () => {
+      const q = make();
+      hostFrame(q, state('idle'));
+      online = false;
+      q.enqueue('srf-1', input('L1'));
+      q.enqueue('srf-1', input('L2'));
+      online = true;
+      chats.observe(hostSnapshot('c1', {}, 'd1'));
+      expect(ids()).toEqual(['L1']);
+      // The host holds it as a turn before it acknowledges: the next one waits for that turn.
+      chats.observe(hostSnapshot('c1', { turns: [{ turnId: 't', branchId: 'main' }] }, 'd1'));
+      ack(q, 'L1');
+      expect(ids()).toEqual(['L1']);
+      chats.observe(hostSnapshot('c1', {}, 'd1'));
+      expect(ids()).toEqual(['L1', 'L2']);
+    });
+
+    test('drops a message nobody picked up in time, and says so', () => {
+      const expired = expiredWith();
+      let now = 1_000;
+      const q = make({
+        now: () => now,
+        stallSweepMs: 10,
+        expired: (chatId, event, heldAt) => expired.push([chatId, event.localId, heldAt]),
+      });
+      hostFrame(q, state('idle'));
+      online = false;
+      q.enqueue('srf-1', input('L1'));
+      now += HELD_INPUT_MAX_AGE_MS + 1;
+      vi.useFakeTimers();
+      try {
+        (q as unknown as { stalled(): void }).stalled();
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(expired).toEqual([['c1', 'L1', 1_000]]);
+      expect(q.hasWaiting('c1')).toBe(false);
+      expect(injected.at(-1)).toMatchObject({ type: 'chat.dequeued', localId: 'L1' });
+    });
+
+    test('keeps a message that has not waited long enough', () => {
+      const expired = expiredWith();
+      let now = 1_000;
+      const q = make({ now: () => now, expired: (c, e, h) => expired.push([c, e.localId, h]) });
+      hostFrame(q, state('idle'));
+      online = false;
+      q.enqueue('srf-1', input('L1'));
+      now += HELD_INPUT_MAX_AGE_MS - 1;
+      (q as unknown as { stalled(): void }).stalled();
+      expect(expired).toEqual([]);
+      expect(q.hasWaiting('c1')).toBe(true);
+      q.stop();
+    });
+
+    test('forgets what waited for a host that left the account', () => {
+      const q = make();
+      hostFrame(q, state('idle'));
+      online = false;
+      q.enqueue('srf-1', input('L1'));
+      q.dropHost('d1');
+      expect(q.owes('c1')).toBe(false);
+      expect(injected.at(-1)).toMatchObject({ type: 'chat.dequeued', reason: 'cancelled' });
+    });
   });
 
   test('a redelivered message is acknowledged again and held once', () => {

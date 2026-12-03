@@ -33,7 +33,6 @@ import {
   type AccountStateLookup,
   emptyFacts,
   AT_REST,
-  factsOnHeldResolved,
   factsOnHostSnapshot,
   isAllowedTransition,
   isMidTurn,
@@ -585,21 +584,6 @@ export class ChatRegistry {
       if (!this.facts.has(event.chatId)) this.facts.set(event.chatId, emptyFacts());
       return;
     }
-    // The host took a message the server held for it, or refused it (spec/12 §
-    // Chat status): it is no longer queued for an offline host. An ack the
-    // server's own queue makes for one surface is not the host's.
-    if (
-      (event.type === 'chat.input_ack' &&
-        typeof (event as { forSurfaceId?: unknown }).forSurfaceId !== 'string') ||
-      (event.type === 'chat.error' && event.rejectedLocalId !== undefined)
-    ) {
-      const localId = event.type === 'chat.input_ack' ? event.localId : event.rejectedLocalId!;
-      const prev = this.facts.get(event.chatId);
-      if (!prev || !this.chats.has(event.chatId)) return;
-      const next = factsOnHeldResolved(prev, localId);
-      if (next !== prev) this.applyFacts(event.chatId, next, { tell: true, own: true });
-      return;
-    }
     if (event.type === 'chat.branches') {
       const chat = this.chats.get(event.chatId);
       if (!chat) return;
@@ -850,42 +834,6 @@ export class ChatRegistry {
   }
 
   /**
-   * The server holds a message for this chat's offline host (spec/12 § Chat
-   * status). Returns the `chat.state` to broadcast, or null when the chat is
-   * unknown or its status does not change for it (a chat mid-turn keeps its own).
-   */
-  markQueued(chatId: string, localId: string): ChatStateEvent | null {
-    const existing = this.chats.get(chatId);
-    if (!existing) return null;
-    const facts = this.facts.get(chatId) ?? emptyFacts();
-    const from = existing.chatStatus?.state ?? 'idle';
-    if (facts.held.includes(localId)) return null;
-    const held = [...facts.held, localId];
-    // Another message behind one already held: remembered, the status unchanged.
-    if (from === 'queued_offline') {
-      this.applyFacts(chatId, { ...facts, held }, { tell: false, own: true });
-      return null;
-    }
-    if (!isAllowedTransition(from, 'queued_offline')) return null;
-    return this.applyFacts(chatId, { ...facts, held }, { tell: false, own: true });
-  }
-
-  /**
-   * A host left the account: nothing the server held for it will be
-   * delivered. Returns the `chat.state` of each chat that changed.
-   */
-  dropHeldForHost(hostId: string): ChatStateEvent[] {
-    const events: ChatStateEvent[] = [];
-    for (const [chatId, row] of this.chats) {
-      const facts = this.facts.get(chatId);
-      if (row.hostId !== hostId || !facts || facts.held.length === 0) continue;
-      const event = this.applyFacts(chatId, { ...facts, held: [] }, { tell: false, own: true });
-      if (event) events.push(event);
-    }
-    return events;
-  }
-
-  /**
    * A host went (spec/12 § Chat status): announced (`restarting`) or not
    * (`offline`). Every chat of the host reads Host restarting or Host offline,
    * whatever it was doing, until the host is back; its facts are kept, and
@@ -950,7 +898,7 @@ export class ChatRegistry {
     for (const [chatId, row] of this.chats) {
       if (row.hostId !== hostId) continue;
       const facts = this.facts.get(chatId);
-      const inFlight = facts !== undefined && (isMidTurn(facts) || facts.held.length > 0);
+      const inFlight = facts !== undefined && (isMidTurn(facts) || this.owed(chatId));
       const live = row.status === 'active' && row.lastUpdated >= activeSince;
       if (inFlight || live) ids.push(chatId);
     }
@@ -974,16 +922,10 @@ export class ChatRegistry {
    * the one way a chat goes from `queued_offline` to `failed`. Returns the
    * `chat.state` to broadcast, or null for a chat the registry does not know.
    */
-  markHeldExpired(chatId: string, message: string, localId?: string): ChatStateEvent | null {
+  markHeldExpired(chatId: string, message: string): ChatStateEvent | null {
     if (!this.chats.has(chatId)) return null;
     const facts = this.facts.get(chatId) ?? emptyFacts();
-    const held =
-      localId === undefined ? [] : facts.held.filter((id) => id !== localId && id !== '*');
-    return this.applyFacts(
-      chatId,
-      { ...facts, held, heldExpired: message },
-      { tell: false, own: true },
-    );
+    return this.applyFacts(chatId, { ...facts, heldExpired: message }, { tell: false, own: true });
   }
 
   /** The account feed's latest position (spec/03 § Account feed). */

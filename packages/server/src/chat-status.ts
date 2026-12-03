@@ -39,12 +39,6 @@ export const AT_REST: HostFacts = {
 export interface ChatStatusFacts {
   /** The host's own facts, replaced whole by each snapshot. */
   host: HostFacts;
-  /**
-   * Messages the server held for this chat's offline host, by `localId`, until
-   * the host takes each (`chat.input_ack`), refuses it (`chat.error` naming
-   * it), a turn starts, or it expires.
-   */
-  held: string[];
   /** A held message expired undelivered: the words of the failure. */
   heldExpired: string | null;
   /**
@@ -58,7 +52,7 @@ export interface ChatStatusFacts {
 }
 
 export function emptyFacts(): ChatStatusFacts {
-  return { host: AT_REST, held: [], heldExpired: null, away: null, awaySince: null };
+  return { host: AT_REST, heldExpired: null, away: null, awaySince: null };
 }
 
 /** The state of an account by id, as the server holds it; undefined for one it does not know. */
@@ -163,8 +157,8 @@ export function deriveStatus(
     if (facts.heldExpired !== null) {
       return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
     }
-    // The host is still away behind the held message: the chat says so too.
-    if (facts.held.length > 0) {
+    // The host is still away behind the message the queue holds: the chat says so too.
+    if (owed) {
       return {
         state: 'queued_offline',
         away: facts.away,
@@ -184,7 +178,6 @@ export function deriveStatus(
   if (facts.heldExpired !== null) {
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
   }
-  if (facts.held.length > 0) return { state: 'queued_offline' };
   if (owed || host.retrying || host.pending > 0) return { state: 'running' };
   if (host.owed) {
     const accountId = host.owed.accountId ?? host.accountId ?? undefined;
@@ -256,22 +249,10 @@ export function factsOnHostSnapshot(prev: ChatStatusFacts, host: HostFacts): Cha
   return {
     ...prev,
     host,
-    ...(started ? { held: [], heldExpired: null } : {}),
+    ...(started ? { heldExpired: null } : {}),
     away: null,
     awaySince: null,
   };
-}
-
-/**
- * The host took a held message (or refused it): it is not waiting any more.
- * Whatever became of it is said by the facts that follow: a turn starting, the
- * running turn it was steered into, the turns the host owes, or nothing at all
- * for a duplicate the host had already taken.
- */
-export function factsOnHeldResolved(prev: ChatStatusFacts, localId: string): ChatStatusFacts {
-  // `*` is a held message recorded before messages were told apart.
-  const held = prev.held.filter((id) => id !== localId && id !== '*');
-  return held.length === prev.held.length ? prev : { ...prev, held };
 }
 
 /**
@@ -279,8 +260,8 @@ export function factsOnHeldResolved(prev: ChatStatusFacts, localId: string): Cha
  * states them whole when it attaches.
  */
 export function restoredFacts(saved: Partial<ChatStatusFacts>): ChatStatusFacts {
-  const { held, heldExpired, away, awaySince } = { ...emptyFacts(), ...saved };
-  return { host: AT_REST, held, heldExpired, away, awaySince };
+  const { heldExpired, away, awaySince } = { ...emptyFacts(), ...saved };
+  return { host: AT_REST, heldExpired, away, awaySince };
 }
 
 /** The changes spec/12 § Allowed transitions names. A status may always stay what it is. */

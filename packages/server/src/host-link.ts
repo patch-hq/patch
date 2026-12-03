@@ -174,8 +174,6 @@ export interface InboundHostLinkOptions {
   inbox: HostInbox;
   /** What a host's frames become in the record, and the ledger of outbox positions taken. */
   ingest: HostIngest;
-  /** A person's message to this chat is now waiting for its away host (spec/12 § Chat status). */
-  onHeld?: (chatId: string, localId: string) => void;
   /**
    * An entry a host sent was refused and set aside, or a frame could not be read
    * (spec/01 § Host outbox). `chatId` is absent when it was not about one chat: the
@@ -720,15 +718,7 @@ export class InboundHostLink implements HostLink {
       // On disk before anyone is told it was accepted. A throw here means it was
       // not accepted: the caller says so to whoever sent it.
       const entry = this.opts.inbox.append(hostId, surfaceId, event);
-      if (link.socket && link.status === 'online') {
-        this.transmit(hostId, link, entry);
-      } else if (
-        event.type === 'chat.input' ||
-        event.type === 'chat.fork_request' ||
-        event.type === 'chat.side_request'
-      ) {
-        this.opts.onHeld?.(event.chatId, event.localId);
-      }
+      if (link.socket && link.status === 'online') this.transmit(hostId, link, entry);
       return true;
     }
     if (link.socket && link.status === 'online') {
