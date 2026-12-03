@@ -211,6 +211,15 @@ describe('hostTurnFailureReport', () => {
     ).toBeNull();
     expect(
       hostTurnFailureReport(
+        err(
+          'sdk_error',
+          'Claude Code returned an error result: API Error: No response from API (waited 3m, then 10m on the retry).',
+        ),
+        'host-1',
+      ),
+    ).toBeNull();
+    expect(
+      hostTurnFailureReport(
         err('sdk_error', 'Claude Code process terminated by signal SIGSEGV'),
         'host-1',
       ),
