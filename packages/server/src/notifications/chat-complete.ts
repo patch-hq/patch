@@ -19,7 +19,7 @@ import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { isReservedSpecialThread, isTransientChatError } from '@patch/wire';
 import type { Job } from '../jobs/types.js';
-import type { ChatRegistry, ChatSummary } from '../chat-registry.js';
+import type { ChatRegistry } from '../chat-registry.js';
 import type { NotificationRouter } from './router.js';
 import { turnPhase, type TurnPhase } from '../chat-status.js';
 
