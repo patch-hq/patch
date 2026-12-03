@@ -52,6 +52,7 @@ import {
   Maximize2,
   Minimize2,
   Settings,
+  CircleAlert,
 } from 'lucide-react';
 import { StatusBadge } from './StatusBadge.js';
 import { JobTickChip } from './JobTickBar.js';
@@ -508,7 +509,8 @@ export function ChatHeader({
                 data-testid="waiting-on-you"
                 aria-label="waiting on you"
               >
-                ! waiting on you
+                <CircleAlert size={14} aria-hidden />
+                waiting on you
               </span>
             ) : null}
             <JobTickChip chatId={row.chatId} />

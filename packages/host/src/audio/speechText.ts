@@ -7,6 +7,18 @@
 //     so each can be synthesised the moment it's whole, while the model is still
 //     generating later text (the streaming-TTS win).
 
+/**
+ * Emoji and the symbols a voice cannot say: pictographs, regional-indicator flags, keycaps, skin
+ * tones, joiners and variation selectors, dingbats, arrows and misc symbols. Run on text at the
+ * boundary of every TTS engine, so none of them speaks (or spells out) a glyph.
+ */
+export function withoutSymbols(text: string): string {
+  return text.replace(
+    /[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\u20E3\u200D\uFE00-\uFE0F\u{2190}-\u{21FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu,
+    '',
+  );
+}
+
 /** Markdown → plain text suitable for TTS. Idempotent on already-plain text. */
 export function stripMarkdownForSpeech(md: string): string {
   let t = md;
@@ -31,11 +43,7 @@ export function stripMarkdownForSpeech(md: string): string {
   t = t.replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '');
   // Table pipes.
   t = t.replace(/\|/g, ' ');
-  // Emoji + dingbats + arrows + symbols (decorative in speech).
-  t = t.replace(
-    /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2190}-\u{21FF}\u{FE00}-\u{FE0F}\u{200D}]/gu,
-    '',
-  );
+  t = withoutSymbols(t);
   // Collapse whitespace.
   t = t
     .replace(/[ \t]+/g, ' ')

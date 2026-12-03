@@ -17,6 +17,7 @@
 //
 // All commands accept `--json`. Without `--json`, output is a small table.
 
+import { resolve as resolvePath } from 'node:path';
 import { loadHostNames, statusText } from './status-text.js';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
@@ -201,9 +202,12 @@ export function registerChatsCommands(program: Command): void {
       ) => {
         await run(opts, async () => {
           const rootOpts = cmd.parent?.parent?.opts() as { folder?: string } | undefined;
-          const folder = folderArg ?? opts.folder ?? rootOpts?.folder;
-          if (!folder)
+          const folderRaw = folderArg ?? opts.folder ?? rootOpts?.folder;
+          if (!folderRaw)
             throw new Error('chats spawn: <folder> (positional or --folder) is required');
+          // The host has no idea what the CLI's cwd is: resolve here so `.`
+          // or a relative path means the caller's folder, not the host's `/`.
+          const folder = resolvePath(folderRaw);
           // `--model` / `--dangerously-skip-permissions` are ALSO defined on the
           // root `patch` program (for the bare-`patch` TUI launch). Commander
           // binds a flag shared with an ancestor at the ANCESTOR level, so the

@@ -183,7 +183,7 @@ describe('Host lifecycle (group 7)', () => {
     await daemon.setArchived(chatId, true);
     events.length = 0;
     sdk.enqueue([{ type: 'assistant', content: 'reply' }]);
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'L1' });
+    await daemon.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
     // The turn still ran — the reply was produced.
     const assistant = events.find(
       (e) => e.type === 'chat.message' && (e as { role?: string }).role === 'assistant',
@@ -204,16 +204,21 @@ describe('Host lifecycle (group 7)', () => {
     expect(activeStateEvs.length).toBeGreaterThan(0);
   });
 
-  // A machine turn — a job tick, another agent's `patch_send_to` — un-archives
-  // exactly like a user's own message. Scope was the open question on the
-  // Todoist task; the user confirmed it should cover every sender, not just their own
-  // typed messages.
-  it('a machine-origin sendInput un-archives a chat too', async () => {
+  // A deliberate write — another agent's `patch_send_to` — un-archives like a
+  // user's message. Patch's own internal deliveries (check-ins, goal checks,
+  // wakes) do not: they are dropped (archive-stops-and-hidden.test.ts).
+  it('an agent-origin sendInput un-archives a chat too', async () => {
     const { daemon, sdk, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     await daemon.setArchived(chatId, true);
     sdk.enqueue([{ type: 'assistant', content: 'reply' }]);
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'L1', origin: 'machine' });
+    await daemon.sendInput({
+      chatId,
+      message: 'hi',
+      localId: 'L1',
+      origin: 'machine',
+      fromAgent: true,
+    });
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.listWithFilter().some((c) => c.chatId === chatId)).toBe(true);
   });

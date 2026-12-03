@@ -4,10 +4,16 @@
 import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
-import { LOOP_LAG_LOG_MS, watchLoopLag } from '@patch/wire/loop-lag';
+import {
+  LOOP_LAG_ALERT_MS,
+  LOOP_LAG_LOG_MS,
+  processLoopLag,
+  watchLoopLag,
+} from '@patch/wire/loop-lag';
 import { buildAll } from './app.js';
 import type { ServerConfig } from './config.js';
 import { RelayService } from './relay-service.js';
+import { firmwareStateFile, startFirmwareWatch } from './voice-firmware-watch.js';
 import { startReleaseMirror } from './release-mirror.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
 import { createSelfUpdater } from './self-update.js';
@@ -53,7 +59,7 @@ export async function startServer(
     : undefined;
   // One switch for every part of Patch; the app wires it to account settings.
   const updateControl = new UpdateControl({ dataDir: config.dataDir });
-  const { app, issueFiler, audioCalls } = await buildAll({
+  const { app, issueFiler, audioCalls, checkVoiceFirmware } = await buildAll({
     logger,
     dataDir: config.dataDir,
     updateControl,
@@ -75,14 +81,24 @@ export async function startServer(
   // Registered before listening: Fastify refuses hooks on a running instance.
   if (relay) app.addHook('onClose', async () => relay.stop());
   // Measurement only (spec/07 § A dropped call comes back): a stalled loop
-  // cannot answer a heartbeat, so a stall is logged, with how long it was.
+  // cannot answer a heartbeat, so a stall is logged, with how long it was, and
+  // counted for /api/healthz. Past a second it is an error: calls start late.
   const stopLoopLag = watchLoopLag({
     thresholdMs: LOOP_LAG_LOG_MS,
-    onLag: (lagMs) => app.log.warn({ lagMs }, 'server event loop stalled'),
+    onLag: (lagMs) => {
+      processLoopLag.record(lagMs);
+      if (lagMs > LOOP_LAG_ALERT_MS) {
+        app.log.error({ lagMs }, 'server event loop STALLED over a second');
+      } else {
+        app.log.warn({ lagMs }, 'server event loop stalled');
+      }
+    },
   });
   app.addHook('onClose', async () => stopLoopLag());
   let stopMirror: (() => void) | undefined;
   app.addHook('onClose', async () => stopMirror?.());
+  let stopFirmwareWatch: (() => void) | undefined;
+  app.addHook('onClose', async () => stopFirmwareWatch?.());
   const fd = activatedFd();
   try {
     if (fd !== undefined) {
@@ -146,6 +162,13 @@ export async function startServer(
           }),
         }
       : {}),
+  });
+  // A new voice-device firmware release is announced to connected devices at once.
+  stopFirmwareWatch = startFirmwareWatch({
+    stateFile: firmwareStateFile(config.dataDir),
+    nudge: () => checkVoiceFirmware(),
+    log: (msg) => app.log.info(msg),
+    logError: (msg) => app.log.error(msg),
   });
   // systemd stops the unit with SIGTERM, which would kill the process with every
   // socket still open: hosts and surfaces would see a bare drop instead of the

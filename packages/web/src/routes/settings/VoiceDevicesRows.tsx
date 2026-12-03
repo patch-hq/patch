@@ -138,7 +138,12 @@ export function VoiceDevicesRows(): JSX.Element {
       {devices?.map((d) => {
         const st = voiceDeviceState(d);
         return (
-          <Row key={d.surfaceId} title={d.label} testid={`device-${d.surfaceId}`}>
+          <Row
+            key={d.surfaceId}
+            title={d.label}
+            {...(d.fwVersion ? { sub: `Firmware ${d.fwVersion}` } : {})}
+            testid={`device-${d.surfaceId}`}
+          >
             <Chip
               {...(st.state === 'off' ? {} : { state: st.state })}
               testid={`device-${d.surfaceId}-state`}

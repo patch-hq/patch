@@ -1,4 +1,9 @@
-import { LOOP_LAG_LOG_MS, watchLoopLag } from '@patch/wire/loop-lag';
+import {
+  LOOP_LAG_ALERT_MS,
+  LOOP_LAG_LOG_MS,
+  processLoopLag,
+  watchLoopLag,
+} from '@patch/wire/loop-lag';
 import { cutoffMs } from './cleanup.js';
 import { removeRetiredNativeCopies } from './retiredNativeCopies.js';
 import { removeRetiredTelegramFolder } from './retiredTelegramThread.js';
@@ -876,10 +881,16 @@ async function startHost(
   rotateDaemonLog();
   setInterval(rotateDaemonLog, 60 * 60_000).unref();
   // Measurement only (spec/07 § A dropped call comes back): a stalled loop
-  // cannot answer a heartbeat, so a stall is logged, with how long it was.
+  // cannot answer a heartbeat, so a stall is logged, with how long it was, and
+  // counted for the control socket's /healthz. Past a second it is an error.
   watchLoopLag({
     thresholdMs: LOOP_LAG_LOG_MS,
-    onLag: (lagMs) => logger.warn({ lagMs }, 'host event loop stalled'),
+    onLag: (lagMs) => {
+      processLoopLag.record(lagMs);
+      if (lagMs > LOOP_LAG_ALERT_MS)
+        logger.error({ lagMs }, 'host event loop STALLED over a second');
+      else logger.warn({ lagMs }, 'host event loop stalled');
+    },
   });
   const codexAccounts = new CodexAccounts({
     root: join(config.patchHome, 'openai'),
@@ -1225,6 +1236,7 @@ async function startHost(
   }
   // Patch's own tools server. On unless the user switched it off (Settings → MCP).
   let patchMcpEnabled = persistedHostState.patchMcpEnabled ?? true;
+  let keepAwakeOnAc = persistedHostState.keepAwakeOnAc ?? true;
   // The voice's tools (spec/07 § Voice tools): which of Patch's own tool groups
   // are off for it, and what each MCP server offered when last read, for Settings.
   let voiceToolGroupsOff: ToolGroup[] = persistedHostState.voiceToolGroupsOff ?? [];
@@ -1747,6 +1759,7 @@ async function startHost(
       harnessMcpServers,
       unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
       patchMcpEnabled,
+      keepAwakeOnAc,
       voiceToolGroupsOff,
       agentToolGroupsOff,
       mcpTools,
@@ -3256,7 +3269,7 @@ async function startHost(
   // short — work started now would only be cut off when the kernel kills something.
   const healthSampler = createHealthSampler();
   const sleepGuard = createSleepGuard({ logger });
-  sleepGuard.holdWhilePluggedIn();
+  if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
   const reportHealth = async (): Promise<void> => {
     let sample: Awaited<ReturnType<typeof healthSampler.sample>>;
     try {
@@ -4158,6 +4171,13 @@ async function startHost(
           hostStateStore.update({ patchMcpEnabled });
           applyHarnessConfig();
           logger.info({ patchMcpEnabled }, 'patch MCP server toggled');
+        }
+        if (event.keepAwakeOnAc !== undefined) {
+          keepAwakeOnAc = event.keepAwakeOnAc;
+          hostStateStore.update({ keepAwakeOnAc });
+          if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
+          else sleepGuard.releasePluggedInHold();
+          logger.info({ keepAwakeOnAc }, 'keep awake on AC toggled');
         }
         if (event.voiceToolGroupsOff !== undefined) {
           voiceToolGroupsOff = event.voiceToolGroupsOff;

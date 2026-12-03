@@ -138,6 +138,8 @@ export interface HostDescriptionInput {
   unsupportedMcpEntries: { name: string; reason: string }[];
   /** Whether Patch's own tools server is wired into chats (Settings → MCP). Absent = host predates it. */
   patchMcpEnabled?: boolean | undefined;
+  /** Whether the host holds system sleep off on AC power (Settings → Hosts). */
+  keepAwakeOnAc?: boolean | undefined;
   /** Patch's own voice tool groups switched off for the voice (Settings → MCP). */
   voiceToolGroupsOff: ToolGroup[];
   /** Patch's own tool groups switched off for every chat's agent (Settings → Tools). */
@@ -226,6 +228,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     harnessMcpServers: input.harnessMcpServers,
     unsupportedMcpEntries: input.unsupportedMcpEntries,
     ...(input.patchMcpEnabled !== undefined ? { patchMcpEnabled: input.patchMcpEnabled } : {}),
+    ...(input.keepAwakeOnAc !== undefined ? { keepAwakeOnAc: input.keepAwakeOnAc } : {}),
     voiceToolGroupsOff: input.voiceToolGroupsOff,
     agentToolGroupsOff: input.agentToolGroupsOff,
     mcpTools: input.mcpTools,

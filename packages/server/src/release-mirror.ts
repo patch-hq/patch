@@ -19,16 +19,12 @@
 
 import { MANIFEST, pruneDownloads } from './release-prune.js';
 import { createHash } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 
 export type Channel = 'stable' | 'dev';
 
@@ -97,7 +93,12 @@ export function mergeHostManifests(manifests: HostManifest[]): HostManifest {
   return { ...first, artifacts: [...byTarget.values()] };
 }
 
-const sha256 = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
+/** A file's sha256, read as a stream: release files are hundreds of megabytes. */
+async function sha256File(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  await pipeline(createReadStream(path), hash);
+  return hash.digest('hex');
+}
 
 /** `<hex>  <name>` lines, as `sha256sum` writes them. */
 export function parseChecksum(text: string): string {
@@ -261,13 +262,13 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
   }
   if (opts.peekOnly) {
     // Only a note of what is on offer; a mirrored release speaks for itself.
-    mkdirSync(opts.downloadsDir, { recursive: true });
+    await mkdir(opts.downloadsDir, { recursive: true });
     const available: AvailableRelease = {
       tag: release.tag_name,
       version: /\d+\.\d+\.\d+/.exec(release.tag_name)?.[0] ?? release.tag_name,
       seenAt: new Date().toISOString(),
     };
-    writeFileSync(join(opts.downloadsDir, AVAILABLE_FILE), JSON.stringify(available));
+    await writeFile(join(opts.downloadsDir, AVAILABLE_FILE), JSON.stringify(available));
     return null;
   }
   const served = readMirrorState(opts.downloadsDir, log);
@@ -276,26 +277,33 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
   // Done only when everything this code would serve from the release is in the
   // folder. A release mirrored by older code that served less is mirrored again.
   if (served?.tag === release.tag_name && isServed(opts.downloadsDir, plan)) return null;
-  const fetchAsset = async (name: string): Promise<Buffer> => {
+  const assetResponse = async (name: string): Promise<Response> => {
     const a = assets.get(name);
     if (!a) throw new Error(`release ${release.tag_name} has no ${name}`);
-    return Buffer.from(await (await get(a.browser_download_url)).arrayBuffer());
+    return get(a.browser_download_url);
+  };
+  // Streamed to disk: a release file is never held whole in memory or written in one blocking call.
+  const download = async (name: string, to: string): Promise<void> => {
+    const body = (await assetResponse(name)).body;
+    if (!body) throw new Error(`release ${release.tag_name}: ${name} has no body`);
+    await pipeline(Readable.fromWeb(body as WebReadableStream<Uint8Array>), createWriteStream(to));
   };
 
+  // Everything below runs while the server serves, so none of it blocks the event loop.
   const staging = join(opts.downloadsDir, `.mirror-${release.tag_name.replace(/[^\w.-]/g, '_')}`);
-  rmSync(staging, { recursive: true, force: true });
-  mkdirSync(join(staging, 'server-release'), { recursive: true });
+  await rm(staging, { recursive: true, force: true });
+  await mkdir(join(staging, 'server-release'), { recursive: true });
 
   try {
     // The server release: the tarball must match the checksum published beside it.
     for (const name of plan.serverRelease) {
-      writeFileSync(join(staging, 'server-release', name), await fetchAsset(name));
+      await download(name, join(staging, 'server-release', name));
     }
     if (plan.serverRelease.includes('patch-server.tar.gz')) {
       const want = parseChecksum(
-        readFileSync(join(staging, 'server-release', 'patch-server.tar.gz.sha256'), 'utf8'),
+        await readFile(join(staging, 'server-release', 'patch-server.tar.gz.sha256'), 'utf8'),
       );
-      const got = sha256(readFileSync(join(staging, 'server-release', 'patch-server.tar.gz')));
+      const got = await sha256File(join(staging, 'server-release', 'patch-server.tar.gz'));
       if (got !== want)
         throw new Error('patch-server.tar.gz does not match its published checksum');
     }
@@ -304,7 +312,7 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     // against the signing key they trust, so this server adds no trust of its own.
     const names = [...assets.keys()];
     for (const name of plan.files) {
-      writeFileSync(join(staging, name), await fetchAsset(name));
+      await download(name, join(staging, name));
     }
 
     // Host manifests are merged last, once everything they name has arrived.
@@ -313,9 +321,7 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     if (manifestNames.length > 0) {
       const merged = mergeHostManifests(
         await Promise.all(
-          manifestNames.map(
-            async (n) => JSON.parse((await fetchAsset(n)).toString('utf8')) as HostManifest,
-          ),
+          manifestNames.map(async (n) => (await (await assetResponse(n)).json()) as HostManifest),
         ),
       );
       for (const art of merged.artifacts) {
@@ -326,23 +332,23 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
           );
         }
       }
-      writeFileSync(join(staging, 'host-latest.json'), `${JSON.stringify(merged, null, 2)}\n`);
+      await writeFile(join(staging, 'host-latest.json'), `${JSON.stringify(merged, null, 2)}\n`);
       version = merged.version;
     }
 
     // Into place: artifacts first, then the manifests clients poll, so a client
     // never sees a manifest whose files are not there yet.
-    const move = (from: string, to: string) => {
-      mkdirSync(join(to, '..'), { recursive: true });
-      renameSync(from, to);
+    const move = async (from: string, to: string) => {
+      await mkdir(join(to, '..'), { recursive: true });
+      await rename(from, to);
     };
-    const staged = readdirSync(staging).filter((n) => n !== 'server-release');
+    const staged = (await readdir(staging)).filter((n) => n !== 'server-release');
     for (const n of staged.filter((n) => !isManifest(n)))
-      move(join(staging, n), join(opts.downloadsDir, n));
+      await move(join(staging, n), join(opts.downloadsDir, n));
     for (const n of staged.filter((n) => isManifest(n)))
-      move(join(staging, n), join(opts.downloadsDir, n));
-    for (const n of readdirSync(join(staging, 'server-release'))) {
-      move(join(staging, 'server-release', n), join(opts.downloadsDir, 'server-release', n));
+      await move(join(staging, n), join(opts.downloadsDir, n));
+    for (const n of await readdir(join(staging, 'server-release'))) {
+      await move(join(staging, 'server-release', n), join(opts.downloadsDir, 'server-release', n));
     }
     const state: MirrorState = {
       tag: release.tag_name,
@@ -351,12 +357,12 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     };
     // Temp + rename, so a crash mid-write cannot leave a truncated record.
     const stateFile = join(opts.downloadsDir, STATE_FILE);
-    writeFileSync(`${stateFile}.tmp`, `${JSON.stringify(state)}\n`);
-    renameSync(`${stateFile}.tmp`, stateFile);
+    await writeFile(`${stateFile}.tmp`, `${JSON.stringify(state)}\n`);
+    await rename(`${stateFile}.tmp`, stateFile);
     log(`release mirror: ${opts.repo} ${release.tag_name} (${version}) is now served`);
     return release.tag_name;
   } finally {
-    rmSync(staging, { recursive: true, force: true });
+    await rm(staging, { recursive: true, force: true });
   }
 }
 
@@ -370,7 +376,7 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
 export function startReleaseMirror(
   opts: Omit<MirrorOptions, 'channel'> & {
     channel: () => Channel | 'off';
-    afterCheck?: () => void;
+    afterCheck?: () => Promise<void>;
     /** True while releases must not move (auto-update off, no update requested). */
     hold?: () => boolean;
     /** Receives a function that runs a check at once (after "Update everything"). */
@@ -379,7 +385,18 @@ export function startReleaseMirror(
   everyMs = 2 * 60 * 1000,
 ): () => void {
   const log = opts.log ?? (() => {});
+  // A check can outlast the interval (a slow download); the next one waits its turn rather than racing it.
+  let running = false;
   const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await check();
+    } finally {
+      running = false;
+    }
+  };
+  const check = async () => {
     let channel: Channel | 'off';
     try {
       channel = opts.channel();
@@ -397,12 +414,12 @@ export function startReleaseMirror(
       return;
     }
     try {
-      pruneDownloads(opts.downloadsDir, log);
+      await pruneDownloads(opts.downloadsDir, log);
     } catch (err: unknown) {
       log(`release prune FAILED: ${err instanceof Error ? err.message : String(err)}`);
     }
     try {
-      opts.afterCheck?.();
+      await opts.afterCheck?.();
     } catch (err: unknown) {
       log(`self-update FAILED: ${err instanceof Error ? err.message : String(err)}`);
     }

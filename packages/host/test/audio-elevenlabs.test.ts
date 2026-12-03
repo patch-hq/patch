@@ -348,3 +348,41 @@ describe('ElevenLabsBackend Voice Design', () => {
     });
   });
 });
+
+describe('createTtsRouter — nothing unspeakable reaches an engine', () => {
+  test('every engine is given text without emoji, for a whole reply and for a clip', async () => {
+    const ids: TtsBackendId[] = ['kokoro', 'elevenlabs', 'openai', 'gemini', 'deepgram'];
+    const got: Array<[TtsBackendId, string]> = [];
+    const engine = (id: TtsBackendId): TtsBackend => ({
+      id,
+      synthesize: vi.fn(async (text: string) => {
+        got.push([id, text]);
+        return { iterator: (async function* () {})(), cancel: async () => undefined };
+      }),
+      openReply: vi.fn(() => ({
+        say: (s: string) => got.push([id, s]),
+        end: () => undefined,
+        cancel: async () => undefined,
+        audio: (async function* () {})(),
+      })),
+      listVoices: vi.fn().mockResolvedValue([]),
+      isReady: () => true,
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    const backends = Object.fromEntries(ids.map((id) => [id, engine(id)])) as Record<
+      TtsBackendId,
+      TtsBackend
+    >;
+    let choice: TtsBackendId = 'kokoro';
+    const tts = createTtsRouter(backends, () => choice);
+    for (const id of ids) {
+      choice = id;
+      tts.openReply().say('Trains are great 🚂.');
+      await tts.synthesize('All aboard 🚂🇬🇧');
+    }
+    expect(got).toHaveLength(ids.length * 2);
+    for (const [, text] of got)
+      expect(text).not.toMatch(/\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]/u);
+    expect(got.map(([, t]) => t.trim())).toContain('Trains are great .');
+  });
+});

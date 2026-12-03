@@ -98,86 +98,88 @@ describe('createSelfUpdater', () => {
       running: '1.1.4',
       log: (m) => logs.push(m),
       logError: (m) => errors.push(m),
-      launch: (installer, h, unit) => launches.push({ installer, home: h, unit }),
+      launch: async (installer, h, unit) => {
+        launches.push({ installer, home: h, unit });
+      },
       ...over,
     });
     return { check, launches, logs, errors };
   }
 
-  it('runs the newer release’s own installer against this home, and says where to watch', () => {
+  it('runs the newer release’s own installer against this home, and says where to watch', async () => {
     mirror('1.1.5');
     const { check, launches, logs } = updater();
-    check();
+    await check();
     expect(launches).toHaveLength(1);
     expect(launches[0]!.installer).toBe(join(home, 'updates', 'patch-server-1.1.5', 'install'));
     expect(launches[0]!.home).toBe(home);
     expect(logs[0]).toContain(`journalctl --user -u ${launches[0]!.unit}`);
   });
 
-  it('waits while a voice call is live, then installs once it ends', () => {
+  it('waits while a voice call is live, then installs once it ends', async () => {
     mirror('1.1.5');
     let inCall = true;
     const { check, launches, logs } = updater({ busy: () => inCall });
-    check();
-    check();
+    await check();
+    await check();
     expect(launches).toHaveLength(0);
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain('waits for the voice call');
     inCall = false;
-    check();
+    await check();
     expect(launches).toHaveLength(1);
   });
 
-  it('says so loudly, repeatedly, while a call keeps the update waiting, and never installs under it', () => {
+  it('says so loudly, repeatedly, while a call keeps the update waiting, and never installs under it', async () => {
     mirror('1.1.5');
     let t = 0;
     const { check, launches, errors } = updater({ busy: () => true, now: () => t });
-    check();
+    await check();
     t += DEFER_ALERT_EVERY_MS - 1;
-    check();
+    await check();
     expect(errors).toHaveLength(0);
     t += 1;
-    check();
+    await check();
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('FAILING TO PROCEED');
     t += 10 * DEFER_ALERT_EVERY_MS;
-    check();
+    await check();
     expect(errors).toHaveLength(2);
     expect(launches).toHaveLength(0);
   });
 
-  it('leaves a current server alone', () => {
+  it('leaves a current server alone', async () => {
     mirror('1.1.4');
     const { check, launches, logs } = updater();
-    check();
+    await check();
     expect(launches).toHaveLength(0);
     expect(logs).toHaveLength(0);
   });
 
-  it('tries the same release again only after a pause', () => {
+  it('tries the same release again only after a pause', async () => {
     mirror('1.1.5');
     let t = 1_000;
     const { check, launches } = updater({ now: () => t });
-    check();
-    check();
+    await check();
+    await check();
     expect(launches).toHaveLength(1);
     t += RETRY_AFTER_MS;
-    check();
+    await check();
     expect(launches).toHaveLength(2);
   });
 
-  it('a server that is not a user unit is told what to run, once', () => {
+  it('a server that is not a user unit is told what to run, once', async () => {
     delete process.env.INVOCATION_ID;
     mirror('1.1.5');
     const { check, launches, logs } = updater();
-    check();
-    check();
+    await check();
+    await check();
     expect(launches).toHaveLength(0);
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatch(/1\.1\.5 is mirrored but not installed.*install --home/);
   });
 
-  it('a launch that fails is logged loudly, not thrown', () => {
+  it('a launch that fails is logged loudly, not thrown', async () => {
     mirror('1.1.5');
     const errors: string[] = [];
     const check = createSelfUpdater({
@@ -186,11 +188,11 @@ describe('createSelfUpdater', () => {
       running: '1.1.4',
       log: () => undefined,
       logError: (m) => errors.push(m),
-      launch: () => {
+      launch: async () => {
         throw new Error('systemd-run: not found');
       },
     });
-    expect(() => check()).not.toThrow();
+    await expect(check()).resolves.toBeUndefined();
     expect(errors[0]).toMatch(/self-update FAILED.*systemd-run: not found/);
   });
 });

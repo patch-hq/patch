@@ -738,6 +738,8 @@ export interface HostOptions {
   autoAdvanceTodos?: boolean;
   /** Test seam: how often unsettled subagents are checked for a dead session. */
   delegateOrphanSweepMs?: number;
+  /** How long a subagent may sit idle on pending background work before its parent is told. */
+  delegateIdleNoticeMs?: number;
   /** How often a live subagent's last-activity time is restated; default 15 s. */
   delegateActivityRefreshMs?: number;
   /**
@@ -924,6 +926,12 @@ export interface SpawnChatOptions {
  * Its length IS the retry ceiling.
  */
 const SDK_RETRY_BACKOFF_MS = [10_000, 30_000, 90_000];
+/**
+ * A delegated child has a parent waiting on it and nobody watching it, so it
+ * keeps retrying through a long host-wide fault (out of memory kills claude
+ * with exit 137 for minutes at a time) instead of giving up inside two.
+ */
+const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_800_000, 3_600_000];
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
 const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
 
@@ -1376,6 +1384,8 @@ const SNOOZE_UNTIL_DONE_LIMIT_MS = 24 * 60 * 60_000;
 const SNOOZE_LIMIT_RECHECK_MS = 60 * 60_000;
 /** How often unsettled subagents are checked for a dead session. */
 const DELEGATE_ORPHAN_SWEEP_MS = 60_000;
+/** A subagent idle this long with only a watch/wake pending is reported to its parent as quiet. */
+const DELEGATE_IDLE_NOTICE_MS = 30 * 60_000;
 /** How often a live subagent's last-activity time is restated to its parent's surfaces. */
 const DELEGATE_ACTIVITY_REFRESH_MS = 15_000;
 
@@ -2622,6 +2632,9 @@ export class Daemon {
   private readonly delegateActivitySent = new Map<string, number>();
   /** Unsettled subagents seen with no turn running on the previous sweep. */
   private readonly delegateOrphanSeen = new Set<string>();
+  /** chatId → when an idle subagent was first seen waiting only on pending background work. */
+  private readonly delegateIdlePendingSince = new Map<string, number>();
+  private readonly delegateIdleNoticed = new Set<string>();
   /** chatId → callId → start time of tool calls that have not returned yet. */
   private readonly toolsInFlight = new Map<string, Map<string, number>>();
   /** The goal judge's view of tool work: args by callId while in flight, then the latest finished calls per chat. */
@@ -5003,6 +5016,8 @@ export class Daemon {
     const state = this.chatState.get(chatId);
     if (!state?.subagent || state.subagent.outcome !== undefined) return;
     const { parentChatId, label } = state.subagent;
+    this.delegateIdlePendingSince.delete(chatId);
+    this.delegateIdleNoticed.delete(chatId);
     const finishedAt = this.opts.now();
     state.subagent = { ...state.subagent, outcome, finishedAt };
     this.opts.metaStore.update(chatId, (m) => ({
@@ -6870,6 +6885,38 @@ export class Daemon {
     this.delegateActivityRefresh.unref?.();
   }
 
+  /**
+   * An idle subagent whose only reason to stay unsettled is a pending watch or
+   * wake is not failed (it may genuinely fire), but it must not be silent
+   * either: after a while the parent is told once, with the child's last
+   * message, so it can wait, resume or stop it.
+   */
+  private noticeIdleDelegate(chatId: string, state: ChatState): void {
+    if (!state.subagent || this.delegateIdleNoticed.has(chatId)) return;
+    const now = this.opts.now();
+    const since = this.delegateIdlePendingSince.get(chatId);
+    if (since === undefined) {
+      this.delegateIdlePendingSince.set(chatId, now);
+      return;
+    }
+    const limit = this.opts.delegateIdleNoticeMs ?? DELEGATE_IDLE_NOTICE_MS;
+    if (now - since < limit) return;
+    this.delegateIdleNoticed.add(chatId);
+    const last = lastAssistantMessage(state)?.content.trim() || '(no message)';
+    this.opts.logger.warn(
+      { chatId },
+      'subagent idle on pending background work: telling its parent',
+    );
+    this.deliverToParent(
+      state.subagent.parentChatId,
+      formatAgentReturn(
+        state.subagent.label,
+        chatId,
+        `STILL WAITING, NO FINAL REPORT — the agent ended its turn and has been idle for ${Math.round((now - since) / 60_000)} min with a watch or wake pending. It is not finished. Its last message: ${last}\nWait, message it to resume it, or stop it.`,
+      ),
+    );
+  }
+
   private ensureDelegateOrphanSweep(): void {
     this.ensureDelegateActivityRefresh();
     if (this.delegateOrphanSweep !== null) return;
@@ -6878,9 +6925,17 @@ export class Daemon {
       for (const state of this.chatState.list()) {
         const chatId = state.chatId;
         if (!state.subagent || state.subagent.outcome !== undefined) continue;
-        if (this.runs.has(chatId)) continue;
+        if (this.runs.has(chatId)) {
+          this.delegateIdlePendingSince.delete(chatId);
+          this.delegateIdleNoticed.delete(chatId);
+          continue;
+        }
         if (state.activity === 'awaiting-permission') continue;
-        if (this.delegateHasPendingWork(chatId)) continue;
+        if (this.delegateHasPendingWork(chatId)) {
+          this.noticeIdleDelegate(chatId, state);
+          continue;
+        }
+        this.delegateIdlePendingSince.delete(chatId);
         if (this.owed.parkedOnCredit(chatId)) continue;
         if (this.sdkRetryTimers.has(chatId) || this.owed.retrying(chatId)) continue;
         if (this.delegateOrphanSeen.has(chatId)) {
@@ -7202,6 +7257,23 @@ export class Daemon {
     if (!state) throw new ChatNotFoundError(req.chatId);
     if (this.movingOut.has(req.chatId)) {
       throw new Error('This chat is moving to another host; send it again once it has arrived.');
+    }
+    // Archived means stopped, and only a deliberate write brings a chat back:
+    // a person, another agent's `patch_send_to`, or a job's own fire. Patch's
+    // internal deliveries (a background-task check-in, a goal check, a wake)
+    // are dropped, not run — they would restart a chat its owner had put away
+    // and notify them long after.
+    if (
+      state.status === 'archived' &&
+      req.fromUser !== true &&
+      req.fromAgent === undefined &&
+      req.jobTrigger !== true
+    ) {
+      this.opts.logger.info(
+        { chatId: req.chatId, origin: req.origin ?? 'user' },
+        'dropped an internal delivery to an archived chat',
+      );
+      return;
     }
     this.rearmDelegate(req.chatId);
     // Read by the run of this turn, by its localId: it carries the turn
@@ -7998,6 +8070,11 @@ export class Daemon {
     );
   }
 
+  /** Retry ladder for a chat: a delegated child gets a longer one. */
+  private sdkRetryLadder(chatId: string): readonly number[] {
+    return this.chatState.get(chatId)?.subagent ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
+  }
+
   /**
    * Re-send a turn that died on a transient SDK failure, with a widening
    * backoff and a hard ceiling.
@@ -8027,10 +8104,12 @@ export class Daemon {
   ): void {
     // A 529 backs off from 5 s, doubling to a 60 s cap, and is retried for as
     // long as the provider stays overloaded; every other transient error is on
-    // the 10 s / 30 s / 90 s ladder with a hard ceiling (spec/12 § Transient errors).
+    // the 10 s / 30 s / 90 s ladder (a delegated child's is longer) with a hard
+    // ceiling (spec/12 § Transient errors).
     const overloaded = isOverloadedError(errMsg);
+    const ladder = this.sdkRetryLadder(chatId);
     const attempt = (overloaded ? this.overloadRetryCount : this.sdkRetryCount).get(chatId) ?? 0;
-    if (!overloaded && attempt + 1 > SDK_RETRY_BACKOFF_MS.length) {
+    if (!overloaded && attempt + 1 > ladder.length) {
       this.opts.logger.error(
         { chatId, attempt: attempt + 1, err: errMsg },
         'sdk error: retries exhausted, leaving the chat errored',
@@ -8039,9 +8118,7 @@ export class Daemon {
     }
     const next = attempt + 1;
     (overloaded ? this.overloadRetryCount : this.sdkRetryCount).set(chatId, next);
-    const delayMs = overloaded
-      ? overloadBackoffMs(next, 5_000, 60_000)
-      : (SDK_RETRY_BACKOFF_MS[next - 1] ?? 0);
+    const delayMs = overloaded ? overloadBackoffMs(next, 5_000, 60_000) : (ladder[next - 1] ?? 0);
     this.owed.park(
       chatId,
       'retry',
@@ -8052,9 +8129,20 @@ export class Daemon {
       { chatId, attempt: next, delayMs, overloaded, err: errMsg },
       'sdk error: scheduling retry',
     );
+    const sub = this.chatState.get(chatId)?.subagent;
+    if (sub && next === 1) {
+      this.deliverToParent(
+        sub.parentChatId,
+        formatAgentReturn(
+          sub.label,
+          chatId,
+          `INTERRUPTED, RESTARTING AUTOMATICALLY — the agent's process died (${errMsg.slice(0, 200)}). It is not finished and will be resumed on its own; no action needed.`,
+        ),
+      );
+    }
     const notice = overloaded
       ? `Provider overloaded, retrying (attempt ${next})`
-      : `Provider error, retrying (attempt ${next} of ${SDK_RETRY_BACKOFF_MS.length})`;
+      : `Provider error, retrying (attempt ${next} of ${ladder.length})`;
     const existing = this.sdkRetryTimers.get(chatId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
@@ -8944,13 +9032,23 @@ export class Daemon {
     const meta = this.opts.metaStore.read(chatId);
     if (!meta) throw new ChatNotFoundError(chatId);
     const branchId = meta.activeBranchId ?? this.branchIdFor(chatId);
-    const messages: StartMessage[] = [];
-    for (const { record, event } of readTrack(this.chatLog, chatId, meta, branchId, -1)) {
-      const e = event as WireEvent;
-      if (e.type !== 'chat.message' || (e.role !== 'user' && e.role !== 'assistant')) continue;
-      const text = stripVoiceTag(e.content).trim();
-      if (text.length === 0) continue;
-      messages.push({ role: e.role, text, at: record.at });
+    // Read only the tail of the log: a window of the latest seqs, widened until it
+    // holds `recent` messages or reaches the start of the chat.
+    const high = this.chatLog.recordedHighWater(chatId);
+    let window = Math.max(64, recent * 8);
+    let messages: StartMessage[] = [];
+    for (;;) {
+      const fromSeq = Math.max(-1, high - window);
+      messages = [];
+      for (const { record, event } of readTrack(this.chatLog, chatId, meta, branchId, fromSeq)) {
+        const e = event as WireEvent;
+        if (e.type !== 'chat.message' || (e.role !== 'user' && e.role !== 'assistant')) continue;
+        const text = stripVoiceTag(e.content).trim();
+        if (text.length === 0) continue;
+        messages.push({ role: e.role, text, at: record.at });
+      }
+      if (fromSeq <= -1 || messages.length >= recent) break;
+      window *= 4;
     }
     return {
       name: meta.name ?? null,

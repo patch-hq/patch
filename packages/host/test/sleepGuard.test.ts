@@ -44,4 +44,17 @@ describe('sleepGuard', () => {
     createSleepGuard({ logger, platform: 'linux', spawn: off.spawn }).holdWhilePluggedIn();
     expect(off.spawn).not.toHaveBeenCalled();
   });
+
+  it('releases the lifetime hold and can take it again', () => {
+    const { spawn, kill } = fake();
+    const g = createSleepGuard({ logger, platform: 'darwin', pid: 7, spawn });
+    g.releasePluggedInHold();
+    expect(kill).not.toHaveBeenCalled();
+    g.holdWhilePluggedIn();
+    g.releasePluggedInHold();
+    g.releasePluggedInHold();
+    expect(kill).toHaveBeenCalledTimes(1);
+    g.holdWhilePluggedIn();
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
 });

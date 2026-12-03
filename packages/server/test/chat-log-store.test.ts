@@ -30,35 +30,35 @@ describe('ChatLogStore', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test('makeDurable throws after a failed write, and a resend of that event is then committed', () => {
+  test('makeDurable throws after a failed write, and a resend of that event is then committed', async () => {
     const store = new ChatLogStore({ dataDir: dir, logger });
     store.commit(message('c1', 1));
-    store.makeDurable();
+    await store.makeDurable();
     // The chat's file cannot be written: a directory stands where it should be.
     const file = join(dir, 'chat-logs', 'c2.jsonl');
     mkdirSync(file);
     expect(store.commit(message('c2', 1))).toBe('new');
-    expect(() => store.makeDurable()).toThrow();
+    await expect(store.makeDurable()).rejects.toThrow();
     // Said once: the next acknowledgement is not refused for an old failure.
-    expect(() => store.makeDurable()).not.toThrow();
+    await expect(store.makeDurable()).resolves.toBeUndefined();
     rmSync(file, { recursive: true });
     // Not taken as a duplicate of what only memory held.
     expect(store.commit(message('c2', 1))).toBe('new');
-    store.makeDurable();
+    await store.makeDurable();
     expect(new ChatLogStore({ dataDir: dir, logger }).read('c2', -1)).toHaveLength(1);
   });
 
-  test('a file that cannot be synced does not stop the others being synced, and its resend is taken as new', () => {
+  test('a file that cannot be synced does not stop the others being synced, and its resend is taken as new', async () => {
     const store = new ChatLogStore({ dataDir: dir, logger });
     store.commit(message('c1', 1));
     store.commit(message('c2', 1));
     // c1's file vanishes before the sync; c2's is fine.
     rmSync(join(dir, 'chat-logs', 'c1.jsonl'));
-    expect(() => store.makeDurable()).toThrow();
+    await expect(store.makeDurable()).rejects.toThrow();
     // c2 was still synced, so nothing is left pending for the next acknowledgement.
-    expect(() => store.makeDurable()).not.toThrow();
+    await expect(store.makeDurable()).resolves.toBeUndefined();
     expect(store.commit(message('c1', 1))).toBe('new');
-    store.makeDurable();
+    await store.makeDurable();
     expect(new ChatLogStore({ dataDir: dir, logger }).read('c1', -1)).toHaveLength(1);
   });
 
@@ -559,7 +559,7 @@ describe('ChatLogStore', () => {
       expect(seen.join(' ')).toContain('could not store a large result');
     });
 
-    test('says so, holds nothing it could not write, and refuses the next acknowledgement', () => {
+    test('says so, holds nothing it could not write, and refuses the next acknowledgement', async () => {
       const { logger: l, seen } = warnings();
       mkdirSync(join(dir, 'chat-logs', 'c1.jsonl'), { recursive: true }); // a directory where the file goes
       const store = new ChatLogStore({ dataDir: dir, logger: l });
@@ -576,7 +576,7 @@ describe('ChatLogStore', () => {
       expect(seen.filter((m) => m.includes('could not write the chat log'))).toHaveLength(2);
       // Memory never holds what the disk does not: the host resends it.
       expect(store.read('c1', -1)).toHaveLength(0);
-      expect(() => store.makeDurable()).toThrow();
+      await expect(store.makeDurable()).rejects.toThrow();
     });
 
     test("says so, and starts empty, when a chat's log file cannot be read", () => {
@@ -826,5 +826,48 @@ describe('ChatLogStore: branch tracks (spec/04 § Branching)', () => {
       'chat.permission_request',
       'chat.permission_response',
     ]);
+  });
+});
+
+// After a restart nothing is held in memory, and a busy chat's file is tens of
+// megabytes: read synchronously on a cold disk it froze the server for seconds.
+// `warm` reads it off the event loop first.
+describe('ChatLogStore.warm', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-chatlog-warm-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const written = (n: number): void => {
+    const first = new ChatLogStore({ logger, dataDir: dir });
+    for (let seq = 0; seq < n; seq += 1) first.commit(message('c1', seq));
+  };
+
+  test('holds the record afterwards, so reading it no longer touches the disk', async () => {
+    written(3);
+    const store = new ChatLogStore({ logger, dataDir: dir });
+    await store.warm('c1');
+    rmSync(join(dir, 'chat-logs'), { recursive: true, force: true });
+    expect(store.read('c1', -1).map((e) => (e as { seq: number }).seq)).toEqual([0, 1, 2]);
+  });
+
+  test('an event committed while the file is being read is kept once', async () => {
+    written(2);
+    const store = new ChatLogStore({ logger, dataDir: dir });
+    const reading = store.warm('c1');
+    store.commit(message('c1', 2));
+    await reading;
+    expect(store.read('c1', -1).map((e) => (e as { seq: number }).seq)).toEqual([0, 1, 2]);
+  });
+
+  test('two callers share one read, and a chat with no file is simply empty', async () => {
+    written(1);
+    const store = new ChatLogStore({ logger, dataDir: dir });
+    await Promise.all([store.warm('c1'), store.warm('c1'), store.warm('nothing')]);
+    expect(store.read('c1', -1)).toHaveLength(1);
+    expect(store.read('nothing', -1)).toEqual([]);
   });
 });

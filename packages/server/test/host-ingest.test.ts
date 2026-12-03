@@ -105,12 +105,12 @@ describe('host ingest', () => {
       expect(ingest.alreadyTaken('d1', 2)).toBe(false);
     });
 
-    it('keeps what was acknowledged across a server restart, and takes what was not again', () => {
+    it('keeps what was acknowledged across a server restart, and takes what was not again', async () => {
       const first = make();
       first.ingest.beginOutbox('d1', 'e1');
       first.ingest.taken('d1', 0);
       first.ingest.taken('d1', 1);
-      first.ingest.flush('d1', 1);
+      await first.ingest.flush('d1', 1);
       first.ingest.taken('d1', 2); // handled, but the process died before the acknowledgement
       const second = make();
       second.ingest.beginOutbox('d1', 'e1');
@@ -118,18 +118,18 @@ describe('host ingest', () => {
       expect(second.ingest.alreadyTaken('d1', 2)).toBe(false);
     });
 
-    it('counts from the start again when the host’s outbox is a new one', () => {
+    it('counts from the start again when the host’s outbox is a new one', async () => {
       const first = make();
       first.ingest.beginOutbox('d1', 'e1');
       first.ingest.taken('d1', 40);
-      first.ingest.flush('d1', 40);
+      await first.ingest.flush('d1', 40);
       const second = make();
       second.ingest.beginOutbox('d1', 'e2');
       expect(second.ingest.alreadyTaken('d1', 0)).toBe(false);
       expect(second.ingest.alreadyTaken('d1', 40)).toBe(false);
     });
 
-    it('writes the chats’ statuses with the record, before a position is acknowledged', () => {
+    it('writes the chats’ statuses with the record, before a position is acknowledged', async () => {
       const { ingest, chatRegistry } = make();
       let flushed = 0;
       const flush = chatRegistry.flush.bind(chatRegistry);
@@ -139,26 +139,26 @@ describe('host ingest', () => {
       };
       ingest.beginOutbox('d1', 'e1');
       ingest.taken('d1', 0);
-      ingest.flush('d1', 0);
+      await ingest.flush('d1', 0);
       expect(flushed).toBe(1);
     });
 
-    it('does not carry a position past a failed flush: the host’s resend is taken again', () => {
+    it('does not carry a position past a failed flush: the host’s resend is taken again', async () => {
       const { ingest, chatLogStore } = make();
       ingest.beginOutbox('d1', 'e1');
       ingest.taken('d1', 0);
       chatLogStore.makeDurable = () => {
         throw new Error('disk full');
       };
-      expect(() => ingest.flush('d1', 0)).toThrow('disk full');
+      await expect(ingest.flush('d1', 0)).rejects.toThrow('disk full');
       expect(ingest.alreadyTaken('d1', 0)).toBe(false);
     });
 
-    it('writes the ledger whole or not at all, and refuses to start on a damaged one', () => {
+    it('writes the ledger whole or not at all, and refuses to start on a damaged one', async () => {
       const { ingest } = make();
       ingest.beginOutbox('d1', 'e1');
       ingest.taken('d1', 3);
-      ingest.flush('d1', 3);
+      await ingest.flush('d1', 3);
       const saved = JSON.parse(
         readFileSync(join(dir, 'host-outbox-ledger.json'), 'utf8'),
       ) as Record<string, { epoch: string; through: number }>;

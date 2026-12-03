@@ -322,6 +322,8 @@ export const PROBE_TIMEOUT_MS = 20_000;
 /** Test requests in flight at once per provider. */
 const PROBE_CONCURRENCY = 4;
 
+const THOUGHT_TAG = /^\s*<thought>/;
+
 /** One short turn, asked exactly as a call asks it; the reason it cannot run a call, or null. */
 export type LocalModelProbe = (provider: KeyedLocalProvider, id: string) => Promise<string | null>;
 
@@ -344,18 +346,24 @@ export function callModelProbe(
         : (url: string, init: RequestInit) =>
             fetchImpl(`${endpoint}${new URL(url).pathname}`, init)) as typeof fetch,
     });
+    // The opening words, gathered until they can be told apart from a reasoning tag (a stream may split it).
+    let opening = '';
+    const judged = (): string | null =>
+      THOUGHT_TAG.test(opening)
+        ? 'It answers with its reasoning as text, which a call would read aloud.'
+        : null;
     try {
       for await (const ev of model.stream({
         messages: [{ role: 'user', content: 'Say OK.' }],
         tools: [],
         signal,
       })) {
-        if (ev.type === 'text' && /^\s*<thought>/.test(ev.delta)) {
-          return 'It answers with its reasoning as text, which a call would read aloud.';
-        }
-        if (ev.type !== 'usage') return null;
+        if (ev.type === 'tool_calls') return null;
+        if (ev.type !== 'text') continue;
+        opening += ev.delta;
+        if (opening.trimStart().length >= '<thought>'.length) return judged();
       }
-      return null;
+      return judged();
     } catch (err) {
       return permanentRefusal(err);
     }

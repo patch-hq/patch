@@ -25,7 +25,7 @@ import { RecordImport } from '../src/recordImport.js';
 
 const silent = pino({ level: 'silent' });
 
-function setup() {
+function setup(extra: Record<string, unknown> = {}) {
   const home = mkdtempSync(join(tmpdir(), 'patch-delegate-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-folder-')));
   mkdirSync(folder, { recursive: true });
@@ -35,6 +35,7 @@ function setup() {
   let id = 0;
   const daemon = new Daemon({
     delegateOrphanSweepMs: 20,
+    ...extra,
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
@@ -356,6 +357,51 @@ describe('patch_delegate', () => {
     expect(daemon.isSubagent('pending-spawn')).toBe(false);
   });
 
+  it('restarts a child whose process was killed (out of memory) and tells its parent', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'patch-delegate-oom-'));
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-oom-folder-')));
+    const events: WireEvent[] = [];
+    let runs = 0;
+    const flaky: SdkBackend = {
+      async *run() {
+        runs++;
+        if (runs === 1) {
+          throw new Error(
+            'The Claude Code process ended mid-turn without finishing (no result message). The stream was cut, not completed. (claude exited code=null signal=SIGKILL)',
+          );
+        }
+        yield { type: 'assistant', content: 'done after restart' } as never;
+        yield { type: 'result' } as never;
+      },
+    };
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(home),
+      sdkBackend: flaky,
+      oauthAccessToken: 'tok',
+      emit: (e) => events.push(e),
+      logger: silent,
+      now: () => 1_700_000_000_000,
+      generateChatId: (() => {
+        let n = 0;
+        return () => `oom-${++n}`;
+      })(),
+      discoverMcpServers: () => [],
+    });
+    const parentChatId = await daemon.spawnChat({ folder });
+    await daemon.createDelegate({ parentChatId, prompt: 'work' });
+    await flushUntil(
+      () => messagesOn(events, parentChatId).some((m) => m.content.includes('RESTARTING')),
+      3000,
+    );
+    await flushUntil(
+      () => messagesOn(events, parentChatId).some((m) => m.content.includes('done after restart')),
+      30_000,
+    );
+    expect(runs).toBe(2);
+    expect(messagesOn(events, parentChatId).some((m) => m.content.includes('FAILED'))).toBe(false);
+  }, 40_000);
+
   it('delivers an unrecoverable turn failure as a FAILED message, never silently', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-delegate-fail-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-fail-folder-')));
@@ -445,6 +491,25 @@ describe('patch_delegate', () => {
       messagesOn(events, parentChatId).some((m) => m.content.includes('FINAL REPORT')),
     );
     expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'done' });
+  });
+
+  it('a child idle on pending background work is reported to its parent as still waiting, once', async () => {
+    const { daemon, sdk, events, folder } = setup({ delegateIdleNoticeMs: 0 });
+    const parentChatId = await daemon.spawnChat({ folder });
+    const wake = (daemon as unknown as { wake: { peek(id: string): unknown } }).wake;
+    vi.spyOn(wake, 'peek').mockReturnValue({} as never);
+    sdk.enqueue([{ type: 'assistant', content: "I'll stop it and re-run" }, { type: 'result' }]);
+    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'long job' });
+    await flushUntil(() =>
+      messagesOn(events, parentChatId).some((m) => m.content.includes('STILL WAITING')),
+    );
+    await new Promise((r) => setTimeout(r, 200));
+    const notices = messagesOn(events, parentChatId).filter(
+      (m) => m.role === 'user' && m.content.includes('STILL WAITING'),
+    );
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.content).toContain("I'll stop it and re-run");
+    expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'running' });
   });
 
   it('does not deliver the same reply twice when a settled subagent is woken and says nothing new', async () => {

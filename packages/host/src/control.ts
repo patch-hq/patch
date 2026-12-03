@@ -48,6 +48,7 @@ import type {
   HostBackend,
   WireEvent,
 } from '@patch/wire';
+import { processLoopLag } from '@patch/wire/loop-lag';
 import {
   ChatNotFoundError,
   FolderNotFoundError,
@@ -1237,7 +1238,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   }
 
   app.get('/healthz', async (): Promise<HealthzResponse> => {
-    return { ok: true, version: VERSION, gitSha: GIT_SHA };
+    return { ok: true, version: VERSION, gitSha: GIT_SHA, loopLag: processLoopLag.summary() };
   });
 
   function checkAuth(req: FastifyRequest): { ok: true } | { ok: false; reason: string } {

@@ -598,8 +598,13 @@ describe('the Local models a call can use are the ones that answer a test reques
     const read = await readVoiceCatalog('gemini', 'g', {
       fetchImpl: fakeFetch({
         '/v1beta/models?pageSize=1000': textModels('gemma-4-31b-it'),
+        // The tag split across pieces of the stream, as Gemma sends it.
         '/v1beta/openai/chat/completions': () =>
-          new Response('data: {"choices":[{"delta":{"content":"<thought>The user"}}]}\n\n'),
+          new Response(
+            'data: {"choices":[{"delta":{"content":"<"}}]}\n\n' +
+              'data: {"choices":[{"delta":{"content":"thou"}}]}\n\n' +
+              'data: {"choices":[{"delta":{"content":"ght>The user"}}]}\n\n',
+          ),
       }),
     });
     expect(read.localModels).toEqual([]);

@@ -361,22 +361,36 @@ export class InboundHostLink implements HostLink {
     // on it takes no more frames: a later position acknowledged would vouch for the
     // one that was not kept.
     let broken = false;
+    // One flush at a time per link: positions recorded while one is on its way
+    // to disk are acknowledged by the next.
+    let flushing = false;
     const sendAck = (): void => {
       ackTimer = null;
       if (broken || link.socket !== socket || socket.readyState !== socket.OPEN) return;
-      try {
-        // The record is on disk, and so is the ledger, before the host is told.
-        this.opts.ingest.flush(hostId, ackThrough);
-      } catch (err) {
-        this.opts.logger.error(
-          { err: (err as Error).message, hostId, through: ackThrough },
-          'host outbox: the record could not be made durable; not acknowledging, dropping the link so the host resends',
-        );
-        broken = true;
-        socket.close(1011, 'record write failed');
+      if (flushing) {
+        ackTimer = setTimeout(sendAck, OUTBOX_ACK_DELAY_MS);
+        ackTimer.unref();
         return;
       }
-      socket.send(encode({ type: 'host.outbox_ack', through: ackThrough }));
+      flushing = true;
+      const through = ackThrough;
+      // The record is on disk, and so is the ledger, before the host is told.
+      this.opts.ingest.flush(hostId, through).then(
+        () => {
+          flushing = false;
+          if (broken || link.socket !== socket || socket.readyState !== socket.OPEN) return;
+          socket.send(encode({ type: 'host.outbox_ack', through }));
+        },
+        (err: unknown) => {
+          flushing = false;
+          this.opts.logger.error(
+            { err: (err as Error).message, hostId, through },
+            'host outbox: the record could not be made durable; not acknowledging, dropping the link so the host resends',
+          );
+          broken = true;
+          socket.close(1011, 'record write failed');
+        },
+      );
     };
     const noteRecorded = (position: number): void => {
       this.opts.ingest.taken(hostId, position);

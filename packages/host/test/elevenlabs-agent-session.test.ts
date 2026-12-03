@@ -10,7 +10,11 @@ import {
   type ElevenLabsWsCtor,
 } from '../src/audio/elevenlabs-agent.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
-import { LOOK_BACK_TOOL_NAME, PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
+import {
+  LOOK_BACK_TOOL_NAME,
+  PASS_TO_AGENT_TOOL_NAME,
+  SPOKEN_REPLY_RULE,
+} from '../src/audio/voiceAgent.js';
 import {
   fakeVoiceAgentLink,
   FAKE_START_CONTEXT,
@@ -226,10 +230,16 @@ describe('ElevenLabsAgentSession — provisioning', () => {
       'tool-9',
     ]);
     // The agent keeps the user's instructions; the chat as it stands goes in per call.
-    expect(agent['conversation_config'].agent.prompt.prompt).toBe('Be this chat.');
+    expect(agent['conversation_config'].agent.prompt.prompt).toBe(
+      `Be this chat.\n\n${SPOKEN_REPLY_RULE}`,
+    );
     expect(
       ws.ofType('conversation_initiation_client_data')[0]!['conversation_config_override'],
-    ).toEqual({ agent: { prompt: { prompt: `Be this chat.\n\n${FAKE_START_CONTEXT}` } } });
+    ).toEqual({
+      agent: {
+        prompt: { prompt: `Be this chat.\n\n${FAKE_START_CONTEXT}\n\n${SPOKEN_REPLY_RULE}` },
+      },
+    });
     expect(
       agent['platform_settings'].overrides.conversation_config_override.agent.prompt.prompt,
     ).toBe(true);

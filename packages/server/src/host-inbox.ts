@@ -14,6 +14,7 @@
 // Transport only: what waits for an away host, and when it expires, is the
 // server queue's (`server-queue.ts`).
 
+import { open } from 'node:fs/promises';
 import {
   closeSync,
   existsSync,
@@ -263,6 +264,16 @@ function lineOf(entry: InboxEntry): { p: number; s: string; e: WireEvent; at: nu
 }
 
 /** Make a directory's entries (a file just created or renamed in it) durable. */
+/** The same, off the event loop. */
+export async function fsyncDirAsync(dir: string): Promise<void> {
+  const fh = await open(dir, 'r');
+  try {
+    await fh.sync();
+  } finally {
+    await fh.close();
+  }
+}
+
 export function fsyncDir(dir: string): void {
   const fd = openSync(dir, 'r');
   try {
