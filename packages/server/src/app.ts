@@ -598,6 +598,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       // A held message that expires is said in its chat, never dropped in
       // silence (spec/12 § Host-offline UX): the link tells the host and
       // surfaces; here the chat's status reads failed, with why.
+      onAwayRequest: (chatId) => chatRegistry.recompute(chatId),
       onHeldExpired: (expiredList) => {
         for (const expired of expiredList) {
           const { notice } = expired;
@@ -650,6 +651,18 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     userWaiting: (chatId) => chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => chatRegistry.recompute(chatId),
+    requestHeld: (chatId) => {
+      const hostId = chatRegistry.get(chatId)?.hostId;
+      return (
+        hostId !== undefined &&
+        hostInbox
+          .pending(hostId)
+          .some(
+            (e) =>
+              e.event.type !== 'chat.input' && (e.event as { chatId?: string }).chatId === chatId,
+          )
+      );
+    },
     // A message nobody picked up in time is said in its chat now, and in the host's own
     // record when it is back (spec/12 § Host-offline UX): never dropped in silence.
     expired: (chatId, event, heldAt) => {

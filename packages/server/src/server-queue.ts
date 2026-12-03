@@ -60,6 +60,8 @@ export interface ServerQueueDeps {
   /** How often waiting messages are checked against `stallMs`. */
   stallSweepMs?: number;
   dataDir?: string;
+  /** A request that is not a message (an edit's fork, a side thread) is waiting in the host's inbox. */
+  requestHeld?: (chatId: string) => boolean;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
 }
 
@@ -108,7 +110,7 @@ export class ServerQueue {
 
   /** The queue owes the chat work: a message waiting, or one in flight to the host. */
   owes(chatId: string): boolean {
-    return (this.queues.get(chatId)?.length ?? 0) > 0;
+    return (this.queues.get(chatId)?.length ?? 0) > 0 || this.deps.requestHeld?.(chatId) === true;
   }
 
   /**

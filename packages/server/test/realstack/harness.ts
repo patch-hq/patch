@@ -800,7 +800,7 @@ export class RealStack {
         if (e.isDirectory()) {
           const r = find(full);
           if (r) return r;
-        } else if (basename(d) === 'host-inbox' && e.name.endsWith('.jsonl')) return full;
+        } else if (e.name === 'server-queue.json') return full;
       }
       return undefined;
     };

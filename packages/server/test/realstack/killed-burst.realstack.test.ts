@@ -93,7 +93,8 @@ check(
         { chats?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>
       >('GET', '/api/chats');
       const list = Array.isArray(r.body) ? r.body : (r.body.chats ?? []);
-      return String(list.find((x) => (x['id'] ?? x['chatId']) === chat)?.['activity']);
+      const row = list.find((x) => (x['id'] ?? x['chatId']) === chat);
+      return String((row?.['chatStatus'] as { state?: string } | undefined)?.state);
     };
     await until('every chat settled on a fresh read of the chat list', 90_000, async () => {
       for (const { chat } of chats) {

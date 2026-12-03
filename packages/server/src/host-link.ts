@@ -180,6 +180,8 @@ export interface InboundHostLinkOptions {
    * server shows it to the account, not only the log.
    */
   onRefused?: (refused: { hostId: string; chatId?: string; message: string }) => void;
+  /** A request other than a message was set down for a host that is away. */
+  onAwayRequest?: (chatId: string) => void;
   /** A held message expired undelivered (after the link has told surfaces). */
   onHeldExpired?: (expired: readonly ExpiredInboxEntry[]) => void;
   /**
@@ -719,6 +721,8 @@ export class InboundHostLink implements HostLink {
       // not accepted: the caller says so to whoever sent it.
       const entry = this.opts.inbox.append(hostId, surfaceId, event);
       if (link.socket && link.status === 'online') this.transmit(hostId, link, entry);
+      else if (event.type !== 'chat.input' && 'chatId' in event && typeof event.chatId === 'string')
+        this.opts.onAwayRequest?.(event.chatId);
       return true;
     }
     if (link.socket && link.status === 'online') {
