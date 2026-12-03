@@ -225,6 +225,35 @@ export type HostStateFile = z.infer<typeof HostStateFile>;
 /** Keys this host knows, so a stripped one can be named in the warning. */
 const KNOWN_HOST_STATE_KEYS = new Set(Object.keys(HostStateFile.shape));
 
+/**
+ * An MCP server saved before its Voice switch was stored has no `voice`. It was
+ * on for the voice then (the switch defaulted on), so it is written as on, and
+ * said so — otherwise the host refuses to start after the update.
+ */
+function migrateMcpVoice(
+  raw: unknown,
+  path: string,
+  logger: Pick<Logger, 'warn'> | undefined,
+): unknown {
+  if (typeof raw !== 'object' || raw === null) return raw;
+  const servers = (raw as { harnessMcpServers?: unknown }).harnessMcpServers;
+  if (!Array.isArray(servers)) return raw;
+  const filled: string[] = [];
+  for (const s of servers) {
+    if (typeof s === 'object' && s !== null && !('voice' in s)) {
+      (s as Record<string, unknown>)['voice'] = true;
+      filled.push(String((s as { name?: unknown }).name));
+    }
+  }
+  if (filled.length > 0) {
+    logger?.warn(
+      { path, servers: filled },
+      'host state: MCP servers saved before the Voice switch was stored, set to voice on (what they were)',
+    );
+  }
+  return raw;
+}
+
 export class HostStateStore {
   private readonly path: string;
   private state: HostStateFile;
@@ -232,7 +261,9 @@ export class HostStateStore {
   constructor(patchHome: string, logger?: Pick<Logger, 'warn'>) {
     this.path = join(patchHome, 'host.json');
     if (existsSync(this.path)) {
-      const raw = HostStateFile.parse(JSON.parse(readFileSync(this.path, 'utf8')));
+      const raw = HostStateFile.parse(
+        migrateMcpVoice(JSON.parse(readFileSync(this.path, 'utf8')), this.path, logger),
+      );
       // Drop what this version does not know, and SAY which — a key silently
       // carried forward would be written back on the next update, and a key
       // silently dropped is a setting that stopped applying with no trace.
