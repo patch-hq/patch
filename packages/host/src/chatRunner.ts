@@ -943,6 +943,12 @@ export interface SpawnChatOptions {
  * Its length IS the retry ceiling.
  */
 const SDK_RETRY_BACKOFF_MS = [10_000, 30_000, 90_000];
+/**
+ * A delegated child has a parent waiting on it and nobody watching it, so it
+ * keeps retrying through a long host-wide fault (out of memory kills claude
+ * with exit 137 for minutes at a time) instead of giving up inside two.
+ */
+const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_800_000, 3_600_000];
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
 const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
 
@@ -8940,6 +8946,11 @@ export class Daemon {
     this.persistPendingTurns(chatId);
   }
 
+  /** Retry ladder for a chat: a delegated child gets a longer one. */
+  private sdkRetryLadder(chatId: string): readonly number[] {
+    return this.chatState.get(chatId)?.subagent ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
+  }
+
   /**
    * Re-send a turn that died on a transient SDK failure, with a widening
    * backoff and a hard ceiling.
@@ -8968,7 +8979,8 @@ export class Daemon {
     retryOfSeq: number | undefined,
   ): void {
     const attempt = (this.sdkRetryCount.get(chatId) ?? 0) + 1;
-    if (attempt > SDK_RETRY_BACKOFF_MS.length) {
+    const ladder = this.sdkRetryLadder(chatId);
+    if (attempt > ladder.length) {
       this.opts.logger.error(
         { chatId, attempt, err: errMsg },
         'sdk error: retries exhausted, leaving the chat errored',
@@ -8977,8 +8989,19 @@ export class Daemon {
     }
     this.sdkRetryCount.set(chatId, attempt);
     this.parkTurn(chatId, prompt, undefined, retryOfSeq, 'retry');
-    const delayMs = SDK_RETRY_BACKOFF_MS[attempt - 1] ?? 0;
+    const delayMs = ladder[attempt - 1] ?? 0;
     this.opts.logger.warn({ chatId, attempt, delayMs, err: errMsg }, 'sdk error: scheduling retry');
+    const sub = this.chatState.get(chatId)?.subagent;
+    if (sub && attempt === 1) {
+      this.deliverToParent(
+        sub.parentChatId,
+        formatAgentReturn(
+          sub.label,
+          chatId,
+          `INTERRUPTED, RESTARTING AUTOMATICALLY — the agent's process died (${errMsg.slice(0, 200)}). It is not finished and will be resumed on its own; no action needed.`,
+        ),
+      );
+    }
     const existing = this.sdkRetryTimers.get(chatId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
@@ -12776,7 +12799,7 @@ export class Daemon {
             failureClass.kind === 'transient' &&
             !isSessionInvalid &&
             !isSessionAbort(err, errMsg) &&
-            (this.sdkRetryCount.get(chatId) ?? 0) < SDK_RETRY_BACKOFF_MS.length;
+            (this.sdkRetryCount.get(chatId) ?? 0) < this.sdkRetryLadder(chatId).length;
         }
         this.emitState(chatId);
         this.opts.logger.error({ chatId, err, code }, 'SDK run errored');
