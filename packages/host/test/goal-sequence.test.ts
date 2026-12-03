@@ -3,7 +3,7 @@
 // to the agent, and a cadence on which the judge also says whether the work is
 // on track.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -163,7 +163,7 @@ describe('goal reminders', () => {
     await tick();
     await daemon.setGoal(chatId, 'Ship it', { remindEvery: { unit: 'turns', n: 2 } });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
+    await vi.waitFor(() => expect(prompts.length).toBeGreaterThanOrEqual(4));
 
     const marker = "Reminder: this chat's goal is still active";
     const flags = prompts.map((p) => p.includes(marker));

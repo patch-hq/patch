@@ -180,7 +180,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     await tick();
 
     await daemon.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
-    await tick(200);
+    await waitFor(() => settledOrigins(events, chatId).length === 3);
 
     // One request from the user, three turns: each settles as what it was.
     expect(settledOrigins(events, chatId)).toEqual(['user', 'machine', 'machine']);
@@ -321,7 +321,8 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     });
     await tick();
     gates.shift()?.();
-    await tick();
+    // The second turn starts when the queue hands it over, not at a fixed moment.
+    await waitFor(() => gates.length > 0);
     gates.shift()?.();
     await Promise.all([first, second]);
     await waitFor(() => settledOrigins(events, chatId).length === 2);

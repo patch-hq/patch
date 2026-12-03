@@ -280,8 +280,7 @@ describe('typing does NOT decide a tool approval (spec/02)', () => {
     // Answering it by hand still drains the queue, so the message was queued
     // rather than dropped.
     daemon.submitPermissionResponse({ requestId: req.requestId, decision: 'approve' });
-    await tick(80);
-    expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
+    await vi.waitFor(() => expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`));
   });
 });
 

@@ -858,6 +858,21 @@ export class ChatRegistry {
   }
 
   /**
+   * One chat reads its host as away: the queue restored a message for it while the
+   * host has not reattached, so the chat says it is waiting for the host from that
+   * moment, not once the host's restart window ends.
+   */
+  markChatAway(chatId: string, how: 'restarting' | 'offline'): void {
+    const facts = this.facts.get(chatId) ?? emptyFacts();
+    if (facts.away !== null) return;
+    this.applyFacts(
+      chatId,
+      { ...facts, away: how, awaySince: this.now() },
+      { tell: true, own: true },
+    );
+  }
+
+  /**
    * A host's snapshot: each chat named takes its facts whole and the host is
    * speaking for it again. With `complete` the host named every chat it holds
    * work for, so any other chat of that host is at rest.

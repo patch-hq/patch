@@ -538,6 +538,16 @@ describe('ServerQueue', () => {
     expect(second.owes('c1')).toBe(true);
   });
 
+  test('a restored message for a host that has not reattached reads queued for it from the restore', () => {
+    const first = make();
+    hostFrame(first, state('running'));
+    first.enqueue('srf-1', input('L1'));
+    online = false;
+    const second = make();
+    second.restore();
+    expect(chats.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
+  });
+
   test('numbers messages from the same count across a restart', () => {
     const first = make();
     hostFrame(first, state('running'));

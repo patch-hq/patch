@@ -1,7 +1,7 @@
 // spec/04 § Message delivery — a message sent while a turn is running reaches
 // the agent at the next tool boundary instead of waiting for the turn to end.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -124,7 +124,8 @@ describe('delivery at a tool boundary (spec/04)', () => {
     ]);
 
     b.releaseNext(); // the first turn's boundary fires: nothing may be handed over
-    await tick(80);
+    // The queue hands 'later' back once the chat is free: a round trip, not a step of the pump.
+    await vi.waitFor(() => expect(b.prompts).toHaveLength(2));
     expect(b.boundaryText[0]).toBeUndefined();
     expect(b.prompts).toEqual(['one', expect.stringContaining('later')]);
   });

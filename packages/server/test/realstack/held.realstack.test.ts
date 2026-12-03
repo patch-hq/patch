@@ -117,40 +117,64 @@ check(
   },
 );
 
+async function heldAcrossServerRestart(c: Ctx): Promise<void> {
+  const { st } = c;
+  const { s, chat } = await c.newChat();
+  await sendAndSettle(s, chat, 'warm up', 'L0');
+  await st.killHost();
+  await waitStatus(s, chat, ['host_offline', 'host_restarting'], 30_000);
+  s.send(chat, 'held across a server restart', 'L1');
+  await waitStatus(s, chat, 'queued_offline', 15_000);
+  await st.restartServerHard();
+  await s.reconnect();
+  s.follow(chat);
+  // The host is still off: what the restored queue holds counts from the moment it is
+  // restored, in what a surface that opens the list fresh reads as well as in its frames.
+  const listed = async (): Promise<string | undefined> => {
+    const r = await st.api<{ chats: Array<{ chatId: string; chatStatus?: { state?: string } }> }>(
+      'GET',
+      '/api/chats',
+    );
+    return r.body.chats.find((x) => x.chatId === chat)?.chatStatus?.state;
+  };
+  for (let i = 0; i < 5; i++) {
+    expect(await listed(), `chat list read ${i} after the restart`).toBe('queued_offline');
+    await sleep(300);
+  }
+  await waitStatus(s, chat, 'queued_offline', 15_000);
+  await sleep(1_000);
+  expect(s.status(chat), 'still queued for the offline host').toBe('queued_offline');
+  await st.startHost();
+  await until(
+    'the held message to be answered',
+    60_000,
+    () =>
+      s
+        .frames('chat.message', chat)
+        .some((m) => m.content === 'reply: held across a server restart') ||
+      st.received().some((r) => r.text === 'held across a server restart'),
+  );
+  await waitStatus(s, chat, 'idle', 30_000);
+  await sleep(2_000);
+  const page = await s.history(chat);
+  c.note('status run', s.statusRun(chat));
+  c.note('record', messages(page.entries));
+  c.note(
+    'provider received',
+    st.received().map((r) => r.text),
+  );
+  expect(userCount(page.entries, 'held across a server restart')).toBe(1);
+  expect(st.received().filter((r) => r.text === 'held across a server restart')).toHaveLength(1);
+  expect(mentioning(page.entries, /interrupted/i), 'no false "interrupted" line').toEqual([]);
+}
+
 check(
   'M4',
-  'server restart while a message is held: it is still delivered once',
+  'server restart while a message is held: it stays queued, then is delivered once',
   TODOIST.held,
-  async (c) => {
-    const { st } = c;
-    const { s, chat } = await c.newChat();
-    await sendAndSettle(s, chat, 'warm up', 'L0');
-    await st.killHost();
-    await waitStatus(s, chat, ['host_offline', 'host_restarting'], 30_000);
-    s.send(chat, 'held across a server restart', 'L1');
-    await waitStatus(s, chat, 'queued_offline', 15_000);
-    await st.restartServerHard();
-    await s.reconnect();
-    s.follow(chat);
-    await st.startHost();
-    await until(
-      'the held message to be answered',
-      60_000,
-      () =>
-        s
-          .frames('chat.message', chat)
-          .some((m) => m.content === 'reply: held across a server restart') ||
-        st.received().some((r) => r.text === 'held across a server restart'),
-    );
-    await waitStatus(s, chat, 'idle', 30_000);
-    await sleep(2_000);
-    const page = await s.history(chat);
-    c.note('record', messages(page.entries));
-    c.note(
-      'provider received',
-      st.received().map((r) => r.text),
-    );
-    expect(userCount(page.entries, 'held across a server restart')).toBe(1);
-    expect(st.received().filter((r) => r.text === 'held across a server restart')).toHaveLength(1);
-  },
+  heldAcrossServerRestart,
 );
+
+for (let i = 1; i <= 10; i++) {
+  check(`M4x${i}`, `M4 repeat ${i} of 10`, TODOIST.held, heldAcrossServerRestart);
+}

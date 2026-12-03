@@ -156,3 +156,38 @@ check(
     expect(count, 'only the chat with a live turn is loaded').toBe(1);
   },
 );
+
+/** A message sent just as a turn ends, and the host restarted straight after: both answered once, the chat ends idle. */
+async function sendAsTurnEndsThenRestart(c: Ctx): Promise<void> {
+  const { st } = c;
+  const { s, chat } = await c.newChat();
+  await sendAndSettle(s, chat, 'warm up', 'L0');
+  s.send(chat, 'first', 'L1');
+  await until('the first answer to start arriving', 45_000, () =>
+    s.frames('chat.message', chat).some((m) => m.content === 'reply: first'),
+  );
+  s.send(chat, 'second', 'L2');
+  await st.restartHostGraceful();
+  await until('the second answer', 60_000, () =>
+    s.frames('chat.message', chat).some((m) => m.content === 'reply: second'),
+  );
+  await waitStatus(s, chat, 'idle', 30_000);
+  await sleep(2_000);
+  const page = await s.history(chat);
+  c.note('status run', s.statusRun(chat));
+  c.note('record', messages(page.entries));
+  expect(userCount(page.entries, 'first')).toBe(1);
+  expect(userCount(page.entries, 'second')).toBe(1);
+  expect(st.received().filter((r) => r.text === 'second')).toHaveLength(1);
+  expect(mentioning(page.entries, /interrupted/i), 'no false "interrupted" line').toEqual([]);
+  expect(s.status(chat)).toBe('idle');
+}
+
+for (let i = 1; i <= 10; i++) {
+  check(
+    `RC${i}`,
+    `send as a turn ends, then restart the host: repeat ${i} of 10`,
+    TODOIST.hostRestart,
+    sendAsTurnEndsThenRestart,
+  );
+}
