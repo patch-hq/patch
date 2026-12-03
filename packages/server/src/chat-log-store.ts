@@ -41,6 +41,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
@@ -841,7 +842,8 @@ export class ChatLogStore {
    * cannot be synced, so nothing that depends on it (an outbox
    * acknowledgement) goes out.
    */
-  makeDurable(): void {
+  async makeDurable(): Promise<void> {
+    // What is owed is taken at the call: appends after it are the next call's.
     const failed = this.writeFailed;
     this.writeFailed = null;
     const pending = [...this.unsynced];
@@ -849,21 +851,24 @@ export class ChatLogStore {
     let firstFailure: Error | null = failed;
     // Every file is tried: one that cannot be synced must not leave the rest
     // unsynced yet forgotten, or the next acknowledgement would cover them.
-    for (const [path, chatId] of pending) {
-      try {
-        const fd = openSync(path, 'r');
+    // Synced off the event loop, together.
+    await Promise.all(
+      pending.map(async ([path, chatId]) => {
         try {
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
+          const fh = await open(path, 'r');
+          try {
+            await fh.sync();
+          } finally {
+            await fh.close();
+          }
+        } catch (err) {
+          this.logger.warn({ err, chatId }, 'chat-log-store: could not sync the chat log');
+          // Memory holds what the disk may not: the host's resend must be taken as new.
+          this.forget(chatId);
+          firstFailure ??= err instanceof Error ? err : new Error(String(err));
         }
-      } catch (err) {
-        this.logger.warn({ err, chatId }, 'chat-log-store: could not sync the chat log');
-        // Memory holds what the disk may not: the host's resend must be taken as new.
-        this.forget(chatId);
-        firstFailure ??= err instanceof Error ? err : new Error(String(err));
-      }
-    }
+      }),
+    );
     if (firstFailure) throw firstFailure;
   }
 

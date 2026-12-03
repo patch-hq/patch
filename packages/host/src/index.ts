@@ -1,4 +1,9 @@
-import { LOOP_LAG_LOG_MS, watchLoopLag } from '@patch/wire/loop-lag';
+import {
+  LOOP_LAG_ALERT_MS,
+  LOOP_LAG_LOG_MS,
+  processLoopLag,
+  watchLoopLag,
+} from '@patch/wire/loop-lag';
 import { cutoffMs } from './cleanup.js';
 import { removeRetiredNativeCopies } from './retiredNativeCopies.js';
 import { removeRetiredTelegramFolder } from './retiredTelegramThread.js';
@@ -877,10 +882,16 @@ async function startHost(
   rotateDaemonLog();
   setInterval(rotateDaemonLog, 60 * 60_000).unref();
   // Measurement only (spec/07 § A dropped call comes back): a stalled loop
-  // cannot answer a heartbeat, so a stall is logged, with how long it was.
+  // cannot answer a heartbeat, so a stall is logged, with how long it was, and
+  // counted for the control socket's /healthz. Past a second it is an error.
   watchLoopLag({
     thresholdMs: LOOP_LAG_LOG_MS,
-    onLag: (lagMs) => logger.warn({ lagMs }, 'host event loop stalled'),
+    onLag: (lagMs) => {
+      processLoopLag.record(lagMs);
+      if (lagMs > LOOP_LAG_ALERT_MS)
+        logger.error({ lagMs }, 'host event loop STALLED over a second');
+      else logger.warn({ lagMs }, 'host event loop stalled');
+    },
   });
   const codexAccounts = new CodexAccounts({
     root: join(config.patchHome, 'openai'),

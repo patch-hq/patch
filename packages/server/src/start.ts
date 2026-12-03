@@ -4,7 +4,12 @@
 import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
-import { LOOP_LAG_LOG_MS, watchLoopLag } from '@patch/wire/loop-lag';
+import {
+  LOOP_LAG_ALERT_MS,
+  LOOP_LAG_LOG_MS,
+  processLoopLag,
+  watchLoopLag,
+} from '@patch/wire/loop-lag';
 import { buildAll } from './app.js';
 import type { ServerConfig } from './config.js';
 import { RelayService } from './relay-service.js';
@@ -75,10 +80,18 @@ export async function startServer(
   // Registered before listening: Fastify refuses hooks on a running instance.
   if (relay) app.addHook('onClose', async () => relay.stop());
   // Measurement only (spec/07 § A dropped call comes back): a stalled loop
-  // cannot answer a heartbeat, so a stall is logged, with how long it was.
+  // cannot answer a heartbeat, so a stall is logged, with how long it was, and
+  // counted for /api/healthz. Past a second it is an error: calls start late.
   const stopLoopLag = watchLoopLag({
     thresholdMs: LOOP_LAG_LOG_MS,
-    onLag: (lagMs) => app.log.warn({ lagMs }, 'server event loop stalled'),
+    onLag: (lagMs) => {
+      processLoopLag.record(lagMs);
+      if (lagMs > LOOP_LAG_ALERT_MS) {
+        app.log.error({ lagMs }, 'server event loop STALLED over a second');
+      } else {
+        app.log.warn({ lagMs }, 'server event loop stalled');
+      }
+    },
   });
   app.addHook('onClose', async () => stopLoopLag());
   let stopMirror: (() => void) | undefined;

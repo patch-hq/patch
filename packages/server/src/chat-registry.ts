@@ -24,9 +24,11 @@ import {
   existsSync,
   readFileSync,
   renameSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { open } from 'node:fs/promises';
 import type { Logger } from 'pino';
 import {
   deriveStatus,
@@ -289,7 +291,7 @@ export interface ChatRegistryOptions {
 /** How long a change waits before the mirror is written, so a burst is one write. */
 const PERSIST_DELAY_MS = 1_000;
 
-/** Superseded lines the index may carry past two per chat before it is rewritten. */
+/** Superseded lines the index may carry past twice its live entries before it is rewritten. */
 const COMPACT_SLACK_LINES = 1_000;
 
 /** How far past a slot's start a host's own report must be before an idle chat counts as having worked. */
@@ -324,6 +326,14 @@ export class ChatRegistry {
   private writtenWorked = new Map<string, number>();
   /** Lines now in the index file, superseded ones included. */
   private indexLines = 0;
+  /** Each live entry's line as last written, so a rewrite of the index does not serialise every row again. */
+  private readonly lines = {
+    c: new Map<string, string>(),
+    w: new Map<string, string>(),
+    f: new Map<string, string>(),
+  };
+  /** While the index is being rewritten: the lines appended since the rewrite took its snapshot. */
+  private compacting: string[] | null = null;
   private persistTimer: NodeJS.Timeout | null = null;
   /** When each chat was last seen working (running, or waiting on a permission). Saved with the mirror. */
   private readonly workedAt = new Map<string, number>();
@@ -371,42 +381,114 @@ export class ChatRegistry {
     try {
       const lines: string[] = [];
       for (const [chatId, row] of this.chats) {
-        if (this.written.get(chatId) !== row) lines.push(JSON.stringify({ c: row }));
+        if (this.written.get(chatId) === row) continue;
+        const line = JSON.stringify({ c: row });
+        this.lines.c.set(chatId, line);
+        this.written.set(chatId, row);
+        lines.push(line);
       }
       for (const chatId of this.written.keys()) {
-        if (!this.chats.has(chatId)) lines.push(JSON.stringify({ x: chatId }));
+        if (this.chats.has(chatId)) continue;
+        lines.push(JSON.stringify({ x: chatId }));
+        this.written.delete(chatId);
+        this.lines.c.delete(chatId);
       }
       for (const [chatId, at] of this.workedAt) {
-        if (this.writtenWorked.get(chatId) !== at) lines.push(JSON.stringify({ w: [chatId, at] }));
+        if (this.writtenWorked.get(chatId) === at) continue;
+        const line = JSON.stringify({ w: [chatId, at] });
+        this.lines.w.set(chatId, line);
+        this.writtenWorked.set(chatId, at);
+        lines.push(line);
+      }
+      for (const chatId of this.writtenWorked.keys()) {
+        if (this.workedAt.has(chatId)) continue;
+        this.writtenWorked.delete(chatId);
+        this.lines.w.delete(chatId);
       }
       for (const [chatId, f] of this.facts) {
-        if (this.writtenFacts.get(chatId) !== f) lines.push(JSON.stringify({ f: [chatId, f] }));
+        if (this.writtenFacts.get(chatId) === f) continue;
+        const line = JSON.stringify({ f: [chatId, f] });
+        this.lines.f.set(chatId, line);
+        this.writtenFacts.set(chatId, f);
+        lines.push(line);
+      }
+      for (const chatId of this.writtenFacts.keys()) {
+        if (this.facts.has(chatId)) continue;
+        this.writtenFacts.delete(chatId);
+        this.lines.f.delete(chatId);
       }
       if (lines.length > 0) {
         appendFileSync(this.persistPath, lines.join('\n') + '\n');
         this.indexLines += lines.length;
-        this.written = new Map(this.chats);
-        this.writtenWorked = new Map(this.workedAt);
-        this.writtenFacts = new Map(this.facts);
+        this.compacting?.push(...lines);
       }
       if (this.legacyPath && existsSync(this.legacyPath)) unlinkSync(this.legacyPath);
-      if (this.indexLines > this.chats.size * 2 + COMPACT_SLACK_LINES) this.compact();
+      if (
+        this.compacting === null &&
+        this.indexLines > this.liveLines() * 2 + COMPACT_SLACK_LINES
+      ) {
+        void this.compactInBackground();
+      }
     } catch (err) {
       this.logger?.warn({ err }, 'chat-registry: could not write the chat index');
     }
   }
 
-  /** Rewrite the index as one line per live chat, dropping the superseded ones. */
+  /** Lines a compacted index holds: one per chat row, worked-at time and facts. */
+  private liveLines(): number {
+    return this.lines.c.size + this.lines.w.size + this.lines.f.size;
+  }
+
+  private snapshot(): string[] {
+    return [...this.lines.c.values(), ...this.lines.w.values(), ...this.lines.f.values()];
+  }
+
+  /** Rewrite the index as one line per live entry, dropping the superseded ones. Startup only: it blocks. */
   private compact(): void {
     if (this.persistPath === null) return;
     const tmp = `${this.persistPath}.tmp`;
-    const lines: string[] = [];
-    for (const row of this.chats.values()) lines.push(JSON.stringify({ c: row }));
-    for (const [chatId, at] of this.workedAt) lines.push(JSON.stringify({ w: [chatId, at] }));
-    for (const [chatId, f] of this.facts) lines.push(JSON.stringify({ f: [chatId, f] }));
+    const lines = this.snapshot();
     writeFileSync(tmp, lines.length > 0 ? lines.join('\n') + '\n' : '');
     renameSync(tmp, this.persistPath);
     this.indexLines = lines.length;
+  }
+
+  /**
+   * The same rewrite while the server runs. The index is tens of megabytes on a
+   * busy account, so it is written and synced off the event loop; lines appended
+   * meanwhile go to the old file as usual and are added to the new one before it
+   * replaces it, so nothing written during the rewrite is lost.
+   */
+  private async compactInBackground(): Promise<void> {
+    if (this.persistPath === null) return;
+    const path = this.persistPath;
+    const tmp = `${path}.tmp`;
+    const lines = this.snapshot();
+    const meanwhile: string[] = [];
+    this.compacting = meanwhile;
+    try {
+      const fh = await open(tmp, 'w');
+      try {
+        if (lines.length > 0) await fh.writeFile(lines.join('\n') + '\n');
+        // Synced here, so the rename below has no data left to force out.
+        await fh.sync();
+      } finally {
+        await fh.close();
+      }
+      if (meanwhile.length > 0) appendFileSync(tmp, meanwhile.join('\n') + '\n');
+      renameSync(tmp, path);
+      this.indexLines = lines.length + meanwhile.length;
+    } catch (err) {
+      this.logger?.warn({ err }, 'chat-registry: could not compact the chat index');
+      rmSync(tmp, { force: true });
+    } finally {
+      this.compacting = null;
+    }
+  }
+
+  /** Settles once any rewrite in progress has finished. For tests and shutdown ordering. */
+  async idle(): Promise<void> {
+    while (this.compacting !== null) await new Promise((r) => setTimeout(r, 5));
   }
 
   private markDirty(): void {
@@ -415,11 +497,12 @@ export class ChatRegistry {
     this.persistTimer.unref();
   }
 
-  private adopt(chat: ChatSummary): void {
-    if (typeof chat?.chatId !== 'string' || chat.chatId === '') return;
+  private adopt(chat: ChatSummary): boolean {
+    if (typeof chat?.chatId !== 'string' || chat.chatId === '') return false;
     this.chats.set(chat.chatId, chat);
     this.spawnedSet.add(chat.chatId);
     if ((chat.feedPos ?? 0) > this.feedCounter) this.feedCounter = chat.feedPos!;
+    return true;
   }
 
   private restore(): void {
@@ -448,16 +531,22 @@ export class ChatRegistry {
             }
             throw err;
           }
-          if (entry.c) this.adopt(entry.c);
-          else if (typeof entry.x === 'string') {
+          if (entry.c) {
+            if (this.adopt(entry.c)) this.lines.c.set(entry.c.chatId, line);
+          } else if (typeof entry.x === 'string') {
             this.chats.delete(entry.x);
             this.spawnedSet.delete(entry.x);
             this.workedAt.delete(entry.x);
             this.facts.delete(entry.x);
+            this.lines.c.delete(entry.x);
+            this.lines.w.delete(entry.x);
+            this.lines.f.delete(entry.x);
           } else if (Array.isArray(entry.w) && typeof entry.w[1] === 'number') {
             this.workedAt.set(entry.w[0], entry.w[1]);
+            this.lines.w.set(entry.w[0], line);
           } else if (Array.isArray(entry.f) && typeof entry.f[1] === 'object') {
             this.facts.set(entry.f[0], restoredFacts(entry.f[1]));
+            this.lines.f.set(entry.f[0], line);
           }
         });
         this.indexLines = lines.length;
@@ -474,6 +563,11 @@ export class ChatRegistry {
           if (typeof at === 'number') this.workedAt.set(chatId, at);
         }
         for (const chat of parsed.chats ?? []) this.adopt(chat);
+        for (const [chatId, row] of this.chats)
+          this.lines.c.set(chatId, JSON.stringify({ c: row }));
+        for (const [chatId, at] of this.workedAt) {
+          this.lines.w.set(chatId, JSON.stringify({ w: [chatId, at] }));
+        }
         // Write the whole index now; the old file goes at the first flush.
         this.compact();
       }
@@ -486,6 +580,9 @@ export class ChatRegistry {
       this.spawnedSet.clear();
       this.workedAt.clear();
       this.facts.clear();
+      this.lines.c.clear();
+      this.lines.w.clear();
+      this.lines.f.clear();
       this.logger?.warn(
         { err },
         'chat-registry: could not read the saved chat index; starting empty',
