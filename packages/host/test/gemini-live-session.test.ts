@@ -17,7 +17,7 @@ import {
 import { liveToolbox } from './helpers/liveToolbox.js';
 import { MockVad } from '../src/audio/vad.js';
 import type { SessionInit } from '../src/audio/session.js';
-import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
+import { PASS_TO_AGENT_TOOL_NAME, SPOKEN_REPLY_RULE } from '../src/audio/voiceAgent.js';
 import {
   fakeVoiceAgentLink,
   FAKE_START_CONTEXT,
@@ -294,7 +294,7 @@ describe('GeminiLiveSession — connect + setup', () => {
       { setup: { systemInstruction: { parts: Array<{ text: string }> } } },
     ];
     expect(first.setup.systemInstruction.parts[0]!.text).toBe(
-      `Be the voice of this chat.\n\n${FAKE_START_CONTEXT}`,
+      `Be the voice of this chat.\n\n${FAKE_START_CONTEXT}\n\n${SPOKEN_REPLY_RULE}`,
     );
     // The history is not replayed as turns as well.
     expect(ws.sentJson().some((f) => 'clientContent' in (f as object))).toBe(false);
@@ -307,7 +307,7 @@ describe('GeminiLiveSession — connect + setup', () => {
       { setup: { systemInstruction: { parts: Array<{ text: string }> } } },
     ];
     expect(first.setup.systemInstruction.parts[0]!.text).toBe(
-      `Voice.\n\nCalm and slow.\n\n${FAKE_START_CONTEXT}`,
+      `Voice.\n\nCalm and slow.\n\n${FAKE_START_CONTEXT}\n\n${SPOKEN_REPLY_RULE}`,
     );
   });
 
