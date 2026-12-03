@@ -247,11 +247,15 @@ export function voiceAgentTools(opts: {
   return tools;
 }
 
+/** What the voice must know about its own output, whatever the user's instructions say. */
+export const SPOKEN_REPLY_RULE =
+  'Your replies are spoken aloud, not read: use plain spoken sentences, with no emoji, symbols or markdown.';
+
 /**
  * The voice agent's instructions: the user's voice instructions, then any
  * other text the user set for this kind of session (a voice device's
  * speaking-aloud prompt, who is speaking), then the tone, then the start
- * context. Nothing else is added.
+ * context, then the one fixed rule that replies are spoken.
  */
 export function voiceAgentInstructions(parts: {
   instructions: string;
@@ -259,7 +263,13 @@ export function voiceAgentInstructions(parts: {
   tone?: string;
   startContext?: string;
 }): string {
-  return [parts.instructions, ...(parts.extra ?? []), parts.tone ?? '', parts.startContext ?? '']
+  return [
+    parts.instructions,
+    ...(parts.extra ?? []),
+    parts.tone ?? '',
+    parts.startContext ?? '',
+    SPOKEN_REPLY_RULE,
+  ]
     .map((p) => p.trim())
     .filter((p) => p !== '')
     .join('\n\n');

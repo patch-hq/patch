@@ -324,6 +324,25 @@ describe('CascadeSession — a turn', () => {
     expect(s.timeline.log).toEqual(['user:what time is it', 'reply:Hello. **How** can I help?']);
   });
 
+  test('only the speech goes to the transcriber, not the pause that ended the turn; Groq bills its 10 s minimum', async () => {
+    const stt = Object.assign(fakeStt(['what time is it']), {
+      costModel: 'whisper-large-v3-turbo',
+    });
+    const s = setup([[text('Half past two.')]], { stt, sttEngine: 'groq' });
+    await open(s);
+    await speak(s.session, 20); // 0.6 s of speech, then 0.6 s of quiet
+    await vi.waitFor(() => expect(stt.transcribe).toHaveBeenCalled());
+    const sent = (stt.transcribe as ReturnType<typeof vi.fn>).mock.calls[0]![0] as Int16Array;
+    // 0.6 s of speech and at most a short pad; the 0.5 s hang-over silence is cut.
+    expect(sent.length / 16000).toBeLessThan(0.9);
+    expect(sent.length / 16000).toBeGreaterThanOrEqual(0.6);
+    await vi.waitFor(() => expect(s.session.getState()).not.toBe('transcribing'));
+    const stt2 = s.session.engineCosting();
+    // The audio read is what was spoken; the bill is Groq's 10 s minimum for that request.
+    expect(stt2.stt?.audioSeconds).toBeCloseTo(sent.length / 16000, 6);
+    expect(stt2.stt?.billedSeconds).toBe(10);
+  });
+
   test('silence and noise are not turns', async () => {
     const s = setup([], {}, ['']);
     await open(s);
