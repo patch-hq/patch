@@ -78,6 +78,8 @@ export interface OwedTurnHost {
   setInterruptedFact(chatId: string, interrupted: boolean): void;
   /** What the provider produced after the turn drawn at `anchorSeq`. */
   providerRecord(chatId: string, anchorSeq: number): ProviderRecord;
+  /** The log holds a finishing end (completed or stopped) for the turn sent under this id. */
+  turnFinished(chatId: string, localId: string): boolean;
   /** The session the chat would resume. */
   currentSessionId(chatId: string): string | undefined;
   model(chatId: string): string | undefined;
@@ -262,6 +264,14 @@ export class OwedTurns {
    * is doing, or undefined when the chat waits.
    */
   settle(chatId: string, turn: OwedTurnInput): Promise<void> | undefined {
+    // The log's turn end is the one authority on a turn being over: an owed id it
+    // already shows finished is owed no more, whatever record still names it.
+    if (this.host.turnFinished(chatId, turn.localId)) {
+      this.host.logger.info({ chatId }, 'owed turn: the log shows it finished; nothing owed');
+      this.states.delete(chatId);
+      this.host.persist(chatId);
+      return undefined;
+    }
     // A turn the record never drew (no message of it is in the log) was not cut
     // off mid-way: the provider was never given it, so it is delivered below.
     if (turn.cutOff && turn.anchorSeq !== undefined) {

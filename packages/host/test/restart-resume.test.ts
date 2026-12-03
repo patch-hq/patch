@@ -65,10 +65,10 @@ function gatedBackend() {
  * the SAME patch home — which is exactly what systemd does on `restart`: the
  * process is replaced, ~/.patch is not.
  */
-function hostOver(home: string, backend: SdkBackend, accountId?: string) {
+function hostOver(home: string, backend: SdkBackend, accountId?: string, store?: MetaStore) {
   const events: WireEvent[] = [];
   let id = 0;
-  const metaStore = createMetaStore(home);
+  const metaStore = store ?? createMetaStore(home);
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
@@ -199,6 +199,61 @@ describe('resuming turns a host restart interrupted', () => {
     expect(g2.prompts).toEqual([]);
     expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true, turns: [] });
   });
+
+  // The fault: the host dies after a turn's end is in the log and before the record that
+  // the turn is owed is cleared. The store ignores that write and every one after it,
+  // which is what a kill at that instant leaves on disk. The log's end is the authority:
+  // the turn shows completed, with no Continue, no re-send and no interrupted line.
+  it.each(Array.from({ length: 20 }, (_, n) => n))(
+    'killed between the turn end and clearing the owed record: finished, nothing resent (run %i)',
+    async () => {
+      const g = gatedBackend();
+      const { home, folder } = setup();
+      const real = createMetaStore(home);
+      let dead = false;
+      const dying: MetaStore = {
+        ...real,
+        write: (m) => (dead ? undefined : real.write(m)),
+        update: (id, mut) => {
+          const cur = real.read(id);
+          if (dead && cur) return cur;
+          if (cur?.pendingTurn?.localId === 'L1' && mut(cur).pendingTurn === undefined) {
+            dead = true;
+            return cur;
+          }
+          return real.update(id, mut);
+        },
+      };
+      const daemon = hostOver(home, g.backend, undefined, dying).daemon;
+      const chatId = await chatWithHistory(daemon, folder, g);
+      void daemon.sendInput({ chatId, message: 'done', localId: 'L1' });
+      await tick();
+      await g.drain();
+      expect(dead).toBe(true);
+      expect(real.read(chatId)?.pendingTurn?.localId).toBe('L1');
+      writeFileSync(
+        join(dirname(dirname(dirname(real.pathFor('_')))), 'live-chats.json'),
+        JSON.stringify({ chats: [chatId] }),
+      );
+
+      const g2 = gatedBackend();
+      const second = hostOver(home, g2.backend);
+      second.daemon.hydrate();
+      await tick(40);
+
+      expect(g2.prompts).toEqual([]);
+      expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
+      expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
+      expect(lastFacts(second.events, chatId)?.interrupted).not.toBe(true);
+      const replayed = readBack(second.daemon, chatId, { fromSeq: 0 });
+      expect(
+        replayed.filter((e) => e.type === 'chat.message' && /interrupted/i.test(String(e.content))),
+      ).toEqual([]);
+      expect(
+        replayed.filter((e) => e.type === 'chat.message' && e.content === CONTINUE_TEXT),
+      ).toEqual([]);
+    },
+  );
 
   // live (2026-10-15, "Mac Host Offline Issues", stuck 68 minutes): the
   // check above — drop `recorded[0]` whenever the log shows the last turn

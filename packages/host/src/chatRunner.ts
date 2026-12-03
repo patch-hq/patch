@@ -2366,6 +2366,7 @@ export class Daemon {
         return rest;
       }),
     providerRecord: (chatId, anchorSeq) => this.providerRecord(chatId, anchorSeq),
+    turnFinished: (chatId, localId) => this.chatLog.turnFinished(chatId, localId),
     currentSessionId: (chatId) => this.chatState.get(chatId)?.sessionId,
     model: (chatId) => this.chatState.get(chatId)?.model,
     cannotContinue: (chatId, message) => this.failPreflight(chatId, 'sdk_error', message),
