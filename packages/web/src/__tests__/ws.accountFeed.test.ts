@@ -214,6 +214,24 @@ describe('PatchWs with the account feed', () => {
     ws.close();
   });
 
+  it('asks for the last screen of a chat whose only held entry is a "was offline" line', async () => {
+    const { ws, fake } = await connect();
+    fake.receive(authOk);
+    useChatStore.getState().hydrate([row('c1', 1)]);
+    // The line is fanned out to every surface, so it can arrive for a chat never read.
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 300,
+      role: 'system',
+      content: 'Mac was offline 16:41 to 17:02',
+    } as never);
+    ws.requestHistory('c1');
+    const [ask] = frames(fake, 'chat.history_request');
+    expect(ask!['after']).toBeUndefined();
+    ws.close();
+  });
+
   it('takes a followed chat it held nothing of as its last screen, with older pages above', async () => {
     const { ws, fake } = await connect();
     useChatStore.getState().hydrate([row('c1', 1)]);

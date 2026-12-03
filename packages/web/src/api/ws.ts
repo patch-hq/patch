@@ -19,6 +19,7 @@ import {
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
   decodeCompat,
+  parseHostWasOfflineLine,
   restartingVersion,
   type WireEvent,
 } from '@patch/wire';
@@ -167,6 +168,15 @@ export const STORE_BATCH_MS = 16;
 export const FEED_RECENT_CHATS = 30;
 /** How long store changes are gathered before the follow set is re-checked. */
 export const FOLLOW_SYNC_MS = 300;
+
+/**
+ * The "<host> was offline" line is fanned out to every surface like a failed turn's
+ * error, so it can be the only entry held for a chat never read. Counting it would put
+ * the history cursor past the whole unseen history and the chat would open blank.
+ */
+function isHostOfflineRow(e: { kind: string; role?: string; content?: string }): boolean {
+  return e.kind === 'message' && e.role === 'system' && parseHostWasOfflineLine(e.content) !== null;
+}
 
 export class PatchWs {
   private ws: WebSocket | null = null;
@@ -487,6 +497,7 @@ export class PatchWs {
               // surface never read. Counting it would put the cursor past
               // the whole unseen history. A re-delivered error is de-duplicated.
               e.kind !== 'error' &&
+              !isHostOfflineRow(e) &&
               e.seq > max
                 ? e.seq
                 : max,
@@ -603,7 +614,10 @@ export class PatchWs {
     const follow: Array<{ chatId: string; after: number }> = [];
     for (const chatId of ids) {
       const after = (timelines[chatId] ?? []).reduce(
-        (max, e) => (e.localId === undefined && e.streaming !== true && e.seq > max ? e.seq : max),
+        (max, e) =>
+          e.localId === undefined && e.streaming !== true && !isHostOfflineRow(e) && e.seq > max
+            ? e.seq
+            : max,
         -1,
       );
       if (!already.has(chatId)) this.lastHistoryCursor.set(chatId, after);
