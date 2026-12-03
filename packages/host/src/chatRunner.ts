@@ -2366,7 +2366,6 @@ export class Daemon {
         return rest;
       }),
     providerRecord: (chatId, anchorSeq) => this.providerRecord(chatId, anchorSeq),
-    turnFinished: (chatId, localId) => this.chatLog.turnFinished(chatId, localId),
     currentSessionId: (chatId) => this.chatState.get(chatId)?.sessionId,
     model: (chatId) => this.chatState.get(chatId)?.model,
     cannotContinue: (chatId, message) => this.failPreflight(chatId, 'sdk_error', message),
@@ -3789,6 +3788,7 @@ export class Daemon {
       },
       turnUnderway: (chatId) => this.pumping.has(chatId) || this.runs.has(chatId),
       hasOpenTurn: (chatId) => this.chatLog.leftOpenTurns(chatId).length > 0,
+      turnFinished: (chatId, localId) => this.chatLog.turnFinished(chatId, localId),
     };
     return this.restartHost;
   }

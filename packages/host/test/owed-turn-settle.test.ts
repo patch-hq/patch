@@ -18,7 +18,6 @@ function make(received: boolean) {
     recordInterruption: () => undefined,
     setInterruptedFact: () => undefined,
     providerRecord: () => (received ? { received: true, sessionId: 's1' } : { received: false }),
-    turnFinished: () => false,
     currentSessionId: () => 's1',
     model: () => 'claude-opus-5',
     cannotContinue: (_chat, message) => failures.push(message),

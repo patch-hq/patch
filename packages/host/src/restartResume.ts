@@ -11,7 +11,14 @@ import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { listTurnDirs, retireTurn, survivingTurn, turnDirFor } from './durableTurn.js';
+import {
+  inspectTurn,
+  listTurnDirs,
+  removeFinishedTurn,
+  retireTurn,
+  survivingTurn,
+  turnDirFor,
+} from './durableTurn.js';
 import type { DurableTurnConfig } from './durableTurn.js';
 import type { ChatMeta, MetaStore } from './meta.js';
 import { clearAllPendingDecisions, readPendingDecisions } from './pendingDecisions.js';
@@ -45,6 +52,8 @@ export interface RestartResumeHost {
   turnUnderway(chatId: string): boolean;
   /** The chat's log holds a turn the previous process never ended. */
   hasOpenTurn(chatId: string): boolean;
+  /** The log's turn end shows the turn sent under this id finished: the one authority on it. */
+  turnFinished(chatId: string, localId: string): boolean;
 }
 
 /**
@@ -123,6 +132,33 @@ function handStraysToQueue(host: RestartResumeHost, m: ChatMeta): void {
   }
 }
 
+/**
+ * The one place a restart decides a turn is finished, from the log's end for it. An owed
+ * record for such a turn is cleared, and so is its runner directory, whatever else is
+ * true of either. Returns whether the owed turn was one of these.
+ */
+function dropFinished(host: RestartResumeHost, m: ChatMeta, unclaimed: Set<string>): boolean {
+  const owed = m.pendingTurn?.localId;
+  const finished = owed !== undefined && host.turnFinished(m.chatId, owed);
+  if (finished) clearOwed(host, m.chatId);
+  const config = host.durableTurns;
+  if (config && !host.turnUnderway(m.chatId)) {
+    try {
+      const onDisk = inspectTurn(config, m.chatId)?.localId;
+      if (onDisk !== undefined && host.turnFinished(m.chatId, onDisk)) {
+        removeFinishedTurn(config, m.chatId, onDisk);
+        unclaimed.delete(m.chatId);
+      }
+    } catch (err) {
+      host.logger.error(
+        { chatId: m.chatId, err },
+        'resume: the durable turn folder is unreadable; left for the retire pass',
+      );
+    }
+  }
+  return finished;
+}
+
 function resumeChat(
   host: RestartResumeHost,
   m: ChatMeta,
@@ -132,6 +168,7 @@ function resumeChat(
   // The host owes a chat at most one turn: the one that was running, or parked, or accepted
   // and not yet started. A turn the log holds open that nothing owes is closed as Interrupted
   // by the caller.
+  const finished = dropFinished(host, m, unclaimed);
   const turn = m.pendingTurn;
   if (!turn) return;
   if (m.strayTurns?.length) {
@@ -140,6 +177,13 @@ function resumeChat(
       const { strayTurns: _stray, ...rest } = meta;
       return rest;
     });
+  }
+  if (finished) {
+    host.logger.info(
+      { chatId: m.chatId },
+      'resume: the log shows the owed turn finished; nothing owed',
+    );
+    return;
   }
   if (turn.waitingFor === 'credit') {
     host.restoreCreditPark(m.chatId, turn);

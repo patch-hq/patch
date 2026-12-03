@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
-import { createMetaStore } from '../src/meta.js';
+import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { DurableTurnConfig } from '../src/durableTurn.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
 
@@ -30,9 +30,10 @@ function host(
   durableTurns: DurableTurnConfig,
   events: unknown[] = [],
   logger: pino.Logger = silent,
+  store?: MetaStore,
 ) {
   let id = 0;
-  const metaStore = createMetaStore(home);
+  const metaStore = store ?? createMetaStore(home);
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
@@ -123,6 +124,119 @@ async function interruptedChat(
 }
 
 describe('resuming a turn that outlived the host', () => {
+  // The host died after recording a turn's end and before dropping the owed record or the
+  // runner's directory. The log's end is the one authority: the turn is finished, so it is
+  // neither reattached nor re-run, and both leftovers go.
+  // The same fault, aimed at the instant between the end write and the owed record's
+  // clearing, with the runner's directory still on disk: x20, none re-run or Continued.
+  it.each(Array.from({ length: 20 }, (_, n) => n))(
+    'killed between the turn end and clearing the owed record, runner directory left: finished (run %i)',
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
+      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
+      const cfg: DurableTurnConfig = {
+        turnsDir: join(home, 'turns'),
+        runner: { command: 'unused', args: [] },
+      };
+      const real = createMetaStore(home);
+      let dead = false;
+      const dying: MetaStore = {
+        ...real,
+        write: (m) => (dead ? undefined : real.write(m)),
+        update: (id, mut) => {
+          const cur = real.read(id);
+          if (dead && cur) return cur;
+          if (cur?.pendingTurn?.localId === 'L1' && mut(cur).pendingTurn === undefined) {
+            dead = true;
+            return cur;
+          }
+          return real.update(id, mut);
+        },
+      };
+      const done: SdkBackend = {
+        async *run() {
+          yield { type: 'result', sessionId: 'sess' };
+        },
+      };
+      const first = host(home, done, cfg, [], silent, dying);
+      const chatId = await first.daemon.spawnChat({ folder });
+      void first.daemon.sendInput({ chatId, message: 'finished', localId: 'L1' });
+      await tick(60);
+      expect(dead).toBe(true);
+      expect(real.read(chatId)?.pendingTurn?.localId).toBe('L1');
+      const dir = leaveTurn(cfg, chatId, 'L1', 'exited', { offset: 42, envelopes: 2 });
+
+      const seen: SdkRunOptions[] = [];
+      const second = host(
+        home,
+        {
+          async *run(opts) {
+            seen.push(opts);
+            yield { type: 'result', sessionId: 'sess2' };
+          },
+        },
+        cfg,
+      );
+      second.daemon.hydrate();
+      await tick(60);
+
+      expect(seen).toHaveLength(0);
+      expect(existsSync(dir)).toBe(false);
+      expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
+      expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ['exited', true],
+    ['live', true],
+    ['exited', false],
+  ] as const)(
+    'a %s runner directory (owed record still there: %s) for a turn the log shows finished is dropped',
+    async (state, owed) => {
+      const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
+      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
+      const cfg: DurableTurnConfig = {
+        turnsDir: join(home, 'turns'),
+        runner: { command: 'unused', args: [] },
+      };
+      const done: SdkBackend = {
+        async *run() {
+          yield { type: 'result', sessionId: 'sess' };
+        },
+      };
+      const first = host(home, done, cfg);
+      const chatId = await first.daemon.spawnChat({ folder });
+      void first.daemon.sendInput({ chatId, message: 'finished', localId: 'L1' });
+      await tick(60);
+      const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
+      if (owed) {
+        first.metaStore.update(chatId, (m) => ({
+          ...m,
+          pendingTurn: { message: 'finished', localId: 'L1' },
+        }));
+      }
+
+      const seen: SdkRunOptions[] = [];
+      const second = host(
+        home,
+        {
+          async *run(opts) {
+            seen.push(opts);
+            yield { type: 'result', sessionId: 'sess2' };
+          },
+        },
+        cfg,
+      );
+      second.daemon.hydrate();
+      await tick(60);
+
+      expect(seen).toHaveLength(0);
+      expect(existsSync(dir)).toBe(false);
+      expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
+    },
+  );
+
   it.each(['live', 'exited'] as const)(
     'reattaches to a %s turn and re-sends the prompt verbatim',
     async (state) => {
