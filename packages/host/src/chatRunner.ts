@@ -2666,6 +2666,7 @@ export class Daemon {
   private readonly delegateActivitySent = new Map<string, number>();
   /** Unsettled subagents seen with no turn running on the previous sweep. */
   private readonly delegateOrphanSeen = new Set<string>();
+  private delegateOrphanSweepLastAt: number | null = null;
   /** chatId → when an idle subagent was first seen waiting only on pending background work. */
   private readonly delegateIdlePendingSince = new Map<string, number>();
   private readonly delegateIdleNoticed = new Set<string>();
@@ -7580,6 +7581,20 @@ export class Daemon {
     this.ensureDelegateActivityRefresh();
     if (this.delegateOrphanSweep !== null) return;
     this.delegateOrphanSweep = setInterval(() => {
+      const sweepEvery = this.opts.delegateOrphanSweepMs ?? DELEGATE_ORPHAN_SWEEP_MS;
+      const nowMs = this.opts.now();
+      const last = this.delegateOrphanSweepLastAt;
+      this.delegateOrphanSweepLastAt = nowMs;
+      if (last !== null && nowMs - last > sweepEvery * 3) {
+        // The host was asleep (or stalled): children look idle only because
+        // their own streams were paused too. Start the two-sighting count over.
+        this.opts.logger.warn(
+          { gapMs: nowMs - last },
+          'delegate orphan sweep resumed after a long gap: not failing children on stale sightings',
+        );
+        this.delegateOrphanSeen.clear();
+        return;
+      }
       const seen = new Set<string>();
       for (const state of this.chatState.list()) {
         const chatId = state.chatId;

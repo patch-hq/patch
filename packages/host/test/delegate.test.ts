@@ -35,7 +35,6 @@ function setup(extra: Record<string, unknown> = {}) {
   let id = 0;
   const daemon = new Daemon({
     delegateOrphanSweepMs: 20,
-    ...extra,
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
@@ -45,6 +44,7 @@ function setup(extra: Record<string, unknown> = {}) {
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
     discoverMcpServers: () => [],
+    ...extra,
   });
   return { daemon, sdk, events, home, folder, metaStore };
 }
@@ -78,6 +78,24 @@ describe('patch_delegate', () => {
     expect(
       messagesOn(events, parentChatId).find((m) => m.content.includes('FAILED'))!.content,
     ).toContain('the session ended without returning a result');
+  });
+
+  it('does not fail a subagent on sightings straddling a host sleep', async () => {
+    let clock = 1_700_000_000_000;
+    const { daemon, sdk, events, folder } = setup({ now: () => clock });
+    const parentChatId = await daemon.spawnChat({ folder });
+    (daemon as unknown as { maybeSettleDelegate: () => void }).maybeSettleDelegate = () => {};
+    sdk.enqueue([{ type: 'assistant', content: 'partial' }, { type: 'result' }]);
+    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'work' });
+    // Every sweep tick sees a clock that jumped hours: the host was asleep.
+    const timer = setInterval(() => {
+      clock += 3 * 60 * 60 * 1000;
+    }, 5);
+    await new Promise((r) => setTimeout(r, 400));
+    clearInterval(timer);
+    expect(
+      messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${id}] FAILED`)),
+    ).toBe(false);
   });
 
   it("runs a child on the parent's pinned account, and leaves an unpinned parent's child automatic", async () => {
