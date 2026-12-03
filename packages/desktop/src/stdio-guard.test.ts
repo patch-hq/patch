@@ -40,7 +40,7 @@ function installNetGuard() {
 test('survivesNetworkErrors logs and survives a net::ERR error', () => {
   const { handler, lines } = installNetGuard();
   assert.doesNotThrow(() => handler(new Error('net::ERR_HTTP2_PROTOCOL_ERROR')));
-  assert.match(lines[0], /ERR_HTTP2_PROTOCOL_ERROR/);
+  assert.match(lines[0] ?? '', /ERR_HTTP2_PROTOCOL_ERROR/);
 });
 
 test('survivesNetworkErrors rethrows anything else', () => {
