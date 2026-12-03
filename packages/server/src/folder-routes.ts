@@ -11,7 +11,7 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import { verifySurfaceCredential } from '@patch/auth';
+import { verifySurfaceCredential, type SurfaceKind } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { FolderRegistry } from './folder-registry.js';
@@ -21,7 +21,7 @@ import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 export async function requireAuth(
   req: FastifyRequest,
   registry: Registry,
-): Promise<{ surfaceId: string }> {
+): Promise<{ surfaceId: string; surfaceKind: SurfaceKind }> {
   const generic = (): Error & { statusCode?: number } => {
     const e = new Error('unauthenticated') as Error & { statusCode?: number };
     e.statusCode = 401;
@@ -39,7 +39,7 @@ export async function requireAuth(
     throw generic();
   }
   if (registry.isRevoked(claims.surface_id)) throw generic();
-  return { surfaceId: claims.surface_id };
+  return { surfaceId: claims.surface_id, surfaceKind: claims.surface_kind };
 }
 
 export interface FolderRoutesDeps {
