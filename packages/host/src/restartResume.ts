@@ -45,8 +45,6 @@ export interface RestartResumeHost {
   turnUnderway(chatId: string): boolean;
   /** The chat's log holds a turn the previous process never ended. */
   hasOpenTurn(chatId: string): boolean;
-  /** The log already shows the turn sent under this id as finished: nothing is owed for it. */
-  turnFinished(chatId: string, localId: string | undefined): boolean;
 }
 
 /**
@@ -142,13 +140,6 @@ function resumeChat(
       const { strayTurns: _stray, ...rest } = meta;
       return rest;
     });
-  }
-  // The turn ended in the log before the host went down and its record had not yet
-  // been dropped: it is finished, not owed.
-  if (turn.waitingFor === undefined && host.turnFinished(m.chatId, turn.localId)) {
-    clearOwed(host, m.chatId);
-    host.logger.info({ chatId: m.chatId }, 'resume: the owed turn had already finished; dropped');
-    return;
   }
   if (turn.waitingFor === 'credit') {
     host.restoreCreditPark(m.chatId, turn);

@@ -10,8 +10,7 @@ import {
   listTurnDirs,
   survivingTurn,
   agentPidFor,
-  readFinished,
-  clearFinished,
+  removeFinishedTurn,
   type DurableTurnConfig,
 } from './durableTurn.js';
 import { cancelBashCall } from './cancelCommand.js';
@@ -3789,19 +3788,6 @@ export class Daemon {
       },
       turnUnderway: (chatId) => this.pumping.has(chatId) || this.runs.has(chatId),
       hasOpenTurn: (chatId) => this.chatLog.leftOpenTurns(chatId).length > 0,
-      turnFinished: (chatId, localId) => {
-        // The runner's directory was removed at the end of the turn, and the host died
-        // before it recorded the end: the turn completed, and the log is told so.
-        const config = this.opts.durableTurns;
-        const marked = config !== undefined && readFinished(config, chatId) === localId;
-        if (config !== undefined) clearFinished(config, chatId);
-        if (marked) {
-          for (const open of this.chatLog.leftOpenTurns(chatId)) {
-            this.chatLog.closeInterrupted(chatId, open, 'completed');
-          }
-        }
-        return marked || this.chatLog.finishedAtLoad(chatId, localId);
-      },
     };
     return this.restartHost;
   }
@@ -11671,13 +11657,14 @@ export class Daemon {
         this.aborters.delete(chatId);
         this.runs.delete(chatId);
         // However the turn ended — settled, stopped, errored — its end is recorded
-        // first and the record that it is owed dropped after: a crash between the two
-        // leaves a record of a turn the log shows finished, which a restart drops. The
-        // other order left a finished turn open in the log, read as Interrupted.
+        // first, then the record that it is owed is dropped, then the runner's
+        // directory goes. A kill before the end finds the directory and reads the turn
+        // from the runner's record; the other order left a finished turn open in the
+        // log with nothing owing it, read as Interrupted.
         this.runningTurn.delete(chatId);
         this.closeTurnInHistory(chatId, turnOutcome, turnError);
         this.persistPendingTurn(chatId);
-        if (this.opts.durableTurns) clearFinished(this.opts.durableTurns, chatId);
+        if (this.opts.durableTurns) removeFinishedTurn(this.opts.durableTurns, chatId, localId);
         // However it ended, the line need not wait on it any longer; a refusal
         // has parked it again by now, and the line holds on that.
         this.admitResume(chatId);

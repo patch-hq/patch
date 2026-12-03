@@ -232,21 +232,18 @@ export function survivingTurn(
 }
 
 /**
- * Where a turn leaves word that it finished: written as its directory is removed,
- * before the host has recorded the end in the chat's log, and cleared once it has. A
- * restart that finds it knows the turn completed, whatever the log says.
+ * The host has recorded the end of the turn it sent under `localId`: its directory,
+ * kept until now, goes. A turn this process still runs, or another turn's directory,
+ * is left alone.
  */
-function finishedMarker(config: DurableTurnConfig, chatId: string): string {
-  return `${turnDirFor(config, chatId)}.finished`;
-}
-
-/** The id of the turn that finished without the host recording it, if one did. */
-export function readFinished(config: DurableTurnConfig, chatId: string): string | undefined {
-  return readJson<{ localId?: string }>(finishedMarker(config, chatId))?.localId;
-}
-
-export function clearFinished(config: DurableTurnConfig, chatId: string): void {
-  rmSync(finishedMarker(config, chatId), { force: true });
+export function removeFinishedTurn(
+  config: DurableTurnConfig,
+  chatId: string,
+  localId: string | undefined,
+): void {
+  if (localId === undefined || hasDurableTurn(chatId)) return;
+  if (inspectTurn(config, chatId)?.localId !== localId) return;
+  rmSync(turnDirFor(config, chatId), { recursive: true, force: true });
 }
 
 /** Every chat that has a turn directory. */
@@ -769,16 +766,22 @@ export class DurableTurn {
   }
 
   /**
-   * The run is over. A finished turn's directory goes; one this process is
-   * letting go of stays for the next host. A run that ended with claude still
+   * The run is over. A turn that finished normally leaves its directory for the host
+   * to remove once it has recorded the turn's end (`removeFinishedTurn`), so a host
+   * killed between the two finds the runner's record, not nothing. One this process
+   * is letting go of stays for the next host. A run that ended with claude still
    * going (the SDK gave up on it) ends claude too, so nothing is left behind.
    */
   release(): void {
     if (detaching) return;
     liveTurns.delete(this);
     const proc = this.proc;
-    if (!proc || proc.exited) {
+    if (!proc) {
       this.removeDirIfOwned();
+      return;
+    }
+    if (proc.exited) {
+      if (proc.failure) this.removeDirIfOwned();
       return;
     }
     proc.kill('SIGKILL');
@@ -798,9 +801,6 @@ export class DurableTurn {
   private removeDirIfOwned(): void {
     if (!this.link.ownsDir()) return;
     if (this.proc?.failure) keepRunnerLog(this.dir, 'failed');
-    else if (this.req.localId !== undefined) {
-      writeJsonAtomic(`${this.dir}.finished`, { localId: this.req.localId });
-    }
     rmSync(this.dir, { recursive: true, force: true });
   }
 

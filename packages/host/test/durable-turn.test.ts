@@ -26,6 +26,7 @@ import {
   inspectTurn,
   mapHookIds,
   OFFSET_FIELD,
+  removeFinishedTurn,
   resetDurableTurnsForTest,
   retireTurn,
   tagLine,
@@ -109,7 +110,7 @@ afterEach(() => {
 });
 
 describe('a durable turn', () => {
-  it('runs claude under a runner and removes its directory when the turn ends', async () => {
+  it('runs claude under a runner and keeps its directory until the host removes it', async () => {
     const { cfg, cwd } = fresh();
     const turn = new DurableTurn({ config: cfg, chatId: 'c1', localId: 'L1', log });
     const d = drive(turn.spawn({ ...spawnOpts, cwd }));
@@ -124,8 +125,14 @@ describe('a durable turn', () => {
     await d.exited;
     turn.release();
     expect(texts(d.lines)).toEqual(['a1', 'a2']);
-    expect(existsSync(turn.dir)).toBe(false);
+    // Released, the directory stays with the runner's record of a finished turn: a host
+    // killed before it records the end finds that. Another turn's id does not remove it.
+    expect(existsSync(turn.dir)).toBe(true);
     expect(hasDurableTurn('c1')).toBe(false);
+    removeFinishedTurn(cfg, 'c1', 'other');
+    expect(existsSync(turn.dir)).toBe(true);
+    removeFinishedTurn(cfg, 'c1', 'L1');
+    expect(existsSync(turn.dir)).toBe(false);
   }, 20000);
 
   it('survives the host going away and is picked up, without repeats, by the next one', async () => {
@@ -182,6 +189,8 @@ describe('a durable turn', () => {
     expect(plans[d2.lines.findIndex((l) => l['text'] === 'a1')]).toBe(-1);
     expect(plans[d2.lines.findIndex((l) => l['text'] === 'a2')]).toBe(0);
     second.release();
+    removeFinishedTurn(cfg, 'c2', 'L2');
+    removeFinishedTurn(cfg, 'c4', 'L1');
     expect(existsSync(second.dir)).toBe(false);
   }, 30000);
 
@@ -271,6 +280,7 @@ describe('a durable turn', () => {
     d2.send({ type: 'control_request', request_id: 'x', request: { subtype: 'noop' } });
     await d2.exited;
     second.release();
+    removeFinishedTurn(cfg, 'c5', 'L5b');
     expect(existsSync(second.dir)).toBe(false);
   }, 30000);
 
