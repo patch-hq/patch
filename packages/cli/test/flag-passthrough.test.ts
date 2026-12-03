@@ -256,3 +256,17 @@ test('chats spawn --hidden over REST is refused, not ignored', async () => {
     },
   );
 });
+
+test('chats spawn .: resolves a relative folder against the CLI cwd before sending', async () => {
+  await withBodyCapturingServer(
+    (req) =>
+      req.url === '/api/chats' && req.method === 'POST'
+        ? { status: 202, body: { chatId: 'c1', status: 'pending' } }
+        : { status: 404, body: { error: 'not found' } },
+    async (env, captured) => {
+      const r = await runCli(['chats', 'spawn', '.', '--json'], env);
+      assert.equal(r.code, 0, `stderr=${r.stderr}`);
+      assert.equal(captured.body['folder'], process.cwd());
+    },
+  );
+});
