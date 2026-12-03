@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -53,6 +53,28 @@ describe('IssueFiler', () => {
     await filer.flush();
     expect(f).not.toHaveBeenCalled();
     expect(filer.status().pending).toBe(0);
+  });
+
+  it('starts disabled and warns when issue-reporting.json is corrupt', () => {
+    const warn = vi.fn();
+    const logger = { ...pino({ level: 'silent' }), warn } as unknown as pino.Logger;
+    for (const bad of ['', '{"enabled": tr', 'null', 'garbage']) {
+      warn.mockClear();
+      writeFileSync(join(dir, 'issue-reporting.json'), bad);
+      const filer = new IssueFiler({
+        dataDir: dir,
+        logger,
+        repo: 'o/r',
+        token: 'tok',
+        version: '1.2.3',
+        fetch: vi.fn() as unknown as typeof fetch,
+      });
+      expect(filer.status().enabled).toBe(false);
+      expect(warn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining('settings unreadable'),
+      );
+    }
   });
 
   it('files an automatic report once, scrubbed, and collapses repeats', async () => {
