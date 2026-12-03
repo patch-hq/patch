@@ -200,7 +200,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
     };
   }
 
-  it('answers the asking host, never relaying to the owner (which is offline here)', () => {
+  it('answers the asking host, never relaying to the owner (which is offline here)', async () => {
     const b = bridge();
     b.feed(
       {
@@ -212,6 +212,8 @@ describe('the cross-host bridge answers peek/history itself', () => {
       } as WireEvent,
       'host-a',
     );
+    // Answered once the chat's record is read (off the event loop).
+    await new Promise((resolve) => setImmediate(resolve));
     expect(b.sent).toHaveLength(1);
     expect(b.sent[0]!.hostId).toBe('host-a');
     expect(b.sent[0]!.event).toMatchObject({
@@ -222,7 +224,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
     });
   });
 
-  it('answers patch_history the same way, and refuses an unknown chat', () => {
+  it('answers patch_history the same way, and refuses an unknown chat', async () => {
     const b = bridge();
     b.feed(
       {
@@ -243,6 +245,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
       } as WireEvent,
       'host-a',
     );
+    await new Promise((resolve) => setImmediate(resolve));
     expect(b.sent[0]!.event).toMatchObject({
       type: 'patch.history.response',
       requestId: 'h1',
