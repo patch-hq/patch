@@ -18,7 +18,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastOwed } from './serverView.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -79,7 +79,7 @@ describe('a failure that states its reset in wording patch does not list', () =>
     });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    expect(statesIn(events).at(-1)?.rateLimitResumingAt).toBe(RESETS_AT);
+    expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
     expect(logs.join('\n')).not.toContain('scheduling retry');
     expect(runs.n).toBe(1);
     daemon.shutdown();
@@ -93,7 +93,7 @@ describe('a failure that states its reset in wording patch does not list', () =>
     });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    expect(statesIn(events).at(-1)?.rateLimitResumingAt ?? null).not.toBe(RESETS_AT);
+    expect(lastOwed(events)?.resumeAt ?? null).not.toBe(RESETS_AT);
     daemon.shutdown();
   });
 
@@ -131,7 +131,7 @@ describe('the block says how the host routes', () => {
     });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    expect(statesIn(events).at(-1)?.limitBlock?.routing).toEqual({
+    expect(lastOwed(events)?.routing).toEqual({
       strategy: 'round-robin',
       accounts: 3,
       exhausted: 3,

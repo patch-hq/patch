@@ -19,6 +19,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { lastFacts } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -239,18 +240,13 @@ describe('Stop while a turn waits on its retry', () => {
       { out: [], end: 'overload' },
       { out: [], end: 'ok' },
     ]);
-    const paused = events.filter((e) => e.type === 'chat.state').at(-1);
-    expect(paused).toMatchObject({ resumeKind: 'overloaded' });
+    expect(lastFacts(events, 'chat-1')).toMatchObject({ retrying: true, owed: null });
 
     await daemon.stopChat('chat-1');
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
-    const after = events.filter((e) => e.type === 'chat.state').at(-1);
-    expect(after).not.toHaveProperty('resumeKind', 'overloaded');
-    expect(
-      (after as { rateLimitResumingAt?: number | null }).rateLimitResumingAt ?? null,
-    ).toBeNull();
+    expect(lastFacts(events, 'chat-1')?.retrying).toBe(false);
     daemon.shutdown();
   });
 

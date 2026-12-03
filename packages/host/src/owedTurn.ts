@@ -19,7 +19,16 @@ export type OwedCause = 'restart' | 'sleep' | 'failover' | 'error' | 'limit' | '
 export type OwedState =
   /** The turn is accepted or being sent again and has not started: owed, with its head kept on disk. */
   | { kind: 'sending'; head?: PendingTurn; retrying?: boolean }
-  | { kind: 'parked'; reason: 'credit' | 'retry'; turn: PendingTurn }
+  | {
+      kind: 'parked';
+      reason: 'credit' | 'retry';
+      /** What the park keeps on disk: the turn, and for a credit wait the limit it met and what releases it. */
+      turn: PendingTurn;
+      /** ms-epoch a timer will release it; absent while it waits for the user or for credit. */
+      resumeAt?: number;
+      /** Credit has been seen since the turn stopped for credit: Continue is offered. */
+      creditReturned?: boolean;
+    }
   | { kind: 'interrupted' };
 
 /** What the provider's own record says about a turn already drawn at `anchorSeq`. */
@@ -121,11 +130,38 @@ export class OwedTurns {
     return s?.kind === 'parked' && s.reason === 'credit';
   }
 
-  anyParkedOnCredit(): boolean {
-    for (const s of this.states.values()) {
-      if (s.kind === 'parked' && s.reason === 'credit') return true;
-    }
-    return false;
+  /** Every chat parked on credit. */
+  creditParks(): string[] {
+    return [...this.states].flatMap(([id, s]) =>
+      s.kind === 'parked' && s.reason === 'credit' ? [id] : [],
+    );
+  }
+
+  /** The park's release time, and whether credit has since come back. */
+  parkState(chatId: string): { resumeAt?: number; creditReturned?: boolean } {
+    const s = this.states.get(chatId);
+    return s?.kind === 'parked'
+      ? {
+          ...(s.resumeAt !== undefined ? { resumeAt: s.resumeAt } : {}),
+          ...(s.creditReturned ? { creditReturned: true } : {}),
+        }
+      : {};
+  }
+
+  /** Arm (or clear, with undefined) when the parked turn is released. */
+  setResumeAt(chatId: string, at: number | undefined): void {
+    const s = this.states.get(chatId);
+    if (s?.kind !== 'parked') return;
+    if (at === undefined) delete s.resumeAt;
+    else s.resumeAt = at;
+  }
+
+  /** Credit is back for a chat parked on credit; false when it was told already or is not parked. */
+  offerCredit(chatId: string): boolean {
+    const s = this.states.get(chatId);
+    if (s?.kind !== 'parked' || s.reason !== 'credit' || s.creditReturned) return false;
+    s.creditReturned = true;
+    return true;
   }
 
   /** The owed head to keep on disk while its turn has not started running. */
@@ -155,8 +191,13 @@ export class OwedTurns {
     this.states.set(chatId, { kind: 'parked', reason, turn });
   }
 
-  park(chatId: string, reason: 'credit' | 'retry', turn: PendingTurn): void {
-    this.states.set(chatId, { kind: 'parked', reason, turn });
+  park(chatId: string, reason: 'credit' | 'retry', turn: PendingTurn, resumeAt?: number): void {
+    this.states.set(chatId, {
+      kind: 'parked',
+      reason,
+      turn,
+      ...(resumeAt !== undefined ? { resumeAt } : {}),
+    });
     this.host.persist(chatId);
   }
 

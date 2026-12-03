@@ -16,6 +16,7 @@ import { AccountRotation, spentRefusal, type FailoverAccount } from '../src/acco
 import { Daemon, type OAuthCheckResult } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
+import { lastOwed } from './serverView.js';
 
 const NOW = Date.UTC(2026, 10, 23, 15);
 const HOUR = 3_600_000;
@@ -137,17 +138,13 @@ describe('a turn with nowhere to run does not start', () => {
     // The limit is blamed on the account it waits on.
     expect(asked).toEqual(['b']);
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
-    const block = events
-      .filter((e) => e.type === 'chat.state' && e.chatId === chatId)
-      .map((e) => (e as { limitBlock?: { accountId?: string; resetsAt?: number } }).limitBlock)
-      .filter((b) => b !== undefined)
-      .at(-1);
+    const block = lastOwed(events, chatId);
     expect(block?.accountId).toBe('b');
     expect(block?.resetsAt).toBe(resetsAt);
   });
 
   it('out of credit with no reset: stopped, no timer, and no model is asked', async () => {
-    const { daemon, folder, calls } = setup({
+    const { daemon, events, folder, calls } = setup({
       ok: false,
       reason: spentRefusal('A', 'out', undefined),
       limit: { accountId: 'a', kind: 'out' },
@@ -155,8 +152,7 @@ describe('a turn with nowhere to run does not start', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
     expect(calls.n).toBe(0);
-    const state = daemon.chatState.get(chatId);
-    expect(state?.activity).not.toBe('running');
-    expect(state?.rateLimitResumingAt).toBeUndefined();
+    expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
+    expect(lastOwed(events, chatId)?.resumeAt).toBeUndefined();
   });
 });

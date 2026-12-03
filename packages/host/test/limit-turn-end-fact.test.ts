@@ -2,9 +2,9 @@
 // sign-in): the account it ran on, the pool, the stated reset and the
 // provider's own words. The server reads the account's state to decide whether
 // the chat is paused, waiting for sign-in or out of credit; the host's frame
-// says only that it still holds the owed turn (`limitNext`).
+// says what it holds (`owed`: the limit and what releases it).
 
-import { lastFacts } from './serverView.js';
+import { lastFacts, lastOwed } from './serverView.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -66,13 +66,13 @@ describe('a turn that meets a limit is held owed, and the host’s facts say so'
     const { daemon, events, folder } = setup(RESET);
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    expect(lastFacts(events, chatId)?.owed).toEqual({
+    expect(lastFacts(events, chatId)?.owed).toMatchObject({
       accountId: 'a1',
       scope: 'session',
       resetsAt: RESET,
       message: LIMIT,
     });
-    expect(lastState(events)?.limitNext).toBe('resume_at_reset');
+    expect(lastOwed(events)?.next).toBe('resume_at_reset');
     daemon.shutdown();
   });
 
@@ -83,7 +83,7 @@ describe('a turn that meets a limit is held owed, and the host’s facts say so'
     const limit = lastFacts(events, chatId)?.owed;
     expect(limit).toMatchObject({ accountId: 'a1', message: LIMIT });
     expect(limit?.resetsAt).toBeUndefined();
-    expect(lastState(events)?.limitNext).toBe('ask');
+    expect(lastOwed(events)?.next).toBe('ask');
     daemon.shutdown();
   });
 });

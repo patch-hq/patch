@@ -1651,6 +1651,66 @@ export type ReminderEvery = z.infer<typeof ReminderEvery>;
 export const AccountStrategy = z.enum(['priority', 'round-robin', 'soonest-reset', 'least-used']);
 export type AccountStrategy = z.infer<typeof AccountStrategy>;
 
+/** What releases a turn parked on a limit (spec/12 § A usage or rate limit). */
+export const LimitNext = z.enum(['resume_at_reset', 'other_account', 'switch_provider', 'ask']);
+export type LimitNext = z.infer<typeof LimitNext>;
+
+/**
+ * The limit a turn met, in figures rather than the provider's prose (spec/12 § A
+ * usage or rate limit). "You've hit your monthly spend limit" is what Claude Code
+ * says when the overage pool refuses, which happens when the 5-hour window is
+ * spent and extra usage is off: nobody overspent anything. So the pool, account
+ * and reset are carried as fields, and the sentence is kept only for details.
+ * Kept on the owed turn, so a restart reports the same limit.
+ */
+export const TurnLimit = z
+  .object({
+    /** The account the turn ran on. */
+    accountId: z.string().min(1).optional(),
+    /** Its label, so a surface need not resolve the id against the host report. */
+    accountLabel: z.string().min(1).optional(),
+    /** The pool that ran out: `session` (5-hour) or `week` (7-day); never `overage`, which only covers for them. `unknown` when nothing structured said. */
+    scope: z.string().min(1),
+    /** 0–1 for the refusing window, when known. */
+    utilization: z.number().min(0).max(1).optional(),
+    /** ms-epoch the provider stated the limit lifts. Absent when nothing stated one. */
+    resetsAt: z.number().int().optional(),
+    /** Extra usage could not cover the spent pool: a hard stop that does not reset on its own. */
+    overageBlocked: z.boolean().optional(),
+    /** The provider's reason code for that, e.g. `org_level_disabled_until`. */
+    overageReason: z.string().min(1).optional(),
+    /** How the host routes accounts and how many are out, so "everything exhausted" is said, not inferred. */
+    routing: z
+      .object({
+        strategy: AccountStrategy,
+        /** Accounts the host holds for this backend. */
+        accounts: z.number().int().nonnegative(),
+        /** How many of them are recorded out of credit right now. */
+        exhausted: z.number().int().nonnegative(),
+        /** The soonest stated return of an exhausted account, ms-epoch. */
+        nextResetsAt: z.number().int().optional(),
+        /** That account's label. */
+        nextLabel: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
+    /** The provider's own words, kept for Details and never the headline. */
+    message: z.string(),
+  })
+  .strict();
+export type TurnLimit = z.infer<typeof TurnLimit>;
+
+/** The limit holding a chat's owed turn, with what happens next: the host's `owed` fact and `chatStatus.limit`. */
+export const OwedLimit = TurnLimit.extend({
+  /** What releases it. */
+  next: LimitNext,
+  /** ms-epoch the host will try again by itself; absent when it waits for the user. */
+  resumeAt: z.number().int().optional(),
+  /** Credit has been seen again since the turn stopped for credit: the surface offers Continue. */
+  creditReturned: z.boolean().optional(),
+}).strict();
+export type OwedLimit = z.infer<typeof OwedLimit>;
+
 /** The statuses a chat can have (spec/12 § Chat status). */
 export const CHAT_STATUS_STATES = [
   'idle',
@@ -1686,26 +1746,13 @@ export const ChatStatusInfo = z
     accountId: z.string().min(1).optional(),
     /** On `queued_offline`: the host is still away, as restarting or offline. */
     away: z.enum(['restarting', 'offline']).optional(),
+    /** On a status that comes from a limit: the limit, as the host reports it. */
+    limit: OwedLimit.optional(),
     /** On `queued_offline`: ms-epoch the host was first read as away. */
     awaySince: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type ChatStatusInfo = z.infer<typeof ChatStatusInfo>;
-
-/** What a turn that ended on a provider limit says about it (`chat.turn_ended.limit`). */
-export const TurnLimit = z
-  .object({
-    /** The account the turn ran on. */
-    accountId: z.string().min(1).optional(),
-    /** The pool that ran out, where the provider said (`session`, `week`), else `unknown`. */
-    scope: z.string().min(1),
-    /** ms-epoch the provider stated the limit lifts. Absent when nothing stated one. */
-    resetsAt: z.number().int().optional(),
-    /** The provider's own words. */
-    message: z.string(),
-  })
-  .strict();
-export type TurnLimit = z.infer<typeof TurnLimit>;
 
 /**
  * What a host holds for one chat that decides its status (spec/12 § Chat
@@ -1722,7 +1769,7 @@ export const HostChatFacts = z
     /** Turns the host has accepted and is about to start, or holds to run next. */
     pending: z.number().int().nonnegative(),
     /** The limit a turn owed on it met; null when no turn is owed. */
-    owed: TurnLimit.nullable(),
+    owed: OwedLimit.nullable(),
     /** Another attempt is scheduled for a turn that met a transient error. */
     retrying: z.boolean(),
     /** The last turn was cut off by its machine going down and nothing has continued it. */
@@ -2166,118 +2213,12 @@ export const ChatStateEvent = z
       .nullable()
       .optional(),
     /**
-     * ms-epoch timestamp when this chat will automatically retry after being
-     * blocked by a Claude API usage/rate limit. Set when `autoResumeRateLimit`
-     * is on and the host schedules a retry; cleared to `null` once the retry
-     * fires or the chat is manually re-sent. Optional for back-compat: absent
-     * means the feature is not in use or the host predates it.
-     */
-    rateLimitResumingAt: z.number().int().nullable().optional(),
-    /**
-     * Distinguishes the reason for an auto-resume pause: `'rate_limit'` for a
-     * 429/usage-limit block (resumes at a known `resetsAt`), `'overloaded'`
-     * for a transient 529 overload (resumes after a short backoff). Absent when
-     * `rateLimitResumingAt` is null. Optional for back-compat.
-     */
-    resumeKind: z.enum(['rate_limit', 'overloaded']).optional(),
-    /**
-     * What happens next for a chat paused on a limit or stopped for credit
-     * (spec/12 § A usage or rate limit). `resume_at_reset` and `other_account`
-     * mean the host will run the turn again by itself (`rateLimitResumingAt`
-     * says when, where an instant is known); `switch_provider` means the chat
-     * is waiting for the user to choose a provider to switch to; `ask` means the
-     * account is out of credit or stated no reset, and nothing runs until the
-     * user presses Continue. Null or absent when nothing is paused.
-     */
-    limitNext: z
-      .enum(['resume_at_reset', 'other_account', 'switch_provider', 'ask'])
-      .nullable()
-      .optional(),
-    /**
-     * Credit has been seen on an account since this chat stopped for credit.
-     * Patch does not re-run the turn on its own (decision 25): the surface
-     * offers Continue. Absent or false otherwise.
-     */
-    creditReturned: z.boolean().optional(),
-    /**
      * ms-epoch since when this chat's turn has been held because its host is
      * in a dark wake (a Mac with its lid shut, waking briefly for maintenance).
      * The turn runs as soon as the host is fully awake; `null` when nothing
      * is held. Optional for back-compat: absent means the host predates it.
      */
     waitingForWakeSince: z.number().int().nullable().optional(),
-    /**
-     * WHY this chat is blocked, in figures rather than in Anthropic's prose.
-     *
-     * The prose is genuinely misleading: "You've hit your monthly spend limit"
-     * is what Claude Code prints when the OVERAGE pool refuses, which happens
-     * when the 5-hour window is spent and extra usage is not enabled on the
-     * account — nobody has overspent anything. Surfaces used to replay
-     * that sentence verbatim, so a reader could not tell which limit had been
-     * hit, on which account, or whether waiting would help.
-     *
-     * Present while the chat is blocked, whether or not a resume was scheduled —
-     * auto-resume decides only whether `rateLimitResumingAt` is set, and a limit
-     * nobody parked still has to be accounted for. Cleared when the chat's next
-     * turn starts.
-     */
-    limitBlock: z
-      .object({
-        /** The stored account the blocked turn ran on. */
-        accountId: z.string().min(1).optional(),
-        /** Its label, so a surface need not resolve the id against the host report. */
-        accountLabel: z.string().min(1).optional(),
-        /**
-         * WHICH POOL RAN OUT — the session (5-hour) or the week (7-day).
-         * Never `overage`: the overflow pool is not something a person spends,
-         * it is what covers for one of these two when they are empty. Naming
-         * it as the limit produced "Extra usage limit on Default", which says
-         * nothing a reader can act on. `unknown` when nothing structured said.
-         */
-        scope: z.enum(['session', 'week', 'unknown']),
-        /** 0–1 for the refusing window, when known. */
-        utilization: z.number().min(0).max(1).optional(),
-        /** ms-epoch. Render in the reader's own zone — never pass UTC prose through. */
-        resetsAt: z.number().int().optional(),
-        /**
-         * True when extra usage could NOT cover the spent pool — the reason a
-         * limit is a hard stop rather than a spill. Reported separately from
-         * the limit itself because it is a different fact with a different
-         * remedy: the limit resets on its own, this does not.
-         */
-        overageBlocked: z.boolean().optional(),
-        /**
-         * Anthropic's reason code for that, e.g. `org_level_disabled_until` —
-         * extra usage not enabled on the account, which is not the same as
-         * having spent it.
-         */
-        overageReason: z.string().min(1).optional(),
-        /**
-         * HOW THE HOST ROUTES AND WHERE THAT STANDS — the account strategy in
-         * force and how many of the held accounts are out, so "round robin, but
-         * everything exhausted" is said rather than left to be inferred from one
-         * account's countdown. Absent for a host with no account store.
-         */
-        routing: z
-          .object({
-            strategy: AccountStrategy,
-            /** Accounts the host holds for this backend. */
-            accounts: z.number().int().nonnegative(),
-            /** How many of them are recorded out of credit right now. */
-            exhausted: z.number().int().nonnegative(),
-            /** The soonest stated return of an exhausted account, ms-epoch. */
-            nextResetsAt: z.number().int().optional(),
-            /** That account's label. */
-            nextLabel: z.string().min(1).optional(),
-          })
-          .strict()
-          .optional(),
-        /** Anthropic's own sentence, kept for the detail view. Never the headline. */
-        raw: z.string().optional(),
-      })
-      .strict()
-      .nullable()
-      .optional(),
     ...forSurfaceIdField,
   })
   .strict();

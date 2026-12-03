@@ -87,6 +87,7 @@ import type {
   ChatPermissionResponseEvent,
   ChatDelegateUpdateEvent,
   ChatStateEvent,
+  LimitNext,
   ChatSpawnedEvent,
   ChatStoppedEvent,
   ChatBranchesEvent,
@@ -1316,8 +1317,6 @@ function parseAttachmentBlock(content: string): {
  * Single source of truth lives in `@patch/wire` (the wire `ChatErrorEvent.seq`
  * schema admits this exact sentinel); re-exported here for daemon-local use.
  */
-/** What releases a paused chat, as surfaces are told it (`chat.state.limitNext`). */
-type LimitNext = NonNullable<ChatStateEvent['limitNext']>;
 
 /** How many records at the end of a chat's log are re-offered to the server at start. */
 const LOG_TAIL_RESENT = 6;
@@ -2650,51 +2649,11 @@ export class Daemon {
   private readonly rateLimitTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   /**
-   * ms-epoch when each chat's rate-limit auto-resume is scheduled. Carried into
-   * `chat.state` so surfaces can show "paused — resuming at HH:MM".
-   */
-  private readonly rateLimitResumingAt = new Map<string, number>();
-  /**
-   * Why each blocked chat is blocked, in figures.
-   *
-   * Held beside `rateLimitResumingAt` and cleared with it, because they are one
-   * fact: "paused until 10:40" is unreadable without "because work's 5-hour
-   * window is spent", and Anthropic's own sentence supplies neither reliably.
-   */
-  private readonly limitBlocks = new Map<string, NonNullable<ChatStateEvent['limitBlock']>>();
-
-  /**
-   * Whether the scheduled auto-resume is for a rate-limit or an overload.
-   * Cleared alongside `rateLimitResumingAt`.
-   */
-  private readonly resumeKindMap = new Map<string, 'rate_limit' | 'overloaded'>();
-
-  /**
-   * Pending turn info for rate-limit auto-resume — the original user message
-   * and its localId, so the retry can re-send the exact same turn. Cleared
-   * when the timer fires or the resume is cancelled.
-   */
-  private readonly rateLimitPendingTurns = new Map<
-    string,
-    { message: string; localId?: string; retryOfSeq?: number }
-  >();
-
-  /**
    * What a turn does after it pauses on a temporary limit (spec/10 § When an
    * account hits a limit). The shared `limitBehaviour`, set by
    * `setLimitBehaviour`; read in the runQuery catch block.
    */
   private limitBehaviour: LimitBehaviour = DEFAULT_LIMIT_BEHAVIOUR;
-  /**
-   * What releases each paused chat, as surfaces are told it (`limitNext` on
-   * `chat.state`). Cleared with the pause.
-   */
-  private readonly limitNext = new Map<string, LimitNext>();
-  /**
-   * Chats stopped for credit on which credit has since been seen. Patch does not
-   * run their turn again (decision 25); the surface offers Continue.
-   */
-  private readonly creditReturned = new Set<string>();
   /** Settings → Chats: which automatic AI jobs run at all (spec/02 § Automatic AI jobs). */
   private autoJobs: AutoJobSettings = { ...DEFAULT_AUTO_JOBS };
 
@@ -2794,45 +2753,24 @@ export class Daemon {
    * did.
    */
   resumeRateLimitedNow(chatId: string): boolean {
-    // A limit nobody parked is offered the same control (spec/12): auto-resume
-    // decides whether a TIMER was set, not whether the turn is still owed. The
-    // owed turn is the parked one — written by the limit path itself, and by the
-    // retry ladder before it gave up — or, after a restart, the one meta.json
-    // still lists.
-    const pending =
-      this.rateLimitPendingTurns.get(chatId) ??
-      // A chat offered Continue because credit came back owes the turn on disk
-      // even when no pause is in memory (an errored chat, a restart).
-      (this.limitBlocks.has(chatId) || this.creditReturned.has(chatId)
-        ? (this.owed.parked(chatId) ?? this.opts.metaStore.read(chatId)?.pendingTurns?.[0])
-        : undefined);
+    // A limit nobody parked a timer for is offered the same control (spec/12):
+    // auto-resume decides whether a TIMER was set, not whether the turn is still
+    // owed. The owed turn is the park, which a restart brings back from disk.
+    const pending = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
     const timer = this.rateLimitTimers.get(chatId);
     if (!pending && !timer) {
       // Nobody presses this button at a chat that is not showing a pause, so a
       // press with nothing parked means the SURFACE's copy of the pause has
-      // outlived the host's. Clear it and emit, rather than returning in
+      // outlived the host's. Say so with a fresh state, rather than returning in
       // silence: a control that does nothing, visibly, is indistinguishable
-      // from a broken one, and it was pressed nine times in a row on the
-      // strength of that.
-      this.rateLimitResumingAt.delete(chatId);
-      this.limitBlocks.delete(chatId);
-      this.clearLimitWait(chatId);
-      this.resumeKindMap.delete(chatId);
+      // from a broken one.
       this.emitState(chatId);
-      this.opts.logger.info(
-        { chatId },
-        'resume-now with nothing parked — cleared a stale usage-limit pause',
-      );
+      this.opts.logger.info({ chatId }, 'resume-now with nothing parked — nothing to resume');
       return false;
     }
     if (timer) clearTimeout(timer);
     this.rateLimitTimers.delete(chatId);
-    this.rateLimitResumingAt.delete(chatId);
-    this.limitBlocks.delete(chatId);
-    this.clearLimitWait(chatId);
-    this.resumeKindMap.delete(chatId);
     this.refused.delete(chatId);
-    this.rateLimitPendingTurns.delete(chatId);
     this.owed.unpark(chatId);
     // The account that ran out is eligible again for this attempt: the user is
     // asserting the situation changed, and the alternative — refusing to try
@@ -2929,7 +2867,7 @@ export class Daemon {
         ]);
         clearTimeout(timer);
         this.resumeAdmits.delete(head.chatId);
-        if (this.rateLimitPendingTurns.has(head.chatId) || this.limitBlocks.has(head.chatId)) {
+        if (this.owed.parkedOnCredit(head.chatId)) {
           this.resumeBacklog.unshift(head);
           this.opts.logger.warn(
             { chatId: head.chatId, waiting: this.resumeBacklog.length },
@@ -2963,16 +2901,11 @@ export class Daemon {
 
   /** Lift one parked chat's pause and re-send its owed turn. */
   private releaseParkedChat(chatId: string, kind: 'acct' | 'rl'): Promise<void> | undefined {
-    const pending = this.rateLimitPendingTurns.get(chatId);
+    const pending = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
     if (!pending) return undefined;
     const timer = this.rateLimitTimers.get(chatId);
     if (timer) clearTimeout(timer);
     this.rateLimitTimers.delete(chatId);
-    this.rateLimitResumingAt.delete(chatId);
-    this.limitBlocks.delete(chatId);
-    this.clearLimitWait(chatId);
-    this.resumeKindMap.delete(chatId);
-    this.rateLimitPendingTurns.delete(chatId);
     this.owed.unpark(chatId);
     // Every account is eligible again for this attempt when credit came back
     // somewhere: the set of keys this chat already tried is a record of the
@@ -2999,15 +2932,14 @@ export class Daemon {
    * After a restart that is every credit park, and nothing else wakes them.
    */
   hasOrphanedCreditParks(): boolean {
-    for (const chatId of this.rateLimitPendingTurns.keys()) {
-      if (!this.rateLimitTimers.has(chatId) && !this.runs.has(chatId)) return true;
-    }
-    return false;
+    return this.owed
+      .creditParks()
+      .some((chatId) => !this.rateLimitTimers.has(chatId) && !this.runs.has(chatId));
   }
 
   /** Is any chat parked on credit, whether or not a reset timer is armed for it? */
   hasCreditParks(): boolean {
-    return this.rateLimitPendingTurns.size > 0 || this.owed.anyParkedOnCredit();
+    return this.owed.creditParks().length > 0;
   }
 
   /**
@@ -3021,18 +2953,17 @@ export class Daemon {
    *   ask                              not: out of credit stops and asks. It is
    *                                    offered Continue instead (`creditReturned`).
    *
-   * A park restored from an older host with no `limitNext` follows the current
-   * setting, as it would have before.
+   * A park with no `limitNext` follows the current setting.
    *
    * Returns how many chats are owed a turn and now in the resume line.
    */
   resumeAllRateLimited(): number {
     let owed = 0;
-    for (const chatId of [...this.rateLimitPendingTurns.keys()]) {
+    for (const chatId of this.owed.creditParks()) {
       if (!harnessTraitsForModel(this.chatState.get(chatId)?.model).rateLimitSweeps) continue;
-      const next = this.limitNext.get(chatId) ?? this.limitBehaviour;
+      const next = this.owed.parked(chatId)?.limitNext ?? this.limitBehaviour;
       if (next === 'ask') {
-        this.offerCreditReturned(chatId);
+        if (this.owed.offerCredit(chatId)) this.emitState(chatId);
         continue;
       }
       if (next === 'switch_provider') continue;
@@ -3040,58 +2971,6 @@ export class Daemon {
       this.enqueueResume(chatId, () => this.releaseParkedChat(chatId, 'acct'));
     }
     return owed;
-  }
-
-  /**
-   * Chats that ERRORED on a spent account, told that credit is back.
-   *
-   * Distinct from the parked ones above: a turn blocked on credit whose failure
-   * said nothing about a limit (a killed `claude`, a dropped socket on a host
-   * whose every key is spent) is parked by the tail, in the owed turns and NOT in
-   * `rateLimitPendingTurns`, so `resumeAllRateLimited` cannot see it.
-   *
-   * These used to be re-sent here. Out of credit now stops and asks (decision
-   * 25): the turn stays owed on disk, the chat shows that credit is back, and
-   * Continue re-sends it. The failure is read off META first because a credit
-   * park keeps its lifecycle status `active`, and a persisted `lastError` is only
-   * rehydrated for a chat whose stored status says errored.
-   *
-   * Returns how many chats were newly offered Continue.
-   */
-  offerErroredOnExhaustedAccount(maxAgeMs: number = STALE_RETRY_CUTOFF_MS): number {
-    const now = this.opts.now();
-    let offered = 0;
-    let skippedStale = 0;
-    for (const state of this.chatState.list()) {
-      if (!harnessTraitsForModel(state.model).rateLimitSweeps) continue;
-      // Anything the PARKED sweep owns is not also this sweep's.
-      if (this.rateLimitPendingTurns.has(state.chatId)) continue;
-      if (this.rateLimitTimers.has(state.chatId)) continue;
-      // Nothing to offer: a turn is already running or waiting to.
-      if (this.runs.has(state.chatId)) continue;
-      const meta = this.opts.metaStore.read(state.chatId);
-      // Disk first, memory second — see this method's note.
-      const last = (meta?.lastError as ChatLastError | undefined) ?? state.lastError;
-      if (!last || last.outOfCredit !== true) continue;
-      // Nothing ancient is offered again: a turn that failed days ago is about
-      // a world that has moved on. It stays errored and visible.
-      if (now - last.at > maxAgeMs) {
-        skippedStale += 1;
-        continue;
-      }
-      if (meta?.pendingTurns?.[0] === undefined) continue;
-      // Out of credit stops and asks (decision 25): the turn is NOT re-sent.
-      // The chat is told credit is back and offers Continue, which re-sends it
-      // (`resumeRateLimitedNow`).
-      if (this.offerCreditReturned(state.chatId)) offered += 1;
-    }
-    if (skippedStale > 0) {
-      this.opts.logger.info(
-        { skippedStale, cutoffHours: Math.round(maxAgeMs / 3_600_000) },
-        'credit returned: left stale failed turns alone — too old to offer again',
-      );
-    }
-    return offered;
   }
 
   /** Settings → Chats: which automatic AI jobs run; takes effect on the next one. */
@@ -3103,20 +2982,6 @@ export class Daemon {
     this.limitBehaviour = behaviour;
   }
 
-  /** The pause is over: forget what was to release it. */
-  private clearLimitWait(chatId: string): void {
-    this.limitNext.delete(chatId);
-    this.limitHolds.delete(chatId);
-    this.creditReturned.delete(chatId);
-  }
-
-  /**
-   * The limit each held turn met, reported whole on every `chat.state` while
-   * the turn is held (`limitHold`), and kept on the park so a restart reports
-   * the same hold and can re-arm its reset.
-   */
-  private readonly limitHolds = new Map<string, TurnLimit>();
-
   /**
    * Arm the release of a parked turn at its reset, through the resume line:
    * every chat parked on the same reset has a timer firing at the same instant.
@@ -3124,20 +2989,10 @@ export class Daemon {
   private armLimitResetTimer(chatId: string, at: number): void {
     const existing = this.rateLimitTimers.get(chatId);
     if (existing) clearTimeout(existing);
-    this.rateLimitResumingAt.set(chatId, at);
+    this.owed.setResumeAt(chatId, at);
     const timer = setTimeout(
       () => {
         this.rateLimitTimers.delete(chatId);
-        // The pause bubble is lifted when the turn is released.
-        if (!this.rateLimitPendingTurns.has(chatId)) {
-          this.rateLimitResumingAt.delete(chatId);
-          this.limitBlocks.delete(chatId);
-          this.clearLimitWait(chatId);
-          this.resumeKindMap.delete(chatId);
-          this.owed.unpark(chatId);
-          this.emitState(chatId);
-          return;
-        }
         this.enqueueResume(chatId, () => this.releaseParkedChat(chatId, 'rl'));
       },
       Math.min(Math.max(0, at - this.opts.now()), 2_147_483_000),
@@ -3158,11 +3013,12 @@ export class Daemon {
     const released: string[] = [];
     const armed: string[] = [];
     const now = this.opts.now();
-    for (const chatId of [...this.rateLimitPendingTurns.keys()]) {
+    for (const chatId of this.owed.creditParks()) {
       if (this.rateLimitTimers.has(chatId) || this.runs.has(chatId)) continue;
-      const next = this.limitNext.get(chatId) ?? this.limitBehaviour;
+      const park = this.owed.parked(chatId);
+      const next = park?.limitNext ?? this.limitBehaviour;
       if (next === 'ask' || next === 'switch_provider') continue;
-      const resetsAt = this.limitHolds.get(chatId)?.resetsAt;
+      const resetsAt = park?.limit?.resetsAt;
       const model = this.chatState.get(chatId)?.model;
       // Where the host can say whether any account it may use has credit, it is
       // asked; where it cannot, the provider is: a refusal parks the turn again.
@@ -3188,19 +3044,6 @@ export class Daemon {
       );
     }
     return { released, armed };
-  }
-
-  /**
-   * Credit is back somewhere, and this chat stopped for credit. It is told, not
-   * re-run (decision 25: out of credit stops and asks): the surface turns its
-   * pause into a Continue. Returns whether the chat changed.
-   */
-  private offerCreditReturned(chatId: string): boolean {
-    if (this.creditReturned.has(chatId)) return false;
-    this.creditReturned.add(chatId);
-    if (!this.limitNext.has(chatId)) this.limitNext.set(chatId, 'ask');
-    this.emitState(chatId);
-    return true;
   }
 
   /** Per-host harness config (Task 3). Updated via `setHarnessConfig`. */
@@ -3368,12 +3211,8 @@ export class Daemon {
     // NOT persisted away on shutdown: a parked turn is still owed, and
     // meta.json is exactly how the next host finds out about it.
     this.owed.forgetParks();
-    this.rateLimitResumingAt.clear();
-    this.limitBlocks.clear();
-    this.rateLimitPendingTurns.clear();
     this.lastResetsAtByScope.clear();
     this.overloadRetryCount.clear();
-    this.resumeKindMap.clear();
     // Disarm in-memory wake timers (the persisted wake.json files remain, so a
     // restart re-adds them — spec/02 § Self-wake durability).
     this.wake.dispose();
@@ -3945,10 +3784,6 @@ export class Daemon {
   /** Put a credit-parked turn back on hold (idempotent: hydrate and resume both call it). */
   private restoreCreditHold(chatId: string, head: PendingTurn): void {
     this.owed.restoreParked(chatId, 'credit', head);
-    this.rateLimitPendingTurns.set(chatId, head);
-    if (head.limitNext !== undefined) this.limitNext.set(chatId, head.limitNext);
-    // The same hold as before the restart: the limit, its account and reset.
-    if (head.limit !== undefined) this.limitHolds.set(chatId, head.limit);
   }
 
   private restartHost: RestartResumeHost | undefined;
@@ -4125,13 +3960,7 @@ export class Daemon {
    * identical wake turns and ended its own loop.
    */
   private isWaitingOnCredit(chatId: string): boolean {
-    if (
-      this.limitBlocks.has(chatId) ||
-      this.rateLimitPendingTurns.has(chatId) ||
-      this.rateLimitTimers.has(chatId)
-    ) {
-      return true;
-    }
+    if (this.owed.parkedOnCredit(chatId) || this.rateLimitTimers.has(chatId)) return true;
     if (this.runs.has(chatId)) return false;
     const last =
       (this.opts.metaStore.read(chatId)?.lastError as ChatLastError | undefined) ??
@@ -5045,8 +4874,7 @@ export class Daemon {
       const stranded =
         meta.subagent.outcome === undefined &&
         !this.aborters.has(meta.chatId) &&
-        !this.limitBlocks.has(meta.chatId) &&
-        !this.rateLimitPendingTurns.has(meta.chatId) &&
+        !this.owed.parkedOnCredit(meta.chatId) &&
         live.activity === 'errored' &&
         !live.turnRetrying;
       const status: DelegateStatus =
@@ -5299,8 +5127,7 @@ export class Daemon {
     } else if (state.activity === 'errored' && !state.turnRetrying) {
       // Out of credit is a state, not an error: parked or not, the chat is
       // resumable and settles later. Tell the parent it is waiting, never FAILED.
-      if (this.limitBlocks.has(chatId) || this.rateLimitPendingTurns.has(chatId))
-        this.announceDelegatePaused(chatId, state.subagent);
+      if (this.owed.parkedOnCredit(chatId)) this.announceDelegatePaused(chatId, state.subagent);
       else this.finishDelegate(chatId, 'failed');
     }
   }
@@ -5315,7 +5142,7 @@ export class Daemon {
     chatId: string,
     subagent: NonNullable<ChatState['subagent']>,
   ): void {
-    const block = this.limitBlocks.get(chatId);
+    const block = this.owed.parked(chatId)?.limit;
     this.emitDelegateUpdate(
       subagent.parentChatId,
       chatId,
@@ -6040,11 +5867,6 @@ export class Daemon {
     const limitTimer = this.rateLimitTimers.get(chatId);
     if (limitTimer !== undefined) clearTimeout(limitTimer);
     this.rateLimitTimers.delete(chatId);
-    this.rateLimitPendingTurns.delete(chatId);
-    this.rateLimitResumingAt.delete(chatId);
-    // The limit block stays: it is the notice of why the reply never came
-    // (which account, when it lifts), and archiving does not un-say it.
-    this.resumeKindMap.delete(chatId);
     const retryTimer = this.sdkRetryTimers.get(chatId);
     if (retryTimer !== undefined) clearTimeout(retryTimer);
     this.sdkRetryTimers.delete(chatId);
@@ -7106,7 +6928,7 @@ export class Daemon {
         if (this.runs.has(chatId)) continue;
         if (state.activity === 'awaiting-permission') continue;
         if (this.delegateHasPendingWork(chatId)) continue;
-        if (this.limitBlocks.has(chatId) || this.rateLimitPendingTurns.has(chatId)) continue;
+        if (this.owed.parkedOnCredit(chatId)) continue;
         if (this.sdkRetryTimers.has(chatId) || state.turnRetrying) continue;
         if (this.delegateOrphanSeen.has(chatId)) {
           this.opts.logger.warn(
@@ -8137,14 +7959,11 @@ export class Daemon {
   }
 
   /**
-   * WHY this chat is blocked, in figures — the structured account of a limit
-   * that the surfaces render instead of the provider's sentence (spec/12).
-   *
-   * Set on both limit paths, because what differs between them is only whether
-   * a resume was scheduled: a limit nobody parked is still a limit, and gating
-   * this on a resume time is what left that case with nothing to show.
+   * The limit a turn met, in figures — the structured account of it that the
+   * surfaces render instead of the provider's sentence (spec/12). Built for
+   * every limit, parked on a timer or not: a limit nobody scheduled is still one.
    */
-  private setLimitBlock(
+  private limitMet(
     chatId: string,
     errMsg: string,
     limit: LimitFacts | undefined,
@@ -8154,21 +7973,17 @@ export class Daemon {
      * which falls back to a made-up minute when nothing stated anything.
      */
     statedResetsAt: number | undefined,
-  ): void {
+  ): TurnLimit {
     const ranOn = this.runningOnAccount.get(chatId);
     const info = this.opts.accountLimitInfo?.(ranOn);
     // The probe's reset is preferred over the one the failure states: it is the
-    // window's own figure, and the failure names whichever window Claude Code
-    // felt like mentioning. `stated` also drops a non-positive value: nobody's
-    // window resets at epoch 0, so a 0 that reached this far (from either
-    // source) is treated the same as no reset stated, not as a real one — the
-    // `??` chain below only skips null/undefined, and a 0 would otherwise
-    // survive it and render as a ~56-year-old countdown.
+    // window's own figure. A non-positive value is no reset at all: nobody's
+    // window resets at epoch 0, and it would render as a ~56-year-old countdown.
     const stated = (v: number | undefined): number | undefined =>
       v !== undefined && v > 0 ? v : undefined;
     const resetsAt = stated(info?.resetsAt) ?? stated(limit?.resetsAt) ?? stated(statedResetsAt);
     const routing = this.opts.accountRouting?.(this.chatState.get(chatId)?.model);
-    this.limitBlocks.set(chatId, {
+    return {
       ...(routing !== undefined ? { routing } : {}),
       ...(ranOn !== undefined ? { accountId: ranOn } : {}),
       ...(info?.label !== undefined ? { accountLabel: info.label } : {}),
@@ -8177,10 +7992,8 @@ export class Daemon {
       ...(resetsAt !== undefined ? { resetsAt } : {}),
       ...(info?.overageBlocked !== undefined ? { overageBlocked: info.overageBlocked } : {}),
       ...(info?.overageReason !== undefined ? { overageReason: info.overageReason } : {}),
-      // The provider's sentence, kept where a diagnosis needs it and nowhere a
-      // reader is shown it as the failure.
-      raw: errMsg.slice(0, 300),
-    });
+      message: errMsg,
+    };
   }
 
   /**
@@ -8200,22 +8013,29 @@ export class Daemon {
     retryOfSeq: number | undefined,
     waitingFor: 'credit' | 'retry',
     limitNext?: LimitNext,
-    /** For a credit wait, the limit the turn met (`limitHold`). */
+    /** For a credit wait, the limit the turn met. */
     limit?: TurnLimit,
+    /** When the park's timer releases it, if one is armed. */
+    resumeAt?: number,
   ): void {
     // spec/09 § Whose turn it was — a park is the SAME turn waiting to go round
     // again, so it keeps the origin it already had. Read off chat state, which
     // still holds the origin of the turn that just failed.
     const origin = this.chatState.get(chatId)?.turnOrigin;
-    this.owed.park(chatId, waitingFor, {
-      message,
-      ...(localId !== undefined ? { localId } : {}),
-      ...(origin && origin !== 'user' ? { origin } : {}),
-      ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+    this.owed.park(
+      chatId,
       waitingFor,
-      ...(limitNext !== undefined ? { limitNext } : {}),
-      ...(limit !== undefined ? { limit } : {}),
-    });
+      {
+        message,
+        ...(localId !== undefined ? { localId } : {}),
+        ...(origin && origin !== 'user' ? { origin } : {}),
+        ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+        waitingFor,
+        ...(limitNext !== undefined ? { limitNext } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      },
+      resumeAt,
+    );
   }
 
   /**
@@ -8263,10 +8083,6 @@ export class Daemon {
       ? overloadBackoffMs(next, 5_000, 60_000)
       : (SDK_RETRY_BACKOFF_MS[next - 1] ?? 0);
     this.owed.park(chatId, 'retry', this.retryPark(chatId, prompt, retryOfSeq));
-    if (overloaded) {
-      this.rateLimitResumingAt.set(chatId, this.opts.now() + delayMs);
-      this.resumeKindMap.set(chatId, 'overloaded');
-    }
     this.opts.logger.warn(
       { chatId, attempt: next, delayMs, overloaded, err: errMsg },
       'sdk error: scheduling retry',
@@ -8340,8 +8156,6 @@ export class Daemon {
     // and a stop or delete means nobody wants this one any more.
     if (parked?.waitingFor !== 'retry' || !this.chatState.get(chatId)) return;
     this.owed.unpark(chatId);
-    this.rateLimitResumingAt.delete(chatId);
-    if (this.resumeKindMap.get(chatId) === 'overloaded') this.resumeKindMap.delete(chatId);
     // Each attempt is shown in the chat; the message itself is not recorded again.
     this.recordNotice(chatId, notice);
     // A FRESH localId per attempt, never the original turn's: (chatId,
@@ -8483,10 +8297,6 @@ export class Daemon {
     clearTimeout(retryTimer);
     this.sdkRetryTimers.delete(chatId);
     this.sdkRetryCount.delete(chatId);
-    if (this.resumeKindMap.get(chatId) === 'overloaded') {
-      this.rateLimitResumingAt.delete(chatId);
-      this.resumeKindMap.delete(chatId);
-    }
     this.overloadRetryCount.delete(chatId);
     this.owed.unpark(chatId);
     this.persistPendingTurns(chatId);
@@ -10744,11 +10554,6 @@ export class Daemon {
       clearTimeout(rlTimer);
       this.rateLimitTimers.delete(chatId);
     }
-    this.rateLimitResumingAt.delete(chatId);
-    this.limitBlocks.delete(chatId);
-    this.clearLimitWait(chatId);
-    this.resumeKindMap.delete(chatId);
-    this.rateLimitPendingTurns.delete(chatId);
 
     // spec/09 § Whose turn it was. Stamped as the turn goes running and left
     // standing when it settles, because the frame the server acts on is the
@@ -11536,9 +11341,8 @@ export class Daemon {
            * never came true and logged the contradiction 334 times instead.
            */
           let resumeAt: number | undefined;
-          let resumeKind: 'rate_limit' | 'overloaded';
-          /** What releases the pause, said to surfaces as `limitNext`. */
-          let next: LimitNext | undefined;
+          /** What releases the pause. */
+          let next: LimitNext;
           /**
            * The reset the provider actually STATED, which is not the same thing
            * as the instant a resume was armed for. Only a stated one may reach
@@ -11574,7 +11378,6 @@ export class Daemon {
             );
             const soonest = candidates.length > 0 ? Math.min(...candidates) : undefined;
             statedResetsAt = soonest;
-            resumeKind = 'rate_limit';
             if (soonest === undefined) {
               // No reset stated: the account is out (billing or credit), not
               // limited until a time. Out of credit stops and asks (decision 25):
@@ -11593,34 +11396,11 @@ export class Daemon {
               next = this.limitBehaviour;
             }
           }
-          // Surface "paused — resuming at HH:MM" before the timer fires. Only
-          // ever a real instant: a park with nothing to arm for has no HH:MM to
-          // show, and showing one would promise a resume nobody scheduled.
-          if (resumeAt !== undefined) this.rateLimitResumingAt.set(chatId, resumeAt);
-          this.resumeKindMap.set(chatId, resumeKind);
-          if (next !== undefined) this.limitNext.set(chatId, next);
-          else this.limitNext.delete(chatId);
-          this.creditReturned.delete(chatId);
-          /** The limit this turn met, as held while it is owed (`limitHold`). */
-          let hold: TurnLimit | undefined;
-          if (resumeKind === 'rate_limit') {
-            this.setLimitBlock(chatId, errMsg, limit, statedResetsAt);
-            const block = this.limitBlocks.get(chatId);
-            hold = {
-              ...(block?.accountId !== undefined ? { accountId: block.accountId } : {}),
-              scope: block?.scope ?? 'unknown',
-              ...(statedResetsAt !== undefined ? { resetsAt: statedResetsAt } : {}),
-              message: errMsg,
-            };
-          }
+          // The limit this turn met, kept on the park: the one record of the pause,
+          // read by the owed fact and by a restart that re-arms the reset.
+          const hold = this.limitMet(chatId, errMsg, limit, statedResetsAt);
           if (prompt !== undefined) {
-            this.rateLimitPendingTurns.set(chatId, {
-              message: prompt,
-              localId,
-              ...(turnAnchorSeq !== undefined ? { retryOfSeq: turnAnchorSeq } : {}),
-            });
-            if (hold) this.limitHolds.set(chatId, hold);
-            this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit', next, hold);
+            this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit', next, hold, resumeAt);
           }
           // A usage limit is a failed turn that happens to be owed, not a
           // finished one: `idle` drew the green tick and rang "finished". The
@@ -11628,17 +11408,14 @@ export class Daemon {
           // the state is `errored`, with patch's own words as the last error
           // for the triangle and the failure notification. An overload backoff
           // is transient load and stays quiet.
-          if (resumeKind === 'rate_limit') {
+          {
             const stated = statedLimitOf(limit, errMsg);
-            const block = this.limitBlocks.get(chatId);
             const reportedMsg =
               stated === undefined
                 ? errMsg
                 : limitFailureMessage(stated, {
-                    ...(block?.accountLabel !== undefined
-                      ? { accountLabel: block.accountLabel }
-                      : {}),
-                    ...(block?.resetsAt !== undefined ? { resetsAt: block.resetsAt } : {}),
+                    ...(hold.accountLabel !== undefined ? { accountLabel: hold.accountLabel } : {}),
+                    ...(hold.resetsAt !== undefined ? { resetsAt: hold.resetsAt } : {}),
                   });
             const detail = {
               code: 'sdk_error' as const,
@@ -11668,15 +11445,12 @@ export class Daemon {
             // DETAIL has to survive a restart. Chat state is memory: a host
             // restarted during a limit forgot both the park and the reason for
             // it, which left the turn on disk with nothing able to say it had
-            // ever been about credit. `offerErroredOnExhaustedAccount` and the
-            // boot re-arm both read this back.
+            // ever been about credit. The boot re-arm reads this back.
             this.opts.metaStore.update(chatId, (m) => ({
               ...m,
               lastError: detail,
               updatedAt: this.opts.now(),
             }));
-          } else {
-            this.chatState.setActivity(chatId, 'idle');
           }
           this.emitState(chatId);
           // Whichever of the two this is, said as what it is. A park with no
@@ -11690,7 +11464,7 @@ export class Daemon {
             this.opts.logger.warn(
               // The provider's own sentence, in full, for diagnosis: the chat
               // shows Patch's words.
-              { chatId, resumeKind, next, errMsg },
+              { chatId, next, errMsg },
               next === 'switch_provider'
                 ? 'limit hit — turn paused until the reset; the chat offers a provider switch and nothing runs until the user chooses'
                 : 'out of credit or no stated reset — turn parked until the user continues it',
@@ -11699,8 +11473,8 @@ export class Daemon {
           }
           const delayMs = resumeAt - now;
           this.opts.logger.warn(
-            { chatId, resumeAt, delayMs, resumeKind },
-            'rate limit / overload hit — scheduling auto-resume',
+            { chatId, resumeAt, delayMs },
+            'rate limit hit — scheduling auto-resume',
           );
           this.armLimitResetTimer(chatId, resumeAt);
           return false;
@@ -11829,12 +11603,9 @@ export class Daemon {
         // account of (see `limitFailure.ts`), only to say what else it knows.
         const blockedOnCredit =
           stated !== undefined || hostOutOfCredit || limit?.resetsAt !== undefined;
-        if (blockedOnCredit) {
-          this.setLimitBlock(chatId, errMsg, limit, undefined);
-        }
-        // Written off the BLOCK, so the sentence and the bubble state the same
+        // Written off the limit, so the sentence and the bubble state the same
         // account and the same instant rather than two readings of one limit.
-        const block = blockedOnCredit ? this.limitBlocks.get(chatId) : undefined;
+        const block = blockedOnCredit ? this.limitMet(chatId, errMsg, limit, undefined) : undefined;
         const limitWords =
           stated === undefined
             ? undefined
@@ -11866,7 +11637,7 @@ export class Daemon {
           // is still owed, and stays owed: parked with no timer, so `Try now`,
           // the credit-return sweep and the next host boot each have the turn
           // to run, and a turn that settles clears it.
-          this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit');
+          this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit', 'ask', block);
         } else if (!isSessionInvalid && failureClass.kind === 'transient') {
           this.scheduleSdkRetry(chatId, prompt, errMsg, turnAnchorSeq);
         }
@@ -16596,17 +16367,8 @@ export class Daemon {
         }
       }
     }
-    // A chat waiting out its old account's limit has a new account to try. Any
-    // trace of the pause counts, not only a parked turn: a limit that parked
-    // nothing still has a block and a reset timer, and left standing they kept
-    // announcing "resumes automatically at 20:00" for a chat already running on
-    // the new account.
-    if (
-      this.creditParked(chatId) ||
-      this.limitBlocks.has(chatId) ||
-      this.rateLimitTimers.has(chatId) ||
-      this.rateLimitPendingTurns.has(chatId)
-    ) {
+    // A chat waiting out its old account's limit has a new account to try.
+    if (this.creditParked(chatId) || this.rateLimitTimers.has(chatId)) {
       this.resumeRateLimitedNow(chatId);
     }
   }
@@ -16685,19 +16447,23 @@ export class Daemon {
       .map((ev) => ({ id: ev.requestId, question: ev.request.tool === 'AskUserQuestion' }));
     if (this.browserHandoff_.isWaiting(chatId))
       requests.push({ id: 'browser_handoff', question: false });
-    const holdsOwed =
-      (this.limitNext.get(chatId) ??
-        (this.rateLimitPendingTurns.has(chatId) ? this.limitBehaviour : null)) !== null;
-    const overloaded =
-      this.rateLimitResumingAt.get(chatId) != null &&
-      this.resumeKindMap.get(chatId) === 'overloaded';
+    const park = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
     return {
       chatId,
       turns: this.chatLog.openTurns(chatId),
       requests,
       pending: this.owed.isSending(chatId) ? 1 : 0,
-      owed: holdsOwed ? (this.limitHolds.get(chatId) ?? { scope: 'unknown', message: '' }) : null,
-      retrying: s.turnRetrying === true || overloaded || this.owed.isRetrying(chatId),
+      owed: park
+        ? {
+            ...(park.limit ?? { scope: 'unknown', message: '' }),
+            next: park.limitNext ?? this.limitBehaviour,
+            ...this.owed.parkState(chatId),
+          }
+        : null,
+      retrying:
+        s.turnRetrying === true ||
+        this.owed.parked(chatId)?.waitingFor === 'retry' ||
+        this.owed.isRetrying(chatId),
       interrupted: this.owed.isInterrupted(chatId),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),
@@ -16814,8 +16580,6 @@ export class Daemon {
   private buildStateEvent(chatId: string): ChatStateEvent | undefined {
     const s = this.chatState.get(chatId);
     if (!s) return undefined;
-    const rateLimitResumingAt = this.rateLimitResumingAt.get(chatId) ?? null;
-    const resumeKind = rateLimitResumingAt !== null ? this.resumeKindMap.get(chatId) : undefined;
     const runningOn = this.runningOnAccount.get(chatId);
     const runningLabel =
       runningOn !== undefined ? this.opts.accountLabel?.(s.model, runningOn) : undefined;
@@ -16909,21 +16673,7 @@ export class Daemon {
         s.lastError === null
           ? null
           : { code: s.lastError.code, message: s.lastError.message, at: s.lastError.at },
-      rateLimitResumingAt,
-      ...(resumeKind !== undefined ? { resumeKind } : {}),
       waitingForWakeSince: this.waitingForWakeSince.get(chatId) ?? null,
-      // Not gated on a resume time: a limit nobody parked is still a limit, and
-      // the block is the whole structured account of it (spec/12).
-      limitBlock: this.limitBlocks.get(chatId) ?? null,
-      // spec/12 § A usage or rate limit — what releases the pause, and whether
-      // credit has come back for a chat that stopped for it.
-      // Set whenever a turn is held owed on a limit, a park restored with no
-      // recorded behaviour following the current setting: the server reads it
-      // as "the host still holds the owed turn" (spec/12 § Limits and sign-in).
-      limitNext:
-        this.limitNext.get(chatId) ??
-        (this.rateLimitPendingTurns.has(chatId) ? this.limitBehaviour : null),
-      creditReturned: this.creditReturned.has(chatId),
       // spec/02 § Background task completions — how many of this chat's
       // patch_watch tasks are still running after the turn that launched them
       // ended. Read straight off the persisted watch records (watch.ts), not

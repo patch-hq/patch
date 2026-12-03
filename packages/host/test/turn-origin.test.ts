@@ -233,7 +233,12 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
             yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
           },
         },
-        release: () => gates.shift()?.(),
+        // Fires once a turn is waiting on its gate, however long the queue takes to hand one over.
+        release: function fire(): void {
+          const g = gates.shift();
+          if (g) g();
+          else setTimeout(fire, 5);
+        },
       };
     };
 
@@ -358,7 +363,12 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
         },
         // The aborted turn's resolver is never shifted off by its own rejection,
         // so draining the gates takes one extra release per interrupted turn.
-        release: () => gates.shift()?.(),
+        // Fires once a turn is waiting on its gate, however long the queue takes to hand one over.
+        release: function fire(): void {
+          const g = gates.shift();
+          if (g) g();
+          else setTimeout(fire, 5);
+        },
       };
     };
 

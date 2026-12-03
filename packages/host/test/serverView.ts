@@ -5,7 +5,7 @@
 // like downstream read the frames through this, the same reading the server's
 // `legacyActivity` gives.
 
-import type { ChatActivity, HostChatFacts, WireEvent } from '@patch/wire';
+import type { ChatActivity, HostChatFacts, OwedLimit, WireEvent } from '@patch/wire';
 
 /** The facts a host last stated for a chat, in `events`. */
 export function lastFacts(events: readonly WireEvent[], chatId: string): HostChatFacts | undefined {
@@ -13,6 +13,16 @@ export function lastFacts(events: readonly WireEvent[], chatId: string): HostCha
   for (const e of events) {
     if (e.type !== 'host.chat_facts') continue;
     found = e.chats.find((c) => c.chatId === chatId) ?? found;
+  }
+  return found;
+}
+
+/** The limit the host last said holds a chat's owed turn (any chat when none is named); null when none. */
+export function lastOwed(events: readonly WireEvent[], chatId?: string): OwedLimit | null {
+  let found: OwedLimit | null = null;
+  for (const e of events) {
+    if (e.type !== 'host.chat_facts') continue;
+    for (const c of e.chats) if (chatId === undefined || c.chatId === chatId) found = c.owed;
   }
   return found;
 }

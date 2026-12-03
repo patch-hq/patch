@@ -16,7 +16,7 @@ import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastOwed } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -72,13 +72,7 @@ function makeHost(backend: SdkBackend, tag: string) {
 }
 
 function resumingAt(events: WireEvent[], chatId: string): number | null {
-  const paused = events.find(
-    (e) =>
-      e.type === 'chat.state' &&
-      (e as { chatId: string }).chatId === chatId &&
-      (e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt != null,
-  ) as { rateLimitResumingAt: number } | undefined;
-  return paused?.rateLimitResumingAt ?? null;
+  return lastOwed(events, chatId)?.resumeAt ?? null;
 }
 
 // The exact string the SDK threw on 2026-08-26, copied from the host log.

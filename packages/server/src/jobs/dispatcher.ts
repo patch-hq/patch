@@ -1003,7 +1003,11 @@ export class JobDispatcher {
     // `activity` is the server's own reading, put on by the registry's gate.
     if (event.type === 'chat.state') {
       if (event.activity === undefined) return;
-      this.observeChatActivity(event.chatId, event.activity, event.rateLimitResumingAt ?? null);
+      this.observeChatActivity(
+        event.chatId,
+        event.activity,
+        event.chatStatus?.limit?.resumeAt ?? null,
+      );
       return;
     }
     if (event.type === 'chat.spawned') {

@@ -22,7 +22,7 @@ import { createClaudeSessionProbe, encodeFolder } from '../src/history.js';
 import { chatTranscriptPath } from '../src/claudeSessionStore.js';
 import { limitError } from './limitErrors.js';
 import { readBack } from './helpers/readBack.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastOwed } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -4269,14 +4269,8 @@ describe('Host ChatRunner', () => {
       // (status='active' since setActivity('errored') sets activity, not status)
       const state = daemon.chatState.get(chatId);
       expect(state?.activity).toBe('errored');
-      // No rateLimitResumingAt emitted on chat.state (auto-resume was never armed).
-      const stateEvents = asServerSees(events).filter(
-        (e) => e.type === 'chat.state' && (e as { chatId: string }).chatId === chatId,
-      );
-      const lastState = stateEvents[stateEvents.length - 1] as
-        | { rateLimitResumingAt?: number | null }
-        | undefined;
-      expect(lastState?.rateLimitResumingAt ?? null).toBeNull();
+      // No resume time in the owed limit (auto-resume was never armed).
+      expect(lastOwed(events, chatId)?.resumeAt).toBeUndefined();
     });
 
     it('a rate-limit throw that states no reset pauses visibly and arms no guessed retry', async () => {
@@ -4313,16 +4307,8 @@ describe('Host ChatRunner', () => {
       // spec/10 § Limits: never retried on a timer before its reset. With no
       // stated reset there is none, so nothing is armed (the old 60s guess is
       // gone) and the chat waits for the user.
-      const stateEvents2 = events2.filter(
-        (e) => e.type === 'chat.state' && (e as { chatId: string }).chatId === chatId2,
-      );
-      const armed = stateEvents2.find(
-        (e) =>
-          ((e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt ?? null) !== null,
-      );
-      expect(armed).toBeUndefined();
-      const last = stateEvents2.at(-1) as { limitNext?: string | null } | undefined;
-      expect(last?.limitNext).toBe('ask');
+      expect(lastOwed(events2, chatId2)?.resumeAt).toBeUndefined();
+      expect(lastOwed(events2, chatId2)?.next).toBe('ask');
 
       // Parked, but a usage limit is a failed turn: errored (triangle), not idle (green tick).
       const state2 = host2.chatState.get(chatId2);
@@ -4384,13 +4370,7 @@ describe('Host ChatRunner', () => {
       await new Promise((r) => setTimeout(r, 40));
 
       // The scheduled resume time should equal RESETS_AT (not a fallback).
-      const stateEvents3 = events3.filter(
-        (e) => e.type === 'chat.state' && (e as { chatId: string }).chatId === chatId3,
-      );
-      const pausedState3 = stateEvents3.find(
-        (e) => (e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt != null,
-      ) as { rateLimitResumingAt: number } | undefined;
-      expect(pausedState3?.rateLimitResumingAt).toBe(RESETS_AT);
+      expect(lastOwed(events3, chatId3)?.resumeAt).toBe(RESETS_AT);
 
       host3.shutdown();
     });
@@ -4444,13 +4424,11 @@ describe('Host ChatRunner', () => {
 
       // For a 529/overload the resume should use 5s backoff (first retry),
       // NOT the session's RESETS_AT_FUTURE (1 hour away).
-      const stateEvents3b = events3b.filter((e) => e.type === 'chat.state');
-      const pausedState3b = stateEvents3b.find(
-        (e) => (e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt != null,
-      ) as { rateLimitResumingAt: number; resumeKind?: string } | undefined;
-      // 5s backoff: NOW + 5000
-      expect(pausedState3b?.rateLimitResumingAt).toBe(NOW + 5_000);
-      expect(pausedState3b?.resumeKind).toBe('overloaded');
+      // It is a retry, not a limit: the chat reads retrying and holds no limit.
+      expect(lastOwed(events3b)).toBeNull();
+      expect(
+        events3b.some((e) => e.type === 'host.chat_facts' && e.chats.some((c) => c.retrying)),
+      ).toBe(true);
 
       host3b.shutdown();
     });
@@ -4516,13 +4494,7 @@ describe('Host ChatRunner', () => {
       await new Promise((r) => setTimeout(r, 40));
 
       // Should pick SESSION_RESETS_AT (1 hour), not WEEK_RESETS_AT (3 days).
-      const pausedState3c = events3c
-        .filter((e) => e.type === 'chat.state')
-        .find((e) => (e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt != null) as
-        | { rateLimitResumingAt: number; resumeKind?: string }
-        | undefined;
-      expect(pausedState3c?.rateLimitResumingAt).toBe(SESSION_RESETS_AT);
-      expect(pausedState3c?.resumeKind).toBe('rate_limit');
+      expect(lastOwed(events3c)?.resumeAt).toBe(SESSION_RESETS_AT);
 
       host3c.shutdown();
     });
@@ -4602,7 +4574,7 @@ describe('Host ChatRunner', () => {
       // Timer is now pending. Shut down — should clear it.
       host5.shutdown();
       expect(host5['rateLimitTimers'].size).toBe(0);
-      expect(host5['rateLimitPendingTurns'].size).toBe(0);
+      expect(host5['owed'].creditParks()).toHaveLength(0);
       void events5;
       void secondRunFired;
     });

@@ -17,7 +17,7 @@
 // composer: the wedge is in the host's pump, so fixing it there fixes it for
 // web, desktop, mobile and voice at once.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -306,9 +306,8 @@ describe("only a person's message answers a question (spec/02)", () => {
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ 'Which one?': 'Other text' }),
     });
-    await tick(80);
+    await vi.waitFor(() => expect(permissionResponses(events)).toHaveLength(1));
     const responses = permissionResponses(events);
-    expect(responses).toHaveLength(1);
     expect(responses[0]?.approve).toBe(true);
     expect(toolResult(events, 'AskUserQuestion')).not.toBe(QUESTION_SUPERSEDED_MESSAGE);
   });

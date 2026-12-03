@@ -5126,7 +5126,6 @@ async function startHost(
   const creditResume = new CreditResume({
     rotation: accountRotation,
     resumeParked: () => daemon.resumeAllRateLimited(),
-    offerErrored: () => daemon.offerErroredOnExhaustedAccount(),
     refreshUsage: () => void accountUsage?.refreshAll(true),
     hasOrphanedParks: () => daemon.hasOrphanedCreditParks(),
     hasCreditParks: () => daemon.hasCreditParks(),

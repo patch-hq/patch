@@ -21,6 +21,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { lastOwed } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 const HOUR = 3_600_000;
@@ -30,7 +31,6 @@ function harness(opts: { now?: () => number; observationGapMs?: number } = {}) {
   const now = opts.now ?? ((): number => clock.t);
   const rotation = new AccountRotation(now);
   const resumeParked = vi.fn(() => 1);
-  const offerErrored = vi.fn(() => 2);
   const refreshUsage = vi.fn();
   const report = vi.fn();
   const orphans = { n: 0 };
@@ -40,7 +40,6 @@ function harness(opts: { now?: () => number; observationGapMs?: number } = {}) {
   const credit = new CreditResume({
     rotation,
     resumeParked,
-    offerErrored,
     refreshUsage,
     report,
     readings: () => readings,
@@ -59,7 +58,6 @@ function harness(opts: { now?: () => number; observationGapMs?: number } = {}) {
     rotation,
     credit,
     resumeParked,
-    offerErrored,
     refreshUsage,
     report,
     readings,
@@ -83,8 +81,7 @@ describe('a limit resetting resumes BOTH the parked chats and the errored ones',
     const counts = h.credit.limitReset();
 
     expect(h.resumeParked).toHaveBeenCalledTimes(1);
-    expect(h.offerErrored).toHaveBeenCalledTimes(1);
-    expect(counts).toEqual({ parked: 1, offered: 2 });
+    expect(counts).toEqual({ parked: 1 });
     // Surfaces are told: the host's credit situation just changed.
     expect(h.report).toHaveBeenCalled();
   });
@@ -103,7 +100,6 @@ describe('a limit resetting resumes BOTH the parked chats and the errored ones',
     h.credit.limitReset();
 
     expect(h.resumeParked).toHaveBeenCalledTimes(1);
-    expect(h.offerErrored).toHaveBeenCalledTimes(1);
     // a1's record is gone (its reset passed), a2's stands and is waited for.
     expect(h.rotation.isExhausted('a1')).toBe(false);
     expect(h.rotation.isExhausted('a2')).toBe(true);
@@ -160,7 +156,6 @@ describe('a usage reading showing credit is back', () => {
     expect(believed).toBe(true);
     expect(h.rotation.isExhausted('a1')).toBe(false);
     expect(h.resumeParked).toHaveBeenCalledTimes(1);
-    expect(h.offerErrored).toHaveBeenCalledTimes(1);
   });
 
   it('believes the TURN, not the reading, when the refusal is seconds old', () => {
@@ -204,10 +199,9 @@ describe('a person pressing Refresh', () => {
 
     const counts = h.credit.resumeIfCreditReturned({ force: true });
 
-    expect(counts).toEqual({ parked: 1, offered: 2 });
+    expect(counts).toEqual({ parked: 1 });
     expect(h.rotation.isExhausted('a1')).toBe(false);
     expect(h.resumeParked).toHaveBeenCalledTimes(1);
-    expect(h.offerErrored).toHaveBeenCalledTimes(1);
   });
 
   it('resumes nothing when every reading still says blocked', () => {
@@ -217,7 +211,7 @@ describe('a person pressing Refresh', () => {
     h.rotation.markExhausted('a1', 'spend limit', undefined);
     h.readings.push({ accountId: 'a1', blocked: true, at: h.clock.t + 500 });
 
-    expect(h.credit.resumeIfCreditReturned({ force: true })).toEqual({ parked: 0, offered: 0 });
+    expect(h.credit.resumeIfCreditReturned({ force: true })).toEqual({ parked: 0 });
     expect(h.rotation.isExhausted('a1')).toBe(true);
     expect(h.resumeParked).not.toHaveBeenCalled();
   });
@@ -232,7 +226,6 @@ describe('a parked chat nothing is armed for (host restarted past the reset)', (
     h.orphans.n = 1;
     expect(h.credit.observedUsable('a1', h.clock.t)).toBe(false);
     expect(h.resumeParked).toHaveBeenCalledTimes(1);
-    expect(h.offerErrored).toHaveBeenCalledTimes(1);
   });
 
   it('resumes nothing when no chat is parked without a timer', () => {
@@ -267,9 +260,8 @@ describe('a key added or reconnected', () => {
     h.rotation.markExhausted('a1', 'spend limit', h.clock.t + HOUR);
     h.rotation.clearAll();
 
-    expect(h.credit.credentialChanged('account added')).toEqual({ parked: 1, offered: 2 });
+    expect(h.credit.credentialChanged('account added')).toEqual({ parked: 1 });
     expect(h.resumeParked).toHaveBeenCalledTimes(1);
-    expect(h.offerErrored).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -390,7 +382,6 @@ describe('the real turn path', () => {
     const credit = new CreditResume({
       rotation,
       resumeParked: () => daemon.resumeAllRateLimited(),
-      offerErrored: () => daemon.offerErroredOnExhaustedAccount(),
       refreshUsage: () => undefined,
       report: () => undefined,
       now: () => clock.t,
@@ -426,14 +417,7 @@ describe('the real turn path', () => {
     const parkedState = daemon.chatState.get(chatId);
     expect(parkedState?.status).not.toBe('errored');
     expect(runs.n).toBe(1);
-    const paused = [...events]
-      .reverse()
-      .find(
-        (e) =>
-          e.type === 'chat.state' &&
-          (e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt != null,
-      ) as { rateLimitResumingAt: number } | undefined;
-    expect(paused?.rateLimitResumingAt).toBeGreaterThan(NOW + 12 * HOUR);
+    expect(lastOwed(events, chatId)?.resumeAt).toBeGreaterThan(NOW + 12 * HOUR);
 
     // An hour on, the OTHER account's limit resets and its timer fires.
     clock.t = NOW + HOUR + 10_000;
@@ -444,10 +428,7 @@ describe('the real turn path', () => {
     expect(runs.n).toBe(2);
     const after = daemon.chatState.get(chatId);
     expect(after?.status).not.toBe('errored');
-    const latest = [...events].reverse().find((e) => e.type === 'chat.state') as
-      | { rateLimitResumingAt?: number | null }
-      | undefined;
-    expect(latest?.rateLimitResumingAt ?? null).toBeNull();
+    expect(lastOwed(events, chatId)).toBeNull();
 
     daemon.shutdown();
   });
@@ -603,7 +584,8 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
       [...events].reverse().find((e) => e.type === 'chat.state' && e.chatId === chatId) as
         | Extract<WireEvent, { type: 'chat.state' }>
         | undefined;
-    return { daemon, chatId, runs, lastState };
+    const owed = () => lastOwed(events, chatId);
+    return { daemon, chatId, runs, lastState, owed };
   }
 
   const outOfCredit = () =>
@@ -619,8 +601,8 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
   it('out of credit is offered Continue when credit returns, and never re-run by the host', async () => {
     const c = await oneAccountChat('other_account', outOfCredit);
     expect(c.runs.n).toBe(1);
-    expect(c.lastState()?.limitNext).toBe('ask');
-    expect(c.lastState()?.rateLimitResumingAt ?? null).toBeNull();
+    expect(c.owed()?.next).toBe('ask');
+    expect(c.owed()?.resumeAt).toBeUndefined();
 
     // Every credit event the host has: none of them runs the turn.
     expect(c.daemon.resumeAllRateLimited()).toBe(0);
@@ -628,23 +610,21 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
     await settle();
     expect(c.runs.n).toBe(1);
     // The chat now says so, and Continue is what runs it.
-    expect(c.lastState()?.creditReturned).toBe(true);
+    expect(c.owed()?.creditReturned).toBe(true);
     expect(c.daemon.resumeRateLimitedNow(c.chatId)).toBe(true);
     await settle();
     expect(c.runs.n).toBe(2);
-    expect(c.lastState()?.creditReturned).toBe(false);
-    expect(c.lastState()?.limitNext ?? null).toBeNull();
+    expect(c.owed()).toBeNull();
     c.daemon.shutdown();
   });
 
   it('switch_provider pauses with the reset showing and runs nothing on its own', async () => {
     const resetsAt = Date.now() + 5 * HOUR;
     const c = await oneAccountChat('switch_provider', () => weeklyLimit(resetsAt));
-    const state = c.lastState();
-    expect(state?.limitNext).toBe('switch_provider');
-    expect(state?.limitBlock?.resetsAt).toBe(resetsAt);
+    expect(c.owed()?.next).toBe('switch_provider');
+    expect(c.owed()?.resetsAt).toBe(resetsAt);
     // No timer: the reset is shown, not acted on.
-    expect(state?.rateLimitResumingAt ?? null).toBeNull();
+    expect(c.owed()?.resumeAt).toBeUndefined();
     expect(c.daemon.resumeAllRateLimited()).toBe(0);
     expect(c.daemon.resumeAllRateLimited()).toBe(0);
     await settle();
@@ -655,8 +635,8 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
   it('resume_at_reset arms its own reset, and runs when credit returns however it returned', async () => {
     const resetsAt = Date.now() + 5 * HOUR;
     const c = await oneAccountChat('resume_at_reset', () => weeklyLimit(resetsAt));
-    expect(c.lastState()?.limitNext).toBe('resume_at_reset');
-    expect(c.lastState()?.rateLimitResumingAt).toBe(resetsAt);
+    expect(c.owed()?.next).toBe('resume_at_reset');
+    expect(c.owed()?.resumeAt).toBe(resetsAt);
     expect(c.runs.n).toBe(1);
     // A reset passing, a key added, a reading finding credit (spec/10 § Limits).
     expect(c.daemon.resumeAllRateLimited()).toBe(1);
@@ -668,7 +648,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
   it('other_account is released by any credit event', async () => {
     const resetsAt = Date.now() + 5 * HOUR;
     const c = await oneAccountChat('other_account', () => weeklyLimit(resetsAt));
-    expect(c.lastState()?.limitNext).toBe('other_account');
+    expect(c.owed()?.next).toBe('other_account');
     expect(c.daemon.resumeAllRateLimited()).toBe(1);
     await settle();
     expect(c.runs.n).toBe(2);

@@ -18,7 +18,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastOwed } from './serverView.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -102,13 +102,13 @@ describe('a limit failure nobody parked', () => {
     const { daemon, events, folder } = setup({ err: statedLimit });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    const last = statesIn(events).at(-1);
-    expect(last?.rateLimitResumingAt ?? null).toBeNull();
-    expect(last?.limitBlock?.scope).toBe('week');
-    expect(last?.limitBlock?.accountLabel).toBe('Default');
-    expect(last?.limitBlock?.resetsAt).toBe(RESETS_AT);
+    const last = lastOwed(events);
+    expect(last?.resumeAt).toBeUndefined();
+    expect(last?.scope).toBe('week');
+    expect(last?.accountLabel).toBe('Default');
+    expect(last?.resetsAt).toBe(RESETS_AT);
     // The provider's sentence, kept where a diagnosis needs it.
-    expect(last?.limitBlock?.raw).toContain('spend limit');
+    expect(last?.message).toContain('spend limit');
     daemon.shutdown();
   });
 
@@ -207,7 +207,7 @@ describe('a failure patch has no structured account of', () => {
     const errs = errorsIn(events);
     expect(errs).toHaveLength(1);
     expect(errs[0]?.error.message).toContain('socket hang up');
-    expect(statesIn(events).at(-1)?.limitBlock ?? null).toBeNull();
+    expect(lastOwed(events)).toBeNull();
     daemon.shutdown();
   });
 });
@@ -218,9 +218,9 @@ describe('a limit failure that IS parked', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
     expect(errorsIn(events)).toHaveLength(0);
-    const last = statesIn(events).at(-1);
-    expect(last?.rateLimitResumingAt).toBe(RESETS_AT);
-    expect(last?.limitBlock?.scope).toBe('week');
+    const last = lastOwed(events);
+    expect(last?.resumeAt).toBe(RESETS_AT);
+    expect(last?.scope).toBe('week');
     daemon.shutdown();
   });
 });
@@ -230,9 +230,8 @@ describe('a limit failure that WAS parked for auto-resume', () => {
     const { daemon, events, folder } = setup({ err: statedLimit, autoResume: true });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    const last = statesIn(events).at(-1);
-    expect(last?.rateLimitResumingAt).toBe(RESETS_AT);
-    expect(last?.turnRetrying).not.toBe(true);
+    expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
+    expect(statesIn(events).at(-1)?.turnRetrying).not.toBe(true);
     // The host states the turn's end and the provider's words; the server
     // decides what that makes the chat (spec/12 § Limits and sign-in).
     const end = events.findLast(

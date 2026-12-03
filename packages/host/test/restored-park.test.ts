@@ -111,9 +111,12 @@ describe('a park carried across a restart', () => {
     second.daemon.hydrate();
     // What the host says of the chat when it announces it to the server.
     (second.daemon as unknown as { emitState(id: string): void }).emitState(chatId);
-    const st = second.lastState();
-    expect(st?.limitNext).toBe('other_account');
-    expect(second.owed(chatId)).toMatchObject({ accountId: 'work', scope: 'session', resetsAt });
+    expect(second.owed(chatId)).toMatchObject({
+      accountId: 'work',
+      scope: 'session',
+      resetsAt,
+      next: 'other_account',
+    });
     second.daemon.shutdown();
   });
 
@@ -155,7 +158,7 @@ describe('a park carried across a restart', () => {
     second.daemon.hydrate();
     expect(second.daemon.releaseRestoredParks()).toEqual({ released: [], armed: [chatId] });
     // The re-armed reset is what the chat says it resumes at.
-    expect(second.lastState()?.rateLimitResumingAt).toBe(resetsAt);
+    expect(second.owed(chatId)?.resumeAt).toBe(resetsAt);
     await new Promise((r) => setTimeout(r, 200));
     expect(p.ran).toEqual([]);
     await until(() => p.ran.length > 0, 3000);

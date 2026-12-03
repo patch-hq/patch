@@ -89,6 +89,11 @@ import { registerHost } from '../src/registration.js';
  * server derives the status from turn facts it is only sent by a server that
  * keeps the record); the reply is what says this fake server's turn is done.
  */
+/** The limit a host frame says holds the chat's owed turn, when it is a facts frame naming the chat. */
+function owedOf(e: WireEvent, chatId: string) {
+  return e.type === 'host.chat_facts' ? e.chats.find((c) => c.chatId === chatId)?.owed : undefined;
+}
+
 function replied(e: { type: string }, chatId: string): boolean {
   return (
     e.type === 'chat.message' &&
@@ -3287,14 +3292,12 @@ describe('src/index.ts main() — full host boot', () => {
       // Locked to the capped account: the turn does not start, and pauses as a
       // limit on that account until the first of next month.
       spawn('chat-capped', 'b1');
-      const paused = (await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.state' &&
-          e.chatId === 'chat-capped' &&
-          (e as { limitBlock?: { accountId?: string } }).limitBlock?.accountId === 'b1',
-      )) as { limitBlock: { resetsAt?: number; raw?: string } };
-      expect(paused.limitBlock.resetsAt).toBe(reset.getTime());
-      expect(paused.limitBlock.raw).toContain('Work AWS: Monthly spending cap reached');
+      const paused = owedOf(
+        await boot.fakeServer.waitForFrame((e) => owedOf(e, 'chat-capped')?.accountId === 'b1'),
+        'chat-capped',
+      )!;
+      expect(paused.resetsAt).toBe(reset.getTime());
+      expect(paused.message).toContain('Work AWS: Monthly spending cap reached');
 
       // No lock, and no account set to switch to automatically.
       spawn('chat-no-auto');
@@ -3410,15 +3413,13 @@ describe('src/index.ts main() — full host boot', () => {
         prompt: 'go',
         chatId: 'chat-spent',
       } as WireEvent);
-      const paused = (await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.state' &&
-          e.chatId === 'chat-spent' &&
-          (e as { limitBlock?: { accountId?: string } | null }).limitBlock?.accountId !== undefined,
-      )) as { limitBlock: { accountId?: string; resetsAt?: number; raw?: string } };
-      expect(paused.limitBlock.accountId).toBe('acct-b');
-      expect(paused.limitBlock.resetsAt).toBe(now + 2 * 3_600_000);
-      expect(paused.limitBlock.raw).toContain('No account this chat may use has credit');
+      const paused = owedOf(
+        await boot.fakeServer.waitForFrame((e) => owedOf(e, 'chat-spent')?.accountId !== undefined),
+        'chat-spent',
+      )!;
+      expect(paused.accountId).toBe('acct-b');
+      expect(paused.resetsAt).toBe(now + 2 * 3_600_000);
+      expect(paused.message).toContain('No account this chat may use has credit');
       // Neither the turn nor its title reached the model.
       await new Promise((r) => setTimeout(r, 200));
       expect(mockSdk.lastOptions()).toBeUndefined();

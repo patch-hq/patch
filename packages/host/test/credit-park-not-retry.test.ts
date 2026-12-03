@@ -30,7 +30,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastOwed } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 // Midday, so the 9pm reset the refusal states is still ahead — a weekly limit
@@ -110,10 +110,10 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
     // cycle began again — each go a fresh `claude` process against a host with
     // no credit, none of which could ever succeed.
     expect(runs.n).toBe(1);
-    // And nothing claims a resume time. `rateLimitResumingAt` is what draws
+    // And nothing claims a resume time. `resumeAt` is what draws
     // "paused — resuming at HH:MM": the 60-second fallback published itself
     // here, so every unstated limit promised to lift in a minute.
-    expect(lastState(events)?.rateLimitResumingAt).toBeNull();
+    expect(lastOwed(events)?.resumeAt).toBeUndefined();
     daemon.shutdown();
   });
 
@@ -137,7 +137,7 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
 
-    // `armCreditRetryFromDisk` and `offerErroredOnExhaustedAccount` re-derive
+    // `armCreditRetryFromDisk` re-derives
     // everything from the PERSISTED failure. The park used to write nothing to
     // disk at all, so a restart during a limit left the turn in `pendingTurns`
     // with no record of why it was owed.
@@ -159,7 +159,7 @@ describe('a reset stated in the holder’s own zone is read, so the wait is the 
     await daemon.sendInput({ chatId, message: 'go' });
 
     expect(runs.n).toBe(1);
-    const resumingAt = lastState(events)?.rateLimitResumingAt;
+    const resumingAt = lastOwed(events)?.resumeAt;
     // 14 Nov 2023 is GMT, so London 21:00 is 21:00Z. The point is only that it
     // is the stated hour and nowhere near the 60-second fallback.
     expect(resumingAt).toBe(Date.UTC(2023, 10, 14, 21, 0, 0));
@@ -186,7 +186,7 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
   });
 
   it('keeps the real error AND says what patch knows, so the resume can find it', async () => {
-    const { daemon, folder, metaStore } = setup({
+    const { daemon, events, folder, metaStore } = setup({
       failWith: PROCESS_KILLED,
       hostOutOfCredit: true,
     });
@@ -204,15 +204,11 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     expect(message).toContain(PROCESS_KILLED);
     // Parked, so there is a turn for the resume to run.
     expect(metaStore.read(chatId)?.pendingTurns?.[0]?.message).toBe('go');
-    // AND THE SWEEP FINDS IT. This failure says nothing about a limit, so it
-    // never reaches the rate-limit park and `resumeAllRateLimited` will never
-    // see it — the ERRORED list is the only one that can rescue it, and that
-    // list used to filter on a lifecycle status a credit block never sets. This
-    // is the exact turn that sat dead for thirteen hours.
+    // AND THE SWEEP FINDS IT. This failure says nothing about a limit, but the
+    // turn is parked on credit like any other, so the sweep that offers Continue
+    // sees it — this is the exact turn that sat dead for thirteen hours.
     expect(daemon.resumeAllRateLimited()).toBe(0);
-    expect(daemon.offerErroredOnExhaustedAccount()).toBe(1);
-    // Offered once: a second credit event does not offer it again.
-    expect(daemon.offerErroredOnExhaustedAccount()).toBe(0);
+    expect(lastOwed(events, chatId)?.creditReturned).toBe(true);
     daemon.shutdown();
   });
 
@@ -238,7 +234,7 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     // A failure that states no limit goes straight to the tail that decides
     // park-vs-ladder, whatever the limit behaviour. A credit block has to be
     // recoverable there too.
-    const { daemon, folder, metaStore, runs } = setup({
+    const { daemon, events, folder, metaStore, runs } = setup({
       failWith: PROCESS_KILLED,
       hostOutOfCredit: true,
       autoResume: false,
@@ -250,7 +246,8 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     const meta = metaStore.read(chatId);
     expect(meta?.lastError?.outOfCredit).toBe(true);
     expect(meta?.pendingTurns?.[0]?.message).toBe('go');
-    expect(daemon.offerErroredOnExhaustedAccount()).toBe(1);
+    expect(daemon.resumeAllRateLimited()).toBe(0);
+    expect(lastOwed(events, chatId)?.creditReturned).toBe(true);
     daemon.shutdown();
   });
 });
@@ -266,8 +263,7 @@ describe('credit stays with the provider that owns it', () => {
 
     expect(metaStore.read(chatId)?.lastError?.outOfCredit).not.toBe(true);
     expect(metaStore.read(chatId)?.lastError?.message).toContain(PROCESS_KILLED);
-    expect(lastState(events)?.limitBlock).toBeNull();
-    expect(lastState(events)?.rateLimitResumingAt).toBeNull();
+    expect(lastOwed(events)).toBeNull();
     daemon.shutdown();
   });
 });

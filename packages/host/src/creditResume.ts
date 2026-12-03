@@ -63,11 +63,6 @@ export interface CreditResumeOpts {
    * offer Continue to the ones stopped for credit. Returns how many were released.
    */
   resumeParked: () => number;
-  /**
-   * Offer Continue to chats that ERRORED on a spent account. Never re-sends
-   * their turn. Returns how many were newly offered.
-   */
-  offerErrored: () => number;
   /** Re-read every account's real usage, past the per-account floor. */
   refreshUsage: () => void;
   /** Publish the host's account report to every surface. */
@@ -112,8 +107,6 @@ export interface CreditResumeOpts {
 export interface ResumeCounts {
   /** Parked turns released to run again. */
   parked: number;
-  /** Chats stopped for credit, offered Continue instead of being re-run. */
-  offered: number;
 }
 
 /** setTimeout's signed-32-bit ceiling (~24.8 days), as in wake.ts. */
@@ -150,18 +143,14 @@ export class CreditResume {
     // ran out. Skipped by the caller that IS a reading.
     if (extra.refreshUsage !== false) this.opts.refreshUsage();
     const parked = this.opts.resumeParked();
-    const offered = this.opts.offerErrored();
     const line = {
       reason,
       ...(extra.accountId !== undefined ? { accountId: extra.accountId } : {}),
       parked,
-      offered,
     };
-    // Both counts, always — "resumed the parked ones" with the errored ones
-    // silently left behind is the shape of the bug this replaced. A resume that
-    // found nothing waiting is not news, so it goes to debug rather than
-    // announcing itself on every routine probe.
-    if (parked > 0 || offered > 0) {
+    // A resume that found nothing waiting is not news, so it goes to debug
+    // rather than announcing itself on every routine probe.
+    if (parked > 0) {
       this.opts.logger.info(
         line,
         'credit returned — released the paused turns the limit behaviour allows, offered Continue to the rest',
@@ -170,7 +159,7 @@ export class CreditResume {
       this.opts.logger.debug(line, 'credit returned — nothing was waiting on it');
     }
     this.opts.report();
-    return { parked, offered };
+    return { parked };
   }
 
   /**
@@ -245,7 +234,6 @@ export class CreditResume {
   resumeIfCreditReturned(opts: { force?: boolean } = {}): ResumeCounts {
     const readings = this.opts.readings?.() ?? [];
     let parked = 0;
-    let offered = 0;
     for (const reading of readings) {
       if (reading.blocked) continue;
       const markedAt = this.opts.rotation.markedAt(reading.accountId);
@@ -257,9 +245,8 @@ export class CreditResume {
         refreshUsage: false,
       });
       parked += counts.parked;
-      offered += counts.offered;
     }
-    return { parked, offered };
+    return { parked };
   }
 
   /**

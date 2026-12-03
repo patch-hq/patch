@@ -160,10 +160,11 @@ export function deriveStatus(
   if (owed || host.retrying || host.pending > 0) return { state: 'running' };
   if (host.owed) {
     const accountId = host.owed.accountId ?? host.accountId ?? undefined;
-    return limitStatus(
-      { ...host.owed, ...(accountId !== undefined ? { accountId } : {}) },
-      accountId !== undefined ? accounts(accountId) : undefined,
-    );
+    const limit = { ...host.owed, ...(accountId !== undefined ? { accountId } : {}) };
+    return {
+      ...limitStatus(limit, accountId !== undefined ? accounts(accountId) : undefined),
+      limit,
+    };
   }
   if (host.interrupted) return { state: 'interrupted' };
   if (host.declaredQuestion) return { state: 'waiting_for_user' };
