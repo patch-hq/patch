@@ -76,6 +76,23 @@ function TtsVoiceRow({
   );
 }
 
+/** Hosts whose local Kokoro takes over 5s to first audio: calls on it will lag. */
+function KokoroSlowRow(): React.ReactElement | null {
+  const hosts = usePresenceStore((s) => s.hosts);
+  const slow = Object.values(hosts).flatMap((h) =>
+    h.host && (h.host.kokoroFirstChunkMs ?? 0) > 5000 ? [h.host] : [],
+  );
+  if (slow.length === 0) return null;
+  const seconds = Math.round(Math.max(...slow.map((h) => h.kokoroFirstChunkMs ?? 0)) / 1000);
+  return (
+    <Row
+      title="Kokoro is slow"
+      testID="kokoro-slow-row"
+      subtitle={`${slow.map((h) => h.hostName).join(', ')}: first audio takes ${seconds}s on CPU. Local calls will lag; use another engine.`}
+    />
+  );
+}
+
 /**
  * The speech engine and voice for spoken alerts, read-aloud, house speakers and
  * what a voice device answers with when calls are with the chat's agent.
@@ -101,6 +118,7 @@ export function SpokenSpeechRows(): React.ReactElement {
                 onSelect={(t) => void patchShared('Speech engine', { ttsBackend: t })}
               />
             </Row>
+            {engine === 'kokoro' ? <KokoroSlowRow /> : null}
             <TtsVoiceRow engine={engine} preferences={preferences} />
             {engine === 'elevenlabs' ? <ElevenLabsModelRow preferences={preferences} /> : null}
           </Disclosure>
