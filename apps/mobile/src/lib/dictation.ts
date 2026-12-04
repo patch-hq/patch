@@ -123,13 +123,6 @@ function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> 
 }
 
 const SAMPLE_RATE = 16000;
-const AUDIO_MODE = {
-  allowsRecordingIOS: true,
-  playsInSilentModeIOS: true,
-  staysActiveInBackground: false,
-  shouldDuckAndroid: true,
-  playThroughEarpieceAndroid: false,
-} as const;
 
 export interface DictationHandle {
   /**
@@ -157,13 +150,12 @@ export function __resetDictationAudio(): void {
   warmInFlight = null;
 }
 
-/** Prompt for mic permission if needed, then switch to the recording audio mode. */
+/** Prompt for mic permission if needed. */
 function prepareAudio(): Promise<void> {
   if (audioReady) return Promise.resolve();
   if (audioReadyInFlight) return audioReadyInFlight;
   const run = (async (): Promise<void> => {
     if (!(await ensurePermission('microphone'))) throw new Error('mic permission denied');
-    await Audio.setAudioModeAsync(AUDIO_MODE);
     audioReady = true;
   })();
   audioReadyInFlight = run;
@@ -187,7 +179,6 @@ export async function warmDictation(): Promise<void> {
   const run = (async (): Promise<void> => {
     const perm = await Audio.getPermissionsAsync();
     if (!perm.granted) return;
-    await Audio.setAudioModeAsync(AUDIO_MODE);
     audioReady = true;
   })();
   warmInFlight = run;

@@ -385,7 +385,6 @@ describe('startDictation — the audio plane is warmed AHEAD of the gesture', ()
     await warmDictation();
 
     const requestSpy = vi.spyOn(Audio, 'requestPermissionsAsync');
-    const modeSpy = vi.spyOn(Audio, 'setAudioModeAsync');
     const handle = startDictation('c1', vi.fn(), vi.fn());
 
     // No `await`, no `flush()` — the mic is started in the SAME tick as the
@@ -393,13 +392,12 @@ describe('startDictation — the audio plane is warmed AHEAD of the gesture', ()
     // sentence, which is why there must be none.
     expect(startMicCaptureMock).toHaveBeenCalledTimes(1);
     expect(requestSpy).not.toHaveBeenCalled();
-    expect(modeSpy).not.toHaveBeenCalled();
     await handle.finish(false);
   });
 
-  it('warmDictation resolves permission + the recording audio mode exactly once, however often it is called', async () => {
+  it('warmDictation resolves the permission exactly once, however often it is called', async () => {
     const { Audio } = await import('expo-av');
-    const modeSpy = vi.spyOn(Audio, 'setAudioModeAsync');
+    const modeSpy = vi.spyOn(Audio, 'getPermissionsAsync');
     const { warmDictation } = await import('../src/lib/dictation');
     await Promise.all([warmDictation(), warmDictation()]);
     await warmDictation();
