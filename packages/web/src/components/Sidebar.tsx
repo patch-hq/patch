@@ -83,6 +83,8 @@ import { snoozedRowsForStore } from '../lib/snoozedRows.js';
 import { folderBackPill, rowBack } from '../lib/snoozeBack.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { applySnooze } from '../lib/snoozeApply.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { distinctPresets, snoozePresets } from '../lib/snoozePresets.js';
 import { useAmbiguousHostLabel, useHostName } from '../lib/hostLabel.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import {
@@ -2413,8 +2415,34 @@ const ChatRowView = memo(function ChatRowView({
               id: 'snooze',
               label: 'Snooze',
               icon: <Clock size={14} aria-hidden />,
-              run: () =>
-                useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
+              run: () => undefined,
+              submenu: [
+                ...distinctPresets(
+                  snoozePresets({
+                    morningHour: usePreferencesStore.getState().preferences.snoozeMorningHour,
+                    eveningHour: usePreferencesStore.getState().preferences.snoozeEveningHour,
+                  }),
+                ).map((preset) => ({
+                  id: `snooze-${preset.id}`,
+                  label: preset.label,
+                  icon: <Clock size={14} aria-hidden />,
+                  run: () =>
+                    applySnooze({
+                      targets: [row],
+                      until: preset.resolve(),
+                      name: stripMarkdown(deriveChatTitle(row.name)),
+                      isProject: false,
+                      navigate,
+                    }),
+                })),
+                {
+                  id: 'snooze-custom',
+                  label: 'Choose time…',
+                  icon: <Clock size={14} aria-hidden />,
+                  run: () =>
+                    useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
+                },
+              ],
             },
           ]),
       ...(snoozed || !(isRunning(row) || row.goal !== null)

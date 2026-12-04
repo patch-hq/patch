@@ -83,7 +83,12 @@ describe('sidebar row context menu', () => {
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.getState().setArchivedOpen(false);
     useUiStore.getState().setDeletedOpen(false);
-    useUiStore.setState({ snoozedOpen: false, hiddenOpen: false, automationsOpen: false });
+    useUiStore.setState({
+      snoozedOpen: false,
+      hiddenOpen: false,
+      automationsOpen: false,
+      snoozeSheet: null,
+    });
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [], forgottenFolders: [], toolsPanelChatId: null });
@@ -194,29 +199,38 @@ describe('sidebar row context menu', () => {
     expect(screen.queryByTestId(MENU)).toBeNull();
   });
 
-  it('Snooze opens the same Snooze sheet as the header, applying nothing until confirmed', async () => {
+  it('Snooze expands to time choices; a preset snoozes at once, Choose time opens the sheet', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
     const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
     expect(screen.queryByTestId(`${MENU}-snooze-1-hour`)).toBeNull();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`${MENU}-snooze`));
-    });
-    expect(screen.queryByTestId(MENU)).toBeNull();
-    expect(useUiStore.getState().snoozeSheet).toEqual({ kind: 'chat', chatId: 'c1' });
-    expect(screen.getByTestId('snooze-sheet')).toBeTruthy();
+    fireEvent.click(screen.getByTestId(`${MENU}-snooze`));
+    expect(screen.getByTestId(MENU)).toBeTruthy();
     expect(snooze).not.toHaveBeenCalled();
 
     const before = Date.now();
-    fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
     await act(async () => {
-      fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
+      fireEvent.click(screen.getByTestId(`${MENU}-snooze-1-hour`));
     });
+    expect(screen.queryByTestId(MENU)).toBeNull();
     const until = useChatStore.getState().chats['c1']?.snoozedUntil as number;
     expect(until).toBeGreaterThanOrEqual(before + 3_600_000);
     expect(snooze).toHaveBeenCalledWith('c1', until, expect.any(String));
+  });
+
+  it('Snooze → Choose time opens the Snooze sheet, applying nothing until confirmed', async () => {
+    useChatStore.getState().hydrate([rowFixture()]);
+    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    renderSidebar();
+
+    rightClick(screen.getByTestId('chat-row-c1'));
+    fireEvent.click(screen.getByTestId(`${MENU}-snooze`));
+    fireEvent.click(screen.getByTestId(`${MENU}-snooze-custom`));
+    expect(useUiStore.getState().snoozeSheet).toEqual({ kind: 'chat', chatId: 'c1' });
+    expect(screen.getByTestId('snooze-sheet')).toBeTruthy();
+    expect(snooze).not.toHaveBeenCalled();
   });
 
   it('Snooze until done is offered only for a running chat and snoozes it until complete at once', async () => {
@@ -513,7 +527,12 @@ describe('sidebar row context menu over a multi-selection', () => {
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.getState().setArchivedOpen(false);
     useUiStore.getState().setDeletedOpen(false);
-    useUiStore.setState({ snoozedOpen: false, hiddenOpen: false, automationsOpen: false });
+    useUiStore.setState({
+      snoozedOpen: false,
+      hiddenOpen: false,
+      automationsOpen: false,
+      snoozeSheet: null,
+    });
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [], forgottenFolders: [], toolsPanelChatId: null });

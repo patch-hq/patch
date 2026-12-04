@@ -3653,6 +3653,11 @@ button.nav-row {
   text-transform: uppercase;
   color: var(--ink-faint);
 }
+.context-menu-chevron {
+  margin-left: auto;
+  display: inline-flex;
+  opacity: 0.6;
+}
 .context-menu-item.sub {
   padding-left: 28px;
 }
