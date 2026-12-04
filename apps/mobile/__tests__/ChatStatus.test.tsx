@@ -513,7 +513,13 @@ describe('Connection', () => {
 
   it('a chat the server says is offline is one line naming the host and when it was last seen', () => {
     seed({
-      chatStatus: { state: 'host_offline', since: new Date(2026, 10, 30, 16, 41).getTime() },
+      chatStatus: {
+        state: 'host_offline',
+        away: 'offline',
+        awaySince: new Date(2026, 10, 30, 16, 41).getTime(),
+        hostName: 'Mac',
+        since: 1,
+      },
     });
     const r = renderRN(<Harness />);
     expect(textOf(findHost(r.root, byTestId('host-banner')))).toContain('is offline');

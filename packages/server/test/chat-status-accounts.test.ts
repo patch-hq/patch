@@ -3,6 +3,7 @@
 // states). The host says only that it holds a turn owed on a limit, with the
 // provider's words and reset; the server reads the account.
 
+import { markAway } from './helpers/hostAway.js';
 import { describe, test, expect } from 'vitest';
 import type { AccountState, HostChatFacts, TurnLimit, WireEvent } from '@patch/wire';
 import {
@@ -246,7 +247,8 @@ describe('ChatRegistry: a turn owed on a limit', () => {
   test('paused before a host restart stays paused through it, never idle or failed on the way', () => {
     const { reg, seen } = make();
     reg.observe(snapshot({ owed: hold }));
-    reg.markHostAway('h1', 'restarting');
+    markAway(reg, 'h1', 'restarting');
+    markAway(reg, 'h1', null);
     reg.observe(snapshot({ owed: hold }, true));
     reg.observe(snapshot({ owed: hold }, true));
     expect(reg.get('c1')?.chatStatus?.state).toBe('paused');

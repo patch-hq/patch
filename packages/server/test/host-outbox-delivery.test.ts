@@ -66,7 +66,7 @@ describe('host outbox delivery', () => {
     const built = await buildAll({
       registry: Registry.load(dataDir),
       logger: false,
-      hostOfflineGraceMs: 0,
+      hostAway: { graceMs: 0 },
       pushBackend: { send: async () => ({ ok: true as const }) } as never,
     });
     await built.app.listen({ port, host: '127.0.0.1' });

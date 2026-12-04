@@ -58,6 +58,7 @@ import { ManagerFinishedCollector } from './manager-finished.js';
 import { ChatLogStore } from './chat-log-store.js';
 import { prepareAccountData } from './account-data.js';
 import { HostIngest } from './host-ingest.js';
+import type { HostAwayTimers } from './host-away.js';
 import { ManagerHome, ManagerHomeError } from './manager-home.js';
 import { HostInbox } from './host-inbox.js';
 import { registerHostReplaceRoutes } from './host-replace-routes.js';
@@ -175,8 +176,8 @@ export interface BuildOptions {
   dataDir?: string;
   /** The one auto-update switch (update-control.ts); a held-open default in tests. */
   updateControl?: UpdateControl;
-  /** How long a host must stay offline before its in-flight chats are errored (tests shorten it). */
-  hostOfflineGraceMs?: number;
+  /** Timings of a host going away and returning (tests shorten them). */
+  hostAway?: Partial<HostAwayTimers>;
   terminalLossWindowMs?: number;
   /** Inject a registry directly (tests); otherwise loaded from dataDir. */
   registry?: Registry;
@@ -201,10 +202,6 @@ export interface BuildOptions {
   directSlots?: { claim(slot: string, expiresAt: number): Promise<void> };
   /** Override clock for tests. */
   nowMs?: () => number;
-  /** How long a host that announced a restart has to reattach (default 2 minutes). */
-  hostRestartWindowMs?: number;
-  /** An outage shorter than this writes no line into the chats (tests shorten it). */
-  hostMinReportedOutageMs?: number;
   helloTimeoutMs?: number;
   /** Test hook: deterministic ULID generator. */
   idGenerator?: () => string;
@@ -643,7 +640,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     expired: (chatId, event, heldAt) => {
       const hostId = chatRegistry.get(chatId)?.hostId;
       if (hostId === undefined) return;
-      const hostName = registry.hostName(hostId) ?? hostId;
+      const hostName = registry.hostLabel(hostId);
       hostLink.sendTo(hostId, '_server', {
         type: 'chat.held_input_expired',
         chatId,
@@ -938,7 +935,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
         onlineHostIds: () => hostLink.onlineHostIds(),
         broadcast: (event) => broadcastSettings(event),
-        hostName: (hostId) => registry.hostName(hostId),
+        hostName: (hostId) => registry.hostLabel(hostId),
         ...(opts.validateClaudeToken ? { validateClaude: opts.validateClaudeToken } : {}),
         ...(opts.validateOpenAIKey ? { validateOpenAIKey: opts.validateOpenAIKey } : {}),
         ...(opts.keyCheckFetch ? { keyCheckFetch: opts.keyCheckFetch } : {}),
@@ -1172,9 +1169,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hostLink,
     chatRegistry,
     activity: activityLog,
-    ...(opts.hostOfflineGraceMs !== undefined
-      ? { hostOfflineGraceMs: opts.hostOfflineGraceMs }
-      : {}),
+    ...(opts.hostAway !== undefined ? { hostAway: opts.hostAway } : {}),
     ...(opts.terminalLossWindowMs !== undefined
       ? { terminalLossWindowMs: opts.terminalLossWindowMs }
       : {}),
@@ -1194,12 +1189,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     autoUpdateHosts: () => updateControl.mayUpdate(),
     autoContinueInterrupted: () =>
       (accountSettings?.current() ?? DEFAULT_SETTINGS).autoContinueInterrupted,
-    ...(opts.hostRestartWindowMs !== undefined
-      ? { hostRestartWindowMs: opts.hostRestartWindowMs }
-      : {}),
-    ...(opts.hostMinReportedOutageMs !== undefined
-      ? { hostMinReportedOutageMs: opts.hostMinReportedOutageMs }
-      : {}),
     // Read per connect, not cached: a deploy publishes the host and restarts
     // this server in one run, but a hand-published host must count too. A
     // missing or unreadable manifest is null — "nothing published", which the
@@ -1218,9 +1207,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         return null;
       }
     },
-    // Only an InboundHostLink can accept a live host socket. When tests
-    // inject the InProcessHostLink there is no socket to attach, so host
-    // hellos are rejected by the gate (no attachHost wired).
+    // Only an InboundHostLink can accept a live host socket; a stand-in link has
+    // none, so host hellos are rejected by the gate (no attachHost wired).
     ...(hostLink instanceof InboundHostLink
       ? { attachHost: (socket, hostId, o) => hostLink.attach(socket, hostId, o) }
       : {}),

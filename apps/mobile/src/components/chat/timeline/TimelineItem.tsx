@@ -13,6 +13,7 @@ import {
   TurnErrorRow,
 } from './SystemRows';
 import { INTERRUPTION_LINE } from './helpers';
+import { clock } from '../status/useAwareItems';
 import { MessageBubble } from './MessageBubble';
 import { PermissionItem } from './PermissionCards';
 import type { QueueRelease } from '../../../lib/queueLabel';
@@ -20,12 +21,7 @@ import { Text, View } from 'react-native';
 import { ToolCallItem } from './ToolCallItem';
 import { ToolResultItem } from './ToolResultBody';
 import { VoiceHandoffRow } from '../../VoiceHandoffRow';
-import {
-  hasTaskNotification,
-  parseAgentReturn,
-  parseChatSend,
-  parseHostWasOfflineLine,
-} from '@patch/wire';
+import { hasTaskNotification, parseAgentReturn, parseChatSend, hostOfflineSpan } from '@patch/wire';
 import { space, textMin, useTheme } from '../../../lib/theme';
 
 // Memoised: entries are immutable, so a row re-renders only when its own entry object is replaced.
@@ -108,10 +104,14 @@ export const TimelineItem = React.memo(function TimelineItem({
     return <CutOffLine chatId={chatId} seq={entry.seq} />;
   }
   const hostAway =
-    entry.kind === 'message' && entry.role === 'system'
-      ? parseHostWasOfflineLine(entry.content)
-      : null;
-  if (hostAway) return <HostWasOfflineLine {...hostAway} />;
+    entry.kind === 'message' && entry.role === 'system' ? hostOfflineSpan(entry, clock) : null;
+  if (hostAway)
+    return (
+      <HostWasOfflineLine
+        hostName={hostAway.hostName}
+        span={`${hostAway.from} to ${hostAway.to}`}
+      />
+    );
   if (
     entry.kind === 'message' &&
     entry.role === 'system' &&

@@ -131,6 +131,7 @@ describe('an agent signed in on one host, as an account state', () => {
 
   it('reads the host’s report of its own sign-in, which the server holds no credential for', () => {
     const svc = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: () => undefined,
       onlineHostIds: () => [],
@@ -166,7 +167,7 @@ describe('ACP sign-in routes', () => {
     const { generateUserKeypair, mintSurfaceCredential } = await import('@patch/auth');
     const { buildAll } = await import('../src/app.js');
     const { Registry } = await import('../src/registry.js');
-    const { InProcessHostLink } = await import('../src/in-process-host-link.js');
+    const { InProcessHostLink } = await import('./helpers/in-process-host-link.js');
     const user = generateUserKeypair(() => new Uint8Array(32).fill(47));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });

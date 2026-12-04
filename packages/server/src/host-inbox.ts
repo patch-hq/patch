@@ -14,24 +14,11 @@
 // Transport only: what waits for an away host, and when it expires, is the
 // server queue's (`server-queue.ts`).
 
-import { open } from 'node:fs/promises';
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-  writeSync,
-} from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { isInboxEvent, type WireEvent } from '@patch/wire';
+import { NumberedLog } from '@patch/wire/numbered-log';
 
 export interface InboxEntry {
   position: number;
@@ -51,37 +38,26 @@ export interface HostInboxOptions {
 
 export const INBOX_COMPACT_AFTER = 2_000;
 
-interface HostState {
-  epoch: string;
-  next: number;
-  acked: number;
-  entries: InboxEntry[];
-  deadLines: number;
-}
-
 export class HostInbox {
   private readonly dir: string | null;
   private readonly now: () => number;
-  private readonly compactAfter: number;
-  private readonly hosts = new Map<string, HostState>();
+  private readonly hosts = new Map<string, NumberedLog<InboxEntry>>();
 
   constructor(private readonly opts: HostInboxOptions) {
     this.now = opts.now ?? (() => Date.now());
-    this.compactAfter = opts.compactAfter ?? INBOX_COMPACT_AFTER;
     this.dir = opts.dataDir ? join(opts.dataDir, 'host-inbox') : null;
     if (this.dir !== null) {
       mkdirSync(this.dir, { recursive: true });
       for (const name of readdirSync(this.dir)) {
         if (!name.endsWith('.jsonl')) continue;
-        const hostId = decodeURIComponent(name.slice(0, -'.jsonl'.length));
-        this.hosts.set(hostId, this.load(hostId));
+        this.log(decodeURIComponent(name.slice(0, -'.jsonl'.length)));
       }
     }
   }
 
   /** Names this host's inbox; a host that remembers another epoch starts again. */
   epochOf(hostId: string): string {
-    return this.state(hostId).epoch;
+    return this.log(hostId).epoch();
   }
 
   /**
@@ -92,42 +68,33 @@ export class HostInbox {
     if (!isInboxEvent(event)) {
       throw new Error(`host inbox: ${event.type} is not an inbox event`);
     }
-    const state = this.state(hostId);
-    const entry: InboxEntry = { position: state.next, surfaceId, event, at: this.now() };
-    this.write(hostId, `${JSON.stringify(lineOf(entry))}\n`, true);
-    state.next += 1;
-    state.entries.push(entry);
-    return entry;
+    return this.log(hostId).append((position) => ({
+      position,
+      surfaceId,
+      event,
+      at: this.now(),
+    }));
   }
 
   /** Everything the host has not acknowledged, oldest first. */
   pending(hostId: string): readonly InboxEntry[] {
-    return this.hosts.get(hostId)?.entries ?? [];
+    return this.hosts.get(hostId)?.pending() ?? [];
   }
 
   /** The host applied every position up to `through` of inbox `epoch`. */
   ack(hostId: string, epoch: string, through: number): void {
-    const state = this.hosts.get(hostId);
-    if (!state) return;
-    if (epoch !== state.epoch) {
+    const log = this.hosts.get(hostId);
+    if (!log) return;
+    if (epoch !== log.epoch()) {
       // An acknowledgement of an inbox that has since been replaced says nothing
       // about this one.
       this.opts.logger.warn(
-        { hostId, epoch, current: state.epoch },
+        { hostId, epoch, current: log.epoch() },
         'host inbox: acknowledgement for a different inbox; ignored',
       );
       return;
     }
-    if (through <= state.acked) return;
-    state.acked = Math.min(through, state.next - 1);
-    let dropped = 0;
-    while (state.entries.length > 0 && state.entries[0]!.position <= state.acked) {
-      state.entries.shift();
-      dropped += 1;
-    }
-    state.deadLines += dropped + 1;
-    if (state.deadLines >= this.compactAfter) this.compact(hostId, state);
-    else this.write(hostId, `${JSON.stringify({ ack: state.acked })}\n`, false);
+    log.ack(through);
   }
 
   /**
@@ -135,9 +102,7 @@ export class HostInbox {
    * to `to`, in order, and nothing else does. Returns how many went.
    */
   handOver(fromHostId: string, toHostId: string): number {
-    const from = this.hosts.get(fromHostId);
-    if (!from) return 0;
-    const moving = [...from.entries];
+    const moving = [...this.pending(fromHostId)];
     for (const entry of moving) this.append(toHostId, entry.surfaceId, entry.event);
     this.forget(fromHostId);
     return moving.length;
@@ -149,136 +114,30 @@ export class HostInbox {
     if (this.dir !== null) rmSync(this.pathOf(hostId), { force: true });
   }
 
-  private state(hostId: string): HostState {
-    let state = this.hosts.get(hostId);
-    if (!state) {
-      state = { epoch: randomUUID(), next: 0, acked: -1, entries: [], deadLines: 0 };
-      this.hosts.set(hostId, state);
-      this.write(hostId, `${JSON.stringify({ epoch: state.epoch })}\n`, true);
+  private log(hostId: string): NumberedLog<InboxEntry> {
+    let log = this.hosts.get(hostId);
+    if (!log) {
+      log = new NumberedLog<InboxEntry>({
+        path: this.dir === null ? null : this.pathOf(hostId),
+        logger: this.opts.logger,
+        compactAfter: this.opts.compactAfter ?? INBOX_COMPACT_AFTER,
+        // A lost acknowledgement only means the host is sent the entry again.
+        syncAck: false,
+        toLine: (e) => ({ s: e.surfaceId, e: e.event, at: e.at }),
+        fromLine: (rec) =>
+          typeof rec.s === 'string' &&
+          typeof rec.at === 'number' &&
+          rec.e &&
+          typeof rec.e === 'object'
+            ? { position: rec.p, surfaceId: rec.s, event: rec.e as WireEvent, at: rec.at }
+            : null,
+      });
+      this.hosts.set(hostId, log);
     }
-    return state;
+    return log;
   }
 
   private pathOf(hostId: string): string {
     return join(this.dir!, `${encodeURIComponent(hostId)}.jsonl`);
-  }
-
-  /**
-   * Append one line. A failure throws: an entry that is not on disk is not
-   * accepted, and an acknowledgement that is not on disk only means the host is
-   * sent the entry again.
-   */
-  private write(hostId: string, line: string, durable: boolean): void {
-    if (this.dir === null) return;
-    const path = this.pathOf(hostId);
-    const fresh = !existsSync(path);
-    const fd = openSync(path, 'a');
-    try {
-      writeSync(fd, line);
-      if (durable) fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    if (fresh) fsyncDir(this.dir);
-  }
-
-  private compact(hostId: string, state: HostState): void {
-    if (this.dir === null) return;
-    const body =
-      JSON.stringify({ epoch: state.epoch }) +
-      '\n' +
-      JSON.stringify({ ack: state.acked }) +
-      '\n' +
-      state.entries.map((e) => JSON.stringify(lineOf(e)) + '\n').join('');
-    const path = this.pathOf(hostId);
-    const tmp = `${path}.tmp`;
-    writeFileSync(tmp, body);
-    const fd = openSync(tmp, 'r');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(tmp, path);
-    fsyncDir(this.dir);
-    state.deadLines = 2;
-  }
-
-  private load(hostId: string): HostState {
-    const state: HostState = { epoch: '', next: 0, acked: -1, entries: [], deadLines: 0 };
-    const byPosition = new Map<number, InboxEntry>();
-    const path = this.pathOf(hostId);
-    let lines = 0;
-    for (const line of readFileSync(path, 'utf8').split('\n')) {
-      if (line === '') continue;
-      lines += 1;
-      let rec: {
-        epoch?: unknown;
-        ack?: unknown;
-        p?: unknown;
-        s?: unknown;
-        e?: unknown;
-        at?: unknown;
-      };
-      try {
-        rec = JSON.parse(line) as typeof rec;
-      } catch {
-        // A torn last line from a crash: the append that tore it never returned,
-        // so the surface was never told that message was accepted.
-        this.opts.logger.warn({ hostId, path }, 'host inbox: skipped an unreadable line');
-        continue;
-      }
-      if (typeof rec.epoch === 'string') state.epoch = rec.epoch;
-      else if (typeof rec.ack === 'number') {
-        if (rec.ack > state.acked) state.acked = rec.ack;
-      } else if (
-        typeof rec.p === 'number' &&
-        typeof rec.s === 'string' &&
-        typeof rec.at === 'number' &&
-        rec.e &&
-        typeof rec.e === 'object'
-      ) {
-        byPosition.set(rec.p, {
-          position: rec.p,
-          surfaceId: rec.s,
-          event: rec.e as WireEvent,
-          at: rec.at,
-        });
-        if (rec.p >= state.next) state.next = rec.p + 1;
-      }
-    }
-    if (state.epoch === '') {
-      throw new Error(`host inbox: ${path} has no epoch line; it is damaged`);
-    }
-    if (state.acked >= state.next) state.next = state.acked + 1;
-    state.entries = [...byPosition.values()]
-      .filter((e) => e.position > state.acked)
-      .sort((a, b) => a.position - b.position);
-    state.deadLines = lines - state.entries.length;
-    return state;
-  }
-}
-
-function lineOf(entry: InboxEntry): { p: number; s: string; e: WireEvent; at: number } {
-  return { p: entry.position, s: entry.surfaceId, e: entry.event, at: entry.at };
-}
-
-/** Make a directory's entries (a file just created or renamed in it) durable. */
-/** The same, off the event loop. */
-export async function fsyncDirAsync(dir: string): Promise<void> {
-  const fh = await open(dir, 'r');
-  try {
-    await fh.sync();
-  } finally {
-    await fh.close();
-  }
-}
-
-export function fsyncDir(dir: string): void {
-  const fd = openSync(dir, 'r');
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
   }
 }

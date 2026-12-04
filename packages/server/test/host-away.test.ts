@@ -1,7 +1,6 @@
 // spec/12 § Chat status: one module decides when a host is away.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  HOST_AWAY_DEADLINE_MS,
   HOST_LINK_GRACE_MS,
   HOST_MIN_REPORTED_OUTAGE_MS,
   HOST_PING_INTERVAL_MS,
@@ -10,6 +9,9 @@ import {
   type HostAwayKind,
 } from '../src/host-away.js';
 
+/** From a host's last sign of life to its chats reading Host offline (spec/12 § Host → server disconnect). */
+const HOST_AWAY_DEADLINE_MS = 15_000;
+
 describe('HostAway', () => {
   let up: Set<string>;
   let away: Array<[string, HostAwayKind]>;
@@ -17,7 +19,7 @@ describe('HostAway', () => {
   let clock: number;
   const make = (hostIds: string[] = []) =>
     new HostAway({
-      restartWindowMs: 120_000,
+      timers: { restartWindowMs: 120_000 },
       now: () => clock,
       isLinkUp: (h) => up.has(h),
       hostIds: () => hostIds,
@@ -98,9 +100,11 @@ describe('HostAway', () => {
 
   it('a host that has not attached when the server starts reads offline after the window', () => {
     up.clear();
-    make(['h1', 'h2']);
+    make(['h1', 'h2']).start();
     vi.advanceTimersByTime(120_000);
     expect(away).toEqual([
+      ['h1', 'restarting'],
+      ['h2', 'restarting'],
       ['h1', 'offline'],
       ['h2', 'offline'],
     ]);
@@ -109,11 +113,14 @@ describe('HostAway', () => {
   it('a host back inside the boot window is never marked', () => {
     up.clear();
     const a = make(['h1']);
+    a.start();
     vi.advanceTimersByTime(60_000);
+    expect(a.awayOf('h1')).toMatchObject({ kind: 'restarting' });
     up.add('h1');
     a.linkChanged('h1', 'online');
     vi.advanceTimersByTime(120_000);
-    expect(away).toEqual([]);
+    expect(away).toEqual([['h1', 'restarting']]);
+    expect(a.awayOf('h1')).toBeNull();
   });
 
   it('reports the offline span once when the host is back', () => {

@@ -98,7 +98,7 @@ async function startStack(): Promise<Stack> {
   const built = await buildAll({
     registry,
     logger: false,
-    hostOfflineGraceMs: 0,
+    hostAway: { graceMs: 0 },
     // Injected mock notify backend so credential validation passes without env.
     pushBackend: { send: async () => ({ ok: true as const }) } as never,
   });

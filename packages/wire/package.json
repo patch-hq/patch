@@ -67,6 +67,11 @@
       "import": "./dist/call-end.js",
       "default": "./dist/call-end.js"
     },
+    "./numbered-log": {
+      "types": "./dist/numbered-log.d.ts",
+      "import": "./dist/numbered-log.js",
+      "default": "./dist/numbered-log.js"
+    },
     "./loop-lag": {
       "types": "./dist/loop-lag.d.ts",
       "import": "./dist/loop-lag.js",

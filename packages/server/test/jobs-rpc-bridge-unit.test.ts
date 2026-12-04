@@ -16,7 +16,7 @@ import type { WireEvent } from '@patch/wire';
 import { attachJobsRpcBridge } from '../src/jobs/rpc-bridge.js';
 import { JobStore } from '../src/jobs/store.js';
 import { JobLogs } from '../src/jobs/logs.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { JobsInterface } from '../src/jobs/types.js';
 
 const silentLogger = pino({ level: 'silent' });

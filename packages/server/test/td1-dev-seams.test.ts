@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const INTERNAL_TOKEN = 'dev-internal-token-0123456789';
 

@@ -78,7 +78,13 @@ describe('queued messages on the chat screen', () => {
       chatId: 'c1',
       permissionMode: 'bypassPermissions',
       lastUpdated: 9e12,
-      chatStatus: { state: 'host_offline', since: 1 },
+      chatStatus: {
+        state: 'host_offline',
+        away: 'offline',
+        awaySince: 1,
+        hostName: 'Mac',
+        since: 1,
+      },
     } as never);
     queue('A', 'first queued');
     const r = renderRN(<ChatDetailScreen />);

@@ -67,7 +67,6 @@ import {
   modelSupportsEffort,
   ChatErrorCode,
   heldMessageExpiredText,
-  hostWasOfflineLine,
   DEFAULT_LIMIT_BEHAVIOUR,
   DEFAULT_AUTO_JOBS,
   isOutboxEvent,
@@ -1007,15 +1006,6 @@ const ATTACHMENT_BLOCK_HEADER = '[Attachments]';
  * host's automated re-send. Hosts before 2026-11-05 wrote the legacy text on
  * the same re-send, which the record import recognises so those chats show the same way.
  */
-/** A time of day on this machine's own clock, as the "was offline" line shows it. */
-function localClock(ms: number): string {
-  return new Date(ms).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
-
 const RESTART_INTERRUPTION_MARKER = 'Turn interrupted by restart';
 const LEGACY_RESTART_INTERRUPTION_MARKER =
   'Host restarted — the running turn was cut off and has been re-sent';
@@ -12669,7 +12659,8 @@ export class Daemon {
       type: 'chat.message',
       chatId,
       role: 'system',
-      content: hostWasOfflineLine(hostName, from, to, localClock),
+      content: '',
+      hostOffline: { hostName, from, to },
       seq: this.bumpSeq(chatId),
       createdAt: this.opts.now(),
     });

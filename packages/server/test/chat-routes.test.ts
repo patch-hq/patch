@@ -9,7 +9,7 @@ import type { WireEvent } from '@patch/wire';
 import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 async function makeApp(opts: {
   registry: Registry;

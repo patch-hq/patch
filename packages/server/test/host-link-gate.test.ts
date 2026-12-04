@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { encode, type WireEvent } from '@patch/wire';
 import { EPOCH, newLink } from './host-link-fixture.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 class FakeSocket extends EventEmitter {
   send(): void {}

@@ -11,7 +11,7 @@ import type { WireEvent } from '@patch/wire';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { registerNotificationRoutes } from '../src/notifications/routes.js';
 
 const ACCOUNT = generateUserKeypair(() => new Uint8Array(32).fill(9));

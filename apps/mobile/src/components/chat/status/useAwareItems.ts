@@ -19,7 +19,6 @@ import { useSettingsStore } from '../../../stores/settingsStore';
 import { useUiStore } from '../../../stores/uiStore';
 import type { ChatRow } from '../../../stores/types';
 import { useOfflineBanner } from '../../OfflineBanner';
-import { useHostName } from '../../../lib/hostLabel';
 import type { StatusItem } from './types';
 
 /** The limit line's text, or null when the chat has no limit to speak about. */
@@ -84,9 +83,8 @@ export function useOfflineItem(): StatusItem | null {
  * chat (spec/05 § Chat status), never from host presence, and kept while a message waits.
  */
 export function useHostAwayItem(row: ChatRow | undefined): StatusItem | null {
-  const hostName = useHostName(row?.hostId ?? '');
   if (!row || !isHostAway(row.chatStatus)) return null;
-  const banner = hostBanner(row.chatStatus, hostName, clock);
+  const banner = hostBanner(row.chatStatus, clock);
   if (banner === null) return null;
   return {
     id: 'host-away',
@@ -98,7 +96,7 @@ export function useHostAwayItem(row: ChatRow | undefined): StatusItem | null {
   };
 }
 
-function clock(ms: number): string {
+export function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 

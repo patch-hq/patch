@@ -113,14 +113,16 @@ export function registerHostReplaceRoutes(app: FastifyInstance, deps: HostReplac
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(event.requestId);
-        reject(new Error(`${label(hostId)} did not answer within ${timeoutMs / 1000}s`));
+        reject(
+          new Error(
+            `${deps.registry.hostLabel(hostId)} did not answer within ${timeoutMs / 1000}s`,
+          ),
+        );
       }, timeoutMs);
       pending.set(event.requestId, { resolve, timer });
       deps.hostLink.sendTo(hostId, SERVER_SURFACE, event);
     });
   }
-
-  const label = (hostId: string): string => deps.registry.hostName(hostId) ?? hostId;
 
   /** The chats a replacement moves: every chat of the old host but the special threads. */
   const chatsOf = (hostId: string): ChatSummary[] =>
@@ -148,7 +150,7 @@ export function registerHostReplaceRoutes(app: FastifyInstance, deps: HostReplac
         status: 409,
         body: {
           error: 'manager_home',
-          message: `${label(fromHostId)} is the Manager's home. Choose a new home in Settings → Manager first.`,
+          message: `${deps.registry.hostLabel(fromHostId)} is the Manager's home. Choose a new home in Settings → Manager first.`,
         },
       };
     }
@@ -157,7 +159,7 @@ export function registerHostReplaceRoutes(app: FastifyInstance, deps: HostReplac
         status: 503,
         body: {
           error: 'host_offline',
-          message: `${label(toHostId as string)} is offline; it has to be connected to check its folders`,
+          message: `${deps.registry.hostLabel(toHostId as string)} is offline; it has to be connected to check its folders`,
         },
       };
     }
@@ -191,8 +193,8 @@ export function registerHostReplaceRoutes(app: FastifyInstance, deps: HostReplac
         });
     }
     return {
-      from: { hostId: fromHostId, name: label(fromHostId) },
-      to: { hostId: toHostId, name: label(toHostId) },
+      from: { hostId: fromHostId, name: deps.registry.hostLabel(fromHostId) },
+      to: { hostId: toHostId, name: deps.registry.hostLabel(toHostId) },
       chats: chats.length,
       folders: folders.map((folder) => ({
         folder,

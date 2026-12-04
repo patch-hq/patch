@@ -10,7 +10,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { ToolLogEntry, WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { ToolLog } from '../src/tool-log.js';
 
 let dir: string;

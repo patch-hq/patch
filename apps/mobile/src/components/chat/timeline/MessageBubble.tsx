@@ -25,7 +25,7 @@ import {
   retryTurn,
   retryUpload,
 } from '../../../lib/sendQueue';
-import { isHostAwayStatus, modelHasCapability, WAITING_BUBBLE_TEXT } from '@patch/wire';
+import { isHostAway, modelHasCapability, WAITING_BUBBLE_TEXT } from '@patch/wire';
 import { promoteMessage, unqueueMessage } from '../../../lib/queuedActions';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
 
@@ -54,7 +54,7 @@ export function MessageBubble({
 }): React.ReactElement {
   const colors = useTheme();
   // Waiting, not sending, when the server says this chat's host is away (spec/05 § Chat status).
-  const hostOnline = !useChatStore((s) => isHostAwayStatus(s.chats[chatId]?.chatStatus));
+  const hostOnline = !useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
   // Sources the `/` skill menu in an open queued-message editor.
   const chatModel = useChatStore((s) => s.chats[chatId]?.model);
   const chatFolder = useChatStore((s) => s.chats[chatId]?.folder);

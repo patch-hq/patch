@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { ChatGPTSignInError, generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const jwt = (accountId: string, email: string): string =>
   `h.${Buffer.from(

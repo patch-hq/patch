@@ -1067,6 +1067,19 @@ export const ChatMessageEvent = z
      */
     synthetic: z.literal(true).optional(),
     /**
+     * Present ONLY on the quiet `system` line the host writes when it comes back
+     * from an outage (spec/12 § Chat status): which host was away, and from when
+     * until when. `content` is empty; a surface draws the line from this.
+     */
+    hostOffline: z
+      .object({
+        hostName: z.string().min(1),
+        from: z.number().int().nonnegative(),
+        to: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
+    /**
      * Present ONLY on a `system` message that reports a failure the host itself
      * raised (a turn that failed, an unreadable transcript line, a truncated
      * history). It is not the agent speaking, so a surface renders it as an
@@ -1726,34 +1739,48 @@ export const CHAT_STATUS_STATES = [
 ] as const;
 export type ChatStatusState = (typeof CHAT_STATUS_STATES)[number];
 
+const chatStatusFields = {
+  state: z.string().min(1),
+  /** ms-epoch the chat entered this state. */
+  since: z.number().int().nonnegative(),
+  /** Why: the limit's scope, the failure's code, `session_gone`. */
+  reason: z.string().min(1).optional(),
+  /** The provider's or host's own words, for Details. */
+  message: z.string().optional(),
+  /** ms-epoch a pause lifts, when stated. */
+  resetsAt: z.number().int().optional(),
+  /** ms-epoch a retry the host has scheduled goes round again, once it is timed. */
+  retryAt: z.number().int().optional(),
+  /** The account a pause or sign-in is about. */
+  accountId: z.string().min(1).optional(),
+  /** On a status that comes from a limit: the limit, as the host reports it. */
+  limit: OwedLimit.optional(),
+};
+
 /**
  * A chat's status as the server derives it (spec/12 § Chat status). `state` is
  * open on the wire: a reader shows a value it does not know as an unknown
- * status of its own, never as a neighbour.
+ * status of its own, never as a neighbour. A chat whose host is away says how,
+ * since when and whose host it is, all together, on every state it reads.
  */
-export const ChatStatusInfo = z
-  .object({
-    state: z.string().min(1),
-    /** ms-epoch the chat entered this state. */
-    since: z.number().int().nonnegative(),
-    /** Why: the limit's scope, the failure's code, `session_gone`. */
-    reason: z.string().min(1).optional(),
-    /** The provider's or host's own words, for Details. */
-    message: z.string().optional(),
-    /** ms-epoch a pause lifts, when stated. */
-    resetsAt: z.number().int().optional(),
-    /** ms-epoch a retry the host has scheduled goes round again, once it is timed. */
-    retryAt: z.number().int().optional(),
-    /** The account a pause or sign-in is about. */
-    accountId: z.string().min(1).optional(),
-    /** On `queued_offline`: the host is still away, as restarting or offline. */
-    away: z.enum(['restarting', 'offline']).optional(),
-    /** On a status that comes from a limit: the limit, as the host reports it. */
-    limit: OwedLimit.optional(),
-    /** On `queued_offline`: ms-epoch the host was first read as away. */
-    awaySince: z.number().int().nonnegative().optional(),
-  })
-  .strict();
+export const ChatStatusInfo = z.union([
+  z
+    .object({
+      ...chatStatusFields,
+      away: z.enum(['restarting', 'offline']),
+      awaySince: z.number().int().nonnegative(),
+      hostName: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      ...chatStatusFields,
+      away: z.undefined().optional(),
+      awaySince: z.undefined().optional(),
+      hostName: z.undefined().optional(),
+    })
+    .strict(),
+]);
 export type ChatStatusInfo = z.infer<typeof ChatStatusInfo>;
 
 /**

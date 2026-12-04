@@ -304,7 +304,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     // confirm, try again", each retry buffers another, and the host starts
     // every one of them when it returns.
     if (!deps.hostLink.isOnline(parsed.data.hostId)) {
-      const name = deps.registry.hostName(parsed.data.hostId) ?? parsed.data.hostId;
+      const name = deps.registry.hostLabel(parsed.data.hostId);
       deps.logger.warn(
         { hostId: parsed.data.hostId, folder: parsed.data.folder },
         'POST /api/chats rejected: host offline',
@@ -2427,7 +2427,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       }
       const hostId = deps.chatRegistry.get(req.params.id)!.hostId;
       if (carry === false && !deps.hostTakesClear(hostId)) {
-        const name = deps.registry.hostName(hostId) ?? hostId;
+        const name = deps.registry.hostLabel(hostId);
         return reply.code(409).send({ error: `${name} needs updating to clear the Manager` });
       }
       deps.hostLink.send(auth.surfaceId, {

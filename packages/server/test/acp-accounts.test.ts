@@ -11,7 +11,7 @@ import { EMPTY_SHARED_SECRETS, type WireEvent } from '@patch/wire';
 import { SharedSettingsService } from '../src/shared-settings.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const KEY_A = 'AIzaFakeGeminiKeyForTestsAAAA1111';
 const KEY_B = 'AIzaFakeGeminiKeyForTestsBBBB2222';
@@ -40,6 +40,7 @@ describe('ACP accounts in the shared settings', () => {
 
   const make = (online: string[] = []): SharedSettingsService => {
     const svc: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });

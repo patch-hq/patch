@@ -78,9 +78,7 @@ describe('host restart statuses', () => {
       registry,
       presence: new PresenceTracker(),
       logger: false,
-      hostOfflineGraceMs: 0,
-      hostRestartWindowMs: 400,
-      hostMinReportedOutageMs: 0,
+      hostAway: { graceMs: 0, restartWindowMs: 400, minReportedOutageMs: 0 },
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
@@ -466,7 +464,7 @@ describe('after a server restart', () => {
   });
   afterEach(() => rmSync(dataDir, { recursive: true, force: true }));
 
-  it('chats of a host that has not come back read Host offline after the window; back, each is its own status', async () => {
+  it('every chat of a host that has not come back reads Host restarting, then Host offline once the window ends', async () => {
     const user = generateUserKeypair();
     const registry = Registry.load(dataDir);
     registry.bootstrapAccount({ keypair: user });
@@ -475,7 +473,7 @@ describe('after a server restart', () => {
       publicKey: user.publicKey,
       issuedAt: Math.floor(Date.now() / 1000),
     });
-    const first = await buildAll({ registry, dataDir, logger: false, hostOfflineGraceMs: 0 });
+    const first = await buildAll({ registry, dataDir, logger: false, hostAway: { graceMs: 0 } });
     first.chatRegistry.observe({
       type: 'chat.spawned',
       hostId: 'daemon-1',
@@ -514,28 +512,17 @@ describe('after a server restart', () => {
       registry: Registry.load(dataDir),
       dataDir,
       logger: false,
-      hostOfflineGraceMs: 0,
-      hostRestartWindowMs: 300,
+      hostAway: { graceMs: 0, restartWindowMs: 300 },
     });
     try {
       const status = (id: string): string | undefined =>
         second.chatRegistry.get(id)?.chatStatus?.state;
-      // Inside the window: what the server last knew.
-      expect(status('quiet')).toBe('idle');
-      expect(status('busy')).toBe('running');
+      // Inside the window: the host may still be on its way back, whatever each chat was doing.
+      expect(status('quiet')).toBe('host_restarting');
+      expect(status('busy')).toBe('host_restarting');
       await new Promise((r) => setTimeout(r, 500));
       expect(status('quiet')).toBe('host_offline');
       expect(status('busy')).toBe('host_offline');
-      // The host comes back and states everything it holds: the chat that was
-      // running is not among it, so whatever the server last knew of it is gone.
-      second.chatRegistry.observe({
-        type: 'host.chat_facts',
-        hostId: 'daemon-1',
-        chats: [],
-        complete: true,
-      } as WireEvent);
-      expect(status('quiet')).toBe('idle');
-      expect(status('busy')).toBe('idle');
     } finally {
       await second.app.close();
     }

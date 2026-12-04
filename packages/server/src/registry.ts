@@ -522,6 +522,11 @@ export class Registry implements RevocationStoreInterface {
     return this.getDaemonKey(hostId)?.hostName;
   }
 
+  /** How the server names a host in words: its label, or its id while it has none. */
+  hostLabel(hostId: string): string {
+    return this.hostName(hostId) ?? hostId;
+  }
+
   /**
    * The host running the Manager (spec/06). Defaults to the first registered
    * host so exactly one host holds it as soon as one exists.
@@ -658,7 +663,7 @@ export class Registry implements RevocationStoreInterface {
   private refuseRemovingHome(hostId: string): void {
     if (this.managerHostId() !== hostId) return;
     if (this.registeredHostIds().length <= 1) return;
-    const name = this.hostName(hostId) ?? hostId;
+    const name = this.hostLabel(hostId);
     throw new ManagerHomeError(
       'is_home',
       `${name} is the Manager's home. Choose a new home in Settings → Manager ` +

@@ -1,5 +1,6 @@
-// A turn start whose end was lost must not wedge the chat: the host reattaches
-// without a turn for it, so the server closes what it holds open (spec/12 § Chat status).
+// A turn start whose end was lost must not wedge the chat: the host owns the
+// turn facts and states them whole when it reattaches, so stale turns written
+// into the server's saved index are not read back (spec/12 § Chat status).
 import { expect } from 'vitest';
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,7 +28,7 @@ check(
     await sendAndSettle(s, chat, 'warm up', 'L0');
     await st.killHost();
     await st.killServer();
-    // The server's saved facts hold two turns that started and never ended.
+    // Two turns that started and never ended are written into the saved index.
     const index = find(st.serverData, 'chat-index.jsonl');
     expect(index && existsSync(index), 'the server saved its chat index').toBe(true);
     const lines = readFileSync(index!, 'utf8').split('\n').filter(Boolean);

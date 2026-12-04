@@ -78,7 +78,7 @@ check(
     await waitStatus(s, chat, 'idle', 45_000);
     await sleep(1_500);
     const page = await s.history(chat);
-    const offlineLines = mentioning(page.entries, /was offline/i);
+    const offlineLines = mentioning(page.entries, /"hostOffline"/);
     c.note('status run', s.statusRun(chat));
     c.note("entries mentioning 'was offline'", offlineLines);
     expect(s.statusRun(chat).at(-1)).toBe('idle');
@@ -101,7 +101,7 @@ check(
     await waitStatus(s, chat, 'idle', 45_000);
     await sleep(1_500);
     const page = await s.history(chat);
-    const offlineLines = mentioning(page.entries, /was offline/i);
+    const offlineLines = mentioning(page.entries, /"hostOffline"/);
     c.note('status run', s.statusRun(chat));
     expect(s.statusRun(chat)).not.toContain('host_offline');
     expect(offlineLines, "no 'host was offline' entry").toEqual([]);
@@ -123,7 +123,7 @@ check(
     await waitStatus(s, chat, 'idle', 45_000);
     await sleep(1_500);
     const page = await s.history(chat);
-    const offlineLines = mentioning(page.entries, /was offline/i);
+    const offlineLines = mentioning(page.entries, /"hostOffline"/);
     c.note('status run', s.statusRun(chat));
     expect(offlineLines, "no 'host was offline' entry").toEqual([]);
   },

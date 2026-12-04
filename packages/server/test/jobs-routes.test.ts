@@ -9,7 +9,7 @@ import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { registerJobRoutes } from '../src/jobs/routes.js';
 import { JobStore } from '../src/jobs/store.js';
 import { JobLogs, JOB_LOG_MAX_LIMIT } from '../src/jobs/logs.js';

@@ -3,7 +3,12 @@
 // read what the server forwarded from `sent`.
 
 import type { WireEvent } from '@patch/wire';
-import { fanOut, type HostEventGate, type HostEventHandler, type HostLink } from './host-link.js';
+import {
+  fanOut,
+  type HostEventGate,
+  type HostEventHandler,
+  type HostLink,
+} from '../../src/host-link.js';
 
 /**
  * In-process fake HostLink — used by integration tests as the upstream

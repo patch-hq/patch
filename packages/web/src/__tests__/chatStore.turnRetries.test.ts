@@ -56,13 +56,13 @@ function state(activity: 'running' | 'errored' | 'idle' | 'host_offline'): void 
     chatId: 'c1',
     hostId: 'd1',
     permissionMode: 'auto',
-    chatStatus: {
-      state:
-        ({ running: 'running', idle: 'idle', errored: 'failed' } as Record<string, string>)[
-          activity
-        ] ?? activity,
-      since: 0,
-    },
+    chatStatus:
+      activity === 'host_offline'
+        ? { state: 'host_offline', since: 0, away: 'offline', awaySince: 0, hostName: 'Mac' }
+        : {
+            state: { running: 'running', idle: 'idle', errored: 'failed' }[activity],
+            since: 0,
+          },
     lastUpdated: 1,
   });
 }

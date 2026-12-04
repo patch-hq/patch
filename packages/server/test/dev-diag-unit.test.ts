@@ -11,7 +11,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { registerDevDiagRoutes, registerJobsDiagRoutes } from '../src/dev-diag.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { CronScheduler } from '../src/jobs/cron.js';
 
 const TOKEN = 'unit-test-internal-token-abc';

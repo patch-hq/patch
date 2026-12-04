@@ -25,7 +25,7 @@ import {
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
   decodeCompat,
-  parseHostWasOfflineLine,
+  hostOfflineSpan,
   restartingVersion,
   type WireEvent,
 } from '@patch/wire';
@@ -418,11 +418,7 @@ export class PatchWs {
     return timeline.reduce(
       (max, e) =>
         e.kind !== 'error' &&
-        !(
-          e.kind === 'message' &&
-          e.role === 'system' &&
-          parseHostWasOfflineLine(e.content) !== null
-        ) &&
+        !(e.kind === 'message' && e.role === 'system' && hostOfflineSpan(e, String) !== null) &&
         e.streaming !== true &&
         e.seq >= 0 &&
         e.seq > max

@@ -42,7 +42,12 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
   } as ChatRow;
 }
 
-const st = (state: string): Partial<ChatRow> => ({ chatStatus: { state, since: 0 } });
+const st = (state: string): Partial<ChatRow> => ({
+  chatStatus:
+    state.startsWith('host_') || state === 'queued_offline'
+      ? { state, since: 0, away: 'offline', awaySince: 1, hostName: 'Mac' }
+      : { state, since: 0 },
+});
 
 describe('deriveBadge — the server status decides', () => {
   it.each<[string, Partial<ChatRow>, DisplayBadge]>([

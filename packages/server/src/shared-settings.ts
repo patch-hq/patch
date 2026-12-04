@@ -244,7 +244,8 @@ export interface SharedSettingsOptions {
   /** Tell every surface. */
   broadcast: (event: SettingsChangedEvent) => void;
   /** A host's name, for labels made unique on import. */
-  hostName?: (hostId: string) => string | undefined;
+  /** How a host is named in words (`Registry.hostLabel`). */
+  hostName: (hostId: string) => string;
   validateClaude?: (token: string) => Promise<ClaudeTokenValidation>;
   validateOpenAIKey?: ValidateOpenAIKey;
   /** The HTTP client the provider-key checks use (tests inject one). */
@@ -1037,18 +1038,16 @@ export class SharedSettingsService {
       if (p.hostId !== hostId) continue;
       clearTimeout(p.timer);
       this.profileChecks.delete(requestId);
-      p.reject(new SettingsError(409, 'host_offline', `${this.hostLabel(hostId)} went offline`));
+      p.reject(
+        new SettingsError(409, 'host_offline', `${this.opts.hostName(hostId)} went offline`),
+      );
     }
-  }
-
-  private hostLabel(hostId: string): string {
-    return this.opts.hostName?.(hostId) ?? hostId;
   }
 
   /** Fold one host's pre-sharing settings and secrets in (spec/01 § Settings). */
   mergeImport(hostId: string, imported: SettingsImport): void {
     this.requireSecrets();
-    const host = this.opts.hostName?.(hostId) ?? hostId;
+    const host = this.opts.hostName(hostId);
     const first = this.importedHosts.size === 0;
     if (first) {
       const patch: Record<string, unknown> = {};
@@ -1157,10 +1156,7 @@ export class SharedSettingsService {
         this.secretUpdate(event.hostId, event.update);
         return;
       case 'settings.account_signed_in':
-        this.addCodexAccount(
-          event.account,
-          `signed in on ${this.opts.hostName?.(event.hostId) ?? event.hostId}`,
-        );
+        this.addCodexAccount(event.account, `signed in on ${this.opts.hostName(event.hostId)}`);
         return;
       default:
         return;
@@ -1267,7 +1263,7 @@ export class SharedSettingsService {
     hostId: string,
     awsProfile: string,
   ): Promise<PatchAwsProfileCheckResponseEvent> {
-    const name = this.hostLabel(hostId);
+    const name = this.opts.hostName(hostId);
     if (!this.opts.onlineHostIds().includes(hostId)) {
       throw new SettingsError(409, 'host_offline', `${name} is offline`);
     }
@@ -1316,7 +1312,7 @@ export class SharedSettingsService {
       throw new SettingsError(
         409,
         'duplicate_account',
-        `${this.hostLabel(hostId)}'s AWS profile ${awsProfile} is already ${clash.label}`,
+        `${this.opts.hostName(hostId)}'s AWS profile ${awsProfile} is already ${clash.label}`,
       );
     }
   }
@@ -1453,22 +1449,14 @@ export class SharedSettingsService {
     id?: string,
   ): Promise<NonNullable<SettingsAdoptResponseEvent['result']>> {
     if (!this.opts.onlineHostIds().includes(hostId)) {
-      throw new SettingsError(
-        409,
-        'host_offline',
-        `${this.opts.hostName?.(hostId) ?? hostId} is offline`,
-      );
+      throw new SettingsError(409, 'host_offline', `${this.opts.hostName(hostId)} is offline`);
     }
     const requestId = randomUUID();
     const response = await new Promise<SettingsAdoptResponseEvent>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
         reject(
-          new SettingsError(
-            504,
-            'daemon_timeout',
-            `${this.opts.hostName?.(hostId) ?? hostId} did not answer`,
-          ),
+          new SettingsError(504, 'daemon_timeout', `${this.opts.hostName(hostId)} did not answer`),
         );
       }, this.opts.adoptTimeoutMs ?? 20_000);
       this.pending.set(requestId, { hostId, kind, resolve, reject, timer });

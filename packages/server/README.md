@@ -127,7 +127,7 @@ frames — same codec as the surface ↔ server link, no extra envelope. Server
 forwards surface events upstream; host emits chat events downstream which
 the server fans out by chat-interest.
 
-For tests, `InProcessHostLink` from `src/host-link.ts` is dropped in
+For tests, `InProcessHostLink` from `test/helpers/in-process-host-link.ts` is dropped in
 where the real link would go, so integration tests can drive both sides
 without a real host process.
 

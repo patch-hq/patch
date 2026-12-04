@@ -19,7 +19,7 @@ import {
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
   decodeCompat,
-  parseHostWasOfflineLine,
+  hostOfflineSpan,
   restartingVersion,
   type WireEvent,
 } from '@patch/wire';
@@ -175,7 +175,7 @@ export const FOLLOW_SYNC_MS = 300;
  * the history cursor past the whole unseen history and the chat would open blank.
  */
 function isHostOfflineRow(e: { kind: string; role?: string; content?: string }): boolean {
-  return e.kind === 'message' && e.role === 'system' && parseHostWasOfflineLine(e.content) !== null;
+  return e.kind === 'message' && e.role === 'system' && hostOfflineSpan(e, String) !== null;
 }
 
 export class PatchWs {

@@ -56,8 +56,6 @@ export function registerChatContinueRoutes(
   app: FastifyInstance,
   deps: ChatContinueRoutesDeps,
 ): void {
-  const hostLabel = (hostId: string): string => deps.registry.hostName(hostId) ?? hostId;
-
   /** Draft the linked chat for `chatId`, or say why not. */
   function draftFor(
     chatId: string,
@@ -129,7 +127,7 @@ export function registerChatContinueRoutes(
     const text = draftLinkedMessage({
       name: chat.name,
       folder: chat.folder,
-      hostName: hostLabel(chat.hostId),
+      hostName: deps.registry.hostLabel(chat.hostId),
       model: chat.model,
       events: deps.chatLogStore.read(chatId, -1),
     });
