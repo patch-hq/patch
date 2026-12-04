@@ -1086,6 +1086,19 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('warns when a host takes over 5s to first Kokoro audio, and only on Kokoro', async () => {
+    reportHost('d1', { kokoroFirstChunkMs: 9000 });
+    seedSettings({ preferences: { ...settingsFixture().preferences, ttsBackend: 'kokoro' } });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'settings-spoken-speech');
+    expect(textOf(findHost(r.root, byTestId('kokoro-slow-row')))).toContain('first audio takes 9s');
+    r.unmount();
+    seedSettings({ preferences: { ...settingsFixture().preferences, ttsBackend: 'openai' } });
+    const r2 = renderRN(<VoicePage />);
+    await open(r2, 'settings-spoken-speech');
+    expect(queryHost(r2.root, byTestId('kokoro-slow-row'))).toBeNull();
+  });
+
   it('chooses OpenAI to speak and writes its own voice setting', async () => {
     reportVoices();
     seedSettings({
