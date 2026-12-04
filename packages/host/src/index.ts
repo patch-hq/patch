@@ -4955,6 +4955,7 @@ async function startHost(
         chatId: MANAGER_CHAT_ID,
         message: request,
         localId: `manager-voice-agent-${Date.now()}`,
+        voicePrefix: '[voice hand-off • manager] ',
         origin: 'machine',
       });
     },

@@ -803,7 +803,17 @@ export function createChatVoice(deps: {
               asVoice(() => {
                 if (seq === undefined) {
                   at = now();
-                  seq = daemon.recordVoiceMessage({ chatId, role, content, createdAt: at });
+                  // On a Manager call the voice IS the manager and its agent is not in
+                  // the loop (spec/07 § A call to the Manager): the spoken lines are
+                  // not owed to that agent as a "Voice conversation" note, or its
+                  // next hand-off would arrive wrapped in the whole call log.
+                  seq = daemon.recordVoiceMessage({
+                    chatId,
+                    role,
+                    content,
+                    createdAt: at,
+                    ...(chatId === MANAGER_CHAT_ID ? { owed: false } : {}),
+                  });
                 } else {
                   daemon.updateVoiceMessage({ chatId, role, seq, content, createdAt: at });
                 }

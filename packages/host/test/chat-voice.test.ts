@@ -219,6 +219,20 @@ describe('chat voice glue', () => {
     expect(said.at(-1)![2]).toBe('[voice • desktop] A cloud of gas.\n\nIt glows.');
   });
 
+  it("a Manager call's spoken lines are not owed to the Manager agent; another chat's are", async () => {
+    const { daemon, glue } = setup();
+    const record = vi.spyOn(daemon, 'recordVoiceMessage').mockReturnValue(1);
+    for (const chatId of ['thread_manager', 'c1']) {
+      const turn = glue.makeTimeline(init(chatId)).beginTurn(chatId, 'user');
+      turn.set('book the vet');
+      turn.finish();
+    }
+    const owedFor = (chatId: string) =>
+      record.mock.calls.find(([r]) => r.chatId === chatId)![0].owed;
+    expect(owedFor('thread_manager')).toBe(false);
+    expect(owedFor('c1')).toBeUndefined();
+  });
+
   it('answer permission: a plain yes or no answers the permission the chat waits on, and nothing else does', async () => {
     const { daemon, folder, glue } = setup();
     const chatId = await daemon.spawnChat({ folder });
