@@ -777,7 +777,27 @@ describe('ChatRoute regression', () => {
       expect(screen.getByTestId('other-chat-page')).toBeInTheDocument();
     });
 
+    it('names a chat the roster leaves out by asking the server', async () => {
+      vi.mocked(api.getChat).mockResolvedValueOnce({ chatId: 'c-arch', name: 'Old archived chat' } as never);
+      seedChat('c-agents', [
+        {
+          seq: 1,
+          kind: 'tool_call',
+          tool: 'mcp__patch__patch_send_to',
+          callId: 'k1',
+          toolArgs: { chatId: 'c-arch', message: 'hello' },
+          at: 0,
+        },
+      ]);
+      renderWithChatPage('c-agents');
+      await waitFor(() =>
+        expect(screen.getByTestId('agent-msg-sent').textContent).toContain('Old archived chat'),
+      );
+      expect(screen.getByTestId('agent-msg-sent').textContent).not.toContain('another chat');
+    });
+
     it('says when a send was refused', () => {
+      vi.mocked(api.getChat).mockRejectedValueOnce(new ApiError(404, 'chat not found', null));
       seedChat('c-agents', [
         {
           seq: 1,
@@ -798,7 +818,7 @@ describe('ChatRoute regression', () => {
         },
       ]);
       renderWithChatPage('c-agents');
-      expect(screen.getByTestId('agent-msg-sent').textContent).toContain('another chat');
+      expect(screen.getByTestId('agent-msg-sent').textContent).toContain('c-gone');
       expect(screen.getByTestId('agent-msg-status').textContent).toBe('Not sent');
     });
 
