@@ -249,6 +249,8 @@ export interface AudioServerOptions {
   groqApiKey?: KeySource;
   /** The account's Anthropic key, for a Local voice agent on a Claude model. */
   anthropicApiKey?: KeySource;
+  /** The workspace an organisation-level Anthropic key works in. */
+  anthropicWorkspaceId?: KeySource;
   /**
    * DEEPGRAM_API_KEY, for dictation on `deepgram` (deepgram-dictation.ts).
    * Absent: such a session is refused with `voice_key_missing`.
@@ -1479,6 +1481,10 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
                     model: local.model.id,
                     reasoningEffort: priced?.reasoningEffort,
                     apiKey: localModelKey(local.model.provider),
+                    ...(local.model.provider === 'anthropic' &&
+                    opts.anthropicWorkspaceId !== undefined
+                      ? { workspaceId: opts.anthropicWorkspaceId }
+                      : {}),
                     ...(opts.cascadeFetch ? { fetchImpl: opts.cascadeFetch } : {}),
                   }),
             // Tools are declared in the schema dialect of the model family: Claude's, on the subscription.

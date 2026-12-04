@@ -135,11 +135,31 @@ describe('anthropicChatModel', () => {
       }) as unknown as typeof fetch).stream(req([{ name: 'agenda' }])),
     );
     expect(sent!.headers['x-api-key']).toBe('sk-ant-test');
+    expect(sent!.headers['anthropic-workspace-id']).toBeUndefined();
     // Claude 5.5 thinks by default; a spoken turn asks for the quickest effort.
     expect(sent!.body['output_config']).toEqual({ effort: 'low' });
     expect(sent!.body['tools']).toEqual([
       { name: 'agenda', description: 'd', input_schema: { type: 'object' } },
     ]);
+  });
+
+  it('names the workspace of an organisation-level key, read when the request goes out', async () => {
+    let headers: Record<string, string> = {};
+    let workspace = 'wrkspc_old';
+    const m = anthropicChatModel({
+      model: 'claude-haiku-5-5',
+      apiKey: 'sk-ant-test',
+      workspaceId: () => workspace,
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        headers = init.headers as Record<string, string>;
+        return sse([
+          { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'x' } },
+        ]);
+      }) as unknown as typeof fetch,
+    });
+    workspace = 'wrkspc_new';
+    await collect(m.stream(req([])));
+    expect(headers['anthropic-workspace-id']).toBe('wrkspc_new');
   });
 
   it('sends no effort for a model that takes none', async () => {

@@ -177,6 +177,65 @@ describe('Settings → Providers → Provider keys', () => {
     expect(screen.queryByTestId('provider-key-openai-check')).toBeNull();
   });
 
+  it('asks for a workspace when an organisation-level Anthropic key needs one, and saves it', async () => {
+    const needs = {
+      id: 'anthropic' as const,
+      set: true,
+      last4: '4QAA',
+      check: {
+        status: 'rejected' as const,
+        features: [],
+        needsWorkspace: true as const,
+        message: 'This key belongs to your whole Anthropic organisation',
+        checkedAt: '2026-12-04T10:00:00Z',
+      },
+    };
+    loadShared({ secrets: { providerKeys: [needs] } });
+    const next = sharedState({
+      version: 2,
+      secrets: {
+        providerKeys: [
+          {
+            id: 'anthropic',
+            set: true,
+            last4: '4QAA',
+            workspaceId: 'wrkspc_01ab',
+            check: {
+              status: 'ok',
+              features: ['Claude voice models'],
+              checkedAt: '2026-12-04T10:01:00Z',
+            },
+          },
+        ],
+      },
+    });
+    const save = vi.spyOn(api, 'setAnthropicWorkspace').mockResolvedValue(next);
+    renderSection();
+    expect(screen.getByTestId('provider-key-anthropic-workspace-edit')).toHaveTextContent(
+      'Set workspace',
+    );
+    fireEvent.click(screen.getByTestId('provider-key-anthropic-workspace-edit'));
+    fireEvent.change(screen.getByTestId('provider-key-anthropic-workspace-input'), {
+      target: { value: ' wrkspc_01ab ' },
+    });
+    fireEvent.click(screen.getByTestId('provider-key-anthropic-workspace-save'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('wrkspc_01ab'));
+    await waitFor(() =>
+      expect(screen.getByTestId('provider-key-anthropic-status')).toHaveTextContent(
+        'Set · ends 4QAA · workspace wrkspc_01ab',
+      ),
+    );
+    expect(screen.getByTestId('provider-key-anthropic-workspace-edit')).toHaveTextContent(
+      'Change workspace',
+    );
+  });
+
+  it('offers no workspace for a key that works without one', () => {
+    loadShared({ secrets: KEYS });
+    renderSection();
+    expect(screen.queryByTestId('provider-key-gemini-workspace-edit')).toBeNull();
+  });
+
   it('Cancel closes the field without sending anything', () => {
     loadShared({ secrets: KEYS });
     const set = vi.spyOn(api, 'setProviderKey');

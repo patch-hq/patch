@@ -373,6 +373,21 @@ describe('readVoiceCatalog', () => {
     expect(fetchImpl.calls[0]).toContain('"anthropic-version"');
   });
 
+  test('Anthropic: an organisation-level key names its workspace on every request', async () => {
+    const fetchImpl = fakeFetch({
+      '/v1/models?limit=1000': { data: [{ id: 'claude-haiku-5-5' }] },
+    });
+    await readVoiceCatalog('anthropic', 'a-key', {
+      fetchImpl,
+      anthropicWorkspaceId: 'wrkspc_01ab',
+    });
+    // The model list, then the probe of each model.
+    expect(fetchImpl.calls.length).toBeGreaterThan(1);
+    for (const call of fetchImpl.calls) {
+      expect(call).toContain('"anthropic-workspace-id":"wrkspc_01ab"');
+    }
+  });
+
   test('Anthropic: a failed read says why', async () => {
     await expect(
       readVoiceCatalog('anthropic', 'bad', {

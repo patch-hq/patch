@@ -1093,6 +1093,7 @@ async function startHost(
   const voiceCatalog = new VoiceCatalogStore({
     ...(testHooks?.voiceCatalogFetch ? { fetchImpl: testHooks.voiceCatalogFetch } : {}),
     key: (provider) => providerKeys.get(provider),
+    anthropicWorkspace: () => providerKeys.anthropicWorkspace(),
     onChange: () => publishHost(),
     onError: (provider, message) =>
       logger.error({ provider, err: message }, 'voice: could not read the provider catalog'),
@@ -3054,7 +3055,9 @@ async function startHost(
     };
     // Provider keys go first: a speech engine named in the settings is checked
     // against the keys this snapshot carries, so they must already be held.
-    await part('provider keys', () => providerKeys.replaceAll(snapshot.secrets.providerKeys));
+    await part('provider keys', () =>
+      providerKeys.replaceAll(snapshot.secrets.providerKeys, snapshot.secrets.anthropicWorkspaceId),
+    );
     // Before the settings, which apply the endpoints the keys belong to.
     await part('model endpoint keys', () => {
       endpointKeys = snapshot.secrets.endpointKeys;
@@ -7466,6 +7469,7 @@ async function startHost(
     geminiApiKey: () => providerKeys.get('gemini'),
     groqApiKey: () => providerKeys.get('groq'),
     anthropicApiKey: () => providerKeys.get('anthropic'),
+    anthropicWorkspaceId: () => providerKeys.anthropicWorkspace(),
     // The Local voice agent's Claude subscription models: Claude Code on the account gate, as chats run.
     claudeSubscription: {
       backend: rawSdkBackend,

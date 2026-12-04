@@ -33,6 +33,7 @@ import {
   DEFAULT_SHARED_SETTINGS,
   DEFAULT_AUTO_JOBS,
   EMPTY_SHARED_SECRETS,
+  ANTHROPIC_WORKSPACE_ID,
   PROVIDER_KEY_MIN_LENGTH,
   MIGRATED_LOCAL_ENDPOINT_ID,
   PROVIDER_KEYS,
@@ -647,7 +648,14 @@ export class SharedSettingsService {
         const value = this.secrets.providerKeys[id];
         if (!value) return { id, set: false };
         const check = this.keyChecks.get(id);
-        return { id, set: true, last4: value.slice(-4), ...(check ? { check } : {}) };
+        const workspaceId = id === 'anthropic' ? this.secrets.anthropicWorkspaceId : undefined;
+        return {
+          id,
+          set: true,
+          last4: value.slice(-4),
+          ...(workspaceId ? { workspaceId } : {}),
+          ...(check ? { check } : {}),
+        };
       }),
       ...(this.secrets.acp
         ? {
@@ -853,9 +861,18 @@ export class SharedSettingsService {
   async checkProviderKey(id: ProviderKeyId): Promise<ProviderKeyCheck | null> {
     const value = this.secrets.providerKeys[id];
     if (!value) return null;
-    const check = await checkProviderKey(id, value, this.opts.keyCheckFetch);
-    // Replaced or revoked while the request was out: the answer is for a key that is gone.
+    const workspaceId = id === 'anthropic' ? this.secrets.anthropicWorkspaceId : undefined;
+    const check = await checkProviderKey(
+      id,
+      value,
+      this.opts.keyCheckFetch,
+      undefined,
+      workspaceId,
+    );
+    // Replaced, revoked or moved to another workspace while the request was
+    // out: the answer is for a setting that is gone.
     if (this.secrets.providerKeys[id] !== value) return null;
+    if (id === 'anthropic' && this.secrets.anthropicWorkspaceId !== workspaceId) return null;
     const before = this.keyChecks.get(id);
     if (check.status === 'unreachable' && before && before.status !== 'unreachable') {
       this.opts.logger?.warn({ id }, 'Provider key check could not reach the provider');
@@ -2014,7 +2031,34 @@ export class SharedSettingsService {
       throw new SettingsError(404, 'not_set', `No ${id} key is set from Settings`);
     }
     delete this.secrets.providerKeys[id];
+    if (id === 'anthropic') delete this.secrets.anthropicWorkspaceId;
     this.keyChecks.delete(id);
+    this.commit({ secrets: true });
+  }
+
+  /**
+   * Set (or clear, with null) the Anthropic workspace an organisation-level
+   * key's requests are made in. A key created inside a workspace needs none.
+   */
+  setAnthropicWorkspace(workspaceId: string | null): void {
+    this.requireSecrets();
+    if (!this.secrets.providerKeys.anthropic) {
+      throw new SettingsError(404, 'not_set', 'No anthropic key is set from Settings');
+    }
+    if (workspaceId === null) {
+      delete this.secrets.anthropicWorkspaceId;
+    } else {
+      const trimmed = workspaceId.trim();
+      if (!ANTHROPIC_WORKSPACE_ID.test(trimmed)) {
+        throw new SettingsError(
+          400,
+          'invalid_value',
+          'A workspace ID starts with wrkspc_ (Claude Console → Settings → Workspaces)',
+        );
+      }
+      this.secrets.anthropicWorkspaceId = trimmed;
+    }
+    this.keyChecks.delete('anthropic');
     this.commit({ secrets: true });
   }
 }
