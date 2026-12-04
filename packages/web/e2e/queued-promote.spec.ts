@@ -27,8 +27,9 @@ test.describe('queued message promote (↑)', () => {
     const remove = await second.getByTestId('queued-remove').boundingBox();
     if (!up || !remove) throw new Error('missing queued control boxes');
     expect(up.x).toBeLessThan(remove.x);
-    // A real, clickable target, not a 0-sized sliver.
-    expect(up.width).toBeGreaterThanOrEqual(16);
+    // Named in text, and a real, clickable target, not a 0-sized sliver.
+    await expect(promote).toHaveText('Send now');
+    expect(up.width).toBeGreaterThanOrEqual(48);
     expect(up.height).toBeGreaterThanOrEqual(16);
   });
 
@@ -38,24 +39,32 @@ test.describe('queued message promote (↑)', () => {
   test('the queue numbers itself, and removing the head renumbers the rest', async ({ page }) => {
     await page.goto(QUEUED);
     const queued = page.locator('[data-queued="true"]');
-    await expect(queued.nth(0).getByTestId('queued-badge')).toHaveText('Queued · next tool call');
-    await expect(queued.nth(1).getByTestId('queued-badge')).toHaveText(
-      '2nd in queue · next tool call',
-    );
-    await expect(queued.nth(0).getByTestId('queued-badge')).toHaveAttribute(
-      'title',
-      'Goes in when the agent finishes its current tool call',
-    );
+    await expect(queued.nth(0).getByTestId('queued-badge')).toHaveText('Goes in after this step');
+    await expect(queued.nth(1).getByTestId('queued-badge')).toHaveText('2nd · after this step');
 
     // The turn box spans the whole row; only the bubble itself takes the pointer.
     await queued.nth(0).getByTestId('msg-content').hover();
     await queued.nth(0).getByTestId('queued-remove').click();
 
-    // The second turn moves up and now owns "Queued".
+    // Nothing leaves the list until the server says it has: the surface asked,
+    // the server decides.
+    await expect(page.locator('[data-queued="true"]')).toHaveCount(2);
+
+    // The server's dequeue is what removes it; the one behind moves up.
+    await page.evaluate(() =>
+      (window as unknown as { __store: { getState(): { applyEvent(e: unknown): void } } }).__store
+        .getState()
+        .applyEvent({
+          type: 'chat.dequeued',
+          chatId: 'chat_queued',
+          localId: 'q-first',
+          reason: 'cancelled',
+        }),
+    );
     const after = page.locator('[data-queued="true"]');
     await expect(after).toHaveCount(1);
     await expect(after.nth(0)).toContainText('second queued turn');
-    await expect(after.nth(0).getByTestId('queued-badge')).toHaveText('Queued · next tool call');
+    await expect(after.nth(0).getByTestId('queued-badge')).toHaveText('Goes in after this step');
   });
 
   test('clicking ↑ never reorders the queued block — the turn queued above stays above', async ({
@@ -101,11 +110,13 @@ test.describe('queued message promote (↑)', () => {
   // spec/14 § Discoverability — a control's tooltip carries its shortcut. ⌘↵
   // promotes the HEAD of the queue, so only the head's ↑ names the chord;
   // naming it on a chip the chord would not act on would misdescribe the key.
-  test('every ↑ reads Run next — no keyboard chord promotes any more', async ({ page }) => {
+  test('every promote reads Send now, every × reads Remove', async ({ page }) => {
     await page.goto(QUEUED);
     const promotes = page.locator('[data-queued="true"]').getByTestId('queued-promote');
-    await expect(promotes.nth(0)).toHaveAttribute('title', 'Run next');
-    await expect(promotes.nth(1)).toHaveAttribute('title', 'Run next');
+    await expect(promotes.nth(0)).toHaveAttribute('title', 'Send now');
+    await expect(promotes.nth(1)).toHaveAttribute('title', 'Send now');
+    const removes = page.locator('[data-queued="true"]').getByTestId('queued-remove');
+    await expect(removes.nth(0)).toHaveAttribute('aria-label', 'Remove');
   });
 
   test('↑ stays visible on keyboard focus too (visibility never regresses)', async ({ page }) => {

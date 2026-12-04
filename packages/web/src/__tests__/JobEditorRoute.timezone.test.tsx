@@ -115,7 +115,6 @@ function makeChatRow(chatId: string, folder: string) {
     disabled: false,
     lastUpdated: Date.now(),
     lastUserActivity: Date.now(),
-    awaitingPermission: false,
     lastReadSeq: -1,
     preview: null,
     goal: null,

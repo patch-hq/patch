@@ -86,7 +86,6 @@ function makeRow(
     disabled: false,
     lastUpdated,
     lastUserActivity: lastUpdated,
-    awaitingPermission: false,
     lastReadSeq: -1,
     preview: null,
     goal: null,

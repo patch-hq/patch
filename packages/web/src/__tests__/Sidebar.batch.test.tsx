@@ -35,7 +35,6 @@ function seedChat(chatId: string, name: string): void {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    awaitingPermission: false,
     lastReadSeq: 5,
     preview: null,
     goal: null,

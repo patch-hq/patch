@@ -66,7 +66,6 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    awaitingPermission: false,
     lastReadSeq: -1,
     preview: null,
     goal: null,
@@ -401,21 +400,27 @@ describe('ChatHeader', () => {
     expect(screen.queryByTestId('action-pin')).not.toBeInTheDocument();
   });
 
-  it('shows the waiting-on-you pill when awaiting permission', () => {
-    render(
-      <ChatHeader
-        row={row({ awaitingPermission: true, chatStatus: { state: 'waiting_for_user', since: 0 } })}
-      />,
+  it('says what the chat is waiting on, from the server status', () => {
+    const pill = (status: object): string | null => {
+      const { unmount } = render(<ChatHeader row={row({ chatStatus: status as never })} />);
+      const text = screen.queryByTestId('waiting-on-you')?.textContent ?? null;
+      unmount();
+      return text;
+    };
+    expect(pill({ state: 'waiting_for_user', since: 0, waitingOn: 'permission' })).toBe(
+      'Needs your approval',
     );
-    expect(screen.getByTestId('waiting-on-you')).toBeInTheDocument();
+    expect(pill({ state: 'waiting_for_user', since: 0, waitingOn: 'question' })).toBe(
+      'Needs your answer',
+    );
+    expect(pill({ state: 'waiting_for_user', since: 0, waitingOn: 'handoff' })).toBe('Needs you');
+    expect(
+      pill({ state: 'waiting_for_user', since: 0, waitingOn: 'handoff', message: 'sign in' }),
+    ).toBe('Needs you: sign in');
   });
 
   it('shows no waiting-on-you pill while the server says the chat is running', () => {
-    render(
-      <ChatHeader
-        row={row({ awaitingPermission: true, chatStatus: { state: 'running', since: 0 } })}
-      />,
-    );
+    render(<ChatHeader row={row({ chatStatus: { state: 'running', since: 0 } })} />);
     expect(screen.queryByTestId('waiting-on-you')).not.toBeInTheDocument();
   });
 

@@ -121,9 +121,38 @@ describe('ChatRoute — /goal command + goal banner', () => {
     expect(banner).toHaveAttribute('data-paused', 'true');
     // The note needs the user, so it shows while the row is folded.
     expect(screen.getByTestId('goal-banner-paused-note')).toHaveTextContent(
-      'You stopped the chat. Send a message to resume.',
+      'Paused because you stopped the chat',
     );
     expect(screen.getByTestId('goal-pill')).toHaveTextContent('Paused');
+  });
+
+  // The server's `lastEnd` decides when it states one; the goal's own flag is
+  // read only for a host too old to.
+  it('is paused when the last turn ended stopped, and not once a later turn ended another way', () => {
+    seed('Ship the release');
+    useChatStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        c1: {
+          ...s.chats['c1']!,
+          chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'stopped' } },
+        },
+      },
+    }));
+    renderChat();
+    expect(screen.getByTestId('goal-banner')).toHaveAttribute('data-paused', 'true');
+    cleanup();
+    useChatStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        c1: {
+          ...s.chats['c1']!,
+          chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't2', cause: 'completed' } },
+        },
+      },
+    }));
+    renderChat();
+    expect(screen.getByTestId('goal-banner')).not.toHaveAttribute('data-paused', 'true');
   });
 
   it('says the goal needs the user when the agent is blocked on them', () => {

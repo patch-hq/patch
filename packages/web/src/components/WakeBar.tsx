@@ -19,7 +19,7 @@ import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { failed } from '../lib/errorCopy.js';
-import { creditPause, creditPauseText } from '../lib/queueLabel.js';
+import { creditPause, creditPauseText } from '@patch/wire';
 import { WakeEditModal } from './WakeEditModal.js';
 
 /**

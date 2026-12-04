@@ -170,15 +170,13 @@ export function queueRefusedText(
   action: 'unqueue' | 'promote' | 'edit',
   reason: 'delivered' | 'unknown',
 ): string {
-  if (reason === 'unknown') return "That message isn't in the queue any more.";
-  switch (action) {
-    case 'unqueue':
-      return "That message has already gone in, so it can't be removed.";
-    case 'promote':
-      return "That message has already gone in, so it can't be sent now.";
-    case 'edit':
-      return "That message has already gone in, so it can't be edited. Your edit is in the composer.";
-  }
+  const why =
+    reason === 'unknown'
+      ? "That message isn't in the queue any more"
+      : `That message has already gone in, so it can't be ${
+          action === 'unqueue' ? 'removed' : action === 'promote' ? 'sent now' : 'edited'
+        }`;
+  return action === 'edit' ? `${why}. Your edit is in the composer.` : `${why}.`;
 }
 
 // ------------------------------------------------------------- how a turn ended
