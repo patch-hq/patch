@@ -159,6 +159,13 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     queueSeq: 1,
   },
   'chat.dequeued': { type: 'chat.dequeued', chatId: 'c1', localId: 'L2', reason: 'running' },
+  'chat.queue_refused': {
+    type: 'chat.queue_refused',
+    chatId: 'c1',
+    localId: 'L2',
+    action: 'promote',
+    reason: 'delivered',
+  },
   'chat.unqueue_request': { type: 'chat.unqueue_request', chatId: 'c1', localId: 'L2' },
   // spec/10 § Usage — stop waiting out a limit and try the parked turn now.
   'chat.resume_now_request': { type: 'chat.resume_now_request', chatId: 'c1' },

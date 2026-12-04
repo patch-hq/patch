@@ -1755,6 +1755,29 @@ export const ChatStatusInfo = z
     limit: OwedLimit.optional(),
     /** On `queued_offline`: ms-epoch the host was first read as away. */
     awaySince: z.number().int().nonnegative().optional(),
+    /**
+     * How the chat's last turn ended, as the host stated it (`TurnEndCause`),
+     * kept until the next turn ends: a surface reads "stopped", "cut off by a
+     * newer message" or "failed" from here, at any time, not from the status
+     * it happens to see when `chat.stopped` arrives. Absent before any turn
+     * ended, or from a host that states none.
+     */
+    lastEnd: z
+      .object({ turnId: z.string().min(1), cause: TurnEndCause })
+      .strict()
+      .optional(),
+    /**
+     * What the turn is parked on while the chat is `waiting_for_user`:
+     * an approval, a question or a browser hand-off. `reason` keeps its older
+     * `permission`/`question` reading for surfaces that predate this.
+     */
+    waitingOn: z.enum(['permission', 'question', 'handoff']).optional(),
+    /**
+     * With `waitingOn`: what a person's message does to it. `answers` a
+     * question, `cancels` a hand-off; absent for an approval, which only its own
+     * control settles (a message then waits in the queue).
+     */
+    messageEffect: z.enum(['answers', 'cancels']).optional(),
   })
   .strict();
 export type ChatStatusInfo = z.infer<typeof ChatStatusInfo>;
@@ -2316,6 +2339,26 @@ export type ChatDelegateUpdateEvent = z.infer<typeof ChatDelegateUpdateEvent>;
  * message to a surface that asks for the chat's replay.
  * `queueSeq` is a per-chat monotonic counter giving a stable render order.
  */
+/**
+ * When a waiting message goes in, as the server will do it. `tool`: handed to
+ * the running turn at its next tool boundary. `turn`: runs as its own turn, once
+ * the running one ends (or at once when none is running). `held`: nothing goes
+ * in until `reason` clears: `approval` (the person's answer to an approval),
+ * `host_away`, `memory` (the host is too short of memory to start work). A usage
+ * limit is not a hold here: the message goes to the host, which owns the owed turn. `stuck`: it has waited past the server's
+ * threshold with no turn running and nothing the server is waiting on; the
+ * server is retrying it and says so rather than leave it silent.
+ */
+export const QueueDelivery = z
+  .object({
+    when: z.enum(['tool', 'turn', 'held', 'stuck']),
+    reason: z.enum(['approval', 'host_away', 'memory']).optional(),
+    /** ms-epoch the message entered this delivery state. */
+    since: z.number().int().nonnegative(),
+  })
+  .strict();
+export type QueueDelivery = z.infer<typeof QueueDelivery>;
+
 export const ChatQueuedEvent = z
   .object({
     type: z.literal('chat.queued'),
@@ -2337,6 +2380,12 @@ export const ChatQueuedEvent = z
      * the agent at the next tool boundary (spec/04 § Message queueing).
      */
     ownTurn: z.boolean().optional(),
+    /**
+     * When the server will actually put this message in (spec/04 § Message
+     * queueing), re-sent with the same `localId`/`queueSeq` whenever it
+     * changes. Absent from an older server: a surface then works it out itself.
+     */
+    delivery: QueueDelivery.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -2368,6 +2417,25 @@ export const ChatDequeuedEvent = z
   })
   .strict();
 export type ChatDequeuedEvent = z.infer<typeof ChatDequeuedEvent>;
+
+/**
+ * The server refused a queue control (`chat.unqueue_request`,
+ * `chat.promote_request`, `chat.edit_queued_request`) instead of doing it. Sent
+ * only to the surface that asked. `delivered`: the message is already with the
+ * host or was taken in, so there is nothing left to cancel, move or edit.
+ * `unknown`: the server holds no such message. Live-only, no `seq`.
+ */
+export const ChatQueueRefusedEvent = z
+  .object({
+    type: z.literal('chat.queue_refused'),
+    chatId: z.string().min(1),
+    localId: z.string().min(1),
+    action: z.enum(['unqueue', 'promote', 'edit']),
+    reason: z.enum(['delivered', 'unknown']),
+    ...forSurfaceIdField,
+  })
+  .strict();
+export type ChatQueueRefusedEvent = z.infer<typeof ChatQueueRefusedEvent>;
 
 /**
  * One track of a chat's branch graph (spec/04 § Branching). A chat starts with
@@ -11656,6 +11724,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatDelegateUpdateEvent,
   ChatQueuedEvent,
   ChatDequeuedEvent,
+  ChatQueueRefusedEvent,
   ChatBranchesEvent,
   ChatErrorEvent,
   HostOnlineEvent,
@@ -12026,6 +12095,7 @@ export const EVENT_SCHEMAS = {
   'chat.delegate_update': ChatDelegateUpdateEvent,
   'chat.queued': ChatQueuedEvent,
   'chat.dequeued': ChatDequeuedEvent,
+  'chat.queue_refused': ChatQueueRefusedEvent,
   'chat.branches': ChatBranchesEvent,
   'chat.error': ChatErrorEvent,
   'host.online': HostOnlineEvent,

@@ -1966,15 +1966,21 @@ export class WsHub {
     const queue = this.deps.serverQueue;
     if (queue) {
       if (event.type === 'chat.unqueue_request') {
-        queue.unqueue(event.chatId, event.localId);
+        if (!queue.unqueue(event.chatId, event.localId)) {
+          queue.refuse('unqueue', event.chatId, event.localId, conn.surfaceId);
+        }
         return;
       }
       if (event.type === 'chat.edit_queued_request') {
-        queue.edit(event.chatId, event.localId, event.message);
+        if (!queue.edit(event.chatId, event.localId, event.message)) {
+          queue.refuse('edit', event.chatId, event.localId, conn.surfaceId);
+        }
         return;
       }
       if (event.type === 'chat.promote_request') {
-        queue.promote(event.chatId, event.localId, conn.surfaceId);
+        if (!queue.promote(event.chatId, event.localId, conn.surfaceId)) {
+          queue.refuse('promote', event.chatId, event.localId, conn.surfaceId);
+        }
         return;
       }
       // A person's Stop ends the turn they were watching; what an agent or the host
