@@ -8814,7 +8814,6 @@ export class Daemon {
     Array<{ message: string; localId: string }>
   >();
   private readonly sideBranchRunning = new Set<string>();
-  private readonly sideBranchAborters = new Map<string, AbortController>();
   /** The side branch's own last assistant text, for the send-back summariser. */
   private readonly sideBranchLastAssistantText = new Map<string, string>();
   /** The side branch's first message, for naming + the send-back summariser. */
@@ -9282,7 +9281,6 @@ export class Daemon {
     } finally {
       this.sideBranchRunning.delete(key);
       this.sideBranchQueues.delete(key);
-      this.sideBranchAborters.delete(key);
       this.emitState(chatId);
       this.emitBranches(chatId);
     }
@@ -9354,8 +9352,7 @@ export class Daemon {
 
   /** Stop a specific branch's running turn, or no-op if it has none. */
   stopBranch(chatId: string, branchId: string): void {
-    const key = this.branchKey(chatId, branchId);
-    this.sideBranchAborters.get(key)?.abort();
+    this.turnControl.end(chatId, 'stopped', branchId);
   }
 
   /**
@@ -9393,15 +9390,15 @@ export class Daemon {
     if (!this.sideBranchFirstMessage.has(key)) this.sideBranchFirstMessage.set(key, prompt);
 
     const abortController = new AbortController();
-    this.sideBranchAborters.set(key, abortController);
+    this.turnControl.begin(chatId, abortController, branchId);
 
     const oauth = await this.resolveOAuth(state.model);
     if (abortController.signal.aborted) {
-      this.sideBranchAborters.delete(key);
+      this.turnControl.settle(chatId, 'completed', branchId);
       return;
     }
     if (!oauth.ok) {
-      this.sideBranchAborters.delete(key);
+      this.turnControl.abandon(chatId, branchId);
       this.emit({
         type: 'host.unauthenticated',
         hostId: this.opts.hostId,
@@ -9412,6 +9409,7 @@ export class Daemon {
     }
 
     const turnId = randomUUID();
+    this.turnControl.bindTurn(chatId, turnId, branchId);
     const reminder = this.consumeBranchSendBacks(chatId, branchId);
     const composedPrompt = reminder + prompt;
     const userContent = persistedUserContent(composedPrompt) ?? '';
@@ -9462,7 +9460,7 @@ export class Daemon {
         turnId,
       );
     } catch (err) {
-      this.sideBranchAborters.delete(key);
+      this.turnControl.abandon(chatId, branchId);
       this.opts.logger.error(
         { chatId, branchId, err },
         'side branch: could not record its user turn',
@@ -9521,7 +9519,7 @@ export class Daemon {
     };
 
     let newSessionId: string | undefined;
-    let outcome: TurnOutcome;
+    let naturalEnd: 'completed' | 'failed' = 'completed';
     try {
       for await (const env of untilAborted(
         this.opts.sdkBackend.run(sdkOpts),
@@ -9532,13 +9530,11 @@ export class Daemon {
         const r = this.handleBranchEnvelope(chatId, branchId, turnId, env, newSessionId);
         if (r.sessionId !== undefined) newSessionId = r.sessionId;
       }
-      outcome = abortController.signal.aborted ? 'stopped' : 'completed';
     } catch (err) {
-      outcome = abortController.signal.aborted ? 'stopped' : 'failed';
+      naturalEnd = 'failed';
       this.opts.logger.error({ chatId, branchId, err }, 'side branch turn failed');
-    } finally {
-      this.sideBranchAborters.delete(key);
     }
+    const end = this.turnControl.settle(chatId, naturalEnd, branchId);
 
     if (newSessionId !== undefined) {
       this.opts.metaStore.update(chatId, (m) => ({
@@ -9550,7 +9546,12 @@ export class Daemon {
       }));
     }
     try {
-      this.chatLog.append(chatId, { k: 'turn.end', outcome }, { branchId, sync: true }, turnId);
+      this.chatLog.append(
+        chatId,
+        { k: 'turn.end', outcome: outcomeOfEnd(end.cause) },
+        { branchId, sync: true },
+        turnId,
+      );
     } catch (err) {
       this.opts.logger.error({ chatId, branchId, err }, 'side branch: could not close its turn');
     }
@@ -9563,10 +9564,7 @@ export class Daemon {
         'could not mirror seq to meta after a side branch turn',
       );
     }
-    const anotherBranchStillRunning = [...this.sideBranchAborters.keys()].some((branchKey) =>
-      branchKey.startsWith(`${chatId}:`),
-    );
-    if (!this.runs.has(chatId) && !anotherBranchStillRunning) {
+    if (!this.runs.has(chatId) && !this.turnControl.sideTurnRunning(chatId)) {
       this.closeBrowserWork(chatId);
     }
     if (branch && !branch.name) this.maybeGenerateBranchName(chatId, branchId, prompt);
@@ -9999,6 +9997,7 @@ export class Daemon {
     }
     this.chatLog.close(chatId);
     const keptAt = setAsideMovedChat(chatId, this.movePaths(), this.opts.now());
+    this.turnControl.forget(chatId);
     this.chatState.delete(chatId);
     this.hydratedFromDisk.delete(chatId);
     this.seenLocalIds.delete(chatId);
@@ -10095,6 +10094,7 @@ export class Daemon {
       const metaDir = dirname(this.opts.metaStore.pathFor(state.chatId));
       this.chatLog.close(state.chatId);
       rmSync(metaDir, { recursive: true, force: true });
+      this.turnControl.forget(state.chatId);
       this.chatState.delete(state.chatId);
       this.hydratedFromDisk.delete(state.chatId);
       removed.push(state.chatId);
@@ -10125,6 +10125,7 @@ export class Daemon {
       const metaDir = dirname(this.opts.metaStore.pathFor(state.chatId));
       this.chatLog.close(state.chatId);
       rmSync(metaDir, { recursive: true, force: true });
+      this.turnControl.forget(state.chatId);
       this.chatState.delete(state.chatId);
       this.hydratedFromDisk.delete(state.chatId);
       chats.push(state.chatId);
@@ -10202,7 +10203,7 @@ export class Daemon {
       starting.held = false;
       const reason = err instanceof Error ? err.message : String(err);
       this.opts.logger.error({ chatId, err }, 'a turn threw while starting');
-      this.turnControl.abandon(chatId);
+      const end = this.turnControl.settle(chatId, 'failed');
       this.runs.delete(chatId);
       this.runningTurn.delete(chatId);
       this.toolsInFlight.delete(chatId);
@@ -10210,7 +10211,9 @@ export class Daemon {
       const turnOpen = this.chatLog.currentTurnId(chatId) !== undefined;
       const message = `The turn could not be started: ${reason}`;
       this.failPreflight(chatId, 'sdk_error', message);
-      if (turnOpen) this.closeTurnInHistory(chatId, 'failed', { code: 'sdk_error', message });
+      if (turnOpen) {
+        this.closeTurnInHistory(chatId, outcomeOfEnd(end.cause), { code: 'sdk_error', message });
+      }
       this.maybeSettleDelegate(chatId);
       // Still thrown: the pump ends here and settles whatever was queued behind
       // this turn (`runTurnsFrom`), as it does for any turn that throws.
@@ -11811,10 +11814,7 @@ export class Daemon {
         this.finalisePartialReply(chatId);
         // Release every renderer this chat opened. The logged-in profile itself remains resident, so sessions/cookies
         // survive and a later turn can simply open a fresh page.
-        const sideBranchStillRunning = [...this.sideBranchAborters.keys()].some((key) =>
-          key.startsWith(`${chatId}:`),
-        );
-        if (!sideBranchStillRunning) {
+        if (!this.turnControl.sideTurnRunning(chatId)) {
           this.closeBrowserWork(chatId);
         }
         // spec/06 § Cross-chat tools — a subagent chat delivers its result (or
@@ -15517,11 +15517,11 @@ export class Daemon {
 
   /** A turn whose history append failed before its query started: undo what runQuery set up. */
   private abandonTurnOnHistoryFailure(chatId: string, err: HistoryWriteError): void {
-    this.turnControl.abandon(chatId);
+    const end = this.turnControl.settle(chatId, 'failed');
     this.runningTurn.delete(chatId);
     this.persistPendingTurn(chatId);
     this.reportHistoryFailure(chatId, err, undefined);
-    this.closeTurnInHistory(chatId, 'failed', {
+    this.closeTurnInHistory(chatId, outcomeOfEnd(end.cause), {
       code: 'history_write_failed',
       message: err.message,
     });

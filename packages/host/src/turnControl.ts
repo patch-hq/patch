@@ -66,12 +66,24 @@ export interface TurnEnd {
 }
 
 interface Running {
+  chatId: string;
+  branchId?: string;
   abort: AbortController;
   turnId?: string;
   stated?: StatedCause;
 }
 
+function turnKey(chatId: string, branchId?: string): string {
+  return branchId === undefined ? chatId : `${chatId}::${branchId}`;
+}
+
+/** Blockers of one track: the main track's carry no branch id. */
+function ownedBy(branchId: string | undefined): (b: Blocker) => boolean {
+  return (b) => b.branchId === branchId;
+}
+
 export class TurnControl {
+  /** The chat's main-track turn is keyed by its id; a side branch's by id and branch. */
   private readonly running = new Map<string, Running>();
   private readonly blockerMap = new Map<string, Map<string, Blocker>>();
   /** `chat.stopped` owed for the turn a stop ended, until it is announced once. */
@@ -86,26 +98,43 @@ export class TurnControl {
 
   // ---- the running turn ----------------------------------------------------
 
-  /** A turn is accepted and holds the chat. Starting one ends the hold an earlier stop left. */
-  begin(chatId: string, abort: AbortController): void {
-    this.running.set(chatId, { abort });
+  /**
+   * A turn is accepted and holds the chat (or, with `branchId`, one side
+   * branch, which runs alongside the main track and never holds it). Starting
+   * a main-track turn ends the hold an earlier stop left.
+   */
+  begin(chatId: string, abort: AbortController, branchId?: string): void {
+    this.running.set(turnKey(chatId, branchId), {
+      chatId,
+      ...(branchId !== undefined ? { branchId } : {}),
+      abort,
+    });
+    if (branchId !== undefined) return;
     this.userEnded.delete(chatId);
     this.stopHeld.delete(chatId);
   }
 
   /** The id the log knows the running turn by, once it has one. */
-  bindTurn(chatId: string, turnId: string): void {
-    const turn = this.running.get(chatId);
+  bindTurn(chatId: string, turnId: string, branchId?: string): void {
+    const turn = this.running.get(turnKey(chatId, branchId));
     if (turn) turn.turnId = turnId;
   }
 
-  isRunning(chatId: string): boolean {
-    return this.running.has(chatId);
+  isRunning(chatId: string, branchId?: string): boolean {
+    return this.running.has(turnKey(chatId, branchId));
+  }
+
+  /** Whether any side branch of the chat has a turn running. */
+  sideTurnRunning(chatId: string): boolean {
+    for (const turn of this.running.values()) {
+      if (turn.chatId === chatId && turn.branchId !== undefined) return true;
+    }
+    return false;
   }
 
   /** The cause stated for the running turn, if one has been. */
-  stated(chatId: string): StatedCause | undefined {
-    return this.running.get(chatId)?.stated;
+  stated(chatId: string, branchId?: string): StatedCause | undefined {
+    return this.running.get(turnKey(chatId, branchId))?.stated;
   }
 
   /** A person ended this turn (or the last one) by stopping it or interrupting it, and no turn has started since. */
@@ -129,21 +158,26 @@ export class TurnControl {
    * turn is aborted. A stop is remembered even with no turn running, so it
    * still holds the goal. The first cause stated wins, except that a stop
    * outranks an interruption. Returns the turn that was running, if any.
+   *
+   * Ending a side branch's turn touches only that branch: its blockers, its
+   * abort. The goal hold, the announcement and the user-ended mark belong to
+   * the main track, which carries the chat's goal and its `chat.stopped`.
    */
-  end(chatId: string, cause: StatedCause): TurnEnd | undefined {
-    if (cause === 'stopped') this.stopHeld.add(chatId);
-    const turn = this.running.get(chatId);
+  end(chatId: string, cause: StatedCause, branchId?: string): TurnEnd | undefined {
+    const side = branchId !== undefined;
+    if (cause === 'stopped' && !side) this.stopHeld.add(chatId);
+    const turn = this.running.get(turnKey(chatId, branchId));
     if (!turn) return undefined;
     if (turn.stated === undefined || (cause === 'stopped' && turn.stated === 'interrupted')) {
       turn.stated = cause;
     }
-    if (cause !== 'failed') this.userEnded.add(chatId);
+    if (cause !== 'failed' && !side) this.userEnded.add(chatId);
     const stated = turn.stated;
     const end: TurnEnd = { turnId: turn.turnId, cause: stated };
-    if (stated !== 'failed') this.announce.set(chatId, end);
+    if (stated !== 'failed' && !side) this.announce.set(chatId, end);
     // Released before the abort, so the abort is what the settling run reports
     // rather than a tool call resuming past it.
-    this.releaseWhere(chatId, () => true, stated);
+    this.releaseWhere(chatId, ownedBy(branchId), stated);
     turn.abort.abort();
     return end;
   }
@@ -153,19 +187,25 @@ export class TurnControl {
    * case that cause is what happened. What the turn was parked on that does not
    * outlive it is let go. Returns the end the log records.
    */
-  settle(chatId: string, natural: Exclude<TurnEndCause, 'stopped' | 'interrupted'>): TurnEnd {
-    const turn = this.running.get(chatId);
+  settle(
+    chatId: string,
+    natural: Exclude<TurnEndCause, 'stopped' | 'interrupted'>,
+    branchId?: string,
+  ): TurnEnd {
+    const key = turnKey(chatId, branchId);
+    const turn = this.running.get(key);
     const cause: TurnEndCause = turn?.stated ?? natural;
     const end: TurnEnd = { turnId: turn?.turnId, cause };
-    this.releaseWhere(chatId, (b) => b.outlivesTurn !== true, 'ended');
-    this.running.delete(chatId);
-    this.ended.set(chatId, end);
+    const own = ownedBy(branchId);
+    this.releaseWhere(chatId, (b) => own(b) && b.outlivesTurn !== true, 'ended');
+    this.running.delete(key);
+    if (branchId === undefined) this.ended.set(chatId, end);
     return end;
   }
 
   /** A turn that never got as far as running (it threw while starting): give the chat back. */
-  abandon(chatId: string): void {
-    this.running.delete(chatId);
+  abandon(chatId: string, branchId?: string): void {
+    this.running.delete(turnKey(chatId, branchId));
   }
 
   /** The stop that ended the last turn, once: for `chat.stopped`. */
@@ -217,7 +257,7 @@ export class TurnControl {
 
   /** The chat is gone (deleted): nothing of it is remembered. */
   forget(chatId: string): void {
-    this.running.delete(chatId);
+    for (const [key, turn] of this.running) if (turn.chatId === chatId) this.running.delete(key);
     this.blockerMap.delete(chatId);
     this.announce.delete(chatId);
     this.ended.delete(chatId);
