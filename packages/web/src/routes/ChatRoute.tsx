@@ -2449,6 +2449,19 @@ export function ChatRoute({
           continue;
         }
       }
+      // Back-to-back "was offline" lines for one host, with nothing between
+      // them, are one outage: only the last is drawn, spanning the whole run.
+      let shown = entry;
+      if (entry.kind === 'message' && entry.role === 'system') {
+        const run = hostOfflineRun(timeline, i);
+        if (run) {
+          if (!run.isLast) {
+            i++;
+            continue;
+          }
+          shown = { ...entry, content: run.content };
+        }
+      }
       // An answer to a voice hand-off is drawn on the hand-off's own row.
       if (
         entry.kind === 'message' &&
@@ -2537,7 +2550,7 @@ export function ChatRoute({
           key={
             entry.queued && entry.localId !== undefined ? `q-${entry.localId}` : `${entry.seq}-${i}`
           }
-          entry={entry}
+          entry={shown}
           chatId={chatId}
           isJobTrigger={entry.seq === firstUserSeq}
           {...(entry.kind === 'message' && entry.voiceHandoff
@@ -2875,6 +2888,29 @@ export function answerSeqsOf(handoffs: Record<number, VoiceHandoffView>): Set<nu
 }
 
 const EMPTY_HANDOFFS: Record<number, VoiceHandoffView> = {};
+
+/**
+ * Where entry `i` sits in a run of consecutive "<host> was offline" lines for the
+ * same host: whether it is the run's last, and the one line that covers the run.
+ * Null when `i` is not in a run of two or more.
+ */
+function hostOfflineRun(
+  timeline: readonly ChatEventEntry[],
+  i: number,
+): { isLast: boolean; content: string } | null {
+  const parse = (e: ChatEventEntry | undefined) =>
+    e && e.kind === 'message' && e.role === 'system' ? parseHostWasOfflineLine(e.content) : null;
+  const here = parse(timeline[i]);
+  if (!here) return null;
+  let start = i;
+  while (parse(timeline[start - 1])?.hostName === here.hostName) start--;
+  let end = i;
+  while (parse(timeline[end + 1])?.hostName === here.hostName) end++;
+  if (start === end) return null;
+  const from = parse(timeline[start])!.span.slice(0, 5);
+  const to = parse(timeline[end])!.span.slice(-5);
+  return { isLast: i === end, content: `${here.hostName} was offline ${from} to ${to}` };
+}
 
 const TimelineEntry = memo(function TimelineEntry({
   entry,
