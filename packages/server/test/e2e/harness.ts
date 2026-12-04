@@ -321,6 +321,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           const stateEvent = hostDaemon.currentStateEvent(state.chatId);
           if (stateEvent) send(stateEvent);
         }
+        send(hostDaemon.factsSnapshot());
         // Mirror index.ts's self-description, for the capabilities the server
         // gates frames on (spec/03 § host.host).
         send(

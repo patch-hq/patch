@@ -3,7 +3,7 @@
 // block as currently rendered, so promoting or removing an entry renumbers the
 // block and the chip never contradicts the order on screen.
 
-import { WAITING_BUBBLE_TEXT } from '@patch/wire';
+import { WAITING_BUBBLE_TEXT, type LimitNext } from '@patch/wire';
 
 function ordinal(n: number): string {
   // 11/12/13 take "th" despite ending 1/2/3 — and so do 111/112/113.
@@ -60,8 +60,14 @@ export interface CreditPause {
 export function creditPause(
   row:
     | {
-        chatStatus?: { state: string; reason?: string; resetsAt?: number } | undefined;
-        limitNext?: 'resume_at_reset' | 'other_account' | 'switch_provider' | 'ask' | null;
+        chatStatus?:
+          | {
+              state: string;
+              reason?: string;
+              resetsAt?: number;
+              limit?: { next: LimitNext };
+            }
+          | undefined;
       }
     | undefined,
 ): CreditPause | null {
@@ -69,7 +75,7 @@ export function creditPause(
   if (!st) return null;
   // A pause that waits for the user does not resume at any time (spec/10 §
   // Limits), so it is not given one to promise.
-  const waitsForUser = row?.limitNext === 'switch_provider' || row?.limitNext === 'ask';
+  const waitsForUser = st.limit?.next === 'switch_provider' || st.limit?.next === 'ask';
   const at = !waitsForUser && st.resetsAt !== undefined && st.resetsAt > 0 ? st.resetsAt : null;
   if (st.state === 'paused') {
     return { kind: 'limit', ...(st.reason ? { scope: st.reason } : {}), resetsAt: at };

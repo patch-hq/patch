@@ -21,7 +21,6 @@ const chat = (chatId: string, hostId: string, extra: Record<string, unknown> = {
   folder: '/work',
   status: 'active',
   hidden: false,
-  activity: 'idle',
   pinned: false,
   pinnedAt: null,
   lastUpdated: 100,
@@ -164,7 +163,6 @@ describe('cross-host bridge: listing and search', () => {
       name: 'Garden',
       folder: '/home/garden',
       status: 'active',
-      activity: 'idle',
     });
   });
 

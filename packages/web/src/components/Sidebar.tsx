@@ -2599,7 +2599,7 @@ const ChatRowView = memo(function ChatRowView({
           <StatusBadge
             badge={badge}
             pendingWake={row.pendingWake}
-            failureReason={row.lastError?.message ?? null}
+            failureReason={row.chatStatus?.message ?? null}
             statusKind={statusLabel?.kind ?? null}
           />
         )}

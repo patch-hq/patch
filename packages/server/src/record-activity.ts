@@ -19,11 +19,7 @@ export interface UserMessageRow {
   kind?: ActivityMessageKind;
 }
 
-/**
- * A cut-off turn re-sent after a host restart shows as a bare `Carry on` with
- * the restart note recorded just ahead of it. It keeps the original turn's
- * `origin`, so the note is the only marker that no person typed this text.
- */
+/** The restart note older logs hold just ahead of a message no person typed. */
 function isRestartNote(ev: Record<string, unknown>): boolean {
   return (
     ev.type === 'chat.note' &&

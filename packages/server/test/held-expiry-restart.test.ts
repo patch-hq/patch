@@ -4,7 +4,7 @@
 // surface that happens to be connected.
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
@@ -44,7 +44,7 @@ describe('a held message that aged out while the server was down', () => {
       chatId: CHAT,
       folder: '/w',
     } as WireEvent);
-    built.hostLink.sendTo(HOST, 'srf', {
+    built.serverQueue.enqueue('srf', {
       type: 'chat.input',
       chatId: CHAT,
       message: 'never picked up',
@@ -52,12 +52,9 @@ describe('a held message that aged out while the server was down', () => {
     });
     await built.app.close();
 
-    const inboxDir = join(dir, 'host-inbox');
+    const file = join(dir, 'server-queue.json');
     const old = Date.now() - 8 * 24 * 3600_000;
-    for (const f of readdirSync(inboxDir)) {
-      const p = join(inboxDir, f);
-      writeFileSync(p, readFileSync(p, 'utf8').replace(/"at":\d+/g, `"at":${old}`));
-    }
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/"queuedAt":\d+/g, `"queuedAt":${old}`));
 
     built = await boot();
     const row = built.chatRegistry.get(CHAT);

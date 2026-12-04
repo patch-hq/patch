@@ -86,7 +86,7 @@ describe('start-up loads only chats with live or owed work', () => {
     const owed = await first.spawnChat({ folder });
     metaStore.update(snoozed, (m) => ({ ...m, snoozedUntil: NOW + 3_600_000 }));
     first.scheduleWake(woken, { in: '2h', message: 'later' });
-    metaStore.update(owed, (m) => ({ ...m, pendingTurns: [{ message: 'carry on' }] }));
+    metaStore.update(owed, (m) => ({ ...m, pendingTurn: { message: 'carry on' } }));
     first.shutdown();
 
     const second = host(metaStore);
@@ -105,7 +105,7 @@ describe('start-up loads only chats with live or owed work', () => {
     const idleChats: string[] = [];
     for (let i = 0; i < 5; i++) idleChats.push(await first.spawnChat({ folder }));
     const owed = await first.spawnChat({ folder });
-    store.update(owed, (m) => ({ ...m, pendingTurns: [{ message: 'carry on' }] }));
+    store.update(owed, (m) => ({ ...m, pendingTurn: { message: 'carry on' } }));
     first.shutdown();
 
     // First start since the list existed: one scan builds it.
@@ -135,10 +135,10 @@ describe('start-up loads only chats with live or owed work', () => {
     const listed = () => JSON.parse(readFileSync(join(home, 'live-chats.json'), 'utf8')).chats;
     expect(listed()).toEqual([]);
 
-    store.update(chat, (m) => ({ ...m, pendingTurns: [{ message: 'x' }] }));
+    store.update(chat, (m) => ({ ...m, pendingTurn: { message: 'x' } }));
     expect(listed()).toEqual([chat]);
 
-    store.update(chat, (m) => ({ ...m, pendingTurns: [] }));
+    store.update(chat, (m) => ({ ...m, pendingTurn: undefined }));
     daemon.trimLiveChats();
     expect(listed()).toEqual([]);
 
@@ -153,7 +153,7 @@ describe('start-up loads only chats with live or owed work', () => {
     const first = host(store);
     const chat = await first.spawnChat({ folder });
     first.hydrate();
-    store.update(chat, (m) => ({ ...m, pendingTurns: [{ message: 'owed' }] }));
+    store.update(chat, (m) => ({ ...m, pendingTurn: { message: 'owed' } }));
     // No shutdown: the host died right here.
     const second = host(store);
     second.hydrate();

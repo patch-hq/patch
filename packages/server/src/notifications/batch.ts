@@ -18,6 +18,7 @@ import { BATCH_NOTIFY_CHAT_ID, isReservedSpecialThread } from '@patch/wire';
 import type { ChatRegistry } from '../chat-registry.js';
 import type { BatchStore } from '../batch/store.js';
 import type { NotificationRouter } from './router.js';
+import { turnPhase } from '../chat-status.js';
 
 export interface BatchNotifierDeps {
   store: BatchStore;
@@ -81,7 +82,7 @@ export class BatchNotifier {
     // A member whose chat has gone (deleted) is not something still to wait
     // on — it cannot block a check-in or an ending.
     if (!chat) return true;
-    return chat.activity !== 'running';
+    return turnPhase(chat.chatStatus) !== 'running';
   }
 
   /** An archived or deleted chat is out of sight, so it can neither be waited on nor opened. */
@@ -118,7 +119,7 @@ export class BatchNotifier {
   private observeAutoJoin(event: Extract<WireEvent, { type: 'chat.state' }>): void {
     const batch = this.deps.store.current();
     if (!batch) return;
-    if (event.activity !== 'running') return;
+    if (turnPhase(event.chatStatus) !== 'running') return;
     if (event.turnOrigin === 'machine') return;
     if (isReservedSpecialThread(event.chatId)) return;
     if (this.isGone(event.chatId)) return;

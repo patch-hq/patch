@@ -297,12 +297,6 @@ export interface ChatState {
    * flight to have stopped.
    */
   turnStopped: boolean;
-  /**
-   * spec/09 § A turn that failed — true while an errored turn has a retry-ladder
-   * rung armed, so its failure is not final yet. Cleared as the next turn goes
-   * `running`. In-memory only: a restart re-fires owed turns itself.
-   */
-  turnRetrying: boolean;
   lastMessages: ChatMessageSnapshot[];
   lastUpdated: number;
   sessionId: string | undefined;
@@ -480,7 +474,6 @@ export function chatStateFromMeta(meta: ChatMeta): ChatState {
     turnOrigin: 'user',
     // A rehydrated chat has no in-flight turn, so nothing has been stopped.
     turnStopped: false,
-    turnRetrying: false,
     lastMessages: [],
     lastUpdated: meta.updatedAt,
     sessionId: meta.sessionId,

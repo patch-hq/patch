@@ -8,6 +8,7 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { AwaitingPermissionNotifier } from '../src/notifications/awaiting-permission.js';
 import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
+import { withStatus } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -23,7 +24,7 @@ function spawned(chatId: string): WireEvent {
 }
 
 function state(chatId: string, over: Partial<Record<string, unknown>> = {}): WireEvent {
-  return {
+  return withStatus({
     type: 'chat.state',
     chatId,
     hostId: 'hetzner',
@@ -34,7 +35,7 @@ function state(chatId: string, over: Partial<Record<string, unknown>> = {}): Wir
     seq: 2,
     ts: 0,
     ...over,
-  } as WireEvent;
+  }) as WireEvent;
 }
 
 function permissionRequest(

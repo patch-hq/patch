@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // WebSocket hub at /ws — surface auth gate + host relay.
 //
 // Per spec/01 + spec/03 + spec/10:
@@ -102,10 +103,7 @@ const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
   'chat.stop_request',
   'chat.continue_request',
   'chat.tool_cancel_request',
-  'chat.unqueue_request',
   'chat.resume_now_request',
-  'chat.promote_request',
-  'chat.edit_queued_request',
 ]);
 
 export const CLOSE_HELLO_TIMEOUT = 4408;
@@ -195,7 +193,6 @@ const DETAIL_LEVEL_EVENT_TYPES = new Set<WireEvent['type']>([
 const OUTAGE_RELEVANCE_MS = 24 * 60 * 60 * 1000;
 
 /** The surface id the server's own automatic Continue is sent as. */
-const AUTO_CONTINUE_SURFACE_ID = 'server-auto-continue';
 
 export interface WsHubDeps {
   logger: Logger;
@@ -869,6 +866,17 @@ export class WsHub {
   }
 
   /**
+   * spec/12 § Continue: with automatic continue on, the server asks the host to
+   * continue the moment a chat reads Interrupted. The host answers from its own
+   * state, so asking again is harmless.
+   */
+  private noteStatus(chatId: string, state: string | undefined): void {
+    if (state === 'interrupted' && this.deps.autoContinueInterrupted?.() === true) {
+      this.forwardContinue(chatId, this.serverSurfaceId);
+    }
+  }
+
+  /**
    * Start watching a chat and send its history, together: once the chat's
    * record is held in memory (`ChatLogStore.warm`, read off the event loop),
    * the watch and the history page start in the same tick, so every entry is
@@ -891,8 +899,33 @@ export class WsHub {
 
   /** Send a `chat.state` the server itself produced to every surface. */
   broadcastChatState(event: Extract<WireEvent, { type: 'chat.state' }>): void {
+    this.noteStatus(event.chatId, event.chatStatus?.state);
     const wire = encode(event);
     for (const conn of this.allConns()) conn.socket.send(wire);
+  }
+
+  /** The label the server's own sends to a host carry, in place of a surface's. */
+  private readonly serverSurfaceId = `server-${randomUUID()}`;
+
+  /**
+   * Relay a Continue to the chat's host: only for a chat the server reads as
+   * Interrupted (or Failed, for the error row's Continue). The host decides
+   * from its own state; the server keeps no record of having asked.
+   */
+  forwardContinue(chatId: string, surfaceId: string): boolean {
+    const row = this.deps.chatRegistry.get(chatId);
+    const state = row?.chatStatus?.state;
+    if (state !== 'interrupted' && state !== 'failed') {
+      this.deps.logger.info({ chatId, state }, 'continue: the chat is not interrupted; dropped');
+      return false;
+    }
+    const event = { type: 'chat.continue_request', chatId } as const;
+    if (surfaceId === this.serverSurfaceId && row?.hostId !== undefined) {
+      this.deps.hostLink.sendTo(row.hostId, surfaceId, event);
+    } else {
+      this.deps.hostLink.send(surfaceId, event);
+    }
+    return true;
   }
 
   constructor(private readonly deps: WsHubDeps) {
@@ -1019,7 +1052,7 @@ export class WsHub {
   }
 
   /**
-   * The host is back and has finished announcing: each chat its outage touched
+   * The host is back and has stated everything it holds (its complete snapshot): each chat its outage touched
    * gets one quiet line in its record saying how long the host was gone. The
    * host writes it, as it writes every entry of the record.
    */
@@ -1677,7 +1710,6 @@ export class WsHub {
       this.replacingHosts.delete(claims.daemon_id);
     }
     this.connectedHosts.set(claims.daemon_id, { socket, version: hello.clientVersion, log });
-    this.deps.chatRegistry.hostAttached(claims.daemon_id);
     this.bringHostInStep(socket, claims.daemon_id, hello.clientVersion, log);
 
     return HOST_CONN;
@@ -1928,25 +1960,27 @@ export class WsHub {
       return;
     }
 
-    // The server-run queue (spec/04 § Message queueing) answers the controls
-    // for the messages it holds itself; any other message is the host's.
+    // The server's queue holds every waiting message (spec/04 § Message queueing) and
+    // answers the controls for them itself. One it no longer holds has already been
+    // handed to the host, which has no queue to ask.
     const queue = this.deps.serverQueue;
     if (queue) {
-      if (event.type === 'chat.unqueue_request' && queue.unqueue(event.chatId, event.localId)) {
+      if (event.type === 'chat.unqueue_request') {
+        queue.unqueue(event.chatId, event.localId);
         return;
       }
-      if (
-        event.type === 'chat.edit_queued_request' &&
-        queue.edit(event.chatId, event.localId, event.message)
-      ) {
+      if (event.type === 'chat.edit_queued_request') {
+        queue.edit(event.chatId, event.localId, event.message);
         return;
       }
-      if (
-        event.type === 'chat.promote_request' &&
-        queue.promote(event.chatId, event.localId, conn.surfaceId)
-      ) {
+      if (event.type === 'chat.promote_request') {
+        queue.promote(event.chatId, event.localId, conn.surfaceId);
         return;
       }
+      // A person's Stop ends the turn they were watching; what an agent or the host
+      // had queued behind it would start the moment it settles, and Stop would
+      // look like it did nothing.
+      if (event.type === 'chat.stop_request') queue.dropMachine(event.chatId);
     }
     switch (event.type) {
       case 'surface.heartbeat': {
@@ -2042,11 +2076,19 @@ export class WsHub {
         // (per ChatInputSource JSDoc). A surface that sets it would otherwise
         // spoof the reply-router into routing the next assistant message to
         // an attacker-chosen voice device.
-        const { source: _spoofGuard, ...sanitized } = event;
-        void _spoofGuard;
+        // The same goes for what only the host sets when it sends a turn back.
+        const {
+          source: _spoofGuard,
+          trigger: _trigger,
+          fork: _fork,
+          voicePrefix: _prefix,
+          reveal: _reveal,
+          drawnAtSeq: _drawn,
+          ...sanitized
+        } = event;
+        void [_spoofGuard, _trigger, _fork, _prefix, _reveal, _drawn];
         const sanitizedEvent = sanitized as typeof event;
-        if (this.deps.serverQueue?.enqueueIfBusy(conn.surfaceId, sanitizedEvent)) return;
-        this.deps.serverQueue?.noteForwarded(sanitizedEvent);
+        if (this.deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) return;
         this.relayToHost(conn, sanitizedEvent, slog);
         return;
       }
@@ -2195,13 +2237,15 @@ export class WsHub {
         this.relayToHost(conn, event, slog);
         return;
       }
+      case 'chat.continue_request': {
+        // spec/12 § Continue: one entry for every surface, and the server alone
+        // decides whether it goes on to the host.
+        this.forwardContinue(event.chatId, conn.surfaceId);
+        return;
+      }
       case 'chat.stop_request':
-      case 'chat.continue_request':
       case 'chat.tool_cancel_request':
-      case 'chat.unqueue_request':
       case 'chat.resume_now_request':
-      case 'chat.promote_request':
-      case 'chat.edit_queued_request':
       case 'chat.branch_switch_request':
       case 'chat.branch_rename_request':
       case 'chat.send_back_request':
@@ -2409,14 +2453,9 @@ export class WsHub {
     }
   }
 
-  /** Does this host report a turn that met a limit as a fact on its end (`chat.turn_ended.limit`)? */
   /** Can this host run an ACP agent's own sign-in (`host.host.acpLogin`)? */
   hostAcpLogin(hostId: string): boolean {
     return this.lastHostReport.get(hostId)?.acpLogin === true;
-  }
-
-  hostLimitFacts(hostId: string): boolean {
-    return this.lastHostReport.get(hostId)?.limitFacts === true;
   }
 
   /** Does this host take `manager.finished_run`? Undefined until it has described itself. */
@@ -2428,11 +2467,6 @@ export class WsHub {
   /** Does this host honour Clear (`chat.rotate_request.carry: false`)? */
   hostManagerClear(hostId: string): boolean {
     return this.lastHostReport.get(hostId)?.managerClear === true;
-  }
-
-  /** Does this host say it takes queued messages from the server? */
-  hostServerQueue(hostId: string): boolean {
-    return this.lastHostReport.get(hostId)?.serverQueue === true;
   }
 
   // ---- host → surfaces ----
@@ -2496,7 +2530,9 @@ export class WsHub {
         this.endedCalls.delete(call.sessionId);
       }
     }
-    if (event.type === 'folders.list') this.recordHostReturn(event.hostId);
+    if (event.type === 'host.chat_facts' && event.complete === true) {
+      this.recordHostReturn(event.hostId);
+    }
     if (event.type === 'host.restarting') {
       this.hostAway.announceRestart(event.hostId);
       return;
@@ -2652,21 +2688,7 @@ export class WsHub {
       // Server-owned links (spec/04 § Provider switches): a host never sends them.
       if (row?.continuedFrom !== undefined) event = { ...event, continuedFrom: row.continuedFrom };
       if (row?.continuedIn !== undefined) event = { ...event, continuedIn: row.continuedIn };
-      // spec/12 § Continue: with automatic continue on, an interrupted turn
-      // carries on as soon as the host reports it.
-      if (
-        chatStatus?.state === 'interrupted' &&
-        event.interrupted === true &&
-        this.deps.autoContinueInterrupted?.() === true
-      ) {
-        const hostId = this.deps.chatRegistry.get(event.chatId)?.hostId;
-        if (hostId !== undefined) {
-          this.deps.hostLink.sendTo(hostId, AUTO_CONTINUE_SURFACE_ID, {
-            type: 'chat.continue_request',
-            chatId: event.chatId,
-          });
-        }
-      }
+      this.noteStatus(event.chatId, chatStatus?.state);
     }
     // The latest subagent status of each chat, so a page of history can restate
     // the strip a reload would otherwise lose (spec/03 § Chat history).

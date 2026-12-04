@@ -23,16 +23,21 @@ import type { Logger } from 'pino';
 import {
   decode,
   encode,
-  heldMessageExpiredText,
   isInboxEvent,
   isOutboxEvent,
   OUT_OF_BAND_SEQ,
+  type ChatForkRequestEvent,
+  type ChatInputEvent,
+  type ChatSideRequestEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { HostIngest } from './host-ingest.js';
-import type { ExpiredInboxEntry, HostInbox, InboxEntry } from './host-inbox.js';
+import type { HostInbox, InboxEntry } from './host-inbox.js';
 
 /** What a handler of a host frame says about it. `refused`: not recorded, do not acknowledge. */
+/** What the server's queue may take before it is sent: a message, an edit's fork or a side thread. */
+export type RoutedMessage = ChatInputEvent | ChatForkRequestEvent | ChatSideRequestEvent;
+
 export type HostFrameVerdict = 'refused' | void;
 export type HostEventHandler = (event: WireEvent, fromHostId: string | null) => HostFrameVerdict;
 
@@ -64,7 +69,13 @@ export interface HostLink {
    * now. Returns whether it went (or is held): false means it was not sent
    * because the host is not linked, and the caller says so to whoever asked.
    */
-  sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean;
+  sendTo(hostId: string, surfaceId: string, event: WireEvent, opts?: { direct?: boolean }): boolean;
+  /**
+   * Let the server's message queue take every message (`chat.input`, an edit's
+   * fork, a side thread) before it is sent, whoever sends it. `direct` sends one
+   * past the router: the queue's own hand-over.
+   */
+  setInputRouter?(router: (surfaceId: string, event: RoutedMessage) => boolean): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
   onHostStatus(handler: (hostId: string, status: 'online' | 'offline') => void): () => void;
   /**
@@ -168,16 +179,12 @@ export interface InboundHostLinkOptions {
   inbox: HostInbox;
   /** What a host's frames become in the record, and the ledger of outbox positions taken. */
   ingest: HostIngest;
-  /** A person's message to this chat is now waiting for its away host (spec/12 § Chat status). */
-  onHeld?: (chatId: string, localId: string) => void;
   /**
    * An entry a host sent was refused and set aside, or a frame could not be read
    * (spec/01 § Host outbox). `chatId` is absent when it was not about one chat: the
    * server shows it to the account, not only the log.
    */
   onRefused?: (refused: { hostId: string; chatId?: string; message: string }) => void;
-  /** A held message expired undelivered (after the link has told surfaces). */
-  onHeldExpired?: (expired: readonly ExpiredInboxEntry[]) => void;
   /**
    * Which host a chat lives on (the server's ChatRegistry). A frame that names
    * no host but names a chat belongs to that chat's host — routing it to
@@ -242,15 +249,7 @@ export class InboundHostLink implements HostLink {
   private lastAttachedHostId: string | null = null;
   private closed = false;
 
-  constructor(private readonly opts: InboundHostLinkOptions) {
-    // The link owns what an expiry means to the people involved and tells
-    // surfaces; `onHeldExpired` lets the server move the chat's status as well.
-    // Not checked here: the server runs the first check once it is wired.
-    opts.inbox.setOnExpired((expired) => {
-      this.announceExpired(expired);
-      opts.onHeldExpired?.(expired);
-    });
-  }
+  constructor(private readonly opts: InboundHostLinkOptions) {}
 
   private linkFor(hostId: string): HostLinkState {
     let link = this.hosts.get(hostId);
@@ -562,7 +561,6 @@ export class InboundHostLink implements HostLink {
 
     this.opts.logger.info({ hostId }, 'host attached');
     this.setStatus(hostId, 'online');
-    this.opts.inbox.expireDue();
     this.deliverInbox(hostId, socket, true);
   }
 
@@ -686,40 +684,32 @@ export class InboundHostLink implements HostLink {
    * here, and every surface is told in the chat with a `held_message_expired`
    * error. Never silent.
    */
-  private announceExpired(expired: readonly ExpiredInboxEntry[]): void {
-    for (const { hostId, notice } of expired) {
-      const link = this.hosts.get(hostId);
-      if (link?.socket) this.transmit(hostId, link, notice);
-      const error: WireEvent = {
-        type: 'chat.error',
-        chatId: notice.event.chatId,
-        error: {
-          code: 'held_message_expired',
-          message: heldMessageExpiredText(notice.event.hostName, notice.event.text),
-        },
-        seq: OUT_OF_BAND_SEQ,
-      };
-      fanOut(this.eventHandlers, error, null, (err) =>
-        this.opts.logger.error({ err: err.message, type: error.type }, 'event handler threw'),
-      );
-    }
+  private inputRouter: ((surfaceId: string, event: RoutedMessage) => boolean) | undefined;
+
+  setInputRouter(router: (surfaceId: string, event: RoutedMessage) => boolean): void {
+    this.inputRouter = router;
   }
 
-  sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+  sendTo(
+    hostId: string,
+    surfaceId: string,
+    event: WireEvent,
+    opts?: { direct?: boolean },
+  ): boolean {
+    if (
+      (event.type === 'chat.input' ||
+        event.type === 'chat.fork_request' ||
+        event.type === 'chat.side_request') &&
+      opts?.direct !== true &&
+      this.inputRouter?.(surfaceId, event)
+    )
+      return true;
     const link = this.linkFor(hostId);
     if (isInboxEvent(event)) {
       // On disk before anyone is told it was accepted. A throw here means it was
       // not accepted: the caller says so to whoever sent it.
       const entry = this.opts.inbox.append(hostId, surfaceId, event);
-      if (link.socket && link.status === 'online') {
-        this.transmit(hostId, link, entry);
-      } else if (
-        event.type === 'chat.input' ||
-        event.type === 'chat.fork_request' ||
-        event.type === 'chat.side_request'
-      ) {
-        this.opts.onHeld?.(event.chatId, event.localId);
-      }
+      if (link.socket && link.status === 'online') this.transmit(hostId, link, entry);
       return true;
     }
     if (link.socket && link.status === 'online') {

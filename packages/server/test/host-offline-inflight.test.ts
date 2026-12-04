@@ -19,16 +19,12 @@ import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
 import { decode, encode, type WireEvent, type ChatStateEvent } from '@patch/wire';
+import { hostSnapshot } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 
 /** Persistent frame recorder + awaiter (same shape as b1-real-ws.test.ts). */
-/** A transcript fact goes through the host's outbox, the only way it reaches the record. */
-let outboxPosition = 0;
-const outbox = (event: Record<string, unknown>): string =>
-  encode({ type: 'host.outbox', position: ++outboxPosition, event } as never);
-
 class FrameLog {
   readonly frames: WireEvent[] = [];
   constructor(ws: WebSocket) {
@@ -151,7 +147,7 @@ describe('a host gone silent mid-turn makes its chats Host offline', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: key,
-        protocol: 2,
+        protocol: 3,
         outboxEpoch: 'test',
       }),
     );
@@ -161,7 +157,11 @@ describe('a host gone silent mid-turn makes its chats Host offline', () => {
   /** What a host sends when a turn starts: the fact, then the chat's state. No activity. */
   function startTurn(ws: WebSocket, hostId: string, chatId: string): void {
     ws.send(encode({ type: 'chat.spawned', hostId, chatId, folder: '/proj' }));
-    ws.send(outbox({ type: 'chat.turn_started', chatId, turnId: `t-${chatId}`, seq: -1, at: 1 }));
+    ws.send(
+      encode(
+        hostSnapshot(chatId, { turns: [{ turnId: `t-${chatId}`, branchId: 'main' }] }, hostId),
+      ),
+    );
     ws.send(
       encode({
         type: 'chat.state',
@@ -235,11 +235,13 @@ describe('a host gone silent mid-turn makes its chats Host offline', () => {
     await surface.log.waitForCount('host.online', 2);
     back.send(
       encode({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId,
-        lastUpdated: Date.now(),
-      }),
+        ...hostSnapshot(
+          chatId,
+          { turns: [{ turnId: `t-${chatId}`, branchId: 'main' }] },
+          'daemon-1',
+        ),
+        complete: true,
+      } as WireEvent),
     );
     await until(() => statuses(surface.log, chatId).at(-1) === 'running', 'running again');
     expect(statuses(surface.log, chatId)).toEqual(['running', 'host_offline', 'running']);

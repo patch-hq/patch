@@ -108,3 +108,58 @@ check(
     expect(st.received().filter((r) => r.text === ORIGINAL)).toHaveLength(1);
   },
 );
+
+async function autoContinueAndTwoPresses(c: Ctx): Promise<void> {
+  const { st } = c;
+  await st.setSetting({ autoContinueInterrupted: true });
+  const { s, chat } = await cutOffTurn(c);
+  s.pressContinue(chat);
+  s.pressContinue(chat);
+  await until('the provider to receive the Continue', 60_000, () => st.received().length >= 2);
+  await waitStatus(s, chat, 'idle', 45_000);
+  await sleep(3_000);
+  const page = await s.history(chat);
+  const continues = page.entries.filter(
+    (e) => e['type'] === 'chat.message' && e['role'] === 'user' && e['content'] !== ORIGINAL,
+  );
+  expect(continues, 'one visible Continue in the record').toHaveLength(1);
+  expect(continues[0]?.['content']).toBe('Continue');
+  expect(st.received().map((r) => r.text)).toEqual([ORIGINAL, 'Continue']);
+}
+
+check(
+  'I4',
+  'auto-continue on and a surface pressing Continue at the same moment: one Continue reaches the provider',
+  TODOIST.interrupted,
+  autoContinueAndTwoPresses,
+);
+
+for (let i = 1; i <= 20; i++) {
+  check(`I4x${i}`, `I4 repeat ${i} of 20`, TODOIST.interrupted, autoContinueAndTwoPresses);
+}
+
+check(
+  'I5',
+  'cut off, then the host restarts again before anyone presses Continue: the chat still reads interrupted and Continue works',
+  TODOIST.interrupted,
+  async (c) => {
+    const { st } = c;
+    const { s, chat } = await cutOffTurn(c);
+    await waitStatus(s, chat, 'interrupted', 45_000);
+    // Long enough for the host to drop the chat from its list of chats with work (it
+    // trims every 30 s), as a chat left interrupted overnight is.
+    await sleep(35_000);
+    await st.killHost();
+    await st.startHost();
+    await sleep(4_000);
+    await waitStatus(s, chat, 'interrupted', 45_000);
+    s.pressContinue(chat);
+    await until('the provider to receive the Continue', 45_000, () => st.received().length >= 2);
+    await waitStatus(s, chat, 'idle', 45_000);
+    const page = await s.history(chat);
+    c.note('record', messages(page.entries));
+    expect(userCount(page.entries, ORIGINAL), 'original once').toBe(1);
+    expect(st.received().filter((r) => r.text === ORIGINAL)).toHaveLength(1);
+    expect(st.received().map((r) => r.text)[1]).toBe('Continue');
+  },
+);

@@ -21,6 +21,7 @@ import { Registry } from '../src/registry.js';
 import type { PushBackend } from '../src/notifications/router.js';
 import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { build } from '../src/app.js';
+import { hostSnapshot } from './support/turn-facts.js';
 
 const ACCOUNT = generateUserKeypair(() => new Uint8Array(32).fill(7));
 
@@ -108,7 +109,8 @@ function blockTurn(
   over: Record<string, unknown> = {},
 ): void {
   // The host reports facts: the turn started, then the request it raised.
-  link.emit({ type: 'chat.turn_started', chatId, turnId: `t-${chatId}`, seq: -1, at: 0 });
+  const turns = [{ turnId: `t-${chatId}`, branchId: 'main' }];
+  link.emit(hostSnapshot(chatId, { turns }));
   link.emit(state(chatId, { activity: 'running', ...over }));
   link.emit({
     type: 'chat.permission_request',
@@ -118,6 +120,12 @@ function blockTurn(
     seq: 3,
     ts: 0,
   } as WireEvent);
+  link.emit(
+    hostSnapshot(chatId, {
+      turns,
+      requests: [{ id: `req-${chatId}`, question: request.tool === 'AskUserQuestion' }],
+    }),
+  );
   link.emit(state(chatId, { activity: 'awaiting-permission', ...over }));
 }
 
@@ -260,21 +268,8 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
       push.sent.length = 0;
 
       // The approval is answered and the turn runs on to its end.
-      link.emit({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'req-c1',
-        approve: true,
-      });
+      link.emit(hostSnapshot('c1'));
       link.emit(state('c1', { name: 'bed planner', turnOrigin: 'machine' }));
-      link.emit({
-        type: 'chat.turn_ended',
-        chatId: 'c1',
-        turnId: 't-c1',
-        seq: -1,
-        at: 0,
-        outcome: 'completed',
-      });
       link.emit(state('c1', { name: 'bed planner', turnOrigin: 'machine' }));
       await settle();
 

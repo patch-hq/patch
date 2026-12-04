@@ -66,8 +66,6 @@ describe('VoiceOverlayRoute', () => {
           jobId: null,
           model: null,
           effort: null,
-          rateLimitResumingAt: null,
-          resumeKind: null,
         },
       },
     });
@@ -203,8 +201,6 @@ describe('VoiceOverlayRoute', () => {
           jobId: null,
           model: null,
           effort: null,
-          rateLimitResumingAt: null,
-          resumeKind: null,
         },
       },
     });

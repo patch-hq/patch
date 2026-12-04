@@ -174,6 +174,8 @@ export interface ChatRoutesDeps {
   registry: Registry;
   hostLink: HostLink;
   chatRegistry: ChatRegistry;
+  /** Continue an interrupted chat: the one gate every surface's Continue goes through (`WsHub.forwardContinue`). */
+  continueChat: (chatId: string, surfaceId: string) => boolean;
   /**
    * Server-owned composer drafts (spec/14 § Composer): a deleted chat's draft
    * is dropped here on soft-delete, the same "deleting the chat drops it" rule
@@ -2360,6 +2362,26 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     return reply.code(200).send({ ok: true });
   });
 
+  // ---- POST /api/chats/:id/continue-turn ----
+  // Continue an interrupted chat (spec/12 § Continue): the same request a
+  // surface's button sends, `continued: false` when the chat is not interrupted.
+  app.post<{ Params: { id: string } }>('/api/chats/:id/continue-turn', async (req, reply) => {
+    let auth;
+    try {
+      auth = await requireAuth(req, deps.registry);
+    } catch (e) {
+      return reply
+        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
+        .send({ error: (e as Error).message });
+    }
+    if (!deps.chatRegistry.get(req.params.id)) {
+      return sendUnknownChat(reply, req.params.id);
+    }
+    return reply
+      .code(200)
+      .send({ ok: true, continued: deps.continueChat(req.params.id, auth.surfaceId) });
+  });
+
   // ---- POST /api/chats/:id/rotate ----
   // Manual trigger for the same session rotation ThreadRotator runs on a
   // schedule (spec/06 § Session rotation): retire the underlying Claude
@@ -2395,8 +2417,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       }
       // The host refuses a thread mid-turn and nothing would answer this
       // request with it, so the refusal is made here where it can be seen.
-      const activity = deps.chatRegistry.get(req.params.id)!.activity;
-      if (activity === 'running' || activity === 'awaiting-permission') {
+      const working = deps.chatRegistry.get(req.params.id)!.chatStatus?.state;
+      if (working === 'running' || working === 'waiting_for_user') {
         const name = 'the Manager';
         const action = carry === false ? 'clear' : 'rotate';
         return reply.code(409).send({

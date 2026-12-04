@@ -133,7 +133,8 @@ describe('a turn a restart finds open', () => {
     const second = makeLog(home);
     const written: LogRecord[] = [];
     second.onRecord((_chatId, record) => written.push(record));
-    expect(second.hydrate('c1', 0).interruptedTurnId).toBe('t1');
+    second.hydrate('c1', 0);
+    for (const turn of second.openTurns('c1')) second.closeInterrupted('c1', turn);
     const boundaries = written.map((r) => turnBoundaryOf('c1', r));
     expect(boundaries).toEqual([
       expect.objectContaining({ type: 'chat.turn_ended', turnId: 't1', outcome: 'interrupted' }),

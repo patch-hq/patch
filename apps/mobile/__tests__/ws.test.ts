@@ -582,8 +582,7 @@ describe('message dispatch', () => {
       JSON.stringify({
         type: 'chat.state',
         chatId: 'c1',
-        activity: 'vibing', // not a real activity: this IS a bug
-        permissionMode: 'bypassPermissions',
+        permissionMode: 'vibing', // not a real mode: this IS a bug
         lastUpdated: 1700000000,
       }),
     );

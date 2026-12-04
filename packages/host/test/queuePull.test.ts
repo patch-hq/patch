@@ -18,22 +18,14 @@ describe('QueuePullClient', () => {
     return { client, sent, late };
   }
 
-  it('asks nothing while the server is not running the queue', async () => {
-    const { client, sent } = make();
-    expect(await client.pull('c1')).toEqual([]);
-    expect(sent).toEqual([]);
-  });
-
   it('asks nothing while the link to the server is down', async () => {
     const { client, sent } = make({ online: false });
-    client.setEnabled(true);
     expect(await client.pull('c1')).toEqual([]);
     expect(sent).toEqual([]);
   });
 
   it('returns what the server answers with, matched to its own request', async () => {
     const { client, sent } = make();
-    client.setEnabled(true);
     const pulled = client.pull('c1');
     const request = sent[0] as { type: string; requestId: string; chatId: string };
     expect(request).toMatchObject({ type: 'patch.queue_pull.request', chatId: 'c1' });
@@ -54,13 +46,11 @@ describe('QueuePullClient', () => {
 
   it('gives up after the timeout and returns nothing, so the turn is never held up', async () => {
     const { client } = make({ timeoutMs: 20 });
-    client.setEnabled(true);
     expect(await client.pull('c1')).toEqual([]);
   });
 
   it('hands a late answer on instead of losing it', async () => {
     const { client, sent, late } = make({ timeoutMs: 10 });
-    client.setEnabled(true);
     await client.pull('c1');
     const { requestId } = sent[0] as { requestId: string };
     client.handleResponse({ type: 'patch.queue_pull.response', requestId, items: [item('L')] });

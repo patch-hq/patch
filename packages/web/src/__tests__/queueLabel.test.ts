@@ -123,15 +123,13 @@ describe('a paused chat, from the server status (decision 35)', () => {
     expect(queueChipLabel(1, true, 'tool', noReset, NOW)).toBe('Paused · usage limit');
   });
 
+  const withNext = (p: ReturnType<typeof paused>, next: 'switch_provider') => ({
+    chatStatus: { ...p.chatStatus, limit: { next } },
+  });
+
   it('a pause that waits for the user promises no time', () => {
     expect(
-      queueChipLabel(
-        1,
-        true,
-        'tool',
-        creditPause({ ...paused(), limitNext: 'switch_provider' }),
-        NOW,
-      ),
+      queueChipLabel(1, true, 'tool', creditPause(withNext(paused(), 'switch_provider')), NOW),
     ).toBe('Paused · session limit');
   });
 

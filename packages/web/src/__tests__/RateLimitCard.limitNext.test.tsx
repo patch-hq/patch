@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { RateLimitCard, limitNextText } from '../components/RateLimitCard.js';
 import { setActiveWs } from '../api/ws.js';
+import type { OwedLimit } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import { useChatStore } from '../stores/chatStore.js';
 
@@ -26,12 +27,18 @@ function row(over: Partial<ChatRow>): ChatRow {
       lastUpdated: 0,
       goal: null,
       reminder: null,
-      rateLimitResumingAt: null,
-      resumeKind: 'rate_limit',
     },
   ]);
   return { ...useChatStore.getState().chats['c1']!, ...over };
 }
+
+const limit = (over: Partial<OwedLimit>): Partial<ChatRow> => ({
+  chatStatus: {
+    state: 'paused',
+    since: 0,
+    limit: { scope: 'unknown', message: '', next: 'ask', ...over },
+  },
+});
 
 describe('the limit card under decision 25', () => {
   afterEach(() => {
@@ -44,7 +51,7 @@ describe('the limit card under decision 25', () => {
     setActiveWs({ send: (e: unknown) => sent.push(e) } as never);
     render(
       <MemoryRouter>
-        <RateLimitCard row={row({ creditReturned: true, limitNext: 'ask' })} />
+        <RateLimitCard row={row(limit({ creditReturned: true, next: 'ask' }))} />
       </MemoryRouter>,
     );
     expect(screen.getByTestId('rate-limit-headline').textContent).toMatch(/Credit available again/);
@@ -58,7 +65,7 @@ describe('the limit card under decision 25', () => {
   it('out of credit says nothing runs until the user continues', () => {
     render(
       <MemoryRouter>
-        <RateLimitCard row={row({ limitBlock: { scope: 'unknown' }, limitNext: 'ask' })} />
+        <RateLimitCard row={row(limit({ scope: 'unknown', next: 'ask' }))} />
       </MemoryRouter>,
     );
     expect(screen.getByTestId('rate-limit-next').textContent).toMatch(/until you continue/);
@@ -68,7 +75,7 @@ describe('the limit card under decision 25', () => {
   it('with a single account never says it continues on the next account', () => {
     render(
       <MemoryRouter>
-        <RateLimitCard row={row({ limitBlock: { scope: 'week' }, limitNext: 'other_account' })} />
+        <RateLimitCard row={row(limit({ scope: 'week', next: 'other_account' }))} />
       </MemoryRouter>,
     );
     const next = screen.getByTestId('rate-limit-next');

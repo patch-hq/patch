@@ -38,8 +38,6 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     lastReadSeq: 1,
     pendingPermissions: [],
     model: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
     ...(over as Partial<ChatRow>),
   } as ChatRow;
 }

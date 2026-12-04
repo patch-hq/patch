@@ -235,7 +235,7 @@ describe('a turn resumed onto a session with no transcript', () => {
     return { daemon, folder, seen, mode };
   };
 
-  it('an OWED turn is re-sent as a fresh session instead of ending errored with its prompt dropped', async () => {
+  it('an OWED turn that meets a lost session says so and is not re-sent on a fresh one', async () => {
     const { daemon, folder, seen, mode } = setup();
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'first', localId: 'l1' });
@@ -247,15 +247,11 @@ describe('a turn resumed onto a session with no transcript', () => {
     daemon.resumeAllRateLimited();
     await settle();
 
-    // The resume tried `sess-dead`, was told there is no such conversation, and
-    // ran again on a fresh session — the same prompt.
-    expect(seen.map((s) => s.prompt)).toEqual(['owed turn', 'owed turn']);
+    // The resume tried `sess-dead` and was told there is no such conversation.
+    // Nothing more is sent: the chat reports it can't continue.
+    expect(seen.map((s) => s.prompt)).toEqual(['owed turn']);
     expect(seen[0]?.resume).toBe('sess-dead');
-    // The dead id is dropped and nothing is rebuilt (spec/04 § Resume): a fresh
-    // session, with the record saying the model's memory ended there.
-    expect(seen[1]?.resume).toBeUndefined();
-    expect(seen[1]?.reseed).toBe(false);
-    expect(daemon.chatState.get(chatId)?.activity).not.toBe('errored');
+    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
     daemon.shutdown();
   });
 

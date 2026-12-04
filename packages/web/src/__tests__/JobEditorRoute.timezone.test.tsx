@@ -130,8 +130,6 @@ function makeChatRow(chatId: string, folder: string) {
     jobId: null,
     model: null,
     effort: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
   };
 }
 

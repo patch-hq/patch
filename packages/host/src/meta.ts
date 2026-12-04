@@ -31,6 +31,67 @@ import {
   TurnOrigin,
 } from '@patch/wire';
 
+/** A turn the host owes a chat: running, parked or accepted and not yet started. */
+const OwedTurn = z
+  .object({
+    message: z.string(),
+    /** The surface's id for the turn; absent for daemon-originated turns. */
+    localId: z.string().min(1).optional(),
+    /**
+     * Present when the turn opens a new track (spec/04 § Branching).
+     * Carried so a resumed fork turn still lands in its own session
+     * rather than being replayed into the parent's.
+     */
+    fork: z.object({ throughNativeId: z.string().nullable() }).strict().optional(),
+    /**
+     * Who started the turn (spec/09 § Whose turn it was). Persisted so a
+     * turn re-sent after a restart is still attributed to whoever
+     * started it — a self-wake killed mid-tick must not come back as a
+     * user turn and ring the doorbell for a loop nobody asked about.
+     * Absent means `user`, matching the wire field.
+     */
+    origin: TurnOrigin.optional(),
+    /**
+     * The seq of the ORIGINAL user message for this turn, once the turn
+     * has been persisted as a bubble at least once (spec/12 § A turn is
+     * owed until it settles). Carried so a re-send emits its
+     * `chat.message` with `retryOfSeq` set and every surface folds it
+     * into the bubble already on screen rather than drawing a second
+     * one. Absent on a turn that died BEFORE its `chat.message` landed
+     * — there is no bubble to fold into, so the re-send is the first.
+     */
+    retryOfSeq: z.number().int().nonnegative().optional(),
+    /**
+     * This turn is a job's own fire into the chat (spec/08 § Action), not
+     * something the user typed. Persisted so a turn re-sent after a
+     * restart still carries the quiet transcript-furniture treatment
+     * (spec/14 § Job trigger turn) instead of coming back as a plain user
+     * bubble just because the host that remembered why died.
+     */
+    jobTrigger: z.literal(true).optional(),
+    /**
+     * Why this turn is still owed after its last attempt ended. Absent
+     * means it was genuinely running/queued when the process died.
+     * A credit wait is released only by the account-credit machinery,
+     * never merely because the host restarted.
+     */
+    waitingFor: z.enum(['credit', 'retry']).optional(),
+    /**
+     * For a credit wait, what releases it (spec/10 § When an account
+     * hits a limit): the host by itself at a reset or on another
+     * account, or only the user. Kept so a restart cannot turn a turn
+     * that was waiting for the user into one that runs on its own.
+     */
+    limitNext: z.enum(['resume_at_reset', 'other_account', 'switch_provider', 'ask']).optional(),
+    /**
+     * For a credit wait, the limit the turn met: the account, the pool,
+     * the stated reset and the provider's words. Kept so a restart can
+     * re-arm the reset and report the same hold as before it.
+     */
+    limit: TurnLimit.optional(),
+  })
+  .strict();
+
 export const ChatMeta = z
   .object({
     chatId: z.string().min(1),
@@ -350,71 +411,13 @@ export const ChatMeta = z
      * cleared when the next turn starts.
      */
     interrupted: z.boolean().optional(),
-    pendingTurns: z
-      .array(
-        z
-          .object({
-            message: z.string(),
-            /** The surface's id for the turn; absent for daemon-originated turns. */
-            localId: z.string().min(1).optional(),
-            /**
-             * Present when the turn opens a new track (spec/04 § Branching).
-             * Carried so a resumed fork turn still lands in its own session
-             * rather than being replayed into the parent's.
-             */
-            fork: z.object({ throughNativeId: z.string().nullable() }).strict().optional(),
-            /**
-             * Who started the turn (spec/09 § Whose turn it was). Persisted so a
-             * turn re-sent after a restart is still attributed to whoever
-             * started it — a self-wake killed mid-tick must not come back as a
-             * user turn and ring the doorbell for a loop nobody asked about.
-             * Absent means `user`, matching the wire field.
-             */
-            origin: TurnOrigin.optional(),
-            /**
-             * The seq of the ORIGINAL user message for this turn, once the turn
-             * has been persisted as a bubble at least once (spec/12 § A turn is
-             * owed until it settles). Carried so a re-send emits its
-             * `chat.message` with `retryOfSeq` set and every surface folds it
-             * into the bubble already on screen rather than drawing a second
-             * one. Absent on a turn that died BEFORE its `chat.message` landed
-             * — there is no bubble to fold into, so the re-send is the first.
-             */
-            retryOfSeq: z.number().int().nonnegative().optional(),
-            /**
-             * This turn is a job's own fire into the chat (spec/08 § Action), not
-             * something the user typed. Persisted so a turn re-sent after a
-             * restart still carries the quiet transcript-furniture treatment
-             * (spec/14 § Job trigger turn) instead of coming back as a plain user
-             * bubble just because the host that remembered why died.
-             */
-            jobTrigger: z.literal(true).optional(),
-            /**
-             * Why this turn is still owed after its last attempt ended. Absent
-             * means it was genuinely running/queued when the process died.
-             * A credit wait is released only by the account-credit machinery,
-             * never merely because the host restarted.
-             */
-            waitingFor: z.enum(['credit', 'retry']).optional(),
-            /**
-             * For a credit wait, what releases it (spec/10 § When an account
-             * hits a limit): the host by itself at a reset or on another
-             * account, or only the user. Kept so a restart cannot turn a turn
-             * that was waiting for the user into one that runs on its own.
-             */
-            limitNext: z
-              .enum(['resume_at_reset', 'other_account', 'switch_provider', 'ask'])
-              .optional(),
-            /**
-             * For a credit wait, the limit the turn met: the account, the pool,
-             * the stated reset and the provider's words. Kept so a restart can
-             * re-arm the reset and report the same hold as before it.
-             */
-            limit: TurnLimit.optional(),
-          })
-          .strict(),
-      )
-      .optional(),
+    pendingTurn: OwedTurn.optional(),
+    /**
+     * Turns an older host recorded beyond the one it owes: read from its
+     * `pendingTurns` list, handed to the server's queue once at the next start
+     * and never written back.
+     */
+    strayTurns: z.array(OwedTurn).optional(),
     /**
      * A status the AGENT declared for itself (spec/04 § Current status): the
      * chat is blocked on the user (`question` — `patch_ask_human`), or it has
@@ -710,29 +713,41 @@ export function createMetaStore(patchHome: string): MetaStore {
     return out;
   }
 
-  function mapForks(
-    meta: Record<string, unknown>,
+  function mapFork(
+    turn: unknown,
     fn: (fork: Record<string, unknown>) => Record<string, unknown>,
-  ): Record<string, unknown> {
-    if (!Array.isArray(meta['pendingTurns'])) return meta;
-    return {
-      ...meta,
-      pendingTurns: meta['pendingTurns'].map((turn: unknown) => {
-        const fork = (turn as { fork?: Record<string, unknown> } | null)?.fork;
-        return fork ? { ...(turn as Record<string, unknown>), fork: fn(fork) } : turn;
-      }),
-    };
+  ): unknown {
+    const fork = (turn as { fork?: Record<string, unknown> } | null)?.fork;
+    return fork ? { ...(turn as Record<string, unknown>), fork: fn(fork) } : turn;
   }
 
+  /**
+   * On disk the owed turn stays a one-entry `pendingTurns` list, the shape older
+   * builds read. Read: the first entry is the turn, any further ones are
+   * `strayTurns` for the host to hand to the server's queue.
+   */
   function renameLegacyKeys(meta: Record<string, unknown>): Record<string, unknown> {
-    return mapForks(toCodeNames(meta, DISK_NAMES), (f) => toCodeNames(f, [FORK_DISK_NAMES]));
+    const { pendingTurns, ...rest } = toCodeNames(meta, DISK_NAMES);
+    if (!Array.isArray(pendingTurns)) return rest;
+    const [turn, ...stray] = pendingTurns.map((t: unknown) =>
+      mapFork(t, (f) => toCodeNames(f, [FORK_DISK_NAMES])),
+    );
+    return {
+      ...rest,
+      ...(turn !== undefined ? { pendingTurn: turn } : {}),
+      ...(stray.length > 0 ? { strayTurns: stray } : {}),
+    };
   }
 
   /** What `write` puts on disk: the names older builds read (`DISK_NAMES`). */
   function forDisk(meta: ChatMeta): Record<string, unknown> {
-    return mapForks(toDiskNames(meta as Record<string, unknown>, DISK_NAMES), (f) =>
-      toDiskNames(f, [FORK_DISK_NAMES]),
-    );
+    const { pendingTurn, strayTurns: _stray, ...rest } = meta;
+    return {
+      ...toDiskNames(rest as Record<string, unknown>, DISK_NAMES),
+      ...(pendingTurn
+        ? { pendingTurns: [mapFork(pendingTurn, (f) => toDiskNames(f, [FORK_DISK_NAMES]))] }
+        : {}),
+    };
   }
 
   /**

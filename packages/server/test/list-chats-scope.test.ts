@@ -29,7 +29,6 @@ function world() {
       permissionMode: 'bypassPermissions',
       chatId,
       name: `Chat ${chatId}`,
-      activity: 'idle',
       lastUpdated: 1,
       folder: '/w',
       ...extra,

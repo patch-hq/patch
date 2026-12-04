@@ -153,7 +153,7 @@ describe('the server link and entry branches', () => {
       accountId: 'a',
       surfaceId: 'h1',
       hosts: [],
-      protocol: 2,
+      protocol: 3,
       ...greeting,
     });
     s.sent.length = 0;

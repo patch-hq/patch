@@ -89,6 +89,11 @@ import { registerHost } from '../src/registration.js';
  * server derives the status from turn facts it is only sent by a server that
  * keeps the record); the reply is what says this fake server's turn is done.
  */
+/** The limit a host frame says holds the chat's owed turn, when it is a facts frame naming the chat. */
+function owedOf(e: WireEvent, chatId: string) {
+  return e.type === 'host.chat_facts' ? e.chats.find((c) => c.chatId === chatId)?.owed : undefined;
+}
+
 function replied(e: { type: string }, chatId: string): boolean {
   return (
     e.type === 'chat.message' &&
@@ -359,7 +364,7 @@ async function startFakeServer(): Promise<FakeServer> {
           hosts: [],
           accountId: 'acct-1',
           surfaceId: 'daemon-1',
-          protocol: 2,
+          protocol: 3,
         }),
       );
       current?.send(JSON.stringify({ type: 'host.online', hostId: 'd1' }));
@@ -3287,14 +3292,12 @@ describe('src/index.ts main() — full host boot', () => {
       // Locked to the capped account: the turn does not start, and pauses as a
       // limit on that account until the first of next month.
       spawn('chat-capped', 'b1');
-      const paused = (await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.state' &&
-          e.chatId === 'chat-capped' &&
-          (e as { limitBlock?: { accountId?: string } }).limitBlock?.accountId === 'b1',
-      )) as { limitBlock: { resetsAt?: number; raw?: string } };
-      expect(paused.limitBlock.resetsAt).toBe(reset.getTime());
-      expect(paused.limitBlock.raw).toContain('Work AWS: Monthly spending cap reached');
+      const paused = owedOf(
+        await boot.fakeServer.waitForFrame((e) => owedOf(e, 'chat-capped')?.accountId === 'b1'),
+        'chat-capped',
+      )!;
+      expect(paused.resetsAt).toBe(reset.getTime());
+      expect(paused.message).toContain('Work AWS: Monthly spending cap reached');
 
       // No lock, and no account set to switch to automatically.
       spawn('chat-no-auto');
@@ -3410,15 +3413,13 @@ describe('src/index.ts main() — full host boot', () => {
         prompt: 'go',
         chatId: 'chat-spent',
       } as WireEvent);
-      const paused = (await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.state' &&
-          e.chatId === 'chat-spent' &&
-          (e as { limitBlock?: { accountId?: string } | null }).limitBlock?.accountId !== undefined,
-      )) as { limitBlock: { accountId?: string; resetsAt?: number; raw?: string } };
-      expect(paused.limitBlock.accountId).toBe('acct-b');
-      expect(paused.limitBlock.resetsAt).toBe(now + 2 * 3_600_000);
-      expect(paused.limitBlock.raw).toContain('No account this chat may use has credit');
+      const paused = owedOf(
+        await boot.fakeServer.waitForFrame((e) => owedOf(e, 'chat-spent')?.accountId !== undefined),
+        'chat-spent',
+      )!;
+      expect(paused.accountId).toBe('acct-b');
+      expect(paused.resetsAt).toBe(now + 2 * 3_600_000);
+      expect(paused.message).toContain('No account this chat may use has credit');
       // Neither the turn nor its title reached the model.
       await new Promise((r) => setTimeout(r, 200));
       expect(mockSdk.lastOptions()).toBeUndefined();
@@ -5402,22 +5403,7 @@ describe('handleServerEvent', () => {
       sender,
       silent,
     );
-    expect(spy).toHaveBeenCalledWith('c-promote', 'L7');
-    expect(sent).toHaveLength(0);
-  });
-
-  // spec/04 ## Message queueing § Edit — replace a queued turn's typed text.
-  it('chat.edit_queued_request is routed to daemon.editQueuedInput', async () => {
-    const { daemon } = makeHost();
-    const spy = vi.spyOn(daemon, 'editQueuedInput').mockReturnValue(undefined);
-    const { sender, sent } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.edit_queued_request', chatId: 'c-edit', localId: 'L8', message: 'meant' },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(spy).toHaveBeenCalledWith('c-edit', 'L8', 'meant');
+    expect(spy).toHaveBeenCalledWith('c-promote');
     expect(sent).toHaveLength(0);
   });
 
@@ -5571,12 +5557,12 @@ describe('handleServerEvent', () => {
 
   it('a non-Error thrown value falls back to String(err) in the catch mapping', async () => {
     const { daemon } = makeHost();
-    vi.spyOn(daemon, 'unqueueInput').mockImplementation(() => {
+    vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw 'a raw string, not an Error instance';
     });
     const { sender, sent } = captureSender();
     await handleServerEvent(
-      { type: 'chat.unqueue_request', chatId: 'c-does-not-matter', localId: 'l1' },
+      { type: 'chat.promote_request', chatId: 'c-does-not-matter', localId: 'l1' },
       daemon,
       sender,
       silent,
@@ -5670,12 +5656,12 @@ describe('handleServerEvent', () => {
 
   it('any other thrown error -> sdk_error, chatId taken from the event when present', async () => {
     const { daemon } = makeHost();
-    vi.spyOn(daemon, 'unqueueInput').mockImplementation(() => {
+    vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw new Error('boom');
     });
     const { sender, sent } = captureSender();
     await handleServerEvent(
-      { type: 'chat.unqueue_request', chatId: 'c-does-not-matter', localId: 'l1' },
+      { type: 'chat.promote_request', chatId: 'c-does-not-matter', localId: 'l1' },
       daemon,
       sender,
       silent,
@@ -5689,7 +5675,7 @@ describe('handleServerEvent', () => {
 
   it('an event with no chatId at all, of a type other than chat.spawn_request, emits no chat.error (it would draw a ghost chat)', async () => {
     const { daemon } = makeHost();
-    vi.spyOn(daemon, 'unqueueInput').mockImplementation(() => {
+    vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw new Error('boom');
     });
     const { sender, sent } = captureSender();
@@ -5699,7 +5685,7 @@ describe('handleServerEvent', () => {
     // make this kind of internal-branch test practical without contriving
     // an otherwise-impossible real wire event.
     await handleServerEvent(
-      { type: 'chat.unqueue_request', localId: 'l1' } as unknown as Parameters<
+      { type: 'chat.promote_request', localId: 'l1' } as unknown as Parameters<
         typeof handleServerEvent
       >[0],
       daemon,

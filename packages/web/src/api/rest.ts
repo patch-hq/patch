@@ -108,8 +108,6 @@ export interface ChatSummaryRow {
    * whole cold-start roster away.
    */
   backgroundTasks?: number | null;
-  /** Why the chat is errored; null otherwise. Absent from an older server. */
-  lastError?: { code: string; message: string; at: number } | null;
   /** The sub-agent share of `backgroundTasks`; absent or null is unknown. */
   runningAgents?: number | null;
   /** The status the server derived (spec/05 § Chat status). Absent from an older server. */

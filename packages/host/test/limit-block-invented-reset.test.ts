@@ -14,18 +14,15 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { LimitFacts, SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
+import { lastOwed } from './serverView.js';
 
 const NOW = 1_700_000_000_000;
 const STATED_RESET = NOW + 3 * 3_600_000;
-/** `FALLBACK_DELAY_MS` — the minute auto-resume invents when told nothing. */
-const INVENTED = NOW + 60_000;
-
 /** A limit stated as prose only, with no reset instant anywhere in it. */
 const NO_RESET_SENTENCE =
   'Claude Code returned an error result: You have hit your usage limit for this account.';
@@ -64,11 +61,6 @@ function setup(opts: { err: () => Error; accountResetsAt?: number }) {
   return { daemon, events, folder };
 }
 
-const lastState = (events: WireEvent[]): ChatStateEvent | undefined =>
-  asServerSees(events)
-    .filter((e): e is ChatStateEvent => e.type === 'chat.state')
-    .at(-1);
-
 const stated = (facts: LimitFacts) => (): TurnFailedError =>
   new TurnFailedError(NO_RESET_SENTENCE, facts);
 
@@ -77,18 +69,17 @@ describe('the reset a limit notice is allowed to state', () => {
     const { daemon, events, folder } = setup({ err: stated({ kind: 'rate_limit' }) });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    const s = lastState(events);
+    const s = lastOwed(events);
     // The pause is real, but nothing is armed: with no stated reset the account
     // is out, and out of credit waits for the user (spec/10 § Limits) — the
     // invented minute this used to arm for is gone.
-    expect(s?.rateLimitResumingAt ?? null).toBeNull();
-    expect(s?.rateLimitResumingAt).not.toBe(INVENTED);
-    expect(s?.limitNext).toBe('ask');
-    expect(s?.limitBlock?.scope).toBe('session');
+    expect(s?.resumeAt).toBeUndefined();
+    expect(s?.next).toBe('ask');
+    expect(s?.scope).toBe('session');
     // …but the limit itself made no promise, so the notice makes none either.
     // With no reset the surface draws no countdown at all, which is the point:
     // it can never decay into "that was N minutes ago".
-    expect(s?.limitBlock?.resetsAt).toBeUndefined();
+    expect(s?.resetsAt).toBeUndefined();
     daemon.shutdown();
   });
 
@@ -98,11 +89,11 @@ describe('the reset a limit notice is allowed to state', () => {
     });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    const s = lastState(events);
-    expect(s?.limitBlock?.resetsAt).toBe(STATED_RESET);
+    const s = lastOwed(events);
+    expect(s?.resetsAt).toBe(STATED_RESET);
     // The resume is armed for it too — a stated reset is a real wait, not a
     // fallback minute.
-    expect(s?.rateLimitResumingAt).toBe(STATED_RESET);
+    expect(s?.resumeAt).toBe(STATED_RESET);
     daemon.shutdown();
   });
 
@@ -115,7 +106,7 @@ describe('the reset a limit notice is allowed to state', () => {
     });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    expect(lastState(events)?.limitBlock?.resetsAt).toBe(accountResetsAt);
+    expect(lastOwed(events)?.resetsAt).toBe(accountResetsAt);
     daemon.shutdown();
   });
 
@@ -132,7 +123,7 @@ describe('the reset a limit notice is allowed to state', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
     // Falls through to the failure's own stated reset instead of using 0.
-    expect(lastState(events)?.limitBlock?.resetsAt).toBe(STATED_RESET);
+    expect(lastOwed(events)?.resetsAt).toBe(STATED_RESET);
     daemon.shutdown();
   });
 
@@ -144,7 +135,7 @@ describe('the reset a limit notice is allowed to state', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
     // Same treatment as "nothing stated one" above — never `now - 0`.
-    expect(lastState(events)?.limitBlock?.resetsAt).toBeUndefined();
+    expect(lastOwed(events)?.resetsAt).toBeUndefined();
     daemon.shutdown();
   });
 });

@@ -61,8 +61,6 @@ function seedChat(chatId: string, permissionMode: PermissionMode): void {
     jobId: null,
     model: null,
     effort: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
   };
   useChatStore.setState((s) => ({ chats: { ...s.chats, [chatId]: row } }));
 }

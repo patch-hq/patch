@@ -38,8 +38,6 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     model: null,
     permissionMode: 'auto',
     awaitingPermission: false,
-    rateLimitResumingAt: null,
-    resumeKind: null,
     ...over,
   } as ChatRow;
 }

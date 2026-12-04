@@ -1039,7 +1039,7 @@ function PaneTab({ tab, active, dragOver, ...on }: PaneTabProps): JSX.Element {
         <StatusBadge
           badge={badge}
           pendingWake={row?.pendingWake ?? null}
-          failureReason={row?.lastError?.message ?? null}
+          failureReason={row?.chatStatus?.message ?? null}
         />
       ) : (
         tabIcon(tab.descriptor)
@@ -1175,7 +1175,7 @@ function StatusBadgeFor({ row }: { row: ChatRow }): JSX.Element {
     <StatusBadge
       badge={badge}
       pendingWake={row.pendingWake ?? null}
-      failureReason={row.lastError?.message ?? null}
+      failureReason={row.chatStatus?.message ?? null}
     />
   );
 }

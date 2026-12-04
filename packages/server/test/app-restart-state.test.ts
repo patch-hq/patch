@@ -53,7 +53,10 @@ describe('the app after a restart', () => {
             preview: null,
             hostId: 'd1',
             folder: '/w',
-            activity: opts.activity,
+            chatStatus: {
+              state: opts.activity === 'running' ? 'running' : 'idle',
+              since: ACQUIRED,
+            },
             status: 'active',
             lastUpdated: ACQUIRED + 1,
             jobId: JOB_ID,
@@ -78,22 +81,10 @@ describe('the app after a restart', () => {
     const slot = leaveBehind({ activity: 'idle', workedAt: ACQUIRED + 5_000 });
     const { built, link } = await boot();
     try {
-      expect(built.chatRegistry.get('c1')?.activity).toBe('idle');
+      expect(built.chatRegistry.get('c1')?.chatStatus?.state).toBe('idle');
       link.setStatus('offline');
       link.setStatus('online');
       expect(existsSync(slot)).toBe(false);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('keeps the slot for a chat last known idle that was never seen working', async () => {
-    const slot = leaveBehind({ activity: 'idle' });
-    const { built, link } = await boot();
-    try {
-      link.setStatus('offline');
-      link.setStatus('online');
-      expect(existsSync(slot)).toBe(true);
     } finally {
       await built.app.close();
     }

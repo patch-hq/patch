@@ -9,7 +9,9 @@ import { createFileLogger, ignoreStreamEpipe, survivesNetworkErrors } from './st
 test('ignoreStreamEpipe swallows EPIPE', () => {
   const s = new EventEmitter();
   ignoreStreamEpipe(s);
-  assert.doesNotThrow(() => s.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })));
+  assert.doesNotThrow(() =>
+    s.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })),
+  );
 });
 
 test('ignoreStreamEpipe rethrows other errors', () => {

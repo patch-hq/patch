@@ -140,9 +140,31 @@ that has the fire recorded as unanswered first; the result it reports when it
 returns, interrupted included, is then recorded against the same fire and shown in
 place of the unanswered row (`08-triggers-and-jobs.md` § Logs).
 
-A turn's identity for reattachment is its turn id. A turn that arrives without
-one (a spawn prompt, so every job-fired chat's first turn) is given one when it
-starts.
+A host owes a chat at most one turn, kept in its meta (`pendingTurn`, written
+to disk as a one-entry `pendingTurns` list so a build rolled back by
+self-update still reads it). An older host could record several: the first is
+the owed turn and the rest are handed once, at the next start, to the server's
+queue as ordinary messages.
+
+A turn has one identity, its turn id, minted when the host accepts the turn (a
+spawn prompt, every job-fired chat's first turn, is given one then). The id is
+written to the chat's owed turn and to the turn's directory (`turn.json`)
+before the provider starts, and reattachment is decided by that id alone: the
+directory in `turns/<chatId>/` is the owed turn's when their ids are equal, and
+nothing else matches. Claude and Codex turns differ only in the protocol they
+speak over the runner's socket; the runner process, the directory, the socket
+link, the handled-offset record and the rule for who owns the directory are one
+piece of code. An owed turn from a host that predates ids has nothing to match
+and is treated as cut off. The host's duplicate guard reads the ids in the chat's
+log and the id of the turn it owes, so any repeat of an id it holds, however it
+arrives (a surface's retry, the server's re-send after a restart), is
+acknowledged and never run again; the host's own re-sends of the turn it owes are
+the one thing that skips the guard.
+
+A turn that is owed and cannot be reattached (its runner is gone, or it was
+never started) is handed to a single hook in restart resume
+(`owedTurnNotReattached`); what is said to the provider for it is decided there,
+not by the matching.
 
 Each runner states the protocol it speaks in `runner.json` (`protocol`; absent means
 1). Runners are tiny and change rarely. Because a runner lives for exactly one turn,

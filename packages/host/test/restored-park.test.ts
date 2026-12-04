@@ -12,6 +12,7 @@
 // once the accounts are known it is released straight away when it may run, or
 // its reset re-armed when that is still ahead.
 
+import { lastFacts } from './serverView.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -74,7 +75,7 @@ function host(
     events
       .filter((e): e is Extract<WireEvent, { type: 'chat.state' }> => e.type === 'chat.state')
       .at(-1);
-  return { daemon, events, lastState };
+  return { daemon, events, lastState, owed: (chatId: string) => lastFacts(events, chatId)?.owed };
 }
 
 const until = async (done: () => boolean, ms = 3000): Promise<void> => {
@@ -92,7 +93,7 @@ async function parkThenRestart(
   const first = host(home, p, { resetsAt: () => resetsAt, behaviour });
   const chatId = await first.daemon.spawnChat({ folder });
   await first.daemon.sendInput({ chatId, message: 'the owed turn', localId: 'l1' });
-  expect(first.lastState()?.limitHold).toMatchObject({
+  expect(first.owed(chatId)).toMatchObject({
     accountId: 'work',
     scope: 'session',
     resetsAt,
@@ -110,9 +111,12 @@ describe('a park carried across a restart', () => {
     second.daemon.hydrate();
     // What the host says of the chat when it announces it to the server.
     (second.daemon as unknown as { emitState(id: string): void }).emitState(chatId);
-    const st = second.lastState();
-    expect(st?.limitNext).toBe('other_account');
-    expect(st?.limitHold).toMatchObject({ accountId: 'work', scope: 'session', resetsAt });
+    expect(second.owed(chatId)).toMatchObject({
+      accountId: 'work',
+      scope: 'session',
+      resetsAt,
+      next: 'other_account',
+    });
     second.daemon.shutdown();
   });
 
@@ -129,8 +133,8 @@ describe('a park carried across a restart', () => {
     await until(() => p.ran.length > 0);
     expect(p.ran).toEqual(['the owed turn']);
     expect(Date.now() - t0).toBeLessThan(3000);
-    await until(() => second.lastState()?.limitHold === null);
-    expect(second.lastState()?.limitHold).toBeNull();
+    await until(() => second.owed(chatId) === null);
+    expect(second.owed(chatId)).toBeNull();
     second.daemon.shutdown();
   });
 
@@ -154,7 +158,7 @@ describe('a park carried across a restart', () => {
     second.daemon.hydrate();
     expect(second.daemon.releaseRestoredParks()).toEqual({ released: [], armed: [chatId] });
     // The re-armed reset is what the chat says it resumes at.
-    expect(second.lastState()?.rateLimitResumingAt).toBe(resetsAt);
+    expect(second.owed(chatId)?.resumeAt).toBe(resetsAt);
     await new Promise((r) => setTimeout(r, 200));
     expect(p.ran).toEqual([]);
     await until(() => p.ran.length > 0, 3000);

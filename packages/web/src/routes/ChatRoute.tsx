@@ -57,6 +57,7 @@ import {
   harnessForModel,
   isReservedSpecialThread,
   isVoiceTool,
+  CONTINUE_TEXT,
 } from '@patch/wire';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import {
@@ -1689,7 +1690,7 @@ export function ChatRoute({
       pushError('not connected');
       return;
     }
-    sendMessage(chatId, 'Continue', [], { send: (e) => ws.send(e) });
+    sendMessage(chatId, CONTINUE_TEXT, [], { send: (e) => ws.send(e) });
   }, [ws, chatId, pushError]);
 
   // spec/12 § Continue — Continue on an interrupted chat is its own request, not
@@ -2300,7 +2301,7 @@ export function ChatRoute({
   // failure that carry the same news in the provider's words are not drawn
   // under it. Only the trailing run is affected: an older failure further up
   // the transcript is history and stays.
-  const limitCardUp = Boolean(row && (row.rateLimitResumingAt || row.limitBlock));
+  const limitCardUp = Boolean(row?.chatStatus?.limit);
   let limitTailStart = timeline.length;
   if (limitCardUp) {
     while (limitTailStart > 0) {

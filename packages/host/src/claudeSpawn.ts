@@ -118,7 +118,12 @@ export function spawnClaudeInGroup(
   };
   if (opts.signal.aborted) onAbort();
   else opts.signal.addEventListener('abort', onAbort, { once: true });
+  // A write to a claude that has died is reported by its exit, not as a host crash.
+  child.stdin.on('error', () => undefined);
   child.once('exit', (code, signal) => {
+    // Ended so the SDK drops a late write quietly instead of throwing
+    // "Cannot write to terminated process" once `exitCode` is set.
+    child.stdin.end();
     noteClaudeProcess(
       stderrLog,
       `claude pid ${pgid ?? '?'} exited code=${code ?? 'null'} signal=${signal ?? 'null'}${opts.signal.aborted ? ' (turn aborted)' : ''}`,

@@ -564,10 +564,14 @@ describe('chat voice glue', () => {
     expect(second).toMatchObject({ ok: true, queued: true });
     expect(third).toMatchObject({ ok: true, queued: true });
     releaseTurns();
+    // Between turns the host reads idle: the server's queue is what keeps the chat busy.
+    const receivedNow = (): string[] =>
+      messages(events)
+        .filter((m) => m.chatId === target && m.role === 'user')
+        .map((m) => m.content);
+    await vi.waitFor(() => expect(receivedNow()).toHaveLength(3));
     await vi.waitFor(() => expect(daemon.chatActivity(target)).toBe('idle'));
-    const received = messages(events)
-      .filter((m) => m.chatId === target && m.role === 'user')
-      .map((m) => m.content);
+    const received = receivedNow();
     expect(received).toHaveLength(3);
     expect(received[0]).toContain('first');
     expect(received[1]).toContain('second');

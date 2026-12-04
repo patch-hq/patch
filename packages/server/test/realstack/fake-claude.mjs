@@ -115,8 +115,20 @@ rl.on('line', (line) => {
       total_cost_usd: 0,
       usage: { input_tokens: 0, output_tokens: 0 },
     });
-  if (existsSync(join(dir, 'fault-limit')))
+  if (existsSync(join(dir, 'fault-limit'))) {
+    // Claude Code states a limit as its own `rate_limit_event` before the failing
+    // result; the file's content is how many seconds ahead the window resets.
+    const secs = Number(readFileSync(join(dir, 'fault-limit'), 'utf8').trim() || '30');
+    say({
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'rejected',
+        rateLimitType: 'five_hour',
+        resetsAt: Math.floor(Date.now() / 1000) + secs,
+      },
+    });
     return failed("You've hit your limit \u00b7 resets 11pm (UTC)");
+  }
   const errFile = join(dir, 'fault-error');
   if (existsSync(errFile)) {
     const left = Number(readFileSync(errFile, 'utf8').trim());

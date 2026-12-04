@@ -7,13 +7,10 @@ import {
   type CredentialRejection,
 } from './harnesses.js';
 import {
-  inspectTurnDir,
-  stampTurnLocalId,
   listTurnDirs,
-  retireTurn,
-  turnDirFor,
+  survivingTurn,
   agentPidFor,
-  type Consumed,
+  removeFinishedTurn,
   type DurableTurnConfig,
 } from './durableTurn.js';
 import { cancelBashCall } from './cancelCommand.js';
@@ -96,6 +93,7 @@ import type {
   ChatPermissionResponseEvent,
   ChatDelegateUpdateEvent,
   ChatStateEvent,
+  LimitNext,
   ChatSpawnedEvent,
   ChatStoppedEvent,
   ChatBranchesEvent,
@@ -113,6 +111,8 @@ import type {
   PermissionDecisionBy,
   TurnOutcome,
   TurnLimit,
+  HostChatFacts,
+  HostChatFactsEvent,
   McpServerConfig,
   EffortLevel,
 } from '@patch/wire';
@@ -142,6 +142,8 @@ import { extractNotes, noteBlock, type NoteItem } from './notes.js';
 import { randomUUID } from 'node:crypto';
 import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
+import { resumeAfterRestart, type PendingTurn, type RestartResumeHost } from './restartResume.js';
+import { OwedTurns, type ProviderRecord } from './owedTurn.js';
 import {
   DEFAULT_CHECK_IN_MS,
   DEFAULT_CHECK_IN_PROMPT,
@@ -163,12 +165,7 @@ import {
   type TabInfo,
   type AppBrowserLink,
 } from './browser.js';
-import {
-  persistPendingDecision,
-  clearPendingDecision,
-  clearAllPendingDecisions,
-  readPendingDecisions,
-} from './pendingDecisions.js';
+import { persistPendingDecision, clearPendingDecision } from './pendingDecisions.js';
 import {
   buildGoalNote,
   buildGoalReminder,
@@ -236,6 +233,7 @@ import type {
   BrowserHandoffInput,
   BrowserViewInput,
   ChatInputEvent,
+  ChatInputSource,
   DocExportFormat,
 } from '@patch/wire';
 import { BrowserHandoff, type HandoffResult, type ShareResult } from './browserHandoff.js';
@@ -595,13 +593,6 @@ export interface HostOptions {
   onDrawnTurnStarted?: (chatId: string, localId: string) => void;
   /** Held from the start of a chat's pump until it settles, so the host cannot sleep mid-turn. */
   sleepGuard?: SleepGuard;
-  /**
-   * True while the host is too short of memory to start more work. A turn
-   * that would start is queued instead and runs when this goes false
-   * (`releaseHeldTurns`), rather than being cut off when the kernel kills
-   * something.
-   */
-  holdTurns?: () => boolean;
   /** Tells a turn that died because the host slept from one that failed on its own. */
   sleepWatch?: SleepWatch;
   /**
@@ -745,14 +736,6 @@ export interface HostOptions {
    * unaffected. Production wires this on.
    */
   autoAdvanceTodos?: boolean;
-  /**
-   * spec/04 § Message delivery — how long a queued message may sit behind a tool
-   * call that has not returned before the turn is interrupted so it can run.
-   * Defaults to {@link QUEUED_STALL_MS}.
-   */
-  queuedStallMs?: number;
-  /** How often the stall check runs. Defaults to {@link QUEUED_STALL_SWEEP_MS}. */
-  queuedStallSweepMs?: number;
   /** Test seam: how often unsettled subagents are checked for a dead session. */
   delegateOrphanSweepMs?: number;
   /** How long a subagent may sit idle on pending background work before its parent is told. */
@@ -955,9 +938,6 @@ const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
 /** How often a turn held for a sleeping host asks whether it has woken. */
 const WAKE_POLL_MS = 15_000;
 
-/** Re-sends for a session the SDK aborted unasked: one resumed, one on a fresh session. */
-const SESSION_ABORT_RESTARTS = 2;
-
 /**
  * How old a failed turn may be and still be re-fired automatically.
  *
@@ -1076,44 +1056,6 @@ const TITLE_GEN_ATTEMPTS = 5;
 
 /** Delay before the first retry in `maybeGenerateTitle`; doubles each attempt, so a host that is briefly saturated (a deploy restart) gets time to recover. */
 const TITLE_GEN_RETRY_DELAY_MS = 3_000;
-
-/**
- * What Continue sends when a turn was cut off (spec/12 § Continue). An ordinary
- * message in the chat, visible to the user and the agent alike: nothing is added
- * to the turn unseen, and the cut-off turn's own text is not re-sent. It runs on
- * the provider's own saved session where the provider declares `resume`, so the
- * agent carries on with its memory of the cut-off turn. No adapter can carry on
- * a cut-off turn without a new message, so every chat takes this one.
- */
-export const CONTINUE_MESSAGE = 'Carry on from where you were cut off.';
-
-/** Why an owed turn is being sent again, in the words its continue message uses. */
-export type OwedTurnCause = 'limit' | 'restart' | 'error' | 'sleep' | 'abort' | 'account';
-
-const OWED_TURN_CAUSE_TEXT: Record<OwedTurnCause, string> = {
-  limit: 'a usage limit',
-  restart: 'a restart',
-  error: 'an error',
-  sleep: 'the host going to sleep',
-  abort: 'its session stopping',
-  account: 'an account running out of credit',
-};
-
-/**
- * What an owed turn sends when the provider already holds its prompt (spec/12
- * § A turn is owed until it settles, plan decision 22): an ordinary visible
- * message, never the prompt again.
- */
-export function continueOwedTurnMessage(cause: OwedTurnCause, deliveredTail?: string): string {
-  const base = `Continue — the last turn was cut off by ${OWED_TURN_CAUSE_TEXT[cause]}.`;
-  if (deliveredTail === undefined) return base;
-  // The agent's own transcript can hold more than the user was shown; what
-  // the user actually received is the only reliable place to resume from.
-  return `${base} The user only received your reply up to: "…${deliveredTail}". Continue from that point.`;
-}
-
-/** How much of the delivered reply's end an owed-turn continue quotes. */
-const DELIVERED_TAIL_CHARS = 200;
 
 /** Longest stretch of one message a handover note carries. */
 const MANAGER_HANDOVER_MESSAGE_CHARS = 4_000;
@@ -1389,8 +1331,12 @@ function parseAttachmentBlock(content: string): {
  * Single source of truth lives in `@patch/wire` (the wire `ChatErrorEvent.seq`
  * schema admits this exact sentinel); re-exported here for daemon-local use.
  */
-/** What releases a paused chat, as surfaces are told it (`chat.state.limitNext`). */
-type LimitNext = NonNullable<ChatStateEvent['limitNext']>;
+
+/** How many records at the end of a chat's log are re-offered to the server at start. */
+const LOG_TAIL_RESENT = 6;
+
+const anchorOf = (recorded: number | undefined, drawn: number | undefined): number | undefined =>
+  recorded ?? drawn;
 
 export { OUT_OF_BAND_SEQ } from '@patch/wire';
 import {
@@ -1436,10 +1382,6 @@ const SNOOZE_STRANDED_GRACE_MS = 2 * 60_000;
 const SNOOZE_UNTIL_DONE_LIMIT_MS = 24 * 60 * 60_000;
 /** How often a limit that was held off (waiting on an outside party) looks again. */
 const SNOOZE_LIMIT_RECHECK_MS = 60 * 60_000;
-/** A queued message waits this long behind an unreturned tool call before the turn is interrupted. */
-const QUEUED_STALL_MS = 180_000;
-/** How often queued messages are checked against {@link QUEUED_STALL_MS}. */
-const QUEUED_STALL_SWEEP_MS = 15_000;
 /** How often unsettled subagents are checked for a dead session. */
 const DELEGATE_ORPHAN_SWEEP_MS = 60_000;
 /** A subagent idle this long with only a watch/wake pending is reported to its parent as quiet. */
@@ -1571,7 +1513,17 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
     chatId: event.chatId,
     message: event.message,
     localId: event.localId,
-    ...(voicePrefix !== undefined ? { voicePrefix } : {}),
+    ...(event.voicePrefix !== undefined
+      ? { voicePrefix: event.voicePrefix }
+      : voicePrefix !== undefined
+        ? { voicePrefix }
+        : {}),
+    ...(event.source !== undefined ? { source: event.source } : {}),
+    ...(event.reveal ? { fromAgent: true } : {}),
+    ...(event.drawnAtSeq !== undefined ? { deliverDrawn: event.drawnAtSeq } : {}),
+    ...(event.fork ? { fork: event.fork } : {}),
+    ...(event.trigger?.kind === 'goal' ? { goalTrigger: { reason: event.trigger.reason } } : {}),
+    ...(event.trigger?.kind === 'hook' ? { hookTrigger: { hooks: event.trigger.hooks } } : {}),
     // spec/14 & spec/15 § Composer — attachments ride the chat.input; the host
     // resolves each ref to its stored path and folds it into the turn.
     ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
@@ -1586,7 +1538,9 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
     ...(event.source?.kind === 'job' || event.source?.kind === 'pad' ? { jobTrigger: true } : {}),
     // A `host` origin is an agent's CLI send-to, not a person: it must not
     // move the chat up the sidebar (spec/14 § Sidebar ordering).
-    ...(event.source?.kind === 'job' || event.origin === 'machine' ? {} : { fromUser: true }),
+    ...(event.source?.kind === 'job' || event.origin === 'machine' || event.trigger !== undefined
+      ? {}
+      : { fromUser: true }),
     ...(event.origin === 'machine' ? { origin: 'machine' as const } : {}),
     // spec/04 § Branching — address a specific branch; absent means the active one.
     ...(event.branchId !== undefined ? { branchId: event.branchId } : {}),
@@ -1597,7 +1551,60 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
   };
 }
 
+/**
+ * A turn the host sends back to the server's queue, as the `chat.input` it came
+ * as (or would have come as): what the queue holds is whole, so it can hand the
+ * turn over again exactly.
+ */
+export function sendOptionsToChatInput(req: SendInputOptions): ChatInputEvent {
+  return {
+    type: 'chat.input',
+    chatId: req.chatId,
+    message: req.message,
+    localId: req.localId,
+    ...(req.source !== undefined ? { source: req.source } : {}),
+    ...(req.voicePrefix !== undefined && voicePrefixForSource(req.source) !== req.voicePrefix
+      ? { voicePrefix: req.voicePrefix }
+      : {}),
+    ...(req.attachments !== undefined ? { attachments: req.attachments } : {}),
+    ...(req.disabledTools !== undefined ? { disabledTools: req.disabledTools } : {}),
+    ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
+    ...(req.afterTurn ? { afterTurn: true } : {}),
+    ...(req.origin === 'machine' ? { origin: 'machine' as const } : {}),
+    ...(req.fromAgent ? { reveal: true } : {}),
+    ...(req.deliverDrawn !== undefined ? { drawnAtSeq: req.deliverDrawn } : {}),
+    ...(req.fork
+      ? {
+          fork: {
+            throughNativeId: req.fork.throughNativeId,
+            ...(req.fork.fromSessionId !== undefined
+              ? { fromSessionId: req.fork.fromSessionId }
+              : {}),
+          },
+        }
+      : {}),
+    ...(req.goalTrigger
+      ? { trigger: { kind: 'goal' as const, reason: req.goalTrigger.reason } }
+      : {}),
+    ...(req.hookTrigger
+      ? { trigger: { kind: 'hook' as const, hooks: req.hookTrigger.hooks } }
+      : {}),
+  };
+}
+
 export interface SendInputOptions {
+  /** Where the message came from, when a `chat.input` named it (a job, a voice device). */
+  source?: ChatInputSource;
+  /**
+   * The host's own re-send of a turn it owes (a retry, a reattach): never handed
+   * back to the queue, whatever the chat is doing.
+   */
+  own?: boolean;
+  /**
+   * The server's queue pulled this message at a tool boundary: hand it to the
+   * running turn rather than starting one. Called with the text for the agent.
+   */
+  deliver?: (text: string) => void;
   chatId: string;
   message: string;
   /** Idempotency key (chatId, localId). */
@@ -1702,19 +1709,11 @@ export interface SendInputOptions {
   retryOfSeq?: number;
   /**
    * The turn's message is ALREADY in the record at this seq and the provider
-   * never received it (plan decision 22, `owedTurnInput`): it is delivered to
+   * never received it (plan decision 22, `OwedTurns.settle`): it is delivered to
    * the provider now without writing it again, so the chat shows it once and
    * the existing entry is the one the model answers.
    */
   deliverDrawn?: number;
-  /**
-   * The host is re-sending a turn it accepted under this SAME `localId`
-   * before a restart (`resumeInterruptedTurns`). The chat's accepted localIds
-   * outlive the process (they are in its history log), so without this the
-   * duplicate guard would take the re-send for a surface redelivery and drop
-   * it. Never set by a surface.
-   */
-  redeliver?: boolean;
   /**
    * Address this input at a specific branch (spec/04 § Branching). Absent
    * means the chat's active branch — today's behaviour, unchanged. Naming a
@@ -1759,52 +1758,9 @@ type PersistedBranch = NonNullable<ChatMeta['branches']>[number];
 
 /**
  * A turn the chat still owes the agent, as persisted to meta.json's
- * `pendingTurns`. `localId` is optional here (unlike {@link QueuedTurn}) because
+ * `pendingTurns`. `localId` is optional here because
  * a daemon-originated turn — a spawn's opening prompt, a self-wake — has none.
  */
-type PendingTurn = NonNullable<ChatMeta['pendingTurns']>[number];
-
-/** A user turn parked in a chat's queue (spec/04 ## Message queueing). */
-interface QueuedTurn {
-  message: string;
-  /** When it joined the queue, for the stalled-tool check. */
-  queuedAt: number;
-  /** The originating `chat.input.localId` — keys chat.queued/dequeued/unqueue. */
-  localId: string;
-  /** Its `chat.queued` position, re-announced unchanged when the text is edited. */
-  queueSeq: number;
-  /** Set when this queued turn is a fork's first turn (spec/04 § Branching). */
-  fork?: ForkRun;
-  /**
-   * Who started this turn (spec/09 § Whose turn it was). Carried through the
-   * queue so a turn that lands behind a running one is still attributed to
-   * whoever started IT — a user turn queued behind a wake tick is still the
-   * user's, and vice versa.
-   */
-  origin?: TurnOrigin;
-  /** {@link SendInputOptions.retryOfSeq} — carried through the queue with the turn. */
-  retryOfSeq?: number;
-  /** {@link SendInputOptions.jobTrigger} — carried through the queue with the turn. */
-  jobTrigger?: boolean;
-  /** {@link SendInputOptions.hookTrigger} — carried through the queue with the turn. */
-  hookTrigger?: HookTriggerInfo;
-  /** {@link SendInputOptions.goalTrigger} — carried through the queue with the turn. */
-  goalTrigger?: GoalTriggerInfo;
-  /** {@link SendInputOptions.afterTurn} — carried through the queue with the turn. */
-  afterTurn?: boolean;
-  /**
-   * The text as the user typed it — what `chat.queued` announces, and the part
-   * an edit replaces (spec/04 ## Message queueing § Edit).
-   */
-  text: string;
-  /**
-   * Rebuild the prompt around replacement typed text, keeping everything the
-   * host folded around the original when it accepted the turn. Absent when
-   * the typed text cannot be separated from the prompt, which makes the turn
-   * uneditable.
-   */
-  compose?: (text: string) => string;
-}
 
 /**
  * A spawn named no model on a host that has never read a model catalogue
@@ -2231,12 +2187,6 @@ export class Daemon {
    * re-declare is never mistaken for it).
    */
   private readonly questionPendingAtUserTurn = new Map<string, object>();
-  /**
-   * spec/04 ## Message queueing — per-chat FIFO of turns waiting behind the
-   * in-flight turn (parity with Claude Code's type-ahead). Drained serially by
-   * the pump in arrival order once the current turn finishes.
-   */
-  private readonly turnQueues = new Map<string, QueuedTurn[]>();
   /** The Manager prompt (`managerPrompt`); unset until the first settings snapshot. */
   private managerPrompt: string | undefined;
   /** A Manager folder waiting for the Manager to be idle (`setManagerFolder`). */
@@ -2267,15 +2217,10 @@ export class Daemon {
    */
   private goalRefusalLimit = DEFAULT_GOAL_REFUSAL_LIMIT;
   /**
-   * The turn currently being run by the pump, keyed by chatId — the head of
-   * "what this chat still owes the agent", with `turnQueues` as the tail. Held
-   * separately from `turnQueues` because a running turn has already been shifted
-   * off the queue, and `persistPendingTurns` needs both halves to write a
-   * complete picture to meta.json.
+   * The turn currently being run by the pump, keyed by chatId: what
+   * `persistPendingTurn` writes to meta.json while it runs.
    */
   private readonly runningTurn = new Map<string, PendingTurn>();
-  /** Per-chat monotonic queue position, for stable `chat.queued` ordering. */
-  private readonly queueSeqCounter = new Map<string, number>();
   /**
    * Group 20: in-flight permission requests keyed by `${chatId}:${requestId}`.
    * Tracks the absolute file path the agent wants to edit and the user's
@@ -2308,6 +2253,8 @@ export class Daemon {
    * card. Covers EVERY permission tool (not just file edits, unlike
    * `pendingPermissions` which is edit-specific). Cleared on resolution.
    */
+  /** The facts last sent for each chat, so only a change is sent again. */
+  private readonly sentFacts = new Map<string, string>();
   private readonly pendingPermissionEvents = new Map<string, ChatPermissionRequestEvent>();
   /**
    * The echo each recently settled request went out with, by requestId, so a
@@ -2410,10 +2357,34 @@ export class Daemon {
    * hydrated after a restart it joins this set.
    */
   private readonly hydratedFromDisk = new Set<string>();
-  /** Chats whose log held a turn the previous process never ended (closed `interrupted` at hydrate). */
-  private readonly interruptedAtHydrate = new Set<string>();
-  /** Chats whose last turn was cut off and not yet continued (`markInterrupted`). */
-  private readonly interruptedChats = new Set<string>();
+  /** Turns the log shows open at start, until resume carries one on or closes it as interrupted. */
+  /** The one owner of a cut-off or owed turn (`owedTurn.ts`). */
+  private readonly owed = new OwedTurns({
+    logger: {
+      info: (...a: Parameters<Logger['info']>) => this.opts.logger.info(...a),
+      warn: (...a: Parameters<Logger['warn']>) => this.opts.logger.warn(...a),
+      error: (...a: Parameters<Logger['error']>) => this.opts.logger.error(...a),
+    },
+    send: (req) => this.sendInput({ ...req, own: true }),
+    persist: (chatId) => this.persistPendingTurn(chatId),
+    emitState: (chatId) => this.emitState(chatId),
+    recordInterruption: (chatId) => this.recordInterruption(chatId),
+    setInterruptedFact: (chatId, interrupted) =>
+      this.opts.metaStore.update(chatId, (meta) => {
+        if (interrupted) return { ...meta, interrupted: true };
+        const { interrupted: _gone, ...rest } = meta;
+        return rest;
+      }),
+    providerRecord: (chatId, anchorSeq) => this.providerRecord(chatId, anchorSeq),
+    currentSessionId: (chatId) => this.chatState.get(chatId)?.sessionId,
+    model: (chatId) => this.chatState.get(chatId)?.model,
+    cannotContinue: (chatId, message) => this.failPreflight(chatId, 'sdk_error', message),
+    isUnattendedChild: (chatId) => {
+      const sub =
+        this.chatState.get(chatId)?.subagent ?? this.opts.metaStore.read(chatId)?.subagent;
+      return sub !== undefined && sub.outcome === undefined && !sub.userPaused;
+    },
+  });
   /**
    * Chats being moved to another host (spec/04 § Moving a chat to another
    * host): exported, and not yet retired or released. A new turn is refused
@@ -2431,13 +2402,7 @@ export class Daemon {
    * message held by the server across a self-update).
    */
   private readonly awaitingRecovery = new Set<string>();
-  private deferredStartupWork:
-    | {
-        metas: ChatMeta[];
-        lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>;
-        lastTurnLocalIdByChatId: Map<string, string | undefined>;
-      }
-    | undefined;
+  private deferredStartupWork: ChatMeta[] | undefined;
   /**
    * Chats already told that their permission mode was degraded to fit their
    * model, keyed by (chat, model, from, to) so a later model change announces
@@ -2561,6 +2526,8 @@ export class Daemon {
     // turn its process left open.
     this.chatLog.onRecord((chatId, record) => {
       this.sendTurnBoundary(chatId, record);
+      if (record.rec.k === 'turn.start') this.owed.turnStarted(chatId);
+      if (record.rec.k === 'turn.start' || record.rec.k === 'turn.end') this.emitFacts(chatId);
       this.sendSideBranchEntry(chatId, record);
     });
     this.sessionStoreRoot = options.sessionStoreRoot;
@@ -2657,7 +2624,6 @@ export class Daemon {
   private readonly snoozeWaitingAtStart = new Set<string>();
   /** When each chat's current run began, from the first state emit that showed it running. */
   private readonly runningSince = new Map<string, number>();
-  private queuedStallSweep: ReturnType<typeof setInterval> | null = null;
   private delegateOrphanSweep: ReturnType<typeof setInterval> | null = null;
   private delegateActivityRefresh: ReturnType<typeof setInterval> | null = null;
   /** Subagent chatId → host epoch ms of the last event it produced. */
@@ -2687,51 +2653,11 @@ export class Daemon {
   private readonly rateLimitTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   /**
-   * ms-epoch when each chat's rate-limit auto-resume is scheduled. Carried into
-   * `chat.state` so surfaces can show "paused — resuming at HH:MM".
-   */
-  private readonly rateLimitResumingAt = new Map<string, number>();
-  /**
-   * Why each blocked chat is blocked, in figures.
-   *
-   * Held beside `rateLimitResumingAt` and cleared with it, because they are one
-   * fact: "paused until 10:40" is unreadable without "because work's 5-hour
-   * window is spent", and Anthropic's own sentence supplies neither reliably.
-   */
-  private readonly limitBlocks = new Map<string, NonNullable<ChatStateEvent['limitBlock']>>();
-
-  /**
-   * Whether the scheduled auto-resume is for a rate-limit or an overload.
-   * Cleared alongside `rateLimitResumingAt`.
-   */
-  private readonly resumeKindMap = new Map<string, 'rate_limit' | 'overloaded'>();
-
-  /**
-   * Pending turn info for rate-limit auto-resume — the original user message
-   * and its localId, so the retry can re-send the exact same turn. Cleared
-   * when the timer fires or the resume is cancelled.
-   */
-  private readonly rateLimitPendingTurns = new Map<
-    string,
-    { message: string; localId?: string; retryOfSeq?: number }
-  >();
-
-  /**
    * What a turn does after it pauses on a temporary limit (spec/10 § When an
    * account hits a limit). The shared `limitBehaviour`, set by
    * `setLimitBehaviour`; read in the runQuery catch block.
    */
   private limitBehaviour: LimitBehaviour = DEFAULT_LIMIT_BEHAVIOUR;
-  /**
-   * What releases each paused chat, as surfaces are told it (`limitNext` on
-   * `chat.state`). Cleared with the pause.
-   */
-  private readonly limitNext = new Map<string, LimitNext>();
-  /**
-   * Chats stopped for credit on which credit has since been seen. Patch does not
-   * run their turn again (decision 25); the surface offers Continue.
-   */
-  private readonly creditReturned = new Set<string>();
   /** Settings → Chats: which automatic AI jobs run at all (spec/02 § Automatic AI jobs). */
   private autoJobs: AutoJobSettings = { ...DEFAULT_AUTO_JOBS };
 
@@ -2812,10 +2738,9 @@ export class Daemon {
    * the SDK query that later failed (see the note on `userMessageSeq`), so by
    * the time a park can happen no client is still holding that id.
    *
-   * The RESTART path is the deliberate exception and keeps the original id
-   * (`resumeInterruptedTurns`): a new process has an empty `seenLocalIds`, so
-   * there is no guard to trip, and a surface reconnecting across the restart
-   * may still be holding the id.
+   * The RESTART path keeps the original id: the host's own sends (`own`) skip the
+   * duplicate guard, and a surface reconnecting across the restart may still be
+   * holding the id, which the guard answers.
    */
   private resumeLocalId(kind: 'manual' | 'acct' | 'rl', chatId: string): string {
     return `${kind}-resume-${chatId}-${this.opts.now()}`;
@@ -2831,45 +2756,25 @@ export class Daemon {
    * did.
    */
   resumeRateLimitedNow(chatId: string): boolean {
-    // A limit nobody parked is offered the same control (spec/12): auto-resume
-    // decides whether a TIMER was set, not whether the turn is still owed. The
-    // owed turn is the parked one — written by the limit path itself, and by the
-    // retry ladder before it gave up — or, after a restart, the one meta.json
-    // still lists.
-    const pending =
-      this.rateLimitPendingTurns.get(chatId) ??
-      // A chat offered Continue because credit came back owes the turn on disk
-      // even when no pause is in memory (an errored chat, a restart).
-      (this.limitBlocks.has(chatId) || this.creditReturned.has(chatId)
-        ? (this.parkedTurns.get(chatId) ?? this.opts.metaStore.read(chatId)?.pendingTurns?.[0])
-        : undefined);
+    // A limit nobody parked a timer for is offered the same control (spec/12):
+    // auto-resume decides whether a TIMER was set, not whether the turn is still
+    // owed. The owed turn is the park, which a restart brings back from disk.
+    const pending = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
     const timer = this.rateLimitTimers.get(chatId);
     if (!pending && !timer) {
       // Nobody presses this button at a chat that is not showing a pause, so a
       // press with nothing parked means the SURFACE's copy of the pause has
-      // outlived the host's. Clear it and emit, rather than returning in
+      // outlived the host's. Say so with a fresh state, rather than returning in
       // silence: a control that does nothing, visibly, is indistinguishable
-      // from a broken one, and it was pressed nine times in a row on the
-      // strength of that.
-      this.rateLimitResumingAt.delete(chatId);
-      this.limitBlocks.delete(chatId);
-      this.clearLimitWait(chatId);
-      this.resumeKindMap.delete(chatId);
+      // from a broken one.
       this.emitState(chatId);
-      this.opts.logger.info(
-        { chatId },
-        'resume-now with nothing parked — cleared a stale usage-limit pause',
-      );
+      this.opts.logger.info({ chatId }, 'resume-now with nothing parked — nothing to resume');
       return false;
     }
     if (timer) clearTimeout(timer);
     this.rateLimitTimers.delete(chatId);
-    this.rateLimitResumingAt.delete(chatId);
-    this.limitBlocks.delete(chatId);
-    this.clearLimitWait(chatId);
-    this.resumeKindMap.delete(chatId);
-    this.rateLimitPendingTurns.delete(chatId);
-    this.unparkTurn(chatId);
+    this.refused.delete(chatId);
+    this.owed.unpark(chatId);
     // The account that ran out is eligible again for this attempt: the user is
     // asserting the situation changed, and the alternative — refusing to try
     // the only account there is — is how this gets stuck.
@@ -2878,23 +2783,22 @@ export class Daemon {
     // Before the re-send, not after it and not only on the empty path: a
     // `sendInput` that re-acks a duplicate localId emits no state, and the pause
     // is over either way.
-    this.emitState(chatId);
+    if (pending) this.holdAsRetrying(chatId);
+    else this.emitState(chatId);
     if (!pending) return true;
     const state = this.chatState.get(chatId);
-    // A turn the provider already holds continues with a visible message (on
-    // whichever model it now runs); one it never received is delivered once
-    // under the entry it already has (`owedTurnInput`).
-    const input = this.owedTurnInput(chatId, pending.message, pending.retryOfSeq, 'limit');
-    void this.sendInput({
+    this.recordNotice(chatId, 'Retrying now');
+    this.refuseVisibly(
       chatId,
-      message: input.message,
-      localId: this.resumeLocalId('manual', chatId),
-      // Waiting out a limit does not change whose turn it was (spec/09).
-      ...(state?.turnOrigin === 'machine' ? { origin: 'machine' as const } : {}),
-      // spec/12 § A turn is owed until it settles — a re-sent prompt folds onto
-      // the bubble already on screen from the attempt the limit killed.
-      ...(input.deliverDrawn !== undefined ? { deliverDrawn: input.deliverDrawn } : {}),
-    });
+      this.owed.settle(chatId, {
+        refused: true,
+        prompt: pending.message,
+        localId: this.resumeLocalId('manual', chatId),
+        ...(pending.retryOfSeq !== undefined ? { anchorSeq: pending.retryOfSeq } : {}),
+        // Waiting out a limit does not change whose turn it was (spec/09).
+        ...(state?.turnOrigin === 'machine' ? { origin: 'machine' as const } : {}),
+      }),
+    );
     return true;
   }
 
@@ -2922,25 +2826,6 @@ export class Daemon {
   private readonly resumeAdmits = new Map<string, () => void>();
   /** How long the line waits for the head's first model output before admitting the next anyway. */
   private readonly resumeAdmitTimeoutMs: number;
-  /**
-   * Chats whose current pump is re-sending a turn that is OWED (released from a
-   * park, an errored sweep or a restart), as opposed to one a person just
-   * typed. Only these are restarted fresh when the session they resume has no
-   * transcript: for a typed turn a lost session is reported (spec/04 line 46).
-   */
-  private readonly owedResend = new Set<string>();
-
-  /**
-   * The head turn a restart put back, from the moment it is re-sent until the
-   * run records itself in `runningTurn`. The resume clears `pendingTurns` before
-   * re-sending (so a turn that takes the host down is not retried forever), but
-   * between that clear and `runQuery` setting `runningTurn` there are awaited
-   * steps (session load, a dark-wake hold, credential resolution): a failure or
-   * another restart in that window used to lose the turn with nothing on disk to
-   * say it was ever owed. Persisted with the rest of `pendingTurns` meanwhile.
-   */
-  private readonly resumeOwed = new Map<string, PendingTurn>();
-
   /** Put a chat's owed turn at the back of the resume line, once. */
   private enqueueResume(chatId: string, start: () => Promise<void> | undefined): void {
     if (!this.resumeBacklog.some((e) => e.chatId === chatId)) {
@@ -2985,7 +2870,7 @@ export class Daemon {
         ]);
         clearTimeout(timer);
         this.resumeAdmits.delete(head.chatId);
-        if (this.rateLimitPendingTurns.has(head.chatId) || this.limitBlocks.has(head.chatId)) {
+        if (this.owed.parkedOnCredit(head.chatId)) {
           this.resumeBacklog.unshift(head);
           this.opts.logger.warn(
             { chatId: head.chatId, waiting: this.resumeBacklog.length },
@@ -3007,19 +2892,23 @@ export class Daemon {
     admit();
   }
 
+  /**
+   * The pause is lifted and its turn is about to start: until it does the chat
+   * is owed work, never idle (decision 34), so it says it is retrying.
+   */
+  private holdAsRetrying(chatId: string): void {
+    this.owed.markRetrying(chatId);
+    this.emitState(chatId);
+  }
+
   /** Lift one parked chat's pause and re-send its owed turn. */
   private releaseParkedChat(chatId: string, kind: 'acct' | 'rl'): Promise<void> | undefined {
-    const pending = this.rateLimitPendingTurns.get(chatId);
+    const pending = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
     if (!pending) return undefined;
     const timer = this.rateLimitTimers.get(chatId);
     if (timer) clearTimeout(timer);
     this.rateLimitTimers.delete(chatId);
-    this.rateLimitResumingAt.delete(chatId);
-    this.limitBlocks.delete(chatId);
-    this.clearLimitWait(chatId);
-    this.resumeKindMap.delete(chatId);
-    this.rateLimitPendingTurns.delete(chatId);
-    this.unparkTurn(chatId);
+    this.owed.unpark(chatId);
     // Every account is eligible again for this attempt when credit came back
     // somewhere: the set of keys this chat already tried is a record of the
     // situation that has just ended.
@@ -3027,18 +2916,16 @@ export class Daemon {
     // The pause is lifted here, and a `sendInput` that takes the
     // duplicate-localId branch emits no state, so the bubble would survive the
     // thing it is describing.
-    this.emitState(chatId);
+    this.holdAsRetrying(chatId);
+    this.recordNotice(chatId, 'Usage limit lifted, retrying');
     const state = this.chatState.get(chatId);
-    this.owedResend.add(chatId);
-    const input = this.owedTurnInput(chatId, pending.message, pending.retryOfSeq, 'limit');
-    return this.sendInput({
-      chatId,
-      message: input.message,
+    return this.owed.settle(chatId, {
+      refused: true,
+      prompt: pending.message,
       localId: this.resumeLocalId(kind, chatId),
+      ...(pending.retryOfSeq !== undefined ? { anchorSeq: pending.retryOfSeq } : {}),
       // Waiting out a limit does not change whose turn it was (spec/09).
       ...(state?.turnOrigin === 'machine' ? { origin: 'machine' as const } : {}),
-      // spec/12 § A turn is owed until it settles.
-      ...(input.deliverDrawn !== undefined ? { deliverDrawn: input.deliverDrawn } : {}),
     });
   }
 
@@ -3047,18 +2934,14 @@ export class Daemon {
    * After a restart that is every credit park, and nothing else wakes them.
    */
   hasOrphanedCreditParks(): boolean {
-    for (const chatId of this.rateLimitPendingTurns.keys()) {
-      if (!this.rateLimitTimers.has(chatId) && !this.runs.has(chatId)) return true;
-    }
-    return false;
+    return this.owed
+      .creditParks()
+      .some((chatId) => !this.rateLimitTimers.has(chatId) && !this.runs.has(chatId));
   }
 
   /** Is any chat parked on credit, whether or not a reset timer is armed for it? */
   hasCreditParks(): boolean {
-    return (
-      this.rateLimitPendingTurns.size > 0 ||
-      [...this.parkedTurns.values()].some((t) => t.waitingFor === 'credit')
-    );
+    return this.owed.creditParks().length > 0;
   }
 
   /**
@@ -3072,18 +2955,17 @@ export class Daemon {
    *   ask                              not: out of credit stops and asks. It is
    *                                    offered Continue instead (`creditReturned`).
    *
-   * A park restored from an older host with no `limitNext` follows the current
-   * setting, as it would have before.
+   * A park with no `limitNext` follows the current setting.
    *
    * Returns how many chats are owed a turn and now in the resume line.
    */
   resumeAllRateLimited(): number {
     let owed = 0;
-    for (const chatId of [...this.rateLimitPendingTurns.keys()]) {
+    for (const chatId of this.owed.creditParks()) {
       if (!harnessTraitsForModel(this.chatState.get(chatId)?.model).rateLimitSweeps) continue;
-      const next = this.limitNext.get(chatId) ?? this.limitBehaviour;
+      const next = this.owed.parked(chatId)?.limitNext ?? this.limitBehaviour;
       if (next === 'ask') {
-        this.offerCreditReturned(chatId);
+        if (this.owed.offerCredit(chatId)) this.emitState(chatId);
         continue;
       }
       if (next === 'switch_provider') continue;
@@ -3091,58 +2973,6 @@ export class Daemon {
       this.enqueueResume(chatId, () => this.releaseParkedChat(chatId, 'acct'));
     }
     return owed;
-  }
-
-  /**
-   * Chats that ERRORED on a spent account, told that credit is back.
-   *
-   * Distinct from the parked ones above: a turn blocked on credit whose failure
-   * said nothing about a limit (a killed `claude`, a dropped socket on a host
-   * whose every key is spent) is parked by the tail, in `parkedTurns` and NOT in
-   * `rateLimitPendingTurns`, so `resumeAllRateLimited` cannot see it.
-   *
-   * These used to be re-sent here. Out of credit now stops and asks (decision
-   * 25): the turn stays owed on disk, the chat shows that credit is back, and
-   * Continue re-sends it. The failure is read off META first because a credit
-   * park keeps its lifecycle status `active`, and a persisted `lastError` is only
-   * rehydrated for a chat whose stored status says errored.
-   *
-   * Returns how many chats were newly offered Continue.
-   */
-  offerErroredOnExhaustedAccount(maxAgeMs: number = STALE_RETRY_CUTOFF_MS): number {
-    const now = this.opts.now();
-    let offered = 0;
-    let skippedStale = 0;
-    for (const state of this.chatState.list()) {
-      if (!harnessTraitsForModel(state.model).rateLimitSweeps) continue;
-      // Anything the PARKED sweep owns is not also this sweep's.
-      if (this.rateLimitPendingTurns.has(state.chatId)) continue;
-      if (this.rateLimitTimers.has(state.chatId)) continue;
-      // Nothing to offer: a turn is already running or waiting to.
-      if (this.runs.has(state.chatId) || this.hasQueuedTurns(state.chatId)) continue;
-      const meta = this.opts.metaStore.read(state.chatId);
-      // Disk first, memory second — see this method's note.
-      const last = (meta?.lastError as ChatLastError | undefined) ?? state.lastError;
-      if (!last || last.outOfCredit !== true) continue;
-      // Nothing ancient is offered again: a turn that failed days ago is about
-      // a world that has moved on. It stays errored and visible.
-      if (now - last.at > maxAgeMs) {
-        skippedStale += 1;
-        continue;
-      }
-      if (meta?.pendingTurns?.[0] === undefined) continue;
-      // Out of credit stops and asks (decision 25): the turn is NOT re-sent.
-      // The chat is told credit is back and offers Continue, which re-sends it
-      // (`resumeRateLimitedNow`).
-      if (this.offerCreditReturned(state.chatId)) offered += 1;
-    }
-    if (skippedStale > 0) {
-      this.opts.logger.info(
-        { skippedStale, cutoffHours: Math.round(maxAgeMs / 3_600_000) },
-        'credit returned: left stale failed turns alone — too old to offer again',
-      );
-    }
-    return offered;
   }
 
   /** Settings → Chats: which automatic AI jobs run; takes effect on the next one. */
@@ -3154,20 +2984,6 @@ export class Daemon {
     this.limitBehaviour = behaviour;
   }
 
-  /** The pause is over: forget what was to release it. */
-  private clearLimitWait(chatId: string): void {
-    this.limitNext.delete(chatId);
-    this.limitHolds.delete(chatId);
-    this.creditReturned.delete(chatId);
-  }
-
-  /**
-   * The limit each held turn met, reported whole on every `chat.state` while
-   * the turn is held (`limitHold`), and kept on the park so a restart reports
-   * the same hold and can re-arm its reset.
-   */
-  private readonly limitHolds = new Map<string, TurnLimit>();
-
   /**
    * Arm the release of a parked turn at its reset, through the resume line:
    * every chat parked on the same reset has a timer firing at the same instant.
@@ -3175,20 +2991,10 @@ export class Daemon {
   private armLimitResetTimer(chatId: string, at: number): void {
     const existing = this.rateLimitTimers.get(chatId);
     if (existing) clearTimeout(existing);
-    this.rateLimitResumingAt.set(chatId, at);
+    this.owed.setResumeAt(chatId, at);
     const timer = setTimeout(
       () => {
         this.rateLimitTimers.delete(chatId);
-        // The pause bubble is lifted when the turn is released.
-        if (!this.rateLimitPendingTurns.has(chatId)) {
-          this.rateLimitResumingAt.delete(chatId);
-          this.limitBlocks.delete(chatId);
-          this.clearLimitWait(chatId);
-          this.resumeKindMap.delete(chatId);
-          this.unparkTurn(chatId);
-          this.emitState(chatId);
-          return;
-        }
         this.enqueueResume(chatId, () => this.releaseParkedChat(chatId, 'rl'));
       },
       Math.min(Math.max(0, at - this.opts.now()), 2_147_483_000),
@@ -3209,11 +3015,12 @@ export class Daemon {
     const released: string[] = [];
     const armed: string[] = [];
     const now = this.opts.now();
-    for (const chatId of [...this.rateLimitPendingTurns.keys()]) {
+    for (const chatId of this.owed.creditParks()) {
       if (this.rateLimitTimers.has(chatId) || this.runs.has(chatId)) continue;
-      const next = this.limitNext.get(chatId) ?? this.limitBehaviour;
+      const park = this.owed.parked(chatId);
+      const next = park?.limitNext ?? this.limitBehaviour;
       if (next === 'ask' || next === 'switch_provider') continue;
-      const resetsAt = this.limitHolds.get(chatId)?.resetsAt;
+      const resetsAt = park?.limit?.resetsAt;
       const model = this.chatState.get(chatId)?.model;
       // Where the host can say whether any account it may use has credit, it is
       // asked; where it cannot, the provider is: a refusal parks the turn again.
@@ -3239,19 +3046,6 @@ export class Daemon {
       );
     }
     return { released, armed };
-  }
-
-  /**
-   * Credit is back somewhere, and this chat stopped for credit. It is told, not
-   * re-run (decision 25: out of credit stops and asks): the surface turns its
-   * pause into a Continue. Returns whether the chat changed.
-   */
-  private offerCreditReturned(chatId: string): boolean {
-    if (this.creditReturned.has(chatId)) return false;
-    this.creditReturned.add(chatId);
-    if (!this.limitNext.has(chatId)) this.limitNext.set(chatId, 'ask');
-    this.emitState(chatId);
-    return true;
   }
 
   /** Per-host harness config (Task 3). Updated via `setHarnessConfig`. */
@@ -3333,12 +3127,6 @@ export class Daemon {
   }
 
   /**
-   * Chats whose turn is being re-run on another account. The chat sits idle for
-   * a moment between the failed run and the re-run, but its work is not done —
-   * so a snooze "until complete" must not read that gap as completion.
-   */
-  private readonly failoverRerunPending = new Set<string>();
-  /**
    * The account each chat's most recent turn resolved onto, as `resolveOAuth`
    * reported it. Set as that turn starts, and left standing after it — a usage
    * reading that lands late still belongs to the turn that produced it.
@@ -3355,24 +3143,19 @@ export class Daemon {
    * rather than a chat's lifetime total.
    */
   private readonly sdkRetryCount = new Map<string, number>();
-  /** Consecutive session aborts per chat; cleared by a settled turn. */
-  private readonly sessionAbortCount = new Map<string, number>();
   /** Armed generic-error retries, so shutdown can cancel them. */
   private readonly sdkRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Chats whose turn is held until the host is fully awake, and since when. */
   private readonly waitingForWakeSince = new Map<string, number>();
   /** Set once the host starts going down; see `beginShutdown`. */
   private stopping = false;
-  /** Keeps each sleep re-send's localId unique, however fast they come. */
-  private sleepRetrySeq = 0;
   /**
    * Turns parked waiting for a retry — a rate-limit reset or a backoff step.
-   * Held here as well as in the timer's closure so `persistPendingTurns` can
+   * Held here as well as in the timer's closure so `persistPendingTurn` can
    * write them to meta.json: a park can last hours, every deploy restarts the
    * host, and a timer does not survive that. On the way back up
    * `resumeInterruptedTurns` re-sends them like any other interrupted turn.
    */
-  private readonly parkedTurns = new Map<string, PendingTurn>();
 
   /** Stop background timers. Call before letting the host go out of scope in tests. */
   /**
@@ -3418,8 +3201,6 @@ export class Daemon {
     this.snoozeSweep = null;
     if (this.liveTrimTimer !== null) clearInterval(this.liveTrimTimer);
     this.liveTrimTimer = null;
-    if (this.queuedStallSweep !== null) clearInterval(this.queuedStallSweep);
-    this.queuedStallSweep = null;
     if (this.delegateOrphanSweep !== null) clearInterval(this.delegateOrphanSweep);
     this.delegateOrphanSweep = null;
     if (this.delegateActivityRefresh !== null) clearInterval(this.delegateActivityRefresh);
@@ -3429,16 +3210,11 @@ export class Daemon {
     for (const t of this.sdkRetryTimers.values()) clearTimeout(t);
     this.sdkRetryTimers.clear();
     this.sdkRetryCount.clear();
-    this.sessionAbortCount.clear();
     // NOT persisted away on shutdown: a parked turn is still owed, and
     // meta.json is exactly how the next host finds out about it.
-    this.parkedTurns.clear();
-    this.rateLimitResumingAt.clear();
-    this.limitBlocks.clear();
-    this.rateLimitPendingTurns.clear();
+    this.owed.forgetParks();
     this.lastResetsAtByScope.clear();
     this.overloadRetryCount.clear();
-    this.resumeKindMap.clear();
     // Disarm in-memory wake timers (the persisted wake.json files remain, so a
     // restart re-adds them — spec/02 § Self-wake durability).
     this.wake.dispose();
@@ -3537,25 +3313,63 @@ export class Daemon {
   hydrate(options: { deferWorkUntilReconciled?: boolean } = {}): void {
     const started = Date.now();
     const metas = this.metasToLoadAtStart();
-    const { lastTurnOutcomeByChatId, lastTurnLocalIdByChatId } = this.loadChats(metas);
+    this.loadChats(metas);
     this.opts.logger.info(
       { count: metas.length, tookMs: Date.now() - started },
       'chat_state hydrated from disk (chats with live or owed work)',
     );
+    // A turn parked on credit is held from the first frame this host sends:
+    // reporting the chat idle until its resume runs would read as finished.
+    for (const m of metas) {
+      const head = m.pendingTurn;
+      if (head?.waitingFor === 'credit' && this.chatState.loaded(m.chatId)) {
+        this.restoreCreditHold(m.chatId, head);
+      }
+    }
+    this.resendLogTails(metas);
     this.startLiveListTrim();
     // spec/02 § Self-wake: re-arm persisted self-wakes; fire any that came due
     // while the host was down (restart catch-up). Runs after chat hydrate so
     // deliveries resolve against in-memory state.
     if (options.deferWorkUntilReconciled) {
-      this.deferredStartupWork = { metas, lastTurnOutcomeByChatId, lastTurnLocalIdByChatId };
+      this.deferredStartupWork = metas;
       const onDisk = new Set(this.opts.durableTurns ? listTurnDirs(this.opts.durableTurns) : []);
       for (const m of metas) {
-        if (onDisk.has(m.chatId) || (m.pendingTurns?.length ?? 0) > 0) {
+        if (
+          onDisk.has(m.chatId) ||
+          m.pendingTurn !== undefined ||
+          this.chatLog.openTurns(m.chatId).length > 0
+        ) {
           this.awaitingRecovery.add(m.chatId);
         }
       }
     } else {
-      this.startHydratedWork(metas, lastTurnOutcomeByChatId, lastTurnLocalIdByChatId);
+      this.startHydratedWork(metas);
+    }
+  }
+
+  /**
+   * The log is written, then the entry is handed to the outbox, so a host killed
+   * between the two has an entry on disk that the server was never owed. At
+   * start the last few records of every loaded chat go to the server's record
+   * again; one it already holds is taken as a duplicate, one it lacks is
+   * the entry the kill dropped. (Only the last record can be missing: one
+   * entry is written at a time.)
+   */
+  private resendLogTails(metas: ChatMeta[]): void {
+    if (!this.opts.recordOnly) return;
+    for (const m of metas) {
+      if (!this.chatState.loaded(m.chatId) || this.chatState.get(m.chatId)?.subagent) continue;
+      const tail = this.chatLog.read(m.chatId).slice(-LOG_TAIL_RESENT);
+      const entries = recordEntries(m.chatId, tail, {
+        rehydrate: (result) => this.chatLog.rehydrate(result),
+        onUnreadable: (seq, err) =>
+          this.opts.logger.warn(
+            { chatId: m.chatId, seq, err: err.message },
+            'log tail: a tool result whose stored body is missing is sent as a reference',
+          ),
+      });
+      for (const entry of entries) this.opts.recordOnly(entry);
     }
   }
 
@@ -3618,7 +3432,7 @@ export class Daemon {
     if (!meta) return undefined;
     this.opening.add(chatId);
     try {
-      const maps = this.loadChats([meta]);
+      this.loadChats([meta]);
       if (!this.chatState.loaded(chatId)) return undefined;
       if (metaHasLiveWork(meta)) {
         this.opts.logger.warn(
@@ -3626,12 +3440,7 @@ export class Daemon {
           'chat with owed work was not on the live list; loaded on demand and resumed',
         );
       }
-      this.startHydratedWork(
-        [meta],
-        maps.lastTurnOutcomeByChatId,
-        maps.lastTurnLocalIdByChatId,
-        true,
-      );
+      this.startHydratedWork([meta], true);
       return this.chatState.loaded(chatId);
     } finally {
       this.opening.delete(chatId);
@@ -3641,7 +3450,7 @@ export class Daemon {
   /** Is this chat holding work the host must keep an eye on? */
   private hasLiveWork(chatId: string): boolean {
     if (this.aborters.has(chatId) || this.pumping.has(chatId)) return true;
-    if (this.owedResend.has(chatId) || this.parkedTurns.has(chatId)) return true;
+    if (this.owed.isOwed(chatId)) return true;
     const meta = this.readMetaForOpen(chatId);
     if (!meta) return false;
     return metaHasLiveWork(meta) || this.wake.peek(chatId) !== null || this.watch.count(chatId) > 0;
@@ -3671,11 +3480,8 @@ export class Daemon {
     return this.liveChats.list();
   }
 
-  /** Load these chats' state and history positions. Returns what start-up work needs from their logs. */
-  private loadChats(metas: ChatMeta[]): {
-    lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>;
-    lastTurnLocalIdByChatId: Map<string, string | undefined>;
-  } {
+  /** Load these chats' state and history positions. */
+  private loadChats(metas: ChatMeta[]): void {
     for (let i = 0; i < metas.length; i++) metas[i] = this.reconcileFolder(metas[i]!);
     this.chatState.hydrate(metas);
     // Mark every restored chat as hydrated-from-disk: its next query is a
@@ -3688,25 +3494,16 @@ export class Daemon {
     // Replay must never reuse a seq. Opening the log also repairs a torn last
     // record and closes a turn the previous process never ended.
     const repaired: Array<{ chatId: string; droppedBytes: number }> = [];
-    // `pendingTurns` (meta.json) and the chat's own log can disagree about
-    // whether the turn meta.json still calls owed actually settled — a crash
-    // between the log's own turn.end (fsynced) and the later meta.json rewrite
-    // that would have cleared it leaves the stale entry behind. The log is
-    // read here, once, while it is open anyway; `resumeInterruptedTurns` below
-    // is what actually acts on it.
-    const lastTurnOutcomeByChatId = new Map<string, TurnOutcome | null>();
-    const lastTurnLocalIdByChatId = new Map<string, string | undefined>();
     for (const m of metas) {
       const state = this.chatState.get(m.chatId);
       if (!state) continue;
       const persisted = this.opts.metaStore.readSeq(m.chatId);
       const floor = Math.max(state.nextSeq, persisted ?? 0);
       try {
+        // A turn the log holds open is left for restart resume: one whose runner
+        // survived is carried on, any other is closed there as interrupted.
         const opened = this.chatLog.hydrate(m.chatId, floor);
         state.nextSeq = opened.nextSeq;
-        lastTurnOutcomeByChatId.set(m.chatId, opened.lastTurnOutcome);
-        lastTurnLocalIdByChatId.set(m.chatId, opened.lastTurnLocalId);
-        if (opened.interruptedTurnId !== null) this.interruptedAtHydrate.add(m.chatId);
         if (opened.repaired) {
           repaired.push({ chatId: m.chatId, droppedBytes: opened.repaired.droppedBytes });
         }
@@ -3715,7 +3512,9 @@ export class Daemon {
         // a ChatLog state for every historical chat is unnecessary. A replay
         // or future append lazily reopens that one chat. Owed turns remain hot
         // because restart recovery needs their just-read terminal outcome.
-        if ((m.pendingTurns?.length ?? 0) === 0) this.chatLog.close(m.chatId);
+        if (m.pendingTurn === undefined && this.chatLog.openTurns(m.chatId).length === 0) {
+          this.chatLog.close(m.chatId);
+        }
       } catch (err) {
         // One unreadable log must not keep every other chat from loading. The
         // chat still loads; its next write fails loudly (history_write_failed).
@@ -3773,7 +3572,6 @@ export class Daemon {
         this.lapseSnooze(m.chatId);
       } else this.armSnoozeTimer(m.chatId, state.snoozedUntil);
     }
-    return { lastTurnOutcomeByChatId, lastTurnLocalIdByChatId };
   }
 
   /** Release work after the server has retired chats taken over while offline. */
@@ -3781,43 +3579,30 @@ export class Daemon {
     const pending = this.deferredStartupWork;
     if (!pending) return;
     this.deferredStartupWork = undefined;
-    this.startHydratedWork(
-      pending.metas,
-      pending.lastTurnOutcomeByChatId,
-      pending.lastTurnLocalIdByChatId,
-    );
+    this.startHydratedWork(pending);
   }
 
-  private startHydratedWork(
-    metas: ChatMeta[],
-    lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>,
-    lastTurnLocalIdByChatId: Map<string, string | undefined>,
-    onDemand = false,
-  ): void {
+  private startHydratedWork(metas: ChatMeta[], onDemand = false): void {
     const owned = metas.filter((m) => this.chatState.loaded(m.chatId));
     // A chat cut off before an earlier restart is still interrupted until its
     // user continues it.
     for (const m of owned) {
-      if (m.interrupted !== true) continue;
-      this.interruptedChats.add(m.chatId);
-      this.emitState(m.chatId);
+      if (m.interrupted === true) this.owed.restoreInterrupted(m.chatId);
     }
     this.hideArchivedWithLiveWork(owned);
-    // Interrupted turns first: re-sending (or reattaching) one marks the chat
-    // busy synchronously, so an overdue wake loaded after it is held until that
-    // turn ends. Loaded first, the wake's own turn started ahead of the resend,
-    // took the reattach marker for itself and killed the surviving runner
-    // (2026-11-12, Mac restart).
-    // Held chats are released first so the resend below is not itself held;
-    // what was queued meanwhile then runs behind the reattached turn.
+    // Owed turns first: re-sending (or reattaching) one marks the chat busy
+    // synchronously, so an overdue wake loaded after it is held until that turn
+    // ends. Held chats are released first so the resend below is not itself
+    // held; what was queued meanwhile then runs behind the reattached turn.
     const held = onDemand ? [] : [...this.awaitingRecovery];
     if (!onDemand) this.awaitingRecovery.clear();
-    this.resumeInterruptedTurns(owned, lastTurnOutcomeByChatId, lastTurnLocalIdByChatId, !onDemand);
-    for (const chatId of held) this.runHeldHead(chatId, 'startup recovery');
+    this.resumeInterruptedTurns(owned, !onDemand);
+    // What reached these chats meanwhile went back to the server's queue; telling it
+    // the facts again is what hands it on.
+    for (const chatId of held) this.emitFacts(chatId, true);
     const ownedIds = owned.map((m) => m.chatId);
     this.wake.loadAll(ownedIds);
     this.watch.loadAll(ownedIds);
-    this.flagUnresumedInterruptions(owned);
     this.resumeDeferredGoalEvaluations(owned);
     this.ensureDelegateOrphanSweep();
   }
@@ -3835,127 +3620,39 @@ export class Daemon {
     for (const m of metas) {
       const state = this.chatState.get(m.chatId);
       if (!state || state.goal === null || state.status !== 'active') continue;
-      if (this.owedResend.has(m.chatId) || this.parkedTurns.has(m.chatId)) continue;
+      if (this.owed.isOwed(m.chatId)) continue;
       if (this.watch.count(m.chatId) === 0 && !this.hasRunningDelegates(m.chatId)) continue;
       this.armGoalWatchPoll(m.chatId);
     }
   }
 
-  /**
-   * A chat hydrates `idle`, which every surface reads as "done". A turn the
-   * previous process was cut off in the middle of, and that nothing re-sent
-   * (no owed turn was recorded, or it was dropped), would therefore look like
-   * it finished. Say it stopped partway instead (spec/12 § No fallbacks).
-   */
-  private flagUnresumedInterruptions(metas: ChatMeta[]): void {
-    const interrupted = new Set(this.interruptedAtHydrate);
-    this.interruptedAtHydrate.clear();
-    for (const m of metas) {
-      if (!interrupted.has(m.chatId) || m.status === 'deleted') continue;
-      if (this.owedResend.has(m.chatId) || this.parkedTurns.has(m.chatId)) continue;
-      // Known loss, said so (spec/12 § Continue): Interrupted with a Continue
-      // action, not a failure and not an idle chat that reads as done.
-      this.markInterrupted(m.chatId);
-    }
+  /** The chat's last turn was cut off with its machine: the inline line says where it stopped (spec/12 § Continue). */
+  private recordInterruption(chatId: string): void {
+    this.recordNotice(chatId, RESTART_INTERRUPTION_MARKER);
   }
 
-  /**
-   * The chat's last turn was cut off because its process died with the machine
-   * (spec/12 § Continue). Said in the chat as an inline line where the turn
-   * stopped, kept across further restarts, and reported to the server as a
-   * fact on `chat.state` so it shows Interrupted with a Continue action.
-   */
-  private markInterrupted(chatId: string): void {
-    if (this.interruptedChats.has(chatId)) return;
-    this.interruptedChats.add(chatId);
-    this.opts.metaStore.update(chatId, (meta) => ({ ...meta, interrupted: true }));
+  /** One line in the chat's record, from Patch and not the agent. */
+  private recordNotice(chatId: string, content: string): void {
     this.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
-      content: RESTART_INTERRUPTION_MARKER,
+      content,
       seq: this.bumpSeq(chatId),
       createdAt: this.opts.now(),
     });
-    this.emitState(chatId);
-    this.opts.logger.info({ chatId }, 'resume: the turn was cut off; the chat is interrupted');
-    this.continueUnattendedChild(chatId);
   }
 
   /**
-   * A background child (`patch_agent`) has no person watching it: its Interrupted
-   * state is withheld from every surface and its parent is waiting on a result
-   * that would never come. So a child cut off by a restart is continued here, the
-   * same way Continue does, rather than left idle and silent (spec/12 § Continue).
-   * A finished or user-paused child is left alone.
+   * What the provider's own record says about the turn drawn at `anchorSeq`:
+   * whether it produced anything for it, and in which session. A record entry
+   * carrying a `nativeRef` is the provider's acknowledgement; an entry from
+   * before provider ids were kept counts when it is the provider's output.
+   * A user message says nothing, as Patch wrote it before sending.
    */
-  private continueUnattendedChild(chatId: string): void {
-    const sub = this.chatState.get(chatId)?.subagent ?? this.opts.metaStore.read(chatId)?.subagent;
-    if (!sub || sub.outcome !== undefined || sub.userPaused) return;
-    this.opts.logger.info(
-      { chatId },
-      'resume: continuing a background child cut off by the restart',
-    );
-    void this.continueChat(chatId);
-  }
-
-  private clearInterrupted(chatId: string): void {
-    if (!this.interruptedChats.delete(chatId)) return;
-    this.opts.metaStore.update(chatId, (meta) => {
-      const { interrupted: _gone, ...rest } = meta;
-      return rest;
-    });
-  }
-
-  /**
-   * The ONE decision every path that sends an owed turn again goes through
-   * (plan decision 22): Patch never re-sends what the provider already has.
-   *
-   * The provider holds the turn's prompt when the session the turn would
-   * resume took it and answered: something the provider produced after the
-   * turn's user message at `anchorSeq` (its reply, a tool call or result, its
-   * thinking) carries a `nativeRef` naming the chat's current session, or, for
-   * entries recorded before provider ids were kept, the provider produced
-   * output after it while the chat still has a session. Then the turn
-   * continues with a short visible message instead, and that message is an
-   * ordinary entry of its own. Otherwise — refused before the provider took
-   * it, or a session that has since been retired — the prompt is delivered
-   * once more WITHOUT a second entry: the one already in the record is what
-   * the model answers (`deliverDrawn`). Either way the record holds the
-   * original message once.
-   */
-  private owedTurnInput(
-    chatId: string,
-    prompt: string,
-    anchorSeq: number | undefined,
-    cause: OwedTurnCause,
-  ): { message: string; deliverDrawn?: number; continued: boolean } {
-    if (anchorSeq === undefined || !this.providerHoldsTurn(chatId, anchorSeq)) {
-      // Never received: delivered once more, under the entry it already has
-      // (a turn never drawn is drawn now, as any first attempt is).
-      return {
-        message: prompt,
-        ...(anchorSeq !== undefined ? { deliverDrawn: anchorSeq } : {}),
-        continued: false,
-      };
-    }
-    // Kept so a continue that lands on a session the provider has since lost
-    // can still give the original prompt to the fresh one.
-    this.continuedTurns.set(chatId, { prompt, anchorSeq });
-    this.opts.logger.info(
-      { chatId, anchorSeq, cause },
-      'owed turn: the provider already has its prompt — continuing with a visible message instead of re-sending it',
-    );
-    return {
-      message: continueOwedTurnMessage(cause, this.deliveredTail(chatId, anchorSeq)),
-      continued: true,
-    };
-  }
-
-  /** The end of the last assistant message recorded after `anchorSeq`: what the user actually saw. */
-  private deliveredTail(chatId: string, anchorSeq: number): string | undefined {
+  private providerRecord(chatId: string, anchorSeq: number): ProviderRecord {
     const meta = this.opts.metaStore.read(chatId);
-    if (!meta) return undefined;
+    if (!meta) return { received: false };
     const records = readTrackRecords(
       this.chatLog,
       chatId,
@@ -3963,83 +3660,43 @@ export class Daemon {
       meta.activeBranchId ?? this.branchIdFor(chatId),
       anchorSeq - 1,
     );
-    let text: string | undefined;
-    for (const record of records) {
-      if (record.seq <= anchorSeq) continue;
-      const ev = record.rec.k === 'event' ? record.rec.event : undefined;
-      if (ev?.type === 'chat.message' && ev.role === 'assistant' && ev.content.trim() !== '') {
-        text = ev.content;
-      }
-    }
-    return text === undefined ? undefined : text.trimEnd().slice(-DELIVERED_TAIL_CHARS);
-  }
-
-  /** Does the chat's current session already hold the turn drawn at `anchorSeq`? */
-  private providerHoldsTurn(chatId: string, anchorSeq: number): boolean {
-    const sessionId = this.chatState.get(chatId)?.sessionId;
-    const meta = this.opts.metaStore.read(chatId);
-    if (sessionId === undefined || !meta) return false;
-    const records = readTrackRecords(
-      this.chatLog,
-      chatId,
-      meta,
-      meta.activeBranchId ?? this.branchIdFor(chatId),
-      anchorSeq - 1,
-    );
+    let received = false;
+    let sessionId: string | undefined;
     for (const record of records) {
       if (record.seq < anchorSeq) continue;
-      // A user message's id is the one Patch gave it before sending, so it says
-      // nothing about whether the provider took the turn; only what the
-      // provider produced does.
       const ev = record.rec.k === 'event' ? record.rec.event : undefined;
       if (ev?.type === 'chat.message' && ev.role === 'user') continue;
       if (record.nativeRef) {
-        if (record.nativeRef.sessionId === sessionId) return true;
-        continue;
-      }
-      if (!ev) continue;
-      if (
+        received = true;
+        sessionId = record.nativeRef.sessionId;
+      } else if (
         record.seq > anchorSeq &&
+        ev &&
         ((ev.type === 'chat.message' && ev.role === 'assistant') ||
           ev.type === 'chat.tool_call' ||
           ev.type === 'chat.tool_result')
-      )
-        return true;
+      ) {
+        received = true;
+        sessionId ??= this.chatState.get(chatId)?.sessionId;
+      }
     }
-    return false;
+    return received ? { received: true, sessionId } : { received: false };
   }
 
   /**
-   * Turns sent on as a continue message, by chat: the original prompt and its
-   * bubble, for when the session it relied on turns out to be gone.
-   */
-  private readonly continuedTurns = new Map<string, { prompt: string; anchorSeq: number }>();
-
-  /** `deliverDrawn` by `chatId\0localId`, from `sendInput` to the turn's run. */
-  private readonly drawnDeliveries = new Map<string, number>();
-
-  /**
-   * Continue on an interrupted chat (`chat.continue_request`, spec/12 §
-   * Continue): a visible message asking the agent to carry on, which reads in
-   * the chat like any other message. A chat that is not interrupted (already
-   * continued from another surface, or the turn was resumed) is left alone.
+   * Continue (`chat.continue_request`, spec/12 § Continue): the one way a
+   * cut-off turn carries on. An interrupted chat, or one whose last turn failed
+   * (the error row's Continue), gets one visible message; any other chat is left alone.
    */
   async continueChat(chatId: string): Promise<boolean> {
-    if (!this.interruptedChats.has(chatId)) {
-      this.opts.logger.info({ chatId }, 'continue: the chat is not interrupted; ignored');
+    if (!this.owed.isInterrupted(chatId) && this.chatState.get(chatId)?.activity !== 'errored') {
+      this.opts.logger.info(
+        { chatId },
+        'continue: the chat is neither interrupted nor failed; ignored',
+      );
       return false;
     }
-    // Not awaited: `sendInput` settles when the whole turn does, and Continue
-    // has done its part once the message is in. A start that fails is said in
-    // the chat, not only in the log (spec/12 § No fallbacks).
-    void this.sendInput({ chatId, message: CONTINUE_MESSAGE, localId: randomUUID() }).catch(
-      (err: unknown) => {
-        const reason = err instanceof Error ? err.message : String(err);
-        this.opts.logger.error({ chatId, err }, 'continue: the turn could not be started');
-        this.failPreflight(chatId, 'sdk_error', `Continue could not start the turn: ${reason}`);
-      },
-    );
-    return true;
+    return this.owed.continue(chatId);
   }
 
   /**
@@ -4060,7 +3717,7 @@ export class Daemon {
       const live =
         this.wake.peek(m.chatId) !== null ||
         this.watch.count(m.chatId) > 0 ||
-        (m.pendingTurns?.length ?? 0) > 0;
+        m.pendingTurn !== undefined;
       if (!live) continue;
       state.status = 'active';
       state.archivedAt = null;
@@ -4076,346 +3733,90 @@ export class Daemon {
     }
   }
 
-  /**
-   * Restart catch-up for turns, the counterpart to the self-wake one above: put
-   * back every turn the previous host was still running or holding in a queue
-   * when it died (`pendingTurns`, written by `persistPendingTurns`).
-   *
-   * A host restart — which is the last thing every deploy does — kills the SDK
-   * query mid-turn. The server sees the link drop and resolves those chats to
-   * `errored` / `daemon_unavailable` ("Connection to the host was lost.
-   * Message will resend."), and this is what makes that promise true — without
-   * it the work simply stopped and waited for a human to notice and retype.
-   *
-   * A head turn the restart cut off is not re-sent: the chat shows it
-   * Interrupted and Continue (or the automatic setting) carries it on with a
-   * visible message. Any other owed turn goes through `owedTurnInput`: one the
-   * provider already holds continues with a visible message, one it never
-   * received is delivered under the entry it already has. Turns that were only
-   * ever queued never began, so they go as they were.
-   *
-   * The head entry is trusted only as far as the chat's own log backs it up.
-   * `persistPendingTurns` writes meta.json separately from (and after) the
-   * log's own `turn.end` for the same turn, so a process killed between the
-   * two — the log durably shows the turn finished, meta.json's clearing
-   * rewrite never landed — leaves a stale head behind: the previous host's
-   * `finally` block had already reached `completed`/`stopped` before it died,
-   * meta.json just never heard about it. Resending that head as `'Carry on'`
-   * would reprompt a conversation this chat's own transcript already shows as
-   * finished, so it is dropped instead of resent. A `failed` outcome is not
-   * this case — a turn parked for retry (`parkTurn`) closes its attempt as
-   * `failed` and stays legitimately owed — and an unsettled (`interrupted`,
-   * or no turn yet) outcome means the head really was cut off, so both resend
-   * as before. Anything still queued behind a dropped head never ran either,
-   * and goes out exactly as it would if it had been queue position two all
-   * along — verbatim, no reminder.
-   *
-   * `completed`/`stopped` is not always THAT stale head, though: the same
-   * `finally` that reaches a terminal outcome also re-persists `pendingTurns`
-   * with the settled turn gone — so a crash in the gap between a turn
-   * settling and `drainQueue` actually starting the one queued behind it
-   * leaves THAT turn, never the settled one, sitting at `recorded[0]`. Both
-   * cases read identically off `lastTurnOutcomeByChatId` alone (pendingTurns
-   * non-empty, log says completed/stopped), so dropping `recorded[0]`
-   * unconditionally loses a genuinely owed turn forever: nothing else will
-   * ever resend it, and the chat is left showing whatever activity it last
-   * broadcast — stuck "working" with nothing running (seen live 2026-10-15,
-   * Mac Host Offline Issues chat, stuck 68 minutes). `recorded[0].localId` is
-   * compared against the `localId` the log's own `turn.start` recorded for
-   * the settled turn (`lastTurnLocalIdByChatId`): a match is the true stale
-   * head and is dropped as before; a mismatch means `recorded[0]` is the
-   * queued turn and goes out — like every other queued entry, verbatim, no
-   * cut-off framing, since it never actually ran.
-   */
-  private resumeInterruptedTurns(
-    metas: ChatMeta[],
-    lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>,
-    lastTurnLocalIdByChatId: Map<string, string | undefined>,
-    retireLeftovers = true,
-  ): void {
-    const durable = this.opts.durableTurns;
-    // Every turn directory the previous host left. Each is claimed below by the
-    // chat whose head turn it is, and whatever is left over is retired.
-    const unclaimed = new Set(durable ? listTurnDirs(durable) : []);
-    try {
-      this.resumeEach(metas, lastTurnOutcomeByChatId, lastTurnLocalIdByChatId, unclaimed);
-    } finally {
-      // A chat opened on demand claims only its own turn: the directories left
-      // over belong to chats it knows nothing about, and are live runners.
-      if (!retireLeftovers) unclaimed.clear();
-      for (const chatId of unclaimed) {
-        this.opts.logger.warn(
-          { chatId },
-          'resume: a durable turn on disk belongs to no owed turn; ending it',
-        );
-        if (!durable) continue;
-        // One unreadable folder must not stop the rest being retired.
-        try {
-          retireTurn(turnDirFor(durable, chatId));
-        } catch (err) {
-          this.opts.logger.error(
-            { chatId, dir: turnDirFor(durable, chatId), err },
-            'resume: could not retire a leftover durable turn (unreadable turn files); it is left on disk',
-          );
-        }
+  /** Restart catch-up for turns (`restartResume.ts`): put back what the previous host still owed. */
+  private resumeInterruptedTurns(metas: ChatMeta[], retireLeftovers = true): void {
+    const reattached = resumeAfterRestart(this.restartResumeHost(), metas, retireLeftovers);
+    // Only the chats resumed in this pass: another chat's resume may still be waiting.
+    for (const { chatId } of metas) {
+      const open = this.chatLog.leftOpenTurns(chatId);
+      if (open.length === 0) continue;
+      const carried = reattached.has(chatId) ? open.at(-1) : undefined;
+      for (const turn of open) if (turn !== carried) this.chatLog.closeInterrupted(chatId, turn);
+      // A turn nothing carries on and nothing owes reads Interrupted.
+      if (
+        carried === undefined &&
+        !this.owed.isOwed(chatId) &&
+        this.chatState.get(chatId)?.status !== 'deleted'
+      ) {
+        this.owed.markInterrupted(chatId);
       }
     }
   }
 
-  private resumeEach(
-    metas: ChatMeta[],
-    lastTurnOutcomeByChatId: Map<string, TurnOutcome | null>,
-    lastTurnLocalIdByChatId: Map<string, string | undefined>,
-    unclaimed: Set<string>,
-  ): void {
-    for (const m of metas) {
-      const recorded = m.pendingTurns;
-      if (!recorded || recorded.length === 0) continue;
-      const waitingHead = recorded[0]?.waitingFor;
-      if (waitingHead === 'credit') {
-        const [head] = recorded;
-        if (head) {
-          this.parkedTurns.set(m.chatId, head);
-          this.rateLimitPendingTurns.set(m.chatId, head);
-          if (head.limitNext !== undefined) this.limitNext.set(m.chatId, head.limitNext);
-          // The same hold as before the restart: the limit, its account and reset.
-          if (head.limit !== undefined) this.limitHolds.set(m.chatId, head.limit);
-          // The turns queued behind it were owed too; put them back in order.
-          for (const q of recorded.slice(1)) {
-            this.enqueueQueued(
-              m.chatId,
-              q.message,
-              q.localId ?? randomUUID(),
-              q.fork,
-              q.origin,
-              q.retryOfSeq,
-              q.jobTrigger,
-              undefined,
-              undefined,
-              { text: q.message },
-            );
-          }
-        }
-        this.opts.logger.info(
-          { chatId: m.chatId, turns: recorded.length },
-          'resume: credit-blocked turn remains parked; restart did not interrupt it',
+  /** Put a credit-parked turn back on hold (idempotent: hydrate and resume both call it). */
+  private restoreCreditHold(chatId: string, head: PendingTurn): void {
+    this.owed.restoreParked(chatId, 'credit', head);
+  }
+
+  private restartHost: RestartResumeHost | undefined;
+  private restartResumeHost(): RestartResumeHost {
+    this.restartHost ??= {
+      hostId: this.opts.hostId,
+      logger: this.opts.logger,
+      durableTurns: this.opts.durableTurns,
+      metaStore: this.opts.metaStore,
+      now: () => this.opts.now(),
+      emit: (e) => this.emit(e),
+      restoreCreditPark: (chatId, turn) => this.restoreCreditHold(chatId, turn),
+      reattachOwedTurn: (chatId, turn, localId) =>
+        this.refuseVisibly(
+          chatId,
+          this.owed.reattach(chatId, turn, localId, {
+            message: turn.message,
+            ...(turn.fork ? { fork: turn.fork } : {}),
+            ...(turn.origin ? { origin: turn.origin } : {}),
+            ...(turn.retryOfSeq !== undefined ? { retryOfSeq: turn.retryOfSeq } : {}),
+            ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
+          }),
+        ),
+      owedTurnNotReattached: (chatId, turn, localId, { cutOff }) => {
+        if (turn.waitingFor === 'retry') this.recordNotice(chatId, 'Host restarted, retrying');
+        const anchorSeq = anchorOf(turn.retryOfSeq, this.chatLog.drawnSeqOf(chatId, localId));
+        this.refuseVisibly(
+          chatId,
+          this.owed.settle(chatId, {
+            prompt: turn.message,
+            localId,
+            ...(turn.waitingFor !== undefined ? { refused: true } : {}),
+            ...(turn.waitingFor === 'retry' ? { retrying: true } : {}),
+            // The persisted record may predate the message being drawn; the log
+            // is what says whether it was.
+            ...(anchorSeq !== undefined ? { anchorSeq } : {}),
+            ...(turn.origin ? { origin: turn.origin } : {}),
+            ...(turn.fork ? { fork: turn.fork } : {}),
+            ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
+            ...(cutOff ? { cutOff: true } : {}),
+            head: turn,
+          }),
         );
-        continue;
-      }
-      // `waitingFor: 'retry'` falls through to the re-send below: the turn was
-      // parked for a 10s/30s/90s transient-error retry, and a host that went
-      // down inside that window (a reboot) owes it just as much as one cut off
-      // mid-query. Its failed attempt never produced a reply, so it goes back
-      // verbatim (`headIsInterrupted` below), not with the cut-off framing.
-      // Hosts predating `waitingFor` persisted every parked attempt in the
-      // same shape as a genuinely running turn. The chat log is the durable
-      // discriminator: a process killed mid-query leaves `interrupted` (or no
-      // turn.end), whereas a retry/credit attempt that had already ended is
-      // `failed`. A restart did not interrupt that failed attempt, so do not
-      // manufacture a new attempt merely because the host came back up.
-      // Clear the legacy owed marker; current hosts persist an explicit reason
-      // and credit waits take the branch above.
-      if (waitingHead === undefined && lastTurnOutcomeByChatId.get(m.chatId) === 'failed') {
-        this.opts.metaStore.update(m.chatId, (meta) => ({
-          ...meta,
-          pendingTurns: [],
-          updatedAt: this.opts.now(),
-        }));
-        this.opts.logger.info(
-          { chatId: m.chatId },
-          'resume: legacy failed turn left failed; restart did not interrupt it',
-        );
-        continue;
-      }
-      // Clear the marker BEFORE re-sending: each resumed turn re-persists itself
-      // the moment it starts running, so a second interruption is still caught,
-      // while a turn that somehow takes the host down with it is not retried
-      // forever.
-      this.opts.metaStore.update(m.chatId, (meta) => ({
-        ...meta,
-        pendingTurns: [],
-        updatedAt: this.opts.now(),
-      }));
-      if (m.status === 'deleted') {
-        this.opts.logger.info(
-          { chatId: m.chatId, turns: recorded.length },
-          'resume: chat was deleted while running; dropping its interrupted turns',
-        );
-        continue;
-      }
-      const settledOutcome = lastTurnOutcomeByChatId.get(m.chatId);
-      // The log showing `completed`/`stopped` only makes `recorded[0]` a stale
-      // resend when it IS the turn that settled — true of the ORIGINAL crash
-      // this guards (meta.json's clearing rewrite lost a race with the log's
-      // own turn.end) but false whenever that rewrite WON the race and then a
-      // later crash caught the chat between dispatching that settled turn and
-      // starting the one queued behind it: `persistPendingTurns` already
-      // dropped the settled turn from the list, so `recorded[0]` is that
-      // queued turn — a different one — and must go out, not be dropped.
-      // `settledLocalId === undefined` (no matching `turn.start` found, or a
-      // chat predating `localId`) falls back to the old, conservative read.
-      const settledLocalId = lastTurnLocalIdByChatId.get(m.chatId);
-      const settledTerminally = settledOutcome === 'completed' || settledOutcome === 'stopped';
-      const headAlreadySettled =
-        settledTerminally &&
-        (settledLocalId === undefined || recorded[0]?.localId === settledLocalId);
-      const pending = headAlreadySettled ? recorded.slice(1) : recorded;
-      if (headAlreadySettled) {
-        this.opts.logger.info(
-          { chatId: m.chatId, outcome: settledOutcome },
-          'resume: the recorded head turn already settled per the chat log; dropping the stale resend',
-        );
-      }
-      if (pending.length === 0) continue;
-      this.opts.logger.info(
-        { chatId: m.chatId, turns: pending.length },
-        'resume: re-sending turns interrupted by the previous host',
-      );
-      // pendingDecisions.ts: a question or permission the cut-off turn was
-      // blocked on died with its process. The record is cleared, not turned
-      // into hidden text for the agent (spec/12 § Continue): nothing is added to
-      // a turn unseen, and the user sees the turn stopped where it did.
-      const chatDir = dirname(this.opts.metaStore.pathFor(m.chatId));
-      // spec/02 § Turns outlive the host — the head turn may still be running
-      // under its runner. Then it is carried on, not cut off: it goes back
-      // verbatim and reattaches, and a permission it was waiting on is asked
-      // again by the reattached turn itself.
-      let reattach = false;
-      // The id the head turn is re-sent under. A turn that never had one (a
-      // spawn prompt) gets it here, once, so the reattach marker names the very
-      // id the re-send runs with.
-      const resendLocalId = pending[0]?.localId ?? randomUUID();
-      const turnsConfig = this.opts.durableTurns;
-      if (
-        turnsConfig &&
-        unclaimed.has(m.chatId) &&
-        !headAlreadySettled &&
-        waitingHead !== 'retry'
-      ) {
-        let disk: ReturnType<typeof inspectTurnDir>;
-        try {
-          disk = inspectTurnDir(turnDirFor(turnsConfig, m.chatId));
-        } catch (err) {
-          // A corrupt turn file: this chat's turn is treated as cut off, and the
-          // folder stays in `unclaimed` so it still gets a retire attempt.
-          this.opts.logger.error(
-            { chatId: m.chatId, dir: turnDirFor(turnsConfig, m.chatId), err },
-            'resume: the durable turn folder is unreadable; treating the turn as cut off',
-          );
-          disk = undefined;
-        }
-        const head = pending[0];
-        if (disk && disk.state !== 'lost' && disk.localId === head?.localId) {
-          unclaimed.delete(m.chatId);
-          stampTurnLocalId(disk.dir, resendLocalId);
-          this.durableAttach.set(m.chatId, { consumed: disk.consumed, localId: resendLocalId });
-          if (disk.accountId !== undefined) this.durableAccount.set(m.chatId, disk.accountId);
-          reattach = true;
-          this.opts.logger.info(
-            { chatId: m.chatId, state: disk.state },
-            'resume: the turn survived the restart; reattaching to it',
-          );
-        } else {
-          this.opts.logger.warn(
-            { chatId: m.chatId, state: disk?.state, diskLocalId: disk?.localId },
-            'resume: the durable turn on disk is not carried on (runner gone or another turn); it was cut off',
-          );
-        }
-      }
-      // A request the previous process was holding open died with it (its gate
-      // was an in-memory promise). The server keeps a request open until its
-      // host says it is resolved, so say so now: without this the chat reads
-      // "waiting on you" forever for a question nobody can answer.
-      for (const rec of readPendingDecisions(chatDir)) {
-        this.emit({
-          type: 'chat.permission_response',
-          chatId: m.chatId,
-          requestId: rec.requestId,
-          approve: false,
-          decision: 'deny',
-        });
-      }
-      clearAllPendingDecisions(chatDir);
-      // `pending[0]` is the genuinely-interrupted head only when the chat log
-      // shows no terminal outcome at all for the last turn — a crash really
-      // did cut it off mid-flight. Whenever the log instead shows the last
-      // turn ending `completed`/`stopped`, `pending[0]` never began: either
-      // the stale head WAS dropped above (this is what was queued behind it)
-      // or it survived the drop because it is a genuinely different, queued
-      // turn (the race `headAlreadySettled` now accounts for) — both go back
-      // verbatim, not with the cut-off framing.
-      const headIsInterrupted = !settledTerminally && waitingHead !== 'retry' && !reattach;
-      for (const [i, turn] of pending.entries()) {
-        // The cut-off turn is not re-sent, with a hidden reminder or otherwise:
-        // the chat shows it Interrupted and the user (or the automatic
-        // setting) continues it with a visible message (spec/12 § Continue).
-        if (i === 0 && headIsInterrupted) {
-          this.markInterrupted(m.chatId);
-          continue;
-        }
-        // A turn the provider already holds (a head that was waiting on a
-        // retry when the host stopped) continues with a visible message; one
-        // only queued has no bubble yet and goes as it was. A reattached turn
-        // is the same turn still running and goes verbatim to reattach.
-        const input: { message: string; deliverDrawn?: number; retryOfSeq?: number } = reattach
-          ? {
-              message: turn.message,
-              ...(turn.retryOfSeq !== undefined ? { retryOfSeq: turn.retryOfSeq } : {}),
-            }
-          : this.owedTurnInput(m.chatId, turn.message, turn.retryOfSeq, 'restart');
-        const message = input.message;
-        // Deliberately not awaited, and deliberately issued in one synchronous
-        // pass: `sendInput` sets the chat's `pumping` guard before its first
-        // await, so the second and later turns here see a live pump and queue
-        // behind the first in their original order — exactly where they were.
-        this.owedResend.add(m.chatId);
-        if (i === 0) {
-          this.resumeOwed.set(m.chatId, turn);
-          this.persistPendingTurns(m.chatId);
-        }
-        void this.sendInput({
-          chatId: m.chatId,
-          message,
-          localId: i === 0 ? resendLocalId : (turn.localId ?? randomUUID()),
-          // The chat's accepted localIds are in its history log, so this
-          // original id is already "seen" — say it is a re-send, not a
-          // surface redelivery (see `SendInputOptions.redeliver`).
-          redeliver: true,
-          ...(turn.fork ? { fork: turn.fork } : {}),
-          // spec/09 § Whose turn it was — the turn is resumed as what it was
-          // when the previous host died. A self-wake killed mid-tick by a
-          // deploy must not come back as a user turn and ring the doorbell.
-          ...(turn.origin ? { origin: turn.origin } : {}),
-          // spec/12 § A turn is owed until it settles — this turn already has a
-          // bubble on every surface, from the attempt the dead host drew, so
-          // the re-send NAMES it rather than asking for a second one. Absent
-          // only on a turn interrupted before its `chat.message` ever landed
-          // (nothing was drawn, so there is nothing to fold into).
-          // EXCEPT a turn the restart cut off: retry-in-place is for a person
-          // choosing to re-run a turn. Folding a restart's re-send into the
-          // original bubble hid everything between attempts behind the pager
-          // (spec/12 § Restart interruptions), so it draws as its own message.
-          ...(input.retryOfSeq !== undefined ? { retryOfSeq: input.retryOfSeq } : {}),
-          ...(input.deliverDrawn !== undefined ? { deliverDrawn: input.deliverDrawn } : {}),
-          // spec/14 § Job trigger turn — resumed as what it was, same as `origin`.
-          ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
-        }).catch((err: unknown) => {
-          // Said in the chat, not only in the log: the turn was owed and did not
-          // start, and a chat left idle with no word is indistinguishable from
-          // one that finished.
-          const reason = err instanceof Error ? err.message : String(err);
-          this.opts.logger.error(
-            { chatId: m.chatId, err },
-            'resume: interrupted turn could not be re-sent',
-          );
-          this.failPreflight(
-            m.chatId,
-            'sdk_error',
-            `The turn cut off by the host restart could not be restarted: ${reason}`,
-          );
-        });
-      }
-    }
+      },
+      turnUnderway: (chatId) => this.pumping.has(chatId) || this.runs.has(chatId),
+      hasOpenTurn: (chatId) => this.chatLog.leftOpenTurns(chatId).length > 0,
+      turnFinished: (chatId, localId) => this.chatLog.turnFinished(chatId, localId),
+    };
+    return this.restartHost;
+  }
+
+  /**
+   * An owed turn's send that fails to start is said in the chat, not only in
+   * the log: a chat left idle with no word reads as one that finished.
+   */
+  private refuseVisibly(chatId: string, sending: Promise<void> | undefined): void {
+    void sending?.catch((err: unknown) => {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.opts.logger.error({ chatId, err }, 'owed turn: could not be sent');
+      this.failPreflight(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -4527,13 +3928,7 @@ export class Daemon {
    * identical wake turns and ended its own loop.
    */
   private isWaitingOnCredit(chatId: string): boolean {
-    if (
-      this.limitBlocks.has(chatId) ||
-      this.rateLimitPendingTurns.has(chatId) ||
-      this.rateLimitTimers.has(chatId)
-    ) {
-      return true;
-    }
+    if (this.owed.parkedOnCredit(chatId) || this.rateLimitTimers.has(chatId)) return true;
     if (this.runs.has(chatId)) return false;
     const last =
       (this.opts.metaStore.read(chatId)?.lastError as ChatLastError | undefined) ??
@@ -5160,7 +4555,6 @@ export class Daemon {
       // origin (spec/09 § Whose turn it was).
       turnOrigin: 'user',
       turnStopped: false,
-      turnRetrying: false,
       lastMessages: [],
       lastUpdated: now,
       sessionId: undefined,
@@ -5447,10 +4841,9 @@ export class Daemon {
       const stranded =
         meta.subagent.outcome === undefined &&
         !this.aborters.has(meta.chatId) &&
-        !this.limitBlocks.has(meta.chatId) &&
-        !this.rateLimitPendingTurns.has(meta.chatId) &&
+        !this.owed.parkedOnCredit(meta.chatId) &&
         live.activity === 'errored' &&
-        !live.turnRetrying;
+        !this.owed.retrying(meta.chatId);
       const status: DelegateStatus =
         meta.subagent.outcome ??
         (stranded
@@ -5700,11 +5093,10 @@ export class Daemon {
         return;
       }
       this.finishDelegate(chatId, 'done');
-    } else if (state.activity === 'errored' && !state.turnRetrying) {
+    } else if (state.activity === 'errored' && !this.owed.retrying(chatId)) {
       // Out of credit is a state, not an error: parked or not, the chat is
       // resumable and settles later. Tell the parent it is waiting, never FAILED.
-      if (this.limitBlocks.has(chatId) || this.rateLimitPendingTurns.has(chatId))
-        this.announceDelegatePaused(chatId, state.subagent);
+      if (this.owed.parkedOnCredit(chatId)) this.announceDelegatePaused(chatId, state.subagent);
       else this.finishDelegate(chatId, 'failed');
     }
   }
@@ -5719,7 +5111,7 @@ export class Daemon {
     chatId: string,
     subagent: NonNullable<ChatState['subagent']>,
   ): void {
-    const block = this.limitBlocks.get(chatId);
+    const block = this.owed.parked(chatId)?.limit;
     this.emitDelegateUpdate(
       subagent.parentChatId,
       chatId,
@@ -6428,16 +5820,10 @@ export class Daemon {
    * Archived means stopped (spec/04 § Lifecycle): end everything the chat has
    * in motion, so that nothing it set going can fire later and start it again.
    *
-   * The queue is emptied BEFORE the stop, because stopping hands the pump on to
-   * the next queued turn — that is how promote works — and a turn that started
-   * running here would run in an archived chat. The timers go after it, because
-   * the stop is what settles any turn that might otherwise arm one.
+   * The timers go after the stop, because the stop is what settles any turn that
+   * might otherwise arm one.
    */
   private async stopAllWork(chatId: string): Promise<void> {
-    const queued = this.turnQueues.get(chatId)?.splice(0) ?? [];
-    for (const item of queued) {
-      this.emit({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'cancelled' });
-    }
     await this.stopChat(chatId);
     this.wake.cancel(chatId);
     // `watch.stop` never delivers a completion (watch.ts), so killing a task
@@ -6450,11 +5836,6 @@ export class Daemon {
     const limitTimer = this.rateLimitTimers.get(chatId);
     if (limitTimer !== undefined) clearTimeout(limitTimer);
     this.rateLimitTimers.delete(chatId);
-    this.rateLimitPendingTurns.delete(chatId);
-    this.rateLimitResumingAt.delete(chatId);
-    // The limit block stays: it is the notice of why the reply never came
-    // (which account, when it lifts), and archiving does not un-say it.
-    this.resumeKindMap.delete(chatId);
     const retryTimer = this.sdkRetryTimers.get(chatId);
     if (retryTimer !== undefined) clearTimeout(retryTimer);
     this.sdkRetryTimers.delete(chatId);
@@ -6465,14 +5846,13 @@ export class Daemon {
     this.overloadRetryCount.delete(chatId);
     this.failoverTriedAccounts.delete(chatId);
     this.anyAccountChats.delete(chatId);
-    this.failoverRerunPending.delete(chatId);
     const goalPoll = this.goalWatchPollTimers.get(chatId);
     if (goalPoll !== undefined) clearTimeout(goalPoll);
     this.goalWatchPollTimers.delete(chatId);
     this.cancelGoalHoldTimer(chatId);
     this.goalDeferLogged.delete(chatId);
-    this.parkedTurns.delete(chatId);
-    this.persistPendingTurns(chatId);
+    this.owed.unpark(chatId);
+    this.persistPendingTurn(chatId);
     // spec/04 § Branching — "Archiving/stopping the chat stops all its
     // branches": every OTHER branch's own independent pump too, queue and all.
     const meta = this.opts.metaStore.read(chatId);
@@ -7135,10 +6515,10 @@ export class Daemon {
       // A turn still being started (its preflight can wait seconds on a macOS
       // folder prompt) already holds its abort handle, and is work too.
       this.aborters.has(chatId) ||
-      this.failoverRerunPending.has(chatId) ||
+      this.owed.isOwed(chatId) ||
       // Cut off and waiting for Continue: the turn is still coming back.
-      this.interruptedChats.has(chatId) ||
-      state?.turnRetrying === true ||
+      this.owed.isInterrupted(chatId) ||
+      this.owed.retrying(chatId) ||
       (state?.goal ?? null) !== null ||
       (wake !== null && wake.every === undefined) ||
       // A running patch_watch is the chat waiting for an outside event (an email
@@ -7168,7 +6548,7 @@ export class Daemon {
     if (!waiting) this.snoozeWaitingAtStart.delete(chatId);
     const needsPerson =
       (waiting && !this.snoozeWaitingAtStart.has(chatId)) ||
-      (activity === 'errored' && !state.turnRetrying);
+      (activity === 'errored' && !this.owed.retrying(chatId));
     if (needsPerson) {
       this.wakeFromSnooze(
         chatId,
@@ -7205,9 +6585,9 @@ export class Daemon {
     return (
       this.aggregateActivity(chatId) === 'idle' &&
       !this.pumping.has(chatId) &&
-      !this.failoverRerunPending.has(chatId) &&
-      !this.interruptedChats.has(chatId) &&
-      state.turnRetrying !== true &&
+      !this.owed.isOwed(chatId) &&
+      !this.owed.isInterrupted(chatId) &&
+      !this.owed.retrying(chatId) &&
       !this.goalEvalsInFlight.has(chatId) &&
       !this.goalWatchPollTimers.has(chatId) &&
       !this.goalHoldTimers.has(chatId) &&
@@ -7477,45 +6857,6 @@ export class Daemon {
   }
 
   /**
-   * A queued message is handed over when the agent's current tool call returns.
-   * If that call is waiting for something that never happens, nothing returns
-   * and the message waits for ever. Once both the message and a tool call have
-   * been waiting past the stall window, stop the turn so the queue drains. A
-   * turn paused on an approval is the user's own pause and is left alone.
-   */
-  private ensureQueuedStallSweep(): void {
-    if (this.queuedStallSweep !== null) return;
-    this.queuedStallSweep = setInterval(() => {
-      const now = this.opts.now();
-      const stallMs = this.opts.queuedStallMs ?? QUEUED_STALL_MS;
-      let waiting = false;
-      for (const [chatId, queue] of this.turnQueues) {
-        if (queue.length === 0) continue;
-        waiting = true;
-        const oldestTool = Math.min(...(this.toolsInFlight.get(chatId)?.values() ?? [Infinity]));
-        if (now - oldestTool < stallMs || now - queue[0]!.queuedAt < stallMs) continue;
-        const paused = [...this.pendingPermissionEvents.values()].some(
-          (ev) => ev.chatId === chatId,
-        );
-        if (paused) continue;
-        this.opts.logger.warn(
-          { chatId, localId: queue[0]!.localId },
-          'queued message stalled behind a tool call that has not returned: interrupting the turn',
-        );
-        this.toolsInFlight.delete(chatId);
-        void this.promoteInput(chatId, queue[0]!.localId).catch((err) =>
-          this.opts.logger.error({ chatId, err }, 'stalled-queue interrupt failed'),
-        );
-      }
-      if (!waiting && this.queuedStallSweep !== null) {
-        clearInterval(this.queuedStallSweep);
-        this.queuedStallSweep = null;
-      }
-    }, this.opts.queuedStallSweepMs ?? QUEUED_STALL_SWEEP_MS);
-    this.queuedStallSweep.unref?.();
-  }
-
-  /**
    * A subagent normally reports to its parent from the end of its own turn
    * (`maybeSettleDelegate`). If its session dies without that hook running, the
    * parent would wait for ever. A subagent with no turn running or queued, not
@@ -7599,7 +6940,7 @@ export class Daemon {
       for (const state of this.chatState.list()) {
         const chatId = state.chatId;
         if (!state.subagent || state.subagent.outcome !== undefined) continue;
-        if (this.runs.has(chatId) || this.hasQueuedTurns(chatId)) {
+        if (this.runs.has(chatId)) {
           this.delegateIdlePendingSince.delete(chatId);
           this.delegateIdleNoticed.delete(chatId);
           continue;
@@ -7610,8 +6951,8 @@ export class Daemon {
           continue;
         }
         this.delegateIdlePendingSince.delete(chatId);
-        if (this.limitBlocks.has(chatId) || this.rateLimitPendingTurns.has(chatId)) continue;
-        if (this.sdkRetryTimers.has(chatId) || state.turnRetrying) continue;
+        if (this.owed.parkedOnCredit(chatId)) continue;
+        if (this.sdkRetryTimers.has(chatId) || this.owed.retrying(chatId)) continue;
         if (this.delegateOrphanSeen.has(chatId)) {
           this.opts.logger.warn(
             { chatId },
@@ -7846,6 +7187,86 @@ export class Daemon {
     });
   }
 
+  /** Fork turns the host sent back to the server's queue, not yet started: their branch is already the active one. */
+  private readonly forkWaiting = new Set<string>();
+  /** Why a turn was refused before it started (no credential, no account may run it): the chat's failed fact until the next turn starts. */
+  private readonly refused = new Map<string, { code: string; message: string }>();
+  /**
+   * What runs after the current turn without the server: the turn this host itself owes
+   * (a failover re-run, a retry), and a message for a subagent, which the server never sees.
+   */
+  private readonly owedNext = new Map<string, Array<{ message: string; req: SendInputOptions }>>();
+  /** Chats that sent a turn back while their pump ran: the facts are stated again as it ends, which is what frees the queue. */
+  private readonly sentBack = new Set<string>();
+
+  /**
+   * A turn reaching a host that cannot start it now goes back to the server's
+   * queue, which holds the one list of what waits (spec/04 § Message queueing);
+   * it comes again when the chat is free. Decided before anything of the turn is
+   * taken — no reminder used, nothing acknowledged — so it arrives whole.
+   * Says whether it went back, and whether it also answered a question that must
+   * now be stopped.
+   */
+  private sendBackIfBusy(req: SendInputOptions): false | 'sent' | 'and-stop' {
+    if (req.own === true || req.deliver !== undefined) return false;
+    const { chatId } = req;
+    // A subagent is the host's own: the server holds nothing for it.
+    if (this.chatState.get(chatId)?.subagent) return false;
+    // A message for another branch runs on that branch's own pump.
+    if (req.branchId !== undefined) {
+      const meta = this.opts.metaStore.read(chatId);
+      if (req.branchId !== (meta?.activeBranchId ?? this.branchIdFor(chatId))) return false;
+    }
+    // spec/02 § Questions are not approvals — a message sent while the agent's own
+    // question is on screen IS the answer, so cancel the question rather than parking
+    // behind it. Only a person's message is an answer: a wake, a job, a hook or a goal
+    // resubmit says nothing about it.
+    const cancelled =
+      req.origin !== 'machine' &&
+      req.jobTrigger !== true &&
+      req.hookTrigger === undefined &&
+      req.goalTrigger === undefined
+        ? this.cancelPendingPermissions(chatId, {
+            questionsOnly: true,
+            denyMessage: QUESTION_SUPERSEDED_MESSAGE,
+            reason: 'cancelling pending AskUserQuestion: the user sent a message instead',
+          })
+        : 0;
+    const busy =
+      this.pumping.has(chatId) || this.creditParked(chatId) || this.awaitingRecovery.has(chatId);
+    if (!busy) return false;
+    // A duplicate of a turn already taken is answered below, not sent back.
+    if (this.seenLocalIdsOf(chatId).has(req.localId)) return false;
+    if (req.fork) this.forkWaiting.add(chatId);
+    this.sentBack.add(chatId);
+    this.opts.emit({
+      type: 'host.queue_input',
+      hostId: this.opts.hostId,
+      event: sendOptionsToChatInput(req),
+    });
+    this.noteInputAccepted(chatId, req.localId);
+    return cancelled > 0 ? 'and-stop' : 'sent';
+  }
+
+  /**
+   * Every localId the chat holds a turn under: the ones in its history log and the
+   * ones it owes (accepted, not yet drawn into the log), read once from disk so
+   * the answer survives a restart.
+   */
+  private seenLocalIdsOf(chatId: string): Set<string> {
+    let seen = this.seenLocalIds.get(chatId);
+    if (!seen) {
+      seen = new Set([
+        ...this.chatLog.localIds(chatId),
+        ...[this.opts.metaStore.read(chatId)?.pendingTurn?.localId].flatMap((id) =>
+          id === undefined ? [] : [id],
+        ),
+      ]);
+      this.seenLocalIds.set(chatId, seen);
+    }
+    return seen;
+  }
+
   async sendInput(req: SendInputOptions): Promise<void> {
     const state = this.chatState.get(req.chatId);
     if (!state) throw new ChatNotFoundError(req.chatId);
@@ -7873,7 +7294,14 @@ export class Daemon {
     // Read by the run of this turn, by its localId: it carries the turn
     // through the queue without a field of its own on every hop.
     if (req.deliverDrawn !== undefined && req.localId !== undefined) {
-      this.drawnDeliveries.set(`${req.chatId}\u0000${req.localId}`, req.deliverDrawn);
+      this.owed.noteDrawn(req.chatId, req.localId, req.deliverDrawn);
+    }
+    const sentBack = this.sendBackIfBusy(req);
+    if (sentBack !== false) {
+      // A turn parked on a question was not working: the message that replaced the
+      // question must not wait for the agent to finish its reply to the refusal.
+      if (sentBack === 'and-stop') await this.stopChat(req.chatId);
+      return;
     }
 
     // `/goal` is Patch's, not Claude Code's: a person's turn that still leads
@@ -7957,20 +7385,21 @@ export class Daemon {
       }
     }
 
-    let seen = this.seenLocalIds.get(req.chatId);
-    if (!seen) {
-      // Every localId the chat has ever accepted a turn under, from its history
-      // log — so a surface redelivering one after a host restart is still
-      // recognised as a redelivery.
-      seen = new Set(this.chatLog.localIds(req.chatId));
-      this.seenLocalIds.set(req.chatId, seen);
+    const seen = this.seenLocalIdsOf(req.chatId);
+    // The host's own send of a turn it owes goes through under the id it already
+    // holds; it only ever meets a runner that has the turn already.
+    if (req.own === true && this.runningTurn.get(req.chatId)?.localId === req.localId) {
+      this.opts.logger.info(
+        { chatId: req.chatId, localId: req.localId },
+        'owed turn already running: not run a second time',
+      );
+      return;
     }
-    if (seen.has(req.localId) && !req.redeliver) {
-      // spec/12 § Guaranteed input delivery — a duplicate is a REDELIVERY (the
-      // surface's pending-timeout retry, or a reconnect flush). Re-emit the ack
-      // so the surface's retry is answered and its pending state retires, but do
-      // NOT run the turn again (idempotency: the first delivery already ran/queued
-      // it). This is what makes the surface's blind retry safe.
+    if (req.own !== true && seen.has(req.localId)) {
+      // spec/12 § Guaranteed input delivery — any repeat of an id the host holds
+      // (in the log or in what it owes) is a REDELIVERY: the surface's retry, a
+      // reconnect flush, the server's re-send after a restart. Re-emit the ack so
+      // the sender retires it, and never run it again.
       this.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
       this.noteInputAccepted(req.chatId, req.localId);
       this.opts.logger.info(
@@ -8007,6 +7436,10 @@ export class Daemon {
     // below (run-now and queued-behind-a-running-turn), since it precedes the
     // `pumping` branch. The server relays it to the originating surface, which
     // retires the message's `pending` state — never a silent forever-spinner.
+    // The facts first: from here the chat holds this turn, so the server never reads
+    // it idle between the acknowledgement and the turn starting.
+    if (!this.pumping.has(req.chatId)) this.owed.accept(req.chatId);
+    this.emitFacts(req.chatId);
     this.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
     this.noteInputAccepted(req.chatId, req.localId);
 
@@ -8213,122 +7646,34 @@ export class Daemon {
     }
     const withBlock = (m: string): string =>
       block === undefined ? m : m.length > 0 ? `${m}\n\n${block}` : block;
-    const promptHead = head;
-    const compose =
-      promptHead === null
-        ? undefined
-        : (typed: string): string => withBlock(prefixKeepingCommandFirst(promptHead, typed));
-    const message = compose ? compose(req.message) : withBlock(rewrittenWhole);
+    const message =
+      head === null
+        ? withBlock(rewrittenWhole)
+        : withBlock(prefixKeepingCommandFirst(head, req.message));
 
-    // spec/02 § Questions are not approvals — a message sent while the agent's
-    // own question is still on screen IS the answer, so cancel the question
-    // rather than parking behind it. Without this the typed message is accepted
-    // and queued and then goes nowhere: the running turn is blocked inside
-    // `canUseTool` on the question's gate, which nothing but a hand-pressed
-    // Cancel (or the expiry window running out) resolves.
-    //
-    // Done HERE, above the queueing decision, for two reasons. Every surface
-    // gets it — nothing about "I typed instead of answering" is web-specific,
-    // and a mobile/CLI/voice send must behave the same. And the running turn is
-    // already unblocked by the time this turn queues behind it, so the drain
-    // that follows is the ordinary one.
-    //
-    // Only a PERSON's message is an answer. A host-started turn (self-wake,
-    // `patch_send_to`, todo advance), a job fire, a hook or goal resubmit says
-    // nothing about the question: letting it through denied the question the
-    // user was in the middle of answering, so their submitted answers hit a
-    // gone gate and the agent was told "the user replied with a message".
-    // Those turns queue behind the question like any other pending approval.
-    let questionsCancelled = 0;
-    const isAnswerByMessage =
-      req.origin !== 'machine' &&
-      req.jobTrigger !== true &&
-      req.hookTrigger === undefined &&
-      req.goalTrigger === undefined;
-    if (isAnswerByMessage) {
-      questionsCancelled = this.cancelPendingPermissions(req.chatId, {
-        questionsOnly: true,
-        denyMessage: QUESTION_SUPERSEDED_MESSAGE,
-        reason: 'cancelling pending AskUserQuestion: the user sent a message instead',
-      });
-    }
-
-    // spec/04 ## Message queueing (parity with Claude Code's type-ahead): if a
-    // turn is already running for this chat, QUEUE this one behind it rather
-    // than rejecting it. The serial pump runs queued turns in arrival order
-    // once the current turn finishes. `pumping` is the single in-flight guard,
-    // set synchronously before the pump's first await, so this check can't race.
-    // A chat parked for credit has no pump but is not free: a new message waits
-    // its turn behind the parked one instead of overwriting it.
-    if (this.pumping.has(req.chatId) || this.creditParked(req.chatId)) {
-      this.enqueueQueued(
-        req.chatId,
-        message,
-        req.localId,
-        req.fork,
-        req.origin,
-        req.retryOfSeq,
-        req.jobTrigger,
-        req.hookTrigger,
-        req.goalTrigger,
-        {
-          text: req.message,
-          ...(compose ? { compose } : {}),
-        },
-        req.afterTurn,
-      );
-      // A turn that was parked on a question was not working, so the message
-      // that replaced the question must not wait for the agent to finish its
-      // reply to the refusal: interrupt it and let the queue drain now.
-      if (questionsCancelled > 0) await this.stopChat(req.chatId);
-      // A person typing at a chat paused on a usage limit just queues: the
-      // host already knows the account is blocked, so re-sending the owed turn
-      // would only hit the limit again. The retry control on the limit card
-      // (`chat.resume_now_request`) is how someone who knows better lifts it.
+    // A message the server's queue pulled at a tool boundary goes into the running
+    // turn: recorded now, handed to the agent in front of its next tool result.
+    if (req.deliver !== undefined) {
+      req.deliver(this.deliverMidTurn(req, message));
       return;
     }
-    // Start-up has not reattached this chat's surviving turn yet: queue behind
-    // it (`awaitingRecovery`), and start-up runs it once the turn is back.
-    if (this.awaitingRecovery.has(req.chatId)) {
-      this.opts.logger.info(
-        { chatId: req.chatId, localId: req.localId },
-        'restart: a turn arrived before start-up reattached this chat — queued behind it',
-      );
-      this.enqueueQueued(
-        req.chatId,
-        message,
-        req.localId,
-        req.fork,
-        req.origin,
-        req.retryOfSeq,
-        req.jobTrigger,
-        req.hookTrigger,
-        req.goalTrigger,
-        { text: req.message, ...(compose ? { compose } : {}) },
-        req.afterTurn,
-      );
+    // The turn this host itself owes (a retry, a failover re-run) is sent while the turn
+    // that failed is still ending, and a subagent's messages wait for its turn: they run
+    // as soon as that one is over.
+    if ((req.own === true || state.subagent) && this.pumping.has(req.chatId)) {
+      this.owedNext.set(req.chatId, [...(this.owedNext.get(req.chatId) ?? []), { message, req }]);
       return;
     }
-    // The host is too short of memory to start more work: queue the turn (the
-    // surface shows it as waiting) and let `releaseHeldTurns` run it. A chat
-    // already holding turns keeps queueing so they run in the order they came.
-    if (this.memoryHeld.has(req.chatId) || this.opts.holdTurns?.() === true) {
-      this.memoryHeld.add(req.chatId);
-      this.enqueueQueued(
-        req.chatId,
-        message,
-        req.localId,
-        req.fork,
-        req.origin,
-        req.retryOfSeq,
-        req.jobTrigger,
-        req.hookTrigger,
-        req.goalTrigger,
-        { text: req.message, ...(compose ? { compose } : {}) },
-        req.afterTurn,
-      );
-      return;
-    }
+    // Owed from the moment it is taken: the ack above and the inbox position the
+    // server is told about must not outrun the record that this turn exists.
+    this.owed.holdAccepted(req.chatId, {
+      message: req.message,
+      localId: req.localId,
+      ...(req.fork ? { fork: { throughNativeId: req.fork.throughNativeId } } : {}),
+      ...(req.origin && req.origin !== 'user' ? { origin: req.origin } : {}),
+      ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
+      ...(req.jobTrigger ? { jobTrigger: true } : {}),
+    });
     // Idle: run THIS turn now, then drain anything that queues up while it (and
     // each subsequent queued turn) runs. Awaiting the full drain preserves the
     // "await sendInput ⇒ my turn ran" contract callers/tests rely on.
@@ -8410,40 +7755,6 @@ export class Daemon {
    * finished", the Manager watch loop (spec/06) raises it as needing a look,
    * and every surface flashes a done badge — while it is still working.
    */
-  /**
-   * Chats whose turn the previous host left running under its runner, mapped to
-   * how far that host got through the turn's output. The next turn this chat
-   * starts is that same turn, reattached (`durableTurn.ts`), not a new claude.
-   */
-  private readonly durableAttach = new Map<
-    string,
-    { consumed: Consumed | null; localId: string | undefined }
-  >();
-
-  /**
-   * The surviving turn this run carries on, or undefined. The marker belongs to
-   * one turn (its localId); any other turn of the chat is a new claude. A
-   * marker that outlives its turn is dropped loudly, never handed to a later
-   * message, which would reattach to a turn that is no longer on disk.
-   */
-  takeDurableAttach(chatId: string, localId: string | undefined): Consumed | null | undefined {
-    const marker = this.durableAttach.get(chatId);
-    if (marker === undefined) return undefined;
-    if (marker.localId !== localId) {
-      this.opts.logger.error(
-        { chatId, markerLocalId: marker.localId, localId },
-        'durable turn: a turn other than the one marked for reattach started; the marker was stale and is dropped',
-      );
-      this.durableAttach.delete(chatId);
-      this.durableAccount.delete(chatId);
-      return undefined;
-    }
-    return marker.consumed;
-  }
-
-  /** The account a surviving turn was started on, by chat — it outlives the host's own memory. */
-  private readonly durableAccount = new Map<string, string>();
-
   private durableTurnFor(
     chatId: string,
     harness: HarnessId,
@@ -8451,13 +7762,13 @@ export class Daemon {
   ): Pick<SdkRunOptions, 'durableTurn'> {
     const config = this.opts.durableTurns;
     if (!config || !HARNESS_TRAITS[harness].detachedTurnRunner) return {};
-    const attach = this.takeDurableAttach(chatId, localId);
-    this.durableAttach.delete(chatId);
+    if (localId === undefined) throw new Error(`durableTurnFor: chat ${chatId} turn has no id`);
+    const surviving = survivingTurn(config, chatId, localId);
     // A reattached turn is replayed whatever the previous host had not marked
     // as handled, which can include a message it had already logged. Nothing
     // arrives twice (spec/05 § Loading): what the log holds is not logged again.
-    if (attach !== undefined) {
-      for (const { record, event } of this.chatLog.interruptedTurnEvents(chatId)) {
+    if (surviving !== undefined) {
+      for (const { record, event } of this.chatLog.openTurnEvents(chatId)) {
         if (record.nativeRef)
           this.chatLog.seedDedupe(chatId, nativeDedupeKey(record.nativeRef, event as WireEvent));
       }
@@ -8470,14 +7781,10 @@ export class Daemon {
         ...(this.runningOnAccount.has(chatId)
           ? { accountId: this.runningOnAccount.get(chatId) }
           : {}),
-        ...(attach !== undefined ? { attach: { consumed: attach } } : {}),
+        ...(surviving !== undefined ? { attach: { consumed: surviving.consumed } } : {}),
         log: this.opts.logger,
       },
     };
-  }
-
-  private hasQueuedTurns(chatId: string): boolean {
-    return (this.turnQueues.get(chatId)?.length ?? 0) > 0;
   }
 
   /**
@@ -8499,12 +7806,16 @@ export class Daemon {
   ): Promise<void> {
     this.pumping.add(chatId);
     const releaseSleep = this.opts.sleepGuard?.acquire();
+    // The turn's one identity: minted here when the caller (a spawn prompt, a
+    // tick) brought none, so the owed-turn record and the turn directory name
+    // the same id from the moment the turn is accepted.
+    const turnLocalId = localId ?? randomUUID();
     try {
       const committed = await this.runQuery(
         chatId,
         firstMessage,
         fork,
-        localId,
+        turnLocalId,
         origin,
         retryOfSeq,
         jobTrigger,
@@ -8515,29 +7826,37 @@ export class Daemon {
       // A failed agent invocation (SDK error, OAuth gap, folder/session
       // preflight) is not a commit.
       if (committed) this.opts.onTurnCommitted?.(chatId);
-      await this.drainQueue(chatId);
+      // A stop that ended the turn has to be on the wire before anything else is
+      // said about the chat (see `announceStopped`).
+      this.announceStopped(chatId);
+      // The turn the host owes (a failover re-run, a retry) runs next; everything
+      // else waits in the server's queue.
+      for (
+        let next = this.owedNext.get(chatId)?.shift();
+        next;
+        next = this.owedNext.get(chatId)?.shift()
+      ) {
+        const { req } = next;
+        const ran = await this.runQuery(
+          chatId,
+          next.message,
+          req.fork,
+          req.localId,
+          req.origin,
+          req.retryOfSeq,
+          req.jobTrigger,
+          req.hookTrigger,
+          req.goalTrigger,
+        );
+        if (ran) this.opts.onTurnCommitted?.(chatId);
+        this.announceStopped(chatId);
+      }
     } finally {
+      this.owedNext.delete(chatId);
       releaseSleep?.();
       this.pumping.delete(chatId);
-      this.owedResend.delete(chatId);
-      this.resumeOwed.delete(chatId);
-      // Normally empty. When a turn threw, whatever queued behind it is dropped
-      // here — each was announced with `chat.queued`, so say it is gone or the
-      // surface shows it as QUEUED forever.
-      // A turn parked for credit is not a throw: its queue is owed too, and
-      // stays for the resume to drain.
-      if (!this.creditParked(chatId) && !this.memoryHeld.has(chatId)) {
-        for (const abandoned of this.turnQueues.get(chatId) ?? []) {
-          this.emit({
-            type: 'chat.dequeued',
-            chatId,
-            localId: abandoned.localId,
-            reason: 'cancelled',
-          });
-        }
-        this.turnQueues.delete(chatId);
-        this.queueSeqCounter.delete(chatId);
-      }
+      this.owed.pumpEnded(chatId);
+      this.emitFacts(chatId, this.sentBack.delete(chatId));
       // spec/02 § Self-wake — "count the interval from the end of the turn":
       // the chat's pump is genuinely empty now, so this is what arms a loop
       // that was left `waiting` on it (its own just-finished delivery, or an
@@ -8566,253 +7885,68 @@ export class Daemon {
       // The pump is done, so the chat owes nothing. Clears the crash marker even
       // when `runQuery` threw before its own finally could (a preflight failure
       // leaves the queue behind it un-drained).
-      this.persistPendingTurns(chatId);
+      this.persistPendingTurn(chatId);
     }
   }
 
-  /** Chats whose queued turns are waiting for memory to free up (see `holdTurns`). */
-  private readonly memoryHeld = new Set<string>();
-
-  /** Memory has recovered: start the turns that were held, each chat in its own order. */
-  releaseHeldTurns(): void {
-    for (const chatId of [...this.memoryHeld]) {
-      if (this.pumping.has(chatId)) continue; // its running pump drains the queue itself
-      this.memoryHeld.delete(chatId);
-      this.runHeldHead(chatId, 'memory');
-    }
-  }
-
-  /**
-   * Start the first turn queued on a chat that nothing is running, after a hold
-   * on it has lifted. A chat already running, parked for credit or still held
-   * for memory drains its queue itself when that ends.
-   */
-  private runHeldHead(chatId: string, hold: string): void {
-    if (!this.chatState.loaded(chatId)) return;
-    if (this.pumping.has(chatId) || this.creditParked(chatId)) return;
-    if (hold !== 'memory' && this.memoryHeld.has(chatId)) return;
-    const item = this.turnQueues.get(chatId)?.shift();
-    if (!item) return;
-    this.emit({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
-    this.runTurnsFrom(
-      chatId,
-      item.message,
-      item.fork,
-      item.localId,
-      item.origin,
-      item.retryOfSeq,
-      item.jobTrigger,
-      item.hookTrigger,
-      item.goalTrigger,
-    ).catch((err: unknown) => {
-      this.opts.logger.error(
-        { chatId, hold, err: err instanceof Error ? err.message : String(err) },
-        'a held turn failed',
-      );
-    });
-  }
-
-  /**
-   * True while the chat's head turn is parked waiting for credit. Whatever is
-   * queued behind it must neither run (each would hit the same limit, and each
-   * park overwrites the single parked slot, losing the turn before it) nor be
-   * dropped: it stays in `turnQueues`, in order, and drains behind the parked
-   * turn when that is re-sent.
-   */
+  /** True while the chat's own turn is parked waiting for credit: nothing else starts over it. */
   private creditParked(chatId: string): boolean {
-    return this.parkedTurns.get(chatId)?.waitingFor === 'credit';
-  }
-
-  /** Run queued turns FIFO until the queue empties (spec/04 ## Message queueing). */
-  private async drainQueue(chatId: string): Promise<void> {
-    for (;;) {
-      // A stop that ended the turn we just awaited has to be on the wire before
-      // the next turn is announced as running, or the surface pins the stop on
-      // the wrong message (see `announceStopped`).
-      this.announceStopped(chatId);
-      if (this.creditParked(chatId)) return;
-      if (this.turnQueues.get(chatId)?.length && this.opts.holdTurns?.() === true) {
-        this.memoryHeld.add(chatId);
-        return;
-      }
-      const item = this.turnQueues.get(chatId)?.shift();
-      if (!item) return;
-      // It was announced via chat.queued → tell surfaces it's now running, so
-      // they flip it from a pending chip to a live user turn.
-      if (!this.isDrawnDelivery(chatId, item.localId)) {
-        this.emit({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'running' });
-      }
-      const committed = await this.runQuery(
-        chatId,
-        item.message,
-        item.fork,
-        item.localId,
-        item.origin,
-        item.retryOfSeq,
-        item.jobTrigger,
-        item.hookTrigger,
-        item.goalTrigger,
-      );
-      if (committed) this.opts.onTurnCommitted?.(chatId);
-    }
+    return this.owed.parkedOnCredit(chatId);
   }
 
   /**
-   * Hand the chat's waiting messages to the agent at a tool boundary instead of
-   * leaving them for after the whole turn (spec/04 § Message delivery).
-   *
-   * Takes the leading run of plain messages from the queue, in order, and stops
-   * at the first turn that needs a run of its own (a fork, a job, a hook or goal
-   * resubmit), so nothing is delivered ahead of a turn that was queued before
-   * it. Each one is recorded in the transcript at this point and announced as
-   * delivered. Returns the text to put in front of the agent, or undefined when
-   * nothing was waiting.
+   * Take one message the server's queue pulled, into the running turn at a tool
+   * boundary instead of leaving it for after the whole turn (spec/04 § Message
+   * delivery). Recorded in the transcript here and announced as delivered; the
+   * text for the agent is returned, to go in front of it.
    */
-  private deliverQueuedAtBoundary(chatId: string): string | undefined {
-    const queue = this.turnQueues.get(chatId);
-    if (!queue || queue.length === 0) return undefined;
-    // Only a provider that declares steer takes input into a running turn;
-    // otherwise the queue waits for the turn to end (spec/02 § Provider adapters).
-    if (!modelHasCapability(this.chatState.get(chatId)?.model, 'steer')) return undefined;
-    const delivered: QueuedTurn[] = [];
-    while (queue.length > 0) {
-      const item = queue[0]!;
-      if (item.fork || item.jobTrigger || item.hookTrigger || item.goalTrigger || item.afterTurn)
-        break;
-      const content = persistedUserContent(item.message);
-      const drawn = this.isDrawnDelivery(chatId, item.localId);
-      if (drawn) {
-        // Already in the chat where it was said; delivered here, recorded once.
-        this.drawnDeliveries.delete(`${chatId}\u0000${item.localId}`);
-        this.opts.onDrawnTurnStarted?.(chatId, item.localId);
-      } else if (content !== null) {
-        try {
-          this.emitNotes(chatId, extractNotes(item.message));
-          // Same as the turn-opening message: lift the `[Attachments]` block into
-          // structured refs so the bubble shows the image, not the raw path text.
-          const [hydrated] = this.hydrateReplayAttachments(chatId, [
-            {
-              type: 'chat.message',
-              chatId,
-              role: 'user',
-              content,
-              seq: this.bumpSeq(chatId),
-              createdAt: this.opts.now(),
-              localId: item.localId,
-              midTurn: true,
-            },
-          ]);
-          this.emit(hydrated as ChatMessageEvent);
-        } catch (err) {
-          if (!(err instanceof HistoryWriteError)) throw err;
-          // Not recorded, so not delivered: it stays queued and runs as its own turn.
-          break;
-        }
-      }
-      queue.shift();
-      delivered.push(item);
-      if (!drawn) {
-        this.emit({
-          type: 'chat.dequeued',
+  private deliverMidTurn(req: SendInputOptions, message: string): string {
+    const { chatId, localId } = req;
+    const content = persistedUserContent(message);
+    const drawn = this.isDrawnDelivery(chatId, localId);
+    if (drawn) {
+      // Already in the chat where it was said; delivered here, recorded once.
+      this.owed.takeDrawn(chatId, localId);
+      this.opts.onDrawnTurnStarted?.(chatId, localId);
+    } else if (content !== null) {
+      this.emitNotes(chatId, extractNotes(message));
+      // Same as the turn-opening message: lift the `[Attachments]` block into
+      // structured refs so the bubble shows the image, not the raw path text.
+      const [hydrated] = this.hydrateReplayAttachments(chatId, [
+        {
+          type: 'chat.message',
           chatId,
-          localId: item.localId,
-          reason: 'running',
-          delivered: true,
-        });
-      }
-      if (item.origin !== 'machine') {
-        this.drainHadUserTurn.add(chatId);
-        this.unattendedTurns.delete(chatId);
-        this.goalTurns.delete(chatId);
-      }
+          role: 'user',
+          content,
+          seq: this.bumpSeq(chatId),
+          createdAt: this.opts.now(),
+          localId,
+          midTurn: true,
+        },
+      ]);
+      this.emit(hydrated as ChatMessageEvent);
     }
-    if (delivered.length === 0) return undefined;
-    this.persistPendingTurns(chatId);
-    return delivered
-      .map((item) =>
-        item.origin === 'machine'
-          ? `An automatic message arrived while you were working:\n\n${item.message}`
-          : `The user sent a message while you were working:\n\n${item.message}`,
-      )
-      .join('\n\n');
-  }
-
-  /**
-   * Drop every queued turn that came from another agent or the harness
-   * (`origin: 'machine'`), announcing each as cancelled. A user Stop ends the
-   * turn the user was watching; without this the drain starts the next queued
-   * machine turn (a delegate's report, a `send_to`) the instant the abort
-   * settles, and Stop looks like it did nothing. Turns the user queued
-   * themselves stay: they are deliberate, and `promoteInput` relies on them.
-   */
-  private dropQueuedMachineTurns(chatId: string): void {
-    const q = this.turnQueues.get(chatId);
-    if (!q?.some((it) => it.origin === 'machine')) return;
-    const kept: QueuedTurn[] = [];
-    for (const it of q) {
-      if (it.origin === 'machine')
-        this.emit({ type: 'chat.dequeued', chatId, localId: it.localId, reason: 'cancelled' });
-      else kept.push(it);
+    if (!drawn) {
+      this.emit({ type: 'chat.dequeued', chatId, localId, reason: 'running', delivered: true });
     }
-    this.turnQueues.set(chatId, kept);
-    this.persistPendingTurns(chatId);
+    if (req.origin !== 'machine') {
+      this.drainHadUserTurn.add(chatId);
+      this.unattendedTurns.delete(chatId);
+      this.goalTurns.delete(chatId);
+    }
+    return req.origin === 'machine'
+      ? `An automatic message arrived while you were working:\n\n${message}`
+      : `The user sent a message while you were working:\n\n${message}`;
   }
 
   /** True for a turn whose message is already in the chat (`deliverDrawn`) and has not started yet. */
   private isDrawnDelivery(chatId: string, localId: string | undefined): boolean {
-    return localId !== undefined && this.drawnDeliveries.has(`${chatId}\u0000${localId}`);
-  }
-
-  /** Append a turn to the chat's queue and announce it (`chat.queued`). */
-  private enqueueQueued(
-    chatId: string,
-    message: string,
-    localId: string,
-    fork: ForkRun | undefined,
-    origin: TurnOrigin | undefined,
-    retryOfSeq: number | undefined,
-    jobTrigger: boolean | undefined,
-    hookTrigger: HookTriggerInfo | undefined,
-    goalTrigger: GoalTriggerInfo | undefined,
-    typed: { text: string; compose?: (text: string) => string },
-    afterTurn?: boolean,
-  ): void {
-    const q = this.turnQueues.get(chatId) ?? [];
-    const queueSeq = (this.queueSeqCounter.get(chatId) ?? 0) + 1;
-    this.queueSeqCounter.set(chatId, queueSeq);
-    q.push({
-      message,
-      queuedAt: this.opts.now(),
-      localId,
-      queueSeq,
-      text: typed.text,
-      ...(typed.compose ? { compose: typed.compose } : {}),
-      ...(fork ? { fork } : {}),
-      ...(origin ? { origin } : {}),
-      ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
-      ...(jobTrigger ? { jobTrigger } : {}),
-      ...(hookTrigger ? { hookTrigger } : {}),
-      ...(goalTrigger ? { goalTrigger } : {}),
-      ...(afterTurn ? { afterTurn } : {}),
-    });
-    this.turnQueues.set(chatId, q);
-    this.ensureQueuedStallSweep();
-    this.persistPendingTurns(chatId);
-    // Already in the chat where it was said: a pending chip at the bottom would draw it twice.
-    if (this.isDrawnDelivery(chatId, localId)) return;
-    this.emit({
-      type: 'chat.queued',
-      chatId,
-      localId,
-      message: typed.text,
-      queueSeq,
-      ...(fork || jobTrigger || hookTrigger || goalTrigger || afterTurn ? { ownTurn: true } : {}),
-    });
+    return this.owed.isDrawn(chatId, localId);
   }
 
   /**
-   * Mirror "what this chat still owes the agent" — the running turn plus its
-   * queue — to meta.json, so a host that is killed mid-turn leaves a record of
+   * Mirror "what this chat still owes the agent" — the running turn and the
+   * one owed — to meta.json, so a host that is killed mid-turn leaves a record of
    * exactly what died. `hydrate` re-sends it (see `resumeInterruptedTurns`).
    *
    * Called whenever the pump's contents change. Cheap enough to do eagerly: the
@@ -8822,49 +7956,31 @@ export class Daemon {
    * A chat whose meta.json is gone (deleted mid-turn) has nothing to record and
    * nothing to resume, so a missing file is not an error here.
    */
-  private persistPendingTurns(chatId: string): void {
+  private persistPendingTurn(chatId: string): void {
     const running = this.runningTurn.get(chatId);
-    const parked = this.parkedTurns.get(chatId);
-    const queued = this.turnQueues.get(chatId) ?? [];
-    const resumeOwed = this.resumeOwed.get(chatId);
-    // A parked turn is not running (its attempt already failed) and not queued
-    // (nothing is pumping it), but it is still owed. Persist it in the same
-    // list so a restart mid-park resumes it instead of forgetting it.
-    const pendingTurns: PendingTurn[] = [
-      ...(running ? [running] : []),
-      ...(parked ? [parked] : []),
-      ...(resumeOwed && !running && !parked && !queued.some((q) => q.localId === resumeOwed.localId)
-        ? [resumeOwed]
-        : []),
-      // Only what a restart needs to re-send the turn. A queued turn's typed
-      // text and prompt builder are live-editing state (spec/04 ## Message
-      // queueing § Edit): an edit rewrites `message` itself, so the persisted
-      // prompt is always the current one.
-      ...queued.map(
-        (q): PendingTurn => ({
-          message: q.message,
-          localId: q.localId,
-          ...(q.fork ? { fork: q.fork } : {}),
-          ...(q.origin ? { origin: q.origin } : {}),
-          ...(q.retryOfSeq !== undefined ? { retryOfSeq: q.retryOfSeq } : {}),
-          ...(q.jobTrigger ? { jobTrigger: q.jobTrigger } : {}),
-        }),
-      ),
-    ];
+    const parked = this.owed.parked(chatId);
+    const resumeOwed = this.owed.headOwedTurn(chatId);
+    // A parked turn IS the running one waiting to go round again, so one write
+    // moves the turn from running to owed. A restart finds it here.
+    const turn = parked ?? running ?? resumeOwed;
     if (!this.opts.metaStore.read(chatId)) return;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      // A fork's `fromSessionId` stays out of meta: a host rolled back to an
-      // older build reads meta strictly and would refuse the key. A queued
-      // fork turn resumed after a restart forks from the branch's own session.
-      // It can be stored once hosts older than this build are unsupported.
-      pendingTurns: pendingTurns.map((t) =>
-        (t.fork as ForkRun | undefined)?.fromSessionId === undefined
-          ? t
-          : { ...t, fork: { throughNativeId: t.fork!.throughNativeId } },
-      ),
-      updatedAt: this.opts.now(),
-    }));
+    this.opts.metaStore.update(chatId, (m) => {
+      const { pendingTurn: _prev, ...rest } = m;
+      return {
+        ...rest,
+        // A fork's `fromSessionId` stays out of meta: a host rolled back to an
+        // older build reads meta strictly and would refuse the key.
+        ...(turn
+          ? {
+              pendingTurn:
+                (turn.fork as ForkRun | undefined)?.fromSessionId === undefined
+                  ? turn
+                  : { ...turn, fork: { throughNativeId: turn.fork!.throughNativeId } },
+            }
+          : {}),
+        updatedAt: this.opts.now(),
+      };
+    });
   }
 
   /**
@@ -8890,14 +8006,11 @@ export class Daemon {
   }
 
   /**
-   * WHY this chat is blocked, in figures — the structured account of a limit
-   * that the surfaces render instead of the provider's sentence (spec/12).
-   *
-   * Set on both limit paths, because what differs between them is only whether
-   * a resume was scheduled: a limit nobody parked is still a limit, and gating
-   * this on a resume time is what left that case with nothing to show.
+   * The limit a turn met, in figures — the structured account of it that the
+   * surfaces render instead of the provider's sentence (spec/12). Built for
+   * every limit, parked on a timer or not: a limit nobody scheduled is still one.
    */
-  private setLimitBlock(
+  private limitMet(
     chatId: string,
     errMsg: string,
     limit: LimitFacts | undefined,
@@ -8907,21 +8020,17 @@ export class Daemon {
      * which falls back to a made-up minute when nothing stated anything.
      */
     statedResetsAt: number | undefined,
-  ): void {
+  ): TurnLimit {
     const ranOn = this.runningOnAccount.get(chatId);
     const info = this.opts.accountLimitInfo?.(ranOn);
     // The probe's reset is preferred over the one the failure states: it is the
-    // window's own figure, and the failure names whichever window Claude Code
-    // felt like mentioning. `stated` also drops a non-positive value: nobody's
-    // window resets at epoch 0, so a 0 that reached this far (from either
-    // source) is treated the same as no reset stated, not as a real one — the
-    // `??` chain below only skips null/undefined, and a 0 would otherwise
-    // survive it and render as a ~56-year-old countdown.
+    // window's own figure. A non-positive value is no reset at all: nobody's
+    // window resets at epoch 0, and it would render as a ~56-year-old countdown.
     const stated = (v: number | undefined): number | undefined =>
       v !== undefined && v > 0 ? v : undefined;
     const resetsAt = stated(info?.resetsAt) ?? stated(limit?.resetsAt) ?? stated(statedResetsAt);
     const routing = this.opts.accountRouting?.(this.chatState.get(chatId)?.model);
-    this.limitBlocks.set(chatId, {
+    return {
       ...(routing !== undefined ? { routing } : {}),
       ...(ranOn !== undefined ? { accountId: ranOn } : {}),
       ...(info?.label !== undefined ? { accountLabel: info.label } : {}),
@@ -8930,10 +8039,8 @@ export class Daemon {
       ...(resetsAt !== undefined ? { resetsAt } : {}),
       ...(info?.overageBlocked !== undefined ? { overageBlocked: info.overageBlocked } : {}),
       ...(info?.overageReason !== undefined ? { overageReason: info.overageReason } : {}),
-      // The provider's sentence, kept where a diagnosis needs it and nowhere a
-      // reader is shown it as the failure.
-      raw: errMsg.slice(0, 300),
-    });
+      message: errMsg,
+    };
   }
 
   /**
@@ -8953,29 +8060,29 @@ export class Daemon {
     retryOfSeq: number | undefined,
     waitingFor: 'credit' | 'retry',
     limitNext?: LimitNext,
-    /** For a credit wait, the limit the turn met (`limitHold`). */
+    /** For a credit wait, the limit the turn met. */
     limit?: TurnLimit,
+    /** When the park's timer releases it, if one is armed. */
+    resumeAt?: number,
   ): void {
     // spec/09 § Whose turn it was — a park is the SAME turn waiting to go round
     // again, so it keeps the origin it already had. Read off chat state, which
     // still holds the origin of the turn that just failed.
     const origin = this.chatState.get(chatId)?.turnOrigin;
-    this.parkedTurns.set(chatId, {
-      message,
-      ...(localId !== undefined ? { localId } : {}),
-      ...(origin && origin !== 'user' ? { origin } : {}),
-      ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+    this.owed.park(
+      chatId,
       waitingFor,
-      ...(limitNext !== undefined ? { limitNext } : {}),
-      ...(limit !== undefined ? { limit } : {}),
-    });
-    this.persistPendingTurns(chatId);
-  }
-
-  /** The park is over — the turn is about to be re-sent, or has been dropped. */
-  private unparkTurn(chatId: string): void {
-    if (!this.parkedTurns.delete(chatId)) return;
-    this.persistPendingTurns(chatId);
+      {
+        message,
+        ...(localId !== undefined ? { localId } : {}),
+        ...(origin && origin !== 'user' ? { origin } : {}),
+        ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+        waitingFor,
+        ...(limitNext !== undefined ? { limitNext } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      },
+      resumeAt,
+    );
   }
 
   /** Retry ladder for a chat: a delegated child gets a longer one. */
@@ -9010,21 +8117,35 @@ export class Daemon {
      */
     retryOfSeq: number | undefined,
   ): void {
-    const attempt = (this.sdkRetryCount.get(chatId) ?? 0) + 1;
+    // A 529 backs off from 5 s, doubling to a 60 s cap, and is retried for as
+    // long as the provider stays overloaded; every other transient error is on
+    // the 10 s / 30 s / 90 s ladder (a delegated child's is longer) with a hard
+    // ceiling (spec/12 § Transient errors).
+    const overloaded = isOverloadedError(errMsg);
     const ladder = this.sdkRetryLadder(chatId);
-    if (attempt > ladder.length) {
+    const attempt = (overloaded ? this.overloadRetryCount : this.sdkRetryCount).get(chatId) ?? 0;
+    if (!overloaded && attempt + 1 > ladder.length) {
       this.opts.logger.error(
-        { chatId, attempt, err: errMsg },
+        { chatId, attempt: attempt + 1, err: errMsg },
         'sdk error: retries exhausted, leaving the chat errored',
       );
       return;
     }
-    this.sdkRetryCount.set(chatId, attempt);
-    this.parkTurn(chatId, prompt, undefined, retryOfSeq, 'retry');
-    const delayMs = ladder[attempt - 1] ?? 0;
-    this.opts.logger.warn({ chatId, attempt, delayMs, err: errMsg }, 'sdk error: scheduling retry');
+    const next = attempt + 1;
+    (overloaded ? this.overloadRetryCount : this.sdkRetryCount).set(chatId, next);
+    const delayMs = overloaded ? overloadBackoffMs(next, 5_000, 60_000) : (ladder[next - 1] ?? 0);
+    this.owed.park(
+      chatId,
+      'retry',
+      this.retryPark(chatId, prompt, retryOfSeq),
+      this.opts.now() + delayMs,
+    );
+    this.opts.logger.warn(
+      { chatId, attempt: next, delayMs, overloaded, err: errMsg },
+      'sdk error: scheduling retry',
+    );
     const sub = this.chatState.get(chatId)?.subagent;
-    if (sub && attempt === 1) {
+    if (sub && next === 1) {
       this.deliverToParent(
         sub.parentChatId,
         formatAgentReturn(
@@ -9034,14 +8155,31 @@ export class Daemon {
         ),
       );
     }
+    const notice = overloaded
+      ? `Provider overloaded, retrying (attempt ${next})`
+      : `Provider error, retrying (attempt ${next} of ${ladder.length})`;
     const existing = this.sdkRetryTimers.get(chatId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.sdkRetryTimers.delete(chatId);
-      this.resendRetriedTurn(chatId, prompt, `sdk-retry-${chatId}-${attempt}`, retryOfSeq);
+      this.resendRetriedTurn(chatId, `sdk-retry-${chatId}-${next}`, notice);
     }, delayMs);
     timer.unref?.();
     this.sdkRetryTimers.set(chatId, timer);
+    this.emitState(chatId);
+  }
+
+  /** The owed record of a turn waiting out a retry. */
+  private retryPark(chatId: string, message: string, retryOfSeq: number | undefined): PendingTurn {
+    // spec/09 § Whose turn it was — a park is the SAME turn waiting to go round
+    // again, so it keeps the origin it already had.
+    const origin = this.chatState.get(chatId)?.turnOrigin;
+    return {
+      message,
+      ...(origin && origin !== 'user' ? { origin } : {}),
+      ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+      waitingFor: 'retry',
+    };
   }
 
   /**
@@ -9080,112 +8218,39 @@ export class Daemon {
     }
   }
 
-  private resendRetriedTurn(
-    chatId: string,
-    prompt: string,
-    localIdPrefix: string,
-    retryOfSeq: number | undefined,
-  ): void {
-    this.unparkTurn(chatId);
-    // A turn that arrived while we were waiting has already revived the
-    // chat, and a stop or delete means nobody wants this one any more.
-    const cur = this.chatState.get(chatId);
-    if (!cur || cur.activity !== 'errored') return;
+  private resendRetriedTurn(chatId: string, localIdPrefix: string, notice: string): void {
+    const parked = this.owed.parked(chatId);
+    // A turn that arrived while we were waiting has already settled the park,
+    // and a stop or delete means nobody wants this one any more.
+    if (parked?.waitingFor !== 'retry' || !this.chatState.get(chatId)) return;
+    this.owed.unpark(chatId);
+    // Each attempt is shown in the chat; the message itself is not recorded again.
+    this.recordNotice(chatId, notice);
     // A FRESH localId per attempt, never the original turn's: (chatId,
     // localId) is the idempotency key, so re-sending under the failed turn's
-    // id is silently deduped and the retry never happens. That made the
-    // second and third rungs of the ladder unreachable.
-    const input = this.owedTurnInput(chatId, prompt, retryOfSeq, 'error');
-    void this.sendInput({
+    // id is silently deduped and the retry never happens.
+    this.refuseVisibly(
       chatId,
-      message: input.message,
-      localId: `${localIdPrefix}-${this.opts.now()}`,
-      // spec/09 § Whose turn it was — a retry is the same turn, so it settles
-      // as whatever it was. A user turn that had to go round the error ladder
-      // still notifies once; a wake tick that did still says nothing.
-      ...(cur.turnOrigin ? { origin: cur.turnOrigin } : {}),
-      // The fresh localId above is what makes the host RUN this rung at
-      // all; this is what stops every surface drawing a re-sent prompt as a
-      // second message.
-      ...(input.deliverDrawn !== undefined ? { deliverDrawn: input.deliverDrawn } : {}),
-    }).catch((err: unknown) => {
-      this.opts.logger.error({ chatId, err }, 'sdk error: retry could not be sent');
-    });
+      this.owed.settle(chatId, {
+        refused: true,
+        prompt: parked.message,
+        localId: `${localIdPrefix}-${this.opts.now()}`,
+        ...(parked.retryOfSeq !== undefined ? { anchorSeq: parked.retryOfSeq } : {}),
+        // spec/09 § Whose turn it was — a retry is the same turn, so it settles
+        // as whatever it was.
+        ...(parked.origin ? { origin: parked.origin } : {}),
+      }),
+    );
   }
 
   /**
-   * Cancel a still-pending queued turn (spec/04 ## Message queueing) — the user
-   * removed a queued message before it ran. No-op if it already started running
-   * (stop it with `stopChat` instead) or never existed. Echoes
-   * `chat.dequeued{ reason: 'cancelled' }`.
+   * Interrupt the running turn so the server's queue starts handing over now
+   * (spec/04 ## Message queueing — the "I meant this instead, stop what you're
+   * doing" control, and a message stalled behind a tool call that never returns).
+   * The queue keeps its order; this only ends the turn in the way.
    */
-  unqueueInput(chatId: string, localId: string): void {
-    const q = this.turnQueues.get(chatId);
-    if (!q) return;
-    const idx = q.findIndex((it) => it.localId === localId);
-    if (idx < 0) return;
-    q.splice(idx, 1);
-    this.persistPendingTurns(chatId);
-    this.emit({ type: 'chat.dequeued', chatId, localId, reason: 'cancelled' });
-  }
-
-  /**
-   * Replace the typed text of a still-pending queued turn (spec/04 ## Message
-   * queueing § Edit). The turn keeps its place, its attachments and whatever
-   * was folded around the typed text when it was accepted; `chat.queued` is
-   * re-announced with the same `localId` + `queueSeq`. A no-op if the turn
-   * already started or never existed — an edit never runs as a new turn.
-   */
-  editQueuedInput(chatId: string, localId: string, text: string): void {
-    const item = this.turnQueues.get(chatId)?.find((it) => it.localId === localId);
-    if (!item) return;
-    if (!item.compose) {
-      // NO FALLBACK: swapping the whole prompt would drop what the host
-      // folded around the typed text, so say so rather than guess.
-      this.opts.logger.warn(
-        { chatId, localId },
-        'queued turn cannot be edited: its typed text is not separable from its prompt',
-      );
-      return;
-    }
-    item.message = item.compose(text);
-    item.text = text;
-    this.persistPendingTurns(chatId);
-    this.emit({
-      type: 'chat.queued',
-      chatId,
-      localId,
-      message: text,
-      queueSeq: item.queueSeq,
-      ...(item.fork || item.jobTrigger || item.hookTrigger || item.goalTrigger || item.afterTurn
-        ? { ownTurn: true }
-        : {}),
-    });
-  }
-
-  /**
-   * Promote a still-pending queued turn (spec/04 ## Message queueing — the "I
-   * meant this instead, stop what you're doing" control): interrupts the
-   * in-flight turn so the queue starts draining NOW instead of waiting for it
-   * to finish naturally. It does NOT reorder the queue — turns queued above
-   * the promoted one are already scheduled to run sooner and stay there;
-   * pushing one turn pushes everything queued above it too, rather than
-   * shoving those turns behind the one that was clicked. Turns queued below
-   * it are unaffected — they were already behind it.
-   *
-   * NO FALLBACK: if `localId` isn't a still-pending queued turn, this is a
-   * complete no-op — it never interrupts the running turn "anyway", which would
-   * be a destructive surprise with nothing promoted to show for it.
-   */
-  async promoteInput(chatId: string, localId: string): Promise<void> {
-    const q = this.turnQueues.get(chatId);
-    if (!q) return;
-    const idx = q.findIndex((it) => it.localId === localId);
-    if (idx < 0) return;
+  async promoteInput(chatId: string): Promise<void> {
     if (this.refuseUnlessCapable(chatId, 'interrupt')) return;
-    // Interrupting closes the SDK query; the pump's drainQueue then picks up
-    // the queue head — already the promoted turn, or whatever was already
-    // scheduled ahead of it.
     this.promoteStopPending.add(chatId);
     try {
       await this.stopChat(chatId);
@@ -9296,28 +8361,13 @@ export class Daemon {
    */
   private cancelRetryOnStop(chatId: string): boolean {
     const retryTimer = this.sdkRetryTimers.get(chatId);
-    const overloadTimer =
-      this.resumeKindMap.get(chatId) === 'overloaded'
-        ? this.rateLimitTimers.get(chatId)
-        : undefined;
-    if (retryTimer === undefined && overloadTimer === undefined) return false;
-    if (retryTimer !== undefined) clearTimeout(retryTimer);
+    if (retryTimer === undefined) return false;
+    clearTimeout(retryTimer);
     this.sdkRetryTimers.delete(chatId);
     this.sdkRetryCount.delete(chatId);
-    if (overloadTimer !== undefined) {
-      clearTimeout(overloadTimer);
-      this.rateLimitTimers.delete(chatId);
-      this.rateLimitPendingTurns.delete(chatId);
-      this.rateLimitResumingAt.delete(chatId);
-      this.resumeKindMap.delete(chatId);
-      this.limitNext.delete(chatId);
-      this.limitHolds.delete(chatId);
-    }
     this.overloadRetryCount.delete(chatId);
-    this.parkedTurns.delete(chatId);
-    this.persistPendingTurns(chatId);
-    const state = this.chatState.get(chatId);
-    if (state) state.turnRetrying = false;
+    this.owed.unpark(chatId);
+    this.persistPendingTurn(chatId);
     this.opts.logger.info({ chatId }, 'stop: cancelled the retry a failed turn was waiting on');
     this.emitState(chatId);
     return true;
@@ -10298,9 +9348,6 @@ export class Daemon {
     for (const b of meta?.branches ?? []) {
       if (b.branchId !== meta?.activeBranchId) this.stopBranch(chatId, b.branchId);
     }
-    // Before the abort, so the drain that follows it finds nothing from another
-    // agent to start.
-    this.dropQueuedMachineTurns(chatId);
     await this.stopChat(chatId);
   }
 
@@ -10496,7 +9543,7 @@ export class Daemon {
     const anotherBranchStillRunning = [...this.sideBranchAborters.keys()].some((branchKey) =>
       branchKey.startsWith(`${chatId}:`),
     );
-    if (!this.runs.has(chatId) && !anotherBranchStillRunning && !this.hasQueuedTurns(chatId)) {
+    if (!this.runs.has(chatId) && !anotherBranchStillRunning) {
       this.closeBrowserWork(chatId);
     }
     if (branch && !branch.name) this.maybeGenerateBranchName(chatId, branchId, prompt);
@@ -11142,7 +10189,7 @@ export class Daemon {
       this.runs.delete(chatId);
       this.runningTurn.delete(chatId);
       this.toolsInFlight.delete(chatId);
-      this.persistPendingTurns(chatId);
+      this.persistPendingTurn(chatId);
       const turnOpen = this.chatLog.currentTurnId(chatId) !== undefined;
       const message = `The turn could not be started: ${reason}`;
       this.failPreflight(chatId, 'sdk_error', message);
@@ -11185,9 +10232,7 @@ export class Daemon {
     // before it.
     // A turn already in the record that the provider never received is
     // delivered now under the entry it already has (`deliverDrawn`).
-    const drawnKey = localId !== undefined ? `${chatId}\u0000${localId}` : undefined;
-    const deliverDrawn = drawnKey !== undefined ? this.drawnDeliveries.get(drawnKey) : undefined;
-    if (drawnKey !== undefined) this.drawnDeliveries.delete(drawnKey);
+    const deliverDrawn = this.owed.takeDrawn(chatId, localId);
     let turnAnchorSeq: number | undefined = deliverDrawn ?? retryOfSeq;
     /* v8 ignore next 3 -- defensive invariant only: every path into runQuery (runTurnsFrom / drainQueue) is serialized behind the synchronous `pumping` add/check with no `await` in between, so a second runQuery for the same chatId can never observe an existing aborter. Unreachable via the public API. */
     if (this.aborters.has(chatId)) {
@@ -11283,10 +10328,11 @@ export class Daemon {
     // restart cut it off) writes every event to an inactive branch and the
     // surfaces' replay of the active one stops dead. A queued fork is the one
     // legitimate reason for the two to differ. NO FALLBACK: say so, loudly.
+    if (fork) this.forkWaiting.delete(chatId);
     if (!fork) {
       const activeBranch = this.opts.metaStore.read(chatId)?.activeBranchId;
       const writingTo = this.branchIdFor(chatId);
-      const forkQueued = (this.turnQueues.get(chatId) ?? []).some((q) => q.fork !== undefined);
+      const forkQueued = this.forkWaiting.has(chatId);
       const meta = this.opts.metaStore.read(chatId);
       const activeEntry = meta?.branches?.find((b) => b.branchId === activeBranch);
       const writingEntry = meta?.branches?.find((b) => b.branchId === writingTo);
@@ -11475,10 +10521,9 @@ export class Daemon {
       // A reattached turn is still running on the account it was started on,
       // whatever the host resolves to now: a refusal has to be blamed there.
       const carriedOn =
-        this.durableAttach.has(chatId) && this.durableAttach.get(chatId)?.localId === localId
-          ? this.durableAccount.get(chatId)
+        localId !== undefined && this.opts.durableTurns
+          ? survivingTurn(this.opts.durableTurns, chatId, localId)?.accountId
           : undefined;
-      this.durableAccount.delete(chatId);
       if (carriedOn !== undefined) this.runningOnAccount.set(chatId, carriedOn);
       else if (oauth.accountId === undefined) this.runningOnAccount.delete(chatId);
       else this.runningOnAccount.set(chatId, oauth.accountId);
@@ -11497,11 +10542,6 @@ export class Daemon {
     // queued the event path via the aborter).
     if (abortController.signal.aborted) {
       this.aborters.delete(chatId);
-      // Same rule as the aborted branch in the catch below: a stop that landed
-      // with turns still queued (a promote fired while this turn was still
-      // resolving its credential) is mid-drain, not the end of it. Hold
-      // `running` so the drain reports one settle at its true end.
-      if (this.hasQueuedTurns(chatId)) return false;
       this.chatState.setActivity(chatId, 'idle');
       this.emitState(chatId);
       return false;
@@ -11514,6 +10554,7 @@ export class Daemon {
       const refusal = { code: oauth.code, message: oauth.reason };
       this.emit({ type: 'chat.error', chatId, error: refusal, seq: OUT_OF_BAND_SEQ });
       this.recordRefusedTurn(chatId, refusal);
+      this.refused.set(chatId, refusal);
       this.chatState.setActivity(chatId, 'idle');
       this.emitState(chatId);
       return false;
@@ -11549,7 +10590,7 @@ export class Daemon {
         },
         seq: OUT_OF_BAND_SEQ,
       });
-      this.recordRefusedTurn(chatId, {
+      const signedOut = {
         code: ChatErrorCode.parse(
           providerDescriptor(harnessOfModel(state.model)).loginRequiredCode,
         ),
@@ -11557,7 +10598,9 @@ export class Daemon {
           this.opts.hostId,
           oauth.reason,
         ),
-      });
+      };
+      this.recordRefusedTurn(chatId, signedOut);
+      this.refused.set(chatId, signedOut);
       this.chatState.setActivity(chatId, 'idle');
       this.emitState(chatId);
       return false;
@@ -11587,11 +10630,6 @@ export class Daemon {
       clearTimeout(rlTimer);
       this.rateLimitTimers.delete(chatId);
     }
-    this.rateLimitResumingAt.delete(chatId);
-    this.limitBlocks.delete(chatId);
-    this.clearLimitWait(chatId);
-    this.resumeKindMap.delete(chatId);
-    this.rateLimitPendingTurns.delete(chatId);
 
     // spec/09 § Whose turn it was. Stamped as the turn goes running and left
     // standing when it settles, because the frame the server acts on is the
@@ -11615,7 +10653,6 @@ export class Daemon {
     // completion like any other, and a promoted turn that starts because the
     // one before it was stopped is a completion in its own right too.
     state.turnStopped = false;
-    state.turnRetrying = false;
     // spec/09 § What the message says. The closing text describes ONE settled
     // turn, so it is cleared here for the same reason `turnStopped` is: without
     // this, a turn that ends on a tool call — or that is stopped, or that dies
@@ -11630,9 +10667,7 @@ export class Daemon {
     // like a fresh one.
     const assistantSeqBeforeTurn = lastAssistantMessage(state)?.seq ?? -1;
 
-    // The re-run (if any) has begun: from here activity itself says it is working.
-    this.failoverRerunPending.delete(chatId);
-    this.clearInterrupted(chatId);
+    this.owed.clearInterrupted(chatId);
     this.chatState.setActivity(chatId, 'running');
     // A turn is starting, so a goal held by an earlier stop is live again.
     if (
@@ -11668,7 +10703,7 @@ export class Daemon {
     // loudly; from here on the turn can be killed halfway through with no trace,
     // and this is the trace. Cleared in the `finally` below, so it only survives
     // a host that never got to run one — which is every deploy.
-    this.resumeOwed.delete(chatId);
+    this.owed.turnStarted(chatId);
     this.runningTurn.set(chatId, {
       message: prompt,
       ...(localId !== undefined ? { localId } : {}),
@@ -11685,7 +10720,7 @@ export class Daemon {
       // happened to die mid-turn (spec/14 § Job trigger turn).
       ...(jobTrigger ? { jobTrigger } : {}),
     });
-    this.persistPendingTurns(chatId);
+    this.persistPendingTurn(chatId);
 
     // The user turn is a `chat.message` like any other (spec/03 § Session
     // events: `{chatId, role, content, seq}`), so it is emitted HERE, live, at
@@ -11711,12 +10746,18 @@ export class Daemon {
     // SDK never lands in the transcript, so it must not consume a seq either.
     // spec/04 § History — the turn opens in the chat's own history log before
     // anything it produces is written there.
-    const turnId = randomUUID();
+    // A turn whose runner survived the restart is still the log's open turn:
+    // it carries on under that turn's id and writes no second start.
+    const carriedTurn =
+      localId !== undefined &&
+      this.opts.durableTurns !== undefined &&
+      survivingTurn(this.opts.durableTurns, chatId, localId) !== undefined
+        ? this.chatLog.openTurns(chatId).at(-1)
+        : undefined;
+    const turnId = carriedTurn?.turnId ?? randomUUID();
     const turnStartedAt = this.opts.now();
     let turnOutcome: TurnOutcome = 'failed';
     let turnError: { code: ChatErrorCode; message: string } | undefined;
-    /** The turn ended on a limit and is owed: said on its end as a fact (`chat.turn_ended.limit`). */
-    let turnLimit: TurnLimit | undefined;
     this.branchIds.delete(chatId);
     // This turn opens a new track (fork/side thread): it is that track's OWN
     // inaugural turn, so it belongs to `activeBranchId` directly — `forkChat`/
@@ -11733,15 +10774,16 @@ export class Daemon {
     if (fork) this.runningForks.set(chatId, fork);
     this.chatLog.beginTurn(chatId, turnId);
     try {
-      this.logRecord(chatId, {
-        k: 'turn.start',
-        harness: this.harnessOf(chatId),
-        model: state.model ?? null,
-        ...(state.sessionId ? { sessionId: state.sessionId } : {}),
-        origin: origin ?? 'user',
-        ...(localId !== undefined ? { localId } : {}),
-        ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
-      });
+      if (carriedTurn === undefined)
+        this.logRecord(chatId, {
+          k: 'turn.start',
+          harness: this.harnessOf(chatId),
+          model: state.model ?? null,
+          ...(state.sessionId ? { sessionId: state.sessionId } : {}),
+          origin: origin ?? 'user',
+          ...(localId !== undefined ? { localId } : {}),
+          ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+        });
     } catch (err) {
       if (!(err instanceof HistoryWriteError)) throw err;
       this.abandonTurnOnHistoryFailure(chatId, err);
@@ -11762,8 +10804,9 @@ export class Daemon {
     // still running, so its prompt already has a bubble: nothing is re-recorded.
     const reattachesDrawnTurn =
       retryOfSeq !== undefined &&
-      this.durableAttach.has(chatId) &&
-      this.durableAttach.get(chatId)?.localId === localId;
+      localId !== undefined &&
+      this.opts.durableTurns !== undefined &&
+      survivingTurn(this.opts.durableTurns, chatId, localId) !== undefined;
     // Already drawn, never received: delivered now, recorded once.
     const deliversDrawnTurn = !reattachesDrawnTurn && deliverDrawn !== undefined;
     // The session this turn resumes: a fork's is the one its kept entry was
@@ -11841,7 +10884,7 @@ export class Daemon {
         const running = this.runningTurn.get(chatId);
         if (running !== undefined) {
           this.runningTurn.set(chatId, { ...running, retryOfSeq: raw.seq });
-          this.persistPendingTurns(chatId);
+          this.persistPendingTurn(chatId);
         }
       }
     }
@@ -11980,15 +11023,20 @@ export class Daemon {
           req.decisionReason,
         ),
       onToolBoundary: async () => {
-        // What the server holds joins the host's own queue behind this turn, then
-        // the whole queue is handed over in order.
-        // The server let go of each message as it answered, so one this host
-        // cannot take (an attachment that is not on disk, say) is refused by
-        // name and the rest still go through: a throw here would lose them all
-        // without a word.
+        // The server's queue hands over what is waiting for this chat, in order, into
+        // the running turn. Only a provider that takes input mid-turn is asked;
+        // otherwise the queue waits for the turn to end (spec/02 § Provider adapters).
+        if (!modelHasCapability(this.chatState.get(chatId)?.model, 'steer')) return undefined;
+        // The server let go of each message as it answered, so one this host cannot
+        // take (an attachment that is not on disk, say) is refused by name and the
+        // rest still go through: a throw here would lose them all without a word.
+        const delivered: string[] = [];
         for (const waiting of (await this.opts.pullQueued?.(chatId)) ?? []) {
           try {
-            await this.sendInput(chatInputToSendOptions(waiting));
+            await this.sendInput({
+              ...chatInputToSendOptions(waiting),
+              deliver: (text) => delivered.push(text),
+            });
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             this.opts.logger.error(
@@ -12007,7 +11055,7 @@ export class Daemon {
             });
           }
         }
-        return this.deliverQueuedAtBoundary(chatId);
+        return delivered.length > 0 ? delivered.join('\n\n') : undefined;
       },
       // Per-host harness config (Task 3): system prompt and skill list overrides.
       ...(this.harnessConfig.systemPrompt ? { systemPrompt: this.harnessConfig.systemPrompt } : {}),
@@ -12131,26 +11179,11 @@ export class Daemon {
         // next one starts from the first backoff step rather than inheriting
         // an old chat's exhausted budget.
         this.sdkRetryCount.delete(chatId);
-        this.sessionAbortCount.delete(chatId);
         // A turn that got through owes nothing to the accounts it was bounced
         // between: the next turn starts with every account eligible again.
         this.failoverTriedAccounts.delete(chatId);
         this.anyAccountChats.delete(chatId);
-        this.unparkTurn(chatId);
-        // spec/04 § Message queueing — a turn that settles with more turns still
-        // queued behind it has NOT finished the chat's work: `drainQueue` starts
-        // the next one on the very next tick. Reporting `idle` here and `running`
-        // again a moment later is a lie the whole system acts on — the server's
-        // Manager watch loop reads the running → idle edge as "finished its turn"
-        // (spec/06 § The watch loop) and pages the user to go and look at a chat
-        // that is still working, and every surface's badge blinks "done"
-        // mid-queue. The chat holds `running` until the queue is empty. An auth
-        // refusal, a rate-limit park and `awaiting-permission` are NOT gated:
-        // they settle for reasons the queue cannot fix, so they stay exactly as
-        // they were. A stop IS gated, on the same condition — see the aborted
-        // branches: a promote stops the turn precisely BECAUSE there is a
-        // queued turn waiting to run.
-        if (this.hasQueuedTurns(chatId)) return true;
+        this.owed.unpark(chatId);
         // The drain is over, so this frame reports the whole drain ending. If the
         // user sent anything into it they are waiting on it, whatever the last
         // turn happened to be (spec/09 § Whose turn it was).
@@ -12210,24 +11243,6 @@ export class Daemon {
         // UI). spec/13 + spec/17: `patch stop` = clean termination.
         if (abortController.signal.aborted) {
           turnOutcome = 'stopped';
-          // ...but a stop with turns still QUEUED is not the end of the chat's
-          // work, it is the middle of it. `promoteInput` stops the in-flight
-          // turn precisely BECAUSE there is a queued turn waiting to run (the
-          // up-arrow, and the head-of-queue 30 s auto-interrupt), so the queue
-          // is exactly what resolves this stop: `drainQueue` starts the
-          // promoted turn on the very next tick. Reporting `idle` here emitted
-          // a running -> idle edge indistinguishable from a real finish, and
-          // sending a second message into a working chat pushed a "<chat>
-          // finished" notification for a chat that went straight back to
-          // `running`. Hold `running` across the interrupted drain like the
-          // settled-turn path does, so the drain produces ONE settling frame at
-          // its true end. `chat.stopped{user-stop}` is emitted independently
-          // (see `announceStopped`), so the surface still labels the
-          // interrupted turn, and `runTurnsFrom`'s finally still settles a chat
-          // whose queue is abandoned. A BARE stop — nothing queued — is
-          // unchanged: it has no turn to hand `running` on to and the composer
-          // must reopen.
-          if (this.hasQueuedTurns(chatId)) return false;
           // spec/04 § Goals — a bare stop skips the evaluation, so the goal
           // stays set but nothing drives it: show it as paused.
           if (state.goalProgress)
@@ -12238,32 +11253,20 @@ export class Daemon {
         }
         const errMsg = (err as Error).message ?? String(err);
         turnError = { code: 'sdk_error', message: errMsg };
-        // A turn that died because the host slept under it did not fail:
-        // it is owed again once the host is properly awake, and none of the
-        // retry budgets below are spent on it.
+        // A turn that died because the host slept under it did not fail: it was cut
+        // off, and none of the retry budgets below are spent on it.
         this.opts.sleepWatch?.check();
         const sleptThrough =
           /went to sleep/i.test(errMsg) || this.opts.sleepWatch?.sleptSince(turnStartedAt) === true;
         if (sleptThrough) {
-          // Not reported as an error: nothing is wrong with the turn. It goes
-          // round again at once, the wake gate at the top of the next attempt
-          // holds it (visibly) until the host is fully awake, and the
-          // re-send folds onto the turn's own bubble.
           this.opts.logger.warn(
             { chatId, errMsg },
-            'turn died while the host slept — re-sending it, held until the host is fully awake',
+            'turn died while the host slept — the chat is interrupted until continued',
           );
           turnOutcome = 'interrupted';
           turnError = undefined;
-          const cur = this.chatState.get(chatId);
-          const input = this.owedTurnInput(chatId, prompt, turnAnchorSeq, 'sleep');
-          void this.sendInput({
-            chatId,
-            message: input.message,
-            localId: `sleep-retry-${chatId}-${++this.sleepRetrySeq}-${this.opts.now()}`,
-            ...(cur?.turnOrigin ? { origin: cur.turnOrigin } : {}),
-            ...(input.deliverDrawn !== undefined ? { deliverDrawn: input.deliverDrawn } : {}),
-          });
+          // The turn may be under way at the provider: the chat waits for Continue.
+          this.owed.markInterrupted(chatId);
           return false;
         }
         // What the provider said about the limit, structured — carried through
@@ -12331,22 +11334,22 @@ export class Daemon {
               'account out of credit — re-running this turn on an account that has some',
             );
             if (prompt !== undefined) {
-              this.failoverRerunPending.add(chatId);
-              const input = this.owedTurnInput(chatId, prompt, userMessageSeq, 'account');
-              void this.sendInput({
-                chatId,
-                message: input.message,
-                localId: `acct-failover-${chatId}-${this.opts.now()}`,
-                // A re-sent prompt already has a bubble: name it rather than
-                // replay the message as a new one.
-                ...(input.deliverDrawn !== undefined ? { deliverDrawn: input.deliverDrawn } : {}),
-                ...(cur?.turnOrigin === 'machine' ? { origin: 'machine' as const } : {}),
-              }).catch((err: unknown) => {
-                // The re-run never started: nothing is pending, so a snooze may end.
-                this.failoverRerunPending.delete(chatId);
-                this.wakeIfSnoozeComplete(chatId);
-                this.opts.logger.error({ chatId, err }, 'account failover re-run failed to start');
-              });
+              void this.owed
+                .settle(chatId, {
+                  refused: true,
+                  prompt,
+                  localId: `acct-failover-${chatId}-${this.opts.now()}`,
+                  ...(userMessageSeq !== undefined ? { anchorSeq: userMessageSeq } : {}),
+                  ...(cur?.turnOrigin === 'machine' ? { origin: 'machine' as const } : {}),
+                })
+                ?.catch((err: unknown) => {
+                  // The re-run never started: nothing is pending, so a snooze may end.
+                  this.wakeIfSnoozeComplete(chatId);
+                  this.opts.logger.error(
+                    { chatId, err },
+                    'account failover re-run failed to start',
+                  );
+                });
             }
             this.chatState.setActivity(chatId, 'idle');
             this.emitState(chatId);
@@ -12366,19 +11369,14 @@ export class Daemon {
         // is out of credit.
         if (
           harnessTraitsForModel(state.model).turnRetrySafe(err) &&
-          (!harnessTraitsForModel(state.model).limitMustStateReset ||
-            this.opts.accountLimitInfo?.(this.runningOnAccount.get(chatId))?.resetsAt !==
-              undefined) &&
           // A failure that STATES when it lifts is a limit whatever its wording:
           // the structured `resetsAt`, or a reset the prose gives. Without this
           // such a failure matched neither phrase list and went down the 10/30/90s
           // ladder against a limit that was already known to last hours.
-          (isOverloadedError(errMsg) ||
-            statedLimitOf(limit, errMsg) !== undefined ||
+          (statedLimitOf(limit, errMsg) !== undefined ||
             (limit?.resetsAt !== undefined && statedLimitOf(limit, errMsg) !== undefined))
         ) {
           const now = this.opts.now();
-          const isOverload = isOverloadedError(errMsg);
           /**
            * The instant to re-run the turn at — or UNDEFINED for "park it and
            * wait to be told", which is a real and correct outcome rather than a
@@ -12399,9 +11397,8 @@ export class Daemon {
            * never came true and logged the contradiction 334 times instead.
            */
           let resumeAt: number | undefined;
-          let resumeKind: 'rate_limit' | 'overloaded';
-          /** What releases the pause, said to surfaces as `limitNext`. */
-          let next: LimitNext | undefined;
+          /** What releases the pause. */
+          let next: LimitNext;
           /**
            * The reset the provider actually STATED, which is not the same thing
            * as the instant a resume was armed for. Only a stated one may reach
@@ -12413,21 +11410,11 @@ export class Daemon {
            * were over while the account was still spent for days.
            */
           let statedResetsAt: number | undefined;
-          if (isOverload) {
-            // 529 overloaded: transient server load, no SDK resetsAt. Use
-            // exponential backoff starting at 5 s, doubling per retry, capped
-            // at 60 s so the retry stays prompt once load clears (Task 2).
-            const retries = (this.overloadRetryCount.get(chatId) ?? 0) + 1;
-            this.overloadRetryCount.set(chatId, retries);
-            const backoffMs = overloadBackoffMs(retries, 5_000, 60_000);
-            resumeAt = now + backoffMs;
-            resumeKind = 'overloaded';
-          } else {
+          {
             // 429 / usage-limit: pick the SOONEST per-scope resetsAt so a
             // 5-hour session limit (resetting hours from now) is not
             // accidentally deferred to the 7-day week's resetsAt (days away).
             // Task 1 fix: track session and week separately.
-            this.overloadRetryCount.delete(chatId);
             const scopes = this.lastResetsAtByScope.get(chatId);
             // The failure carries its own reset instant — `quotaLimits.resetsAt`,
             // an exact epoch on the same message as the text. Prefer it over
@@ -12447,7 +11434,6 @@ export class Daemon {
             );
             const soonest = candidates.length > 0 ? Math.min(...candidates) : undefined;
             statedResetsAt = soonest;
-            resumeKind = 'rate_limit';
             if (soonest === undefined) {
               // No reset stated: the account is out (billing or credit), not
               // limited until a time. Out of credit stops and asks (decision 25):
@@ -12466,34 +11452,11 @@ export class Daemon {
               next = this.limitBehaviour;
             }
           }
-          // Surface "paused — resuming at HH:MM" before the timer fires. Only
-          // ever a real instant: a park with nothing to arm for has no HH:MM to
-          // show, and showing one would promise a resume nobody scheduled.
-          if (resumeAt !== undefined) this.rateLimitResumingAt.set(chatId, resumeAt);
-          this.resumeKindMap.set(chatId, resumeKind);
-          if (next !== undefined) this.limitNext.set(chatId, next);
-          else this.limitNext.delete(chatId);
-          this.creditReturned.delete(chatId);
-          /** The limit this turn met, as held while it is owed (`limitHold`). */
-          let hold: TurnLimit | undefined;
-          if (resumeKind === 'rate_limit') {
-            this.setLimitBlock(chatId, errMsg, limit, statedResetsAt);
-            const block = this.limitBlocks.get(chatId);
-            hold = {
-              ...(block?.accountId !== undefined ? { accountId: block.accountId } : {}),
-              scope: block?.scope ?? 'unknown',
-              ...(statedResetsAt !== undefined ? { resetsAt: statedResetsAt } : {}),
-              message: errMsg,
-            };
-          }
+          // The limit this turn met, kept on the park: the one record of the pause,
+          // read by the owed fact and by a restart that re-arms the reset.
+          const hold = this.limitMet(chatId, errMsg, limit, statedResetsAt);
           if (prompt !== undefined) {
-            this.rateLimitPendingTurns.set(chatId, {
-              message: prompt,
-              localId,
-              ...(turnAnchorSeq !== undefined ? { retryOfSeq: turnAnchorSeq } : {}),
-            });
-            if (hold) this.limitHolds.set(chatId, hold);
-            this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit', next, hold);
+            this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit', next, hold, resumeAt);
           }
           // A usage limit is a failed turn that happens to be owed, not a
           // finished one: `idle` drew the green tick and rang "finished". The
@@ -12501,17 +11464,14 @@ export class Daemon {
           // the state is `errored`, with patch's own words as the last error
           // for the triangle and the failure notification. An overload backoff
           // is transient load and stays quiet.
-          if (resumeKind === 'rate_limit') {
+          {
             const stated = statedLimitOf(limit, errMsg);
-            const block = this.limitBlocks.get(chatId);
             const reportedMsg =
               stated === undefined
                 ? errMsg
                 : limitFailureMessage(stated, {
-                    ...(block?.accountLabel !== undefined
-                      ? { accountLabel: block.accountLabel }
-                      : {}),
-                    ...(block?.resetsAt !== undefined ? { resetsAt: block.resetsAt } : {}),
+                    ...(hold.accountLabel !== undefined ? { accountLabel: hold.accountLabel } : {}),
+                    ...(hold.resetsAt !== undefined ? { resetsAt: hold.resetsAt } : {}),
                   });
             const detail = {
               code: 'sdk_error' as const,
@@ -12519,14 +11479,7 @@ export class Daemon {
               at: this.opts.now(),
               outOfCredit: true as const,
             };
-            // The turn's end carries the same words: the server reads the
-            // failure from it (spec/12 § Chat status).
             turnError = { code: detail.code, message: reportedMsg };
-            // And the limit itself, as a fact: the turn is owed, on this
-            // account, with the provider's words and stated reset. The server
-            // reads the account's state to say whether that is a pause, a
-            // sign-in or out of credit (spec/12 § Limits and sign-in).
-            if (prompt !== undefined && hold) turnLimit = hold;
             this.chatState.setLastError(chatId, detail);
             this.chatState.setActivity(chatId, 'errored');
             // A wait that is not coming back soon is an error to read, not a
@@ -12548,15 +11501,12 @@ export class Daemon {
             // DETAIL has to survive a restart. Chat state is memory: a host
             // restarted during a limit forgot both the park and the reason for
             // it, which left the turn on disk with nothing able to say it had
-            // ever been about credit. `offerErroredOnExhaustedAccount` and the
-            // boot re-arm both read this back.
+            // ever been about credit. The boot re-arm reads this back.
             this.opts.metaStore.update(chatId, (m) => ({
               ...m,
               lastError: detail,
               updatedAt: this.opts.now(),
             }));
-          } else {
-            this.chatState.setActivity(chatId, 'idle');
           }
           this.emitState(chatId);
           // Whichever of the two this is, said as what it is. A park with no
@@ -12570,7 +11520,7 @@ export class Daemon {
             this.opts.logger.warn(
               // The provider's own sentence, in full, for diagnosis: the chat
               // shows Patch's words.
-              { chatId, resumeKind, next, errMsg },
+              { chatId, next, errMsg },
               next === 'switch_provider'
                 ? 'limit hit — turn paused until the reset; the chat offers a provider switch and nothing runs until the user chooses'
                 : 'out of credit or no stated reset — turn parked until the user continues it',
@@ -12579,8 +11529,8 @@ export class Daemon {
           }
           const delayMs = resumeAt - now;
           this.opts.logger.warn(
-            { chatId, resumeAt, delayMs, resumeKind },
-            'rate limit / overload hit — scheduling auto-resume',
+            { chatId, resumeAt, delayMs },
+            'rate limit hit — scheduling auto-resume',
           );
           this.armLimitResetTimer(chatId, resumeAt);
           return false;
@@ -12641,46 +11591,15 @@ export class Daemon {
           );
           return false;
         }
-        // The SDK aborted a turn nobody stopped (the user-stop branch above has
-        // already returned), typically after a long or hung tool call. It is a
-        // dead session, not a transient fault: the ladder re-sends into the
-        // same wedged state and cannot succeed, so it is skipped. Re-send at
-        // once, resuming the session; if that aborts too, restart the turn on
-        // a fresh session; only then leave the chat errored.
+        // The SDK aborted a turn nobody stopped, typically after a long or hung tool
+        // call. It may have taken the prompt, so nothing is sent again: the chat
+        // reads Interrupted and Continue is the way on (spec/12 § Continue).
         if (isSessionAbort(err, errMsg)) {
-          const aborts = (this.sessionAbortCount.get(chatId) ?? 0) + 1;
-          if (aborts <= SESSION_ABORT_RESTARTS) {
-            this.sessionAbortCount.set(chatId, aborts);
-            const cur = this.chatState.get(chatId);
-            const restartFresh = aborts === SESSION_ABORT_RESTARTS;
-            if (restartFresh && cur) {
-              // The fresh session has no memory of the task in progress, and
-              // Patch does not rebuild it: say so in the record and in the
-              // re-sent turn's own note.
-              this.endSessionMemory(chatId, 'its session failed twice and was restarted');
-            }
-            this.opts.logger.warn(
-              { chatId, aborts, restartFresh, error: errMsg },
-              'session aborted without a stop — re-sending the turn instead of the retry ladder',
-            );
-            // A fresh session has none of the turn, so it gets the prompt; the
-            // same session already has it and is asked to continue.
-            // (On the fresh session the old one's work is gone, so the check
-            // finds nothing it holds and the prompt is delivered once more.)
-            const input = this.owedTurnInput(chatId, prompt, turnAnchorSeq, 'abort');
-            void this.sendInput({
-              chatId,
-              message: input.message,
-              localId: `session-abort-${chatId}-${aborts}-${this.opts.now()}`,
-              ...(cur?.turnOrigin ? { origin: cur.turnOrigin } : {}),
-              ...(input.deliverDrawn !== undefined ? { deliverDrawn: input.deliverDrawn } : {}),
-            });
-            this.chatState.setActivity(chatId, 'idle');
-            this.emitState(chatId);
-            return false;
-          }
-          // Restarts spent: fall through and report the failure. The ladder
-          // below still does not run for it (see `scheduleSdkRetry` call).
+          this.opts.logger.warn({ chatId, error: errMsg }, 'session aborted without a stop');
+          this.owed.markInterrupted(chatId);
+          this.chatState.setActivity(chatId, 'idle');
+          this.emitState(chatId);
+          return false;
         }
         // Distinguish a stale/missing session from generic SDK failures
         // (spec/04 line 46), in the provider's own words: clear the session so
@@ -12688,37 +11607,6 @@ export class Daemon {
         const lostTraits = harnessTraitsForModel(this.chatState.get(chatId)?.model);
         const isSessionInvalid = lostTraits.sessionLost(err);
         const code: ChatErrorCode = isSessionInvalid ? lostTraits.sessionLostCode : 'sdk_error';
-        // A turn that was resumed onto a session with no transcript behind it
-        // (one whose first attempt died on a usage limit before Claude wrote
-        // anything) has done no work, so the owed turn is sent again as the
-        // first turn of a fresh session. Without this it ended `errored` with
-        // its prompt dropped, and every chat parked on the 10:00 and 15:00
-        // limit resets that had never completed a turn was lost that way.
-        // Loud on purpose: the log names the dead session.
-        if (isSessionInvalid && this.owedResend.delete(chatId)) {
-          const cur = this.chatState.get(chatId);
-          const deadSessionId = cur?.sessionId;
-          this.endSessionMemory(chatId, 'the provider could not resume its session');
-          this.opts.logger.warn(
-            { chatId, deadSessionId: deadSessionId ?? null, error: errMsg },
-            'resumed onto a session with no transcript — re-sending the owed turn as a fresh session',
-          );
-          // A continue message means nothing to a fresh session: it gets the
-          // turn's original prompt, folded onto the original bubble.
-          const original = this.continuedTurns.get(chatId);
-          this.continuedTurns.delete(chatId);
-          const anchor = original?.anchorSeq ?? turnAnchorSeq;
-          void this.sendInput({
-            chatId,
-            message: original?.prompt ?? prompt,
-            localId: this.resumeLocalId('rl', chatId),
-            ...(cur?.turnOrigin === 'machine' ? { origin: 'machine' as const } : {}),
-            ...(anchor !== undefined ? { deliverDrawn: anchor } : {}),
-          });
-          this.chatState.setActivity(chatId, 'idle');
-          this.emitState(chatId);
-          return false;
-        }
         if (isSessionInvalid) {
           const cur = this.chatState.get(chatId);
           if (cur) {
@@ -12771,12 +11659,9 @@ export class Daemon {
         // account of (see `limitFailure.ts`), only to say what else it knows.
         const blockedOnCredit =
           stated !== undefined || hostOutOfCredit || limit?.resetsAt !== undefined;
-        if (blockedOnCredit) {
-          this.setLimitBlock(chatId, errMsg, limit, undefined);
-        }
-        // Written off the BLOCK, so the sentence and the bubble state the same
+        // Written off the limit, so the sentence and the bubble state the same
         // account and the same instant rather than two readings of one limit.
-        const block = blockedOnCredit ? this.limitBlocks.get(chatId) : undefined;
+        const block = blockedOnCredit ? this.limitMet(chatId, errMsg, limit, undefined) : undefined;
         const limitWords =
           stated === undefined
             ? undefined
@@ -12795,6 +11680,23 @@ export class Daemon {
             : describeTurnFailure(errMsg, {
                 sleptThrough: sleptThrough && !isSessionInvalid && !blockedOnCredit,
               }));
+        // THE PARK COMES BEFORE THE RECORD OF THE FAILURE. The failure is written
+        // to the chat log by the `chat.error` below, and a restart reads a failed
+        // turn nothing owes as settled. So the turn is parked (persisted, and
+        // replacing the running entry) first: a host that dies between the two
+        // finds the turn owed, never a failure with nobody left to retry it.
+        const failureClass = classifyFailure(errMsg);
+        if (blockedOnCredit) {
+          // A STATED LIMIT IS NOT ON THE LADDER, and neither is ANY failure on
+          // a host with no credit anywhere. The window resets hours away, so
+          // three attempts a minute apart only fail three more times. The turn
+          // is still owed, and stays owed: parked with no timer, so `Try now`,
+          // the credit-return sweep and the next host boot each have the turn
+          // to run, and a turn that settles clears it.
+          this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit', 'ask', block);
+        } else if (!isSessionInvalid && failureClass.kind === 'transient') {
+          this.scheduleSdkRetry(chatId, prompt, errMsg, turnAnchorSeq);
+        }
         turnError = { code, message: reportedMsg };
         const seq = this.bumpSeq(chatId);
         const errorEvent: ChatErrorEvent = {
@@ -12806,7 +11708,6 @@ export class Daemon {
           // (spec/12) instead of a standalone error row.
           ...(userMessageSeq !== undefined ? { causeSeq: userMessageSeq } : {}),
         };
-        this.emit(errorEvent);
         // m6: stash on chat_state so patch_peek and chat.state surface the
         // most-recent error reason without forcing surfaces to read history.
         const lastErr = {
@@ -12833,17 +11734,10 @@ export class Daemon {
         // below will run the turn again, because the server decides whether to
         // notify on the edge into `errored` and the retry is armed after it.
         // Same condition as the branch below plus `scheduleSdkRetry`'s budget.
-        const failureClass = classifyFailure(errMsg);
-        const failing = this.chatState.get(chatId);
-        if (failing) {
-          failing.turnRetrying =
-            !blockedOnCredit &&
-            failureClass.kind === 'transient' &&
-            !isSessionInvalid &&
-            !isSessionAbort(err, errMsg) &&
-            (this.sdkRetryCount.get(chatId) ?? 0) < this.sdkRetryLadder(chatId).length;
-        }
         this.emitState(chatId);
+        // After the state frame, so the server never sees a failure it has not
+        // yet been told is being retried.
+        this.emit(errorEvent);
         this.opts.logger.error({ chatId, err, code }, 'SDK run errored');
         // Everything above reports the failure; this retries it. A turn should
         // only die for a reason someone chose - the user stopped it, the
@@ -12853,16 +11747,7 @@ export class Daemon {
         // still emits chat.error, so surfaces show the failure; the retry then
         // either clears it or exhausts its budget in the open.
         if (blockedOnCredit) {
-          // A STATED LIMIT IS NOT ON THE LADDER, and neither is ANY failure on
-          // a host with no credit anywhere. The window resets hours away, so
-          // three attempts a minute apart only fail three more times, each
-          // reporting itself again everywhere a failure is reported — and the
-          // last of them is what the chat is left reading, which is how a turn
-          // parked for credit came to be recorded as a bare process exit. The
-          // turn is still owed, and stays owed: parked with no timer, so `Try
-          // now`, the credit-return sweep and the next host boot each have
-          // the turn to run, and a turn that settles clears it.
-          this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit');
+          // Parked above, before the failure was recorded.
         } else if (!isSessionInvalid && failureClass.kind === 'permanent') {
           // A PERMANENT failure (bad request, refused credential, over-long
           // prompt...) fails identically every time: no ladder, the chat
@@ -12871,49 +11756,44 @@ export class Daemon {
             { chatId, errMsg, reason: failureClass.reason },
             'failure classified permanent — not retrying',
           );
-        } else if (isSessionAbort(err, errMsg)) {
-          this.opts.logger.error(
-            { chatId, errMsg },
-            'session aborted again after its restarts — leaving the chat errored',
-          );
         } else if (!isSessionInvalid) {
           // Loud on purpose: a failure that reaches the ladder carried no reset
-          // patch recognised. If it WAS a limit, this line is the unrecognised
+          // pattern recognised. If it WAS a limit, this line is the unrecognised
           // shape that needs teaching — so it logs the raw error and limit facts.
           this.opts.logger.warn(
             { chatId, errMsg, limit: limit ?? null },
-            `failure matched no stated limit and no reset — transient (${failureClass.reason}), falling to the retry ladder`,
+            `failure matched no stated limit and no reset — transient (${failureClass.reason}), on the retry ladder (scheduled above)`,
           );
-          this.scheduleSdkRetry(chatId, prompt, errMsg, turnAnchorSeq);
         }
         return false;
         /* v8 ignore next -- coverage-v8 records a phantom always-0 branch at the try/catch->finally boundary; both the try's normal-return and this catch's return are exercised by tests, so this is an instrumentation artifact, not a reachable path. */
       } finally {
         this.aborters.delete(chatId);
         this.runs.delete(chatId);
-        this.closeTurnInHistory(chatId, turnOutcome, turnError, turnLimit);
+        // However the turn ended — settled, stopped, errored — its end is recorded
+        // first, then the record that it is owed is dropped, then the runner's
+        // directory goes. A kill before the end finds the directory and reads the turn
+        // from the runner's record; the other order left a finished turn open in the
+        // log with nothing owing it, read as Interrupted.
+        this.runningTurn.delete(chatId);
+        this.closeTurnInHistory(chatId, turnOutcome, turnError);
+        this.persistPendingTurn(chatId);
+        if (this.opts.durableTurns) removeFinishedTurn(this.opts.durableTurns, chatId, localId);
         // However it ended, the line need not wait on it any longer; a refusal
         // has parked it again by now, and the line holds on that.
         this.admitResume(chatId);
-        // However the turn ended — settled, stopped, errored — it is no longer
-        // in flight, so it must stop looking like a turn a restart interrupted.
-        this.runningTurn.delete(chatId);
         this.toolsInFlight.delete(chatId);
-        this.persistPendingTurns(chatId);
         // A turn aborted/errored before its final `assistant` envelope leaves
         // a streaming accumulator: keep what had streamed as the reply (the
         // deltas are live-only, so dropping it makes the output vanish on
         // reload), and clear it so the next turn doesn't reuse the reserved seq.
         this.finalisePartialReply(chatId);
-        // Keep pages across a queued drain, because the next queued turn is
-        // still part of the same piece of work and may refer to its tab id.
-        // Once the drain really ends, release every renderer this chat opened.
-        // The logged-in profile itself remains resident, so sessions/cookies
+        // Release every renderer this chat opened. The logged-in profile itself remains resident, so sessions/cookies
         // survive and a later turn can simply open a fresh page.
         const sideBranchStillRunning = [...this.sideBranchAborters.keys()].some((key) =>
           key.startsWith(`${chatId}:`),
         );
-        if (!this.hasQueuedTurns(chatId) && !sideBranchStillRunning) {
+        if (!sideBranchStillRunning) {
           this.closeBrowserWork(chatId);
         }
         // spec/06 § Cross-chat tools — a subagent chat delivers its result (or
@@ -14193,6 +13073,7 @@ export class Daemon {
         inFlight.set(env.tool.callId, this.opts.now());
         this.repeatFailures.onToolUse(chatId, env.tool.callId, env.tool.name, env.tool.args);
         this.toolsInFlight.set(chatId, inFlight);
+        this.emitFacts(chatId);
         // patch/todo.md § "todo list": mirror the agent's native TodoWrite list
         // onto chat state so surfaces can show it and the turn-settle
         // auto-advance can pick up the next pending item. Gated on the manager
@@ -14249,6 +13130,7 @@ export class Daemon {
         // behind. Broadcast only fires for a SUCCESSFUL result — a failed
         // Edit/Write/NotebookEdit never touched disk.
         this.toolsInFlight.get(chatId)?.delete(env.toolResult.callId);
+        this.emitFacts(chatId);
         this.recordGoalToolActivity(chatId, env.toolResult);
         const pendingKey = `${chatId}:${env.toolResult.callId}`;
         const changedPath = this.pendingEditToolCalls.get(pendingKey);
@@ -14705,23 +13587,6 @@ export class Daemon {
         },
         'Bash escalated to a human permission ask',
       );
-    }
-    // spec/02 § Questions are not approvals — a person's message already queued
-    // behind this turn IS the answer. Raising the card would park the turn here,
-    // before any tool call, so the message (queued "for the next tool call")
-    // would wait behind the very question it answers until Cancel or expiry.
-    // Refuse the question outright, as `sendInput` does for one already on screen.
-    if (
-      tool === ASK_USER_QUESTION &&
-      (this.turnQueues.get(chatId) ?? []).some(
-        (q) => q.origin !== 'machine' && !q.jobTrigger && !q.hookTrigger && !q.goalTrigger,
-      )
-    ) {
-      this.opts.logger.info(
-        { chatId },
-        'AskUserQuestion not raised: the user already sent a message',
-      );
-      return Promise.resolve({ approve: false, denyMessage: QUESTION_SUPERSEDED_MESSAGE });
     }
     // The SDK's own reason for escalating (a safety check, not the mode) is the
     // only explanation for a card nobody expected, e.g. under `bypassPermissions`;
@@ -16609,17 +15474,12 @@ export class Daemon {
     chatId: string,
     outcome: TurnOutcome,
     error: { code: ChatErrorCode; message: string } | undefined,
-    limit?: TurnLimit,
   ): void {
     this.closeToolRun(chatId);
     this.historyFailures.delete(chatId);
     this.runningForks.delete(chatId);
     const usage = this.turnUsage.get(chatId);
     this.turnUsage.delete(chatId);
-    // The server decides the chat's status from the turn's end (spec/12 § Chat
-    // status). Say first what this host still holds queued for the chat, so a
-    // drain reads as one piece of work rather than idle between its turns.
-    this.emitState(chatId);
     try {
       this.chatLog.append(
         chatId,
@@ -16627,7 +15487,6 @@ export class Daemon {
           k: 'turn.end',
           outcome,
           ...(error !== undefined ? { error } : {}),
-          ...(limit !== undefined ? { limit } : {}),
           ...(usage !== undefined ? { usage } : {}),
         },
         { branchId: this.branchIdFor(chatId), sync: true },
@@ -16656,7 +15515,7 @@ export class Daemon {
   private abandonTurnOnHistoryFailure(chatId: string, err: HistoryWriteError): void {
     this.aborters.delete(chatId);
     this.runningTurn.delete(chatId);
-    this.persistPendingTurns(chatId);
+    this.persistPendingTurn(chatId);
     this.reportHistoryFailure(chatId, err, undefined);
     this.closeTurnInHistory(chatId, 'failed', {
       code: 'history_write_failed',
@@ -17564,17 +16423,8 @@ export class Daemon {
         }
       }
     }
-    // A chat waiting out its old account's limit has a new account to try. Any
-    // trace of the pause counts, not only a parked turn: a limit that parked
-    // nothing still has a block and a reset timer, and left standing they kept
-    // announcing "resumes automatically at 20:00" for a chat already running on
-    // the new account.
-    if (
-      this.creditParked(chatId) ||
-      this.limitBlocks.has(chatId) ||
-      this.rateLimitTimers.has(chatId) ||
-      this.rateLimitPendingTurns.has(chatId)
-    ) {
+    // A chat waiting out its old account's limit has a new account to try.
+    if (this.creditParked(chatId) || this.rateLimitTimers.has(chatId)) {
       this.resumeRateLimitedNow(chatId);
     }
   }
@@ -17635,23 +16485,83 @@ export class Daemon {
     const ev = this.buildStateEvent(chatId);
     /* v8 ignore next -- defensive only: every caller fetches/mutates the same chat's state synchronously (no `await`) immediately before calling emitState, so chatState can never go missing out from under it via the public API. */
     if (!ev) return;
+    // The facts first: whoever reads the chat's status on its state frame finds it current.
+    this.emitFacts(chatId);
     this.emit(ev);
   }
 
   /**
-   * Turns this host owes the chat beyond the one its log has open, while it
-   * is still working (a drain holds `running` until its queue is empty): those
-   * queued behind it, and one it has begun setting up but not yet started.
-   * The server counts them as work still to do, so a drain does not read idle
-   * between its turns.
+   * What this host holds for a chat that decides its status (spec/12 § Chat
+   * status), stated whole from its own records: the log's open turns, the
+   * questions pending, the owed turn, a retry, an interruption and a failure.
    */
-  private turnsOwed(chatId: string): number {
-    // A chat that settled has finished its piece of work: a turn queued after
-    // that (a todo auto-advance, a self-wake) is new work, owed once it starts.
-    if (this.chatState.get(chatId)?.activity !== 'running') return 0;
-    const queued = this.turnQueues.get(chatId)?.length ?? 0;
-    const starting = this.chatLog.currentTurnId(chatId) === undefined ? 1 : 0;
-    return queued + starting;
+  private hostFacts(chatId: string): HostChatFacts | undefined {
+    const s = this.chatState.get(chatId);
+    if (!s || s.subagent) return undefined;
+    const requests = [...this.pendingPermissionEvents.values()]
+      .filter((ev) => ev.chatId === chatId)
+      .map((ev) => ({ id: ev.requestId, question: ev.request.tool === 'AskUserQuestion' }));
+    if (this.browserHandoff_.isWaiting(chatId))
+      requests.push({ id: 'browser_handoff', question: false });
+    const park = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
+    return {
+      chatId,
+      turns: this.chatLog.openTurns(chatId),
+      requests,
+      pending: this.owed.isSending(chatId) ? 1 : 0,
+      owed: park
+        ? {
+            ...(park.limit ?? { scope: 'unknown', message: '' }),
+            next: park.limitNext ?? this.limitBehaviour,
+            ...this.owed.parkState(chatId),
+          }
+        : null,
+      retrying: this.owed.retrying(chatId)
+        ? {
+            ...(this.owed.retryAt(chatId) !== undefined
+              ? { retryAt: this.owed.retryAt(chatId)! }
+              : {}),
+          }
+        : null,
+      interrupted: this.owed.isInterrupted(chatId),
+      declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
+      toolSince: this.oldestToolInFlight(chatId),
+      failed:
+        this.refused.get(chatId) ??
+        (s.activity === 'errored' && s.lastError
+          ? { code: s.lastError.code, message: s.lastError.message }
+          : null),
+      accountId: this.runningOnAccount.get(chatId) ?? null,
+    };
+  }
+
+  /** When the oldest tool call still running began, for the queue's stall check; null when none. */
+  private oldestToolInFlight(chatId: string): number | null {
+    const started = [...(this.toolsInFlight.get(chatId)?.values() ?? [])];
+    return started.length > 0 ? Math.min(...started) : null;
+  }
+
+  /** Tell the server a chat's facts when they differ from what it was last told (or `again`). */
+  private emitFacts(chatId: string, again = false): void {
+    const facts = this.hostFacts(chatId);
+    if (!facts) return;
+    const json = JSON.stringify(facts);
+    if (!again && this.sentFacts.get(chatId) === json) return;
+    this.sentFacts.set(chatId, json);
+    this.opts.emit({ type: 'host.chat_facts', hostId: this.opts.hostId, chats: [facts] });
+  }
+
+  /** The facts of every chat this host holds work for, on attach: a chat not named is at rest. */
+  factsSnapshot(): HostChatFactsEvent {
+    this.sentFacts.clear();
+    const chats: HostChatFacts[] = [];
+    for (const { chatId } of this.chatState.list()) {
+      const facts = this.hostFacts(chatId);
+      if (!facts || isAtRest(facts)) continue;
+      this.sentFacts.set(chatId, JSON.stringify(facts));
+      chats.push(facts);
+    }
+    return { type: 'host.chat_facts', hostId: this.opts.hostId, chats, complete: true };
   }
 
   /**
@@ -17729,8 +16639,6 @@ export class Daemon {
   private buildStateEvent(chatId: string): ChatStateEvent | undefined {
     const s = this.chatState.get(chatId);
     if (!s) return undefined;
-    const rateLimitResumingAt = this.rateLimitResumingAt.get(chatId) ?? null;
-    const resumeKind = rateLimitResumingAt !== null ? this.resumeKindMap.get(chatId) : undefined;
     const runningOn = this.runningOnAccount.get(chatId);
     const runningLabel =
       runningOn !== undefined ? this.opts.accountLabel?.(s.model, runningOn) : undefined;
@@ -17754,19 +16662,8 @@ export class Daemon {
       ...(this.chatLog.lastMessageSeq(chatId) >= 0
         ? { lastMessageSeq: this.chatLog.lastMessageSeq(chatId) }
         : {}),
-      // The server decides the chat's status from the turn and question facts
-      // this host reports (spec/12 § Chat status). `activity` and `lastError`
-      // are only for a server too old to (no `serverStatus` in its auth.ok):
-      // the server link strips them for any server that does.
-      activity: this.aggregateActivity(chatId),
-      // A fact the server counts as owed work: turns this host holds queued
-      // to run once the current one ends, and one it is already setting up.
-      queuedTurns: this.turnsOwed(chatId),
       // spec/06 § Bounded context — a special thread's current session.
       ...(isReservedSpecialThread(chatId) ? { session: this.sessionInfo(chatId, lastSeq) } : {}),
-      // spec/12 § Continue — a fact for the server: the last turn's process died
-      // with the machine and nothing has continued it yet.
-      ...(this.interruptedChats.has(chatId) ? { interrupted: true } : {}),
       // spec/09 § Whose turn it was — who started the turn this state belongs
       // to. Carried on every emit, not just the settling one, so a surface (or
       // the server) that joins mid-turn already knows what the idle frame will
@@ -17779,7 +16676,7 @@ export class Daemon {
       turnStopped: s.turnStopped,
       // spec/09 § A turn that failed — whether this errored turn is final. Read
       // by the server on the edge into `errored` to decide whether to notify.
-      turnRetrying: s.turnRetrying,
+      turnRetrying: this.owed.retrying(chatId),
       permissionMode: this.chatPermissionMode(chatId),
       lastUpdated: s.lastUpdated,
       // spec/14 § Sidebar ordering — drives sidebar ordering instead of
@@ -17824,31 +16721,7 @@ export class Daemon {
       // mirroring it onto chat_state, where it could drift.
       pendingWake: toPendingWake(this.wake.peek(chatId)),
       folder: s.folder,
-      // The wire's shape only: `outOfCredit` is the host's own note (meta.json)
-      // and a frame carrying it fails the server's decode and is dropped.
-      lastError:
-        s.lastError === null
-          ? null
-          : { code: s.lastError.code, message: s.lastError.message, at: s.lastError.at },
-      rateLimitResumingAt,
-      ...(resumeKind !== undefined ? { resumeKind } : {}),
       waitingForWakeSince: this.waitingForWakeSince.get(chatId) ?? null,
-      // Not gated on a resume time: a limit nobody parked is still a limit, and
-      // the block is the whole structured account of it (spec/12).
-      limitBlock: this.limitBlocks.get(chatId) ?? null,
-      // spec/12 § A usage or rate limit — what releases the pause, and whether
-      // credit has come back for a chat that stopped for it.
-      // Set whenever a turn is held owed on a limit, a park restored with no
-      // recorded behaviour following the current setting: the server reads it
-      // as "the host still holds the owed turn" (spec/12 § Limits and sign-in).
-      limitNext:
-        this.limitNext.get(chatId) ??
-        (this.rateLimitPendingTurns.has(chatId) ? this.limitBehaviour : null),
-      // The limit the held turn met, whole, on every frame while it is held.
-      limitHold: this.rateLimitPendingTurns.has(chatId)
-        ? (this.limitHolds.get(chatId) ?? null)
-        : null,
-      creditReturned: this.creditReturned.has(chatId),
       // spec/02 § Background task completions — how many of this chat's
       // patch_watch tasks are still running after the turn that launched them
       // ended. Read straight off the persisted watch records (watch.ts), not
@@ -17879,6 +16752,20 @@ export class Daemon {
     };
     return ev;
   }
+}
+
+/** A chat the host holds nothing for: the server reads one it is not told of the same way. */
+function isAtRest(f: HostChatFacts): boolean {
+  return (
+    f.turns.length === 0 &&
+    f.requests.length === 0 &&
+    f.pending === 0 &&
+    f.owed === null &&
+    !f.retrying &&
+    !f.interrupted &&
+    !f.declaredQuestion &&
+    f.failed === null
+  );
 }
 
 /**

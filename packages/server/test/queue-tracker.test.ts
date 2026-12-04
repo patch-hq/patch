@@ -83,7 +83,7 @@ describe('QueueTracker', () => {
       type: 'chat.state',
       chatId: 'c1',
       hostId: 'd1',
-      activity: 'idle',
+      chatStatus: { state: 'idle', since: 0 },
       permissionMode: 'auto',
       folder: '/w',
       lastUpdated: 0,

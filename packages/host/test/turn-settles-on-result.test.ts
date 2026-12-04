@@ -7,6 +7,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend } from '../src/sdkBackend.js';
+import { asServerSees } from './serverView.js';
 
 describe('a finished reply settles the chat', () => {
   it('goes idle when the result lands, without waiting for the SDK stream to close', async () => {
@@ -39,7 +40,7 @@ describe('a finished reply settles the chat', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'hi', localId: 'L1' });
     const idle = () =>
-      events.some(
+      asServerSees(events).some(
         (e) =>
           e.type === 'chat.state' &&
           (e as { chatId: string }).chatId === chatId &&

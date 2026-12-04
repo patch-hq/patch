@@ -1651,6 +1651,66 @@ export type ReminderEvery = z.infer<typeof ReminderEvery>;
 export const AccountStrategy = z.enum(['priority', 'round-robin', 'soonest-reset', 'least-used']);
 export type AccountStrategy = z.infer<typeof AccountStrategy>;
 
+/** What releases a turn parked on a limit (spec/12 § A usage or rate limit). */
+export const LimitNext = z.enum(['resume_at_reset', 'other_account', 'switch_provider', 'ask']);
+export type LimitNext = z.infer<typeof LimitNext>;
+
+/**
+ * The limit a turn met, in figures rather than the provider's prose (spec/12 § A
+ * usage or rate limit). "You've hit your monthly spend limit" is what Claude Code
+ * says when the overage pool refuses, which happens when the 5-hour window is
+ * spent and extra usage is off: nobody overspent anything. So the pool, account
+ * and reset are carried as fields, and the sentence is kept only for details.
+ * Kept on the owed turn, so a restart reports the same limit.
+ */
+export const TurnLimit = z
+  .object({
+    /** The account the turn ran on. */
+    accountId: z.string().min(1).optional(),
+    /** Its label, so a surface need not resolve the id against the host report. */
+    accountLabel: z.string().min(1).optional(),
+    /** The pool that ran out: `session` (5-hour) or `week` (7-day); never `overage`, which only covers for them. `unknown` when nothing structured said. */
+    scope: z.string().min(1),
+    /** 0–1 for the refusing window, when known. */
+    utilization: z.number().min(0).max(1).optional(),
+    /** ms-epoch the provider stated the limit lifts. Absent when nothing stated one. */
+    resetsAt: z.number().int().optional(),
+    /** Extra usage could not cover the spent pool: a hard stop that does not reset on its own. */
+    overageBlocked: z.boolean().optional(),
+    /** The provider's reason code for that, e.g. `org_level_disabled_until`. */
+    overageReason: z.string().min(1).optional(),
+    /** How the host routes accounts and how many are out, so "everything exhausted" is said, not inferred. */
+    routing: z
+      .object({
+        strategy: AccountStrategy,
+        /** Accounts the host holds for this backend. */
+        accounts: z.number().int().nonnegative(),
+        /** How many of them are recorded out of credit right now. */
+        exhausted: z.number().int().nonnegative(),
+        /** The soonest stated return of an exhausted account, ms-epoch. */
+        nextResetsAt: z.number().int().optional(),
+        /** That account's label. */
+        nextLabel: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
+    /** The provider's own words, kept for Details and never the headline. */
+    message: z.string(),
+  })
+  .strict();
+export type TurnLimit = z.infer<typeof TurnLimit>;
+
+/** The limit holding a chat's owed turn, with what happens next: the host's `owed` fact and `chatStatus.limit`. */
+export const OwedLimit = TurnLimit.extend({
+  /** What releases it. */
+  next: LimitNext,
+  /** ms-epoch the host will try again by itself; absent when it waits for the user. */
+  resumeAt: z.number().int().optional(),
+  /** Credit has been seen again since the turn stopped for credit: the surface offers Continue. */
+  creditReturned: z.boolean().optional(),
+}).strict();
+export type OwedLimit = z.infer<typeof OwedLimit>;
+
 /** The statuses a chat can have (spec/12 § Chat status). */
 export const CHAT_STATUS_STATES = [
   'idle',
@@ -1682,30 +1742,70 @@ export const ChatStatusInfo = z
     message: z.string().optional(),
     /** ms-epoch a pause lifts, when stated. */
     resetsAt: z.number().int().optional(),
+    /** ms-epoch a retry the host has scheduled goes round again, once it is timed. */
+    retryAt: z.number().int().optional(),
     /** The account a pause or sign-in is about. */
     accountId: z.string().min(1).optional(),
     /** On `queued_offline`: the host is still away, as restarting or offline. */
     away: z.enum(['restarting', 'offline']).optional(),
+    /** On a status that comes from a limit: the limit, as the host reports it. */
+    limit: OwedLimit.optional(),
     /** On `queued_offline`: ms-epoch the host was first read as away. */
     awaySince: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type ChatStatusInfo = z.infer<typeof ChatStatusInfo>;
 
-/** What a turn that ended on a provider limit says about it (`chat.turn_ended.limit`). */
-export const TurnLimit = z
+/**
+ * What a host holds for one chat that decides its status (spec/12 § Chat
+ * status): the one owner of these facts, stated whole every time. The server
+ * replaces its copy, never adds changes up.
+ */
+export const HostChatFacts = z
   .object({
-    /** The account the turn ran on. */
-    accountId: z.string().min(1).optional(),
-    /** The pool that ran out, where the provider said (`session`, `week`), else `unknown`. */
-    scope: z.string().min(1),
-    /** ms-epoch the provider stated the limit lifts. Absent when nothing stated one. */
-    resetsAt: z.number().int().optional(),
-    /** The provider's own words. */
-    message: z.string(),
+    chatId: z.string().min(1),
+    /** Turns running, one per branch that has one. */
+    turns: z.array(z.object({ turnId: z.string().min(1), branchId: z.string().min(1) }).strict()),
+    /** Questions and permission requests open; `question` marks the question tool. */
+    requests: z.array(z.object({ id: z.string().min(1), question: z.boolean() }).strict()),
+    /** Turns the host has accepted and is about to start, or holds to run next. */
+    pending: z.number().int().nonnegative(),
+    /** The limit a turn owed on it met; null when no turn is owed. */
+    owed: OwedLimit.nullable(),
+    /** Another attempt is scheduled for a turn that met a transient error; `retryAt` is when, once it is timed. */
+    retrying: z.object({ retryAt: z.number().int().optional() }).strict().nullable(),
+    /** The last turn was cut off by its machine going down and nothing has continued it. */
+    interrupted: z.boolean(),
+    /** The agent declared it is blocked on the user. */
+    declaredQuestion: z.boolean(),
+    /** When the oldest tool call still running began; null when none is. */
+    toolSince: z.number().int().nonnegative().nullable(),
+    /** The last turn failed, and why. */
+    failed: z
+      .object({ code: z.string().min(1), message: z.string() })
+      .strict()
+      .nullable(),
+    /** The account the chat's latest turn ran on. */
+    accountId: z.string().min(1).nullable(),
   })
   .strict();
-export type TurnLimit = z.infer<typeof TurnLimit>;
+export type HostChatFacts = z.infer<typeof HostChatFacts>;
+
+/**
+ * Host → server. The status facts of the chats named, each whole. With
+ * `complete`, these are every chat the host holds work for and any chat of the
+ * host left out is at rest: sent on attach, so nothing the server held from
+ * before survives it.
+ */
+export const HostChatFactsEvent = z
+  .object({
+    type: z.literal('host.chat_facts'),
+    hostId: z.string().min(1),
+    chats: z.array(HostChatFacts),
+    complete: z.boolean().optional(),
+  })
+  .strict();
+export type HostChatFactsEvent = z.infer<typeof HostChatFactsEvent>;
 
 export const ChatStateEvent = z
   .object({
@@ -1768,21 +1868,6 @@ export const ChatStateEvent = z
      * `chat.state` is the first thing it hears about a chat.
      */
     ...hostIdOptionalField,
-    /**
-     * Legacy: the server's status said the old way, for surfaces that predate
-     * `chatStatus` (spec/12 § Chat status). The server fills it from its own
-     * status on every `chat.state` it sends; a host does not send it, and a
-     * surface reads `chatStatus`, never this. Optional so a host frame without
-     * it decodes; an older server still needs it from the host.
-     */
-    activity: ChatActivity.optional(),
-    /**
-     * How many turns the host holds queued for this chat, to run once the
-     * current one ends. A fact: the server counts them as owed work, so a
-     * chat draining its queue reads running throughout (spec/12 § Chat
-     * status). Optional: absent is an older host, read as none.
-     */
-    queuedTurns: z.number().int().nonnegative().optional(),
     lastUpdated: z.number().int(),
     /**
      * ms epoch of the user's own last activity on this chat (spec/14 §
@@ -2112,66 +2197,6 @@ export const ChatStateEvent = z
     chatStatus: ChatStatusInfo.optional(),
     /** Position in the account feed (spec/03 § Account feed); set by the server. */
     feedPos: z.number().int().nonnegative().optional(),
-    lastError: z
-      .object({
-        code: ChatErrorCode,
-        message: z.string(),
-        at: z.number().int(),
-      })
-      .strict()
-      .nullable()
-      .optional(),
-    /**
-     * ms-epoch timestamp when this chat will automatically retry after being
-     * blocked by a Claude API usage/rate limit. Set when `autoResumeRateLimit`
-     * is on and the host schedules a retry; cleared to `null` once the retry
-     * fires or the chat is manually re-sent. Optional for back-compat: absent
-     * means the feature is not in use or the host predates it.
-     */
-    rateLimitResumingAt: z.number().int().nullable().optional(),
-    /**
-     * Host fact: the chat's last turn was cut off because its process died with
-     * the machine, and the host is back without it (spec/12 § Continue). The
-     * server turns it into the `interrupted` status; Continue
-     * (`chat.continue_request`) clears it. Absent means no turn was cut off.
-     */
-    interrupted: z.boolean().optional(),
-    /**
-     * Distinguishes the reason for an auto-resume pause: `'rate_limit'` for a
-     * 429/usage-limit block (resumes at a known `resetsAt`), `'overloaded'`
-     * for a transient 529 overload (resumes after a short backoff). Absent when
-     * `rateLimitResumingAt` is null. Optional for back-compat.
-     */
-    resumeKind: z.enum(['rate_limit', 'overloaded']).optional(),
-    /**
-     * What happens next for a chat paused on a limit or stopped for credit
-     * (spec/12 § A usage or rate limit). `resume_at_reset` and `other_account`
-     * mean the host will run the turn again by itself (`rateLimitResumingAt`
-     * says when, where an instant is known); `switch_provider` means the chat
-     * is waiting for the user to choose a provider to switch to; `ask` means the
-     * account is out of credit or stated no reset, and nothing runs until the
-     * user presses Continue. Null or absent when nothing is paused.
-     */
-    limitNext: z
-      .enum(['resume_at_reset', 'other_account', 'switch_provider', 'ask'])
-      .nullable()
-      .optional(),
-    /**
-     * Host fact: the limit the turn this host holds owed met (the account, the
-     * pool, the stated reset and the provider's words), stated whole on every
-     * frame while it holds the turn, a park restored after a restart included
-     * (spec/12 § Limits and sign-in). The server reads the chat's status from
-     * it and the account's state, so a frame that comes before the turn's end,
-     * or after a restart that end will never be sent again, still says paused.
-     * Null or absent when nothing is held. Absent from an older host.
-     */
-    limitHold: TurnLimit.nullable().optional(),
-    /**
-     * Credit has been seen on an account since this chat stopped for credit.
-     * Patch does not re-run the turn on its own (decision 25): the surface
-     * offers Continue. Absent or false otherwise.
-     */
-    creditReturned: z.boolean().optional(),
     /**
      * ms-epoch since when this chat's turn has been held because its host is
      * in a dark wake (a Mac with its lid shut, waking briefly for maintenance).
@@ -2179,78 +2204,6 @@ export const ChatStateEvent = z
      * is held. Optional for back-compat: absent means the host predates it.
      */
     waitingForWakeSince: z.number().int().nullable().optional(),
-    /**
-     * WHY this chat is blocked, in figures rather than in Anthropic's prose.
-     *
-     * The prose is genuinely misleading: "You've hit your monthly spend limit"
-     * is what Claude Code prints when the OVERAGE pool refuses, which happens
-     * when the 5-hour window is spent and extra usage is not enabled on the
-     * account — nobody has overspent anything. Surfaces used to replay
-     * that sentence verbatim, so a reader could not tell which limit had been
-     * hit, on which account, or whether waiting would help.
-     *
-     * Present while the chat is blocked, whether or not a resume was scheduled —
-     * auto-resume decides only whether `rateLimitResumingAt` is set, and a limit
-     * nobody parked still has to be accounted for. Cleared when the chat's next
-     * turn starts.
-     */
-    limitBlock: z
-      .object({
-        /** The stored account the blocked turn ran on. */
-        accountId: z.string().min(1).optional(),
-        /** Its label, so a surface need not resolve the id against the host report. */
-        accountLabel: z.string().min(1).optional(),
-        /**
-         * WHICH POOL RAN OUT — the session (5-hour) or the week (7-day).
-         * Never `overage`: the overflow pool is not something a person spends,
-         * it is what covers for one of these two when they are empty. Naming
-         * it as the limit produced "Extra usage limit on Default", which says
-         * nothing a reader can act on. `unknown` when nothing structured said.
-         */
-        scope: z.enum(['session', 'week', 'unknown']),
-        /** 0–1 for the refusing window, when known. */
-        utilization: z.number().min(0).max(1).optional(),
-        /** ms-epoch. Render in the reader's own zone — never pass UTC prose through. */
-        resetsAt: z.number().int().optional(),
-        /**
-         * True when extra usage could NOT cover the spent pool — the reason a
-         * limit is a hard stop rather than a spill. Reported separately from
-         * the limit itself because it is a different fact with a different
-         * remedy: the limit resets on its own, this does not.
-         */
-        overageBlocked: z.boolean().optional(),
-        /**
-         * Anthropic's reason code for that, e.g. `org_level_disabled_until` —
-         * extra usage not enabled on the account, which is not the same as
-         * having spent it.
-         */
-        overageReason: z.string().min(1).optional(),
-        /**
-         * HOW THE HOST ROUTES AND WHERE THAT STANDS — the account strategy in
-         * force and how many of the held accounts are out, so "round robin, but
-         * everything exhausted" is said rather than left to be inferred from one
-         * account's countdown. Absent for a host with no account store.
-         */
-        routing: z
-          .object({
-            strategy: AccountStrategy,
-            /** Accounts the host holds for this backend. */
-            accounts: z.number().int().nonnegative(),
-            /** How many of them are recorded out of credit right now. */
-            exhausted: z.number().int().nonnegative(),
-            /** The soonest stated return of an exhausted account, ms-epoch. */
-            nextResetsAt: z.number().int().optional(),
-            /** That account's label. */
-            nextLabel: z.string().min(1).optional(),
-          })
-          .strict()
-          .optional(),
-        /** Anthropic's own sentence, kept for the detail view. Never the headline. */
-        raw: z.string().optional(),
-      })
-      .strict()
-      .nullable()
-      .optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -3972,26 +3925,12 @@ export const HostInfoEvent = z
     /** Whether the server has this host running the special threads (spec/06). */
     runsManager: z.boolean(),
     /**
-     * This host can take the messages waiting behind a running turn from the
-     * server, at a tool boundary (`patch.queue_pull.*`), when the server is
-     * running the queue (`server.queue_mode`). Optional: an older host never says.
-     */
-    serverQueue: z.boolean().optional(),
-    /**
      * This host takes a script or gate fire's trigger event
      * (`job.exec_request.payload`) and hands it to the command in
      * `PATCH_PAYLOAD_FILE`. Optional: an older host never says, and is never
      * sent one.
      */
     scriptPayload: z.boolean().optional(),
-    /**
-     * This host reports a turn that ended on a limit as a fact on
-     * `chat.turn_ended.limit`, and the server derives paused, waiting for
-     * sign-in and out of credit from the account's state (spec/12 § Limits and
-     * sign-in). Optional: an older host never says, and the server keeps reading
-     * its `chat.state.limitBlock` as the pause.
-     */
-    limitFacts: z.boolean().optional(),
     /**
      * This host can run an ACP agent's own sign-in (`acp.login_request`).
      * Optional: an older host never says, and is never asked.
@@ -4718,9 +4657,68 @@ export const ChatInputEvent = z
      * `patch_activity` reports the turn as `kind: 'machine'`; surfaces never set it.
      */
     origin: z.literal('machine').optional(),
+    /**
+     * The host started this turn itself, not a person (a goal resubmit, a
+     * blocking hook), and says why. Set only on a turn the host sends to the
+     * server queue; the host reads it back when the queue hands the turn over.
+     */
+    trigger: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('goal'), reason: z.string() }).strict(),
+        z
+          .object({
+            kind: z.literal('hook'),
+            hooks: z.array(z.object({ hookId: z.string(), hookName: z.string() }).strict()),
+          })
+          .strict(),
+      ])
+      .optional(),
+    /** Text the host puts in front of the message (an agent's `patch_send_to` carrying a voice hand-off). */
+    voicePrefix: z.string().optional(),
+    /** An agent's send that brings a hidden or snoozed chat back (`revealTarget`). */
+    reveal: z.boolean().optional(),
+    /** The message is already in the chat at this seq (a voice hand-off): delivered without a second entry or a waiting chip. */
+    drawnAtSeq: z.number().int().nonnegative().optional(),
+    /** An edit forks the session at this point (spec/04 § Branching); the turn runs on the new branch. */
+    fork: z
+      .object({
+        throughNativeId: z.string().nullable(),
+        fromSessionId: z.string().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type ChatInputEvent = z.infer<typeof ChatInputEvent>;
+
+/**
+ * A turn that needs a run of its own: it cannot be handed to the agent in the
+ * middle of another turn (spec/04 § Message delivery).
+ */
+export function ownsTurn(event: ChatInputEvent): boolean {
+  return (
+    event.fork !== undefined ||
+    event.trigger !== undefined ||
+    event.source?.kind === 'job' ||
+    event.source?.kind === 'pad' ||
+    event.afterTurn === true
+  );
+}
+
+/**
+ * Host -> server: a turn the host cannot start now, or started itself, for the
+ * server's queue to hold. It is the same message as a `chat.input`; the host
+ * sends it back for the queue to hand over once the chat is free. A message
+ * the server had already handed over goes back to its place in the queue.
+ */
+export const HostQueueInputEvent = z
+  .object({
+    type: z.literal('host.queue_input'),
+    hostId: z.string().min(1),
+    event: ChatInputEvent,
+  })
+  .strict();
+export type HostQueueInputEvent = z.infer<typeof HostQueueInputEvent>;
 
 /**
  * Permission decision. `approve` and `deny` are the simple cases; the
@@ -4953,6 +4951,12 @@ export const ChatSettingsEvent = z
   })
   .strict();
 export type ChatSettingsEvent = z.infer<typeof ChatSettingsEvent>;
+
+/**
+ * The one message Continue sends (spec/12 § Continue): visible in the chat,
+ * the same on every surface and every path that carries a cut-off turn on.
+ */
+export const CONTINUE_TEXT = 'Continue';
 
 /**
  * Surface → server → host: Continue on an interrupted turn (spec/12 §
@@ -7238,11 +7242,9 @@ export const PatchListChatsResponseEvent = z
           preview: z.string().nullable().optional(),
           folder: z.string().optional(),
           status: z.enum(['active', 'archived', 'errored', 'deleted']).optional(),
-          activity: z.enum(['idle', 'running', 'awaiting-permission', 'errored']).optional(),
           /**
            * The chat's status as the server decides it (spec/12 § Chat status) —
-           * what a listing shows. `activity` is the same said the old way, for
-           * readers that predate this.
+           * what a listing shows.
            */
           chatStatus: ChatStatusInfo.optional(),
           /** The chat is hidden (spec/04 § Hidden). */
@@ -8358,20 +8360,6 @@ export const PatchWatchOutputResponseEvent = z
   .strict();
 export type PatchWatchOutputResponseEvent = z.infer<typeof PatchWatchOutputResponseEvent>;
 
-/**
- * Server -> host: whether the server is running this host's message queues
- * (spec/04 § Message queueing). Sent when the host attaches. While `enabled`,
- * the server holds messages that arrive behind a running turn and hands them
- * over when the host asks at a tool boundary or goes idle.
- */
-export const ServerQueueModeEvent = z
-  .object({
-    type: z.literal('server.queue_mode'),
-    enabled: z.boolean(),
-  })
-  .strict();
-export type ServerQueueModeEvent = z.infer<typeof ServerQueueModeEvent>;
-
 /** Server -> host: ownership reconciliation is complete; startup work may resume. */
 export const HostReconciledEvent = z
   .object({ type: z.literal('host.reconciled'), ...hostIdField })
@@ -8422,14 +8410,6 @@ export const ChatTurnEndedEvent = z
     at: z.number().int().nonnegative(),
     outcome: TurnOutcome,
     error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
-    /**
-     * The turn ended on a provider limit and the host holds it owed (spec/12 §
-     * Limits and sign-in). A fact, not a status: the server reads the account's
-     * own state (spec/10 § Account states) to decide whether the chat is paused
-     * until a reset, waiting for sign-in or out of credit. Sent only by a host
-     * that says `limitFacts` on `host.host`.
-     */
-    limit: TurnLimit.optional(),
     branchId: z.string().min(1).optional(),
   })
   .strict();
@@ -11636,6 +11616,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatToolRunSummaryEvent,
   ChatVoiceHandoffEvent,
   ChatStateEvent,
+  HostChatFactsEvent,
   ChatStoppedEvent,
   ChatDelegateUpdateEvent,
   ChatQueuedEvent,
@@ -11842,7 +11823,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchWatchCheckInResponseEvent,
   PatchWatchOutputRequestEvent,
   PatchWatchOutputResponseEvent,
-  ServerQueueModeEvent,
+  HostQueueInputEvent,
   ChatTurnStartedEvent,
   ChatTurnEndedEvent,
   HostRecordImportEvent,
@@ -12005,6 +11986,7 @@ export const EVENT_SCHEMAS = {
   'chat.tool_run_summary': ChatToolRunSummaryEvent,
   'chat.voice_handoff': ChatVoiceHandoffEvent,
   'chat.state': ChatStateEvent,
+  'host.chat_facts': HostChatFactsEvent,
   'chat.stopped': ChatStoppedEvent,
   'chat.delegate_update': ChatDelegateUpdateEvent,
   'chat.queued': ChatQueuedEvent,
@@ -12207,7 +12189,7 @@ export const EVENT_SCHEMAS = {
   'patch.watch_checkin.response': PatchWatchCheckInResponseEvent,
   'patch.watch_output.request': PatchWatchOutputRequestEvent,
   'patch.watch_output.response': PatchWatchOutputResponseEvent,
-  'server.queue_mode': ServerQueueModeEvent,
+  'host.queue_input': HostQueueInputEvent,
   'chat.turn_started': ChatTurnStartedEvent,
   'chat.turn_ended': ChatTurnEndedEvent,
   'host.record_import': HostRecordImportEvent,

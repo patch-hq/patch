@@ -17,7 +17,9 @@ describe('ModelSwitchRule', () => {
   it('shows after a switch and goes when the next message is sent', () => {
     render(<ModelSwitchRule chatId="c" />);
     expect(screen.queryByTestId('model-switch-rule')).toBeNull();
-    act(() => useModelSwitchStore.getState().choose('c', 'claude-opus-5-5', 'claude-sonnet-5-5', 0));
+    act(() =>
+      useModelSwitchStore.getState().choose('c', 'claude-opus-5-5', 'claude-sonnet-5-5', 0),
+    );
     expect(screen.getByTestId('model-switch-rule').textContent).toContain('Switching to');
     act(() =>
       useChatStore.setState((s) => ({

@@ -154,7 +154,6 @@ import { PadClient } from './pads.js';
 import { RemoteJobsStore } from './jobs-interface.js';
 import { QueuePullClient } from './queuePull.js';
 import {
-  assessHostHealth,
   HOST_HEALTH_INTERVAL_MS,
   isEndpointModel,
   isRetiredLocalSessionId,
@@ -1687,11 +1686,9 @@ async function startHost(
       ...(defaultModel !== undefined ? { defaultModel } : {}),
       runsManager,
       // This host can take its queued messages from the server (spec/04).
-      serverQueue: true,
       // Script and gate fires get their trigger event (spec/08).
       scriptPayload: true,
       // A turn that met a limit is said on its end; the server reads the account (spec/12).
-      limitFacts: true,
       // An ACP agent's own sign-in can be run here (spec/10 § Signing in).
       acpLogin: true,
       // Finished chats and Clear reach the Manager here (spec/06).
@@ -3267,13 +3264,12 @@ async function startHost(
   const credentialReportTimer = setInterval(reportRefreshedCredentials, 60_000);
   credentialReportTimer.unref();
 
-  // Heartbeat health (spec/03 § Host health): tell the server how this host
-  // is coping, and hold new turns while its memory is critically short — work
-  // started now would only be cut off when the kernel kills something.
+  // Heartbeat health (spec/03 § Host health): tell the server how this host is
+  // coping. The server's queue holds back new turns while its memory is critically
+  // short — work started now would only be cut off when the kernel kills something.
   const healthSampler = createHealthSampler();
   const sleepGuard = createSleepGuard({ logger });
   if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
-  let memoryCritical = false;
   const reportHealth = async (): Promise<void> => {
     let sample: Awaited<ReturnType<typeof healthSampler.sample>>;
     try {
@@ -3281,17 +3277,6 @@ async function startHost(
     } catch (err) {
       logger.error({ err }, 'host health: could not sample this host');
       return;
-    }
-    const critical = assessHostHealth(sample).critical;
-    if (critical !== memoryCritical) {
-      memoryCritical = critical;
-      logger.warn(
-        { critical },
-        critical
-          ? 'host health: memory critical, holding new turns'
-          : 'host health: memory recovered, releasing held turns',
-      );
-      if (!critical) daemon.releaseHeldTurns();
     }
     if (linkOnline) {
       link.send({
@@ -3397,6 +3382,8 @@ async function startHost(
       sender(codexAccounts.report());
       sender(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
       for (const state of daemon.list()) announceChat(state);
+      // The facts behind every chat's status, whole; a chat left out is at rest.
+      sender(daemon.factsSnapshot());
       // spec/04 § Folders: publish the host-owned folder list so every
       // surface's new-chat / schedule-editor picker is populated from the same
       // source. `snapshot()` records the baseline so a later identical
@@ -3482,10 +3469,6 @@ async function startHost(
       }
       if (event.type === 'host.reconciled') {
         daemon.resumeAfterReconciliation();
-        return;
-      }
-      if (event.type === 'server.queue_mode') {
-        queuePull.setEnabled(event.enabled);
         return;
       }
       if (event.type === 'patch.queue_pull.response') {
@@ -5163,7 +5146,6 @@ async function startHost(
   const creditResume = new CreditResume({
     rotation: accountRotation,
     resumeParked: () => daemon.resumeAllRateLimited(),
-    offerErrored: () => daemon.offerErroredOnExhaustedAccount(),
     refreshUsage: () => void accountUsage?.refreshAll(true),
     hasOrphanedParks: () => daemon.hasOrphanedCreditParks(),
     hasCreditParks: () => daemon.hasCreditParks(),
@@ -6044,7 +6026,6 @@ async function startHost(
       return undefined;
     },
     sleepGuard,
-    holdTurns: () => memoryCritical,
     sleepWatch: createSleepWatch({
       logger,
       // Whatever the server link held across the gap is stale: re-handshake now
@@ -7564,6 +7545,13 @@ async function startHost(
     } catch (err) {
       logger.error({ err }, 'patch-daemon: history log flush failed on shutdown');
     }
+    // The live-chats list names only chats that still have work, so the next
+    // start loads only those.
+    try {
+      daemon.trimLiveChats();
+    } catch (err) {
+      logger.error({ err }, 'patch-daemon: live-chats list trim failed on shutdown');
+    }
     // Everything that can wait on something outside the host runs together,
     // each with its own budget (shutdownSteps.ts): one slow close must not
     // hold up the rest, nor run the whole shutdown into its hard deadline.
@@ -9064,21 +9052,10 @@ export async function handleServerEvent(
         logger.info({ chatId: event.chatId, resumed }, 'manual resume from a usage-limit pause');
         return;
       }
-      case 'chat.unqueue_request': {
-        // spec/04 ## Message queueing: cancel a still-pending queued turn.
-        daemon.unqueueInput(event.chatId, event.localId);
-        return;
-      }
-      case 'chat.edit_queued_request': {
-        // spec/04 ## Message queueing § Edit: replace a still-pending queued
-        // turn's typed text in place.
-        daemon.editQueuedInput(event.chatId, event.localId, event.message);
-        return;
-      }
       case 'chat.promote_request': {
-        // spec/04 ## Message queueing: interrupt the running turn so the
-        // queue starts draining now. Does not reorder the queue.
-        await daemon.promoteInput(event.chatId, event.localId);
+        // spec/04 ## Message queueing: interrupt the running turn so the server's
+        // queue starts handing over now. Does not reorder the queue.
+        await daemon.promoteInput(event.chatId);
         return;
       }
       case 'chat.fork_request': {

@@ -28,6 +28,7 @@ import {
   CLOSE_SERVER_RESTARTING,
   restartingReason,
   heldMessageExpiredText,
+  OUT_OF_BAND_SEQ,
   SPECIAL_THREAD_IDS,
   DEFAULT_RELAY_URL,
 } from '@patch/wire';
@@ -159,6 +160,7 @@ import { registerTtsRoutes } from './tts-routes.js';
 import { registerDevDiagRoutes, registerJobsDiagRoutes } from './dev-diag.js';
 import { ExpoPushBackend, sendExpoData } from './notifications/expo.js';
 import { startHandoverPush } from './view-position-push.js';
+import { turnPhase } from './chat-status.js';
 
 /** How long a socket has to answer the going-away notice before a stop cuts it. */
 export const WS_CLOSE_GRACE_MS = 2_000;
@@ -260,6 +262,7 @@ export interface BuiltApp {
   hostLink: HostLink;
   wsHub: WsHub;
   chatRegistry: ChatRegistry;
+  serverQueue: ServerQueue;
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
   newChatDrafts: NewChatDraftStore;
@@ -585,9 +588,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const hostInbox = new HostInbox({
     ...(accountDir ? { dataDir: accountDir } : {}),
     logger: log.child({ component: 'host-inbox' }),
-    hostName: (hostId: string) => registry.hostName(hostId),
   });
-  if (!opts.hostLink) app.addHook('onClose', async () => hostInbox.stop());
   const hostLink: HostLink =
     opts.hostLink ??
     new InboundHostLink({
@@ -595,24 +596,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       inbox: hostInbox,
       ingest: hostIngest,
       resolveChatHost: (chatId: string) => chatRegistry.get(chatId)?.hostId ?? null,
-      onHeld: (chatId: string, localId: string) => {
-        const state = chatRegistry.markQueued(chatId, localId);
-        if (state) wsHubRef?.broadcastChatState(state);
-      },
-      // A held message that expires is said in its chat, never dropped in
-      // silence (spec/12 § Host-offline UX): the link tells the host and
-      // surfaces; here the chat's status reads failed, with why.
-      onHeldExpired: (expiredList) => {
-        for (const expired of expiredList) {
-          const { notice } = expired;
-          const state = chatRegistry.markHeldExpired(
-            notice.event.chatId,
-            heldMessageExpiredText(notice.event.hostName, notice.event.text),
-            (expired.expired.event as { localId?: string }).localId,
-          );
-          if (state) wsHubRef?.broadcastChatState(state);
-        }
-      },
       // An entry set aside, or a frame that could not be read, is on the bell for the
       // account, not only in the log.
       onRefused: ({ chatId, message }) =>
@@ -636,31 +619,65 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // The server-run message queue (spec/04 § Message queueing). It only takes a
   // message for a host that reports it can take queued messages from the
   // server, so an older host keeps its own queue.
+  // Why a host went offline (spec/03 § Host health), worked out from its heartbeat
+  // reports; and whether it is too short of memory to be handed more work.
+  const hostHealth = new HostHealthTracker({
+    ...(opts.nowMs ? { now: opts.nowMs } : {}),
+    onCriticalChange: (hostId) => serverQueue.hostHealthChanged(hostId),
+  });
+  hostLink.onEvent((event) => hostHealth.observe(event));
+  hostLink.onHostStatus((hostId, status) => {
+    hostHealth.observe({ type: status === 'online' ? 'host.online' : 'host.offline', hostId });
+  });
   const serverQueue: ServerQueue = new ServerQueue({
     chats: chatRegistry,
-    sendTo: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
+    sendTo: (hostId, surfaceId, event) =>
+      hostLink.sendTo(hostId, surfaceId, event, { direct: true }),
     isOnline: (hostId) => hostLink.isOnline(hostId),
-    hostSupports: (hostId: string): boolean => wsHub.hostServerQueue(hostId),
+    hostCritical: (hostId) => hostHealth.critical(hostId),
+    userWaiting: (chatId) => chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => chatRegistry.recompute(chatId),
+    // A message nobody picked up in time is said in its chat now, and in the host's own
+    // record when it is back (spec/12 § Host-offline UX): never dropped in silence.
+    expired: (chatId, event, heldAt) => {
+      const hostId = chatRegistry.get(chatId)?.hostId;
+      if (hostId === undefined) return;
+      const hostName = registry.hostName(hostId) ?? hostId;
+      hostLink.sendTo(hostId, '_server', {
+        type: 'chat.held_input_expired',
+        chatId,
+        text: event.message,
+        heldAt,
+        hostName,
+      });
+      const text = heldMessageExpiredText(hostName, event.message);
+      const state = chatRegistry.markHeldExpired(chatId, text);
+      if (state) wsHubRef?.broadcastChatState(state);
+      hostLink.injectHostEvent({
+        type: 'chat.error',
+        chatId,
+        error: { code: 'held_message_expired', message: text },
+        seq: OUT_OF_BAND_SEQ,
+      });
+    },
     ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
     logger: log.child({ component: 'server-queue' }),
   });
   chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
-  chatRegistry.onTurnsLost((chatId, hostId) => serverQueue.chatRecovered(chatId, hostId));
+  chatRegistry.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
   // The server alone decides a chat's status (spec/12 § Chat status): the
   // registry applies each host frame's facts before anything else sees it, so
   // every reader downstream gets the server's status, never a host's.
-  hostLink.setEventGate?.((event, from) => {
-    const out = serverQueue.gate(chatRegistry.gate(event), from);
+  hostLink.setEventGate?.((event) => {
+    const out = serverQueue.gate(chatRegistry.gate(event));
     chatRegistry.markGated(out);
     return out;
   });
-  // Tell each host, as it attaches, that the server is running its queues.
+  // Every message for a host goes through the queue, whoever sends it.
+  hostLink.setInputRouter?.((surfaceId, event) => serverQueue.enqueue(surfaceId, event));
   hostLink.onHostStatus((hostId, status) => {
     if (status === 'online') {
-      hostLink.sendTo(hostId, '_server', { type: 'server.queue_mode', enabled: true });
-      serverQueue.hostOnline(hostId);
       // The server decides which host runs the Manager; each host is told as it attaches.
       const manager = registry.managerHostId();
       if (manager !== null) {
@@ -681,6 +698,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     });
   });
   serverQueue.restore();
+  app.addHook('onClose', async () => serverQueue.stop());
 
   // History the record did not keep before it kept everything, sent once per
   // chat by each host (spec/01 § Chat record): taken in, never broadcast.
@@ -936,7 +954,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // the account it ran on (spec/12 § Limits and sign-in).
   chatRegistry.setAccounts({
     state: (accountId) => accountSettings?.accountState(accountId),
-    hostLimitFacts: (hostId) => wsHub.hostLimitFacts(hostId),
   });
   if (accountSettings) {
     accountSettings.onAccountStates(() => chatRegistry.accountStatesChanged());
@@ -1141,14 +1158,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Where the published host artifacts, their manifest and the APKs live —
   // served below, and read by the hub to bring connecting hosts in step.
   const downloadsDir = process.env.PATCH_DOWNLOADS_DIR ?? '/app/downloads';
-  // Why a host went offline (spec/03 § Host health), worked out from its heartbeat reports.
-  const hostHealth = new HostHealthTracker({
-    ...(opts.nowMs ? { now: opts.nowMs } : {}),
-  });
-  hostLink.onEvent((event) => hostHealth.observe(event));
-  hostLink.onHostStatus((hostId, status) => {
-    hostHealth.observe({ type: status === 'online' ? 'host.online' : 'host.offline', hostId });
-  });
 
   const wsHub = (wsHubRef = new WsHub({
     hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),
@@ -1219,9 +1228,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     onCallResponse: (surfaceId, event) => callOrchestrator.handleResponse(surfaceId, event),
   }));
 
-  // Messages that expired while the server was down are reported now that the
-  // registry and the hub exist to say so.
-  hostInbox.expireDue();
   broadcastSettings = (event) => void wsHub.sendToAll(event);
   broadcastNotifications = (unread) =>
     void wsHub.sendToAll({ type: 'notifications.changed', unread });
@@ -2047,7 +2053,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     registry.removeHost(hostId);
     const linkClosed = wsHub.disconnectHostNow(hostId, () => hostLink.forget(hostId));
     // What the server held for it will never be delivered (spec/12 § Chat status).
-    for (const state of chatRegistry.dropHeldForHost(hostId)) wsHub.broadcastChatState(state);
+    serverQueue.dropHost(hostId);
     const told = wsHub.removeHost(hostId);
     log.info(
       { hostId, removedBy: by, linkClosed, surfacesTold: told },
@@ -2128,6 +2134,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     registry,
     hostLink,
     chatRegistry,
+    chatMoved: (chatId, hostId) => serverQueue.hostFactsChanged(chatId, hostId),
     chatLogStore,
     idGenerator,
     broadcastChatState: (state) => wsHub.broadcastChatState(state),
@@ -2419,6 +2426,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   // ---- chat REST routes ----
   registerChatRoutes(app, {
+    continueChat: (chatId, surfaceId) => wsHub.forwardContinue(chatId, surfaceId),
     logger: log.child({ component: 'chat-routes' }),
     registry,
     hostLink,
@@ -2907,8 +2915,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     // The concurrency gate holds a slot until its chat stops working, and
     // reconciles slots that outlived a restart against this same mirror
     // (spec/08 ## Concurrency).
-    chatActivity: (chatId) => chatRegistry.get(chatId)?.activity ?? null,
-    chatHasWorked: (chatId, since) => chatRegistry.hasWorkedSince(chatId, since),
+    chatPhase: (chatId) => turnPhase(chatRegistry.get(chatId)?.chatStatus) ?? null,
     // Records the chatId→jobId link at the exact moment a `spawn` action
     // allocates a fresh chatId, so the sidebar's Automations group
     // (spec/14 § Sidebar) can tag it before the host even confirms.
@@ -3265,6 +3272,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hostLink,
     wsHub,
     chatRegistry,
+    serverQueue,
     composerDrafts,
     viewPosition,
     newChatDrafts,

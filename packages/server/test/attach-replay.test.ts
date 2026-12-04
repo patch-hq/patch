@@ -37,9 +37,17 @@ class WiredHostLink implements HostLink {
   }
   private readonly handlers = new Set<(e: WireEvent) => void>();
   daemon!: Daemon;
+  private gate: ((e: WireEvent) => WireEvent) | null = null;
+  setEventGate(gate: (e: WireEvent) => WireEvent): void {
+    this.gate = gate;
+  }
   emit = (event: WireEvent): void => {
-    for (const h of this.handlers) h(event);
+    const gated = this.gate ? this.gate(event) : event;
+    for (const h of this.handlers) h(gated);
   };
+  injectHostEvent(event: WireEvent): void {
+    for (const h of this.handlers) h(event);
+  }
   send(_surfaceId: string, event: WireEvent): void {
     void this.handle(event);
   }

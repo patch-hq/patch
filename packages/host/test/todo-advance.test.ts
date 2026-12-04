@@ -4,7 +4,7 @@
 // still-pending todo back into the SAME chat as a `[todo]`-prefixed turn — so the
 // agent works its list one focused turn at a time instead of getting distracted.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -113,10 +113,9 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     await tick();
 
     await daemon.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
-    await tick(120); // let the advance chain drain
-
     // The host worked the list one focused turn at a time, in order.
-    expect(todoPrompts(prompts)).toEqual(['[todo] sweep', '[todo] mop']);
+    await vi.waitFor(() => expect(todoPrompts(prompts)).toEqual(['[todo] sweep', '[todo] mop']));
+    await tick(50);
     // The chat settled with all todos completed — nothing left pending (read the
     // most-recent chat.state that carried a todo list).
     expect(lastTodos(events)).toEqual([

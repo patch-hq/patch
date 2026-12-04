@@ -8,7 +8,7 @@ import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
 import { getWs } from '../../../api/ws';
 import { presentFailure } from '../../../lib/usage';
 import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
-import { retrySource, retryTurn, sendMessage } from '../../../lib/sendQueue';
+import { retrySource, retryTurn } from '../../../lib/sendQueue';
 import { showMessageActions } from '../../MessageActions';
 import { taskNotificationSummary } from '@patch/wire';
 import { useUiStore } from '../../../stores/uiStore';
@@ -222,7 +222,7 @@ export function TurnErrorRow({
           <Pressable
             accessibilityRole="button"
             testID="turn-error-continue"
-            onPress={() => sendMessage(chatId, 'Continue', [])}
+            onPress={() => getWs().send({ type: 'chat.continue_request', chatId })}
           >
             <Text style={{ color: colors.red, textDecorationLine: 'underline' }}>Continue</Text>
           </Pressable>

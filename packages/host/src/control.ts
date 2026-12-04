@@ -1423,6 +1423,18 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     return { ok: true, resumed };
   });
 
+  // POST /chats/:id/continue-turn — Continue a cut-off turn (spec/12 § Continue),
+  // the same request a surface's button sends. `continued: false` means the
+  // chat was not interrupted or failed.
+  app.post<{ Params: { id: string } }>('/chats/:id/continue-turn', async (req, reply) => {
+    const auth = checkAuth(req);
+    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
+    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
+    const state = opts.daemon.chatState.resolve(req.params.id);
+    if (!state) return reply.code(404).send({ error: 'not found' });
+    return { ok: true, continued: await opts.daemon.continueChat(state.chatId) };
+  });
+
   // POST /chats/:id/archive — archive/unarchive a chat over the local UDS.
   // spec/17-cli.md: `patch chats archive <id>` is a primitive that MUST work on
   // the default local transport (the host is the one backend). `setArchived`

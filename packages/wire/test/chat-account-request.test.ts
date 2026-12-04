@@ -28,7 +28,6 @@ describe('chat.account_request', () => {
     const base = {
       type: 'chat.state' as const,
       chatId: 'c1',
-      activity: 'idle' as const,
       lastUpdated: 1,
       permissionMode: 'auto' as const,
     };

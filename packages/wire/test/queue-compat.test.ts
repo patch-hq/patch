@@ -40,7 +40,6 @@ describe('what a newer server adds to frames an older host or surface reads', ()
       type: 'chat.state',
       chatId: 'c1',
       hostId: 'd1',
-      activity: 'idle',
       permissionMode: 'auto',
       folder: '/w',
       lastUpdated: 1,

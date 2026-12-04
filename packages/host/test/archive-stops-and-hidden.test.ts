@@ -75,7 +75,7 @@ function lastState(events: WireEvent[], chatId: string): ChatStateEvent | undefi
 }
 
 describe('archiving stops everything the chat has in motion', () => {
-  it('stops the running turn and drops the turns queued behind it', async () => {
+  it('stops the running turn, and what waited behind it never runs', async () => {
     const { daemon, events, prompts, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     void daemon.sendInput({ chatId, message: 'hang on this', localId: 'L1', fromUser: true });
@@ -89,16 +89,8 @@ describe('archiving stops everything the chat has in motion', () => {
 
     expect(daemon.chatState.get(chatId)?.status).toBe('archived');
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    // The queued turn never ran, and surfaces were told it was cancelled.
+    // The queued turn never ran: the server's queue drops it with the archive.
     expect(prompts.some((p) => p.includes('queued behind'))).toBe(false);
-    expect(
-      events.some(
-        (e) =>
-          e.type === 'chat.dequeued' &&
-          (e as { localId: string }).localId === 'L2' &&
-          (e as { reason: string }).reason === 'cancelled',
-      ),
-    ).toBe(true);
     expect(events.some((e) => e.type === 'chat.stopped' && e.chatId === chatId)).toBe(true);
   });
 

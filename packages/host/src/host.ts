@@ -61,12 +61,8 @@ export interface HostDescriptionInput {
    */
   defaultModel?: string | undefined;
   runsManager: boolean;
-  /** This host can take its queued messages from the server (spec/04). */
-  serverQueue?: boolean | undefined;
   /** This host hands a script fire its trigger event (`PATCH_PAYLOAD_FILE`). */
   scriptPayload?: boolean | undefined;
-  /** Reports a turn that met a limit as a fact on its end (`chat.turn_ended.limit`). */
-  limitFacts?: boolean | undefined;
   /** Runs an ACP agent's own sign-in (`acp.login_request`). */
   acpLogin?: boolean | undefined;
   managerFinished?: boolean | undefined;
@@ -177,9 +173,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     permissionOverrides: input.permissionOverrides,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
     runsManager: input.runsManager,
-    ...(input.serverQueue !== undefined ? { serverQueue: input.serverQueue } : {}),
     ...(input.scriptPayload !== undefined ? { scriptPayload: input.scriptPayload } : {}),
-    ...(input.limitFacts !== undefined ? { limitFacts: input.limitFacts } : {}),
     ...(input.acpLogin !== undefined ? { acpLogin: input.acpLogin } : {}),
     ...(input.managerFinished !== undefined ? { managerFinished: input.managerFinished } : {}),
     ...(input.managerClear !== undefined ? { managerClear: input.managerClear } : {}),

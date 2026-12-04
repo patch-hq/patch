@@ -108,7 +108,7 @@ function GroupBadge({ row }: { row: ChatRow }): JSX.Element | null {
     <StatusBadge
       badge={badge}
       pendingWake={row.pendingWake ?? null}
-      failureReason={row.lastError?.message ?? null}
+      failureReason={row.chatStatus?.message ?? null}
     />
   );
 }

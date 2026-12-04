@@ -90,7 +90,7 @@ function startFakeServer(): Promise<FakeServer> {
         ws.send(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -141,7 +141,6 @@ const stateEvent = (chatId: string): WireEvent => ({
   type: 'chat.state',
   permissionMode: 'bypassPermissions',
   chatId,
-  activity: 'idle',
   lastUpdated: 1,
 });
 
@@ -615,7 +614,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -668,7 +667,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -709,7 +708,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'a',
             surfaceId: 'daemon-1',
@@ -730,7 +729,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 2,
+        protocol: 3,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -748,7 +747,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 2,
+        protocol: 3,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -783,7 +782,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -829,7 +828,7 @@ describe('serverLink', () => {
           Buffer.from(
             JSON.stringify({
               type: 'auth.ok',
-              protocol: 2,
+              protocol: 3,
               hosts: [],
               accountId: 'a',
               surfaceId: 'd',
@@ -871,9 +870,9 @@ describe('serverLink', () => {
       socket.emit('open');
       socket.emit(
         'message',
-        // `activity` is an enum; 'vibing' is not one of its values. An added
+        // `permissionMode` is an enum; 'vibing' is not one of its values. An added
         // enum VALUE stays a breaking change, deliberately (spec/03).
-        Buffer.from(JSON.stringify({ ...stateEvent('bad'), activity: 'vibing' })),
+        Buffer.from(JSON.stringify({ ...stateEvent('bad'), permissionMode: 'vibing' })),
       );
       expect(frames).toHaveLength(0);
     });
@@ -901,7 +900,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -931,7 +930,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -944,7 +943,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -997,7 +996,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1071,7 +1070,7 @@ describe('serverLink', () => {
     // roster fails this build's schema.
     const unreadableGreeting = JSON.stringify({
       type: 'auth.ok',
-      protocol: 2,
+      protocol: 3,
       accountId: 'acct-1',
       surfaceId: 'daemon-1',
       hosts: [{ host: { type: 'host.host' } }],
@@ -1133,7 +1132,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
             hosts: [],
@@ -1222,7 +1221,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 2,
+            protocol: 3,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',

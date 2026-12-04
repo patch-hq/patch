@@ -112,7 +112,8 @@ describe('a voice hand-off behind a running turn', () => {
     ).toBe(false);
 
     g.releaseNext();
-    await tick();
+    // The server's queue hands the hand-off over once the chat is free.
+    await vi.waitFor(() => expect(g.prompts).toHaveLength(2));
     g.releaseNext();
     await expect(reply).resolves.toMatchObject({ text: expect.stringContaining('reply:') });
 

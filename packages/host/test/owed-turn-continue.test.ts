@@ -15,10 +15,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { continueOwedTurnMessage, Daemon } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { lastFacts } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -27,6 +28,8 @@ const SPEND_LIMIT =
   "Claude Code returned an error result: You've hit your monthly spend limit · " +
   'raise it at claude.ai/settings/usage?from=cc_cli_limit_message';
 const PROMPT = 'fourth review: check the migration';
+/** The one message Continue sends, on every path (spec/12 § Continue). */
+const CONTINUE = 'Continue';
 
 /** What each run does: its envelopes, then how it ends. */
 type Script = { out: SdkEnvelope[]; end: 'ok' | 'limit' | 'error' | 'overload' | 'lost' | 'hang' };
@@ -120,7 +123,7 @@ describe('an owed turn resumed after a usage limit', () => {
     expect(daemon.resumeAllRateLimited()).toBe(1);
     await settle();
 
-    const continued = continueOwedTurnMessage('limit');
+    const continued = CONTINUE;
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, continued]);
     expect(runs[2]?.resumeSessionId).toBe('sess-1');
     // The record: the original once, then the continue message as one new entry.
@@ -145,7 +148,7 @@ describe('an owed turn resumed after a usage limit', () => {
     daemon.shutdown();
   });
 
-  it('a continue that lands on a session the provider has lost gives the fresh one the original, still recorded once', async () => {
+  it('a continue that lands on a session the provider has lost says so and sends nothing more', async () => {
     const { daemon, runs, events } = await cutTurn([
       FIRST,
       CUT_MID_TURN,
@@ -156,9 +159,10 @@ describe('an owed turn resumed after a usage limit', () => {
     daemon.resumeAllRateLimited();
     await settle(500);
 
-    expect(sentToModel(runs)).toEqual(['hi', PROMPT, continueOwedTurnMessage('limit'), PROMPT]);
-    expect(runs[3]?.resumeSessionId).toBeUndefined();
-    expect(recorded(events).filter((c) => c === PROMPT)).toHaveLength(1);
+    // The original prompt is not handed to a fresh session behind the user's back.
+    expect(sentToModel(runs)).toEqual(['hi', PROMPT, CONTINUE]);
+    expect(recorded(events)).toEqual(['hi', PROMPT, CONTINUE]);
+    expect(events.some((e) => e.type === 'chat.error')).toBe(true);
     daemon.shutdown();
   });
 });
@@ -173,9 +177,24 @@ describe('an owed turn retried after a transient error', () => {
     ]);
     await vi.advanceTimersByTimeAsync(15_000);
 
-    const continued = continueOwedTurnMessage('error');
+    const continued = CONTINUE;
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, continued]);
     expect(recorded(events)).toEqual(['hi', PROMPT, continued]);
+    daemon.shutdown();
+  });
+
+  it('shows every attempt as its own Continue and keeps the original once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { daemon, runs, events } = await cutTurn([
+      FIRST,
+      { out: CUT_MID_TURN.out, end: 'error' },
+      { out: CUT_MID_TURN.out, end: 'error' },
+      { out: [], end: 'ok' },
+    ]);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(sentToModel(runs)).toEqual(['hi', PROMPT, CONTINUE, CONTINUE]);
+    expect(recorded(events)).toEqual(['hi', PROMPT, CONTINUE, CONTINUE]);
     daemon.shutdown();
   });
 
@@ -199,18 +218,18 @@ describe('Stop while a turn waits on its retry', () => {
   // to find no turn in flight and do nothing, and the retry ran 10 s later.
   it('cancels the retry: the turn is not sent again and the chat stops reading as retrying', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { daemon, runs } = await cutTurn([
+    const { daemon, runs, events } = await cutTurn([
       FIRST,
       { out: [], end: 'error' },
       { out: [], end: 'ok' },
     ]);
-    expect(daemon.chatState.get('chat-1')?.turnRetrying).toBe(true);
+    expect(lastFacts(events, 'chat-1')?.retrying).toEqual({ retryAt: expect.any(Number) });
 
     await daemon.stopChat('chat-1');
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
-    expect(daemon.chatState.get('chat-1')?.turnRetrying).toBe(false);
+    expect(lastFacts(events, 'chat-1')?.retrying).toBeNull();
     daemon.shutdown();
   });
 
@@ -221,31 +240,30 @@ describe('Stop while a turn waits on its retry', () => {
       { out: [], end: 'overload' },
       { out: [], end: 'ok' },
     ]);
-    const paused = events.filter((e) => e.type === 'chat.state').at(-1);
-    expect(paused).toMatchObject({ resumeKind: 'overloaded' });
+    expect(lastFacts(events, 'chat-1')).toMatchObject({
+      retrying: { retryAt: expect.any(Number) },
+      owed: null,
+    });
 
     await daemon.stopChat('chat-1');
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
-    const after = events.filter((e) => e.type === 'chat.state').at(-1);
-    expect(after).not.toHaveProperty('resumeKind', 'overloaded');
-    expect(
-      (after as { rateLimitResumingAt?: number | null }).rateLimitResumingAt ?? null,
-    ).toBeNull();
+    expect(lastFacts(events, 'chat-1')?.retrying).toBeNull();
     daemon.shutdown();
   });
 
   it('does not come back after a host restart either', async () => {
     const { daemon, events, home } = await cutTurn([FIRST, { out: [], end: 'error' }]);
-    expect(createMetaStore(home).read('chat-1')?.pendingTurns).toHaveLength(1);
+    expect(createMetaStore(home).read('chat-1')?.pendingTurn).toBeDefined();
 
     await daemon.stopChat('chat-1');
 
-    expect(events.filter((e) => e.type === 'chat.state').at(-1)).toMatchObject({
-      activity: 'errored',
+    expect(lastFacts(events, 'chat-1')).toMatchObject({
+      retrying: null,
+      failed: expect.objectContaining({ code: expect.any(String) }),
     });
-    expect(createMetaStore(home).read('chat-1')?.pendingTurns ?? []).toEqual([]);
+    expect(createMetaStore(home).read('chat-1')?.pendingTurn).toBeUndefined();
     daemon.shutdown();
   });
 });
@@ -303,7 +321,7 @@ describe('an owed turn after a host restart', () => {
     second.hydrate();
     await settle(400);
 
-    const continued = continueOwedTurnMessage('restart');
+    const continued = CONTINUE;
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, continued]);
     expect(recorded(events).filter((c) => c === PROMPT)).toHaveLength(1);
     expect(recorded(events).at(-1)).toBe(continued);
@@ -330,13 +348,5 @@ describe('an owed turn after a host restart', () => {
     expect(recorded(events).filter((c) => c === PROMPT)).toHaveLength(1);
     void chatId;
     second.shutdown();
-  });
-});
-
-describe('continueOwedTurnMessage', () => {
-  it('quotes the end of what the user received so the agent resumes from it', () => {
-    const m = continueOwedTurnMessage('error', 'a slow romance about');
-    expect(m).toContain('cut off by an error');
-    expect(m).toContain('"…a slow romance about"');
   });
 });

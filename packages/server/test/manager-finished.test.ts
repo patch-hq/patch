@@ -16,6 +16,7 @@ import {
   type ManagerFinishedDeps,
 } from '../src/manager-finished.js';
 import { DEFAULT_SETTINGS, type AccountSettings } from '../src/settings.js';
+import { withStatus } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -24,7 +25,7 @@ function spawned(chatId: string, hostId = 'd1'): WireEvent {
 }
 
 function state(chatId: string, over: Partial<Record<string, unknown>> = {}): WireEvent {
-  return {
+  return withStatus({
     type: 'chat.state',
     chatId,
     hostId: 'd1',
@@ -33,7 +34,7 @@ function state(chatId: string, over: Partial<Record<string, unknown>> = {}): Wir
     folder: `/work/${chatId}`,
     lastUpdated: 0,
     ...over,
-  } as WireEvent;
+  }) as WireEvent;
 }
 
 describe('ManagerFinishedCollector', () => {
