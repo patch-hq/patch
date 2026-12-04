@@ -19,7 +19,7 @@
 // first only repeats the refusal N times.
 
 import { transcriptFor } from './helpers/chatTranscript.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -120,7 +120,9 @@ describe('resuming parked turns', () => {
     expect(daemon.resumeAllRateLimited()).toBe(8);
     // Staggered: the line has started only the first when the release returns.
     expect(probe.order).toEqual([]);
-    await settle(800);
+    // Wait for the line to drain rather than guess how long eight staggered turns
+    // take: on a slower disk (macOS) a fixed 800ms ended before the last one ran.
+    await vi.waitFor(() => expect(probe.completed).toHaveLength(8), { timeout: 15_000 });
 
     expect(probe.order).toEqual(Array.from({ length: 8 }, (_, i) => `turn-${i}`));
     expect(probe.completed).toHaveLength(8);

@@ -417,12 +417,18 @@ describe('pad editor in a browser', () => {
         ),
       )
       .toBe(300);
-    const gap = await page.evaluate(() => {
+    const { gap, scrollbar } = await page.evaluate(() => {
       const f = document.getElementById('frame')!.getBoundingClientRect();
       const l = document.getElementById('layer')!.getBoundingClientRect();
-      return f.right - l.right;
+      const frame = document.getElementById('frame') as HTMLIFrameElement;
+      // The page's scrollbar, as the browser draws it: macOS Chromium uses overlay
+      // scrollbars, which take no width, so there is nothing to leave uncovered.
+      const scrollbar =
+        frame.contentWindow!.innerWidth - frame.contentDocument!.documentElement.clientWidth;
+      return { gap: f.right - l.right, scrollbar };
     });
-    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeGreaterThanOrEqual(scrollbar);
+    if (scrollbar > 0) expect(gap).toBeGreaterThan(0);
     await ctx.close();
     await shown.close();
   });

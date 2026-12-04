@@ -83,6 +83,11 @@ describe('launchd update keeps running chats alive', () => {
   });
 
   it('start signals only the host pid and never uses kickstart -k', async () => {
+    // The update flow: register finds the job unchanged and leaves it loaded. (start
+    // reads a flag register sets, so without this it inherits the previous test's
+    // bootstrap and takes the fresh-install path.)
+    writeFileSync(launchdPlistPath(home), launchdPlist(def, false));
+    await launchdOps.register(def);
     const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
       hostPid = 4343; // KeepAlive brought a replacement up
       return true;

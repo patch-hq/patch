@@ -314,7 +314,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
     } finally {
       await app.close();
     }
-  });
+    // 61 sequential requests that each persist a message: past the 5s default on a slow disk.
+  }, 30_000);
 });
 
 describe('UDS internal endpoints — patch_spawn', () => {

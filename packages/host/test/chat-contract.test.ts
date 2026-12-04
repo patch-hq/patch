@@ -19,7 +19,7 @@
 // paths that broke. They use the real Host and the real event stream — the
 // mock is only the agent backend, so no network and no credential is needed.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -89,6 +89,9 @@ describe('the persisted user turn carries the surface’s localId', () => {
   it('a spawn prompt is also echoed once, and is what the transcript opens with', async () => {
     const { daemon, events, folder } = setup();
     await daemon.spawnChat({ folder, prompt: 'first thing' });
+    // spawnChat returns before the prompt's turn has persisted its echo (the run
+    // is deliberately not awaited), so wait for it rather than race it.
+    await vi.waitFor(() => expect(messages(events).some((m) => m.role === 'user')).toBe(true));
     const user = messages(events).filter((m) => m.role === 'user');
     expect(user).toHaveLength(1);
     expect(user[0]?.content).toBe('first thing');
