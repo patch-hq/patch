@@ -139,6 +139,8 @@ export class BrowserHandoff {
   /** `patch_browser_handoff`. Resolves when the user finishes, declines, or the hand-off times out. */
   async request(args: {
     chatId: string;
+    /** The side branch whose turn made the call; absent for the main track. */
+    branchId?: string;
     tabId: string;
     reason: string;
     callbackPort?: number;
@@ -181,6 +183,7 @@ export class BrowserHandoff {
       id: handoffId,
       kind: 'handoff',
       message: 'cancels',
+      ...(args.branchId !== undefined ? { branchId: args.branchId } : {}),
       release: () => settle('cancelled'),
     });
     const onGone = (): void => settle('cancelled');
