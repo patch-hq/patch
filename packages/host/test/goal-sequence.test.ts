@@ -72,7 +72,14 @@ describe('goal sequence', () => {
     await tick();
     await daemon.setGoal(chatId, 'First', { then: ['Second', 'Third'] });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(200);
+    await vi.waitFor(
+      () => {
+        expect(seen).toEqual(['First', 'Second', 'Third']);
+        expect(daemon.chatState.get(chatId)?.goal).toBe('Third');
+        expect(daemon.chatState.get(chatId)?.lastGoal?.condition).toBe('Second');
+      },
+      { timeout: 10_000 },
+    );
 
     expect(seen).toEqual(['First', 'Second', 'Third']);
     const state = daemon.chatState.get(chatId);
@@ -109,7 +116,9 @@ describe('goal sequence', () => {
       checkInEvery: { unit: 'minutes', n: 10 },
     });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(150);
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.goal).toBe('Second'), {
+      timeout: 10_000,
+    });
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Second');
     expect(state?.goalReminderEvery).toEqual({ unit: 'turns', n: 3 });
@@ -123,7 +132,10 @@ describe('goal sequence', () => {
     await tick();
     await daemon.setGoal(chatId, 'First', { then: ['Second', 'Third'] });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(100);
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('No such repo'),
+      { timeout: 10_000 },
+    );
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBeNull();
     expect(state?.goalQueue).toEqual([]);
@@ -181,7 +193,7 @@ describe('goal reminders', () => {
     await tick();
     await daemon.setGoal(chatId, 'Ship it');
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(250);
+    await vi.waitFor(() => expect(evals).toBeGreaterThanOrEqual(4), { timeout: 10_000 });
     expect(prompts.some((p) => p.includes("Reminder: this chat's goal"))).toBe(false);
   });
 });
@@ -206,7 +218,11 @@ describe('goal check-in', () => {
     await tick();
     await daemon.setGoal(chatId, 'Ship it', { checkInEvery: { unit: 'turns', n: 2 } });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
+    await vi.waitFor(() => expect(asked.length).toBeGreaterThanOrEqual(4), { timeout: 10_000 });
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.goalProgress?.lastCheckIn).toBeDefined(),
+      { timeout: 10_000 },
+    );
 
     expect(asked.slice(0, 4)).toEqual([undefined, true, undefined, true]);
     const progress = daemon.chatState.get(chatId)?.goalProgress;
@@ -228,7 +244,11 @@ describe('goal check-in', () => {
     await tick();
     await daemon.setGoal(chatId, 'Ship it', { checkInEvery: { unit: 'turns', n: 1 } });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(150);
+    await vi.waitFor(
+      () =>
+        expect(daemon.chatState.get(chatId)?.goalProgress?.lastCheckIn?.status).toBe('off_track'),
+      { timeout: 10_000 },
+    );
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Ship it');
     expect(state?.goalProgress?.lastCheckIn?.status).toBe('off_track');

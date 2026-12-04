@@ -221,8 +221,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     await tick();
     await daemon.setGoal(chatId, 'Do the thing');
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await vi.waitFor(() => expect(n).toBe(8));
-    await tick();
+    await vi.waitFor(() => expect(n).toBe(8), { timeout: 10_000 });
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.lastGoal?.outcome).toBe('met'), {
+      timeout: 10_000,
+    });
 
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBeNull();
