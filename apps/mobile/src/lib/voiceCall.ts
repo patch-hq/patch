@@ -798,6 +798,17 @@ function onServiceAction(action: VoiceServiceAction): void {
     case 'headset_added':
       if (store.callPaused === 'headphones') resumeVoiceCall();
       return;
+    case 'hold':
+      pauseVoiceCall('held');
+      return;
+    case 'unhold':
+      if (store.callPaused === 'held') resumeVoiceCall();
+      return;
+    case 'telecom_failed':
+      useUiStore
+        .getState()
+        .pushError('voice call: Android would not register the call, so headset routing is off');
+      return;
   }
 }
 

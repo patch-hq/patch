@@ -138,6 +138,11 @@ class VoiceAudioService : Service() {
   private var line: String? = null
   private var transientFocus: Boolean = false
   private var inForeground = false
+  /** The call as Android knows it (Android 8+), which owns the call's audio there. */
+  private var telecom: TelecomCall? = null
+
+  /** Android 8+: the call is a Telecom call and Android does its audio; below, this service does. */
+  private val usesTelecom = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -193,6 +198,11 @@ class VoiceAudioService : Service() {
     transientFocus = intent.getBooleanExtra(EXTRA_TRANSIENT_FOCUS, false)
     ensureChannel()
     watchHeadsetChanges()
+    if (usesTelecom) {
+      val call = telecom ?: startTelecomCall()
+      call.muted = muted
+      if (paused) call.hold() else call.resume()
+    }
     if (paused) {
       // Nothing is listening or speaking: give the audio back to everything else.
       releaseHeadsetRoute()
@@ -218,6 +228,7 @@ class VoiceAudioService : Service() {
 
   /** Every way the call ends comes here: the notification goes with the service. */
   private fun endService() {
+    endTelecomCall()
     closeCall()
     releaseWakeLock()
     stopWatchingHeadsets()
@@ -228,6 +239,7 @@ class VoiceAudioService : Service() {
   }
 
   override fun onDestroy() {
+    endTelecomCall()
     closeCall()
     releaseWakeLock()
     stopWatchingHeadsets()
@@ -250,8 +262,37 @@ class VoiceAudioService : Service() {
     wakeLock = null
   }
 
+  @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+  private fun startTelecomCall(): TelecomCall {
+    val name = title ?: getString(applicationInfo.labelRes)
+    val call =
+      TelecomCall(
+        this,
+        onEvent = { event ->
+          val listener = actionListener
+          when {
+            listener != null -> listener.invoke(event)
+            // With no JS alive, a hang-up from outside still ends the call.
+            event == "stop" -> endService()
+          }
+        },
+        onError = { message ->
+          actionListener?.invoke("telecom_failed")
+          Log.e("PatchVoiceAudio", message)
+        },
+      )
+    telecom = call
+    call.start(name, Uri.parse(CallNotificationText.chatLink(chat)))
+    return call
+  }
+
+  private fun endTelecomCall() {
+    telecom?.end()
+    telecom = null
+  }
+
   private fun requestAudioFocus() {
-    if (focusRequest != null) return
+    if (usesTelecom || focusRequest != null) return
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val attributes =
@@ -285,7 +326,7 @@ class VoiceAudioService : Service() {
   // wired or Bluetooth headset once Android is in communication mode and that
   // device is chosen. Without this the reply plays from the phone speaker.
   private fun routeToHeadset() {
-    if (paused) return
+    if (usesTelecom || paused) return
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     // Never remember a communication mode as the one to go back to: if something
     // else had already put Android in one, restoring it would leave the
@@ -307,6 +348,8 @@ class VoiceAudioService : Service() {
       } else if (manager.isBluetoothScoAvailableOffCall) {
         manager.startBluetoothSco()
         scoStarted = true
+      } else {
+        manager.isSpeakerphoneOn = true
       }
     }
   }
@@ -350,6 +393,7 @@ class VoiceAudioService : Service() {
   }
 
   private fun rerouteAfterDeviceChange() {
+    if (usesTelecom) return
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       manager.clearCommunicationDevice()
@@ -379,6 +423,7 @@ class VoiceAudioService : Service() {
   // us), and leave communication mode. Whatever the platform still reports
   // afterwards is logged, so a link that stays open is seen rather than silent.
   private fun releaseHeadsetRoute() {
+    if (usesTelecom) return
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       manager.clearCommunicationDevice()
@@ -403,6 +448,7 @@ class VoiceAudioService : Service() {
     )
 
   private fun abandonAudioFocus() {
+    if (usesTelecom) return
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     val request = focusRequest
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && request != null) {

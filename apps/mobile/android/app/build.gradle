@@ -158,6 +158,9 @@ dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 
+    // A Patch call is a phone call to Android (spec/07 § The call is a phone call).
+    implementation("androidx.core:core-telecom:1.0.1")
+
     // Smart Turn on the phone for a direct call (spec/07 § Direct calls).
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     testImplementation("junit:junit:4.13.2")

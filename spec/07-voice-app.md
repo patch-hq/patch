@@ -392,6 +392,14 @@ So nothing that keeps a call alive waits on code the platform slows down in the 
 
 A call that carries on out of sight still shows itself. The phone's call notification stays up for the call's whole life, paused and reconnecting included. On web and desktop the window's title leads with the call's state while one is live on it (`On call`, `Connecting`, `Lost contact`, `Call paused`, `Hands-free`, then `·` and the usual title) and the favicon turns to the call icon, so a background tab or a hidden window still says so where the user switches between them. The desktop app's menu bar shows it too: on macOS the state is written beside the icon, the tooltip names it and its chat, and while a call is live a click on the icon opens a menu that leads with the call, Show call and End call (the same items head the tray menu on Linux).
 
+## The call is a phone call
+
+On the phone each call — a voice agent call in either mode, and a direct call — is registered with Android as a VoIP call (Core-Telecom), held by the voice service for the call's life. Android then does the call's audio as it does for every calling app: the audio mode, audio focus (other playback pauses for the call and resumes after it), the route to a Bluetooth or wired headset and back, and the call state a Bluetooth headset is told, so multipoint earbuds hand their microphone back to another device when the call ends. Patch makes one route choice itself: with no headset the call plays on the speaker.
+
+What Android does to the call reaches it: a hang-up from a car, a headset or the system ends it; another call taking over pauses it (`held`) and resumes it when it is given back; a headset's mute button toggles the call's mute. A pause holds the Telecom call, which hands the audio back. The call's own sounds play while the call holds the audio, so the route is released only after the last of them has finished. A call Android refuses to register says so in the app and is not run outside Telecom. Android 7 and below, which have no self-managed calls, set the call's audio mode, focus and headset route in the voice service directly.
+
+An agent's call rings through its own ringing call, which ends as it is answered: the answered call is then the call's Telecom call.
+
 ## A dropped call comes back
 
 While a voice agent call is open the host sends a heartbeat on the audio socket every second (it does on every app audio session, and every session answers it: § Fixed timings). The line is lost only when the transport says so: the audio connection closes or errors, or the host goes away mid-call (`host_unreachable`) during a server or host restart or a network change. Silence never ends a line. A surface that has heard nothing from the host for about 3 seconds (three missed heartbeats, so one late frame is not shown) shows `Lost contact` and plays the reconnecting sound, and the reconnected sound plays when the host is heard again; it does not close the connection, redial or open a session. The host does the same in reverse: it never closes a connection for silence. There are no timers for judging a line; the host and the server instead log their own event-loop lag (`host event loop stalled`, `server event loop stalled`, with `lagMs`) when it exceeds 250 ms, so the cause of a real stall can be found. The host only ends a call on its own when it moves to another device (`transferred`), when the agent ends it (`ended_by_agent`) or after an error it has already reported, so every other close is a drop.
@@ -626,6 +634,7 @@ Pause is a soft hang-up. The voice session closes, so nothing is listening and n
 
 - from the pause button;
 - when headphones are taken out, resuming when they are put back in — on the phone from Android's audio-device events, which the voice service keeps watching while the call is paused so it can resume from the background; on web and desktop when the output device the call was heard on disappears (and comes back), so a call on built-in speakers never pauses this way;
+- on the phone, when another call takes over (Android holds the Patch call), resuming when that call ends;
 - after the silence timeout, when it is on: Pause when quiet for (Settings → Voice calls; off by default) pauses a call in which nothing has been said by either side for that long. Resume is then by the button only.
 
 A paused call is not announced as live to other devices, and an agent's call rings rather than speaking into it.

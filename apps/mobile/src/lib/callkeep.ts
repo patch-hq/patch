@@ -21,6 +21,8 @@ import { useVoiceStore, type IncomingCall } from '../stores/voiceStore';
 import { startVoiceCall } from './voiceCall';
 
 let _initialised = false;
+/** callkeep's end reason for a ring that was answered and carries on as the call itself. */
+const ANSWERED_ELSEWHERE = 4;
 let _activeCallUuid: string | null = null;
 /** The ring being shown (or answered on its own), until it is answered or ends. */
 let _activeCall: IncomingCall | null = null;
@@ -74,6 +76,12 @@ export async function initCallKeep(): Promise<void> {
         .pushError(`failed to send call response — retry: ${(e as Error).message}`);
     }
     const auto = call.autoAnswer === true;
+    // The ring's job is done: the call itself registers with Android as its own
+    // call (VoiceAudioService), so the ringing one ends now rather than lingering
+    // as a second call. Cleared first, so its end is not taken for a decline.
+    _activeCallUuid = null;
+    _activeCall = null;
+    RNCallKeep.reportEndCallWithUUID(callUUID, ANSWERED_ELSEWHERE);
     startVoiceCall(call.chatId, auto ? 'hands-free' : 'call', {
       ...(call.message !== undefined ? { callReason: call.message } : {}),
       ...(auto ? { transientFocus: true } : {}),
