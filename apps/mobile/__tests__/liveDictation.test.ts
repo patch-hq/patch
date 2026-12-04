@@ -114,6 +114,24 @@ describe('stream engine (Deepgram)', () => {
     expect(sentJson(ws).at(-1)).toMatchObject({ type: 'audio.session_end', reason: 'cancelled' });
   });
 
+  it('a transcript that never arrives keeps the words already shown, and says why', async () => {
+    vi.useFakeTimers();
+    try {
+      const { handle, ws } = await start();
+      speak(200);
+      ws.emitOpen();
+      ws.emitMessage(
+        encodeAudio({ type: 'audio.transcript_partial', sessionId: 'sess-1', text: 'buy oat' }),
+      );
+      const done = handle.finish(true);
+      await flush();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await done).toMatchObject({ kind: 'partial', text: 'buy oat' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a server restart (4503) mid-dictation redials and replays the audio — no error, no lost words', async () => {
     vi.useFakeTimers();
     try {

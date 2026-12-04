@@ -505,6 +505,7 @@ function startStreamDictation(
   const pcmAll: Int16Array[] = [];
   const pending: Int16Array[] = [];
   let sessionId: string | null = null;
+  let lastHeard = '';
   let resolveFinal: ((text: string) => void) | null = null;
   let rejectFinal: ((e: Error) => void) | null = null;
 
@@ -598,8 +599,10 @@ function startStreamDictation(
           return;
         }
         answerHeartbeat(socket, frame);
-        if (frame.type === 'audio.transcript_partial' && !failed) onPartial(frame.text);
-        else if (frame.type === 'audio.transcript_final') resolveFinal?.(frame.text);
+        if (frame.type === 'audio.transcript_partial' && !failed) {
+          lastHeard = frame.text;
+          onPartial(frame.text);
+        } else if (frame.type === 'audio.transcript_final') resolveFinal?.(frame.text);
         else if (frame.type === 'audio.error') {
           if (frame.code === 'whisper_unavailable') onPreviewError(frame.message);
           else void fail(frame.message);
@@ -681,18 +684,28 @@ function startStreamDictation(
         end();
         return { kind: 'no-audio' };
       }
-      const text = await withTimeout(
-        new Promise<string>((resolve, reject) => {
-          resolveFinal = resolve;
-          rejectFinal = reject;
-          if (wsOpen && sessionId !== null) {
-            ws!.send(JSON.stringify({ type: 'audio.dictation_finish', sessionId }));
-          }
-          // Not open yet: onopen flushes the audio, then sends the finish.
-        }),
-        LIVE_FINISH_TIMEOUT_MS,
-        'the live transcript',
-      ).finally(end);
+      let text: string;
+      try {
+        text = await withTimeout(
+          new Promise<string>((resolve, reject) => {
+            resolveFinal = resolve;
+            rejectFinal = reject;
+            if (wsOpen && sessionId !== null) {
+              ws!.send(JSON.stringify({ type: 'audio.dictation_finish', sessionId }));
+            }
+            // Not open yet: onopen flushes the audio, then sends the finish.
+          }),
+          LIVE_FINISH_TIMEOUT_MS,
+          'the live transcript',
+        );
+      } catch (e) {
+        // Words already shown are never discarded because the end failed.
+        const heard = lastHeard.trim();
+        if (heard.length > 0) return { kind: 'partial', text: heard, reason: (e as Error).message };
+        throw e;
+      } finally {
+        end();
+      }
       return outcomeOf(text, pcmAll);
     },
   };
