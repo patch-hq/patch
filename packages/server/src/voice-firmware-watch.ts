@@ -29,18 +29,45 @@ interface LatestRelease {
   assets?: { name: string }[];
 }
 
-/** The tag of the latest complete release (its manifest published), or null when there is none. */
-export async function latestFirmwareTag(f: typeof fetch = fetch): Promise<string | null> {
-  const res = await f(`https://api.github.com/repos/${FIRMWARE_REPO}/releases/latest`, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'patch-server' },
-  });
+/** The last answer GitHub gave, so the next look can be a conditional request. */
+export interface ReleaseCache {
+  etag: string;
+  tag: string | null;
+}
+const sharedCache: { value: ReleaseCache | null } = { value: null };
+
+/**
+ * The tag of the latest complete release (its manifest published), or null when there is none.
+ * Requests are conditional (ETag): GitHub does not count a 304 against the unauthenticated
+ * rate limit, which is shared by every client behind the same address.
+ */
+export async function latestFirmwareTag(
+  f: typeof fetch = fetch,
+  cache: { value: ReleaseCache | null } = sharedCache,
+): Promise<string | null> {
+  const headers: Record<string, string> = {
+    accept: 'application/vnd.github+json',
+    'user-agent': 'patch-server',
+  };
+  if (cache.value) headers['if-none-match'] = cache.value.etag;
+  const res = await f(`https://api.github.com/repos/${FIRMWARE_REPO}/releases/latest`, { headers });
+  if (res.status === 304 && cache.value) return cache.value.tag;
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  if (!res.ok) {
+    const limited = res.headers.get('x-ratelimit-remaining') === '0';
+    const reset = res.headers.get('x-ratelimit-reset');
+    const when = reset ? ` until ${new Date(Number(reset) * 1000).toISOString()}` : '';
+    throw new Error(`GitHub answered ${res.status}${limited ? ` (rate limited${when})` : ''}`);
+  }
   const r = (await res.json()) as LatestRelease;
-  if (r.draft || r.prerelease) return null;
   // The device reads manifest.json; a release without it is still being published.
-  if (!r.assets?.some((a) => a.name === 'manifest.json')) return null;
-  return r.tag_name;
+  const tag =
+    r.draft || r.prerelease || !r.assets?.some((a) => a.name === 'manifest.json')
+      ? null
+      : r.tag_name;
+  const etag = res.headers.get('etag');
+  cache.value = etag ? { etag, tag } : null;
+  return tag;
 }
 
 export function readSeenTag(file: string): string | null {

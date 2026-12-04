@@ -45,6 +45,31 @@ describe('voice firmware watch', () => {
     expect(await latestFirmwareTag(release('v1', { draft: true }))).toBeNull();
   });
 
+  it('looks again with the ETag and treats 304 as unchanged, so polling does not use the rate limit', async () => {
+    const cache = { value: null };
+    const seen: (string | undefined)[] = [];
+    const f = (async (_u: string, init: RequestInit) => {
+      const inm = (init.headers as Record<string, string>)['if-none-match'];
+      seen.push(inm);
+      if (inm === '"e1"') return new Response(null, { status: 304 });
+      return new Response(JSON.stringify({ tag_name: 'v1', assets: [{ name: 'manifest.json' }] }), {
+        headers: { etag: '"e1"' },
+      });
+    }) as unknown as typeof fetch;
+    expect(await latestFirmwareTag(f, cache)).toBe('v1');
+    expect(await latestFirmwareTag(f, cache)).toBe('v1');
+    expect(seen).toEqual([undefined, '"e1"']);
+  });
+
+  it('names a rate-limited 403 as such', async () => {
+    const f = (async () =>
+      new Response('', {
+        status: 403,
+        headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' },
+      })) as typeof fetch;
+    await expect(latestFirmwareTag(f, { value: null })).rejects.toThrow(/403 \(rate limited/);
+  });
+
   it('a GitHub error is thrown, not swallowed', async () => {
     const f = (async () => new Response('', { status: 500 })) as typeof fetch;
     await expect(latestFirmwareTag(f)).rejects.toThrow('500');
