@@ -526,10 +526,12 @@ export class CallLine {
  */
 export function lineStatusText(line: {
   paused: boolean;
+  /** Paused because another call took over (the phone holds it), not by the user. */
+  held?: boolean;
   reconnecting: boolean;
   connecting: boolean;
 }): string | null {
-  if (line.paused) return null;
+  if (line.paused) return line.held === true ? 'On hold' : null;
   if (line.reconnecting) return 'Lost contact';
   if (line.connecting) return 'Connecting…';
   return null;

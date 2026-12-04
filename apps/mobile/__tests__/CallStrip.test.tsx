@@ -233,6 +233,12 @@ describe('CallStrip', () => {
     expect(timer()).toBe('1:15');
   });
 
+  it('a call held for another call reads On hold', () => {
+    call({ callPaused: 'held' });
+    const r = renderRN(<CallStrip />);
+    expect(textOf(findHost(r.root, byTestId('call-paused')))).toBe('On hold');
+  });
+
   it('a paused call reads Paused with Resume and End, and nothing else', () => {
     call({ callPaused: 'headphones' });
     const r = renderRN(<CallStrip />);

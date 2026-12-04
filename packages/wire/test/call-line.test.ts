@@ -649,4 +649,11 @@ describe('what the notification says about the line', () => {
     );
     expect(lineStatusText({ paused: true, reconnecting: true, connecting: true })).toBeNull();
   });
+
+  test('says On hold for a call held for another call', async () => {
+    const { lineStatusText } = await import('../src/call-line.js');
+    expect(
+      lineStatusText({ paused: true, held: true, reconnecting: false, connecting: false }),
+    ).toBe('On hold');
+  });
 });

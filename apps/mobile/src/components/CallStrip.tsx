@@ -99,7 +99,8 @@ export function CallStrip(): React.ReactElement | null {
   const reconnectingSince = useVoiceStore((s) => s.callReconnectingSince);
   const cost = useVoiceStore((s) => s.callCost);
   const addressWord = useVoiceStore((s) => s.callAddressWord);
-  const paused = useVoiceStore((s) => s.callPaused) !== null;
+  const pauseReason = useVoiceStore((s) => s.callPaused);
+  const paused = pauseReason !== null;
   const pausedAt = useVoiceStore((s) => s.callPausedAt);
   const pausedMs = useVoiceStore((s) => s.callPausedMs);
   const direct = useVoiceStore((s) => s.callDirect);
@@ -182,7 +183,7 @@ export function CallStrip(): React.ReactElement | null {
           ) : null}
           {paused ? (
             <Text testID="call-paused" style={{ color: fixed.stripText, fontSize: 14 }}>
-              Paused
+              {pauseReason === 'held' ? 'On hold' : 'Paused'}
             </Text>
           ) : reconnecting ? (
             <ConnectingLabel color={fixed.stripText} word="Lost contact" />

@@ -765,6 +765,7 @@ function serviceState(change: Partial<VoiceServiceState> = {}): VoiceServiceStat
     cost: costText(st.callCost),
     line: lineStatusText({
       paused: (change.paused ?? st.callPaused !== null) === true,
+      held: st.callPaused === 'held',
       reconnecting: st.callReconnectingSince !== null,
       connecting: st.callPhase === 'connecting',
     }),

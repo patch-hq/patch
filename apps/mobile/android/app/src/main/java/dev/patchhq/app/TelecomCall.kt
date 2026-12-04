@@ -1,6 +1,7 @@
 package dev.patchhq.app
 
 import android.content.Context
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.telecom.DisconnectCause
@@ -14,7 +15,10 @@ import androidx.core.telecom.CallsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -38,6 +42,13 @@ import kotlinx.coroutines.launch
  * "unhold", and "mute" when the system's mute (a headset button) disagrees
  * with the call's.
  *
+ * Switching between calls works the way calling apps do it: while another
+ * call rings this one carries on; answering it puts this one on hold; and when
+ * that call ends this one comes back by itself. Android does not take a held
+ * VoIP call off hold for the app, so while the system holds this call it
+ * watches the audio mode and, once no call has held the audio for a moment,
+ * asks for "unhold" itself. A call the user paused is never resumed this way.
+ *
  * NO FALLBACK: a call Android refuses to register, or a request it refuses, is
  * logged as an error and reported through [onError]; the call is not quietly
  * run outside Telecom instead.
@@ -59,6 +70,8 @@ class TelecomCall(
   private var ended = false
   /** The call's mute as the app has it, to tell a system mute from an echo of ours. */
   @Volatile var muted: Boolean = false
+  /** Watching for the call that took over to end, while the system holds this one. */
+  private var heldBySystem: Job? = null
 
   /** Register and start the call: it goes active at once (an outgoing call the user placed or answered). */
   fun start(displayName: String, address: Uri) {
@@ -87,6 +100,7 @@ class TelecomCall(
           },
           onSetActive = {
             Log.i(TAG, "system made the call active")
+            stopWatchingHold()
             wantActive = true
             onEvent("unhold")
           },
@@ -94,6 +108,7 @@ class TelecomCall(
             Log.i(TAG, "system put the call on hold")
             wantActive = false
             onEvent("hold")
+            watchHold()
           },
         ) {
           control = this
@@ -130,18 +145,21 @@ class TelecomCall(
 
   /** Hold the call (Patch paused it): Android gives the audio back to everything else. */
   fun hold() {
+    if (heldBySystem != null) return // already held, and coming back when the other call ends
     wantActive = false
     scope.launch { apply("setInactive") }
   }
 
   /** Take the call off hold (Patch resumed it). */
   fun resume() {
+    stopWatchingHold()
     wantActive = true
     scope.launch { apply("setActive") }
   }
 
   /** Hang up and let go of everything; the call's route and focus go with it. */
   fun end() {
+    stopWatchingHold()
     if (ended) {
       scope.cancel()
       return
@@ -160,6 +178,34 @@ class TelecomCall(
         scope.cancel()
       }
     }
+  }
+
+  /**
+   * The other call has ended once the audio mode has been back to normal for
+   * two checks running: no call (ours is held) holds the audio any more.
+   */
+  private fun watchHold() {
+    if (heldBySystem != null) return
+    val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    heldBySystem =
+      scope.launch {
+        var normal = 0
+        while (isActive) {
+          delay(1_000)
+          normal = if (audio.mode == AudioManager.MODE_NORMAL) normal + 1 else 0
+          if (normal >= 2) {
+            Log.i(TAG, "the other call has ended; taking the call off hold")
+            heldBySystem = null
+            onEvent("unhold")
+            return@launch
+          }
+        }
+      }
+  }
+
+  private fun stopWatchingHold() {
+    heldBySystem?.cancel()
+    heldBySystem = null
   }
 
   private suspend fun apply(what: String) {
