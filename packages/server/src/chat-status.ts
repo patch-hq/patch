@@ -131,9 +131,17 @@ export function turnPhase(
   }
 }
 
+/**
+ * A request a person's message settles: the host says so per request
+ * (`message`); a host that states none is read by `question` alone.
+ */
+export function takesMessage(r: ChatStatusFacts['host']['requests'][number]): boolean {
+  return r.message !== undefined || (r.kind === undefined && r.question);
+}
+
 /** True while a turn is in flight or a permission is open: the host is occupied, whatever the server queues. */
 export function hostBusy(facts: ChatStatusFacts): boolean {
-  return facts.host.turns.length > 0 || facts.host.requests.some((r) => !r.question);
+  return facts.host.turns.length > 0 || facts.host.requests.some((r) => !takesMessage(r));
 }
 
 /** True when the chat has a turn in flight or a request waiting on the user. */
