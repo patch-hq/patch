@@ -16,10 +16,17 @@ export function ExperimentalPage(): React.ReactElement {
           <SettingsSection testID="settings-experimental">
             <ToggleRow
               label="Show experimental features"
-              subtitle="Manager, Batch, Files, Terminal, dictation and calls"
+              subtitle="Manager, Batch, Meeting mode, Files, Editor, Terminal, Browser and calls"
               testID="experimental-features"
               value={data.preferences.experimentalFeatures}
               onChange={(next) => writePreferences({ experimentalFeatures: next })}
+            />
+            <ToggleRow
+              label="Show Inbox"
+              subtitle="The Inbox page of agent questions and updates"
+              testID="experimental-inbox"
+              value={data.preferences.experimentalInbox}
+              onChange={(next) => writePreferences({ experimentalInbox: next })}
             />
           </SettingsSection>
         )}

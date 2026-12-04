@@ -14,6 +14,7 @@ import {
   AUTO_JOB_LABEL,
   AUTO_JOB_SWITCHES,
   BACKGROUND_ACCOUNT_AUTO,
+  DEFAULT_CLEANUP_PERIOD_DAYS,
   parseSmallJobModels,
 } from '@patch/wire';
 
@@ -120,63 +121,112 @@ function SmallJobModelsRow({ saved }: { saved: readonly string[] }): React.React
   );
 }
 
+/** Days before old chats and stale agent worktrees are deleted; a whole number from 1, refused otherwise. */
+function CleanupDaysField({ days }: { days: number }): React.ReactElement {
+  const [draft, setDraft] = React.useState(days === 0 ? '' : String(days));
+  React.useEffect(() => setDraft(days === 0 ? '' : String(days)), [days]);
+  return (
+    <Field
+      testID="cleanup-period-days"
+      accessibilityLabel="Cleanup period (days)"
+      value={draft}
+      editable={days !== 0}
+      onChangeText={setDraft}
+      keyboardType="number-pad"
+      style={{ width: 72, textAlign: 'center' }}
+      onBlur={() => {
+        const n = Number(draft.trim());
+        if (draft.trim() === String(days)) return;
+        if (!Number.isInteger(n) || n < 1) {
+          Alert.alert(
+            'Invalid period',
+            'Cleanup period must be a whole number of days, 1 or more.',
+          );
+          setDraft(String(days));
+          return;
+        }
+        void patchShared('Cleanup period', { cleanupPeriodDays: n });
+      }}
+    />
+  );
+}
+
 export function ChatsPage(): React.ReactElement {
   return (
     <SettingsPage title="Chats" testID="settings-page-chats">
       <WithSettings testID="chats">
         {(data) => (
-          <SettingsSection testID="settings-chats">
-            {AUTO_JOB_SWITCHES.map((job) => (
+          <>
+            <SettingsSection testID="settings-chats">
+              {AUTO_JOB_SWITCHES.map((job) => (
+                <ToggleRow
+                  key={job}
+                  label={AUTO_JOB_LABEL[job]}
+                  subtitle={AUTO_JOB_HELP[job]}
+                  testID={`auto-job-${job}`}
+                  value={data.preferences.autoJobs[job]}
+                  onChange={(next) =>
+                    void patchShared(AUTO_JOB_LABEL[job], {
+                      autoJobs: { ...data.preferences.autoJobs, [job]: next },
+                    })
+                  }
+                />
+              ))}
+              <BackgroundAccountRow
+                selected={data.preferences.backgroundAccount}
+                accounts={accountsForBackend<{ id: string; label: string }>(
+                  data.shared?.secrets,
+                  'claude-code',
+                )}
+              />
+              <SmallJobModelsRow saved={data.preferences.smallJobModels} />
+              <Row
+                title="Snooze morning hour"
+                subtitle="Tomorrow and Next Monday wake at this hour (0–23)"
+                right={
+                  <HourField
+                    testID="snooze-morning-hour"
+                    label="Snooze morning hour"
+                    value={data.preferences.snoozeMorningHour}
+                    onCommit={(h) =>
+                      void patchShared('Snooze morning hour', { snoozeMorningHour: h })
+                    }
+                  />
+                }
+              />
+              <Row
+                title="Snooze evening hour"
+                subtitle="The same-day evening preset wakes at this hour (0–23)"
+                right={
+                  <HourField
+                    testID="snooze-evening-hour"
+                    label="Snooze evening hour"
+                    value={data.preferences.snoozeEveningHour}
+                    onCommit={(h) =>
+                      void patchShared('Snooze evening hour', { snoozeEveningHour: h })
+                    }
+                  />
+                }
+              />
+            </SettingsSection>
+            <SettingsSection title="Cleanup" testID="settings-cleanup">
               <ToggleRow
-                key={job}
-                label={AUTO_JOB_LABEL[job]}
-                subtitle={AUTO_JOB_HELP[job]}
-                testID={`auto-job-${job}`}
-                value={data.preferences.autoJobs[job]}
-                onChange={(next) =>
-                  void patchShared(AUTO_JOB_LABEL[job], {
-                    autoJobs: { ...data.preferences.autoJobs, [job]: next },
+                label="Never delete chats or agent worktrees"
+                testID="cleanup-never"
+                value={data.preferences.cleanupPeriodDays === 0}
+                onChange={(never) =>
+                  void patchShared('Cleanup period', {
+                    cleanupPeriodDays: never ? 0 : DEFAULT_CLEANUP_PERIOD_DAYS,
                   })
                 }
               />
-            ))}
-            <BackgroundAccountRow
-              selected={data.preferences.backgroundAccount}
-              accounts={accountsForBackend<{ id: string; label: string }>(
-                data.shared?.secrets,
-                'claude-code',
-              )}
-            />
-            <SmallJobModelsRow saved={data.preferences.smallJobModels} />
-            <Row
-              title="Snooze morning hour"
-              subtitle="Tomorrow and Next Monday wake at this hour (0–23)"
-              right={
-                <HourField
-                  testID="snooze-morning-hour"
-                  label="Snooze morning hour"
-                  value={data.preferences.snoozeMorningHour}
-                  onCommit={(h) =>
-                    void patchShared('Snooze morning hour', { snoozeMorningHour: h })
-                  }
-                />
-              }
-            />
-            <Row
-              title="Snooze evening hour"
-              subtitle="The same-day evening preset wakes at this hour (0–23)"
-              right={
-                <HourField
-                  testID="snooze-evening-hour"
-                  label="Snooze evening hour"
-                  value={data.preferences.snoozeEveningHour}
-                  onCommit={(h) =>
-                    void patchShared('Snooze evening hour', { snoozeEveningHour: h })
-                  }
-                />
-              }
-            />
-          </SettingsSection>
+              <Row
+                title="Delete chats and stale agent worktrees after (days)"
+                testID="cleanup-period"
+                right={<CleanupDaysField days={data.preferences.cleanupPeriodDays} />}
+              />
+            </SettingsSection>
+          </>
         )}
       </WithSettings>
     </SettingsPage>

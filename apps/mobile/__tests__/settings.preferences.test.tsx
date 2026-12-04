@@ -1016,6 +1016,16 @@ describe('Manager page', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ experimentalFeatures: true });
   });
 
+  it('Show Inbox switch writes experimentalInbox', async () => {
+    seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
+    const r = renderRN(<ExperimentalPage />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('experimental-inbox')).props.onValueChange(true);
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalledWith({ experimentalInbox: true });
+  });
+
   it('rotation switch and time write through; an invalid time is refused', async () => {
     seedSettings();
     const r = renderRN(<ManagerPage />);
