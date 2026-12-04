@@ -24,6 +24,13 @@ describe('the call is a Telecom call', () => {
     expect(service).toMatch(/override fun onDestroy\(\) \{\s+endTelecomCall\(\)/);
   });
 
+  it('takes a call the system held off hold once the other call has ended, but not one the user paused', () => {
+    expect(telecom).toMatch(/onSetInactive = \{[\s\S]*?watchHold\(\)/);
+    expect(telecom).toContain('audio.mode == AudioManager.MODE_NORMAL');
+    expect(telecom).toMatch(/fun hold\(\) \{\s+if \(heldBySystem != null\) return/);
+    expect(telecom).toMatch(/fun resume\(\) \{\s+stopWatchingHold\(\)/);
+  });
+
   it('passes what the system does to the call back to JS', () => {
     for (const e of ['"stop"', '"hold"', '"unhold"', '"mute"']) expect(telecom).toContain(e);
   });

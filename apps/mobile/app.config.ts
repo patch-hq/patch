@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.16',
+  version: '0.2.17',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -135,7 +135,10 @@ const config: ExpoConfig = {
   //
   // 0.2.16: each call is a Core-Telecom VoIP call (TelecomCall.kt, a new native
   // dependency), so Android does the call's audio; it needs a fresh APK.
-  runtimeVersion: '0.2.16',
+  //
+  // 0.2.17: a call held for another call comes back by itself when that call
+  // ends, and the notification reads On hold (TelecomCall.kt, CallNotificationText.kt).
+  runtimeVersion: '0.2.17',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

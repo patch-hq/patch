@@ -26,7 +26,12 @@ class CallNotificationTextTest {
 
   @Test
   fun aPausedCallSaysPausedAndShowsNoCost() {
-    assertEquals("Paused", CallNotificationText.body("call", paused = true, line = "Lost contact", cost = "$0.02"))
+    assertEquals("Paused", CallNotificationText.body("call", paused = true, line = null, cost = "$0.02"))
+  }
+
+  @Test
+  fun aCallHeldForAnotherSaysOnHold() {
+    assertEquals("On hold", CallNotificationText.body("call", paused = true, line = "On hold", cost = "$0.02"))
   }
 
   @Test
