@@ -24,7 +24,12 @@ export type VoiceServiceAction =
   | 'stop'
   | 'resume'
   | 'headset_removed'
-  | 'headset_added';
+  | 'headset_added'
+  /** Android put the call on hold (another call took over) and took it off again. */
+  | 'hold'
+  | 'unhold'
+  /** Android would not register the call, so its audio is not Android's to route. */
+  | 'telecom_failed';
 
 const ACTIONS: ReadonlySet<string> = new Set<VoiceServiceAction>([
   'mute',
@@ -33,6 +38,9 @@ const ACTIONS: ReadonlySet<string> = new Set<VoiceServiceAction>([
   'resume',
   'headset_removed',
   'headset_added',
+  'hold',
+  'unhold',
+  'telecom_failed',
 ]);
 
 interface PatchVoiceAudioServiceModule {
