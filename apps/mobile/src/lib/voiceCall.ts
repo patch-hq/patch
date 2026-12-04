@@ -358,18 +358,9 @@ async function openAttempt(
       throw new Error('mic permission denied');
     }
     if (!current()) return;
-    await Audio.setAudioModeAsync({
-      allowsRecordingIOS: true,
-      playsInSilentModeIOS: true,
-      staysActiveInBackground: true,
-      // Voice call wants AUDIOFOCUS_GAIN, not duck — but expo-av's API
-      // only exposes the duck flag (KNOWN-GAP). Keep duck=false so the
-      // call isn't ducked by other media; full GAIN requires a native
-      // module on top of AudioManager.requestAudioFocus.
-      shouldDuckAndroid: false,
-      playThroughEarpieceAndroid: false,
-    });
-    if (!current()) return;
+    // No expo-av audio mode here: on Android it sets MODE_NORMAL and turns the
+    // speakerphone on, undoing the headset route the voice service sets, so the
+    // reply played from the phone with earbuds in. The service owns the route.
 
     // Upgrade the call bar to this attempt's session (real id + audio URL).
     // The timer keeps running off the call's own start.
