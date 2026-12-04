@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.14',
+  version: '0.2.15',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -129,7 +129,10 @@ const config: ExpoConfig = {
   // 0.2.14: the call notification asks to be a Live Update (pinned and expanded
   // at the top of the lock screen) and declares POST_PROMOTED_NOTIFICATIONS; a
   // manifest and native change, so it needs a fresh APK.
-  runtimeVersion: '0.2.14',
+  //
+  // 0.2.15: the call notification does not pop up over the app while the app
+  // is open (a native change to the voice service), so it needs a fresh APK.
+  runtimeVersion: '0.2.15',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

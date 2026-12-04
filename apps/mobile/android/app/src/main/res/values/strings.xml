@@ -4,7 +4,7 @@
   <string name="shortcut_new_chat" translatable="false">New chat</string>
   <string name="shortcut_call_manager" translatable="false">Call Manager</string>
   <string name="call_widget_label" translatable="false">Call Patch</string>
-  <string name="expo_runtime_version">0.2.14</string>
+  <string name="expo_runtime_version">0.2.15</string>
   <string name="expo_splash_screen_resize_mode" translatable="false">contain</string>
   <string name="expo_splash_screen_status_bar_translucent" translatable="false">false</string>
 </resources>

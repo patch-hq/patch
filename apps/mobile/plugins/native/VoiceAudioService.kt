@@ -1,5 +1,6 @@
 package dev.patchhq.app
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -72,6 +73,7 @@ class VoiceAudioService : Service() {
     const val CHANNEL_ID = "patch_voice_call"
     /** The channel before the call notification: low importance, so no heads-up and no call chip. */
     private const val OLD_CHANNEL_ID = "patch_voice_fg"
+    private const val QUIET_GROUP = "patch_voice_call_quiet"
     const val NOTIFICATION_ID = 4711
     const val EXTRA_CHAT = "chat"
     const val EXTRA_TITLE = "title"
@@ -411,6 +413,13 @@ class VoiceAudioService : Service() {
     mgr.createNotificationChannel(channel)
   }
 
+  /** Whether one of the app's screens is in front of the user right now. */
+  private fun appInForeground(): Boolean {
+    val info = ActivityManager.RunningAppProcessInfo()
+    ActivityManager.getMyMemoryState(info)
+    return info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+  }
+
   private fun serviceAction(action: String, requestCode: Int): PendingIntent {
     val intent = Intent(this, VoiceAudioService::class.java).apply { this.action = action }
     return PendingIntent.getService(
@@ -468,6 +477,12 @@ class VoiceAudioService : Service() {
       .setContentTitle(name)
       .setContentText(CallNotificationText.body(mode, paused, line, cost))
       .addExtras(Bundle().apply { putBoolean(CallNotificationText.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+    // The call pops up over the screen only when the app is not already on it.
+    // A lone child of a group that alerts by its summary never alerts, so it
+    // never peeks, while the Calls channel keeps it a call (status bar chip).
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && appInForeground()) {
+      builder.setGroup(QUIET_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+    }
     if (callStyle) {
       val caller =
         Person.Builder()
