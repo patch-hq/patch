@@ -218,6 +218,9 @@ const recordBranchField = { branchId: z.string().min(1).optional() };
 
 /** How a turn ended, as the host's log records it. */
 export const TurnOutcome = z.enum(['completed', 'stopped', 'failed', 'interrupted']);
+/** Why a turn ended, as the host stated it. `interrupted` is a newer message cutting it off; `cut-off` is the machine going down. */
+export const TurnEndCause = z.enum(['completed', 'stopped', 'interrupted', 'failed', 'cut-off']);
+export type TurnEndCause = z.infer<typeof TurnEndCause>;
 export type TurnOutcome = z.infer<typeof TurnOutcome>;
 
 /**
@@ -1766,8 +1769,29 @@ export const HostChatFacts = z
     chatId: z.string().min(1),
     /** Turns running, one per branch that has one. */
     turns: z.array(z.object({ turnId: z.string().min(1), branchId: z.string().min(1) }).strict()),
-    /** Questions and permission requests open; `question` marks the question tool. */
-    requests: z.array(z.object({ id: z.string().min(1), question: z.boolean() }).strict()),
+    /**
+     * What the running turn is parked on: approvals, questions and browser
+     * hand-offs. `question` marks the question tool (kept for hosts that state
+     * no `kind`). `message` is set when a person's message settles it: it
+     * `answers` a question or `cancels` a hand-off; absent when only its own
+     * control does. A host that states no `message` is read by `question` alone.
+     */
+    requests: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          question: z.boolean(),
+          kind: z.enum(['permission', 'question', 'handoff']).optional(),
+          message: z.enum(['answers', 'cancels']).optional(),
+        })
+        .strict(),
+    ),
+    /** How the last turn ended: the cause the host stated. Absent from a host that does not state one; null before any turn ended. */
+    lastEnd: z
+      .object({ turnId: z.string().min(1), cause: TurnEndCause })
+      .strict()
+      .nullable()
+      .optional(),
     /** Turns the host has accepted and is about to start, or holds to run next. */
     pending: z.number().int().nonnegative(),
     /** The limit a turn owed on it met; null when no turn is owed. */
@@ -2214,6 +2238,9 @@ export const ChatStoppedEvent = z
     type: z.literal('chat.stopped'),
     chatId: z.string().min(1),
     reason: z.string(),
+    /** The turn that ended and why; absent from a host that does not state them. */
+    turnId: z.string().min(1).optional(),
+    cause: TurnEndCause.optional(),
     ...forSurfaceIdField,
   })
   .strict();
