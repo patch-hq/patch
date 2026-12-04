@@ -2,7 +2,7 @@
 
 import React, { useState, type ReactElement } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import type { ReminderEvery } from '@patch/wire';
+import { GOAL_PAUSED_BY_STOP_TEXT, goalPausedByStop, type ReminderEvery } from '@patch/wire';
 import { X } from 'lucide-react-native';
 import type { ChatRow } from '../../../../stores/types';
 import { planOf, writeGoal } from '../../../../lib/chatMeta';
@@ -79,6 +79,11 @@ export function GoalDetail({ row, goal }: { row: ChatRow; goal: string }): React
   };
   return (
     <View style={{ gap: space.sm }}>
+      {goalPausedByStop(row.chatStatus) ? (
+        <Text testID="goal-paused-note" style={textStyle}>
+          {GOAL_PAUSED_BY_STOP_TEXT}
+        </Text>
+      ) : null}
       <View style={{ flexDirection: 'row' }}>
         <InlineEditText
           testID="goal-bar-text"

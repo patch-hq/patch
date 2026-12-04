@@ -117,16 +117,21 @@ describe('ChatStatus — tiers', () => {
   });
 
   it('a waiting permission is a full-width line whose action takes the user to the card', () => {
-    seed({ awaitingPermission: true });
+    seed({ chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' } });
     const r = renderRN(<Harness />);
-    expect(hasText(findHost(r.root, byTestId('status-permission')), 'Waiting on you')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-permission')), 'Needs your approval')).toBe(
+      true,
+    );
     actSync(() => findHost(r.root, byTestId('status-permission-action')).props.onPress());
     expect(review).toHaveBeenCalledTimes(1);
     expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
   });
 
   it('aware lines sit above the icon line, most urgent first', () => {
-    seed({ awaitingPermission: true, goal: 'g' });
+    seed({
+      chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+      goal: 'g',
+    });
     usePresenceStore.getState().setConnection('offline');
     const r = renderRN(<Harness />);
     const order = findAllHost(

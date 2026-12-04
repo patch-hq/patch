@@ -1,16 +1,9 @@
 import React from 'react';
-import { ArrowUp, Clock, Phone, X } from 'lucide-react-native';
+import { Clock, Phone, X } from 'lucide-react-native';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { Composer } from '../../Composer';
 import { ContextDisclosure } from '../../ContextDisclosure';
-import {
-  type CreditPause,
-  type QueueRelease,
-  creditPause,
-  queueChipLabel,
-  queueChipTitle,
-} from '../../../lib/queueLabel';
 import { MessageAttachments } from './MessageAttachments';
 import { MessageLongPress } from '../../MessageActions';
 import { Pressable, Text, View } from 'react-native';
@@ -25,7 +18,16 @@ import {
   retryTurn,
   retryUpload,
 } from '../../../lib/sendQueue';
-import { isHostAwayStatus, modelHasCapability, WAITING_BUBBLE_TEXT } from '@patch/wire';
+import {
+  type CreditPause,
+  QUEUE_PROMOTE_LABEL,
+  QUEUE_REMOVE_LABEL,
+  WAITING_BUBBLE_TEXT,
+  creditPause,
+  isHostAwayStatus,
+  modelHasCapability,
+  queueChip,
+} from '@patch/wire';
 import { promoteMessage, unqueueMessage } from '../../../lib/queuedActions';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
 
@@ -34,7 +36,6 @@ export function MessageBubble({
   entry,
   branchPoint,
   queuePos,
-  release,
   queuedDraft,
   onQueuedDraft,
   onEditQueued,
@@ -45,8 +46,6 @@ export function MessageBubble({
   branchPoint?: { edit: boolean; side: boolean } | undefined;
   /** 1-based place in the queued block; set only on a queued entry. */
   queuePos?: number | undefined;
-  /** What releases a queued entry: the next tool call or the end of the turn. */
-  release?: QueueRelease | undefined;
   /** spec/04 § Edit — the text in this queued message's open editor. */
   queuedDraft?: string | undefined;
   onQueuedDraft?: ((localId: string, text: string | null) => void) | undefined;
@@ -67,6 +66,7 @@ export function MessageBubble({
     () => (pauseKey === undefined ? null : (JSON.parse(pauseKey) as CreditPause)),
     [pauseKey],
   );
+  const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
   const role = entry.role ?? 'assistant';
   // spec/15 § Chat detail — only the user's turn is a bubble; the assistant's reply is plain text at full width.
   const isUser = role === 'user';
@@ -188,27 +188,30 @@ export function MessageBubble({
         >
           <Text
             testID="queued-badge"
-            accessibilityLabel={`${queueChipLabel(queuePos, hostOnline, release, pause)}. ${queueChipTitle(queuePos, hostOnline, release, pause)}`}
-            style={{ color: colors.ink3, fontSize: textMin }}
+            accessibilityLabel={`${chip.text}. ${chip.title}`}
+            style={{
+              color: chip.tone === 'stuck' ? colors.red : colors.ink3,
+              fontSize: textMin,
+            }}
           >
-            {queueChipLabel(queuePos, hostOnline, release, pause)}
+            {chip.text}
           </Text>
           {entry.localId && modelHasCapability(chatModel, 'interrupt') ? (
             <Pressable
               testID="queued-promote"
               accessibilityRole="button"
-              accessibilityLabel="Run this queued message next"
+              accessibilityLabel={QUEUE_PROMOTE_LABEL}
               onPress={() => promoteMessage(chatId, entry.localId!)}
               hitSlop={10}
             >
-              <ArrowUp size={16} color={colors.ink3} />
+              <Text style={{ color: colors.ink2, fontSize: textMin }}>{QUEUE_PROMOTE_LABEL}</Text>
             </Pressable>
           ) : null}
           {entry.localId ? (
             <Pressable
               testID="queued-remove"
               accessibilityRole="button"
-              accessibilityLabel="Remove queued message"
+              accessibilityLabel={QUEUE_REMOVE_LABEL}
               onPress={() => unqueueMessage(chatId, entry.localId!)}
               hitSlop={10}
             >

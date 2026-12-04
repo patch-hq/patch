@@ -123,6 +123,8 @@ import {
   type EffortLevel,
   type PermissionMode,
   modelHasCapability,
+  sendLabel,
+  stopOffered,
 } from '@patch/wire';
 import { useRouter, type Href } from 'expo-router';
 import { AnchoredMenu } from './AnchoredMenu';
@@ -193,7 +195,7 @@ import {
   type AttachmentTarget,
   type PendingAttachment,
 } from '../stores/composerAttachmentStore';
-import { isRunning, statusOf } from '../stores/types';
+import { isRunning } from '../stores/types';
 
 interface Props {
   chatId: string;
@@ -1729,15 +1731,12 @@ export function Composer({
   // spinner on Send: that send is already under way.
   // A send still waiting on the host's `running` (`pendingSend`) offers Stop
   // too — otherwise there is no way to cancel it while it is in flight.
-  // A chat parked only on the agent's own question is waiting for the user, not
-  // working: nothing to stop.
-  const pendingTools = row?.pendingPermissions ?? [];
-  const onlyQuestionsPending =
-    pendingTools.length > 0 && pendingTools.every((p) => p.tool === 'AskUserQuestion');
+  // Stop is offered by the shared rule (a live turn, or a blocker a stop releases); a question
+  // only the person can answer is not stopped.
   const showStop =
     !edit &&
     modelHasCapability(row?.model, 'interrupt') &&
-    (running || (statusOf(row) === 'waiting_for_user' && !onlyQuestionsPending) || pendingSend) &&
+    (stopOffered(row?.chatStatus) || pendingSend) &&
     !resolving &&
     draft.trim().length === 0 &&
     attachments.length === 0 &&
@@ -2605,7 +2604,9 @@ export function Composer({
             })}
             accessibilityRole="button"
             accessibilityLabel={
-              outOfUsage
+              // A message typed over a hand-off ends it: the button says so.
+              sendLabel(row?.chatStatus, draft.trim().length > 0) ??
+              (outOfUsage
                 ? 'Send message (queued until usage resets)'
                 : hookChecking
                   ? 'Checking…'
@@ -2617,7 +2618,7 @@ export function Composer({
                         ? 'Send message (queued until the agent reconnects)'
                         : running
                           ? 'Send message (queued after the current turn)'
-                          : 'Send message'
+                          : 'Send message')
             }
           >
             {sendBusy ? (
