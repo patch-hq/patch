@@ -10,10 +10,12 @@
 // is plain text.
 
 import type { JSX, ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
 import { Markdown } from './Markdown.js';
 import { OpenableButton } from './OpenableLink.js';
+import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 
 export type AgentMessageDirection = 'sent' | 'from';
@@ -106,12 +108,34 @@ function ChatLink({ chatId, children }: { chatId: string; children: ReactNode })
   );
 }
 
+// Names of chats the roster leaves out (archived, hidden, snoozed), by id.
+const fetchedNames = new Map<string, string>();
+
 /**
  * The name to show for another chat: its current name when this surface knows
- * it, else the name it carried when the message was sent, else plainly
- * "another chat" — never a guessed one.
+ * it, else the name it carried when the message was sent, else the name the
+ * server has for it (the roster leaves out archived and hidden chats). Until
+ * that lands, or if the chat is gone, the id — never a generic label.
  */
 export function useChatName(chatId: string, carried?: string | null): string {
   const live = useChatStore((s) => s.chats[chatId]?.name ?? null);
-  return live ?? carried ?? 'another chat';
+  const known = live ?? carried ?? fetchedNames.get(chatId) ?? null;
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (known !== null) return;
+    let cancelled = false;
+    void api
+      .getChat(chatId)
+      .then((c) => {
+        if (typeof c?.name === 'string' && c.name.length > 0) {
+          fetchedNames.set(chatId, c.name);
+          if (!cancelled) bump((n) => n + 1);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [chatId, known]);
+  return known ?? chatId;
 }
