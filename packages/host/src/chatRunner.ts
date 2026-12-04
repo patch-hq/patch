@@ -1358,6 +1358,7 @@ import {
 import { cutAt } from './textClean.js';
 import { endAfterResult } from './endAfterResult.js';
 import { untilAborted } from './untilAborted.js';
+import { TurnControl, outcomeOfEnd, type ReleaseCause } from './turnControl.js';
 import { withLimitStall } from './limitStall.js';
 import { RepeatFailureGuard, type RepeatTrip } from './repeatFailureGuard.js';
 
@@ -2177,8 +2178,11 @@ export class Daemon {
   > &
     Omit<HostOptions, 'now' | 'generateChatId' | 'discoverMcpServers' | 'secrets'>;
 
-  /** Active AbortControllers for in-flight queries, keyed by chatId. */
-  private readonly aborters = new Map<string, AbortController>();
+  /**
+   * The running turn's end and what it is parked on (spec/02 § Turn control):
+   * the abort, the stated cause, and every approval, question and hand-off.
+   */
+  private readonly turnControl = new TurnControl();
   /**
    * A declared `question` ("needs you") is NOT cleared by the user sending a
    * message: the message may be a side remark. It is cleared when the turn that
@@ -2301,10 +2305,6 @@ export class Daemon {
   private readonly seenSpawnLocalIds = new Map<string, string>();
   /** Per-chat run promise — used so stopChat can await teardown deterministically in tests. */
   private readonly runs = new Map<string, Promise<unknown>>();
-  /** Chats whose `chat.stopped` is owed but not yet emitted (`announceStopped`). */
-  private readonly stopAnnouncePending = new Set<string>();
-  /** Chats whose owed `chat.stopped` is a promote's interruption, not a Stop (`promoteInput`). */
-  private readonly promoteStopPending = new Set<string>();
   /**
    * Per-chat in-flight streaming-text accumulator. When the SDK streams
    * `assistant_delta` chunks (real backend, `includePartialMessages`), the
@@ -2578,6 +2578,7 @@ export class Daemon {
       browser: this.browser,
       emit: (e) => this.emit(e),
       logger: options.logger.child({ component: 'browser-handoff' }),
+      blockers: this.turnControl,
       onWaitingChange: (chatId) => {
         if (this.chatState.get(chatId)) this.emitState(chatId);
       },
@@ -3449,7 +3450,7 @@ export class Daemon {
 
   /** Is this chat holding work the host must keep an eye on? */
   private hasLiveWork(chatId: string): boolean {
-    if (this.aborters.has(chatId) || this.pumping.has(chatId)) return true;
+    if (this.turnControl.isRunning(chatId) || this.pumping.has(chatId)) return true;
     if (this.owed.isOwed(chatId)) return true;
     const meta = this.readMetaForOpen(chatId);
     if (!meta) return false;
@@ -4296,6 +4297,8 @@ export class Daemon {
     reason: string;
     callbackPort?: number;
     timeoutMs?: number;
+    /** Aborts when the agent's tool call is gone: the hand-off is cancelled. */
+    signal?: AbortSignal;
   }): Promise<HandoffResult> {
     return this.browserHandoff_.request(args);
   }
@@ -4554,7 +4557,6 @@ export class Daemon {
       // A brand-new chat has run no turn yet; its first one stamps the real
       // origin (spec/09 § Whose turn it was).
       turnOrigin: 'user',
-      turnStopped: false,
       lastMessages: [],
       lastUpdated: now,
       sessionId: undefined,
@@ -4840,7 +4842,7 @@ export class Daemon {
       // not parked on credit and not mid-run is over: report it failed.
       const stranded =
         meta.subagent.outcome === undefined &&
-        !this.aborters.has(meta.chatId) &&
+        !this.turnControl.isRunning(meta.chatId) &&
         !this.owed.parkedOnCredit(meta.chatId) &&
         live.activity === 'errored' &&
         !this.owed.retrying(meta.chatId);
@@ -5063,7 +5065,7 @@ export class Daemon {
    * `runQuery`/`runTurnsFrom` — same shape as `stampTurnSummary`'s hook). A
    * no-op for every ordinary chat (`state.subagent` unset) and for a subagent
    * mid-queue or still `awaiting-permission` — those settle later, from the
-   * same hook on their own next finally. `turnStopped` wins over the activity
+   * same hook on their own next finally. a user's stop wins over the activity
    * read: a stop lands the chat `idle` too, and without checking it first a
    * subagent the parent just stopped would be delivered as a normal success.
    */
@@ -5076,7 +5078,7 @@ export class Daemon {
       this.emitDelegateUpdate(state.subagent.parentChatId, chatId, state.subagent.label, 'running');
       return;
     }
-    if (state.turnStopped) {
+    if (this.turnControl.wasUserEnded(chatId)) {
       this.finishDelegate(chatId, 'stopped');
     } else if (state.activity === 'idle') {
       // A turn that ends while the child's own background work is still pending
@@ -6520,7 +6522,7 @@ export class Daemon {
       this.aggregateActivity(chatId) === 'running' ||
       // A turn still being started (its preflight can wait seconds on a macOS
       // folder prompt) already holds its abort handle, and is work too.
-      this.aborters.has(chatId) ||
+      this.turnControl.isRunning(chatId) ||
       this.owed.isOwed(chatId) ||
       // Cut off and waiting for Continue: the turn is still coming back.
       this.owed.isInterrupted(chatId) ||
@@ -7224,19 +7226,22 @@ export class Daemon {
       if (req.branchId !== (meta?.activeBranchId ?? this.branchIdFor(chatId))) return false;
     }
     // spec/02 § Questions are not approvals — a message sent while the agent's own
-    // question is on screen IS the answer, so cancel the question rather than parking
-    // behind it. Only a person's message is an answer: a wake, a job, a hook or a goal
-    // resubmit says nothing about it.
+    // question is on screen IS the answer, and one sent while a browser hand-off
+    // is open cancels the hand-off: cancel what the turn is parked on rather than
+    // park behind it. Only a person's message does that: a wake, a job, a hook or
+    // a goal resubmit says nothing about it.
+    const target = this.branchIdFor(chatId);
+    const activeBranchId = this.opts.metaStore.read(chatId)?.activeBranchId ?? target;
     const cancelled =
       req.origin !== 'machine' &&
       req.jobTrigger !== true &&
       req.hookTrigger === undefined &&
       req.goalTrigger === undefined
-        ? this.cancelPendingPermissions(chatId, {
-            questionsOnly: true,
-            denyMessage: QUESTION_SUPERSEDED_MESSAGE,
-            reason: 'cancelling pending AskUserQuestion: the user sent a message instead',
-          })
+        ? this.turnControl.releaseForMessage(
+            chatId,
+            // A message to one branch must not cancel what another is parked on.
+            (b) => (b.branchId ?? activeBranchId) === target,
+          )
         : 0;
     const busy =
       this.pumping.has(chatId) || this.creditParked(chatId) || this.awaitingRecovery.has(chatId);
@@ -7306,7 +7311,7 @@ export class Daemon {
     if (sentBack !== false) {
       // A turn parked on a question was not working: the message that replaced the
       // question must not wait for the agent to finish its reply to the refusal.
-      if (sentBack === 'and-stop') await this.stopChat(req.chatId);
+      if (sentBack === 'and-stop') await this.stopChat(req.chatId, 'interrupted');
       return;
     }
 
@@ -8257,12 +8262,7 @@ export class Daemon {
    */
   async promoteInput(chatId: string): Promise<void> {
     if (this.refuseUnlessCapable(chatId, 'interrupt')) return;
-    this.promoteStopPending.add(chatId);
-    try {
-      await this.stopChat(chatId);
-    } finally {
-      this.promoteStopPending.delete(chatId);
-    }
+    await this.stopChat(chatId, 'interrupted');
   }
 
   /**
@@ -8295,7 +8295,7 @@ export class Daemon {
   private pauseGoalForStop(chatId: string): void {
     const state = this.chatState.get(chatId);
     if (!state || state.goal === null || !state.goalProgress) return;
-    state.goalProgress = { ...state.goalProgress, pausedByStop: true };
+    this.projectGoalHold(chatId);
     const timer = this.goalWatchPollTimers.get(chatId);
     if (timer) {
       clearTimeout(timer);
@@ -8304,7 +8304,25 @@ export class Daemon {
     }
   }
 
-  async stopChat(chatId: string): Promise<void> {
+  /**
+   * `goalProgress.pausedByStop` is the wire's view of one fact the turn
+   * control holds: a bare stop is holding the goal. Written only here, from it.
+   */
+  private projectGoalHold(chatId: string): void {
+    const state = this.chatState.get(chatId);
+    if (!state?.goalProgress) return;
+    const held = this.turnControl.holdsGoal(chatId);
+    if ((state.goalProgress.pausedByStop ?? false) === held) return;
+    state.goalProgress = { ...state.goalProgress, pausedByStop: held };
+  }
+
+  /**
+   * End the chat's running turn for a stated cause: `stopped` (the user's Stop;
+   * holds the goal) or `interrupted` (a newer message cuts it off; the goal
+   * stays live). The turn control releases whatever the turn was parked on and
+   * aborts it (spec/04 § Stopping).
+   */
+  async stopChat(chatId: string, cause: 'stopped' | 'interrupted' = 'stopped'): Promise<void> {
     // spec/06 § Cross-chat tools — "archiving or stopping the parent stops
     // its subagents". Unconditional, before the early return below: a parent
     // that is itself idle (nothing of its OWN to abort) can still have a
@@ -8312,9 +8330,15 @@ export class Daemon {
     // Started, not awaited, and stopped in parallel: Stop must abort THIS
     // chat's turn at once, not wait for each subagent to wind down first.
     const delegatesStopped = this.stopDelegatesOf(chatId);
-    this.pauseGoalForStop(chatId);
-    const ac = this.aborters.get(chatId);
-    if (!ac) {
+    // Stated BEFORE the abort it makes, so whichever settling frame the aborted
+    // run produces already carries it (spec/09 § A turn the user stopped).
+    const ended = this.turnControl.end(chatId, cause);
+    if (cause === 'stopped') {
+      // A bare stop holds the goal whether or not a turn is running: one
+      // landing while the judge is thinking must not be followed by a resubmit.
+      this.pauseGoalForStop(chatId);
+    }
+    if (!ended) {
       // Idle already. Say so again: the server may still believe this chat is
       // running and be holding messages for it, and it releases them only on an
       // idle report — silence here left them queued for ever.
@@ -8325,30 +8349,7 @@ export class Daemon {
       }
       return;
     }
-    // spec/04 § Message queueing — a turn parked on a permission request is
-    // blocked inside `canUseTool`, and the abort below does not reach it: the
-    // gate is a host-side promise the SDK is awaiting, so until it resolves
-    // the run never settles, `await run` here never returns, `chat.stopped` is
-    // never announced and every turn queued behind it waits out the expiry
-    // window (an hour, for an approval). Stop ends the turn, so it ends what the
-    // turn was paused on too. Resolved BEFORE the abort, so the abort is what
-    // the settling run reports rather than a tool call resuming past it.
-    this.cancelPendingPermissions(chatId, {
-      questionsOnly: false,
-      denyMessage: PERMISSION_STOPPED_MESSAGE,
-      reason: 'cancelling outstanding permission request: the user stopped the turn',
-    });
     this.repeatFailures.clear(chatId);
-    this.stopAnnouncePending.add(chatId);
-    // spec/09 § A turn the user stopped. Stamped on the state BEFORE the abort,
-    // so whichever settling frame the aborted run produces already carries it —
-    // `runQuery`'s own idle on a bare stop, or `runTurnsFrom`'s finally when the
-    // queue behind it is abandoned. Inferring it from `chat.stopped` instead is
-    // not open to the server: that event is emitted by a different awaiter of
-    // the same run and lands AFTER the idle on a bare stop.
-    const state = this.chatState.get(chatId);
-    if (state) state.turnStopped = true;
-    ac.abort();
     const run = this.runs.get(chatId);
     if (run) await run.catch(() => undefined);
     await delegatesStopped;
@@ -8426,11 +8427,17 @@ export class Daemon {
    * empty and there is no drain to do it.
    */
   private announceStopped(chatId: string): void {
-    if (!this.stopAnnouncePending.delete(chatId)) return;
+    const end = this.turnControl.takeAnnouncement(chatId);
+    if (!end) return;
     // A promote names itself: a surface must not have to guess interrupted from
     // stopped off whether the chat has already flipped back to `running`.
-    const reason = this.promoteStopPending.delete(chatId) ? 'interrupted' : 'user-stop';
-    const stopped: ChatStoppedEvent = { type: 'chat.stopped', chatId, reason };
+    const stopped: ChatStoppedEvent = {
+      type: 'chat.stopped',
+      chatId,
+      reason: end.cause === 'interrupted' ? 'interrupted' : 'user-stop',
+      ...(end.turnId !== undefined ? { turnId: end.turnId } : {}),
+      cause: end.cause,
+    };
     this.emit(stopped);
   }
 
@@ -8752,7 +8759,7 @@ export class Daemon {
     if (graph.activeBranchId === branchId) return;
     // A running turn belongs to the CURRENT track; switching underneath it would
     // land its output on the wrong branch. Stop it first, explicitly.
-    if (this.aborters.has(chatId)) {
+    if (this.turnControl.isRunning(chatId)) {
       this.emit({
         type: 'chat.error',
         chatId,
@@ -9956,15 +9963,9 @@ export class Daemon {
     for (const key of this.sideBranchRunning) {
       if (key.startsWith(prefix) && rank.running > rank[best]) best = 'running';
     }
-    for (const ev of this.pendingPermissionEvents.values()) {
-      if (ev.chatId === chatId && rank['awaiting-permission'] > rank[best]) {
-        best = 'awaiting-permission';
-      }
-    }
-    // A blocking browser hand-off stops the agent until the user finishes with
-    // the tab: the same "waiting on you" as a permission, to the sidebar and
-    // the notifier alike.
-    if (this.browserHandoff_.isWaiting(chatId)) best = 'awaiting-permission';
+    // Whatever the turn is parked on (an approval, a question, a hand-off) is the
+    // same "waiting on you" to the sidebar and the notifier alike.
+    if (this.turnControl.blockers(chatId).length > 0) best = 'awaiting-permission';
     return best;
   }
 
@@ -10074,7 +10075,7 @@ export class Daemon {
     const removed: string[] = [];
     for (const state of this.listAll()) {
       // Skip in-flight chats — a running query is by definition not lost.
-      if (this.aborters.has(state.chatId)) continue;
+      if (this.turnControl.isRunning(state.chatId)) continue;
       // A chat with no session id has never produced a transcript; it is a
       // fresh chat, not a lost one. Leave it.
       if (!state.sessionId) continue;
@@ -10118,7 +10119,7 @@ export class Daemon {
     const chats: string[] = [];
     for (const state of all) {
       if (special.has(state.chatId) || state.pinned) continue;
-      if (this.aborters.has(state.chatId)) continue;
+      if (this.turnControl.isRunning(state.chatId)) continue;
       if (this.watch.count(state.chatId) > 0 || this.hasRunningDelegates(state.chatId)) continue;
       if (state.lastUpdated > cutoff) continue;
       const metaDir = dirname(this.opts.metaStore.pathFor(state.chatId));
@@ -10138,7 +10139,7 @@ export class Daemon {
     const inUse = remaining
       .filter(
         (s) =>
-          this.aborters.has(s.chatId) ||
+          this.turnControl.isRunning(s.chatId) ||
           this.watch.count(s.chatId) > 0 ||
           this.hasRunningDelegates(s.chatId) ||
           s.lastUpdated > wtCutoff,
@@ -10201,7 +10202,7 @@ export class Daemon {
       starting.held = false;
       const reason = err instanceof Error ? err.message : String(err);
       this.opts.logger.error({ chatId, err }, 'a turn threw while starting');
-      this.aborters.delete(chatId);
+      this.turnControl.abandon(chatId);
       this.runs.delete(chatId);
       this.runningTurn.delete(chatId);
       this.toolsInFlight.delete(chatId);
@@ -10251,7 +10252,7 @@ export class Daemon {
     const deliverDrawn = this.owed.takeDrawn(chatId, localId);
     let turnAnchorSeq: number | undefined = deliverDrawn ?? retryOfSeq;
     /* v8 ignore next 3 -- defensive invariant only: every path into runQuery (runTurnsFrom / drainQueue) is serialized behind the synchronous `pumping` add/check with no `await` in between, so a second runQuery for the same chatId can never observe an existing aborter. Unreachable via the public API. */
-    if (this.aborters.has(chatId)) {
+    if (this.turnControl.isRunning(chatId)) {
       throw new Error(`runQuery: chat ${chatId} is already running`);
     }
     const state = this.chatState.get(chatId);
@@ -10469,7 +10470,7 @@ export class Daemon {
     // aborts the in-flight query. Without this, a stop landing during either
     // would find no aborter and silently no-op, and the turn would run on.
     const abortController = new AbortController();
-    this.aborters.set(chatId, abortController);
+    this.turnControl.begin(chatId, abortController);
     starting.held = true;
 
     // macOS holds the first read of ~/Documents, ~/Desktop and ~/Downloads until
@@ -10485,7 +10486,7 @@ export class Daemon {
     const folderAdvice =
       process.platform === 'darwin' ? await checkChatFolderAccess(state.folder) : null;
     if (folderAdvice !== null && !abortController.signal.aborted) {
-      this.aborters.delete(chatId);
+      this.turnControl.abandon(chatId);
       this.failPreflight(chatId, 'sdk_error', folderAdvice);
       return false;
     }
@@ -10557,7 +10558,7 @@ export class Daemon {
     // auth failure: honour the abort and emit chat.stopped (stopChat already
     // queued the event path via the aborter).
     if (abortController.signal.aborted) {
-      this.aborters.delete(chatId);
+      this.turnControl.abandon(chatId);
       this.chatState.setActivity(chatId, 'idle');
       this.emitState(chatId);
       return false;
@@ -10565,7 +10566,7 @@ export class Daemon {
     if (!oauth.ok && oauth.code !== undefined) {
       // Refused for a reason that is not a sign-in (no account may run it, or
       // its account is on another host): said in the chat in those words.
-      this.aborters.delete(chatId);
+      this.turnControl.abandon(chatId);
       this.opts.logger.warn({ chatId, reason: oauth.reason }, 'runQuery refused');
       const refusal = { code: oauth.code, message: oauth.reason };
       this.emit({ type: 'chat.error', chatId, error: refusal, seq: OUT_OF_BAND_SEQ });
@@ -10576,7 +10577,7 @@ export class Daemon {
       return false;
     }
     if (!oauth.ok) {
-      this.aborters.delete(chatId);
+      this.turnControl.abandon(chatId);
       this.emit({
         type: 'host.unauthenticated',
         hostId: this.opts.hostId,
@@ -10663,14 +10664,11 @@ export class Daemon {
     else this.unattendedTurns.delete(chatId);
     if (goalTrigger) this.goalTurns.add(chatId);
     else this.goalTurns.delete(chatId);
-    // spec/09 § A turn the user stopped. A stop belongs to the turn it killed,
-    // so the flag is cleared here rather than when the stop settles: a chat
-    // that is stopped and then given a fresh turn announces that turn's real
-    // completion like any other, and a promoted turn that starts because the
-    // one before it was stopped is a completion in its own right too.
-    state.turnStopped = false;
+    // spec/09 § A turn the user stopped. A stop belongs to the turn it killed:
+    // the turn control forgot it when this turn began, so a chat that is stopped
+    // and then given a fresh turn announces that turn's real completion like any other.
     // spec/09 § What the message says. The closing text describes ONE settled
-    // turn, so it is cleared here for the same reason `turnStopped` is: without
+    // turn, so it is cleared here for the same reason a stop is forgotten: without
     // this, a turn that ends on a tool call — or that is stopped, or that dies
     // in the SDK ladder — would settle still carrying the PREVIOUS turn's words,
     // and the doorbell would announce work that had already been announced.
@@ -10705,10 +10703,10 @@ export class Daemon {
       }
       state.goalProgress = {
         ...state.goalProgress,
-        pausedByStop: false,
         waitingOnUser: false,
         waitingOnOthers: false,
       };
+      this.projectGoalHold(chatId);
     }
     this.cancelGoalHoldTimer(chatId);
     this.emitState(chatId);
@@ -10772,7 +10770,9 @@ export class Daemon {
         : undefined;
     const turnId = carriedTurn?.turnId ?? randomUUID();
     const turnStartedAt = this.opts.now();
-    let turnOutcome: TurnOutcome = 'failed';
+    // How the run closed on its own; a cause stated through the turn control
+    // (a stop, an interruption) overrides it when the turn settles.
+    let naturalEnd: 'completed' | 'failed' | 'cut-off' = 'failed';
     let turnError: { code: ChatErrorCode; message: string } | undefined;
     this.branchIds.delete(chatId);
     // This turn opens a new track (fork/side thread): it is that track's OWN
@@ -10789,6 +10789,7 @@ export class Daemon {
     );
     if (fork) this.runningForks.set(chatId, fork);
     this.chatLog.beginTurn(chatId, turnId);
+    this.turnControl.bindTurn(chatId, turnId);
     try {
       if (carriedTurn === undefined)
         this.logRecord(chatId, {
@@ -11146,17 +11147,25 @@ export class Daemon {
           // pipes open. Leaving the loop closes the stream.
           if (env.type === 'result' && state.subagent !== undefined) break;
         }
+        // A turn whose end was stated (a stop, an interruption, a failure the
+        // host raised) ended for that cause, however its stream closed: the real
+        // SDK closes cleanly on an abort, inside the window `untilAborted` allows,
+        // and that must not read as the turn completing.
+        if (this.turnControl.stated(chatId) !== undefined) {
+          const ended = new Error('Request was aborted');
+          ended.name = 'AbortError';
+          throw ended;
+        }
         // A stream that closes without the provider's final `result` (or an error
         // it has already reported) did not
         // finish the turn: the connection dropped or the process went away
         // mid-work. Counting that as completed ended the turn in silence with
         // the work half done, so it fails here, loudly, and takes the retry
-        // ladder like any other dropped stream. A stop closes the stream
-        // early on purpose.
-        if (!sawResult && !abortController.signal.aborted) {
+        // ladder like any other dropped stream.
+        if (!sawResult) {
           throw new Error('Model stream ended before the turn finished (no final result)');
         }
-        turnOutcome = 'completed';
+        naturalEnd = 'completed';
         // A turn that completes cleanly RECOVERS an errored chat: drop the
         // errored status and the persisted error detail so it no longer counts
         // toward doctor's erroredChats and stops advertising a stale lastError.
@@ -11250,19 +11259,15 @@ export class Daemon {
           this.reportHistoryFailure(chatId, historyFailure, userMessageSeq);
           return false;
         }
-        // A user-initiated stop (`patch stop` / stopChat → abortController.abort)
-        // is NOT an error: the SDK iterator throws an AbortError, but the chat
-        // was terminated deliberately. `stopChat` already emits `chat.stopped`
-        // (reason: user-stop). Settle the chat back to `idle` WITHOUT emitting a
-        // spurious chat.error or marking it `errored` (which would otherwise
-        // inflate doctor's errored-chat count and surface a red error in the
-        // UI). spec/13 + spec/17: `patch stop` = clean termination.
-        if (abortController.signal.aborted) {
-          turnOutcome = 'stopped';
-          // spec/04 § Goals — a bare stop skips the evaluation, so the goal
-          // stays set but nothing drives it: show it as paused.
-          if (state.goalProgress)
-            state.goalProgress = { ...state.goalProgress, pausedByStop: true };
+        // A turn the host ended on purpose (`patch stop`, a promote: the turn
+        // control stated why) is NOT an error: the SDK iterator throws an
+        // AbortError, but the chat was ended deliberately. `stopChat` emits
+        // `chat.stopped`. Settle the chat back to `idle` WITHOUT a spurious
+        // chat.error or marking it `errored` (which would inflate doctor's
+        // errored-chat count and surface a red error in the UI). The goal's
+        // hold, the log's outcome and the announcement all follow the stated
+        // cause. spec/13 + spec/17: `patch stop` = clean termination.
+        if (this.turnControl.stated(chatId) !== undefined) {
           this.chatState.setActivity(chatId, 'idle');
           this.emitState(chatId);
           return false;
@@ -11279,7 +11284,7 @@ export class Daemon {
             { chatId, errMsg },
             'turn died while the host slept — the chat is interrupted until continued',
           );
-          turnOutcome = 'interrupted';
+          naturalEnd = 'cut-off';
           turnError = undefined;
           // The turn may be under way at the provider: the chat waits for Continue.
           this.owed.markInterrupted(chatId);
@@ -11784,7 +11789,6 @@ export class Daemon {
         return false;
         /* v8 ignore next -- coverage-v8 records a phantom always-0 branch at the try/catch->finally boundary; both the try's normal-return and this catch's return are exercised by tests, so this is an instrumentation artifact, not a reachable path. */
       } finally {
-        this.aborters.delete(chatId);
         this.runs.delete(chatId);
         // However the turn ended — settled, stopped, errored — its end is recorded
         // first, then the record that it is owed is dropped, then the runner's
@@ -11792,7 +11796,8 @@ export class Daemon {
         // from the runner's record; the other order left a finished turn open in the
         // log with nothing owing it, read as Interrupted.
         this.runningTurn.delete(chatId);
-        this.closeTurnInHistory(chatId, turnOutcome, turnError);
+        const end = this.turnControl.settle(chatId, naturalEnd);
+        this.closeTurnInHistory(chatId, outcomeOfEnd(end.cause), turnError);
         this.persistPendingTurn(chatId);
         if (this.opts.durableTurns) removeFinishedTurn(this.opts.durableTurns, chatId, localId);
         // However it ended, the line need not wait on it any longer; a refusal
@@ -13384,7 +13389,7 @@ export class Daemon {
       // records as a `chat.tool_call` with no approve/deny) still gets the
       // permission card while it is pending. Keyed like
       // `pendingPermissions` so resolution clears both.
-      this.pendingPermissionEvents.set(`${chatId}:${env.permission.requestId}`, ev);
+      this.holdPermission(ev);
       this.emit(ev);
       // spec/04 § Branching — a side branch's own question does not flip the
       // ACTIVE branch's activity (it may still be running fine); it only
@@ -13465,7 +13470,7 @@ export class Daemon {
       decision,
     };
     this.emit(ev);
-    const parentRunning = this.aborters.has(parentChatId);
+    const parentRunning = this.turnControl.isRunning(parentChatId);
     this.chatState.setActivity(parentChatId, parentRunning ? 'running' : 'idle');
     this.emitState(parentChatId);
     this.emitDelegateUpdate(parentChatId, realChatId, subagent.label, 'running');
@@ -13844,73 +13849,56 @@ export class Daemon {
   }
 
   /**
-   * Resolve permission requests still outstanding on `chatId` as an explicit
-   * deny, because something OTHER than the user's answer has decided them.
-   *
-   * Both callers exist because a pending request is not merely unanswered — it
-   * BLOCKS the turn inside `canUseTool` (`requestPermission`), and only
-   * `submitPermissionResponse` (or the expiry timer) ever resolves that gate.
-   * Anything that means to end or supersede the turn therefore has to resolve
-   * the gate itself, or it changes nothing: the turn stays parked, the chat
-   * stays `awaiting-permission`, and every turn queued behind it waits out the
-   * expiry window before it can run.
-   *
-   * Routed through `submitPermissionResponse` rather than resolving the gate
-   * directly, so the cancellation is a first-class outcome and not a silent
-   * one: it emits `chat.permission_response`, which is what flips the card on
-   * every surface to `Cancelled`, clears the replay record so a reconnect does
-   * not re-raise it, and settles the chat's activity. `denyMessage` tells the
-   * AGENT which of the two happened, since `deny` on the wire cannot.
+   * An outstanding approval or question is something the running turn is parked
+   * on: it is held here, and registered with the turn control, which releases it
+   * when the turn ends or a message answers it. Keyed `${chatId}:${requestId}`.
    */
-  private cancelPendingPermissions(
-    chatId: string,
-    opts: {
-      /**
-       * Questions only, or every outstanding request on the chat.
-       *
-       * A new user message cancels only the agent's QUESTION: a question cannot
-       * be left (the turn cannot proceed without it) and the message the user
-       * just typed is a better answer than any option. An ordinary Bash/Edit
-       * approval is the opposite — a turn paused on purpose, which typing must
-       * never decide. A stop is not selective: it ends the turn, so whatever
-       * the turn was paused on goes with it.
-       */
-      questionsOnly: boolean;
-      denyMessage: string;
-      reason: string;
-      /**
-       * Only cancel requests belonging to THIS branch (spec/04 § Branching) —
-       * a message sent to one branch must not cancel a question another
-       * branch is sitting on. Defaults to the chat's active branch, matching
-       * every call site before parallel branches existed.
-       */
-      branchId?: string;
-    },
-  ): number {
-    const targetBranchId = opts.branchId ?? this.branchIdFor(chatId);
-    const activeBranchId = this.opts.metaStore.read(chatId)?.activeBranchId ?? targetBranchId;
-    // Snapshot first: `submitPermissionResponse` deletes from the map being
-    // iterated. Non-edit requests (questions included) live ONLY in
-    // `pendingPermissionEvents`; edit approvals are in there too, so this one
-    // map covers both kinds.
-    const requestIds = [...this.pendingPermissionEvents.values()]
-      .filter(
-        (ev) =>
-          ev.chatId === chatId &&
-          (ev.branchId ?? activeBranchId) === targetBranchId &&
-          (!opts.questionsOnly || ev.request.tool === ASK_USER_QUESTION),
-      )
-      .map((ev) => ev.requestId);
-    for (const requestId of requestIds) {
-      this.opts.logger.info({ chatId, requestId }, opts.reason);
-      this.submitPermissionResponse({
-        requestId,
-        decision: 'deny',
-        denyMessage: opts.denyMessage,
-        by: 'cancelled',
-      });
-    }
-    return requestIds.length;
+  private holdPermission(ev: ChatPermissionRequestEvent): void {
+    const key = `${ev.chatId}:${ev.requestId}`;
+    this.pendingPermissionEvents.set(key, ev);
+    const question = ev.request.tool === ASK_USER_QUESTION;
+    this.turnControl.register(ev.chatId, {
+      id: ev.requestId,
+      kind: question ? 'question' : 'permission',
+      outlivesTurn: true,
+      // A message is the answer to a question (spec/02 § Questions are not
+      // approvals); an ordinary approval is a turn paused on purpose, which
+      // typing must never decide.
+      ...(question ? { message: 'answers' as const } : {}),
+      // Absent for the active branch's own request, like the event's.
+      ...(ev.branchId !== undefined ? { branchId: ev.branchId } : {}),
+      release: (cause) => this.releasePermission(ev.chatId, ev.requestId, cause),
+    });
+  }
+
+  private dropPermission(key: string): void {
+    const ev = this.pendingPermissionEvents.get(key);
+    this.pendingPermissionEvents.delete(key);
+    if (ev) this.turnControl.unregister(ev.chatId, ev.requestId);
+  }
+
+  /**
+   * Settle an outstanding request as a deny, as the turn control asks. Routed
+   * through `submitPermissionResponse` so the cancellation is a first-class
+   * outcome and not a silent one: it emits `chat.permission_response`, which
+   * flips the card on every surface to `Cancelled`, clears the replay record so a
+   * reconnect does not re-raise it, and settles the chat's activity.
+   * `denyMessage` tells the AGENT which of the happenings it was, since `deny`
+   * on the wire cannot: a message superseded a question, or the turn was stopped.
+   */
+  private releasePermission(chatId: string, requestId: string, cause: ReleaseCause): void {
+    this.opts.logger.info(
+      { chatId, requestId, cause },
+      cause === 'message'
+        ? 'cancelling a pending question: the user sent a message instead'
+        : 'cancelling an outstanding permission request: the turn ended',
+    );
+    this.submitPermissionResponse({
+      requestId,
+      decision: 'deny',
+      denyMessage: cause === 'message' ? QUESTION_SUPERSEDED_MESSAGE : PERMISSION_STOPPED_MESSAGE,
+      by: 'cancelled',
+    });
   }
 
   /**
@@ -13994,7 +13982,7 @@ export class Daemon {
       if (evtKey) {
         const pendingEv = this.pendingPermissionEvents.get(evtKey)!;
         const pendingChatId = pendingEv.chatId;
-        this.pendingPermissionEvents.delete(evtKey);
+        this.dropPermission(evtKey);
         clearPendingDecision(dirname(this.opts.metaStore.pathFor(pendingChatId)), ev.requestId);
         // A NON-edit tool's `approve_with_edits` payload has to reach
         // `updatedInput` from HERE — this branch is the only one it takes, and
@@ -14104,7 +14092,7 @@ export class Daemon {
 
           ...(ev.by === 'expiry' ? { by: 'expiry' as const } : {}),
         });
-        const running = this.aborters.has(pendingChatId);
+        const running = this.turnControl.isRunning(pendingChatId);
         this.chatState.setActivity(pendingChatId, running ? 'running' : 'idle');
         this.emitState(pendingChatId);
         this.mirrorPermissionResponseToParent(
@@ -14195,7 +14183,7 @@ export class Daemon {
     this.pendingPermissions.delete(key);
     // G2-d1: drop the replay-affordance record too, so a later reconnect does
     // not re-surface an already-resolved permission card.
-    this.pendingPermissionEvents.delete(`${pending.chatId}:${ev.requestId}`);
+    this.dropPermission(`${pending.chatId}:${ev.requestId}`);
     clearPendingDecision(dirname(this.opts.metaStore.pathFor(pending.chatId)), ev.requestId);
     // Settle activity. With the real SDK the query iterator is still in flight
     // (the `canUseTool` callback was blocking it) so the turn continues —
@@ -14203,7 +14191,7 @@ export class Daemon {
     // returned and parked the chat in `awaiting-permission`), so there is no
     // in-flight run to resume: settle to `idle`. Distinguish by whether a run
     // is still tracked for the chat.
-    const stillRunning = this.aborters.has(pending.chatId);
+    const stillRunning = this.turnControl.isRunning(pending.chatId);
     // spec/07: echo the resolution to surfaces (see the pendingPermissionEvents
     // branch above) so a spoken yes/no — or any non-initiating surface — sees
     // the inline card settle to approved/denied, not just the activity change.
@@ -14289,7 +14277,7 @@ export class Daemon {
       request: { tool, args: {}, description },
       seq,
     };
-    this.pendingPermissionEvents.set(`${chatId}:${requestId}`, ev);
+    this.holdPermission(ev);
     this.emit(ev);
     this.chatState.setActivity(chatId, 'awaiting-permission');
     this.emitState(chatId);
@@ -15529,7 +15517,7 @@ export class Daemon {
 
   /** A turn whose history append failed before its query started: undo what runQuery set up. */
   private abandonTurnOnHistoryFailure(chatId: string, err: HistoryWriteError): void {
-    this.aborters.delete(chatId);
+    this.turnControl.abandon(chatId);
     this.runningTurn.delete(chatId);
     this.persistPendingTurn(chatId);
     this.reportHistoryFailure(chatId, err, undefined);
@@ -15579,10 +15567,9 @@ export class Daemon {
 
   private noteHistoryFailure(chatId: string, err: HistoryWriteError): void {
     this.opts.logger.error({ chatId, err: err.message }, 'history log append failed');
-    const aborter = this.aborters.get(chatId);
-    if (aborter && !this.historyFailures.has(chatId)) {
+    if (this.turnControl.isRunning(chatId) && !this.historyFailures.has(chatId)) {
       this.historyFailures.set(chatId, err);
-      aborter.abort();
+      this.turnControl.end(chatId, 'failed');
     }
   }
 
@@ -16514,16 +16501,20 @@ export class Daemon {
   private hostFacts(chatId: string): HostChatFacts | undefined {
     const s = this.chatState.get(chatId);
     if (!s || s.subagent) return undefined;
-    const requests = [...this.pendingPermissionEvents.values()]
-      .filter((ev) => ev.chatId === chatId)
-      .map((ev) => ({ id: ev.requestId, question: ev.request.tool === 'AskUserQuestion' }));
-    if (this.browserHandoff_.isWaiting(chatId))
-      requests.push({ id: 'browser_handoff', question: false });
+    const requests = this.turnControl.blockers(chatId).map((b) => ({
+      id: b.id,
+      kind: b.kind,
+      question: b.kind === 'question',
+      ...(b.message !== undefined ? { message: b.message } : {}),
+    }));
+    const lastEnd = this.turnControl.lastEnd(chatId);
     const park = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
     return {
       chatId,
       turns: this.chatLog.openTurns(chatId),
       requests,
+      lastEnd:
+        lastEnd?.turnId !== undefined ? { turnId: lastEnd.turnId, cause: lastEnd.cause } : null,
       pending: this.owed.isSending(chatId) ? 1 : 0,
       owed: park
         ? {
@@ -16689,7 +16680,7 @@ export class Daemon {
       // to was killed by the user instead of finishing. Carried on every emit
       // for the same reason `turnOrigin` is: the frame the server acts on is
       // the running → idle edge, and it has to speak for the turn that ended.
-      turnStopped: s.turnStopped,
+      turnStopped: this.turnControl.wasUserEnded(chatId),
       // spec/09 § A turn that failed — whether this errored turn is final. Read
       // by the server on the edge into `errored` to decide whether to notify.
       turnRetrying: this.owed.retrying(chatId),
@@ -16725,7 +16716,7 @@ export class Daemon {
       statusKind: s.statusKind,
       statusDeclared: s.declaredStatus !== null,
       // spec/09 § What the message says — the closing text of the turn this
-      // state belongs to. Carried on EVERY emit like `turnOrigin`/`turnStopped`
+      // state belongs to. Carried on EVERY emit like `turnOrigin`
       // rather than only the settling one, so the frame the server acts on (the
       // running → idle edge) speaks for the turn that ended without the reader
       // having to stitch two frames together.

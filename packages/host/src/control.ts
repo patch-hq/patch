@@ -2873,9 +2873,17 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         const shared = await opts.daemon!.browserShare(rest);
         return { ok: true, ...shared };
       }
+      // The agent's tool call is this request: when its connection goes (the MCP
+      // child died, the turn was stopped) nobody is waiting for the answer, so
+      // the hand-off is cancelled rather than left open for the user.
+      const gone = new AbortController();
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableEnded) gone.abort();
+      });
       const result = await opts.daemon!.browserHandoff({
         ...rest,
         ...(timeoutSeconds !== undefined ? { timeoutMs: timeoutSeconds * 1000 } : {}),
+        signal: gone.signal,
       });
       return { ok: true, ...result };
     } catch (err) {
