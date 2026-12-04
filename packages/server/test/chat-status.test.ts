@@ -4,7 +4,6 @@
 
 import { describe, test, expect } from 'vitest';
 import pino from 'pino';
-import { join } from 'node:path';
 import type { ChatStateEvent, HostChatFacts, WireEvent } from '@patch/wire';
 import {
   AT_REST,
