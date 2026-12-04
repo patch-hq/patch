@@ -98,7 +98,8 @@ describe('sweepUpdateWorkDirs when a removal is refused', () => {
         expect(removed.sort()).toEqual(['patch-update-a-old', 'patch-update-c-old']);
         expect(errors).toHaveLength(1);
         expect(errors[0].name).toBe('patch-update-b-locked');
-        expect(['EACCES', 'EPERM']).toContain(errors[0].code);
+        // macOS reports the non-empty parent (ENOTEMPTY) where Linux reports the denied unlink.
+        expect(['EACCES', 'EPERM', 'ENOTEMPTY']).toContain(errors[0].code);
         expect(existsSync(join(root, 'patch-update-a-old'))).toBe(false);
         expect(existsSync(join(root, 'patch-update-c-old'))).toBe(false);
       } finally {
