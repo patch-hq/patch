@@ -301,6 +301,16 @@ describe('GET /api/link-preview', () => {
         'http://[::ffff:127.0.0.1]/secret', // IPv4-mapped loopback
         'http://[fd00::1]/secret', // unique-local
         'http://[fe80::1]/secret', // link-local
+        'http://100.64.0.1/secret', // CGNAT
+        'http://100.100.100.100/secret', // Tailscale
+        'http://100.127.255.255/secret', // top of 100.64/10
+        'http://192.0.0.1/secret',
+        'http://198.18.0.1/secret',
+        'http://198.19.255.255/secret',
+        'http://224.0.0.1/secret', // multicast
+        'http://255.255.255.255/secret',
+        'http://[::ffff:100.64.0.1]/secret', // mapped CGNAT
+        'http://[::ffff:192.0.0.1]/secret',
       ]) {
         const res = await app.inject({
           method: 'GET',
@@ -331,7 +341,16 @@ describe('GET /api/link-preview', () => {
     );
     const { app, jwt } = await boot();
     try {
-      for (const url of ['http://[2606:4700::1]/', 'http://[fd::1]/']) {
+      for (const url of [
+        'http://[2606:4700::1]/',
+        'http://[fd::1]/',
+        'http://100.63.255.255/',
+        'http://100.128.0.1/',
+        'http://198.17.0.1/',
+        'http://198.20.0.1/',
+        'http://192.0.1.1/',
+        'http://223.255.255.255/',
+      ]) {
         const res = await app.inject({
           method: 'GET',
           url: '/api/link-preview?url=' + encodeURIComponent(url),
@@ -376,6 +395,32 @@ describe('GET /api/link-preview', () => {
       // Only the first hop was ever fetched, and not with redirect: 'follow'.
       expect(calls).toHaveLength(1);
       expect(calls[0]?.redirect).not.toBe('follow');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('does not follow a redirect onto a Tailscale (100.x) address', async () => {
+    const fetchSpy = vi.fn(async (url: string) => {
+      if (String(url).includes('evil.example')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'http://100.100.100.100/' },
+        });
+      }
+      throw new Error('followed the redirect into a blocked host');
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    const { app, jwt } = await boot();
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/link-preview?url=' + encodeURIComponent('http://evil.example/start'),
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe('blocked_host');
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     } finally {
       await app.close();
     }

@@ -57,14 +57,18 @@ export function isBlockedHost(hostname: string): boolean {
   if (h.startsWith('[') && h.endsWith(']')) return isBlockedIpv6(h.slice(1, -1));
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (!m) return false;
-  return isBlockedIpv4(Number(m[1]), Number(m[2]));
+  return isBlockedIpv4(Number(m[1]), Number(m[2]), Number(m[3]));
 }
 
-function isBlockedIpv4(a: number, b: number): boolean {
+function isBlockedIpv4(a: number, b: number, c = -1): boolean {
+  if (a === 192 && b === 0 && c === 0) return true; // IETF protocol assignments 192.0.0.0/24
   if (a === 127 || a === 10 || a === 0) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT, Tailscale
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  if (a >= 224) return true; // multicast and reserved
   return false;
 }
 
@@ -80,14 +84,14 @@ function isBlockedIpv6(addr: string): boolean {
   if (addr === '::1' || addr === '::') return true;
   // IPv4-mapped (::ffff:a.b.c.d). Node compresses it to ::ffff:<hex>:<hex>,
   // where the first group is octets a.b — which is all these ranges need.
-  const mapped = /^::ffff:([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(addr);
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(addr);
   if (mapped) {
     const hi = parseInt(mapped[1] as string, 16);
-    return isBlockedIpv4(hi >> 8, hi & 0xff);
+    return isBlockedIpv4(hi >> 8, hi & 0xff, parseInt(mapped[2] as string, 16) >> 8);
   }
   // Dotted IPv4-mapped form, if a runtime ever hands it back unnormalised.
-  const dotted = /^::ffff:(\d{1,3})\.(\d{1,3})\./.exec(addr);
-  if (dotted) return isBlockedIpv4(Number(dotted[1]), Number(dotted[2]));
+  const dotted = /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\./.exec(addr);
+  if (dotted) return isBlockedIpv4(Number(dotted[1]), Number(dotted[2]), Number(dotted[3]));
   const first = addr.split(':')[0];
   if (first === undefined || first === '' || !/^[0-9a-f]{1,4}$/.test(first)) return false;
   const n = parseInt(first, 16);
