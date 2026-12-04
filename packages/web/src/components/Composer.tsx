@@ -31,7 +31,7 @@
 import { Link } from 'react-router-dom';
 import { DateTimeField } from './DateTimeField.js';
 import { LONG_PASTE_CHARS, pastedTextName } from '../lib/pastedText';
-import { insertDictation } from '../lib/dictationInsert.js';
+import { editAroundDictation, insertDictation } from '../lib/dictationInsert.js';
 import type { JSX, ReactNode, Ref } from 'react';
 import {
   forwardRef,
@@ -650,6 +650,8 @@ export const Composer = forwardRef(function Composer(
   // — never part of `value`, so a cancelled dictation leaves the draft intact.
   const [livePartial, setLivePartial] = useState('');
   const [cursorPos, setCursorPos] = useState(0);
+  const cursorPosRef = useRef<number | null>(null);
+  cursorPosRef.current = livePartial === '' ? null : cursorPos;
   const shownBody = livePartial === '' ? body : insertDictation(body, cursorPos, livePartial).text;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const heldCaretRef = useRef(false);
@@ -663,7 +665,15 @@ export const Composer = forwardRef(function Composer(
   // tell "/plant" typed at the end from "/plant" typed at the start of a
   // longer message).
   function syncCursor(el: HTMLTextAreaElement): void {
-    setCursorPos(el.selectionStart ?? 0);
+    const at = el.selectionStart ?? 0;
+    if (livePartial === '') {
+      setCursorPos(at);
+      return;
+    }
+    // Live words are drawn in the box: a caret past them is mapped back to
+    // draft coordinates, and one inside them is the point they start at.
+    const width = shownBody.length - body.length;
+    setCursorPos(at >= cursorPos + width ? at - width : Math.min(at, cursorPos));
   }
   // A completion/backspace-chip-removal computes the new caret position
   // itself, but can only apply it once the DOM textarea actually holds the
@@ -685,7 +695,11 @@ export const Composer = forwardRef(function Composer(
       const start = el.selectionStart;
       const end = el.selectionEnd;
       el.value = shownBody;
-      if (held)
+      if (livePartial !== '') {
+        // The live words sit at the draft caret; the caret stays just before them.
+        const at = Math.min(cursorPos, shownBody.length);
+        el.setSelectionRange(at, at);
+      } else if (held)
         el.setSelectionRange(Math.min(start, shownBody.length), Math.min(end, shownBody.length));
     }
     heldCaretRef.current = livePartial !== '';
@@ -1647,7 +1661,11 @@ export const Composer = forwardRef(function Composer(
       const t = transcript.trim();
       const cur = valueRef.current;
       const el = inputRef.current;
-      const landed = insertDictation(cur, el?.selectionStart ?? cur.length, t);
+      const landed = insertDictation(
+        cur,
+        cursorPosRef.current ?? el?.selectionStart ?? cur.length,
+        t,
+      );
       const next = landed.text;
       const send = sendAfterDictationRef.current;
       sendAfterDictationRef.current = false;
@@ -2748,7 +2766,7 @@ export const Composer = forwardRef(function Composer(
             <textarea
               ref={inputRef}
               className="composer-input"
-              readOnly={micState !== 'idle'}
+              readOnly={micState === 'transcribing'}
               data-chips={showChipMirror ? 'true' : undefined}
               data-testid={edit ? 'msg-edit-input' : 'composer-input'}
               /* spec/14 § Copy — no helper text: the prompt names the field and
@@ -2760,6 +2778,26 @@ export const Composer = forwardRef(function Composer(
                 suppressPlaceholder ? undefined : offline ? 'Reconnecting…' : placeholderText
               }
               onChange={(e) => {
+                if (livePartial !== '') {
+                  // Editing while dictating: the edit lands in the draft and
+                  // the live words follow the caret.
+                  const edit = editAroundDictation(
+                    body,
+                    cursorPos,
+                    livePartial,
+                    e.target.value,
+                    e.target.selectionStart ?? e.target.value.length,
+                  );
+                  if (edit === null) {
+                    e.target.value = shownBody;
+                    return;
+                  }
+                  setValue(joinThread(thread, edit.text));
+                  setCursorPos(edit.caret);
+                  setSlashDismissed(false);
+                  setBangDismissed(false);
+                  return;
+                }
                 setValue(joinThread(thread, e.target.value));
                 // Any edit re-opens a menu the user had Esc-dismissed.
                 setSlashDismissed(false);
