@@ -5763,4 +5763,19 @@ describe('ChatRoute — the host was offline line', () => {
     expect(line).toHaveTextContent('Mac was offline');
     expect(line).toHaveTextContent('16:41 to 17:02');
   });
+
+  it('draws back-to-back lines as one outage, but keeps those with a message between', () => {
+    seedChat('c-host-run', [
+      { seq: 1, kind: 'message', role: 'system', content: 'Mac was offline 17:36 to 17:37', at: 0 },
+      { seq: 2, kind: 'message', role: 'system', content: 'Mac was offline 17:38 to 18:24', at: 0 },
+      { seq: 3, kind: 'message', role: 'system', content: 'Mac was offline 18:25 to 19:16', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'hello', at: 0 },
+      { seq: 5, kind: 'message', role: 'system', content: 'Mac was offline 20:00 to 20:05', at: 0 },
+    ]);
+    renderChat('c-host-run');
+    const lines = screen.getAllByTestId('host-line');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveTextContent('17:36 to 19:16');
+    expect(lines[1]).toHaveTextContent('20:00 to 20:05');
+  });
 });
