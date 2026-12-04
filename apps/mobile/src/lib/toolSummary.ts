@@ -293,7 +293,7 @@ export type TimelineRow =
   /** Where a snooze began (spec/04 § Snooze → Back): a permanent divider, not a message. */
   | { kind: 'snooze'; key: string; record: SnoozeRecord }
   /** Where a turn ended by a person's act (spec/15 § Chat detail): "You stopped this." — drawn from the server's cause. */
-  | { kind: 'turnEnd'; key: string; text: string };
+  | { kind: 'turnEnd'; key: string; text: string; turnId: string; cause: TurnEndCause };
 
 /** The first message seq a row stands for, or `null` for a row that is not a message. */
 export function rowFirstSeq(row: TimelineRow): number | null {
@@ -492,7 +492,13 @@ export function insertTurnEnds(
   for (const m of marks) {
     const text = turnEndLine(m.cause);
     if (text === null) continue;
-    const row: TimelineRow = { kind: 'turnEnd', key: `turn-end-${m.turnId}`, text };
+    const row: TimelineRow = {
+      kind: 'turnEnd',
+      key: `turn-end-${m.turnId}`,
+      text,
+      turnId: m.turnId,
+      cause: m.cause,
+    };
     const at = m.anchor ? rows.findIndex((r) => holds(r, m.anchor!)) : -1;
     if (at < 0) tail.push(row);
     else after.set(at, [...(after.get(at) ?? []), row]);

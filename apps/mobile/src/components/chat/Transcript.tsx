@@ -15,6 +15,8 @@ import { TranscriptScroll } from './useTranscriptScroll';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
+import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
+import { sendMessage } from '../../lib/sendQueue';
 
 // Hoisted so the style object identity is stable: an inline literal is a new prop every render.
 const LIST_CONTENT_STYLE = { padding: space.lg, flexGrow: 1 } as const;
@@ -57,24 +59,38 @@ export function Transcript({
     goToNewest,
     goToBeginning,
   } = scroll;
+  // Continue sits on the newest end only, and not while a turn is running (as on web).
+  const lastEndId = row?.chatStatus?.lastEnd?.turnId;
+  const onContinue = React.useCallback(() => {
+    sendMessage(chatId, CONTINUE_TEXT, []);
+  }, [chatId]);
   const onReachedTop = React.useCallback(() => getWs().loadEarlier(chatId), [chatId]);
   // Stable across renders so FlatList does not re-render every mounted cell (what makes the memo on TimelineItem bite).
   const renderItem = React.useCallback(
     ({ item }: { item: TimelineRow }): React.ReactElement => {
       if (item.kind === 'snooze') return <SnoozeDivider record={item.record} />;
       if (item.kind === 'turnEnd') {
+        const canContinue =
+          !working && item.turnId === lastEndId && turnEndOffersContinue(item.cause);
         return (
-          <Text
-            testID="turn-end"
+          <View
             style={{
-              color: colors.ink3,
-              fontSize: textMin,
+              flexDirection: 'row',
+              gap: space.sm,
+              alignItems: 'center',
               marginVertical: space.sm,
               paddingHorizontal: space.lg,
             }}
           >
-            {item.text}
-          </Text>
+            <Text testID="turn-end" style={{ color: colors.ink3, fontSize: textMin }}>
+              {item.text}
+            </Text>
+            {canContinue ? (
+              <Pressable testID="turn-end-continue" accessibilityRole="button" onPress={onContinue}>
+                <Text style={{ color: colors.ink, textDecorationLine: 'underline' }}>Continue</Text>
+              </Pressable>
+            ) : null}
+          </View>
         );
       }
       const cell =
@@ -100,7 +116,16 @@ export function Transcript({
         </View>
       );
     },
-    [chatId, highlightKey, colors.accentTint],
+    [
+      chatId,
+      highlightKey,
+      colors.accentTint,
+      working,
+      lastEndId,
+      onContinue,
+      colors.ink,
+      colors.ink3,
+    ],
   );
   return (
     <>
