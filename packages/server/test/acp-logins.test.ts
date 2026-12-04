@@ -131,6 +131,7 @@ describe('an agent signed in on one host, as an account state', () => {
 
   it('reads the host’s report of its own sign-in, which the server holds no credential for', () => {
     const svc = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: () => undefined,
       onlineHostIds: () => [],

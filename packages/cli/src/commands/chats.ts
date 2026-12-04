@@ -18,6 +18,7 @@
 // All commands accept `--json`. Without `--json`, output is a small table.
 
 import { resolve as resolvePath } from 'node:path';
+import type { ChatStatusInfo } from '@patch/wire';
 import { statusText } from './status-text.js';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
@@ -41,7 +42,7 @@ interface ChatSummary {
   folder?: string;
   status?: string;
   /** The chat's status as the server decided it (spec/12 § Chat status). */
-  chatStatus?: { state: string; reason?: string; hostName?: string };
+  chatStatus?: ChatStatusInfo;
   pinned?: boolean;
   lastUpdated?: number;
 }

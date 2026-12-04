@@ -40,6 +40,7 @@ describe('ACP accounts in the shared settings', () => {
 
   const make = (online: string[] = []): SharedSettingsService => {
     const svc: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });

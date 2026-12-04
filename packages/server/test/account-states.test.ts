@@ -20,6 +20,7 @@ describe('account states on the server', () => {
   let clock: number;
   const make = () =>
     new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: () => {},
       onlineHostIds: () => [],
@@ -132,6 +133,7 @@ describe('account states on the server', () => {
       throw new Error('Anthropic refused the refresh (HTTP 400)');
     };
     service = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: () => {},
       onlineHostIds: () => [],

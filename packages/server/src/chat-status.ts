@@ -19,7 +19,8 @@ export interface AwayHost {
   hostName: string;
 }
 
-export type StatusTarget = Omit<ChatStatusInfo, 'since'> & { state: ChatStatusState };
+type WithoutSince<T> = T extends unknown ? Omit<T, 'since'> : never;
+export type StatusTarget = WithoutSince<ChatStatusInfo> & { state: ChatStatusState };
 
 /** Turn failures that are a missing sign-in, for a chat whose account the server cannot name. */
 const SIGNED_OUT_CODES = new Set(['claude_oauth_missing', 'chatgpt_login_required']);

@@ -3,6 +3,7 @@
 // Filters the chats list to those whose chatId matches `thread_*` per
 // spec/06. send-to is identical to `chats send-to`, but resolved by name.
 
+import type { ChatStatusInfo } from '@patch/wire';
 import { statusText } from './status-text.js';
 import { Command } from 'commander';
 import { finishedStatusLine, type ManagerFinishedStatus } from '@patch/wire';
@@ -13,7 +14,7 @@ interface ChatSummary {
   chatId: string;
   name?: string;
   /** The server's status for the chat (spec/12 § Chat status). */
-  chatStatus?: { state: string; reason?: string; hostName?: string };
+  chatStatus?: ChatStatusInfo;
   hostId?: string;
 }
 

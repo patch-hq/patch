@@ -30,7 +30,11 @@ function makeRow(state: string, reason?: string): ChatRowT {
       since: 0,
       ...(reason ? { reason } : {}),
       ...(state.startsWith('host_') || state === 'queued_offline'
-        ? { away: 'offline' as const, awaySince: 1, hostName: 'Mac' }
+        ? {
+            away: state === 'host_restarting' ? ('restarting' as const) : ('offline' as const),
+            awaySince: 1,
+            hostName: 'Mac',
+          }
         : {}),
     },
     status: 'active',

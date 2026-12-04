@@ -935,7 +935,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
         onlineHostIds: () => hostLink.onlineHostIds(),
         broadcast: (event) => broadcastSettings(event),
-        hostName: (hostId) => registry.hostName(hostId),
+        hostName: (hostId) => registry.hostLabel(hostId),
         ...(opts.validateClaudeToken ? { validateClaude: opts.validateClaudeToken } : {}),
         ...(opts.validateOpenAIKey ? { validateOpenAIKey: opts.validateOpenAIKey } : {}),
         ...(opts.keyCheckFetch ? { keyCheckFetch: opts.keyCheckFetch } : {}),

@@ -10,6 +10,7 @@
 // They share the same transport seam as the resource commands (UDS-preferred
 // when daemon-local, REST when remote). NO FALLBACK: errors surface via run().
 
+import type { ChatStatusInfo } from '@patch/wire';
 import { statusText } from './status-text.js';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
@@ -30,7 +31,7 @@ interface ChatSummary {
   folder?: string;
   status?: string;
   /** The chat's status as the server decided it (spec/12 § Chat status). */
-  chatStatus?: { state: string; reason?: string; hostName?: string };
+  chatStatus?: ChatStatusInfo;
   hostId?: string;
   pinned?: boolean;
   lastUpdated?: number;

@@ -162,6 +162,7 @@ describe('ThreadRotator against the real settings store', () => {
 
   const makeService = () =>
     new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: () => {},
       onlineHostIds: () => [],

@@ -20,7 +20,7 @@ import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 import { setActiveWs } from '../api/ws.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
-import type { WireEvent } from '@patch/wire';
+import type { ChatStatusInfo, WireEvent } from '@patch/wire';
 
 // G3-1/G3-4: opening the diff for a tool-call line fetches the FULL current
 // on-disk file content (modified side) from the host so Save commits a whole
@@ -64,7 +64,7 @@ function seedChat(
   timeline: ChatEventEntry[],
   opts: {
     jobId?: string;
-    chatStatus?: { state: string; since: number };
+    chatStatus?: ChatStatusInfo;
     permissionMode?: 'bypassPermissions' | 'default';
   } = {},
 ): void {

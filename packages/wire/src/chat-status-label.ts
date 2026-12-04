@@ -19,16 +19,13 @@ export interface ChatStatusLabel {
 }
 
 /** The label for a status that needs one, or null for a status that reads as itself (idle, running). */
-export function chatStatusLabel(
-  status: Pick<ChatStatusInfo, 'state' | 'reason' | 'hostName'> | null | undefined,
-): ChatStatusLabel | null {
+export function chatStatusLabel(status: ChatStatusInfo | null | undefined): ChatStatusLabel | null {
+  if (status?.state === 'queued_offline') return { kind: 'waiting', text: 'Waiting' };
+  if (status?.away === 'offline') return { kind: 'offline', text: `${status.hostName} is offline` };
+  if (status?.away === 'restarting') {
+    return { kind: 'updating', text: `${status.hostName} is updating` };
+  }
   switch (status?.state) {
-    case 'host_offline':
-      return { kind: 'offline', text: `${status.hostName} is offline` };
-    case 'host_restarting':
-      return { kind: 'updating', text: `${status.hostName} is updating` };
-    case 'queued_offline':
-      return { kind: 'waiting', text: 'Waiting' };
     case 'interrupted':
       return { kind: 'interrupted', text: 'Interrupted' };
     case 'running':
@@ -43,7 +40,7 @@ export function chatStatusLabel(
 }
 
 /** Whether the server says this chat's host is away, even behind a held message (`queued_offline`). */
-export function isHostAway(status: Pick<ChatStatusInfo, 'away'> | null | undefined): boolean {
+export function isHostAway(status: ChatStatusInfo | null | undefined): boolean {
   return status?.away !== undefined;
 }
 
@@ -55,22 +52,22 @@ export interface HostBanner {
 
 /** The chat banner for an away host, or null when the chat's host is not away. */
 export function hostBanner(
-  status: Pick<ChatStatusInfo, 'away' | 'awaySince' | 'hostName'> | null | undefined,
+  status: ChatStatusInfo | null | undefined,
   formatClock: (ms: number) => string,
 ): HostBanner | null {
   // A message held for the away host says so on the row; the banner stays while the host is gone.
-  const away = status?.away;
-  if (away === 'offline') {
+  if (!status) return null;
+  if (status.away === 'offline') {
     return {
       kind: 'offline',
-      title: `${status!.hostName} is offline`,
-      detail: `Last seen ${formatClock(status!.awaySince!)}`,
+      title: `${status.hostName} is offline`,
+      detail: `Last seen ${formatClock(status.awaySince)}`,
     };
   }
-  if (away === 'restarting') {
+  if (status.away === 'restarting') {
     return {
       kind: 'updating',
-      title: `${status!.hostName} is updating`,
+      title: `${status.hostName} is updating`,
       detail: 'Back in about a minute',
     };
   }

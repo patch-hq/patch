@@ -60,9 +60,8 @@ export function badgeDetail(badge: DisplayBadge, row: ChatRow): string | null {
     return `Paused until ${formatWhen(status.resetsAt)}`;
   }
   if (badge === 'away') {
-    if (status?.state === 'host_restarting') return 'Host restarting';
     if (status?.state === 'queued_offline') return 'Message waiting for the host';
-    return 'Host offline';
+    return status?.away === 'restarting' ? 'Host restarting' : 'Host offline';
   }
   return null;
 }
