@@ -11495,6 +11495,22 @@ export const ChatHistoryEvent = z
     pending: z.array(z.object({ type: z.string().min(1) }).passthrough()),
     /** The chat's waiting messages. */
     queued: z.array(z.object({ type: z.string().min(1) }).passthrough()),
+    /**
+     * Turns a person ended (stopped, or interrupted by their next message) whose
+     * end falls within this page: each is drawn after the entry at `seq`. Absent
+     * from an older server, which states only the latest end in `chatStatus.lastEnd`.
+     */
+    turnEnds: z
+      .array(
+        z
+          .object({
+            turnId: z.string().min(1),
+            cause: z.enum(['stopped', 'interrupted']),
+            seq: z.number().int().nonnegative(),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 export type ChatHistoryEvent = z.infer<typeof ChatHistoryEvent>;

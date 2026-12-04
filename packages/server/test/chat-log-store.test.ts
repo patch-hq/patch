@@ -659,6 +659,27 @@ describe('ChatLogStore: turn boundaries and provider ids (spec/01 § Chat record
     );
   });
 
+  test('a page states each stopped or interrupted turn that ended inside it, and no other', () => {
+    const store = new ChatLogStore({ dataDir: dir, logger });
+    for (let seq = 0; seq < 6; seq++) store.commit(message('c1', seq));
+    store.commit(ended('t1', 1, 'stopped'));
+    store.commit(ended('t2', 3, 'interrupted'));
+    store.commit(ended('t3', 4, 'completed'));
+    store.commit(ended('t4', 5, 'failed'));
+    expect(store.page('c1', { limit: 100 }).turnEnds).toEqual([
+      { turnId: 't1', cause: 'stopped', seq: 1 },
+      { turnId: 't2', cause: 'interrupted', seq: 3 },
+    ]);
+    // Turns that ended past a page come with the page that holds their entry.
+    expect(store.page('c1', { limit: 2 }).turnEnds).toEqual([]);
+    expect(store.page('c1', { before: 3, limit: 3 }).turnEnds).toEqual([
+      { turnId: 't1', cause: 'stopped', seq: 1 },
+    ]);
+    expect(store.page('c1', { after: 2, limit: 2 }).turnEnds).toEqual([
+      { turnId: 't2', cause: 'interrupted', seq: 3 },
+    ]);
+  });
+
   test('keeps the provider id beside the entry, and never in what it reads out', () => {
     const store = new ChatLogStore({ dataDir: dir, logger });
     expect(store.commit(withRef(0))).toBe('new');

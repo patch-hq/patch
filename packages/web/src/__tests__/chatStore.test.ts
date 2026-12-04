@@ -2547,6 +2547,23 @@ describe('chatStore message queueing (spec/04)', () => {
 // (`chat.stopped {turnId, cause}`, `chatStatus.lastEnd`); the store notes it by
 // turn and settles what was in flight. It works out nothing from the status it
 // happens to see.
+describe('chatStore — noteHistoryTurnEnds (a reloaded chat)', () => {
+  it('draws every earlier stop at its own entry, once, and skips turns with no line', () => {
+    useChatStore.getState()._reset?.();
+    const s = useChatStore.getState();
+    s.noteHistoryTurnEnds('hc1', [
+      { turnId: 't1', cause: 'stopped', seq: 1 },
+      { turnId: 't2', cause: 'interrupted', seq: 2 },
+      { turnId: 't3', cause: 'completed', seq: 2 },
+    ]);
+    s.noteHistoryTurnEnds('hc1', [{ turnId: 't1', cause: 'stopped', seq: 1 }]);
+    expect(useChatStore.getState().turnEnds['hc1']).toEqual([
+      { turnId: 't1', cause: 'stopped', anchor: { seq: 1 } },
+      { turnId: 't2', cause: 'interrupted', anchor: { seq: 2 } },
+    ]);
+  });
+});
+
 describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();

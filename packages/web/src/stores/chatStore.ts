@@ -537,6 +537,11 @@ interface ChatState {
    */
   historyMore: Record<string, boolean>;
   setHistoryMore(chatId: string, more: boolean): void;
+  /** Turn ends a history page states, each drawn after the entry at its `seq`; ones already held are kept. */
+  noteHistoryTurnEnds(
+    chatId: string,
+    ends: ReadonlyArray<{ turnId: string; cause: TurnEndCause; seq: number }>,
+  ): void;
   /** An older page is on its way for this chat. */
   historyLoadingEarlier: Record<string, true>;
   setHistoryLoadingEarlier(chatId: string, on: boolean): void;
@@ -3490,6 +3495,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   clearTimeline(chatId) {
     set((s) => ({ timelines: { ...s.timelines, [chatId]: [] } }));
+  },
+
+  noteHistoryTurnEnds(chatId, ends) {
+    const held = get().turnEnds[chatId] ?? [];
+    const fresh = ends.filter(
+      (e) => turnEndLine(e.cause) !== null && !held.some((m) => m.turnId === e.turnId),
+    );
+    if (fresh.length === 0) return;
+    set((st) => ({
+      turnEnds: {
+        ...st.turnEnds,
+        [chatId]: [
+          ...held,
+          ...fresh.map((e) => ({ turnId: e.turnId, cause: e.cause, anchor: { seq: e.seq } })),
+        ],
+      },
+    }));
   },
 
   setHistoryMore(chatId, more) {
