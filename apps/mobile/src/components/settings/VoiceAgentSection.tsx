@@ -651,6 +651,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
           onSelect={(backend) => write({ ...local, tts: { backend } })}
         />
       </Row>
+      {local.tts.backend === 'elevenlabs' ? <ElevenLabsModelRow preferences={preferences} /> : null}
       <Row title={CALL_ROW.voice} testID="voice-local-voice-row" stack>
         <CatalogPicker
           items={voices}
@@ -926,5 +927,43 @@ function CostRows({ preferences }: { preferences: AccountPreferences }): React.R
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * The ElevenLabs speech model (spec/07 § Speech engines for everything outside a call): one
+ * account setting, shown wherever ElevenLabs is the engine — spoken alerts and a Local call's
+ * voice. The list is only the models a call can speak with, as the host found them. Until one
+ * is chosen it is Automatic: the lowest-latency model in a call, the full one for an alert.
+ */
+export function ElevenLabsModelRow({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
+  const catalog = useVoiceCatalog('elevenlabs');
+  const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
+  const current = preferences.elevenLabsModel;
+  return (
+    <Row
+      title="Model"
+      testID="elevenlabs-model-row"
+      subtitle={catalog.state === 'failed' ? catalog.message : undefined}
+      right={
+        <OptionPicker
+          testID="elevenlabs-model"
+          selectedId={current ?? ''}
+          selectedLabel={
+            current === undefined
+              ? 'Automatic'
+              : (models.find((m) => m.id === current)?.label ?? current)
+          }
+          options={models.map((m) => ({ id: m.id, label: m.label }))}
+          disabled={models.length === 0}
+          onSelect={(id) => void patchShared('Model', { elevenLabsModel: id })}
+          emptyText="No models"
+        />
+      }
+    />
   );
 }

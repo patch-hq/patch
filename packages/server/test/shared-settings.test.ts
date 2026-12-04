@@ -880,6 +880,59 @@ describe('SharedSettingsService', () => {
       code: 'daemon_timeout',
     });
   });
+
+  describe('the ElevenLabs speech model', () => {
+    const hostWith = (hostId: string, models: string[] | null): WireEvent =>
+      ({
+        type: 'host.host',
+        voiceLocal: { whisper: false, parakeet: false, kokoro: false },
+        voiceCatalog:
+          models === null
+            ? {}
+            : { elevenlabs: { speechModels: models.map((id) => ({ id, label: id })), at: 1 } },
+        autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+        autoJobUsage: [],
+        hostId,
+        hostName: hostId,
+        platform: 'darwin',
+        arch: 'arm64',
+        hostVersion: '0.1.1',
+        updateAvailable: false,
+        permissionModeDefault: 'default',
+        permissionOverrides: 0,
+        defaultModel: 'claude-opus-5',
+        runsManager: false,
+        backends: [],
+        components: [],
+      }) as WireEvent;
+
+    it('takes a model every online host found calls can speak with', () => {
+      online = ['d1', 'd2'];
+      service.handleHostEvent(hostWith('d1', ['eleven_flash_v2_5', 'eleven_turbo_v2_5']));
+      service.handleHostEvent(hostWith('d2', ['eleven_flash_v2_5', 'eleven_turbo_v2_5']));
+      expect(service.update({ elevenLabsModel: 'eleven_turbo_v2_5' }).elevenLabsModel).toBe(
+        'eleven_turbo_v2_5',
+      );
+    });
+
+    it('refuses a model the hosts found calls cannot use, naming the ones they can', () => {
+      online = ['d1'];
+      service.handleHostEvent(hostWith('d1', ['eleven_flash_v2_5', 'eleven_turbo_v2_5']));
+      expect(() => service.update({ elevenLabsModel: 'eleven_v4_turbo' })).toThrow(
+        'ElevenLabs model eleven_v4_turbo cannot be used for calls. The models that can: eleven_flash_v2_5, eleven_turbo_v2_5.',
+      );
+      expect(service.current().elevenLabsModel).toBeUndefined();
+    });
+
+    it('refuses any model when no online host has read the list', () => {
+      online = ['d1'];
+      service.handleHostEvent(hostWith('d1', null));
+      service.handleHostEvent(hostWith('d2', ['eleven_flash_v2_5']));
+      expect(() => service.update({ elevenLabsModel: 'eleven_flash_v2_5' })).toThrow(
+        /No computer has read ElevenLabs' speech models yet/,
+      );
+    });
+  });
 });
 
 describe('shared settings routes', () => {

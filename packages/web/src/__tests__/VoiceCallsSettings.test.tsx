@@ -4,7 +4,7 @@
 // Everything that is not the call itself folds into a row that opens.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import type { WireEvent } from '@patch/wire';
 import type { VoiceCatalog } from '@patch/wire/audio';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -348,6 +348,38 @@ describe('Voice agent', () => {
     const picker = (await screen.findByTestId('voice-local-voice')) as HTMLSelectElement;
     expect(picker.selectedOptions[0]).toHaveTextContent('alloy (default)');
     expect([...picker.options].map((o) => o.textContent)).toEqual(['alloy (default)', 'ash']);
+  });
+
+  it('Local speaking with ElevenLabs offers its speech model; another engine shows none', async () => {
+    setup();
+    reportHost('d1', { hostName: 'hetzner', voiceCatalog: CATALOG });
+    const speakWith = (backend: 'elevenlabs' | 'openai'): void =>
+      usePreferencesStore.setState((s) => ({
+        preferences: {
+          ...s.preferences,
+          voiceAgent: {
+            ...s.preferences.voiceAgent,
+            provider: 'local',
+            setups: {
+              ...s.preferences.voiceAgent.setups,
+              local: { ...s.preferences.voiceAgent.setups.local, tts: { backend } },
+            },
+          },
+        },
+      }));
+    speakWith('elevenlabs');
+    renderSettings('/settings/voice');
+    const row = await screen.findByTestId('voice-local-tts-row');
+    const picker = row.parentElement!.querySelector(
+      '[data-testid="elevenlabs-model"]',
+    ) as HTMLSelectElement;
+    expect([...picker.options].map((o) => o.textContent)).toEqual([
+      'Automatic',
+      'Eleven v3 conversational',
+      'Flash v2.5',
+    ]);
+    act(() => speakWith('openai'));
+    expect(row.parentElement!.querySelector('[data-testid="elevenlabs-model"]')).toBeNull();
   });
 
   it('Local offers every model the provider’s own list holds, priced or not', async () => {

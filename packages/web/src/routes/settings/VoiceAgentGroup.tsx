@@ -632,6 +632,7 @@ function LocalAgentRows(): JSX.Element {
           onChange={(backend) => write({ ...local, tts: { backend } })}
         />
       </Row>
+      {local.tts.backend === 'elevenlabs' ? <ElevenLabsModelRow /> : null}
       <Row
         title={CALL_ROW.voice}
         sub={list !== undefined && 'error' in list ? list.error : undefined}
@@ -712,5 +713,48 @@ export function VoiceRelayRows(): JSX.Element {
         />
       ))}
     </>
+  );
+}
+
+/**
+ * The ElevenLabs speech model (spec/07 § Speech engines for everything outside a call): one
+ * account setting, shown wherever ElevenLabs is the engine — spoken alerts and a Local call's
+ * voice. The list is only the models a call can speak with, as the host found them.
+ */
+export function ElevenLabsModelRow(): JSX.Element {
+  const elevenLabsModel = usePreferencesStore((s) => s.preferences.elevenLabsModel);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  const catalog = useVoiceCatalog('elevenlabs');
+  const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
+  return (
+    <Row
+      title="Model"
+      sub={
+        catalog.state === 'ready' ? undefined : (
+          <CatalogLine
+            view={catalog}
+            provider="elevenlabs"
+            count={models.length}
+            noun="model"
+            testid="elevenlabs-model-list"
+          />
+        )
+      }
+    >
+      <select
+        aria-label="Model"
+        data-testid="elevenlabs-model"
+        value={elevenLabsModel ?? ''}
+        disabled={!loaded || models.length === 0}
+        onChange={(e) => void patchShared('model', { elevenLabsModel: e.target.value })}
+      >
+        {elevenLabsModel === undefined ? <option value="">Automatic</option> : null}
+        {models.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </select>
+    </Row>
   );
 }
