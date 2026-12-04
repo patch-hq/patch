@@ -18,7 +18,7 @@
 // All commands accept `--json`. Without `--json`, output is a small table.
 
 import { resolve as resolvePath } from 'node:path';
-import { loadHostNames, statusText } from './status-text.js';
+import { statusText } from './status-text.js';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
 import {
@@ -41,7 +41,7 @@ interface ChatSummary {
   folder?: string;
   status?: string;
   /** The chat's status as the server decided it (spec/12 § Chat status). */
-  chatStatus?: { state: string; reason?: string };
+  chatStatus?: { state: string; reason?: string; hostName?: string };
   pinned?: boolean;
   lastUpdated?: number;
 }
@@ -87,12 +87,11 @@ export function registerChatsCommands(program: Command): void {
           emitText('(no chats)');
           return;
         }
-        const hostName = await loadHostNames(t, res.chats);
         for (const c of res.chats) {
           // H1-d4: print the FULL chatId (a truncated id is ambiguous and
           // rejected downstream as 'chat not found').
           emitText(
-            `${c.chatId}  ${c.status ?? '?'}  ${statusText(c.chatStatus, hostName(c.hostId))}  ${c.folder ?? ''}  ${c.name ?? ''}${c.hostId ? `  [${c.hostId.slice(0, 8)}]` : ''}`,
+            `${c.chatId}  ${c.status ?? '?'}  ${statusText(c.chatStatus)}  ${c.folder ?? ''}  ${c.name ?? ''}${c.hostId ? `  [${c.hostId.slice(0, 8)}]` : ''}`,
           );
         }
       });

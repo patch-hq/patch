@@ -3,7 +3,7 @@
 // block as currently rendered, so promoting or removing an entry renumbers the
 // block and the chip never contradicts the order on screen.
 
-import { WAITING_BUBBLE_TEXT, type LimitNext } from '@patch/wire';
+import { WAITING_BUBBLE_TEXT, WAITING_FOR_HOST_TEXT, type LimitNext } from '@patch/wire';
 
 function ordinal(n: number): string {
   // 11/12/13 take "th" despite ending 1/2/3 — and so do 111/112/113.
@@ -140,7 +140,7 @@ export function queueChipTitle(
   pause?: CreditPause | null,
   now: number = Date.now(),
 ): string {
-  if (!hostOnline) return 'Waiting for the host to come back online';
+  if (!hostOnline) return WAITING_FOR_HOST_TEXT;
   if (pause?.kind === 'out') {
     return 'The account is out of credit; this runs once credit is added and the turn is continued';
   }

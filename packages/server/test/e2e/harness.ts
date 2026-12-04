@@ -222,7 +222,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
   });
 
   // ---- Server (REAL InboundHostLink — no hostLink injected) ----
-  const built = await buildAll({ registry, logger: false, hostOfflineGraceMs: 0 });
+  const built = await buildAll({ registry, logger: false, hostAway: { graceMs: 0 } });
   await built.app.listen({ port: 0, host: '127.0.0.1' });
   const addr = built.app.server.address() as AddressInfo;
   const port = addr.port;

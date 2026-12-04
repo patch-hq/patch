@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { build, buildAll, SCREEN_PAGE_CSP } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { JobStore } from '../src/jobs/store.js';
 import pino from 'pino';
 

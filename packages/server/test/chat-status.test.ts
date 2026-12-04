@@ -4,8 +4,6 @@
 
 import { describe, test, expect } from 'vitest';
 import pino from 'pino';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatStateEvent, HostChatFacts, WireEvent } from '@patch/wire';
 import {
@@ -21,6 +19,8 @@ import {
   type HostFacts,
 } from '../src/chat-status.js';
 import { ChatRegistry } from '../src/chat-registry.js';
+import type { AwayHost } from '../src/chat-status.js';
+import { markAway } from './helpers/hostAway.js';
 
 const state = (over: Partial<ChatStateEvent> = {}): ChatStateEvent =>
   ({
@@ -41,6 +41,7 @@ const facts = (
 });
 
 const turn = { turnId: 't', branchId: 'main' };
+const away = (kind: AwayHost['kind']): AwayHost => ({ kind, since: 3, hostName: 'Mac' });
 const ask = (question: boolean) => ({ id: 'r', question });
 
 /** What a host sends: its facts for the chats named, and with `complete` every chat it holds. */
@@ -71,12 +72,8 @@ describe('deriveStatus: every status from its facts', () => {
     ],
     ['a question after its turn ended', facts({ requests: [ask(true)] }), 'waiting_for_user'],
     ['a declared question', facts({ declaredQuestion: true }), 'waiting_for_user'],
-    [
-      'a planned restart mid-turn',
-      facts({ turns: [turn] }, { away: 'restarting' }),
-      'host_restarting',
-    ],
-    ['a silent host mid-turn', facts({ turns: [turn] }, { away: 'offline' }), 'host_offline'],
+    ['a planned restart mid-turn', facts({ turns: [turn] }), 'host_restarting', away('restarting')],
+    ['a silent host mid-turn', facts({ turns: [turn] }), 'host_offline', away('offline')],
     ['a cut-off turn', facts({ interrupted: true }), 'interrupted'],
     [
       'a turn owed on a limit',
@@ -91,8 +88,20 @@ describe('deriveStatus: every status from its facts', () => {
       'waiting_for_sign_in',
     ],
     ['a failed turn', facts({ failed: { code: 'sdk_error', message: 'boom' } }), 'failed'],
-  ] as const)('%s → %s', (_name, f, expected) => {
-    expect(deriveStatus(f).state).toBe(expected);
+  ] as const)('%s → %s', (_name, f, expected, awayHost = null) => {
+    expect(deriveStatus(f, false, undefined, awayHost).state).toBe(expected);
+  });
+
+  test('an away host says how, since when and whose it is, on every state it reads', () => {
+    const fields = { away: 'offline', awaySince: 3, hostName: 'Mac' };
+    expect(deriveStatus(facts(), false, undefined, away('offline'))).toEqual({
+      state: 'host_offline',
+      ...fields,
+    });
+    expect(deriveStatus(facts(), true, undefined, away('offline'))).toEqual({
+      state: 'queued_offline',
+      ...fields,
+    });
   });
 
   test('a timed retry reads running with the reason retrying and when it goes round again', () => {
@@ -131,7 +140,12 @@ describe('deriveStatus: every status from its facts', () => {
 
   test('a silent host outranks everything it was doing: never a stale running', () => {
     expect(
-      deriveStatus(facts({ turns: [turn], requests: [ask(true)] }, { away: 'offline' })).state,
+      deriveStatus(
+        facts({ turns: [turn], requests: [ask(true)] }),
+        false,
+        undefined,
+        away('offline'),
+      ).state,
     ).toBe('host_offline');
   });
 });
@@ -147,10 +161,10 @@ describe('a host snapshot replaces the host facts whole', () => {
     expect(later.host).toEqual({ ...AT_REST, interrupted: true });
   });
 
-  test('a turn running clears an expired message; the host speaking ends its away mark', () => {
-    const prev = facts({}, { heldExpired: 'x', away: 'offline', awaySince: 3 });
+  test('a turn running clears an expired message', () => {
+    const prev = facts({}, { heldExpired: 'x' });
     const next = factsOnHostSnapshot(prev, { ...AT_REST, turns: [turn] });
-    expect(next).toMatchObject({ heldExpired: null, away: null, awaySince: null });
+    expect(next.heldExpired).toBeNull();
   });
 
   test('a snapshot without a turn leaves an expired message as it was', () => {
@@ -159,7 +173,7 @@ describe('a host snapshot replaces the host facts whole', () => {
   });
 
   test('only the server’s own facts are read back from disk', () => {
-    const saved = facts({ turns: [turn] }, { heldExpired: 'x', away: 'offline', awaySince: 4 });
+    const saved = facts({ turns: [turn] }, { heldExpired: 'x' });
     expect(restoredFacts(JSON.parse(JSON.stringify(saved)) as ChatStatusFacts)).toEqual({
       ...saved,
       host: AT_REST,
@@ -251,8 +265,8 @@ describe('turnPhase', () => {
     expect(phase(facts({ declaredQuestion: true }))).toBe('idle');
     expect(phase(facts({ requests: [ask(true)] }))).toBe('idle');
     expect(phase(facts({ failed: { code: 'x', message: 'y' } }))).toBe('failed');
-    expect(phase(facts({}, { away: 'offline' }))).toBe('away');
-    expect(phase(facts({}, { away: 'restarting' }))).toBe('away');
+    expect(turnPhase({ state: 'host_offline', since: 0 })).toBe('away');
+    expect(turnPhase({ state: 'host_restarting', since: 0 })).toBe('away');
     expect(phase(facts({ owed: { scope: 'session', resetsAt: 5, message: '' } }))).toBe('idle');
     expect(turnPhase(undefined)).toBeUndefined();
   });
@@ -371,7 +385,7 @@ describe('ChatRegistry status', () => {
     let owed = true;
     reg.setOwedWork(() => owed);
     reg.observe(spawned());
-    reg.markHostAway('h1', 'offline');
+    markAway(reg, 'h1', 'offline');
     expect(reg.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline', away: 'offline' });
     owed = false;
     reg.recompute('c1');
@@ -420,11 +434,12 @@ describe('ChatRegistry status', () => {
       reg.observe(spawned());
       reg.observe(spawned('c2', 'h2'));
       reg.observe(snapshot({ turns: [turn] }));
-      reg.markHostAway('h1', 'restarting');
+      markAway(reg, 'h1', 'restarting');
       expect(status(reg)).toBe('host_restarting');
       expect(status(reg, 'c2')).toBe('idle');
-      reg.markHostAway('h1', 'offline');
+      markAway(reg, 'h1', 'offline');
       expect(status(reg)).toBe('host_offline');
+      markAway(reg, 'h1', null);
       reg.observe(everyChat('h1', { turns: [turn] }));
       expect(status(reg)).toBe('running');
     });
@@ -433,7 +448,8 @@ describe('ChatRegistry status', () => {
       const { reg } = make();
       reg.observe(spawned());
       reg.observe(snapshot({ turns: [turn] }));
-      reg.markHostAway('h1', 'offline');
+      markAway(reg, 'h1', 'offline');
+      markAway(reg, 'h1', null);
       reg.observe(everyChat('h1'));
       expect(status(reg)).toBe('idle');
     });
@@ -442,27 +458,10 @@ describe('ChatRegistry status', () => {
       const { reg } = make();
       reg.observe(spawned());
       reg.observe(snapshot({ turns: [turn] }));
-      reg.markHostAway('h1', 'restarting');
+      markAway(reg, 'h1', 'restarting');
+      markAway(reg, 'h1', null);
       reg.observe(everyChat('h1', { interrupted: true }));
       expect(status(reg)).toBe('interrupted');
-    });
-
-    test('the away mark survives a server restart, and the host’s snapshot clears it', () => {
-      const dir = mkdtempSync(join(tmpdir(), 'chat-status-away-'));
-      try {
-        const path = join(dir, 'chat-index.jsonl');
-        const first = new ChatRegistry({ persistPath: path, logger: pino({ level: 'silent' }) });
-        first.observe(spawned());
-        first.observe(snapshot({ turns: [turn] }));
-        first.markHostAway('h1', 'offline');
-        first.flush();
-        const second = new ChatRegistry({ persistPath: path, logger: pino({ level: 'silent' }) });
-        expect(status(second)).toBe('host_offline');
-        second.observe(everyChat('h1'));
-        expect(status(second)).toBe('idle');
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
     });
   });
 });

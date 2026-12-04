@@ -20,7 +20,7 @@ import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { NotificationRouter, type PushBackend } from '../src/notifications/router.js';
 import { CallOrchestrator } from '../src/notifications/call-orchestrator.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { build } from '../src/app.js';
 
 const silent = pino({ level: 'silent' });

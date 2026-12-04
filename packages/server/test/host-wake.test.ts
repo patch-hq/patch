@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import pino from 'pino';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { HostWaker } from '../src/jobs/host-wake.js';
 import type { Job } from '../src/jobs/types.js';
 

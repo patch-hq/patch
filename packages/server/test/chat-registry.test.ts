@@ -4,6 +4,7 @@
 //
 // Also: pinned-by-pinnedAt sort order (group 8 task 4).
 
+import { markAway } from './helpers/hostAway.js';
 import { describe, it, expect } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { ChatRegistry, type ChatSummary } from '../src/chat-registry.js';
@@ -431,10 +432,10 @@ describe('ChatRegistry markHostAway', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'live', folder: '/proj' });
     reg.observe({ type: 'chat.spawned', hostId: 'd2', chatId: 'other', folder: '/proj' });
-    expect(reg.markHostAway('d1', 'offline').map((e) => [e.chatId, e.chatStatus?.state])).toEqual([
+    expect(markAway(reg, 'd1', 'offline').map((e) => [e.chatId, e.chatStatus?.state])).toEqual([
       ['live', 'host_offline'],
     ]);
-    expect(reg.markHostAway('d1', 'offline')).toEqual([]);
+    expect(markAway(reg, 'd1', 'offline')).toEqual([]);
   });
 
   it('makes a working chat host offline and returns its whole chat.state', () => {
@@ -453,7 +454,7 @@ describe('ChatRegistry markHostAway', () => {
       folder: '/proj',
     });
     reg.observe(turnStarted('live'));
-    const [ev] = reg.markHostAway('d1', 'offline');
+    const [ev] = markAway(reg, 'd1', 'offline');
     expect(ev?.chatStatus?.state).toBe('host_offline');
     expect(ev?.folder).toBe('/proj');
     expect(ev?.pinned).toBe(true);
@@ -475,7 +476,7 @@ describe('ChatRegistry markHostAway', () => {
       folder: '',
     });
     reg.observe(turnStarted('nofolder'));
-    const [ev] = reg.markHostAway('d1', 'offline');
+    const [ev] = markAway(reg, 'd1', 'offline');
     expect(ev).toBeDefined();
     expect(Object.prototype.hasOwnProperty.call(ev ?? {}, 'folder')).toBe(false);
   });
@@ -1126,7 +1127,7 @@ describe('ChatRegistry keeps why a chat failed', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     spawn(reg);
     reg.observe(turnStarted('c1'));
-    reg.markHostAway('h1', 'offline');
+    markAway(reg, 'h1', 'offline');
     expect(reg.get('c1')?.chatStatus?.state).toBe('host_offline');
   });
 });

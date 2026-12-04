@@ -13,7 +13,7 @@ import { generateUserKeypair, mintSurfaceCredential, type UserKeypair } from '@p
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { ComposerDraftStore } from '../src/composer-drafts.js';
 import pino from 'pino';
 

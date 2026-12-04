@@ -550,7 +550,13 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
       chatId: 'c1',
       permissionMode: 'bypassPermissions',
       lastUpdated: 9e12,
-      chatStatus: { state: 'host_offline', since: 1 },
+      chatStatus: {
+        state: 'host_offline',
+        away: 'offline',
+        awaySince: 1,
+        hostName: 'Mac',
+        since: 1,
+      },
     } as never);
     useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
@@ -571,7 +577,13 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
       chatId: 'c1',
       permissionMode: 'bypassPermissions',
       lastUpdated: 9e12,
-      chatStatus: { state: 'host_offline', since: 1 },
+      chatStatus: {
+        state: 'host_offline',
+        away: 'offline',
+        awaySince: 1,
+        hostName: 'Mac',
+        since: 1,
+      },
     } as never);
     useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);

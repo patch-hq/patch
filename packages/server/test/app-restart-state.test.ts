@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const JOB_ID = 'j_00000000000000000000000012';
 // Recent, not a fixed date: the app runs on the real clock, and a slot older than

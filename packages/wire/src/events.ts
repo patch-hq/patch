@@ -1067,6 +1067,19 @@ export const ChatMessageEvent = z
      */
     synthetic: z.literal(true).optional(),
     /**
+     * Present ONLY on the quiet `system` line the host writes when it comes back
+     * from an outage (spec/12 § Chat status): which host was away, and from when
+     * until when. `content` is empty; a surface draws the line from this.
+     */
+    hostOffline: z
+      .object({
+        hostName: z.string().min(1),
+        from: z.number().int().nonnegative(),
+        to: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
+    /**
      * Present ONLY on a `system` message that reports a failure the host itself
      * raised (a turn that failed, an unreadable transcript line, a truncated
      * history). It is not the agent speaking, so a surface renders it as an
@@ -1746,12 +1759,14 @@ export const ChatStatusInfo = z
     retryAt: z.number().int().optional(),
     /** The account a pause or sign-in is about. */
     accountId: z.string().min(1).optional(),
-    /** On `queued_offline`: the host is still away, as restarting or offline. */
+    /** On every state of a chat whose host is away: how it is away. */
     away: z.enum(['restarting', 'offline']).optional(),
     /** On a status that comes from a limit: the limit, as the host reports it. */
     limit: OwedLimit.optional(),
-    /** On `queued_offline`: ms-epoch the host was first read as away. */
+    /** With `away`: ms-epoch the host was first read as away. */
     awaySince: z.number().int().nonnegative().optional(),
+    /** With `away`: the host's name as the server gives it, so no surface looks it up. */
+    hostName: z.string().min(1).optional(),
   })
   .strict();
 export type ChatStatusInfo = z.infer<typeof ChatStatusInfo>;

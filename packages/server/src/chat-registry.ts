@@ -33,6 +33,7 @@ import type { Logger } from 'pino';
 import {
   deriveStatus,
   type AccountStateLookup,
+  type AwayHost,
   emptyFacts,
   AT_REST,
   factsOnHostSnapshot,
@@ -887,7 +888,12 @@ export class ChatRegistry {
     const row = this.chats.get(chatId);
     if (!row) return null;
     const owed = this.owed(chatId);
-    const target = deriveStatus(facts, owed, this.accountState);
+    const target = deriveStatus(
+      facts,
+      owed,
+      this.accountState,
+      row.hostId !== undefined ? this.awayOf(row.hostId) : null,
+    );
     const prev = row.chatStatus;
     if (prev && opts.own !== true && !isAllowedTransition(prev.state, target.state)) {
       this.logger?.warn(
@@ -917,42 +923,28 @@ export class ChatRegistry {
   }
 
   /**
-   * A host went (spec/12 § Chat status): announced (`restarting`) or not
-   * (`offline`). Every chat of the host reads Host restarting or Host offline,
-   * whatever it was doing, until the host is back; its facts are kept, and
-   * decide its status again then. Returns the `chat.state` of each chat that
+   * A host went or its way of being away changed (spec/12 § Chat status): every
+   * chat of the host reads its status again, from the facts it keeps and
+   * where `awayOf` says the host is. Returns the `chat.state` of each chat that
    * changed, for the caller to broadcast.
    */
-  markHostAway(hostId: string, how: 'restarting' | 'offline'): ChatStateEvent[] {
+  hostAwayChanged(hostId: string): ChatStateEvent[] {
     const events: ChatStateEvent[] = [];
     for (const [chatId, row] of this.chats) {
       if (row.hostId !== hostId) continue;
-      const facts = this.facts.get(chatId) ?? emptyFacts();
-      // A restart that ran out of time becomes offline; offline never goes back to restarting.
-      if (facts.away === how || (how === 'restarting' && facts.away === 'offline')) continue;
-      const event = this.applyFacts(
-        chatId,
-        { ...facts, away: how, awaySince: facts.awaySince ?? this.now() },
-        { tell: false, own: true },
-      );
+      const event = this.applyFacts(chatId, this.facts.get(chatId) ?? emptyFacts(), {
+        tell: false,
+        own: true,
+      });
       if (event) events.push(event);
     }
     return events;
   }
 
-  /**
-   * One chat reads its host as away: the queue restored a message for it while the
-   * host has not reattached, so the chat says it is waiting for the host from that
-   * moment, not once the host's restart window ends.
-   */
-  markChatAway(chatId: string, how: 'restarting' | 'offline'): void {
-    const facts = this.facts.get(chatId) ?? emptyFacts();
-    if (facts.away !== null) return;
-    this.applyFacts(
-      chatId,
-      { ...facts, away: how, awaySince: this.now() },
-      { tell: true, own: true },
-    );
+  private awayOf: (hostId: string) => AwayHost | null = () => null;
+  /** Where the status reads whether a chat's host is away; HostAway is the one owner. */
+  setHostAway(awayOf: (hostId: string) => AwayHost | null): void {
+    this.awayOf = awayOf;
   }
 
   /**

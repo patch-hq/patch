@@ -1,29 +1,20 @@
 // How a host's frames reach the server's record (spec/01 § Host outbox). The one
-// place that decides whether a frame is recorded, and the ledger that lets the
-// server take a resend of an outbox position once.
+// place that decides whether a frame is recorded, and the ledger (the durable
+// per-host high-water mark) that lets the server take a resend of an outbox
+// position, of any type, once.
 //
 // The link acknowledges an outbox position only when this module says the frame
 // is in the record (or was, and is the same), or was set aside whole in the
 // dead-letter file. An acknowledgement covers every position below it, so one
 // given for a frame that was neither kept nor set aside is a loss nobody sees.
 
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  readdirSync,
-  openSync,
-  readFileSync,
-  writeSync,
-} from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { isReservedSpecialThread, type WireEvent } from '@patch/wire';
 import { entryBranch, type ChatLogStore } from './chat-log-store.js';
 import type { ChatRegistry } from './chat-registry.js';
-import { fsyncDir, fsyncDirAsync } from './host-inbox.js';
-import { mkdir, open, rename } from 'node:fs/promises';
+import { appendDurable, writeFileDurableAsync } from '@patch/wire/numbered-log';
 
 /**
  * What became of one host frame.
@@ -60,11 +51,9 @@ interface LedgerEntry {
 export class HostIngest {
   private readonly ledgerPath: string | null;
   private readonly ledger = new Map<string, LedgerEntry>();
-  /** Positions handled by this process but not yet made durable, per host. */
-  private readonly handled = new Map<string, Set<number>>();
+  /** The highest position this process has taken per host, before it is durable: a resend of it is not taken again. */
+  private readonly takenThrough = new Map<string, number>();
   private ledgerDirty = false;
-  /** What was said about each chat's refused entries, kept across a restart in the dead-letter files. */
-  private readonly refused = new Map<string, string[]>();
 
   constructor(private readonly opts: HostIngestOptions) {
     this.ledgerPath = opts.dataDir ? join(opts.dataDir, 'host-outbox-ledger.json') : null;
@@ -77,7 +66,6 @@ export class HostIngest {
       >;
       for (const [hostId, entry] of Object.entries(parsed)) this.ledger.set(hostId, entry);
     }
-    this.loadRefused();
   }
 
   /**
@@ -95,25 +83,22 @@ export class HostIngest {
       );
     }
     this.ledger.set(hostId, { epoch, through: -1 });
-    this.handled.delete(hostId);
+    this.takenThrough.delete(hostId);
     this.ledgerDirty = true;
   }
 
   /** Has this host's outbox position already been taken (resent after a drop or a restart)? */
   alreadyTaken(hostId: string, position: number): boolean {
-    // Only a position that was itself handled counts: a later one never vouches for
-    // an earlier one that was not.
     return (
-      position <= (this.ledger.get(hostId)?.through ?? -1) ||
-      (this.handled.get(hostId)?.has(position) ?? false)
+      position <=
+      Math.max(this.ledger.get(hostId)?.through ?? -1, this.takenThrough.get(hostId) ?? -1)
     );
   }
 
   /** The frame at `position` was taken. Not acknowledged until `flush`. */
   taken(hostId: string, position: number): void {
-    let set = this.handled.get(hostId);
-    if (!set) this.handled.set(hostId, (set = new Set()));
-    set.add(position);
+    // A host's frames are taken in order, and none is skipped: one that is not kept stops the link.
+    if (position > (this.takenThrough.get(hostId) ?? -1)) this.takenThrough.set(hostId, position);
   }
 
   /**
@@ -137,10 +122,8 @@ export class HostIngest {
         this.ledgerDirty = true;
       }
       await this.saveLedger();
-      const set = this.handled.get(hostId);
-      if (set) for (const p of set) if (p <= entry.through) set.delete(p);
     } catch (err) {
-      this.handled.delete(hostId);
+      this.takenThrough.delete(hostId);
       throw err;
     }
   }
@@ -164,52 +147,10 @@ export class HostIngest {
       );
       return;
     }
-    const dir = join(this.opts.dataDir, 'host-dead-letter');
-    mkdirSync(dir, { recursive: true });
-    const path = join(dir, `${encodeURIComponent(hostId)}.jsonl`);
-    const fresh = !existsSync(path);
-    const fd = openSync(path, 'a');
-    try {
-      writeSync(
-        fd,
-        `${JSON.stringify({ at: Date.now(), position, why, ...(about ?? {}), frame })}\n`,
-      );
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    if (fresh) fsyncDir(dir);
-    if (about) this.noteRefused(about.chatId, about.said);
-  }
-
-  /** What the server said when it set entries of this chat aside, newest last. */
-  refusedNotes(chatId: string): readonly string[] {
-    return this.refused.get(chatId) ?? [];
-  }
-
-  private noteRefused(chatId: string, said: string): void {
-    const list = this.refused.get(chatId) ?? [];
-    list.push(said);
-    if (list.length > 5) list.shift();
-    this.refused.set(chatId, list);
-  }
-
-  private loadRefused(): void {
-    if (this.opts.dataDir === undefined) return;
-    const dir = join(this.opts.dataDir, 'host-dead-letter');
-    if (!existsSync(dir)) return;
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith('.jsonl')) continue;
-      for (const line of readFileSync(join(dir, name), 'utf8').split('\n')) {
-        if (line === '') continue;
-        try {
-          const rec = JSON.parse(line) as { chatId?: string; said?: string };
-          if (rec.chatId && rec.said) this.noteRefused(rec.chatId, rec.said);
-        } catch {
-          // A torn last line: the append that tore it threw, and nothing was acknowledged.
-        }
-      }
-    }
+    appendDurable(
+      join(this.opts.dataDir, 'host-dead-letter', `${encodeURIComponent(hostId)}.jsonl`),
+      `${JSON.stringify({ at: Date.now(), position, why, ...(about ?? {}), frame })}\n`,
+    );
   }
 
   /** Is this the Manager's thread, said by a host that does not run them? */
@@ -262,20 +203,8 @@ export class HostIngest {
     if (this.ledgerPath === null || !this.ledgerDirty) return;
     // Taken now: whatever changes from here is written by the next save.
     this.ledgerDirty = false;
-    const text = JSON.stringify(Object.fromEntries(this.ledger));
-    const dir = join(this.ledgerPath, '..');
-    const tmp = `${this.ledgerPath}.tmp`;
     try {
-      await mkdir(dir, { recursive: true });
-      const fh = await open(tmp, 'w');
-      try {
-        await fh.writeFile(text);
-        await fh.sync();
-      } finally {
-        await fh.close();
-      }
-      await rename(tmp, this.ledgerPath);
-      await fsyncDirAsync(dir);
+      await writeFileDurableAsync(this.ledgerPath, JSON.stringify(Object.fromEntries(this.ledger)));
     } catch (err) {
       this.ledgerDirty = true;
       throw err;

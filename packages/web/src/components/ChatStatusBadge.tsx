@@ -44,7 +44,7 @@ export function ChatStatusBadge({
       badge={badge}
       pendingWake={row.pendingWake}
       failureReason={badgeDetail(badge, row)}
-      statusKind={chatStatusLabel(row.chatStatus, '')?.kind ?? null}
+      statusKind={chatStatusLabel(row.chatStatus)?.kind ?? null}
     />
   );
 }

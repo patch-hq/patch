@@ -333,7 +333,16 @@ describe('stray processes', () => {
     useChatStore.setState((s) => ({
       chats: {
         ...s.chats,
-        c1: { ...s.chats['c1']!, chatStatus: { state: 'host_offline', since: 1 } },
+        c1: {
+          ...s.chats['c1']!,
+          chatStatus: {
+            state: 'host_offline',
+            away: 'offline',
+            awaySince: 1,
+            hostName: 'Mac',
+            since: 1,
+          },
+        },
       },
     }));
     const r = renderRN(<Harness />);

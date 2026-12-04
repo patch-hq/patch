@@ -17,7 +17,7 @@ import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patc
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 let dir: string;
 beforeEach(() => {

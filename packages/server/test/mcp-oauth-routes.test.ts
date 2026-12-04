@@ -10,7 +10,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { McpOAuthCredential } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { McpOAuthOps } from '../src/mcp-oauth.js';
 
 const SERVER = 'https://mcp.example.com/mcp';

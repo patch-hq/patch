@@ -62,6 +62,7 @@ function state(activity: 'running' | 'errored' | 'idle' | 'host_offline'): void 
           activity
         ] ?? activity,
       since: 0,
+      ...(activity === 'host_offline' ? { away: 'offline' as const, awaySince: 0 } : {}),
     },
     lastUpdated: 1,
   });

@@ -49,7 +49,19 @@ const states: Array<[string, Record<string, unknown>, string]> = [
   ['server: interrupted', { chatStatus: { state: 'interrupted', since: 1 } }, 'interrupted'],
   ['server: sign-in', { chatStatus: { state: 'waiting_for_sign_in', since: 1 } }, 'signin'],
   ['server: paused', { chatStatus: { state: 'paused', since: 1 } }, 'paused'],
-  ['server: host offline', { chatStatus: { state: 'host_offline', since: 1 } }, 'away'],
+  [
+    'server: host offline',
+    {
+      chatStatus: {
+        state: 'host_offline',
+        away: 'offline',
+        awaySince: 1,
+        hostName: 'Mac',
+        since: 1,
+      },
+    },
+    'away',
+  ],
   ['server: idle beats an open call the surface saw', { openCallIds: ['k1'] }, 'read'],
   ['quiet', {}, 'read'],
   ['running', { chatStatus: { state: 'running', since: 0 } }, 'working'],

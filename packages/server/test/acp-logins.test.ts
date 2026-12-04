@@ -166,7 +166,7 @@ describe('ACP sign-in routes', () => {
     const { generateUserKeypair, mintSurfaceCredential } = await import('@patch/auth');
     const { buildAll } = await import('../src/app.js');
     const { Registry } = await import('../src/registry.js');
-    const { InProcessHostLink } = await import('../src/in-process-host-link.js');
+    const { InProcessHostLink } = await import('./helpers/in-process-host-link.js');
     const user = generateUserKeypair(() => new Uint8Array(32).fill(47));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });

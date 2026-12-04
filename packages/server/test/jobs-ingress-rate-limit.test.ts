@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { INGRESS_RATE_LIMIT_MAX } from '../src/jobs/ingress-rate-limit.js';
 

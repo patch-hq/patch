@@ -16,7 +16,6 @@ import pino from 'pino';
 import { encode, decode, type WireEvent } from '@patch/wire';
 import { InboundHostLink } from '../src/host-link.js';
 import {
-  HOST_AWAY_DEADLINE_MS,
   HOST_LINK_GRACE_MS,
   HOST_PING_INTERVAL_MS,
   HOST_SILENCE_TIMEOUT_MS,
@@ -26,7 +25,7 @@ import { HostInbox } from '../src/host-inbox.js';
 import { HostIngest } from '../src/host-ingest.js';
 import { ChatLogStore } from '../src/chat-log-store.js';
 import { ChatRegistry } from '../src/chat-registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -122,8 +121,7 @@ describe('InboundHostLink', () => {
   it('drops a silent host so its chats read offline within 15 s end to end', () => {
     expect(
       HOST_SILENCE_TIMEOUT_MS + HOST_PING_INTERVAL_MS + HOST_LINK_GRACE_MS,
-    ).toBeLessThanOrEqual(HOST_AWAY_DEADLINE_MS);
-    expect(HOST_AWAY_DEADLINE_MS).toBe(15_000);
+    ).toBeLessThanOrEqual(15_000);
   });
 
   it('a pong that is late but inside the silence timeout never drops the host', async () => {
@@ -476,16 +474,19 @@ describe('InboundHostLink', () => {
       rmSync(dir, { recursive: true, force: true });
     });
 
-    it('a position taken later never stands in for an earlier one that was not', () => {
+    it('any position at or below the highest taken is a resend, whatever its type; a new epoch counts again', () => {
       const { ingest, dir } = withDeadLetters();
       ingest.beginOutbox('d1', 'e1');
       ingest.taken('d1', 8);
-      expect(ingest.alreadyTaken('d1', 7)).toBe(false);
+      expect(ingest.alreadyTaken('d1', 7)).toBe(true);
       expect(ingest.alreadyTaken('d1', 8)).toBe(true);
+      expect(ingest.alreadyTaken('d1', 9)).toBe(false);
+      ingest.beginOutbox('d1', 'e2');
+      expect(ingest.alreadyTaken('d1', 8)).toBe(false);
       rmSync(dir, { recursive: true, force: true });
     });
 
-    it('tells the account about a refusal with no chat, and keeps what was said about a chat for whoever opens it later', async () => {
+    it('tells the account about a refusal with no chat', async () => {
       const { ingest, dir } = withDeadLetters();
       const told: Array<{ chatId?: string; message: string }> = [];
       link = newLink({ ingest, onRefused: (r) => told.push(r) });
@@ -497,15 +498,6 @@ describe('InboundHostLink', () => {
       await waitFor(() => frames.some((f) => f.type === 'host.outbox_ack'), 1000);
       await waitFor(() => told.length === 2, 1000);
       expect(told.every((t) => t.chatId === undefined && t.message.length > 0)).toBe(true);
-      // A refusal about a chat is kept with the dead letter, and read back after a restart.
-      ingest.deadLetter('d1', 3, { x: 1 }, 'why', { chatId: 'c9', said: 'set aside' });
-      const restarted = new HostIngest({
-        chatLogStore: new ChatLogStore({ logger: silentLogger }),
-        chatRegistry: new ChatRegistry({ logger: silentLogger }),
-        logger: silentLogger,
-        dataDir: dir,
-      });
-      expect(restarted.refusedNotes('c9')).toEqual(['set aside']);
       rmSync(dir, { recursive: true, force: true });
     });
 

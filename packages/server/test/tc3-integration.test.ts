@@ -23,7 +23,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import type { NotifyEvent, PatchCallEvent, ChatCallResponseEvent, SurfaceKind } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { PushBackend } from '../src/notifications/router.js';
 
 // One account keypair shared by the server account + every surface credential

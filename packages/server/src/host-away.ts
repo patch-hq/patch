@@ -6,8 +6,6 @@
 // saying, or did not return inside the window). Everything that wants to know
 // listens here; nothing else keeps a timer or a flag for it.
 
-/** From a host's last sign of life to its chats reading Host offline (spec/12 § Host → server disconnect). */
-export const HOST_AWAY_DEADLINE_MS = 15_000;
 /** The link pings a host this often, so silence is noticed within one interval of the timeout. */
 export const HOST_PING_INTERVAL_MS = 1_000;
 /** A link that drops and returns inside this is a blip nobody is told about. */
@@ -25,11 +23,21 @@ export const HOST_RESTART_WINDOW_MS = 2 * 60_000;
 
 export type HostAwayKind = 'restarting' | 'offline';
 
+/** A host that is away: how, and since when (ms-epoch it was first read as away). */
+export interface HostAwayState {
+  kind: HostAwayKind;
+  since: number;
+}
+
+/** The timings tests shorten; one object, so nothing passes them on one by one. */
+export interface HostAwayTimers {
+  graceMs: number;
+  restartWindowMs: number;
+  minReportedOutageMs: number;
+}
+
 export interface HostAwayDeps {
-  graceMs?: number;
-  restartWindowMs?: number;
-  /** An outage shorter than this is not reported (tests shorten it). */
-  minReportedOutageMs?: number;
+  timers?: Partial<HostAwayTimers>;
   now?: () => number;
   /** Whether the host's link is up right now. */
   isLinkUp: (hostId: string) => boolean;
@@ -54,24 +62,31 @@ export class HostAway {
   private readonly now: () => number;
   private readonly graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly windowTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly restarting = new Set<string>();
-  private readonly offlineSince = new Map<string, number>();
+  private readonly away = new Map<string, HostAwayState>();
   private readonly returned = new Map<string, HostReturn>();
 
   constructor(private readonly deps: HostAwayDeps) {
-    this.graceMs = deps.graceMs ?? HOST_LINK_GRACE_MS;
-    this.windowMs = deps.restartWindowMs ?? HOST_RESTART_WINDOW_MS;
-    this.minOutageMs = deps.minReportedOutageMs ?? HOST_MIN_REPORTED_OUTAGE_MS;
+    this.graceMs = deps.timers?.graceMs ?? HOST_LINK_GRACE_MS;
+    this.windowMs = deps.timers?.restartWindowMs ?? HOST_RESTART_WINDOW_MS;
+    this.minOutageMs = deps.timers?.minReportedOutageMs ?? HOST_MIN_REPORTED_OUTAGE_MS;
     this.now = deps.now ?? Date.now;
-    // The server's own start: a host not attached when the window ends is offline.
-    for (const hostId of deps.hostIds()) {
-      if (!deps.isLinkUp(hostId)) this.openWindow(hostId);
+  }
+
+  /** The server's own start: a host not attached yet reads restarting until the window ends, then offline. */
+  start(): void {
+    for (const hostId of this.deps.hostIds()) {
+      if (!this.deps.isLinkUp(hostId)) this.announceRestart(hostId);
     }
+  }
+
+  /** How a host is away, or null while it is not. */
+  awayOf(hostId: string): HostAwayState | null {
+    return this.away.get(hostId) ?? null;
   }
 
   /** The host announced a restart: its chats read updating until it reattaches or the window ends. */
   announceRestart(hostId: string): void {
-    this.restarting.add(hostId);
+    this.setAway(hostId, 'restarting');
     this.openWindow(hostId);
     this.deps.away(hostId, 'restarting');
   }
@@ -88,16 +103,13 @@ export class HostAway {
     }
     if (status === 'online') {
       this.clearWindow(hostId);
-      const announced = this.restarting.delete(hostId);
-      const from = this.offlineSince.get(hostId);
-      if (from !== undefined) {
-        this.offlineSince.delete(hostId);
-        // Only a real outage is worth a line in a chat: not a restart the host announced, and
-        // not a drop so short that nobody could have been waiting on it.
-        const to = this.now();
-        if (!announced && to - from >= this.minOutageMs) {
-          this.returned.set(hostId, { from, to });
-        }
+      const was = this.away.get(hostId);
+      this.away.delete(hostId);
+      // Only a real outage is worth a line in a chat: not a restart the host announced, and
+      // not a drop so short that nobody could have been waiting on it.
+      const to = this.now();
+      if (was?.kind === 'offline' && to - was.since >= this.minOutageMs) {
+        this.returned.set(hostId, { from: was.since, to });
       }
       // A drop that came back inside the grace was never announced.
       if (!pending) this.deps.announce(hostId, 'online');
@@ -122,10 +134,6 @@ export class HostAway {
     return span;
   }
 
-  isRestarting(hostId: string): boolean {
-    return this.restarting.has(hostId);
-  }
-
   stop(): void {
     for (const t of this.graceTimers.values()) clearTimeout(t);
     for (const t of this.windowTimers.values()) clearTimeout(t);
@@ -136,14 +144,13 @@ export class HostAway {
   private lost(hostId: string): void {
     this.deps.announce(hostId, 'offline');
     // An announced restart is the planned gap; only its window running out makes it offline.
-    if (!this.restarting.has(hostId)) this.markOffline(hostId);
+    if (this.away.get(hostId)?.kind !== 'restarting') this.markOffline(hostId);
   }
 
   private openWindow(hostId: string): void {
     this.clearWindow(hostId);
     const timer = setTimeout(() => {
       this.windowTimers.delete(hostId);
-      this.restarting.delete(hostId);
       if (!this.deps.isLinkUp(hostId)) this.markOffline(hostId);
     }, this.windowMs);
     timer.unref?.();
@@ -157,7 +164,12 @@ export class HostAway {
   }
 
   private markOffline(hostId: string): void {
-    if (!this.offlineSince.has(hostId)) this.offlineSince.set(hostId, this.now());
+    this.setAway(hostId, 'offline');
     this.deps.away(hostId, 'offline');
+  }
+
+  /** The first reading as away is when the host went; a restart that runs out becomes offline from then. */
+  private setAway(hostId: string, kind: HostAwayKind): void {
+    this.away.set(hostId, { kind, since: this.away.get(hostId)?.since ?? this.now() });
   }
 }

@@ -57,7 +57,7 @@ async function twoHosts() {
   const built: BuiltApp = await buildAll({
     registry,
     logger: false,
-    hostOfflineGraceMs: 0,
+    hostAway: { graceMs: 0 },
     pushBackend: { send: async () => ({ ok: true as const }) } as never,
   });
   await built.app.listen({ port: 0, host: '127.0.0.1' });

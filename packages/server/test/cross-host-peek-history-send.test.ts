@@ -51,7 +51,7 @@ function harness(
   } as unknown as ChatRegistry;
   const registry = {
     isRegisteredHost: (id: string) => !(opts.removed ?? []).includes(id),
-    hostName: (id: string) => (id === 'host-b' ? 'Studio Mac' : undefined),
+    hostLabel: (id: string) => (id === 'host-b' ? 'Studio Mac' : id),
   } as unknown as Registry;
 
   const dispose = registerCrossHostBridge({ logger, hostLink, chatRegistry, registry });

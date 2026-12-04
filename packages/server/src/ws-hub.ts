@@ -52,7 +52,7 @@ import type { Registry } from './registry.js';
 import type { ActivityLog } from './activity-log.js';
 import type { PresenceTracker, ClientBuildInfo } from './presence.js';
 import type { HostLink } from './host-link.js';
-import { HostAway, type HostAwayKind } from './host-away.js';
+import { HostAway, type HostAwayKind, type HostAwayTimers } from './host-away.js';
 import type { ChatRegistry } from './chat-registry.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ViewPositionStore } from './view-position.js';
@@ -219,21 +219,8 @@ export interface WsHubDeps {
    * needn't supply one; production (`app.ts`) always does.
    */
   activity?: ActivityLog;
-  /**
-   * How long a host must stay offline before its in-flight chats are forced to
-   * `errored`. A link that drops and returns inside this window (a network
-   * blip, a host re-attaching) never marks them, so chat rows do not flip
-   * running → errored → running, and the host is not announced offline. Default 5000.
-   */
-  hostOfflineGraceMs?: number;
-  /**
-   * How long a host that announced a restart (`host.restarting`), or any host
-   * after the server's own start, may take to reattach before its chats read
-   * Host offline (spec/12 § Chat status). Default 2 minutes.
-   */
-  hostRestartWindowMs?: number;
-  /** An outage shorter than this writes no line into the chats (default one minute). */
-  hostMinReportedOutageMs?: number;
+  /** Timings of a host going away and returning (tests shorten them). */
+  hostAway?: Partial<HostAwayTimers>;
   /**
    * Whether an interrupted turn continues by itself as soon as its host is
    * back (Settings → Agent behavior, off by default; spec/12 § Continue).
@@ -930,18 +917,17 @@ export class WsHub {
 
   constructor(private readonly deps: WsHubDeps) {
     this.hostAway = new HostAway({
-      ...(deps.hostOfflineGraceMs !== undefined ? { graceMs: deps.hostOfflineGraceMs } : {}),
-      ...(deps.hostRestartWindowMs !== undefined
-        ? { restartWindowMs: deps.hostRestartWindowMs }
-        : {}),
-      ...(deps.hostMinReportedOutageMs !== undefined
-        ? { minReportedOutageMs: deps.hostMinReportedOutageMs }
-        : {}),
+      timers: deps.hostAway,
       isLinkUp: (hostId) => deps.hostLink.isOnline(hostId),
       hostIds: () => this.registeredHostIds(),
       announce: (hostId, status) => this.announceHostStatus(hostId, status),
       away: (hostId, kind) => this.markChatsAway(hostId, kind),
     });
+    deps.chatRegistry.setHostAway((hostId) => {
+      const away = this.hostAway.awayOf(hostId);
+      return away && { ...away, hostName: deps.registry.hostLabel(hostId) };
+    });
+    this.hostAway.start();
     // A status change a fact made on its own (a turn boundary, a question) has
     // no host frame to carry it: the server sends its own (spec/12 § Chat status).
     this.statusUnsub = deps.chatRegistry.onStatusChange((event) => this.broadcastChatState(event));
@@ -1026,7 +1012,7 @@ export class WsHub {
   /** The chats of an away host read Host restarting or Host offline (spec/12 § Chat status). */
   private markChatsAway(hostId: string, kind: HostAwayKind): void {
     if (kind === 'restarting') {
-      for (const event of this.deps.chatRegistry.markHostAway(hostId, 'restarting')) {
+      for (const event of this.deps.chatRegistry.hostAwayChanged(hostId)) {
         this.broadcastChatState(event);
       }
       return;
@@ -1041,7 +1027,7 @@ export class WsHub {
       touched.add(chatId);
     }
     this.outageChats.set(hostId, touched);
-    const changed = this.deps.chatRegistry.markHostAway(hostId, 'offline');
+    const changed = this.deps.chatRegistry.hostAwayChanged(hostId);
     for (const event of changed) this.broadcastChatState(event);
     if (changed.length > 0) {
       this.deps.logger.warn(
@@ -1879,15 +1865,6 @@ export class WsHub {
    * whoever happened to be listening at the time.
    */
   private tellHeldExpired(conn: ConnectedSurface, chatId: string): void {
-    // Entries of this chat the server set aside are told again to whoever opens it.
-    for (const said of this.deps.ingest?.refusedNotes(chatId) ?? []) {
-      this.sendToConns(conn.surfaceId, {
-        type: 'chat.error',
-        chatId,
-        error: { code: 'record_refused', message: said },
-        seq: OUT_OF_BAND_SEQ,
-      });
-    }
     const status = this.deps.chatRegistry.get(chatId)?.chatStatus;
     if (status?.state !== 'failed' || status.reason !== 'held_message_expired') return;
     const state = this.deps.chatRegistry.stateEventFor(chatId);

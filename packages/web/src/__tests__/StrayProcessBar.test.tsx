@@ -111,7 +111,18 @@ describe('StrayProcessBar', () => {
 
   it("adds no second message while the chat's host is away: the host banner already says it", async () => {
     useChatStore.setState({
-      chats: { c1: { chatId: 'c1', chatStatus: { state: 'host_offline', since: 1 } } as never },
+      chats: {
+        c1: {
+          chatId: 'c1',
+          chatStatus: {
+            state: 'host_offline',
+            away: 'offline',
+            awaySince: 1,
+            hostName: 'Mac',
+            since: 1,
+          },
+        } as never,
+      },
     });
     strayProcesses.mockRejectedValue(new ApiError(504, 'daemon_timeout', null));
     await mount();
