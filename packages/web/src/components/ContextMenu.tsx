@@ -22,6 +22,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 
 /** One row of the menu. `run` is called on click or ⏎; the menu closes first. */
@@ -333,6 +334,11 @@ export function ContextMenu({
           >
             {it.icon}
             {it.label}
+            {!sub && item.submenu !== undefined ? (
+              <span className="context-menu-chevron" aria-hidden>
+                {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              </span>
+            ) : null}
           </button>
         ));
         return heading ? [heading, ...buttons] : buttons;
