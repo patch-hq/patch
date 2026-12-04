@@ -33,6 +33,29 @@ describe('checkProviderKey', () => {
     expect(c.message).toContain('401');
   });
 
+  it('includes the provider error and words a 400 as an account problem', async () => {
+    const body = '{"error":{"message":"Your credit balance is too low"}}';
+    const c = await checkProviderKey(
+      'anthropic',
+      KEY,
+      reply({ 'api.anthropic.com': { status: 400, body } }),
+    );
+    expect(c.status).toBe('rejected');
+    expect(c.message).toContain('account problem');
+    expect(c.message).toContain('Your credit balance is too low');
+    expect(c.message).not.toContain('refused this key');
+  });
+
+  it('keeps 401 as a refused key and shows the provider error', async () => {
+    const body = '{"error":{"message":"invalid x-api-key"}}';
+    const c = await checkProviderKey(
+      'anthropic',
+      KEY,
+      reply({ 'api.anthropic.com': { status: 401, body } }),
+    );
+    expect(c.message).toBe('The provider refused this key (HTTP 401): invalid x-api-key');
+  });
+
   it('names each ElevenLabs permission the key lacks', async () => {
     const denied = { status: 401, body: '{"detail":{"status":"missing_permissions"}}' };
     const c = await checkProviderKey(

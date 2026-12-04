@@ -106,6 +106,30 @@ type ProbeResult =
   | { kind: 'missing_permission'; message: string }
   | { kind: 'unreachable'; message: string };
 
+/** The provider's own error text from a response body, or '' if there is none. */
+function providerError(body: string): string {
+  const text = body.trim();
+  if (!text) return '';
+  try {
+    const j = JSON.parse(text) as Record<string, unknown>;
+    const err = j.error;
+    const detail = j.detail;
+    const pick = (v: unknown): string | undefined => {
+      if (typeof v === 'string') return v;
+      if (v && typeof v === 'object') {
+        const m = (v as Record<string, unknown>).message;
+        if (typeof m === 'string') return m;
+      }
+      return undefined;
+    };
+    const found = pick(err) ?? pick(detail) ?? pick(j.message);
+    if (found) return found.slice(0, 300);
+  } catch {
+    // not JSON: fall through to the raw text
+  }
+  return text.slice(0, 300);
+}
+
 async function runProbe(fetchFn: FetchLike, probe: Probe, key: string): Promise<ProbeResult> {
   let res: Response;
   try {
@@ -119,15 +143,28 @@ async function runProbe(fetchFn: FetchLike, probe: Probe, key: string): Promise<
   }
   if (res.ok || probe.okStatuses?.includes(res.status)) return { kind: 'ok' };
   const body = await res.text().catch(() => '');
+  const detail = providerError(body);
+  const suffix = detail ? `: ${detail}` : '';
   if (res.status === 401 || res.status === 403 || res.status === 400) {
     // ElevenLabs answers 401 `missing_permissions` for a valid key scoped away
     // from this endpoint; every other refusal is the key itself.
     if (/missing_permissions/.test(body)) {
       return { kind: 'missing_permission', message: `HTTP ${res.status}` };
     }
-    return { kind: 'rejected', message: `HTTP ${res.status}` };
+    if (res.status === 400) {
+      // Providers answer 401/403 for a bad key. A 400 on a real key is an
+      // account problem (no credit, organisation disabled), not a bad key.
+      return {
+        kind: 'rejected',
+        message: `The provider answered HTTP 400, which points to an account problem (e.g. no credit, organisation disabled) rather than a bad key${suffix}`,
+      };
+    }
+    return {
+      kind: 'rejected',
+      message: `The provider refused this key (HTTP ${res.status})${suffix}`,
+    };
   }
-  return { kind: 'unreachable', message: `HTTP ${res.status}` };
+  return { kind: 'unreachable', message: `HTTP ${res.status}${suffix}` };
 }
 
 /** Run every probe for `id` and summarise what the key can do. */
@@ -155,7 +192,7 @@ export async function checkProviderKey(
     return {
       status: 'rejected',
       features: [],
-      message: `The provider refused this key (${(rejected as { message: string }).message})`,
+      message: (rejected as { message: string }).message,
       checkedAt,
     };
   }
