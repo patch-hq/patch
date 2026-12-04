@@ -287,7 +287,10 @@ class VoiceAudioService : Service() {
   private fun routeToHeadset() {
     if (paused) return
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    if (previousMode == null) previousMode = manager.mode
+    // Never remember a communication mode as the one to go back to: if something
+    // else had already put Android in one, restoring it would leave the
+    // headset's call mic open after the session.
+    if (previousMode == null) previousMode = normalModeOrNormal(manager.mode)
     manager.mode = AudioManager.MODE_IN_COMMUNICATION
     val headset = headsetTypes
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -364,16 +367,30 @@ class VoiceAudioService : Service() {
     deviceCallbackRegistered = false
   }
 
+  private fun normalModeOrNormal(mode: Int): Int =
+    if (mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL) {
+      AudioManager.MODE_NORMAL
+    } else {
+      mode
+    }
+
+  // Hand the headset's call mic back: clear the chosen device, stop SCO whether
+  // or not this service started it (on Android 12+ the platform opens it for
+  // us), and leave communication mode. Whatever the platform still reports
+  // afterwards is logged, so a link that stays open is seen rather than silent.
   private fun releaseHeadsetRoute() {
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       manager.clearCommunicationDevice()
-    } else if (scoStarted) {
-      @Suppress("DEPRECATION") manager.stopBluetoothSco()
-      scoStarted = false
     }
-    previousMode?.let { manager.mode = it }
+    @Suppress("DEPRECATION") manager.stopBluetoothSco()
+    scoStarted = false
+    manager.mode = normalModeOrNormal(previousMode ?: AudioManager.MODE_NORMAL)
     previousMode = null
+    @Suppress("DEPRECATION") val scoOn = manager.isBluetoothScoOn
+    if (scoOn || manager.mode != AudioManager.MODE_NORMAL) {
+      Log.w("PatchVoiceAudio", "headset route released but sco=$scoOn mode=${manager.mode}")
+    }
   }
 
   private val headsetTypes =
