@@ -641,7 +641,8 @@ which is the normal thing to do when none of the options is the answer. A new
 message on a chat with an outstanding question cancels the question — a real
 deny, so the tool does not run — and the message then runs as the next turn.
 Without that the message is accepted, queued, and goes nowhere: the turn is
-suspended on the question, and the queue only drains once that turn ends. The
+suspended on the question, and the queue only drains once that turn ends. A
+message sent while a browser hand-off is open cancels the hand-off the same way. The
 agent is told that the question was superseded rather than refused, and that the
 next user turn is the answer, so it reads the reply instead of apologising for
 having asked. Only questions: an ordinary tool approval is a turn paused on
@@ -685,6 +686,14 @@ the truth instead, through the deny message the host hands `canUseTool`: that
 nobody answered, that this was NOT a refusal, and that it must not assume any of
 the options. Otherwise an expiry reads to the agent exactly like the user
 rejecting the question, which is the same class of bug as an empty answer.
+
+### Turn control
+
+One host module owns how a running turn ends and what it is parked on. An approval, the agent's own question and a blocking browser hand-off each register with it as something the turn is waiting for, with the way to release it; the chat's open requests (`host.chat_facts`) are exactly that registry, each stating its `kind` and whether a person's message settles it (`answers` a question, `cancels` a hand-off).
+
+A turn ends for a cause the host states, not one it infers from how the stream closed: `stopped` (the user's Stop), `interrupted` (a newer message cut it off — a promote, or a message that cancelled what the turn was parked on), `failed`, `cut-off` (the machine went down) or `completed`. That cause is the outcome the history log records (an interruption is logged as `stopped`), what `chat.stopped` names, and what decides the goal: a stop holds it, an interruption does not. The agent's SDK closes cleanly when aborted, so the way the stream ended says nothing about why the turn ended.
+
+Ending a turn is one sequence: the cause is stated, every request it was parked on is released (a stop is not selective, so a question goes too), the run is aborted, and the end is recorded. A turn that ends on its own releases only what is over with it — a hand-off, which is the agent's tool call; an approval or question left open stays, and the chat waits on the person (`12-error-and-offline.md`), with a question keeping its own lifetime (above). A person's message releases only what a message settles, and only on the branch it was sent to.
 
 ## Optional components (large models)
 
@@ -1000,6 +1009,8 @@ timeoutSeconds? })` blocks the tool call. The host emits
   invalid input (400).
 - Out of the model's reach. Frames, the address with its query, and the
   user's input travel host ↔ surfaces as wire events, never as tool results.
+  A hand-off ends as `cancelled` when the turn ends, when a person's message
+  arrives, or when the agent's tool call goes away (its connection closes).
   While a hand-off is open every other `patch_browser_*` tool refuses that tab
   (`tab_in_handoff`, 409), and `patch_browser_tabs` shows it with no title and
   no query. What the call returns is `{ ok, outcome, url, callbackStatus? }`
