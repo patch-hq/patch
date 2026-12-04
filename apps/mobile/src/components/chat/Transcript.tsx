@@ -15,8 +15,6 @@ import { TranscriptScroll } from './useTranscriptScroll';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
-import { modelHasCapability } from '@patch/wire';
-import { queueRelease } from '../../lib/queueLabel';
 
 // Hoisted so the style object identity is stable: an inline literal is a new prop every render.
 const LIST_CONTENT_STYLE = { padding: space.lg, flexGrow: 1 } as const;
@@ -64,6 +62,21 @@ export function Transcript({
   const renderItem = React.useCallback(
     ({ item }: { item: TimelineRow }): React.ReactElement => {
       if (item.kind === 'snooze') return <SnoozeDivider record={item.record} />;
+      if (item.kind === 'turnEnd') {
+        return (
+          <Text
+            testID="turn-end"
+            style={{
+              color: colors.ink3,
+              fontSize: textMin,
+              marginVertical: space.sm,
+              paddingHorizontal: space.lg,
+            }}
+          >
+            {item.text}
+          </Text>
+        );
+      }
       const cell =
         item.kind === 'group' ? (
           <ToolGroupItem entries={item.entries} chatId={chatId} />
@@ -159,7 +172,6 @@ export function Transcript({
                   entry={entry}
                   chatId={chatId}
                   queuePos={i + 1}
-                  release={queueRelease(queuedEntries, i, modelHasCapability(row?.model, 'steer'))}
                   {...(queuedEdit !== null && entry.localId === queuedEdit.localId
                     ? { queuedDraft: queuedEdit.text }
                     : {})}

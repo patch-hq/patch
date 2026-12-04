@@ -190,7 +190,6 @@ import { failureText, toolCallSummary, toolRunNarrative } from '../lib/toolSumma
 import { toolLabel } from '../lib/toolsCatalog.js';
 import { formatElapsed } from '../lib/backgroundTasks.js';
 import {
-  ArrowUp,
   CalendarClock,
   ChevronDown,
   ChevronUp,

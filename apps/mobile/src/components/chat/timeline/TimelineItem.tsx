@@ -15,7 +15,6 @@ import {
 import { INTERRUPTION_LINE } from './helpers';
 import { MessageBubble } from './MessageBubble';
 import { PermissionItem } from './PermissionCards';
-import type { QueueRelease } from '../../../lib/queueLabel';
 import { Text, View } from 'react-native';
 import { ToolCallItem } from './ToolCallItem';
 import { ToolResultItem } from './ToolResultBody';
@@ -36,7 +35,6 @@ export const TimelineItem = React.memo(function TimelineItem({
   sendTargets,
   handoff,
   queuePos,
-  release,
   queuedDraft,
   onQueuedDraft,
   onEditQueued,
@@ -54,8 +52,6 @@ export const TimelineItem = React.memo(function TimelineItem({
   handoff?: VoiceHandoffView;
   /** 1-based place in the queued block; set only on a queued entry. */
   queuePos?: number;
-  /** What releases a queued entry: the next tool call or the end of the turn. */
-  release?: QueueRelease;
   /** spec/04 § Edit — the text in this queued message's open editor. */
   queuedDraft?: string;
   onQueuedDraft?(localId: string, text: string | null): void;
@@ -175,7 +171,6 @@ export const TimelineItem = React.memo(function TimelineItem({
         entry={entry}
         branchPoint={branchPoint}
         queuePos={queuePos}
-        release={release}
         queuedDraft={queuedDraft}
         onQueuedDraft={onQueuedDraft}
         onEditQueued={onEditQueued}

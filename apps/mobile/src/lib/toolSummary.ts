@@ -15,7 +15,9 @@ import {
   isGroupableToolCall,
   sendToCall,
   todoCardItems,
+  turnEndLine,
   type SnoozeRecord,
+  type TurnEndCause,
 } from '@patch/wire';
 
 import type { ChatEventEntry, VoiceHandoffView } from '../stores/chatStore';
@@ -289,11 +291,13 @@ export type TimelineRow =
     }
   | { kind: 'group'; key: string; entries: ChatEventEntry[] }
   /** Where a snooze began (spec/04 § Snooze → Back): a permanent divider, not a message. */
-  | { kind: 'snooze'; key: string; record: SnoozeRecord };
+  | { kind: 'snooze'; key: string; record: SnoozeRecord }
+  /** Where a turn ended by a person's act (spec/15 § Chat detail): "You stopped this." — drawn from the server's cause. */
+  | { kind: 'turnEnd'; key: string; text: string };
 
 /** The first message seq a row stands for, or `null` for a row that is not a message. */
 export function rowFirstSeq(row: TimelineRow): number | null {
-  if (row.kind === 'snooze') return null;
+  if (row.kind === 'snooze' || row.kind === 'turnEnd') return null;
   return row.kind === 'group' ? (row.entries[0]?.seq ?? null) : row.entry.seq;
 }
 
@@ -460,4 +464,42 @@ export function groupToolRuns(timeline: ChatEventEntry[]): TimelineRow[] {
     i++;
   }
   return rows;
+}
+
+/**
+ * Put each stopped or interrupted turn's line after the row holding the entry the turn ended on (by
+ * the server's `turnId`, noted when it said so); one with no place in the list closes the transcript.
+ * A turn whose cause has no line of its own (completed, failed, cut off) adds nothing.
+ */
+export function insertTurnEnds(
+  rows: TimelineRow[],
+  marks: ReadonlyArray<{
+    turnId: string;
+    cause: TurnEndCause;
+    anchor: { seq: number; localId?: string } | null;
+  }>,
+): TimelineRow[] {
+  if (marks.length === 0) return rows;
+  const holds = (r: TimelineRow, a: { seq: number; localId?: string }): boolean => {
+    if (r.kind === 'snooze' || r.kind === 'turnEnd') return false;
+    const entries = r.kind === 'group' ? r.entries : [r.entry];
+    return entries.some((e) =>
+      a.localId !== undefined ? e.localId === a.localId : e.seq === a.seq,
+    );
+  };
+  const after = new Map<number, TimelineRow[]>();
+  const tail: TimelineRow[] = [];
+  for (const m of marks) {
+    const text = turnEndLine(m.cause);
+    if (text === null) continue;
+    const row: TimelineRow = { kind: 'turnEnd', key: `turn-end-${m.turnId}`, text };
+    const at = m.anchor ? rows.findIndex((r) => holds(r, m.anchor!)) : -1;
+    if (at < 0) tail.push(row);
+    else after.set(at, [...(after.get(at) ?? []), row]);
+  }
+  const out: TimelineRow[] = [];
+  rows.forEach((r, i) => {
+    out.push(r, ...(after.get(i) ?? []));
+  });
+  return [...out, ...tail];
 }

@@ -39,7 +39,7 @@ function holdsSeq(entry: ChatEventEntry, seq: number): boolean {
  */
 export function rowIndexForSeq(rows: readonly TimelineRow[], seq: number): number {
   return rows.findIndex((r) =>
-    r.kind === 'snooze'
+    r.kind === 'snooze' || r.kind === 'turnEnd'
       ? false
       : r.kind === 'group'
         ? r.entries.some((e) => holdsSeq(e, seq))

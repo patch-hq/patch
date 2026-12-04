@@ -17,7 +17,6 @@ function row(overrides: Partial<ChatRow>): ChatRow {
     lastReadSeq: 0,
     preview: '',
     pendingPermissions: [],
-    awaitingPermission: false,
     ...overrides,
   } as ChatRow;
 }

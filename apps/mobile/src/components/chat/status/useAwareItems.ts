@@ -13,7 +13,13 @@ import {
   WifiOff,
   type LucideIcon,
 } from 'lucide-react-native';
-import { hostBanner, isHostAway, modelAccountConnected, providerLabelForModel } from '@patch/wire';
+import {
+  headerPill,
+  hostBanner,
+  isHostAway,
+  modelAccountConnected,
+  providerLabelForModel,
+} from '@patch/wire';
 import { getWs } from '../../../api/ws';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { useUiStore } from '../../../stores/uiStore';
@@ -48,14 +54,16 @@ export function usePermissionItem(
   row: ChatRow | undefined,
   onReview: () => void,
 ): StatusItem | null {
-  if (!row?.awaitingPermission) return null;
+  // What the chat is parked on, from the server's status alone (spec/15 § Chat status).
+  const pill = headerPill(row?.chatStatus);
+  if (!pill) return null;
   const icon: LucideIcon = Hand;
   return {
     id: 'permission',
     tier: 'aware',
     tone: 'waiting',
     icon,
-    summary: 'Waiting on you',
+    summary: pill.text,
     actions: [{ id: 'review', label: 'Review', onPress: onReview }],
     onPress: onReview,
     testID: 'status-permission',
