@@ -153,4 +153,84 @@ describe('TurnControl', () => {
     expect(other).toEqual([]);
     expect(tc.isRunning('c2')).toBe(true);
   });
+
+  describe('side branches', () => {
+    it('are keyed by chat and branch: stopping one leaves the main track and other branches running', () => {
+      const tc = new TurnControl();
+      const main = new AbortController();
+      const sideA = new AbortController();
+      const sideB = new AbortController();
+      tc.begin('c1', main);
+      tc.begin('c1', sideA, 'a');
+      tc.begin('c1', sideB, 'b');
+      tc.bindTurn('c1', 'ta', 'a');
+
+      expect(tc.end('c1', 'stopped', 'a')).toEqual({ turnId: 'ta', cause: 'stopped' });
+
+      expect(sideA.signal.aborted).toBe(true);
+      expect(main.signal.aborted).toBe(false);
+      expect(sideB.signal.aborted).toBe(false);
+      expect(tc.stated('c1')).toBeUndefined();
+      expect(tc.stated('c1', 'a')).toBe('stopped');
+    });
+
+    it("a side stop is not the chat's stop: no goal hold, no announcement, no user-ended mark", () => {
+      const tc = new TurnControl();
+      tc.begin('c1', new AbortController());
+      tc.begin('c1', new AbortController(), 'a');
+      tc.end('c1', 'stopped', 'a');
+      expect(tc.holdsGoal('c1')).toBe(false);
+      expect(tc.wasUserEnded('c1')).toBe(false);
+      expect(tc.takeAnnouncement('c1')).toBeUndefined();
+    });
+
+    it("ending a branch releases only that branch's blockers; the main track's release only the main's", () => {
+      const tc = new TurnControl();
+      tc.begin('c1', new AbortController());
+      tc.begin('c1', new AbortController(), 'a');
+      const main = blocker({ id: 'm' }, tc);
+      const side = blocker({ id: 's', branchId: 'a' }, tc);
+      const other = blocker({ id: 'o', branchId: 'b' }, tc);
+
+      tc.end('c1', 'stopped', 'a');
+      expect([main, side, other]).toEqual([[], ['stopped'], []]);
+
+      tc.end('c1', 'stopped');
+      expect([main, other]).toEqual([['stopped'], []]);
+    });
+
+    it('settling a branch reports its stated cause and keeps what outlives the turn', () => {
+      const tc = new TurnControl();
+      tc.begin('c1', new AbortController(), 'a');
+      const perm = blocker({ id: 'p', branchId: 'a', outlivesTurn: true }, tc);
+      const hand = blocker({ id: 'h', branchId: 'a', kind: 'handoff' }, tc);
+      expect(tc.settle('c1', 'completed', 'a')).toEqual({ turnId: undefined, cause: 'completed' });
+      expect([perm, hand]).toEqual([[], ['ended']]);
+      expect(tc.isRunning('c1', 'a')).toBe(false);
+      expect(tc.lastEnd('c1')).toBeUndefined();
+
+      tc.begin('c1', new AbortController(), 'a');
+      tc.end('c1', 'stopped', 'a');
+      expect(tc.settle('c1', 'failed', 'a').cause).toBe('stopped');
+    });
+
+    it('sideTurnRunning sees any branch of the chat, not the main track or another chat', () => {
+      const tc = new TurnControl();
+      tc.begin('c1', new AbortController());
+      tc.begin('c2', new AbortController(), 'a');
+      expect(tc.sideTurnRunning('c1')).toBe(false);
+      tc.begin('c1', new AbortController(), 'a');
+      expect(tc.sideTurnRunning('c1')).toBe(true);
+      tc.abandon('c1', 'a');
+      expect(tc.sideTurnRunning('c1')).toBe(false);
+      expect(tc.isRunning('c1')).toBe(true);
+    });
+
+    it("forget drops the chat's side turns too", () => {
+      const tc = new TurnControl();
+      tc.begin('c1', new AbortController(), 'a');
+      tc.forget('c1');
+      expect(tc.sideTurnRunning('c1')).toBe(false);
+    });
+  });
 });
