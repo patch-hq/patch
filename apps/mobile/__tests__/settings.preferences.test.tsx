@@ -1134,6 +1134,48 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
     expect(api.setPreferences).toHaveBeenLastCalledWith({ elevenLabsModel: 'eleven_flash_v2_5' });
   });
 
+  it('Local speaking with ElevenLabs offers its speech model, the same setting as spoken alerts', async () => {
+    reportHost('d1', {
+      voiceCatalog: {
+        elevenlabs: {
+          speechModels: [{ id: 'eleven_turbo_v2_5', label: 'Eleven Turbo v2.5' }],
+          voices: [],
+          at: 1,
+        },
+      },
+    });
+    await actAsync(() => setAccountKeys({ elevenlabs: true }));
+    seedSettings();
+    const local = (backend: 'elevenlabs' | 'openai') => ({
+      ...DEFAULT_VOICE_AGENT,
+      provider: 'local' as const,
+      setups: {
+        ...DEFAULT_VOICE_AGENT.setups,
+        local: { ...DEFAULT_VOICE_AGENT.setups.local, tts: { backend } },
+      },
+    });
+    useSettingsStore.setState((st) => ({
+      data: {
+        ...st.data!,
+        preferences: { ...st.data!.preferences, voiceAgent: local('elevenlabs') },
+      },
+    }));
+    const r = renderRN(<VoicePage />);
+    expect(textOf(findHost(r.root, byTestId('elevenlabs-model')))).toBe('Automatic');
+    await pick(r, 'elevenlabs-model', 'eleven_turbo_v2_5');
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ elevenLabsModel: 'eleven_turbo_v2_5' });
+    await actAsync(async () => {
+      useSettingsStore.setState((st) => ({
+        data: {
+          ...st.data!,
+          preferences: { ...st.data!.preferences, voiceAgent: local('openai') },
+        },
+      }));
+      await flush();
+    });
+    expect(queryHost(r.root, byTestId('elevenlabs-model'))).toBeNull();
+  });
+
   it('until a voice is chosen, shows the engine speaking in its default: the first it lists', async () => {
     reportVoices();
     seedSettings();

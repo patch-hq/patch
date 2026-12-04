@@ -309,6 +309,8 @@ export class SharedSettingsService {
   private importedHosts = new Set<string>();
   /** Hosts whose provider keys (settings and environment) are in the account's store. */
   private readonly applied = new Map<string, { version?: number; error?: string }>();
+  /** Each host's latest read of the ElevenLabs speech models its calls can use (`host.host` → `voiceCatalog`). */
+  private readonly speechModelReads = new Map<string, string[]>();
   private readonly pending = new Map<string, PendingAdopt>();
   /** Hosts whose import is in flight, so a reconnect burst asks once. */
   private readonly importing = new Set<string>();
@@ -1156,9 +1158,17 @@ export class SharedSettingsService {
         this.observeBedrockSignIn(event);
         this.accountStates.observe(event);
         return;
-      case 'host.host':
+      case 'host.host': {
         this.observeAwsProfiles(event.hostId, event.awsProfiles);
+        const read = event.voiceCatalog.elevenlabs?.speechModels;
+        if (read)
+          this.speechModelReads.set(
+            event.hostId,
+            read.map((m) => m.id),
+          );
+        else this.speechModelReads.delete(event.hostId);
         return;
+      }
       case 'patch.aws_profile_check.response': {
         const p = this.profileChecks.get(event.requestId);
         if (!p || p.hostId !== event.hostId) return;
@@ -1563,6 +1573,11 @@ export class SharedSettingsService {
     ) {
       throw new SettingsError(400, 'invalid_input', `No Claude account ${background}`);
     }
+    const speechModel = parsed.data.elevenLabsModel;
+    if (speechModel !== undefined && speechModel !== this.settings.elevenLabsModel) {
+      const problem = this.speechModelRefusal(speechModel);
+      if (problem !== null) throw new SettingsError(400, 'invalid_input', problem);
+    }
     if (parsed.data.managerFolder !== undefined && !isManagerFolder(parsed.data.managerFolder)) {
       throw new SettingsError(
         400,
@@ -1582,6 +1597,25 @@ export class SharedSettingsService {
     if (keptKeys !== undefined) this.replaceEndpointKeys(keptKeys);
     this.commit({ secrets: keptKeys !== undefined });
     return this.current();
+  }
+
+  /**
+   * spec/07 § Speech engines for everything outside a call — an ElevenLabs speech model is only taken when every
+   * online host that has read ElevenLabs' models found its calls can speak with it (the
+   * host tries each on the live speech stream). With no read to check against, it is
+   * refused too: a model nobody has checked is a call that fails later.
+   */
+  private speechModelRefusal(model: string): string | null {
+    const reads = this.opts.onlineHostIds().flatMap((id) => {
+      const read = this.speechModelReads.get(id);
+      return read ? [{ id, read }] : [];
+    });
+    if (reads.length === 0) {
+      return `No computer has read ElevenLabs' speech models yet, so ${model} cannot be checked. Add the ElevenLabs key or wait for a computer to come online.`;
+    }
+    const refusing = reads.find((r) => !r.read.includes(model));
+    if (refusing === undefined) return null;
+    return `ElevenLabs model ${model} cannot be used for calls. The models that can: ${refusing.read.join(', ')}.`;
   }
 
   /** The saved endpoint keys for these endpoint ids, or undefined when nothing would be dropped. */

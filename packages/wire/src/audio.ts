@@ -371,8 +371,13 @@ export type UnavailableItem = z.infer<typeof UnavailableItem>;
 export const VoiceCatalogEntry = z.object({
   models: z.array(CatalogItem).optional(),
   voices: z.array(CatalogItem).optional(),
-  /** Text to speech models (ElevenLabs, OpenAI). */
+  /**
+   * Text to speech models (ElevenLabs, OpenAI). ElevenLabs' are only those its live speech
+   * stream (what a call speaks through) accepted when the host opened it with them.
+   */
   speechModels: z.array(CatalogItem).optional(),
+  /** Speech models the provider lists that its live speech stream refused, each with its reason. */
+  unavailableSpeechModels: z.array(UnavailableItem).optional(),
   /** Text to speech voices where they are not `voices` (OpenAI's speech voices). */
   speechVoices: z.array(CatalogItem).optional(),
   /** Speech to text models (Groq, ElevenLabs). */

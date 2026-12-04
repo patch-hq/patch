@@ -13,11 +13,10 @@ import { patchShared } from './sharedWrite.js';
 import { GuestPromptRow, SpeakersRows } from './SpeakersRows.js';
 import { VoiceDevicesRows, useVoiceDevices } from './VoiceDevicesRows.js';
 import {
-  CatalogLine,
+  ElevenLabsModelRow,
   VoiceAgentRows,
   VoiceInstructionsRow,
   VoiceRelayRows,
-  useVoiceCatalog,
 } from './VoiceAgentGroup.js';
 import { DirectCallRows } from './DirectCallsGroup.js';
 import { Disclosure, Group, Pills, Row, SettingsPage } from './ui.js';
@@ -418,10 +417,6 @@ function TtsVoiceRow({ engine }: { engine: TtsBackendId }): JSX.Element {
  */
 function SpokenSpeechRows(): JSX.Element {
   const ttsBackend = usePreferencesStore((s) => s.preferences.ttsBackend) ?? 'kokoro';
-  const elevenLabsModel = usePreferencesStore((s) => s.preferences.elevenLabsModel);
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const catalog = useVoiceCatalog('elevenlabs');
-  const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
   const hosts = usePresenceStore((s) => s.hosts);
   const slowKokoro = Object.values(hosts).flatMap((h) =>
     h.host && (h.host.kokoroFirstChunkMs ?? 0) > 5000 ? [h.host] : [],
@@ -449,37 +444,7 @@ function SpokenSpeechRows(): JSX.Element {
         />
       ) : null}
       <TtsVoiceRow engine={ttsBackend} />
-      {ttsBackend === 'elevenlabs' ? (
-        <Row
-          title="Model"
-          sub={
-            catalog.state === 'ready' ? undefined : (
-              <CatalogLine
-                view={catalog}
-                provider="elevenlabs"
-                count={models.length}
-                noun="model"
-                testid="elevenlabs-model-list"
-              />
-            )
-          }
-        >
-          <select
-            aria-label="Model"
-            data-testid="elevenlabs-model"
-            value={elevenLabsModel ?? ''}
-            disabled={!loaded || models.length === 0}
-            onChange={(e) => void patchShared('model', { elevenLabsModel: e.target.value })}
-          >
-            {elevenLabsModel === undefined ? <option value="">Automatic</option> : null}
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Row>
-      ) : null}
+      {ttsBackend === 'elevenlabs' ? <ElevenLabsModelRow /> : null}
     </Disclosure>
   );
 }

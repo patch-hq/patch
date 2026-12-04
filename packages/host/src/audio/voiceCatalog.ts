@@ -9,6 +9,7 @@
 // sends `host.voice_catalog_refresh`. A failed read is reported with its
 // reason, never as an empty list.
 
+import WebSocket from 'ws';
 import { anthropicKeyHeaders } from '@patch/wire';
 import { chatModel, CascadeModelError } from './cascade-model.js';
 import { ProviderLimitError } from './providerLimits.js';
@@ -230,12 +231,87 @@ async function anthropicLocalModels(
   return localChatModels('anthropic', ids);
 }
 
+/**
+ * Whether ElevenLabs' live speech stream (`stream-input`, what every call speaks through)
+ * accepts a model: null when it opens, the provider's reason when it refuses the model.
+ * Opened and closed with nothing sent, so nothing is spoken or billed. Throws when the
+ * check itself could not be made (no answer, the network), so a read never shrinks quietly.
+ */
+export type SpeechStreamProbe = (
+  key: string,
+  model: string,
+  voice: string,
+) => Promise<string | null>;
+
+const STREAM_PROBE_TIMEOUT_MS = 10_000;
+
+export function elevenLabsStreamProbe(base: string): SpeechStreamProbe {
+  const wsBase = base.replace(/^http/, 'ws');
+  return (key, model, voice) =>
+    new Promise((resolve, reject) => {
+      const query = new URLSearchParams({ model_id: model, output_format: 'pcm_24000' });
+      const ws = new WebSocket(
+        `${wsBase}/v1/text-to-speech/${encodeURIComponent(voice)}/stream-input?${query}`,
+        { headers: { 'xi-api-key': key } },
+      );
+      const timer = setTimeout(() => {
+        ws.terminate();
+        reject(new Error(`ElevenLabs speech stream check for ${model} had no answer`));
+      }, STREAM_PROBE_TIMEOUT_MS);
+      ws.on('open', () => {
+        clearTimeout(timer);
+        ws.close();
+        resolve(null);
+      });
+      ws.on('unexpected-response', (_req, res) => {
+        let body = '';
+        res.on('data', (d: Buffer) => (body += d.toString()));
+        res.on('end', () => {
+          clearTimeout(timer);
+          ws.terminate();
+          const status = res.statusCode ?? 0;
+          if (status >= 400 && status < 500 && status !== 401 && status !== 429) {
+            resolve(streamRefusal(body) ?? `HTTP ${status}`);
+          } else {
+            reject(
+              new Error(
+                `ElevenLabs speech stream check for ${model} failed: HTTP ${status} ${body.slice(0, 200)}`,
+              ),
+            );
+          }
+        });
+      });
+      ws.on('error', (err) => {
+        clearTimeout(timer);
+        reject(new Error(`ElevenLabs speech stream check for ${model} failed: ${err.message}`));
+      });
+    });
+}
+
+/** The provider's own words for a refused model, from its JSON error body. */
+function streamRefusal(body: string): string | null {
+  try {
+    const parsed = JSON.parse(body) as { detail?: { message?: string } | string };
+    const detail = parsed.detail;
+    if (typeof detail === 'string') return detail;
+    return detail?.message ?? null;
+  } catch {
+    return body.trim() === '' ? null : body.trim().slice(0, 300);
+  }
+}
+
 /** ElevenLabs Agents' LLMs, its voices (every page) and its speech models. */
 async function elevenLabsCatalog(
   fetchImpl: CatalogFetch,
   key: string,
   base: string,
-): Promise<Pick<VoiceCatalogEntry, 'models' | 'voices' | 'speechModels' | 'transcriptionModels'>> {
+  probe: SpeechStreamProbe,
+): Promise<
+  Pick<
+    VoiceCatalogEntry,
+    'models' | 'voices' | 'speechModels' | 'unavailableSpeechModels' | 'transcriptionModels'
+  >
+> {
   const headers = { 'xi-api-key': key };
   const llms = (await getJson(
     fetchImpl,
@@ -283,15 +359,27 @@ async function elevenLabsCatalog(
     'ElevenLabs speech model list failed',
   )) as { model_id?: string; name?: string; can_do_text_to_speech?: boolean }[];
   if (!Array.isArray(tts)) throw new Error('ElevenLabs speech model list failed: not a list');
-  const speechModels = tts.flatMap((m) =>
+  const listed = tts.flatMap((m) =>
     m.model_id && m.can_do_text_to_speech ? [{ id: m.model_id, label: m.name || m.model_id }] : [],
+  );
+  // Listed is not usable: the live stream a call speaks through refuses some of them
+  // (the v3 and v4 families), so each is tried there and only those it accepts are offered.
+  const sorted = voices.sort(byLabel);
+  const voice = sorted[0]?.id;
+  if (voice === undefined)
+    throw new Error('ElevenLabs voice list failed: the account has no voices');
+  const reasons = await Promise.all(listed.map((m) => probe(key, m.id, voice)));
+  const speechModels = listed.filter((_, i) => reasons[i] === null);
+  const unavailableSpeechModels = listed.flatMap((m, i) =>
+    reasons[i] === null ? [] : [{ ...m, reason: reasons[i]! }],
   );
   // ElevenLabs' API lists no speech to text models; Scribe's is the one its
   // speech to text reference names.
   return {
     models,
-    voices: voices.sort(byLabel),
+    voices: sorted,
     speechModels,
+    unavailableSpeechModels,
     transcriptionModels: documented(['scribe_v2']),
   };
 }
@@ -408,6 +496,8 @@ export async function readVoiceCatalog(
     endpoints?: Partial<CatalogEndpoints>;
     /** The workspace an organisation-level Anthropic key works in. */
     anthropicWorkspaceId?: string;
+    /** How ElevenLabs' speech models are tried on its live stream; the real socket by default. */
+    speechStreamProbe?: SpeechStreamProbe;
   } = {},
 ): Promise<Omit<VoiceCatalogEntry, 'at' | 'error'>> {
   const fetchImpl = opts.fetchImpl ?? (fetch as CatalogFetch);
@@ -444,7 +534,12 @@ export async function readVoiceCatalog(
       localModels: await anthropicLocalModels(fetchImpl, key, base, opts.anthropicWorkspaceId),
     });
   }
-  return elevenLabsCatalog(fetchImpl, key, base);
+  return elevenLabsCatalog(
+    fetchImpl,
+    key,
+    base,
+    opts.speechStreamProbe ?? elevenLabsStreamProbe(base),
+  );
 }
 
 /**
@@ -463,6 +558,7 @@ export class VoiceCatalogStore {
       onError?: (provider: CatalogProvider, message: string) => void;
       fetchImpl?: CatalogFetch;
       endpoints?: Partial<CatalogEndpoints>;
+      speechStreamProbe?: SpeechStreamProbe;
       now?: () => number;
     },
   ) {}
@@ -491,6 +587,7 @@ export class VoiceCatalogStore {
         ...(workspace ? { anthropicWorkspaceId: workspace } : {}),
         ...(this.opts.fetchImpl ? { fetchImpl: this.opts.fetchImpl } : {}),
         ...(this.opts.endpoints ? { endpoints: this.opts.endpoints } : {}),
+        ...(this.opts.speechStreamProbe ? { speechStreamProbe: this.opts.speechStreamProbe } : {}),
       });
       this.entries[provider] = { ...read, at: now() };
     } catch (err) {
