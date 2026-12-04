@@ -27,7 +27,6 @@ function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: now,
     lastUserActivity: now,
-    awaitingPermission: false,
     pendingPermissions: [],
     pendingWake: null,
     todos: [],

@@ -889,7 +889,6 @@ describe('chat header names its host', () => {
               folder: '/work/proj',
               name: 'A chat',
               pinned: false,
-              awaitingPermission: false,
               todos: [],
             } as never
           }
@@ -911,7 +910,6 @@ describe('chat header names its host', () => {
               folder: '/work/proj',
               name: 'A chat',
               pinned: false,
-              awaitingPermission: false,
               todos: [],
             } as never
           }

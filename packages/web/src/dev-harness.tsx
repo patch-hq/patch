@@ -426,7 +426,7 @@ useChatStore.getState().hydrate([
     permissionMode: 'auto' as const,
     name: 'stopped-fixture',
     folder: '/home/tom/projects/bus',
-    chatStatus: { state: 'idle', since: 0 },
+    chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't-stopped', cause: 'stopped' } },
     status: 'active',
     pinned: false,
     pinnedAt: null,
@@ -442,6 +442,45 @@ useChatStore.getState().hydrate([
     hostId: 'd1',
     permissionMode: 'auto' as const,
     name: 'interrupted-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: {
+      state: 'running',
+      since: 0,
+      lastEnd: { turnId: 't-interrupted', cause: 'interrupted' },
+    },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  // A turn parked on a browser hand-off a message cancels (spec/14 § Running-turn
+  // controls): the header pill and the send button name it.
+  {
+    chatId: 'chat_browser_handoff',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'handoff-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: {
+      state: 'waiting_for_user',
+      since: 0,
+      waitingOn: 'handoff',
+      messageEffect: 'cancels',
+      message: 'sign in',
+    },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  // A running turn with a held message and a stuck one waiting behind it.
+  {
+    chatId: 'chat_stuck',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'stuck-fixture',
     folder: '/home/tom/projects/bus',
     chatStatus: { state: 'running', since: 0 },
     status: 'active',
@@ -2190,6 +2229,7 @@ useChatStore.setState((s) => ({
         role: 'user',
         content: 'first queued turn',
         queued: true,
+        delivery: { when: 'tool', since: 0 },
         localId: 'q-first',
         at: 1,
       },
@@ -2199,7 +2239,41 @@ useChatStore.setState((s) => ({
         role: 'user',
         content: 'second queued turn',
         queued: true,
+        delivery: { when: 'tool', since: 0 },
         localId: 'q-second',
+        at: 2,
+      },
+    ],
+    chat_browser_handoff: [
+      { seq: 0, kind: 'message', role: 'user', content: 'log in to the supplier portal', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'The portal needs a sign-in. I have opened it in the browser for you.',
+        at: 1,
+      },
+    ],
+    chat_stuck: [
+      { seq: 0, kind: 'message', role: 'user', content: 'the running turn', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'user',
+        content: 'waits for an approval',
+        queued: true,
+        delivery: { when: 'held', reason: 'approval', since: 0 },
+        localId: 's-held',
+        at: 1,
+      },
+      {
+        seq: 2,
+        kind: 'message',
+        role: 'user',
+        content: 'has not gone in',
+        queued: true,
+        delivery: { when: 'stuck', since: Date.now() - 6 * 60_000 },
+        localId: 's-stuck',
         at: 2,
       },
     ],
@@ -3077,15 +3151,19 @@ useChatStore.getState().applyEvent({
   type: 'chat.stopped',
   chatId: 'chat_stopped',
   reason: 'user-stop',
+  turnId: 't-stopped',
+  cause: 'stopped',
 });
 // The same stop, but on `chat_interrupted` — a newer message got promoted
 // ahead of it, so its row is still `running` (see chatsSeed above), matching
-// the real sequence (a promote never goes idle in between), and the reducer
-// reads it as an interruption rather than a stop.
+// the real sequence (a promote never goes idle in between); the event
+// states that it was an interruption.
 useChatStore.getState().applyEvent({
   type: 'chat.stopped',
   chatId: 'chat_interrupted',
-  reason: 'user-stop',
+  reason: 'interrupted',
+  turnId: 't-interrupted',
+  cause: 'interrupted',
 });
 // `chat_provider_context`'s ProviderContextPanel rows (spec/02 § Provider-
 // level context) — run through the real reducer, exactly as the host's live

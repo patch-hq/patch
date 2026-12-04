@@ -4236,8 +4236,6 @@ button.nav-row {
 }
 .queued-badge {
   font-size: var(--text-min);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   /* ink-2, not ink-3: the whole queued message is dimmed (.msg.queued), and
      ink-3 under that dim left the label at 2.7:1. */
   color: var(--ink-2);
@@ -4246,18 +4244,27 @@ button.nav-row {
   border-radius: 4px;
   padding: 1px 6px;
 }
-/* Promote (↑) — jump the queue and interrupt the running turn. Always
-   visible: a queued message's most useful control must not depend on
-   discovering hover. spec/14 § Running-turn controls. */
+.queued-badge[data-tone='stuck'] {
+  color: var(--danger);
+  background: var(--danger-tint);
+  border-color: var(--danger);
+}
+.queued-tools {
+  flex-wrap: wrap;
+}
+/* Send now — jump the queue and interrupt the running turn. Always visible and
+   named in text: a queued message's most useful control must not depend on
+   discovering hover or decoding an arrow. spec/14 § Running-turn controls. */
 .queued-promote {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: var(--text-min);
+  border: 1px solid var(--line);
   background: transparent;
-  color: var(--ink-faint);
+  color: var(--ink-2);
   border-radius: 4px;
   cursor: pointer;
   opacity: 1;

@@ -86,6 +86,7 @@ import {
   providerForModel,
   SPECIAL_THREAD_IDS,
   accountServesModel,
+  sendLabel,
 } from '@patch/wire';
 import { useDictationReady } from '../lib/useDictationReady.js';
 import { hostOutage } from '../lib/usage.js';
@@ -559,6 +560,7 @@ export const Composer = forwardRef(function Composer(
   // gates sending is whether any account is connected for this model, never
   // which host the chat runs on.
   const storedModel = useChatStore((s) => s.chats[chatId]?.model);
+  const storedStatus = useChatStore((s) => s.chats[chatId]?.chatStatus);
   const accountModel = selectedModel ?? storedModel;
   const claudeDisconnected =
     usePreferencesStore((s) => providerConnectedForModel(s.shared, accountModel)) === false;
@@ -1503,6 +1505,9 @@ export const Composer = forwardRef(function Composer(
   }, [pendingSend]);
   // A hook check in flight shows its own Checking… button, not Stop.
   const showStop = !edit && (running || (pendingSend && !checking)) && !!onStop && !hasContent;
+  // A message typed while the turn is parked on a hand-off ends that hand-off:
+  // the button says so (the server states it as `messageEffect`).
+  const sendEndsLabel = sendLabel(storedStatus, hasContent);
   const recPrepareRef = useRef<Promise<void> | null>(null);
   // Send pressed while dictating: the dictation ends and, once its transcript
   // lands, the whole message (typed text + transcript) goes out as one turn.
@@ -3282,17 +3287,19 @@ export const Composer = forwardRef(function Composer(
                 type="submit"
                 className="send-btn"
                 data-testid="send-btn"
-                aria-label="send message"
+                aria-label={sendEndsLabel ?? 'send message'}
                 /* `↵` is the primary key and `⌘↵` also works — name the primary one
                  (Tom, `patch/todo.md` — "nothing tells you enter sends"). */
                 title={
-                  outOfUsage
-                    ? 'Out of usage — will queue until it resets'
-                    : editingTurn
-                      ? shortcutTitle('Save edit', '↵')
-                      : running
-                        ? shortcutTitle('Queue', '↵')
-                        : shortcutTitle('Send', '↵')
+                  sendEndsLabel
+                    ? shortcutTitle(sendEndsLabel, '↵')
+                    : outOfUsage
+                      ? 'Out of usage — will queue until it resets'
+                      : editingTurn
+                        ? shortcutTitle('Save edit', '↵')
+                        : running
+                          ? shortcutTitle('Queue', '↵')
+                          : shortcutTitle('Send', '↵')
                 }
                 disabled={sendBlocked || resolving || !hasContent}
                 onContextMenu={sendMenu.openAt}
