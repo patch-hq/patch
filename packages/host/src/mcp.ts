@@ -45,6 +45,13 @@ export interface PatchToolsServerOptions {
    */
   toolPromptOverrides?: Record<string, string>;
   /**
+   * A browser tab is already open on this host as the server starts. The gated
+   * browser tools are switched on by `patch_browser_open` for the life of this
+   * process, so a process started after that call (a restarted session) would
+   * otherwise lose them while the tab it opened is still there.
+   */
+  browserTabsOpen?: boolean;
+  /**
    * Tools not offered to this chat (`--omit-tools=a,b` on the command line):
    * Patch's versions of tools the provider keeps natively.
    */
@@ -164,6 +171,10 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     if (browserEnabled) return;
     browserEnabled = true;
     for (const t of gatedBrowserTools) t.enable();
+  };
+  // Registered below; switched on once they exist.
+  const enableIfTabsOpen = (): void => {
+    if (opts.browserTabsOpen) enableBrowserTools();
   };
 
   function uds<T>(req: UdsRequestOptions): Promise<T> {
@@ -2120,6 +2131,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
   );
 
+  enableIfTabsOpen();
   return server;
 }
 
@@ -2202,10 +2214,23 @@ export async function runPatchToolsServerStdio(): Promise<void> {
       localKey: currentKey(),
     }),
   );
+  // A host with no browser component refuses this (503); that must not stop
+  // every other tool from starting, so it is logged and read as "no tabs".
+  let tabs: unknown[] = [];
+  try {
+    ({ tabs } = await udsRequest<{ tabs: unknown[] }>(hostSocketPath, {
+      method: 'GET',
+      path: '/internal/browser/tabs',
+      localKey: currentKey(),
+    }));
+  } catch (err) {
+    console.error(`patch-tools-server: could not list browser tabs: ${(err as Error).message}`);
+  }
   const server = buildPatchToolsServer({
     hostSocketPath,
     chatId,
     toolPromptOverrides,
+    browserTabsOpen: tabs.length > 0,
     omitTools: parseOmitToolsArg(process.argv.slice(2)),
     localKey:
       localKeyFile && localKeyFile.length > 0
