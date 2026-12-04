@@ -316,19 +316,12 @@ describe('startVoiceNote — background prepare chain', () => {
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 
-  it('a note superseded after the audio mode is set (but before the recorder starts) also bails silently', async () => {
-    let resolveMode!: () => void;
-    vi.spyOn(Audio, 'setAudioModeAsync').mockReturnValueOnce(
-      new Promise<void>((r) => {
-        resolveMode = r;
-      }),
-    );
+  it('never sets an expo-av audio mode, which leaves a speakerphone route registered', async () => {
+    const spy = vi.spyOn(Audio, 'setAudioModeAsync');
+    const startSpy = vi.spyOn(Audio.Recording.prototype, 'startAsync');
     startVoiceNote('c1', 'hold');
-    await vi.waitFor(() => expect(Audio.setAudioModeAsync).toHaveBeenCalled());
-    startVoiceNote('c2', 'tap');
-    resolveMode();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(useVoiceStore.getState().voiceNoteChatId).toBe('c2');
+    await vi.waitFor(() => expect(startSpy).toHaveBeenCalled());
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('a note superseded right after the recorder starts tears the just-started recording down', async () => {
