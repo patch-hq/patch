@@ -167,7 +167,12 @@ import {
   DICTATION_FADE_BANDS,
   DICTATION_FADE_BAND_HEIGHT,
 } from '../lib/composerHeight';
-import { startDictation, warmDictation, type DictationHandle } from '../lib/dictation';
+import {
+  startDictation,
+  transcribeClip,
+  warmDictation,
+  type DictationHandle,
+} from '../lib/dictation';
 import { insertDictation } from '../lib/dictationInsert';
 import { dictationEngineFor } from '../lib/dictationEngine';
 import { startDictationMode, type DictationModeHandle } from '../lib/dictationMode';
@@ -994,6 +999,8 @@ export function Composer({
   // lands in the draft, the whole draft goes out as one message.
   const sendAfterDictationRef = React.useRef(false);
   const dictationRef = React.useRef<DictationHandle | null>(null);
+  // Recording whose transcription failed, kept for a retry.
+  const [failedClip, setFailedClip] = React.useState<string | null>(null);
   // Set the instant Clear is pressed so a partial/result already in flight (an
   // onPartial call, or `finish()` resolving) is dropped instead of reviving
   // the just-discarded dictation.
@@ -1093,6 +1100,32 @@ export function Composer({
     );
   }
 
+  async function retryFailedClip(): Promise<void> {
+    const uri = failedClip;
+    if (!uri || micState !== 'idle') return;
+    setMicState('transcribing');
+    try {
+      const t = await transcribeClip(uri);
+      if (t.length === 0) {
+        useUiStore.getState().pushError('voice: no speech recognised — recording kept');
+        return;
+      }
+      setFailedClip(null);
+      updateDraft((cur) => {
+        const split = splitQuotes(cur);
+        const landed = insertDictation(split.body, cursorPos, t);
+        pendingCursorRef.current = landed.caret;
+        return joinQuotes(split.quotes, landed.text);
+      });
+    } catch (e) {
+      useUiStore
+        .getState()
+        .pushError(`voice transcription failed: ${(e as Error).message} — recording kept`);
+    } finally {
+      setMicState('idle');
+    }
+  }
+
   async function commitDictation(): Promise<void> {
     const handle = dictationRef.current;
     dictationRef.current = null;
@@ -1138,6 +1171,14 @@ export function Composer({
           break;
         case 'no-speech':
           useUiStore.getState().pushError('voice: no speech recognised');
+          break;
+        case 'failed':
+          // Keep the recording: the chip below the field retries it.
+          setFailedClip(outcome.uri);
+          sendAfterDictationRef.current = false;
+          useUiStore
+            .getState()
+            .pushError(`voice transcription failed: ${outcome.reason} — recording kept, tap Retry`);
           break;
         case 'partial': {
           // The recogniser died at the end: keep what it heard, editable, and
@@ -1986,6 +2027,35 @@ export function Composer({
               </Pressable>
             ))}
           </ScrollView>
+        </View>
+      ) : null}
+
+      {failedClip && micState === 'idle' ? (
+        <View
+          testID="voice-retry"
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.md,
+            paddingHorizontal: space.xs,
+          }}
+        >
+          <Pressable
+            testID="voice-retry-button"
+            onPress={() => void retryFailedClip()}
+            accessibilityRole="button"
+            accessibilityLabel="Retry transcription"
+          >
+            <Text style={{ ...typography.label, color: colors.ink }}>Retry transcription</Text>
+          </Pressable>
+          <Pressable
+            testID="voice-retry-discard"
+            onPress={() => setFailedClip(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Discard recording"
+          >
+            <Text style={{ ...typography.label, color: colors.ink3 }}>Discard</Text>
+          </Pressable>
         </View>
       ) : null}
 

@@ -88,7 +88,13 @@ export type DictationOutcome =
    * did. Kept so the message isn't lost: the composer puts them in the draft
    * (editable, retry by dictating again) and says why it failed.
    */
-  | { kind: 'partial'; text: string; reason: string };
+  | { kind: 'partial'; text: string; reason: string }
+  /**
+   * Uploaded, but transcription failed or timed out. The recorded clip is
+   * kept at `uri` so the user can retry it (`retryTranscription`) — the
+   * spoken message is never thrown away with the error.
+   */
+  | { kind: 'failed'; uri: string; reason: string };
 
 /**
  * Shortest clip worth uploading. Native frames are 40ms, so a stab at the mic
@@ -436,15 +442,24 @@ function startWhisperDictation(
       await FileSystem.writeAsStringAsync(uri, base64, {
         encoding: FileSystem.EncodingType.Base64,
       });
-      const { transcript } = await withTimeout(
-        api.voiceTranscribe(uri),
-        TRANSCRIBE_TIMEOUT_MS,
-        'transcription',
-      );
-      const text = transcript.trim();
-      return text.length > 0 ? { kind: 'text', text } : { kind: 'no-speech' };
+      try {
+        const text = await transcribeClip(uri);
+        return text.length > 0 ? { kind: 'text', text } : { kind: 'no-speech' };
+      } catch (e) {
+        return { kind: 'failed', uri, reason: (e as Error).message };
+      }
     },
   };
+}
+
+/** Upload a recorded clip for transcription, bounded by TRANSCRIBE_TIMEOUT_MS. */
+export async function transcribeClip(uri: string): Promise<string> {
+  const { transcript } = await withTimeout(
+    api.voiceTranscribe(uri),
+    TRANSCRIBE_TIMEOUT_MS,
+    'transcription',
+  );
+  return transcript.trim();
 }
 
 /** Begin mic capture now when warm, else after permission + audio mode. */
