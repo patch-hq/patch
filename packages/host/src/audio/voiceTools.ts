@@ -25,6 +25,12 @@ import type { VoiceToolSpec } from './voiceAgent.js';
 const MAX_TOOL_NAME = 64;
 const CONNECT_TIMEOUT_MS = 20_000;
 const LIST_TIMEOUT_MS = 20_000;
+/**
+ * How long a starting call waits for a server's tools. A call never depends on
+ * a server: one that has not answered by then is left out and reported, and its
+ * tools join the call when it does answer.
+ */
+const CALL_START_WAIT_MS = 2_000;
 
 /** One tool of a server as the host read it. */
 interface ListedTool {
@@ -53,6 +59,8 @@ export interface VoiceToolboxDeps {
   onListed?: (tools: Record<string, McpServerTools>) => void;
   /** Connect to a server; real servers by default, a fake in tests. */
   connect?: (spec: McpServerConfig, onToolsChanged: () => void) => Promise<Client>;
+  /** How long a starting call waits for a server's tools; {@link CALL_START_WAIT_MS} by default. */
+  startWaitMs?: number;
 }
 
 /** The name a server's tool is declared under: namespaced, and within what providers accept. */
@@ -168,13 +176,37 @@ export class VoiceToolbox {
     const servers = voiceMcpServers(this.deps.servers());
     const read = await Promise.all(
       servers.map(async (s) => {
+        const listing = this.list(s);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<'late'>((resolve) => {
+          timer = setTimeout(() => resolve('late'), this.deps.startWaitMs ?? CALL_START_WAIT_MS);
+        });
         try {
-          return { s, tools: await this.list(s) };
+          const tools = await Promise.race([listing, late]);
+          if (tools !== 'late') return { s, tools };
+          this.deps.logger.warn(
+            { server: s.name },
+            'voice: MCP server slow, call starts without it',
+          );
+          problems.push(`${s.name} has not answered yet; its tools join the call when it does`);
+          listing.then(
+            () => {
+              for (const l of this.changeListeners) l(s.name);
+            },
+            (err: unknown) =>
+              this.deps.logger.warn(
+                { server: s.name, err: (err as Error).message || String(err) },
+                'voice: MCP server unavailable',
+              ),
+          );
+          return { s, tools: [] as ListedTool[] };
         } catch (err) {
           const why = (err as Error).message || String(err);
-          this.deps.logger.error({ server: s.name, err: why }, 'voice: MCP server unavailable');
+          this.deps.logger.warn({ server: s.name, err: why }, 'voice: MCP server unavailable');
           problems.push(`${s.name} tools are not available on this call: ${why}`);
           return { s, tools: [] as ListedTool[] };
+        } finally {
+          clearTimeout(timer);
         }
       }),
     );
