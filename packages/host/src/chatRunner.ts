@@ -16508,6 +16508,7 @@ export class Daemon {
       kind: b.kind,
       question: b.kind === 'question',
       ...(b.message !== undefined ? { message: b.message } : {}),
+      ...(b.label !== undefined ? { label: b.label } : {}),
     }));
     const lastEnd = this.turnControl.lastEnd(chatId);
     const park = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;

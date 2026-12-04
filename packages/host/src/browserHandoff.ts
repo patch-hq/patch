@@ -77,6 +77,23 @@ export interface BrowserHandoffOptions {
   onWaitingChange?: (chatId: string) => void;
 }
 
+const LABEL_MAX = 80;
+
+/**
+ * The short line a header pill carries for a hand-off: the agent's reason up to
+ * its first sentence, cut at a word boundary with an ellipsis when still long.
+ */
+export function handoffLabel(reason: string): string | undefined {
+  const text = reason.replace(/\s+/g, ' ').trim();
+  if (text === '') return undefined;
+  const first = /^(.+?[.!?])(\s|$)/.exec(text)?.[1] ?? text;
+  const line = first.replace(/[.]$/, '');
+  if (line.length <= LABEL_MAX) return line;
+  const cut = line.slice(0, LABEL_MAX - 1);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > LABEL_MAX / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:–-]+$/, '')}…`;
+}
+
 interface Active {
   handoffId: string;
   chatId: string;
@@ -183,6 +200,7 @@ export class BrowserHandoff {
       id: handoffId,
       kind: 'handoff',
       message: 'cancels',
+      label: handoffLabel(reason),
       ...(args.branchId !== undefined ? { branchId: args.branchId } : {}),
       release: () => settle('cancelled'),
     });

@@ -1741,7 +1741,11 @@ export const ChatStatusInfo = z
     since: z.number().int().nonnegative(),
     /** Why: the limit's scope, the failure's code, `session_gone`. */
     reason: z.string().min(1).optional(),
-    /** The provider's or host's own words, for Details. */
+    /**
+     * The provider's or host's own words, for Details. While `waiting_for_user`
+     * on a browser hand-off it is the short line saying what the hand-off is
+     * (a permission or question states none).
+     */
     message: z.string().optional(),
     /** ms-epoch a pause lifts, when stated. */
     resetsAt: z.number().int().optional(),
@@ -1806,6 +1810,8 @@ export const HostChatFacts = z
           question: z.boolean(),
           kind: z.enum(['permission', 'question', 'handoff']).optional(),
           message: z.enum(['answers', 'cancels']).optional(),
+          /** A short, user-facing line for what it is (a hand-off's reason); the status carries it as `message`. */
+          label: z.string().min(1).optional(),
         })
         .strict(),
     ),

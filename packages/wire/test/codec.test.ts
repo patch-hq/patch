@@ -237,7 +237,15 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
       {
         chatId: 'chat-1',
         turns: [{ turnId: 't1', branchId: 'b1' }],
-        requests: [],
+        requests: [
+          {
+            id: 'h1',
+            question: false,
+            kind: 'handoff',
+            message: 'cancels',
+            label: 'Sign in to Cloudflare',
+          },
+        ],
         pending: 0,
         owed: null,
         retrying: null,
