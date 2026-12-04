@@ -1,0 +1,8 @@
+/* Phone width: show the chat the way the phone does, with no sidebar. */
+@media (max-width: 760px) {
+  .sb, .sidebar-backdrop, .sb-resizer, .col-resizer { display: none !important; }
+  .three-col { grid-template-columns: 1fr !important; display: flex !important; }
+  .three-col > :not(.sb) { flex: 1 1 auto; min-width: 0; width: 100%; }
+  .error-toasts { left: 16px; right: 16px; }
+  .error-toasts .error-toast { min-width: 0 !important; max-width: calc(100vw - 32px); box-sizing: border-box; }
+}
