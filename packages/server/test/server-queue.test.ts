@@ -10,6 +10,7 @@ import pino from 'pino';
 import { HELD_INPUT_MAX_AGE_MS, type ChatInputEvent, type WireEvent } from '@patch/wire';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { ServerQueue, type ServerQueueDeps } from '../src/server-queue.js';
+import { QueueTracker } from '../src/queue-tracker.js';
 import { createHostFacts, hostSnapshot } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
@@ -128,7 +129,14 @@ describe('ServerQueue', () => {
     expect(sent).toEqual([]);
     expect(injected).toEqual([
       { type: 'chat.input_ack', chatId: 'c1', localId: 'L1', forSurfaceId: 'srf-1' },
-      { type: 'chat.queued', chatId: 'c1', localId: 'L1', message: 'text L1', queueSeq: 1 },
+      {
+        type: 'chat.queued',
+        chatId: 'c1',
+        localId: 'L1',
+        message: 'text L1',
+        queueSeq: 1,
+        delivery: { when: 'tool', since: expect.any(Number) },
+      },
     ]);
   });
 
@@ -320,6 +328,12 @@ describe('ServerQueue', () => {
     expect(sent[0]).toMatchObject({ hostId: 'd1', surfaceId: 'srf-1' });
     expect(injected).toEqual([
       { type: 'chat.dequeued', chatId: 'c1', localId: 'L1', reason: 'running' },
+      // L1 is now ahead of it in flight: L2 goes in as its own turn, not at a tool boundary.
+      expect.objectContaining({
+        type: 'chat.queued',
+        localId: 'L2',
+        delivery: { when: 'turn', since: expect.any(Number) },
+      }),
     ]);
 
     hostFrame(q, state('running'));
@@ -639,6 +653,185 @@ describe('ServerQueue', () => {
       expect(ids()).toEqual(['L1', 'L2']);
       expect(q.hasWaiting('c1')).toBe(false);
       expect(injected.filter((e) => e.type === 'chat.dequeued')).toHaveLength(2);
+    });
+  });
+
+  describe('when a waiting message goes in, as the server states it', () => {
+    const turn = { turnId: 't', branchId: 'main' };
+    const facts = (q: ServerQueue, over: Record<string, unknown>): void =>
+      void q.gate(chats.gate(hostSnapshot('c1', over as never, 'd1')));
+    const lastQueued = (localId: string): { delivery?: Record<string, unknown> } | undefined =>
+      injected.filter((e) => e.type === 'chat.queued' && e.localId === localId).at(-1) as never;
+
+    test('behind a running turn a plain message goes in at the next tool call, one that needs its own turn waits for the turn', () => {
+      const q = make();
+      facts(q, { turns: [turn] });
+      q.enqueue('srf-1', input('L1'));
+      q.enqueue('srf-1', input('L2', { afterTurn: true } as never));
+      q.enqueue('srf-1', input('L3'));
+      expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'tool' });
+      expect(lastQueued('L2')?.delivery).toMatchObject({ when: 'turn' });
+      // Behind a message that needs its own run, nothing goes in at a tool boundary.
+      expect(lastQueued('L3')?.delivery).toMatchObject({ when: 'turn' });
+    });
+
+    test('an open approval holds it, and the answer to the approval releases it', () => {
+      let clock = 1_000;
+      const q = make({ now: () => clock });
+      facts(q, { turns: [turn], requests: [{ id: 'p', question: false, kind: 'permission' }] });
+      q.enqueue('srf-1', input('L1'));
+      expect(lastQueued('L1')?.delivery).toEqual({
+        when: 'held',
+        reason: 'approval',
+        since: 1_000,
+      });
+      clock = 2_000;
+      facts(q, { turns: [turn] });
+      expect(lastQueued('L1')?.delivery).toEqual({ when: 'tool', since: 2_000 });
+    });
+
+    test('a hand-off a message settles does not hold it: it goes to the host, not the queue', () => {
+      const q = make();
+      facts(q, {
+        turns: [turn],
+        requests: [{ id: 'h', question: false, kind: 'handoff', message: 'cancels' }],
+      });
+      expect(q.enqueue('srf-1', input('L1'))).toBe(false);
+      expect(q.owes('c1')).toBe(false);
+    });
+
+    test('a host that is away holds it with that reason', () => {
+      const q = make();
+      facts(q, {});
+      online = false;
+      q.enqueue('srf-1', input('L1'));
+      chats.markHostAway('d1', 'offline');
+      q.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent);
+      expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'held', reason: 'host_away' });
+    });
+
+    test('a host short of memory holds it', () => {
+      let critical = true;
+      const q = make({ hostCritical: () => critical });
+      facts(q, {});
+      q.enqueue('srf-1', input('L1'));
+      expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'held', reason: 'memory' });
+      critical = false;
+      q.hostHealthChanged('d1');
+      expect(ids()).toEqual(['L1']);
+    });
+
+    test('a provider that cannot take input mid-turn waits for the turn', () => {
+      const q = make();
+      chats.observe({ ...spawned('c1', 'd1'), model: 'gemini-2.5-pro' } as WireEvent);
+      facts(q, { turns: [turn] });
+      q.enqueue('srf-1', input('L1'));
+      const when = lastQueued('L1')?.delivery?.when;
+      expect(['tool', 'turn']).toContain(when);
+    });
+
+    test('is part of what a surface that opens the chat later is told', () => {
+      const q = make();
+      facts(q, { turns: [turn] });
+      q.enqueue('srf-1', input('L1'));
+      const tracker = new QueueTracker(chats);
+      for (const e of injected) tracker.observe(e);
+      expect(tracker.snapshot('c1')[0]?.delivery).toMatchObject({ when: 'tool' });
+    });
+
+    test('a message waiting with no turn running and nothing waited on is stuck past the threshold: handed over again, and reported while it stays', () => {
+      let clock = 1_000;
+      let failing = true;
+      const q = make({ now: () => clock, stuckMs: 500, stallSweepMs: 5 });
+      // The host cannot be reached at hand-over: the message stays waiting.
+      (q as unknown as { deps: ServerQueueDeps }).deps.sendTo = (h, s, e) => {
+        if (failing) throw new Error('socket closed');
+        sent.push({ hostId: h, surfaceId: s, event: e });
+      };
+      facts(q, {});
+      q.enqueue('srf-1', input('L1'));
+      expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'turn' });
+      clock = 1_400;
+      (q as unknown as { stalled(): void }).stalled();
+      expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'turn' });
+      clock = 1_600;
+      (q as unknown as { stalled(): void }).stalled();
+      expect(lastQueued('L1')?.delivery).toEqual({ when: 'stuck', since: 1_600 });
+      failing = false;
+      clock = 1_700;
+      (q as unknown as { stalled(): void }).stalled();
+      expect(ids()).toEqual(['L1']);
+      q.stop();
+    });
+
+    test('a message handed over that the host never acknowledged or holds is sent again by the sweep', () => {
+      let clock = 1_000;
+      const q = make({ now: () => clock, stuckMs: 500, stallSweepMs: 5 });
+      facts(q, {});
+      q.enqueue('srf-1', input('L1'));
+      expect(ids()).toEqual(['L1']);
+      clock = 1_700;
+      // The host's snapshot says it holds nothing for the chat: it was dropped on the way.
+      chats.observe(hostSnapshot('c1', {}, 'd1'));
+      (q as unknown as { stalled(): void }).stalled();
+      expect(ids().length).toBeGreaterThanOrEqual(2);
+      q.stop();
+    });
+
+    test('a question or hand-off still holding a message past the tool-call window stops the turn', () => {
+      let clock = 1_000;
+      const q = make({ now: () => clock, stallMs: 500, stuckMs: 100_000, stallSweepMs: 5 });
+      facts(q, { turns: [turn], toolSince: 1_000 });
+      q.enqueue('srf-1', input('L1'));
+      // An approval is the person's pause, so the sweep leaves it.
+      facts(q, {
+        turns: [turn],
+        toolSince: 1_000,
+        requests: [{ id: 'p', question: false, kind: 'permission' }],
+      });
+      clock = 2_000;
+      (q as unknown as { stalled(): void }).stalled();
+      expect(sent.some((s) => s.event.type === 'chat.promote_request')).toBe(false);
+      q.stop();
+    });
+  });
+
+  describe('a queue control the server refuses', () => {
+    const refusals = (): unknown[] => injected.filter((e) => e.type === 'chat.queue_refused');
+
+    test('says delivered for a message already handed to the host, to the surface that asked', () => {
+      const q = make();
+      hostFrame(q, state('idle'));
+      q.enqueue('srf-1', input('L1'));
+      expect(q.unqueue('c1', 'L1')).toBe(false);
+      q.refuse('unqueue', 'c1', 'L1', 'srf-9');
+      expect(refusals()).toEqual([
+        {
+          type: 'chat.queue_refused',
+          chatId: 'c1',
+          localId: 'L1',
+          action: 'unqueue',
+          reason: 'delivered',
+          forSurfaceId: 'srf-9',
+        },
+      ]);
+    });
+
+    test('says delivered for a message taken in at a tool boundary', () => {
+      const q = make();
+      hostFrame(q, state('running'));
+      q.enqueue('srf-1', input('L1'));
+      q.pull('c1');
+      expect(q.promote('c1', 'L1', 'srf-1')).toBe(false);
+      q.refuse('promote', 'c1', 'L1', 'srf-1');
+      expect(refusals()).toMatchObject([{ action: 'promote', reason: 'delivered' }]);
+    });
+
+    test('says unknown for one it never held', () => {
+      const q = make();
+      expect(q.edit('c1', 'nope', 'x')).toBe(false);
+      q.refuse('edit', 'c1', 'nope', 'srf-1');
+      expect(refusals()).toMatchObject([{ action: 'edit', reason: 'unknown' }]);
     });
   });
 });

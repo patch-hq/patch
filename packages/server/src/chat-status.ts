@@ -159,6 +159,43 @@ export function deriveStatus(
   owed = false,
   accounts: AccountStateLookup = noAccounts,
 ): StatusTarget {
+  const target = stateOf(facts, owed, accounts);
+  const end = facts.host.lastEnd;
+  const on = target.state === 'waiting_for_user' ? waitingOn(facts.host) : null;
+  return {
+    ...target,
+    ...(end ? { lastEnd: end } : {}),
+    ...(on ? on : {}),
+  };
+}
+
+/**
+ * What the turn is parked on, from the requests the host states. An approval
+ * outranks the rest (a message does not settle it, so it decides what a message
+ * does); then a hand-off, then a question. A host that states no `kind` is read by
+ * `question` alone, as before.
+ */
+export function waitingOn(host: HostFacts): {
+  waitingOn: 'permission' | 'question' | 'handoff';
+  messageEffect?: 'answers' | 'cancels';
+} | null {
+  const kindOf = (r: HostFacts['requests'][number]) =>
+    r.kind ?? (r.question ? 'question' : 'permission');
+  const rank = { permission: 0, handoff: 1, question: 2 } as const;
+  const top = [...host.requests].sort((a, b) => rank[kindOf(a)] - rank[kindOf(b)])[0];
+  if (top) {
+    const effect = top.message ?? (top.kind === undefined && top.question ? 'answers' : undefined);
+    return { waitingOn: kindOf(top), ...(effect ? { messageEffect: effect } : {}) };
+  }
+  if (host.declaredQuestion) return { waitingOn: 'question', messageEffect: 'answers' };
+  return null;
+}
+
+function stateOf(
+  facts: ChatStatusFacts,
+  owed: boolean,
+  accounts: AccountStateLookup,
+): StatusTarget {
   if (facts.away !== null) {
     // A message held for the away host is what the user is waiting on: it says
     // so, and so does one that expired undelivered.
