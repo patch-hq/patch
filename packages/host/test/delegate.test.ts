@@ -663,7 +663,7 @@ describe('patch_delegate', () => {
     const { id } = await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
     // Allow the in-flight SDK run to actually reach the hanging backend's
     // await before stopping it, same as chatRunner.test.ts's "allow the
-    // in-flight SDK run to flush" — otherwise stopChat's `aborters.get`
+    // in-flight SDK run to flush" — otherwise stopChat's running-turn
     // check can race the fire-and-forget prompt kickoff.
     await new Promise((r) => setTimeout(r, 20));
     expect(daemon.listDelegates(parentChatId)[0]?.status).toBe('running');
@@ -690,10 +690,10 @@ describe('patch_delegate', () => {
 
     // Simulate the stranded case: the run is gone and the chat is errored.
     const d = daemon as unknown as {
-      aborters: Map<string, unknown>;
+      turnControl: { abandon(id: string): void };
       chatState: { setActivity(id: string, a: string): void };
     };
-    d.aborters.delete(id);
+    d.turnControl.abandon(id);
     d.chatState.setActivity(id, 'errored');
     expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'failed' });
   });

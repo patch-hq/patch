@@ -14,6 +14,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { BrowserManager, TabInHandoffError, UserHandedBackError } from '../src/browser.js';
 import { BrowserHandoff } from '../src/browserHandoff.js';
+import { TurnControl } from '../src/turnControl.js';
 import { describeRealBrowser } from './helpers/realBrowser.js';
 
 const silent = pino({ level: 'silent' });
@@ -123,6 +124,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
     managers.push(browser);
     const events: WireEvent[] = [];
     const handoff = new BrowserHandoff({
+      blockers: new TurnControl(),
       browser,
       emit: (e) => events.push(e),
       logger: silent,

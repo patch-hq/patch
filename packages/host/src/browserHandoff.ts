@@ -20,6 +20,7 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import { addressToUrl, type BrowserManager, type Screencast } from './browser.js';
+import type { Blocker } from './turnControl.js';
 
 /** The live-view input this host takes: `patch.browser_view.input` and `.drive` at any time. */
 export const BROWSER_VIEW_INPUT_VERSION = 2;
@@ -70,6 +71,8 @@ export interface BrowserHandoffOptions {
   /** How often a waiting hand-off is announced again. */
   stateRepeatMs?: number;
   now?: () => number;
+  /** Where a blocking hand-off registers as something the chat's turn is parked on. */
+  blockers: { register(chatId: string, blocker: Blocker): () => void };
   /** A chat started or stopped waiting on a blocking hand-off (not a shared view). */
   onWaitingChange?: (chatId: string) => void;
 }
@@ -140,6 +143,8 @@ export class BrowserHandoff {
     reason: string;
     callbackPort?: number;
     timeoutMs?: number;
+    /** Aborts when the agent's tool call is gone: the hand-off is cancelled. */
+    signal?: AbortSignal;
   }): Promise<HandoffResult> {
     const { browser } = this.opts;
     const { chatId, tabId, reason } = args;
@@ -170,6 +175,17 @@ export class BrowserHandoff {
       lastStateAt: startedAt,
       settle,
     });
+    // The turn is parked on this until it settles: a stop, a message or the
+    // turn's end releases it through the turn control; so does the tool call going.
+    const unregister = this.opts.blockers.register(chatId, {
+      id: handoffId,
+      kind: 'handoff',
+      message: 'cancels',
+      release: () => settle('cancelled'),
+    });
+    const onGone = (): void => settle('cancelled');
+    if (args.signal?.aborted) onGone();
+    else args.signal?.addEventListener('abort', onGone, { once: true });
     this.emitState({ chatId, handoffId, tabId, reason, startedAt, status: 'waiting' });
     this.opts.onWaitingChange?.(chatId);
     this.touchStream(chatId, tabId);
@@ -191,6 +207,8 @@ export class BrowserHandoff {
       outcome = await Promise.race(racers);
     } finally {
       clearTimeout(timer);
+      args.signal?.removeEventListener('abort', onGone);
+      unregister();
       this.active.delete(handoffId);
       this.inputs.delete(handoffId);
       await relay?.dispose();
