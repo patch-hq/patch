@@ -33,6 +33,37 @@ function chatState(page: Page, state: string): Promise<void> {
   }, state);
 }
 
+/** A `chat.state` that still says the chat is paused on a limit that reset 20 minutes ago. */
+function parkedState(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    const store = (
+      window as unknown as {
+        __store: { getState: () => { applyEvent: (ev: Record<string, unknown>) => void } };
+      }
+    ).__store;
+    store.getState().applyEvent({
+      type: 'chat.state',
+      chatId: 'chat_limit_past_reset',
+      hostId: 'd1',
+      permissionMode: 'auto',
+      chatStatus: {
+        state: 'paused',
+        since: 0,
+        limit: {
+          accountId: 'default',
+          accountLabel: 'Default',
+          scope: 'session',
+          utilization: 1,
+          resetsAt: Date.now() - 20 * 60_000,
+          message: "Claude Code returned an error result: You've hit your monthly spend limit",
+          next: 'ask',
+        },
+      },
+      lastUpdated: Date.now(),
+    });
+  });
+}
+
 test.describe('the limit notice once the limit has reset', () => {
   test('says the turn has not run, rather than that the limit is back', async ({ page }) => {
     await page.goto(HARNESS);
@@ -76,10 +107,10 @@ test.describe('the limit notice once the limit has reset', () => {
   test('stands while the chat is still parked — time alone is not a signal', async ({ page }) => {
     await page.goto(HARNESS);
     await expect(page.getByTestId('rate-limit-bar')).toBeVisible();
-    // An errored chat is exactly the shape a limit nobody parked wears, and an
-    // idle one is the shape an armed pause wears. Neither may clear it.
-    await chatState(page, 'errored');
-    await chatState(page, 'idle');
+    // A chat state is the host's whole snapshot, so a frame that still says the
+    // chat is paused on its limit (as the host sends on every update while it is
+    // parked) keeps the notice, however long ago the reset was.
+    await parkedState(page);
     await page.waitForTimeout(1000);
     await expect(page.getByTestId('rate-limit-bar')).toBeVisible();
     await expect(page.getByTestId('rate-limit-send')).toBeVisible();
