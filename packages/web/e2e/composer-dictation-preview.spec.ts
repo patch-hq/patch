@@ -290,9 +290,10 @@ test.describe('composer dictation — live preview', () => {
     // The second pass REPLACES the first rather than appending to it — the
     // interim text is a fresh read of the whole prefix each time.
     await expect(input).toHaveValue('note: remind me to water the');
-    // Read-only while the words are still arriving, so a keystroke cannot
-    // land in the middle of a guess.
-    expect(await input.evaluate((el) => (el as HTMLTextAreaElement).readOnly)).toBe(true);
+    // Editable while the words are still arriving: a keystroke lands in the draft
+    // and the live words follow the caret. Only the wait for the final transcript
+    // locks the box.
+    expect(await input.evaluate((el) => (el as HTMLTextAreaElement).readOnly)).toBe(false);
 
     // Ending the dictation swaps the guess for the transcript, and the input
     // is editable again.
