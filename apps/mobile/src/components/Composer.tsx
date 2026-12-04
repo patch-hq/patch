@@ -921,6 +921,10 @@ export function Composer({
   // The live/interim transcript, shown inside the input while recording. Cleared the instant a dictation ends (commit or cancel) — the
   // committed text takes over `draft` instead.
   const [livePartial, setLivePartial] = React.useState('');
+  // The words shown so far, readable from callbacks that outlive a render: a
+  // failed dictation keeps them in the draft instead of dropping them.
+  const livePartialRef = React.useRef('');
+  livePartialRef.current = livePartial;
   // How far the input has scrolled, so the chip mirror drawn over it scrolls
   // with it — otherwise a message past the height cap shows its top forever.
   const [inputScrollY, setInputScrollY] = React.useState(0);
@@ -1074,9 +1078,17 @@ export function Composer({
       (message: string): void => {
         if (discardedRef.current) return;
         dictationRef.current = null;
+        // Words already shown are never discarded: they land in the draft.
+        const heard = livePartialRef.current.trim();
+        if (heard.length > 0) {
+          updateDraft((cur) => (cur.trim().length > 0 ? `${cur.trimEnd()} ${heard}` : heard));
+          sendAfterDictationRef.current = false;
+        }
         setMicState('idle');
         setLivePartial('');
-        useUiStore.getState().pushError(`voice: ${message}`);
+        useUiStore
+          .getState()
+          .pushError(`voice: ${message}${heard.length > 0 ? ' — kept what was heard' : ''}`);
       },
       (message: string): void => {
         // Preview or tidy-up only: the recording carries on and the words still land.
@@ -2283,6 +2295,9 @@ export function Composer({
             }
           >
             <ListeningRing active={micState === 'recording' || dictModeOn} color={colors.red} />
+            {micState === 'transcribing' ? (
+              <ActivityIndicator testID="dictation-waiting" size="small" color={colors.ink3} />
+            ) : null}
             <Mic
               size={FIELD_MIC_ICON_SIZE}
               strokeWidth={ICON_STROKE}
