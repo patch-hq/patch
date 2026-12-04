@@ -77,7 +77,38 @@ export async function preloadCallSounds(): Promise<void> {
   );
 }
 
+/**
+ * How long each one-off sound lasts, in ms (the bundled file's length; a test
+ * holds these to the files). Letting go of the call's audio route waits for
+ * the last one to finish: a cue still sounding as call audio after the route
+ * is released makes Android's Bluetooth service bring the headset's call link
+ * back up and keep it, so the headset's mic stays taken from other devices.
+ */
+export const CUE_MS: Readonly<Record<CallCue, number>> = {
+  connected: 500,
+  'passed-to-agent': 150,
+  reconnected: 500,
+  paused: 600,
+  ended: 750,
+  switched: 500,
+  failed: 300,
+};
+
+/** Slack for the player starting a little after the press. */
+const CUE_START_SLACK_MS = 250;
+
+/** When the last one-off sound started will have finished (epoch ms). */
+let quietAt = 0;
+
+/** Resolves once no one-off call sound is still playing. */
+export function callSoundsQuiet(): Promise<void> {
+  const wait = quietAt - Date.now();
+  if (wait <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, wait));
+}
+
 export async function playCallSound(cue: CallCue): Promise<void> {
+  quietAt = Math.max(quietAt, Date.now() + CUE_MS[cue] + CUE_START_SLACK_MS);
   try {
     await native().start(cue);
   } catch (e) {

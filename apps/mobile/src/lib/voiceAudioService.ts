@@ -12,6 +12,7 @@
 
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import type { AudioSessionMode } from '@patch/wire/audio';
+import { callSoundsQuiet } from './callSounds';
 
 /**
  * What the notification's buttons ask JS to do, and the headphones coming and
@@ -81,6 +82,7 @@ export async function startVoiceAudioService(
 ): Promise<void> {
   const m = getModule();
   if (!m) return;
+  serviceGen += 1;
   await m.start({ chatId, ...state });
 }
 
@@ -94,9 +96,20 @@ export async function updateVoiceAudioService(
   await m.update({ chatId, ...state });
 }
 
+/** Bumped by every start and stop, so a stop still waiting can tell a newer call has begun. */
+let serviceGen = 0;
+
+/**
+ * Stop the service, which releases the headset route, once the call's last
+ * sound (the hang-up tone) has finished: see `callSoundsQuiet`. A call started
+ * while it waits keeps its service.
+ */
 export async function stopVoiceAudioService(): Promise<void> {
   const m = getModule();
   if (!m) return;
+  const mine = ++serviceGen;
+  await callSoundsQuiet();
+  if (serviceGen !== mine) return;
   await m.stop();
 }
 
