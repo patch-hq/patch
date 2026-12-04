@@ -95,4 +95,47 @@ describe('turn-end lines on the chat screen', () => {
     status('idle', { lastEnd: { turnId: 't10', cause: 'completed' } });
     expect(lines(renderRN(<ChatDetailScreen />))).toEqual(['You stopped this.']);
   });
+
+  it('offers Continue on the newest stop, and it sends "Continue" as a message', () => {
+    status('idle', { lastEnd: { turnId: 't1', cause: 'stopped' } });
+    apply({
+      type: 'chat.stopped',
+      chatId: 'c1',
+      reason: 'user-stop',
+      turnId: 't1',
+      cause: 'stopped',
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    const btn = findAllHost(r.root, byTestId('turn-end-continue'));
+    expect(btn).toHaveLength(1);
+    actSync(() => btn[0]!.props.onPress());
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'chat.input', chatId: 'c1', message: 'Continue' }),
+    );
+  });
+
+  it('offers no Continue on an interruption, or on a stop that a later end replaced', () => {
+    status('idle', { lastEnd: { turnId: 't1', cause: 'interrupted' } });
+    apply({
+      type: 'chat.stopped',
+      chatId: 'c1',
+      reason: 'interrupted',
+      turnId: 't1',
+      cause: 'interrupted',
+    });
+    expect(
+      findAllHost(renderRN(<ChatDetailScreen />).root, byTestId('turn-end-continue')),
+    ).toHaveLength(0);
+    apply({
+      type: 'chat.stopped',
+      chatId: 'c1',
+      reason: 'user-stop',
+      turnId: 't2',
+      cause: 'stopped',
+    });
+    status('idle', { lastEnd: { turnId: 't3', cause: 'completed' } });
+    expect(
+      findAllHost(renderRN(<ChatDetailScreen />).root, byTestId('turn-end-continue')),
+    ).toHaveLength(0);
+  });
 });
