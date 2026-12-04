@@ -38,7 +38,7 @@ import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import type { SettingsResponse } from '../src/api/rest';
+import { api, type SettingsResponse } from '../src/api/rest';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { deliveryTracker } from '../src/lib/deliveryTracker';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -57,6 +57,7 @@ vi.mock('../src/lib/hookCheck', async (orig) => ({
 vi.mock('../src/api/rest', () => ({
   api: {
     skills: vi.fn().mockResolvedValue({ skills: [] }),
+    voiceTranscribe: vi.fn(),
     uploadAttachment: vi
       .fn()
       .mockImplementation((chatId: string, f: { name: string; mimeType: string }) =>
@@ -348,6 +349,32 @@ describe('Composer — send while dictating', () => {
     await flush();
     expect(submitSpy).not.toHaveBeenCalled();
     expect(useUiStore.getState().errors.at(-1)?.message).toBe('voice: no speech recognised');
+  });
+
+  it('a timed-out transcription keeps the recording and Retry lands the words', async () => {
+    const { factory, sessions } = makeDictationFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await actAsync(() => {
+      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
+    });
+    sessions[0]!.finish.mockResolvedValueOnce({
+      kind: 'failed',
+      uri: 'file:///c/dictation-1.wav',
+      reason: 'transcription timed out after 45s',
+    });
+    await actAsync(() => {
+      findHost(r.root, byLabel('Send message')).props['onPress']();
+    });
+    await flush();
+    expect(submitSpy).not.toHaveBeenCalled();
+    expect(useUiStore.getState().errors.at(-1)?.message).toContain('recording kept');
+    vi.mocked(api.voiceTranscribe).mockResolvedValueOnce({ ok: true, transcript: 'my question' });
+    await actAsync(() => {
+      findHost(r.root, byLabel('Retry transcription')).props['onPress']();
+    });
+    await flush();
+    expect(api.voiceTranscribe).toHaveBeenCalledWith('file:///c/dictation-1.wav');
+    expect(findHost(r.root, byType('TextInput')).props['value']).toContain('my question');
   });
 
   it('a failed transcription sends nothing and keeps the typed text', async () => {

@@ -297,7 +297,7 @@ describe('startDictation — live preview (best-effort, never affects the final 
 });
 
 describe('startDictation — a transcription that never answers', () => {
-  it('finish() rejects loudly after the timeout instead of hanging the composer on "Transcribing…"', async () => {
+  it('finish() reports failed with the kept clip after the timeout instead of hanging or losing the audio', async () => {
     vi.useFakeTimers();
     try {
       voiceTranscribeMock.mockReturnValueOnce(new Promise(() => undefined));
@@ -305,12 +305,14 @@ describe('startDictation — a transcription that never answers', () => {
       const handle = startDictation('c1', vi.fn(), vi.fn(), vi.fn());
       await flush();
       speak(400);
-      const settled = handle.finish(true).then(
-        () => 'resolved',
-        (e: Error) => e.message,
-      );
+      const settled = handle.finish(true);
       await vi.advanceTimersByTimeAsync(TRANSCRIBE_TIMEOUT_MS + 1);
-      expect(await settled).toMatch(/timed out/);
+      const outcome = await settled;
+      expect(outcome).toMatchObject({ kind: 'failed' });
+      if (outcome.kind === 'failed') {
+        expect(outcome.reason).toMatch(/timed out/);
+        expect(outcome.uri).toMatch(/dictation-.*\.wav$/);
+      }
     } finally {
       vi.useRealTimers();
     }
