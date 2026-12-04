@@ -67,6 +67,8 @@ class TelecomCall(
   private var control: CallControlScope? = null
   /** What the call should be doing; applied when the control scope arrives too. */
   private var wantActive = true
+  /** Whether Telecom has the call on hold; resume only asks Telecom when it does. */
+  private var onHold = false
   private var ended = false
   /** The call's mute as the app has it, to tell a system mute from an echo of ours. */
   @Volatile var muted: Boolean = false
@@ -102,11 +104,13 @@ class TelecomCall(
             Log.i(TAG, "system made the call active")
             stopWatchingHold()
             wantActive = true
+            onHold = false
             onEvent("unhold")
           },
           onSetInactive = {
             Log.i(TAG, "system put the call on hold")
             wantActive = false
+            onHold = true
             onEvent("hold")
             watchHold()
           },
@@ -147,6 +151,7 @@ class TelecomCall(
   fun hold() {
     if (heldBySystem != null) return // already held, and coming back when the other call ends
     wantActive = false
+    onHold = true
     scope.launch { apply("setInactive") }
   }
 
@@ -154,6 +159,9 @@ class TelecomCall(
   fun resume() {
     stopWatchingHold()
     wantActive = true
+    // The service calls this on every update; only a held call needs Telecom asked.
+    if (!onHold) return
+    onHold = false
     scope.launch { apply("setActive") }
   }
 

@@ -31,6 +31,10 @@ describe('the call is a Telecom call', () => {
     expect(telecom).toMatch(/fun resume\(\) \{\s+stopWatchingHold\(\)/);
   });
 
+  it('only asks Telecom to setActive when the call is on hold', () => {
+    expect(telecom).toMatch(/if \(!onHold\) return\s+onHold = false\s+scope\.launch \{ apply\("setActive"\) \}/);
+  });
+
   it('passes what the system does to the call back to JS', () => {
     for (const e of ['"stop"', '"hold"', '"unhold"', '"mute"']) expect(telecom).toContain(e);
   });
