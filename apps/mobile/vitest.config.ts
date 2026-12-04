@@ -18,6 +18,9 @@ import path from 'node:path';
 // Node — no device, no Metro, no jsdom (react-test-renderer is a custom
 // React renderer, not a DOM one).
 
+// Tests that format times assert UTC; forked workers inherit this.
+process.env.TZ = 'UTC';
+
 export default defineConfig({
   plugins: [
     {
