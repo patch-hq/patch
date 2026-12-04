@@ -286,7 +286,7 @@ describe('audio server — a hosted call to the Manager', () => {
     );
     const g = t.gemini[0]!;
     expect(g.toolNames()).toContain(SEND_TO_CHAT_TOOL_NAME);
-    expect(g.toolNames()).not.toContain(PASS_TO_AGENT_TOOL_NAME);
+    expect(g.toolNames()).toContain(PASS_TO_AGENT_TOOL_NAME);
 
     g.say({
       toolCall: { functionCalls: [{ id: 'f', name: FIND_CHATS_TOOL_NAME, args: { query: '' } }] },
@@ -320,8 +320,33 @@ describe('audio server — a hosted call to the Manager', () => {
     expect(g.clientTurns()[0]).toContain('Added ferns to the north bed.');
     // The send is the tool box, not a line: only the reply is a note.
     expect(t.managerNotes).toEqual(['<- "Garden planning": Added ferns to the north bed.']);
-    // The Manager's own agent never ran.
+    // A message to another chat does not go through the Manager's own agent.
     expect(t.agentTurns).toEqual([]);
+    call.ws.close();
+  });
+
+  test('a call to the Manager hands real work to the Manager agent the ordinary way', async () => {
+    const t = setup();
+    const s = await t.start();
+    const call = await openCall(s.port, 'mgr-handoff', MANAGER_CHAT_ID);
+    await until(() =>
+      expect(call.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+      ),
+    );
+    const g = t.gemini[0]!;
+    expect(g.toolNames()).toEqual(expect.arrayContaining(['check_status', 'switch_chat']));
+    expect(g.toolNames()).not.toContain('ask_agent');
+    g.say({
+      toolCall: {
+        functionCalls: [
+          { id: 'h', name: PASS_TO_AGENT_TOOL_NAME, args: { request: 'is the key set up' } },
+        ],
+      },
+    });
+    await until(() =>
+      expect(t.agentTurns).toEqual([{ chatId: MANAGER_CHAT_ID, message: 'is the key set up' }]),
+    );
     call.ws.close();
   });
 

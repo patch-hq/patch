@@ -373,9 +373,9 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     const tools = this.call
       .tools({
         provider: 'elevenlabs',
-        handoff: manager ? 'never' : (this.deps.handoff ?? 'auto'),
+        handoff: this.deps.handoff ?? 'auto',
         lookBack: true,
-        switchChat: !manager,
+        switchChat: true,
         ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
       })
       .map((t) => this.clientTool(t));

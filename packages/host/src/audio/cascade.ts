@@ -358,9 +358,9 @@ export class CascadeSession implements VoiceSessionLike {
     const manager = this.d.manager;
     this.tools = this.call.tools({
       provider: this.d.modelProvider,
-      handoff: manager ? 'never' : (this.d.handoff ?? 'auto'),
+      handoff: this.d.handoff ?? 'auto',
       lookBack: true,
-      switchChat: !manager,
+      switchChat: true,
       ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
     });
   }
