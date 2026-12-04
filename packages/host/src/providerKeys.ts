@@ -20,11 +20,17 @@ import { PROVIDER_KEYS, type ProviderKeyId } from '@patch/wire';
 
 export class ProviderKeyStore {
   private keys: Partial<Record<ProviderKeyId, string>> = {};
+  private workspace: string | undefined;
   private readonly listeners = new Set<() => void>();
 
   /** The account's key for `id`, or undefined when the account holds none. */
   get(id: ProviderKeyId): string | undefined {
     return this.keys[id];
+  }
+
+  /** The workspace an organisation-level Anthropic key's requests are made in, if one is set. */
+  anthropicWorkspace(): string | undefined {
+    return this.workspace;
   }
 
   has(id: ProviderKeyId): boolean {
@@ -40,12 +46,14 @@ export class ProviderKeyStore {
   }
 
   /** Replace the keys with the ones from a settings snapshot. */
-  replaceAll(next: Partial<Record<ProviderKeyId, string>>): void {
+  replaceAll(next: Partial<Record<ProviderKeyId, string>>, anthropicWorkspace?: string): void {
     const same =
       Object.keys(next).length === Object.keys(this.keys).length &&
-      (Object.keys(next) as ProviderKeyId[]).every((id) => this.keys[id] === next[id]);
+      (Object.keys(next) as ProviderKeyId[]).every((id) => this.keys[id] === next[id]) &&
+      anthropicWorkspace === this.workspace;
     if (same) return;
     this.keys = { ...next };
+    this.workspace = anthropicWorkspace;
     for (const fn of this.listeners) fn();
   }
 

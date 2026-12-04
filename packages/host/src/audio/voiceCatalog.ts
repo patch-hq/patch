@@ -9,6 +9,7 @@
 // sends `host.voice_catalog_refresh`. A failed read is reported with its
 // reason, never as an empty list.
 
+import { anthropicKeyHeaders } from '@patch/wire';
 import { chatModel, CascadeModelError } from './cascade-model.js';
 import { ProviderLimitError } from './providerLimits.js';
 import {
@@ -207,6 +208,7 @@ async function anthropicLocalModels(
   fetchImpl: CatalogFetch,
   key: string,
   base: string,
+  workspaceId: string | undefined,
 ): Promise<CatalogItem[]> {
   const ids: { id: string; label: string | undefined }[] = [];
   let after: string | undefined;
@@ -214,7 +216,7 @@ async function anthropicLocalModels(
     const body = (await getJson(
       fetchImpl,
       `${base}/v1/models?limit=1000${after ? `&after_id=${encodeURIComponent(after)}` : ''}`,
-      { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      anthropicKeyHeaders(key, workspaceId),
       'Anthropic model list failed',
     )) as {
       data?: { id?: string; display_name?: string }[];
@@ -332,6 +334,7 @@ export function callModelProbe(
   key: string,
   fetchImpl: CatalogFetch,
   endpoint?: string,
+  anthropicWorkspaceId?: string,
 ): LocalModelProbe {
   return async (provider, id) => {
     const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
@@ -341,6 +344,9 @@ export function callModelProbe(
       reasoningEffort: LOCAL_MODELS.find((m) => m.provider === provider && m.id === id)
         ?.reasoningEffort,
       apiKey: key,
+      ...(provider === 'anthropic' && anthropicWorkspaceId
+        ? { workspaceId: anthropicWorkspaceId }
+        : {}),
       fetchImpl: (endpoint === undefined
         ? fetchImpl
         : (url: string, init: RequestInit) =>
@@ -400,6 +406,8 @@ export async function readVoiceCatalog(
   opts: {
     fetchImpl?: CatalogFetch;
     endpoints?: Partial<CatalogEndpoints>;
+    /** The workspace an organisation-level Anthropic key works in. */
+    anthropicWorkspaceId?: string;
   } = {},
 ): Promise<Omit<VoiceCatalogEntry, 'at' | 'error'>> {
   const fetchImpl = opts.fetchImpl ?? (fetch as CatalogFetch);
@@ -412,7 +420,7 @@ export async function readVoiceCatalog(
     ...(await probeLocalModels(
       p,
       read.localModels ?? [],
-      callModelProbe(key, fetchImpl, opts.endpoints?.[p]),
+      callModelProbe(key, fetchImpl, opts.endpoints?.[p], opts.anthropicWorkspaceId),
     )),
   });
   if (provider === 'gemini') {
@@ -432,7 +440,9 @@ export async function readVoiceCatalog(
     return tried('groq', await groqModels(fetchImpl, key, base));
   }
   if (provider === 'anthropic') {
-    return tried('anthropic', { localModels: await anthropicLocalModels(fetchImpl, key, base) });
+    return tried('anthropic', {
+      localModels: await anthropicLocalModels(fetchImpl, key, base, opts.anthropicWorkspaceId),
+    });
   }
   return elevenLabsCatalog(fetchImpl, key, base);
 }
@@ -448,6 +458,7 @@ export class VoiceCatalogStore {
   constructor(
     private readonly opts: {
       key: (provider: CatalogProvider) => string | undefined;
+      anthropicWorkspace?: () => string | undefined;
       onChange: () => void;
       onError?: (provider: CatalogProvider, message: string) => void;
       fetchImpl?: CatalogFetch;
@@ -475,7 +486,9 @@ export class VoiceCatalogStore {
       return;
     }
     try {
+      const workspace = provider === 'anthropic' ? this.opts.anthropicWorkspace?.() : undefined;
       const read = await readVoiceCatalog(provider, key, {
+        ...(workspace ? { anthropicWorkspaceId: workspace } : {}),
         ...(this.opts.fetchImpl ? { fetchImpl: this.opts.fetchImpl } : {}),
         ...(this.opts.endpoints ? { endpoints: this.opts.endpoints } : {}),
       });

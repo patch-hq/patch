@@ -83,7 +83,7 @@ import {
   DEFAULT_WATCH_CHECK_IN_MINUTES,
   DEFAULT_WATCH_CHECK_IN_PROMPT,
 } from './watch-check-in-prompt.js';
-import { ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
+import { ANTHROPIC_WORKSPACE_ID, ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
 import { HostVoiceLimit } from './providerLimit.js';
 import { HostTtsVoices, TtsBackendId } from './tts.js';
 import { AutoJobSettings, AutoJobUsageRow, DEFAULT_AUTO_JOBS } from './autoJobs.js';
@@ -3351,6 +3351,12 @@ export const SharedSecrets = z
       })
       .strict(),
     /**
+     * The Anthropic workspace that requests with an organisation-level key
+     * (one not created inside a workspace) are made in, sent as
+     * `anthropic-workspace-id`. Absent when unset, so an older host is unaffected.
+     */
+    anthropicWorkspaceId: z.string().regex(ANTHROPIC_WORKSPACE_ID).optional(),
+    /**
      * Each model endpoint's key, by endpoint id (`modelEndpoints.ts`). Absent
      * when no endpoint has one, so a snapshot without keys is unchanged.
      */
@@ -3408,6 +3414,8 @@ export const SharedSecretsSummary = z
           id: ProviderKeyId,
           set: z.boolean(),
           last4: z.string().min(1).max(4).optional(),
+          /** Anthropic only: the workspace set for an organisation-level key. Not a secret. */
+          workspaceId: z.string().regex(ANTHROPIC_WORKSPACE_ID).optional(),
           /** Latest live check of the saved key; absent until one has run. */
           check: ProviderKeyCheck.optional(),
         })

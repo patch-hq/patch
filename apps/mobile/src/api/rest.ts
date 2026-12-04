@@ -1174,6 +1174,11 @@ export const api = {
       method: 'PUT',
       body: { value },
     }),
+  setAnthropicWorkspace: (workspaceId: string | null) =>
+    request<SharedState>('/api/providers/keys/anthropic/workspace', {
+      method: 'PUT',
+      body: { workspaceId },
+    }),
   revokeProviderKey: (keyId: ProviderKeyId) =>
     request<SharedState>(`/api/providers/keys/${encodeURIComponent(keyId)}`, {
       method: 'DELETE',

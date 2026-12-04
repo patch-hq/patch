@@ -8,14 +8,14 @@
 // and says nothing about the key. No retries, no guessing: what the provider
 // answered is what is reported.
 
-import type { ProviderKeyCheck, ProviderKeyId } from '@patch/wire';
+import { anthropicKeyHeaders, type ProviderKeyCheck, type ProviderKeyId } from '@patch/wire';
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 interface Probe {
   feature: string;
   url: string;
-  headers: (key: string) => Record<string, string>;
+  headers: (key: string, workspaceId?: string) => Record<string, string>;
   /** Defaults to GET. A POST probe sends an empty body so nothing is spent. */
   method?: 'GET' | 'POST';
   /**
@@ -43,7 +43,7 @@ export const PROBES: Record<ProviderKeyId, Probe[]> = {
     {
       feature: 'Claude voice models',
       url: 'https://api.anthropic.com/v1/models?limit=1',
-      headers: (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' }),
+      headers: anthropicKeyHeaders,
     },
   ],
   groq: [
@@ -102,7 +102,7 @@ export const PROBES: Record<ProviderKeyId, Probe[]> = {
 
 type ProbeResult =
   | { kind: 'ok' }
-  | { kind: 'rejected'; message: string }
+  | { kind: 'rejected'; message: string; needsWorkspace?: true }
   | { kind: 'missing_permission'; message: string }
   | { kind: 'unreachable'; message: string };
 
@@ -130,12 +130,23 @@ function providerError(body: string): string {
   return text.slice(0, 300);
 }
 
-async function runProbe(fetchFn: FetchLike, probe: Probe, key: string): Promise<ProbeResult> {
+/** Anthropic's answer to an organisation-level key sent without `anthropic-workspace-id`. */
+const NEEDS_WORKSPACE = /anthropic-workspace-id/;
+
+export const NEEDS_WORKSPACE_MESSAGE =
+  'This key belongs to your whole Anthropic organisation rather than one workspace, so Anthropic needs to be told which workspace to use. Enter the workspace ID (Claude Console → Settings → Workspaces), or replace it with a key created inside a workspace.';
+
+async function runProbe(
+  fetchFn: FetchLike,
+  probe: Probe,
+  key: string,
+  workspaceId: string | undefined,
+): Promise<ProbeResult> {
   let res: Response;
   try {
     res = await fetchFn(probe.url, {
       method: probe.method ?? 'GET',
-      headers: probe.headers(key),
+      headers: probe.headers(key, workspaceId),
       signal: AbortSignal.timeout(10_000),
     });
   } catch (err) {
@@ -152,12 +163,12 @@ async function runProbe(fetchFn: FetchLike, probe: Probe, key: string): Promise<
       return { kind: 'missing_permission', message: `HTTP ${res.status}` };
     }
     if (res.status === 400) {
-      // Providers answer 401/403 for a bad key. A 400 on a real key is an
-      // account problem (no credit, organisation disabled), not a bad key.
-      return {
-        kind: 'rejected',
-        message: `The provider answered HTTP 400, which points to an account problem (e.g. no credit, organisation disabled) rather than a bad key${suffix}`,
-      };
+      // Providers answer 401/403 for a bad key; a 400 is the provider refusing
+      // the request for a reason of its own, which its message names.
+      if (NEEDS_WORKSPACE.test(detail)) {
+        return { kind: 'rejected', message: NEEDS_WORKSPACE_MESSAGE, needsWorkspace: true };
+      }
+      return { kind: 'rejected', message: `The provider refused the request (HTTP 400)${suffix}` };
     }
     return {
       kind: 'rejected',
@@ -173,16 +184,20 @@ export async function checkProviderKey(
   key: string,
   fetchFn: FetchLike = fetch,
   now: () => Date = () => new Date(),
+  /** Anthropic only: the workspace an organisation-level key works in. */
+  workspaceId?: string,
 ): Promise<ProviderKeyCheck> {
   const probes = PROBES[id];
-  const results = await Promise.all(probes.map((p) => runProbe(fetchFn, p, key)));
+  const results = await Promise.all(probes.map((p) => runProbe(fetchFn, p, key, workspaceId)));
   const checkedAt = now().toISOString();
   const works = probes.filter((_, i) => results[i]!.kind === 'ok').map((p) => p.feature);
   const lacks = probes
     .filter((_, i) => results[i]!.kind === 'missing_permission')
     .map((p) => p.feature);
   const unreachable = results.find((r) => r.kind === 'unreachable');
-  const rejected = results.find((r) => r.kind === 'rejected');
+  const rejected = results.find(
+    (r): r is Extract<ProbeResult, { kind: 'rejected' }> => r.kind === 'rejected',
+  );
 
   if (works.length > 0 && lacks.length > 0) {
     return { status: 'limited', features: works, missing: lacks, checkedAt };
@@ -192,7 +207,8 @@ export async function checkProviderKey(
     return {
       status: 'rejected',
       features: [],
-      message: (rejected as { message: string }).message,
+      message: rejected.message,
+      ...(rejected.needsWorkspace ? { needsWorkspace: true as const } : {}),
       checkedAt,
     };
   }

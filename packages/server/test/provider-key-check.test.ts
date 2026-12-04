@@ -25,6 +25,7 @@ describe('checkProviderKey', () => {
     expect(c).toMatchObject({ status: 'ok', features: ['Claude voice models'] });
     expect(headers['x-api-key']).toBe(KEY);
     expect(headers['anthropic-version']).toBe('2023-06-01');
+    expect(headers['anthropic-workspace-id']).toBeUndefined();
   });
 
   it('reports a refused key as rejected', async () => {
@@ -33,7 +34,7 @@ describe('checkProviderKey', () => {
     expect(c.message).toContain('401');
   });
 
-  it('includes the provider error and words a 400 as an account problem', async () => {
+  it('shows the provider error for a 400 without calling the key bad', async () => {
     const body = '{"error":{"message":"Your credit balance is too low"}}';
     const c = await checkProviderKey(
       'anthropic',
@@ -41,9 +42,38 @@ describe('checkProviderKey', () => {
       reply({ 'api.anthropic.com': { status: 400, body } }),
     );
     expect(c.status).toBe('rejected');
-    expect(c.message).toContain('account problem');
-    expect(c.message).toContain('Your credit balance is too low');
-    expect(c.message).not.toContain('refused this key');
+    expect(c.message).toBe(
+      'The provider refused the request (HTTP 400): Your credit balance is too low',
+    );
+    expect(c.needsWorkspace).toBeUndefined();
+  });
+
+  it('asks for a workspace when an organisation-level Anthropic key has none', async () => {
+    const body =
+      '{"type":"error","error":{"type":"invalid_request_error","message":"This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use."}}';
+    const c = await checkProviderKey(
+      'anthropic',
+      KEY,
+      reply({ 'api.anthropic.com': { status: 400, body } }),
+    );
+    expect(c).toMatchObject({ status: 'rejected', needsWorkspace: true });
+    expect(c.message).toContain('workspace ID');
+  });
+
+  it('sends the workspace id with an Anthropic key when one is set', async () => {
+    let headers: Record<string, string> = {};
+    const c = await checkProviderKey(
+      'anthropic',
+      KEY,
+      async (_url, init) => {
+        headers = init.headers as Record<string, string>;
+        return new Response('{}', { status: 200 });
+      },
+      undefined,
+      'wrkspc_01abc',
+    );
+    expect(c.status).toBe('ok');
+    expect(headers['anthropic-workspace-id']).toBe('wrkspc_01abc');
   });
 
   it('keeps 401 as a refused key and shows the provider error', async () => {

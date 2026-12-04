@@ -1103,6 +1103,12 @@ has a key for, and the one thing a person does is add the key.
   same sentence the host refuses with.
 - Set takes a value of at least 16 characters with no whitespace (a pasted
   value is trimmed); anything else is refused as `invalid_value`.
+- An Anthropic key created outside any workspace belongs to the whole
+  organisation, and Anthropic refuses its requests (HTTP 400) unless each names
+  a workspace. The check reports this as `needsWorkspace`, and Settings then
+  asks for the workspace ID (`PUT /api/providers/keys/anthropic/workspace`,
+  `wrkspc_…`, or null to clear). The ID is shared with the key and sent as
+  `anthropic-workspace-id` on every Anthropic request; revoking the key clears it.
 - Patch never asks a person to set an environment variable, and an agent relaying a refusal never does either. Every message that reaches a surface names the key ("no Deepgram key is set") and Settings → Connected services as where to add it. `test/no-env-var-prompts.test.ts` fails on any credential variable name in a message.
 - A missing key never stops a host. Voice refuses the surface's sessions
   (`voice_key_missing`), and a transcription on a missing Groq key fails naming

@@ -970,6 +970,45 @@ describe('shared settings routes', () => {
     }
   });
 
+  it('sets, shows and clears the Anthropic workspace, and drops it with the key', async () => {
+    const { built, auth } = await boot();
+    const put = (workspaceId: string | null) =>
+      built.app.inject({
+        method: 'PUT',
+        url: '/api/providers/keys/anthropic/workspace',
+        headers: auth,
+        payload: { workspaceId },
+      });
+    const anthropic = (body: { secrets: { providerKeys: { id: string }[] } }) =>
+      body.secrets.providerKeys.find((k) => k.id === 'anthropic');
+    try {
+      expect((await put('wrkspc_01abc')).statusCode).toBe(404);
+      await built.app.inject({
+        method: 'PUT',
+        url: '/api/providers/keys/anthropic',
+        headers: auth,
+        payload: { value: GROQ },
+      });
+      const bad = await put('Default');
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json().error).toBe('invalid_value');
+      const set = await put(' wrkspc_01abc ');
+      expect(set.statusCode).toBe(200);
+      expect(anthropic(set.json())).toMatchObject({ workspaceId: 'wrkspc_01abc' });
+      const cleared = await put(null);
+      expect(anthropic(cleared.json())).not.toHaveProperty('workspaceId');
+      await put('wrkspc_01abc');
+      const revoked = await built.app.inject({
+        method: 'DELETE',
+        url: '/api/providers/keys/anthropic',
+        headers: auth,
+      });
+      expect(anthropic(revoked.json())).toEqual({ id: 'anthropic', set: false });
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('adds, reorders, disconnects and removes Claude accounts', async () => {
     const { built, auth } = await boot();
     try {
