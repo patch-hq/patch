@@ -4293,6 +4293,8 @@ export class Daemon {
    */
   browserHandoff(args: {
     chatId: string;
+    /** The side branch whose turn made the call; absent for the main track. */
+    branchId?: string;
     tabId: string;
     reason: string;
     callbackPort?: number;

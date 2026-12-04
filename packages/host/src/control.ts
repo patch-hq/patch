@@ -623,6 +623,7 @@ const BrowserOpenBody = z
 const BrowserHandoffBody = z
   .object({
     chatId: z.string().min(1),
+    branchId: z.string().min(1).optional(),
     tabId: z.string().min(1),
     reason: z.string().min(1),
     callbackPort: z.number().int().min(1).max(65535).optional(),
@@ -2870,7 +2871,8 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
             message: 'share cannot be combined with callbackPort or timeoutSeconds',
           });
         }
-        const shared = await opts.daemon!.browserShare(rest);
+        const { branchId: _branch, ...sharing } = rest;
+        const shared = await opts.daemon!.browserShare(sharing);
         return { ok: true, ...shared };
       }
       // The agent's tool call is this request: when its connection goes (the MCP

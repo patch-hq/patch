@@ -1378,6 +1378,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
     async ({ tabId, reason, callbackPort, timeoutSeconds, share }) => {
       const body: Record<string, unknown> = { chatId: callerChatId, tabId, reason };
+      if (callerBranchId !== undefined) body['branchId'] = callerBranchId;
       if (share !== undefined) body['share'] = share;
       if (callbackPort !== undefined) body['callbackPort'] = callbackPort;
       if (timeoutSeconds !== undefined) body['timeoutSeconds'] = timeoutSeconds;
