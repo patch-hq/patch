@@ -37,6 +37,7 @@ import {
   AttachmentChatNotFoundError,
 } from '../../../host/src/chatRunner.js';
 import { createMetaStore } from '../../../host/src/meta.js';
+import type { BrowserManager } from '../../../host/src/browser.js';
 import {
   createMockSdkBackend,
   type MockSdkBackend,
@@ -113,6 +114,11 @@ export interface HarnessOptions {
    * (refuse a turn with a limit, hold one open). The mock stays the only mock.
    */
   wrapSdk?: (mock: MockSdkBackend) => SdkBackend;
+  /**
+   * The main host's browser, in place of the real Chromium (which on a Mac takes
+   * over the screen). Only for tests of what the host does around a hand-off.
+   */
+  browser?: BrowserManager;
 }
 
 export interface E2EHarness {
@@ -279,6 +285,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       emit,
       logger: silent,
       generateTitle: wrappedTitle,
+      ...(opts.browser && id === hostId ? { browser: opts.browser } : {}),
     });
     hostDaemon.hydrate();
 
@@ -583,6 +590,10 @@ async function handleServerEvent(
         return;
       case 'chat.stop_request':
         await daemon.stopChat(event.chatId);
+        return;
+      case 'chat.promote_request':
+        // As the real host does (host/src/index.ts): interrupt so the server's queue hands over now.
+        await daemon.promoteInput(event.chatId);
         return;
       case 'chat.unqueue_request':
         daemon.unqueueInput(event.chatId, event.localId);
