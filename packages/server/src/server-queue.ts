@@ -27,7 +27,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
-import { hostBusy } from './chat-status.js';
+import { hostBusy, takesMessage } from './chat-status.js';
 
 interface QueueItem {
   localId: string;
@@ -246,9 +246,9 @@ export class ServerQueue {
     if (host !== undefined) this.hostFactsChanged(chatId, host);
   }
 
-  /** A question is open on the chat: the turn is blocked in it and cannot pull. */
+  /** The turn is parked on something a message settles (a question, a hand-off): it cannot pull, and the message goes to the host. */
   private asking(chatId: string): boolean {
-    return this.deps.chats.factsOf(chatId)?.host.requests.some((r) => r.question) === true;
+    return this.deps.chats.factsOf(chatId)?.host.requests.some(takesMessage) === true;
   }
 
   /**
