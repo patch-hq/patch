@@ -7,6 +7,7 @@ import pino from 'pino';
 import {
   createManagerVoiceTools,
   ACKNOWLEDGEMENT_RULE,
+  MANAGER_QUICK_TOOLS,
   managerHostedInstruction,
   type ManagerVoiceHostDeps,
 } from '../src/audio/managerVoice.js';
@@ -74,7 +75,6 @@ function makeHost(overrides: Partial<ManagerVoiceHostDeps> = {}) {
       peekChat: async () => ({}),
     }),
     archiveChat: vi.fn(async () => undefined),
-    askAgent: vi.fn(async () => undefined),
     timers: vi.fn(async () => 'ok'),
     screens: vi.fn(async () => 'ok'),
     recordNote: (line) => notes.push(line),
@@ -306,12 +306,13 @@ describe('isManagerCall', () => {
 });
 
 describe('prompts', () => {
-  test('the Manager instruction names its tools and never the hand-off tool', () => {
+  test('the Manager instruction names its tools, real work going through the ordinary hand-off', () => {
     const text = managerHostedInstruction();
     expect(text).toContain(SEND_TO_CHAT_TOOL_NAME);
     expect(text).toContain(FIND_CHATS_TOOL_NAME);
     expect(text).toContain(CHAT_STATUS_TOOL_NAME);
-    expect(text).not.toContain(PASS_TO_AGENT_TOOL_NAME);
+    expect(text).toContain(PASS_TO_AGENT_TOOL_NAME);
+    expect(text).not.toContain('ask_agent');
     expect(text).toContain('arrives as a message');
     expect(text).toMatch(/only a receipt[^.]*say nothing/i);
   });
@@ -344,11 +345,12 @@ describe('prompts', () => {
 });
 
 describe('quick tools (a Manager call acts directly)', () => {
-  test('ask_agent hands the request to the Manager agent and returns at once', async () => {
-    const { deps, tools } = makeHost();
-    const out = await tools.quick('ask_agent', { request: 'research heat pumps' });
-    expect(deps.askAgent).toHaveBeenCalledWith('research heat pumps');
-    expect(out).toContain('Passed to the agent');
+  test('there is no ask_agent: real work goes through the ordinary hand-off', async () => {
+    const { tools } = makeHost();
+    expect(MANAGER_QUICK_TOOLS.map((t) => t.name)).not.toContain('ask_agent');
+    await expect(tools.quick('ask_agent', { request: 'research heat pumps' })).rejects.toThrow(
+      'no tool called ask_agent',
+    );
   });
 
   test('an unknown tool is refused', async () => {

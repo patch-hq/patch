@@ -6173,7 +6173,11 @@ export class Daemon {
    */
   private recordHandoff(chatId: string, window: number): { note: string; carried: number } {
     const name = chatId === SPECIAL_THREAD_IDS.manager ? 'Manager' : 'Speakers';
-    const recent = this.recordMessages(chatId).slice(-window);
+    // What this turn's Voice conversation note already gives the agent is not quoted twice.
+    const inVoiceNote = this.voiceNoteSeqs.get(chatId);
+    const recent = this.recordMessages(chatId)
+      .filter((m) => !inVoiceNote?.has(m.seq))
+      .slice(-window);
     const lines = recent.map(
       (m) =>
         `${m.role === 'user' ? 'User' : name}: ${m.content.length > MANAGER_HANDOVER_MESSAGE_CHARS ? `${m.content.slice(0, MANAGER_HANDOVER_MESSAGE_CHARS)}…` : m.content}`,
@@ -8832,6 +8836,12 @@ export class Daemon {
   >();
 
   /**
+   * The spoken messages the current turn's `Voice conversation` note carries, so a
+   * fresh Manager session's `Handoff` note on the same turn does not quote them again.
+   */
+  private readonly voiceNoteSeqs = new Map<string, Set<number>>();
+
+  /**
    * Write one spoken message into a chat's timeline as an ordinary
    * `chat.message`, with no agent turn: a fast-voice exchange the agent never
    * ran for. Returns the seq it landed on; a reply that is still being spoken
@@ -9158,8 +9168,12 @@ export class Daemon {
 
   private consumeVoiceExchanges(chatId: string): string {
     const owed = this.pendingVoiceExchanges.get(chatId);
-    if (!owed || owed.length === 0) return '';
+    if (!owed || owed.length === 0) {
+      this.voiceNoteSeqs.delete(chatId);
+      return '';
+    }
     this.pendingVoiceExchanges.delete(chatId);
+    this.voiceNoteSeqs.set(chatId, new Set(owed.map((m) => m.seq)));
     const lines = owed.map((m) => `${m.role === 'user' ? 'User' : 'Voice'}: ${m.text}`);
     return noteBlock(
       'Voice conversation',

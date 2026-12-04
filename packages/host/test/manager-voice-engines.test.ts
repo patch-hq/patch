@@ -1,5 +1,5 @@
 // spec/07 § A call to the Manager — each hosted engine on a Manager call: it
-// declares the manager tools in place of pass_to_agent, runs them against
+// declares every call's tools plus the manager tools, runs them against
 // the host, and a chat's reply reaches the voice. Every provider socket is an
 // in-memory fake; nothing here spends.
 
@@ -172,23 +172,25 @@ async function openGemini(
 }
 
 describe('Gemini Live on a Manager call', () => {
-  test('declares the manager tools and the Manager instruction, not pass_to_agent', async () => {
+  test('declares every call’s tools plus the manager tools, and the Manager instruction', async () => {
     const { manager } = fakeManager();
     const { ws } = await openGemini(manager);
     const setup = ws.json()[0]!['setup'];
     const names = setup.tools[0].functionDeclarations.map((d: { name: string }) => d.name);
     expect(names).toEqual([
       ...MANAGER_QUICK_TOOLS.map((t) => t.name),
+      PASS_TO_AGENT_TOOL_NAME,
+      'check_status',
       LOOK_BACK_TOOL_NAME,
       FIND_CHATS_TOOL_NAME,
       LIST_OPEN_CHATS_TOOL_NAME,
       CHAT_STATUS_TOOL_NAME,
       SEND_TO_CHAT_TOOL_NAME,
       'end_call',
+      'switch_chat',
     ]);
     const text = setup.systemInstruction.parts[0].text as string;
     expect(text).toContain('You are the Manager');
-    expect(text).not.toContain(PASS_TO_AGENT_TOOL_NAME);
   });
 
   test('a non-Manager session keeps the voice agent tools', async () => {
@@ -231,7 +233,7 @@ describe('Gemini Live on a Manager call', () => {
       chat: 'garden',
       message: 'use ferns',
     });
-    // The Manager's own agent is not in the loop.
+    // A message to another chat does not go through the Manager's own agent.
     expect(passed).toHaveLength(0);
     expect(ws.toolResponses()[0]).toMatchObject({ id: 's1', name: SEND_TO_CHAT_TOOL_NAME });
     expect(ws.toolResponses()[0]!['response'].result).toBe('sent');
@@ -426,12 +428,15 @@ describe('OpenAI Realtime on a Manager call', () => {
     const session = ws.ofType('session.update')[0]!['session'];
     expect(session.tools.map((t: { name: string }) => t.name)).toEqual([
       ...MANAGER_QUICK_TOOLS.map((t) => t.name),
+      PASS_TO_AGENT_TOOL_NAME,
+      'check_status',
       LOOK_BACK_TOOL_NAME,
       FIND_CHATS_TOOL_NAME,
       LIST_OPEN_CHATS_TOOL_NAME,
       CHAT_STATUS_TOOL_NAME,
       SEND_TO_CHAT_TOOL_NAME,
       'end_call',
+      'switch_chat',
     ]);
     expect(session.instructions).toContain('You are the Manager');
     ws.serverSend({
@@ -548,12 +553,15 @@ describe('ElevenLabs Agents on a Manager call', () => {
     const tools = rest.filter((r) => r.path === '/v1/convai/tools');
     expect(tools.map((t) => t.body.tool_config.name)).toEqual([
       ...MANAGER_QUICK_TOOLS.map((t) => t.name),
+      PASS_TO_AGENT_TOOL_NAME,
+      'check_status',
       LOOK_BACK_TOOL_NAME,
       FIND_CHATS_TOOL_NAME,
       LIST_OPEN_CHATS_TOOL_NAME,
       CHAT_STATUS_TOOL_NAME,
       SEND_TO_CHAT_TOOL_NAME,
       'end_call',
+      'switch_chat',
     ]);
     const send = tools.find((t) => t.body.tool_config.name === SEND_TO_CHAT_TOOL_NAME)!;
     expect(Object.keys(send.body.tool_config.parameters.properties)).toEqual(['chat', 'message']);

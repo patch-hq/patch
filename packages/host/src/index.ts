@@ -4950,14 +4950,6 @@ async function startHost(
         throw new Error(`The Patch server refused to archive the chat (status ${ans.status}).`);
       }
     },
-    askAgent: async (request) => {
-      await daemon.submitInput({
-        chatId: MANAGER_CHAT_ID,
-        message: request,
-        localId: `manager-voice-agent-${Date.now()}`,
-        origin: 'machine',
-      });
-    },
     recordNote: (line) => {
       try {
         daemon.recordCallNote(MANAGER_CHAT_ID, line);
