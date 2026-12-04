@@ -21,6 +21,17 @@ describe('systemMessageSummary', () => {
     );
     expect(systemMessageSummary('Bus tracker finished.', 'machine')).toBe('Bus tracker finished.');
   });
+  it('labels the Done and Reject presses instead of showing them as typed', () => {
+    expect(
+      systemMessageSummary(
+        'The user says they have done this: plug the drive in. Check it has taken effect, then continue.',
+        'machine',
+      ),
+    ).toMatch(/^Marked done — plug the drive in/);
+    expect(systemMessageSummary('Rejected: plug the drive in', 'machine')).toBe(
+      'Rejected — plug the drive in',
+    );
+  });
   it('keeps a Pad delivery line as is', () => {
     expect(systemMessageSummary('[Pad] The user sent 2 changes\nbody', 'job')).toBe(
       '[Pad] The user sent 2 changes',

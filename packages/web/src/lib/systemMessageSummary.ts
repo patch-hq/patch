@@ -36,6 +36,9 @@ export function systemMessageSummary(content: string, kind: 'machine' | 'job'): 
   if (text.startsWith('[wake]')) return labelled('Woke itself', afterTag(text, '[wake]'));
   if (text.startsWith('[watch]')) return labelled('Watch update', afterTag(text, '[watch]'));
   if (text.startsWith('[todo]')) return labelled('Next todo', afterTag(text, '[todo]'));
+  if (text.startsWith('The user says they have done this:'))
+    return labelled('Marked done', text.slice('The user says they have done this:'.length));
+  if (text.startsWith('Rejected: ')) return labelled('Rejected', text.slice('Rejected: '.length));
   const pad = /^\[Pad\][^\n]*/.exec(text)?.[0];
   if (pad) return pad;
   // Finished chats reaching the Manager (spec/06 § Finished chats): the line

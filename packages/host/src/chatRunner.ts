@@ -5658,6 +5658,8 @@ export class Daemon {
           ? `Rejected: ${task}`
           : `The user says they have done this: ${task}. Check it has taken effect, then continue.`,
         localId: randomUUID(),
+        // Patch wrote this line about the person's Done press; they did not type it.
+        origin: 'machine',
       });
     }
     if (restore === null) return;
