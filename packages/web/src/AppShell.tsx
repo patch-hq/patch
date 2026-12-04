@@ -40,6 +40,7 @@ import { ShortcutCheatSheet } from './components/ShortcutCheatSheet.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { TimeZoneOffer } from './components/TimeZoneOffer.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
+import { installSecureInputGuard } from './lib/secureInputGuard.js';
 import { SpeechSetupModal } from './components/SpeechSetupModal.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { PromptModal } from './components/PromptModal.js';
@@ -151,6 +152,7 @@ export function AppShell(): JSX.Element {
   }, [navigate]);
   // Optional component downloads and agent CLI installs on any host show in the bell (spec/09).
   useEffect(() => startComponentTaskSync(), []);
+  useEffect(() => installSecureInputGuard(), []);
   useEffect(() => startBackendTaskSync(), []);
   const location = useLocation();
   // A chat the new-chat screen created and the user left empty is deleted
