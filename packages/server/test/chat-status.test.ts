@@ -504,6 +504,19 @@ describe('deriveStatus: what the turn is parked on and how the last one ended', 
     if (!('messageEffect' in expected)) expect(status).not.toHaveProperty('messageEffect');
   });
 
+  test('a hand-off states its short label as the message; an approval or question states none', () => {
+    const labelled = { ...req('handoff', 'cancels'), label: 'Sign in to Cloudflare' };
+    expect(deriveStatus(facts({ turns: [turn], requests: [labelled] }))).toMatchObject({
+      waitingOn: 'handoff',
+      message: 'Sign in to Cloudflare',
+    });
+    expect(
+      deriveStatus(facts({ turns: [turn], requests: [req('handoff', 'cancels')] })),
+    ).not.toHaveProperty('message');
+    const q = { ...req('question', 'answers'), label: 'ignored' };
+    expect(deriveStatus(facts({ turns: [turn], requests: [q] }))).not.toHaveProperty('message');
+  });
+
   test('a declared question after the turn ended is a question a message answers', () => {
     expect(deriveStatus(facts({ declaredQuestion: true }))).toMatchObject({
       waitingOn: 'question',

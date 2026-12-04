@@ -178,6 +178,7 @@ export function deriveStatus(
 export function waitingOn(host: HostFacts): {
   waitingOn: 'permission' | 'question' | 'handoff';
   messageEffect?: 'answers' | 'cancels';
+  message?: string;
 } | null {
   const kindOf = (r: HostFacts['requests'][number]) =>
     r.kind ?? (r.question ? 'question' : 'permission');
@@ -185,7 +186,11 @@ export function waitingOn(host: HostFacts): {
   const top = [...host.requests].sort((a, b) => rank[kindOf(a)] - rank[kindOf(b)])[0];
   if (top) {
     const effect = top.message ?? (top.kind === undefined && top.question ? 'answers' : undefined);
-    return { waitingOn: kindOf(top), ...(effect ? { messageEffect: effect } : {}) };
+    return {
+      waitingOn: kindOf(top),
+      ...(effect ? { messageEffect: effect } : {}),
+      ...(kindOf(top) === 'handoff' && top.label ? { message: top.label } : {}),
+    };
   }
   if (host.declaredQuestion) return { waitingOn: 'question', messageEffect: 'answers' };
   return null;

@@ -48,6 +48,8 @@ export interface Blocker {
   kind: BlockerKind;
   /** Set for a blocker the user's message settles; absent for one only its own control settles. */
   message?: MessageEffect;
+  /** A short, user-facing line for what the turn is parked on (a hand-off's reason, cut short). */
+  label?: string;
   /**
    * It stays open when its turn ends on its own: an approval or a question
    * left open after the turn is a chat waiting on the person (spec/12). A
