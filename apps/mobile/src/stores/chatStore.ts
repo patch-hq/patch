@@ -462,6 +462,11 @@ interface ChatState {
   /** Older entries remain on the server above what this chat shows (spec/05 § Loading). */
   historyMore: Record<string, boolean>;
   setHistoryMore(chatId: string, more: boolean): void;
+  /** Turn ends a history page states, each drawn after the entry at its `seq`; ones already held are kept. */
+  noteHistoryTurnEnds(
+    chatId: string,
+    ends: ReadonlyArray<{ turnId: string; cause: TurnEndCause; seq: number }>,
+  ): void;
   /** The reader loaded `by` older entries: keep them (see lib/chatWindow). */
   growWindow(chatId: string, by: number): void;
   /** An older page is on its way for this chat. */
@@ -2291,6 +2296,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   growWindow(chatId, by) {
     growChatWindow(chatId, by);
+  },
+
+  noteHistoryTurnEnds(chatId, ends) {
+    const held = get().turnEnds[chatId] ?? [];
+    const fresh = ends.filter(
+      (e) => turnEndLine(e.cause) !== null && !held.some((m) => m.turnId === e.turnId),
+    );
+    if (fresh.length === 0) return;
+    set((st) => ({
+      turnEnds: {
+        ...st.turnEnds,
+        [chatId]: [
+          ...held,
+          ...fresh.map((e) => ({ turnId: e.turnId, cause: e.cause, anchor: { seq: e.seq } })),
+        ],
+      },
+    }));
   },
 
   setHistoryMore(chatId, serverMore) {

@@ -827,6 +827,7 @@ export class WsHub {
         through: page.through,
         pending,
         queued: this.deps.queueTracker?.snapshot(ask.chatId) ?? [],
+        turnEnds: page.turnEnds,
       }),
     );
     for (const d of this.delegates.get(ask.chatId)?.values() ?? []) {

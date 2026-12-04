@@ -17,6 +17,22 @@ beforeEach(() => {
   s.applyEvent({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 2, delta: 'Reading' });
 });
 
+describe('noteHistoryTurnEnds (a reloaded chat)', () => {
+  it('draws every earlier stop at its own entry, once, and skips turns with no line', () => {
+    const s = useChatStore.getState();
+    s.noteHistoryTurnEnds('c1', [
+      { turnId: 't1', cause: 'stopped', seq: 1 },
+      { turnId: 't2', cause: 'interrupted', seq: 2 },
+      { turnId: 't3', cause: 'completed', seq: 2 },
+    ]);
+    s.noteHistoryTurnEnds('c1', [{ turnId: 't1', cause: 'stopped', seq: 1 }]);
+    expect(ends()).toEqual([
+      { turnId: 't1', cause: 'stopped', anchor: { seq: 1 } },
+      { turnId: 't2', cause: 'interrupted', anchor: { seq: 2 } },
+    ]);
+  });
+});
+
 describe('chat.stopped', () => {
   it('notes the stop by its turn and settles the streaming reply', () => {
     useChatStore.getState().applyEvent({
