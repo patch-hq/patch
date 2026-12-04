@@ -161,3 +161,36 @@ describe('voiceAudioService — Android, module present', () => {
     expect(stop).toHaveBeenCalled();
   });
 });
+
+describe('voiceAudioService — stopping waits for the last call sound', () => {
+  it('stops only after the hang-up tone, and not at all if a new call started meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      Platform.OS = 'android';
+      const stop = vi.fn(async () => undefined);
+      const start = vi.fn(async () => undefined);
+      NativeModules['PatchVoiceAudioService'] = { start, stop, update: vi.fn() };
+      NativeModules['PatchCallSounds'] = { start: vi.fn(async () => undefined) };
+      const { playCallSound } = await import('../src/lib/callSounds');
+      const { stopVoiceAudioService, startVoiceAudioService } =
+        await import('../src/lib/voiceAudioService');
+      await playCallSound('ended');
+      const stopping = stopVoiceAudioService();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(600);
+      await stopping;
+      expect(stop).toHaveBeenCalledTimes(1);
+
+      await playCallSound('ended');
+      const stale = stopVoiceAudioService();
+      await startVoiceAudioService('chat', NOTIF_STATE);
+      await vi.advanceTimersByTimeAsync(1100);
+      await stale;
+      expect(stop).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      delete NativeModules['PatchCallSounds'];
+    }
+  });
+});
