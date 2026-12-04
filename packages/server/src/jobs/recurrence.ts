@@ -98,14 +98,67 @@ export class InvalidRecurrenceError extends Error {
  * `cron.validate()` guard covers for cron.
  */
 export function nextOccurrence(rrule: string, timezone: string, after: Date): Date | null {
+  // `rrule`'s own `tzid` support reads the machine's local zone, so the same rule
+  // gave different instants on a server whose TZ was not UTC. Enumerate in
+  // "floating" time instead — the wall clock in `timezone`, carried as a UTC
+  // date, which `rrule` handles identically everywhere — and turn each wall-clock
+  // result back into an instant here.
+  const afterFloating = toFloating(after, timezone);
   let rule: InstanceType<typeof RRule>;
   try {
     const opts = RRule.parseString(rrule);
-    rule = new RRule({ ...opts, dtstart: anchorFor(opts, after), tzid: timezone });
+    if (opts.until) opts.until = toFloating(opts.until, timezone);
+    rule = new RRule({ ...opts, dtstart: anchorFor(opts, afterFloating) });
   } catch (err) {
     throw new InvalidRecurrenceError(rrule, (err as Error).message);
   }
-  return rule.after(after, false);
+  // More than one wall-clock result can map to an instant not after `after` (the
+  // repeated hour when clocks go back), so keep walking until one is.
+  let cursor = afterFloating;
+  for (let i = 0; i < 4; i += 1) {
+    const floating = rule.after(cursor, false);
+    if (floating === null) return null;
+    const instant = fromFloating(floating, timezone);
+    if (instant.getTime() > after.getTime()) return instant;
+    cursor = floating;
+  }
+  return null;
+}
+
+/** `timezone`'s offset from UTC (ms, east positive) at the given instant. */
+function zoneOffsetMs(instant: Date, timezone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  }).formatToParts(instant);
+  const get = (type: string): number => Number(parts.find((p) => p.type === type)?.value);
+  const wall = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour'),
+    get('minute'),
+    get('second'),
+  );
+  return wall - Math.floor(instant.getTime() / 1000) * 1000;
+}
+
+/** The wall clock in `timezone` at `instant`, as a UTC date. */
+function toFloating(instant: Date, timezone: string): Date {
+  return new Date(instant.getTime() + zoneOffsetMs(instant, timezone));
+}
+
+/** The instant at which `timezone`'s wall clock reads `floating` (a UTC date). */
+function fromFloating(floating: Date, timezone: string): Date {
+  const first = floating.getTime() - zoneOffsetMs(floating, timezone);
+  const second = floating.getTime() - zoneOffsetMs(new Date(first), timezone);
+  return new Date(second);
 }
 
 export interface RecurrenceSchedulerOptions {
