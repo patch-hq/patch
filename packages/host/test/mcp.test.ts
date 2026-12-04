@@ -126,14 +126,14 @@ describe('runPatchToolsServerStdio', () => {
     const host = createServer((req, res) => {
       seen.push(`${req.method ?? ''} ${req.url ?? ''}`);
       res.setHeader('content-type', 'application/json');
-      res.end('{}');
+      res.end(req.url === '/internal/browser/tabs' ? '{"tabs":[]}' : '{}');
     });
     await new Promise<void>((resolve) => host.listen(socketPath, resolve));
     process.env['PATCH_DAEMON_SOCKET'] = socketPath;
     try {
       await runPatchToolsServerStdio();
       expect(startSpy).toHaveBeenCalledTimes(1);
-      expect(seen).toEqual(['GET /internal/tool-prompts']);
+      expect(seen).toEqual(['GET /internal/tool-prompts', 'GET /internal/browser/tabs']);
     } finally {
       await new Promise<void>((resolve) => host.close(() => resolve()));
       rmSync(home, { recursive: true, force: true });
