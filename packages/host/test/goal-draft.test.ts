@@ -10,6 +10,13 @@ describe('sanitizeGoal', () => {
   it('is null for an empty reply', () => {
     expect(sanitizeGoal('  \n ')).toBeNull();
   });
+  it('rejects a refusal instead of using it as the goal', () => {
+    expect(
+      sanitizeGoal('I cannot provide a goal because there is no conversation to work from.'),
+    ).toBeNull();
+    expect(sanitizeGoal("I'm sorry, but I can't write a goal.")).toBeNull();
+    expect(sanitizeGoal('Install the fix and tell the user it works')).not.toBeNull();
+  });
   it('caps a runaway reply', () => {
     expect(sanitizeGoal('x'.repeat(1000))!.length).toBeLessThanOrEqual(400);
   });
