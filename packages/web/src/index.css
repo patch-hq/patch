@@ -8556,7 +8556,7 @@ button.view-file-download {
   }
 }
 
-/* The original code/message kept under a humanised sentence (`lib/errorCopy.ts`),
+/* The original code/message kept under a humanised sentence (`@patch/wire` error-copy),
    wherever one is shown. Collapsed by default: the sentence is what is read. */
 .error-detail > summary {
   cursor: pointer;

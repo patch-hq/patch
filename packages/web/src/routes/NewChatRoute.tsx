@@ -141,7 +141,7 @@ function findSpawnRejection(chatId: string): SpawnRejection | null {
  * string: the host's message is written for whoever wrote the host
  * ("…so it has no last-used model; name a model on the spawn or connect the
  * backend credential on that host"), so the surface humanises off the code
- * and keeps that wording as the detail (`lib/errorCopy.ts`).
+ * and keeps that wording as the detail (`@patch/wire` error-copy).
  *
  * This used to run BEFORE the optimistic render and navigation, blocking both
  * on it — which meant every send waited out this whole window (chat.spawned
