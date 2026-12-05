@@ -718,7 +718,7 @@ function redrawOnStores(): void {
   useUiStore.subscribe((s, prev) => {
     if (s.errors === prev.errors) return;
     const last = s.errors[s.errors.length - 1];
-    if (last) showStatus(last.message);
+    if (last) showStatus(last.detail ? `${last.message}: ${last.detail}` : last.message);
   });
 }
 

@@ -882,7 +882,9 @@ test.describe('meeting mode — start', () => {
     });
     await page.goto('/app/dev-harness.html?chat=chat_tools');
     await page.getByTestId('meeting-btn').click();
-    await expect(page.getByText(/Could not start the meeting/)).toBeVisible();
+    const toast = page.getByTestId('toast');
+    await expect(toast).toContainText('Couldn’t start meeting');
+    await expect(toast.getByTestId('toast-detail')).toHaveText('Permission denied');
     expect(await sent(page, 'meeting.control_request')).toHaveLength(0);
   });
 });
