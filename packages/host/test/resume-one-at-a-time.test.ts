@@ -98,7 +98,7 @@ async function parkChats(n: number, opts: { admitTimeoutMs?: number } = {}) {
     nextAccountAfterExhausted: () => undefined,
     ...(opts.admitTimeoutMs !== undefined ? { resumeAdmitTimeoutMs: opts.admitTimeoutMs } : {}),
   });
-  daemon.setLimitBehaviour('other_account');
+  daemon.parks.setLimitBehaviour('other_account');
   const ids: string[] = [];
   for (let i = 0; i < n; i += 1) {
     const chatId = await daemon.spawnChat({ folder });
@@ -117,7 +117,7 @@ describe('resuming parked turns', () => {
     const { daemon, probe } = await parkChats(8);
     probe.limited = false;
 
-    expect(daemon.resumeAllRateLimited()).toBe(8);
+    expect(daemon.parks.releaseAll()).toBe(8);
     // Staggered: the line has started only the first when the release returns.
     expect(probe.order).toEqual([]);
     // Wait for the line to drain rather than guess how long eight staggered turns
@@ -136,7 +136,7 @@ describe('resuming parked turns', () => {
     probe.limited = false;
 
     const t0 = Date.now();
-    expect(daemon.resumeAllRateLimited()).toBe(6);
+    expect(daemon.parks.releaseAll()).toBe(6);
     for (let i = 0; i < 200 && probe.order.length < 6; i++) await settle(10);
 
     // Every owed turn has started, in order, though the first is still running.
@@ -155,7 +155,7 @@ describe('resuming parked turns', () => {
     probe.limited = false;
     let finish!: () => void;
     probe.silentTurn = { prompt: 'turn-0', release: new Promise<void>((r) => (finish = r)) };
-    daemon.resumeAllRateLimited();
+    daemon.parks.releaseAll();
     await settle(400);
     expect(probe.order).toEqual(['turn-0', 'turn-1', 'turn-2']);
     finish();
@@ -167,7 +167,7 @@ describe('resuming parked turns', () => {
     const { daemon, probe, ids } = await parkChats(6);
 
     // The provider is STILL refusing: only the first is tried.
-    daemon.resumeAllRateLimited();
+    daemon.parks.releaseAll();
     await settle();
     expect(probe.order).toEqual(['turn-0']);
     expect(probe.completed).toHaveLength(0);
@@ -180,7 +180,7 @@ describe('resuming parked turns', () => {
     // Credit returns, the line carries on from the FRONT, in order.
     probe.limited = false;
     probe.order.length = 0;
-    daemon.resumeAllRateLimited();
+    daemon.parks.releaseAll();
     await settle(800);
 
     expect(probe.order).toEqual(Array.from({ length: 6 }, (_, i) => `turn-${i}`));
@@ -233,7 +233,7 @@ describe('a turn resumed onto a session with no transcript', () => {
       generateChatId: () => 'chat-dead',
       nextAccountAfterExhausted: () => undefined,
     });
-    daemon.setLimitBehaviour('other_account');
+    daemon.parks.setLimitBehaviour('other_account');
     return { daemon, folder, seen, mode };
   };
 
@@ -246,7 +246,7 @@ describe('a turn resumed onto a session with no transcript', () => {
     mode.limited = false;
     seen.length = 0;
 
-    daemon.resumeAllRateLimited();
+    daemon.parks.releaseAll();
     await settle();
 
     // The resume tried `sess-dead` and was told there is no such conversation.
@@ -303,14 +303,14 @@ describe('a chat that never answered anything', () => {
       generateChatId: () => 'chat-husk',
       nextAccountAfterExhausted: () => undefined,
     });
-    daemon.setLimitBehaviour('other_account');
+    daemon.parks.setLimitBehaviour('other_account');
     const chatId = await daemon.spawnChat({ folder });
     // Its first and only turn dies on the limit: a user prompt in the log, no answer.
     await daemon.sendInput({ chatId, message: 'the prompt', localId: 'l1' });
     limited = false;
     runs.length = 0;
 
-    daemon.resumeAllRateLimited();
+    daemon.parks.releaseAll();
     await settle();
 
     expect(runs).toEqual([{ resume: undefined, reseed: false }]);

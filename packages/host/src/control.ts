@@ -1419,7 +1419,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
     const state = opts.daemon.chatState.resolve(req.params.id);
     if (!state) return reply.code(404).send({ error: 'not found' });
-    const resumed = opts.daemon.resumeRateLimitedNow(state.chatId);
+    const resumed = opts.daemon.parks.resumeNow(state.chatId);
     return { ok: true, resumed };
   });
 

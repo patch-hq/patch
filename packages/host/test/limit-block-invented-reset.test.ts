@@ -57,7 +57,7 @@ function setup(opts: { err: () => Error; accountResetsAt?: number }) {
       ...(opts.accountResetsAt !== undefined ? { resetsAt: opts.accountResetsAt } : {}),
     }),
   });
-  daemon.setLimitBehaviour('other_account');
+  daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder };
 }
 

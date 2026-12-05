@@ -53,7 +53,7 @@ function setup(script: (n: number) => 'hang' | 'carry-on', autoResume = false) {
     generateChatId: () => 'chat-1',
     limitStallGraceMs: GRACE,
   });
-  daemon.setLimitBehaviour(autoResume ? 'other_account' : 'switch_provider');
+  daemon.parks.setLimitBehaviour(autoResume ? 'other_account' : 'switch_provider');
   return { daemon, events, folder, runs };
 }
 

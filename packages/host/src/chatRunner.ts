@@ -38,10 +38,8 @@ import {
   modelSupportsEffort,
   ChatErrorCode,
   heldMessageExpiredText,
-  DEFAULT_LIMIT_BEHAVIOUR,
   DEFAULT_AUTO_JOBS,
   isAnthropicApiKey,
-  type LimitBehaviour,
 } from '@patch/wire';
 import type {
   WireEvent,
@@ -54,7 +52,6 @@ import type {
   ChatToolResultEvent,
   ChatProviderContextEvent,
   ChatNoteEvent,
-  LimitNext,
   ChatStoppedEvent,
   AutoJobSettings,
   TurnOrigin,
@@ -65,14 +62,12 @@ import type {
   NativeRef,
   StoppedBy,
   TurnOutcome,
-  TurnLimit,
   McpServerConfig,
   EffortLevel,
 } from '@patch/wire';
 
 import { type MetaStore, ChatMeta, type UnreadableChat } from './meta.js';
 import {
-  PermissionModeDowngradedError,
   sdkCredential,
   type BedrockRun,
   type ExtraMcpServer,
@@ -149,12 +144,10 @@ import {
 } from '@patch/wire';
 import { modelHasCapability, patchToolsOmittedFor, type ProviderCapability } from '@patch/wire';
 import { ChatPermissionMode } from './permissionMode.js';
-import { isAccountExhausted, parseLimitResetsAt } from './accountFailover.js';
 import { isModelOutput, setLiveRunPermissionMode, TurnFailedError } from './sdkBackend.js';
-import type { LimitFacts } from './sdkBackend.js';
-import { isOverloadedError, limitFailureMessage, statedLimitOf } from './limitFailure.js';
-import { classifyFailure, isSessionAbort, backoffMs as overloadBackoffMs } from './errorClass.js';
-import { describeTurnFailure } from './failureCopy.js';
+import { AccountRoute } from './chat/accountRoute.js';
+import { ParkRegistry } from './chat/park.js';
+import { FailureHandler } from './chat/failure.js';
 import {} from './docSidecar.js';
 import type { AccountStrategy, ChatInputEvent, ChatInputSource } from '@patch/wire';
 import { BrowserService } from './browserService.js';
@@ -487,10 +480,7 @@ export interface HostOptions {
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
   /** Test hook: clock. */
   now?: () => number;
-  /**
-   * How long the resume line waits for a released turn's first model output
-   * before letting the next chat start anyway (`drainResumeBacklog`). 30 s by default.
-   */
+  /** How long the resume line waits for a released turn's first model output before the next chat starts anyway. 30 s by default. */
   resumeAdmitTimeoutMs?: number;
   /** Test hook: id generator. */
   generateChatId?: () => string;
@@ -771,22 +761,9 @@ export interface SpawnChatOptions {
   spawnedByChatId?: string;
 }
 
-/**
- * Backoff ladder for retrying a turn that died on a generic SDK error, in ms.
- * Its length IS the retry ceiling.
- */
-const SDK_RETRY_BACKOFF_MS = [10_000, 30_000, 90_000];
-/**
- * A delegated child has a parent waiting on it and nobody watching it, so it
- * keeps retrying through a long host-wide fault (out of memory kills claude
- * with exit 137 for minutes at a time) instead of giving up inside two.
- */
 const DELEGATE_ORPHAN_SWEEP_MS = 60_000;
 const DELEGATE_IDLE_NOTICE_MS = 30 * 60_000;
 const DELEGATE_ACTIVITY_REFRESH_MS = 15_000;
-const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_800_000, 3_600_000];
-/** A credit wait longer than this, or with no known end, is reported as an error row. */
-const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
 
 /** How often a turn held for a sleeping host asks whether it has woken. */
 const WAKE_POLL_MS = 15_000;
@@ -956,7 +933,6 @@ import { RepeatFailureGuard, type RepeatTrip } from './repeatFailureGuard.js';
  * 200 cap. Enforced here as the single source of truth.
  */
 export const HISTORY_PAGE_HARD_CAP = 200;
-
 
 /**
  * What a `chat.input` frame asks the runner to do. One place, so a message that
@@ -1399,7 +1375,6 @@ export class Daemon {
   >();
 
   constructor(options: HostOptions) {
-    this.resumeAdmitTimeoutMs = options.resumeAdmitTimeoutMs ?? 30_000;
     this.opts = {
       ...options,
       now: options.now ?? (() => Date.now()),
@@ -1470,6 +1445,49 @@ export class Daemon {
       now: () => this.opts.now(),
       emitState: (chatId) => this.emitState(chatId),
     };
+    this.parks = new ParkRegistry({
+      ...core,
+      owed: this.owed,
+      accounts: this.accounts,
+      isRunning: (chatId) => this.runs.has(chatId),
+      isDelegate: (chatId) => this.delegates.isDelegate(chatId),
+      onRetryScheduled: (chatId, errMsg) => this.delegates.onRetryScheduled(chatId, errMsg),
+      forgetRefusal: (chatId) => this.refused.delete(chatId),
+      refuseVisibly: (chatId, sending) => this.refuseVisibly(chatId, sending),
+      persistPendingTurn: (chatId) => this.persistPendingTurn(chatId),
+      hostOutOfCredit: (chatId) => this.opts.hostOutOfCredit?.(chatId),
+      resumeAdmitTimeoutMs: options.resumeAdmitTimeoutMs ?? 30_000,
+    });
+    this.failures = new FailureHandler({
+      ...core,
+      owed: this.owed,
+      accounts: this.accounts,
+      parks: this.parks,
+      accountLimitInfo: options.accountLimitInfo,
+      accountRouting: options.accountRouting,
+      nextAccountAfterExhausted: options.nextAccountAfterExhausted,
+      hostOutOfCredit: (chatId) => this.opts.hostOutOfCredit?.(chatId),
+      stopStated: (chatId) => this.turnControl.stated(chatId) !== undefined,
+      sleptThrough: (errMsg, since) => {
+        this.opts.sleepWatch?.check();
+        return /went to sleep/i.test(errMsg) || this.opts.sleepWatch?.sleptSince(since) === true;
+      },
+      reportHistoryFailure: (chatId, failure, causeSeq) =>
+        this.reportHistoryFailure(chatId, failure as HistoryWriteError, causeSeq),
+      credentialRejected: (chatId, errMsg) =>
+        this.credentialRejectionOf(chatId, errMsg) !== undefined,
+      emitCredentialRejected: (chatId, errMsg, causeSeq) =>
+        this.emitCredentialRejected(chatId, errMsg, causeSeq),
+      retireLostSession: (chatId) => {
+        // A hydrated chat is pinned to RESUME-only (F1 guard); with no session id that would reject every
+        // future turn, so the recovery turn must be treated as a legitimate first turn (spec/04 line 46).
+        this.hydratedFromDisk.delete(chatId);
+        this.specialThread.retireSession(chatId, {
+          why: 'the provider could not resume its session',
+        });
+      },
+      failoverRerunFailed: (chatId) => this.snooze.wakeIfComplete(chatId),
+    });
     this.delegates = new Delegates({
       ...core,
       owed: this.owed,
@@ -1492,9 +1510,9 @@ export class Daemon {
       hasRun: (chatId) => this.runs.has(chatId),
       turnRunning: (chatId) => this.turnControl.isRunning(chatId),
       hasScheduledWork: (chatId) => this.pending.hasScheduledWork(chatId),
-      retryArmed: (chatId) => this.sdkRetryTimers.has(chatId),
+      retryArmed: (chatId) => this.parks.retryArmed(chatId),
       accountOf: (chatId) => {
-        const ranOn = this.runningOnAccount.get(chatId);
+        const ranOn = this.accounts.ranOn.get(chatId);
         return ranOn === undefined
           ? undefined
           : (this.opts.accountLabel?.(this.chatState.get(chatId)?.model, ranOn) ?? ranOn);
@@ -1613,7 +1631,7 @@ export class Daemon {
       owed: this.owed,
       wake: this.wake,
       watch: this.watch,
-      runningOnAccount: this.runningOnAccount,
+      runningOnAccount: this.accounts.ranOn,
       waitingForWakeSince: this.waitingForWakeSince,
       now: () => this.opts.now(),
       aggregateActivity: (chatId) => this.aggregateActivity(chatId),
@@ -1631,8 +1649,8 @@ export class Daemon {
       owed: this.owed,
       toolsInFlight: this.toolsInFlight,
       refused: this.refused,
-      runningOnAccount: this.runningOnAccount,
-      limitBehaviour: () => this.limitBehaviour,
+      runningOnAccount: this.accounts.ranOn,
+      limitBehaviour: () => this.parks.limitBehaviour,
       send: (event) => this.opts.emit(event),
     });
     this.browser = new BrowserService(
@@ -1705,7 +1723,7 @@ export class Daemon {
             .list(chatId)
             .filter((rec) => rec.status === 'running')
             .forEach((rec) => this.watch.stop(chatId, rec.taskId)),
-        (chatId) => this.clearRetryState(chatId),
+        (chatId) => this.parks.clear(chatId),
         (chatId) => this.goals.stop(chatId),
         (chatId) => {
           this.owed.unpark(chatId);
@@ -1750,6 +1768,9 @@ export class Daemon {
     }
   }
 
+  readonly parks: ParkRegistry;
+  private readonly failures: FailureHandler;
+  readonly accounts = new AccountRoute();
   readonly delegates: Delegates;
   readonly branches: BranchGraph;
   readonly specialThread: SpecialThread;
@@ -1793,356 +1814,12 @@ export class Daemon {
   /** Spots an agent re-running the same failing tool call (repeatFailureGuard.ts). */
   private readonly repeatFailures = new RepeatFailureGuard();
 
-  /**
-   * Per-chat auto-resume timers: when a turn fails with a rate limit error and
-   * `autoResumeRateLimit` is on, the host parks the user message here and fires
-   * it again once the limit resets (or after a 60s backoff). Cleared when the
-   * timer fires, is cancelled, or the host shuts down.
-   */
-  private readonly rateLimitTimers = new KeyedTimers();
-
-  /**
-   * What a turn does after it pauses on a temporary limit (spec/10 § When an
-   * account hits a limit). The shared `limitBehaviour`, set by
-   * `setLimitBehaviour`; read in the runQuery catch block.
-   */
-  private limitBehaviour: LimitBehaviour = DEFAULT_LIMIT_BEHAVIOUR;
   /** Settings → Chats: which automatic AI jobs run at all (spec/02 § Automatic AI jobs). */
   private autoJobs: AutoJobSettings = { ...DEFAULT_AUTO_JOBS };
-
-  /** Toggle auto-resume and emit updated `host.host` if available. */
-  /**
-   * Every chat parked waiting for a limit to reset, run again NOW.
-   *
-   * Called when an account is added or reconnected: the thing they were waiting
-   * for has been overtaken by a person putting credit in, and "these
-   * conversations should continue once I put a new key in" is the whole point of
-   * holding a second account.
-   *
-   * Cancels the pending reset timer first — otherwise the turn would run here
-   * AND again when the timer fires, delivering it twice. Returns how many were
-   * resumed so the caller can log a number rather than an intention.
-   */
-  /**
-   * The id a re-sent parked turn travels under. A FRESH one, every time.
-   *
-   * This is load-bearing, and it is not obvious. `sendInput` keeps a permanent
-   * per-chat set of every localId it has ever accepted (`seenLocalIds`) and
-   * silently re-acks — without running — anything it has seen before. That
-   * guard exists for ONE thing: a surface blindly redelivering a message it
-   * never got an ack for (spec/12 § Guaranteed input delivery).
-   *
-   * A parked turn's localId is by definition already in that set — the turn was
-   * accepted under it, ran, and failed. Re-sending it under its own id
-   * therefore did not resume the chat at all: it took the duplicate branch,
-   * logged "duplicate localId, re-acked without re-running", and the turn was
-   * dropped. Every in-process resume path did this, so the parked half of the
-   * credit machinery was a no-op end to end — which is exactly the reported
-   * symptom, a chat that never picks back up while the errored ones (which have
-   * always minted a fresh id, see `offerErroredOnExhaustedAccount`) do.
-   *
-   * Nothing is lost by re-identifying it. The surface drops its optimistic
-   * localId the moment the turn's `chat.message` lands, which happens BEFORE
-   * the SDK query that later failed (see the note on `userMessageSeq`), so by
-   * the time a park can happen no client is still holding that id.
-   *
-   * The RESTART path keeps the original id: the host's own sends (`own`) skip the
-   * duplicate guard, and a surface reconnecting across the restart may still be
-   * holding the id, which the guard answers.
-   */
-  private resumeLocalId(kind: 'manual' | 'acct' | 'rl', chatId: string): string {
-    return `${kind}-resume-${chatId}-${this.opts.now()}`;
-  }
-
-  /**
-   * Run ONE parked chat's turn now, abandoning the wait.
-   *
-   * The owed turn is re-sent through `sendInput` like any other, so it resolves
-   * an account afresh — which is the point, since the reason to press this is
-   * usually that the account situation has changed. Returns false when the chat
-   * owes nothing, so the caller can say nothing happened rather than imply it
-   * did.
-   */
-  resumeRateLimitedNow(chatId: string): boolean {
-    // A limit nobody parked a timer for is offered the same control (spec/12):
-    // auto-resume decides whether a TIMER was set, not whether the turn is still
-    // owed. The owed turn is the park, which a restart brings back from disk.
-    const pending = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
-    if (!pending && !this.rateLimitTimers.has(chatId)) {
-      // Nobody presses this button at a chat that is not showing a pause, so a
-      // press with nothing parked means the SURFACE's copy of the pause has
-      // outlived the host's. Say so with a fresh state, rather than returning in
-      // silence: a control that does nothing, visibly, is indistinguishable
-      // from a broken one.
-      this.emitState(chatId);
-      this.opts.logger.info({ chatId }, 'resume-now with nothing parked — nothing to resume');
-      return false;
-    }
-    this.rateLimitTimers.clear(chatId);
-    this.refused.delete(chatId);
-    this.owed.unpark(chatId);
-    // The account that ran out is eligible again for this attempt: the user is
-    // asserting the situation changed, and the alternative — refusing to try
-    // the only account there is — is how this gets stuck.
-    this.failoverTriedAccounts.delete(chatId);
-    this.anyAccountChats.add(chatId);
-    // Before the re-send, not after it and not only on the empty path: a
-    // `sendInput` that re-acks a duplicate localId emits no state, and the pause
-    // is over either way.
-    if (pending) this.holdAsRetrying(chatId);
-    else this.emitState(chatId);
-    if (!pending) return true;
-    const state = this.chatState.get(chatId);
-    this.events.notice(chatId, 'Retrying now');
-    this.refuseVisibly(
-      chatId,
-      this.owed.settle(chatId, {
-        refused: true,
-        prompt: pending.message,
-        localId: this.resumeLocalId('manual', chatId),
-        ...(pending.retryOfSeq !== undefined ? { anchorSeq: pending.retryOfSeq } : {}),
-        // Waiting out a limit does not change whose turn it was (spec/09).
-        ...(state?.turnOrigin === 'machine' ? { origin: 'machine' as const } : {}),
-      }),
-    );
-    return true;
-  }
-
-  /**
-   * Parked chats waiting for their turn to be released, in the order they were
-   * parked. Resume is STAGGERED (`drainResumeBacklog`): a limit reset that
-   * released every parked chat in the same tick started dozens of turns at once
-   * on a box that runs a few, and each one died on its first call (15:00, 12 Oct).
-   * The next is admitted once the one in front has got past the provider's
-   * limit check, never once its whole turn has finished: agent turns run for
-   * tens of minutes, and six chats released at 20:30 ran one after another
-   * until 22:10 on an account with credit the whole time (20 Nov).
-   */
-  private readonly resumeBacklog: Array<{
-    chatId: string;
-    /** Starts the owed turn and resolves when the chat's turn has settled. */
-    start: () => Promise<void> | undefined;
-  }> = [];
-  private resumeDraining = false;
-  /**
-   * Released chats waiting to be told the provider accepted their turn: the
-   * first model output of the turn, or its end. The resume line admits the next
-   * chat on it (`drainResumeBacklog`).
-   */
-  private readonly resumeAdmits = new Map<string, () => void>();
-  /** How long the line waits for the head's first model output before admitting the next anyway. */
-  private readonly resumeAdmitTimeoutMs: number;
-  /** Put a chat's owed turn at the back of the resume line, once. */
-  private enqueueResume(chatId: string, start: () => Promise<void> | undefined): void {
-    if (!this.resumeBacklog.some((e) => e.chatId === chatId)) {
-      this.resumeBacklog.push({ chatId, start });
-    }
-    // Also when it was already in line: that is how a held line is restarted.
-    void this.drainResumeBacklog();
-  }
-
-  /**
-   * Release the owed turns one by one, staggered. The next is admitted once the
-   * one in front has got past the provider's limit check: its turn produced
-   * model output (the provider accepted it), or ended, or a short while passed
-   * with no refusal. Never when it was refused again: a chat that is parked
-   * again, or blocked on credit, means the provider is still refusing, and
-   * releasing the next chat would only feed it to the same wall. The line then
-   * HOLDS — nothing is dropped, every chat stays parked on disk — and the next
-   * credit event, reset timer or manual resume carries on from the front.
-   */
-  private async drainResumeBacklog(): Promise<void> {
-    if (this.resumeDraining) return;
-    this.resumeDraining = true;
-    try {
-      while (this.resumeBacklog.length > 0) {
-        const head = this.resumeBacklog.shift()!;
-        let timer: NodeJS.Timeout | undefined;
-        const admitted = new Promise<void>((resolve) => {
-          this.resumeAdmits.set(head.chatId, resolve);
-          timer = setTimeout(resolve, this.resumeAdmitTimeoutMs);
-        });
-        let settled: Promise<void> | undefined;
-        try {
-          settled = head.start();
-        } catch (err) {
-          this.opts.logger.error({ err, chatId: head.chatId }, 'resume: turn failed to start');
-        }
-        await Promise.race([
-          admitted,
-          (settled ?? Promise.resolve()).catch((err: unknown) =>
-            this.events.backgroundFailure(head.chatId, 'resume: turn failed to start', err),
-          ),
-        ]);
-        clearTimeout(timer);
-        this.resumeAdmits.delete(head.chatId);
-        if (this.owed.parkedOnCredit(head.chatId)) {
-          this.resumeBacklog.unshift(head);
-          this.opts.logger.warn(
-            { chatId: head.chatId, waiting: this.resumeBacklog.length },
-            'resume: the first turn in line was refused by the provider again — holding the rest',
-          );
-          return;
-        }
-      }
-    } finally {
-      this.resumeDraining = false;
-    }
-  }
-
-  /** The provider accepted this chat's released turn, or the turn is over: let the line move. */
-  private admitResume(chatId: string): void {
-    const admit = this.resumeAdmits.get(chatId);
-    if (!admit) return;
-    this.resumeAdmits.delete(chatId);
-    admit();
-  }
-
-  /**
-   * The pause is lifted and its turn is about to start: until it does the chat
-   * is owed work, never idle (decision 34), so it says it is retrying.
-   */
-  private holdAsRetrying(chatId: string): void {
-    this.owed.markRetrying(chatId);
-    this.emitState(chatId);
-  }
-
-  /** Lift one parked chat's pause and re-send its owed turn. */
-  private releaseParkedChat(chatId: string, kind: 'acct' | 'rl'): Promise<void> | undefined {
-    const pending = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
-    if (!pending) return undefined;
-    this.rateLimitTimers.clear(chatId);
-    this.owed.unpark(chatId);
-    // Every account is eligible again for this attempt when credit came back
-    // somewhere: the set of keys this chat already tried is a record of the
-    // situation that has just ended.
-    if (kind === 'acct') this.failoverTriedAccounts.delete(chatId);
-    // The pause is lifted here, and a `sendInput` that takes the
-    // duplicate-localId branch emits no state, so the bubble would survive the
-    // thing it is describing.
-    this.holdAsRetrying(chatId);
-    this.events.notice(chatId, 'Usage limit lifted, retrying');
-    const state = this.chatState.get(chatId);
-    return this.owed.settle(chatId, {
-      refused: true,
-      prompt: pending.message,
-      localId: this.resumeLocalId(kind, chatId),
-      ...(pending.retryOfSeq !== undefined ? { anchorSeq: pending.retryOfSeq } : {}),
-      // Waiting out a limit does not change whose turn it was (spec/09).
-      ...(state?.turnOrigin === 'machine' ? { origin: 'machine' as const } : {}),
-    });
-  }
-
-  /**
-   * Is a chat parked on credit with no reset timer armed and nothing running?
-   * After a restart that is every credit park, and nothing else wakes them.
-   */
-  hasOrphanedCreditParks(): boolean {
-    return this.owed
-      .creditParks()
-      .some((chatId) => !this.rateLimitTimers.has(chatId) && !this.runs.has(chatId));
-  }
-
-  /** Is any chat parked on credit, whether or not a reset timer is armed for it? */
-  hasCreditParks(): boolean {
-    return this.owed.creditParks().length > 0;
-  }
-
-  /**
-   * Credit is back somewhere: a stated reset passed, a key was added or signed
-   * in again, or a reading found credit. Each parked chat is released or not by
-   * what it is waiting for (spec/10 § Limits):
-   *
-   *   resume_at_reset, other_account   released: the owed turn runs on whichever
-   *                                    account it may use has credit now.
-   *   switch_provider                  not: the user chooses.
-   *   ask                              not: out of credit stops and asks. It is
-   *                                    offered Continue instead (`creditReturned`).
-   *
-   * A park with no `limitNext` follows the current setting.
-   *
-   * Returns how many chats are owed a turn and now in the resume line.
-   */
-  resumeAllRateLimited(): number {
-    let owed = 0;
-    for (const chatId of this.owed.creditParks()) {
-      if (!harnessTraitsForModel(this.chatState.get(chatId)?.model).rateLimitSweeps) continue;
-      const next = this.owed.parked(chatId)?.limitNext ?? this.limitBehaviour;
-      if (next === 'ask') {
-        if (this.owed.offerCredit(chatId)) this.emitState(chatId);
-        continue;
-      }
-      if (next === 'switch_provider') continue;
-      owed += 1;
-      this.enqueueResume(chatId, () => this.releaseParkedChat(chatId, 'acct'));
-    }
-    return owed;
-  }
 
   /** Settings → Chats: which automatic AI jobs run; takes effect on the next one. */
   setAutoJobs(jobs: AutoJobSettings): void {
     this.autoJobs = jobs;
-  }
-
-  setLimitBehaviour(behaviour: LimitBehaviour): void {
-    this.limitBehaviour = behaviour;
-  }
-
-  /**
-   * Arm the release of a parked turn at its reset, through the resume line:
-   * every chat parked on the same reset has a timer firing at the same instant.
-   */
-  private armLimitResetTimer(chatId: string, at: number): void {
-    this.owed.setResumeAt(chatId, at);
-    this.rateLimitTimers.set(chatId, at - this.opts.now(), () =>
-      this.enqueueResume(chatId, () => this.releaseParkedChat(chatId, 'rl')),
-    );
-  }
-
-  /**
-   * After a restart, once the accounts are known (spec/10 § Limits): each park
-   * the restart carried over, which nothing would otherwise wake, is released
-   * through the resume line at once when its behaviour lets the host release it
-   * and it may run now (its stated reset has passed, or an account it may use
-   * has credit); a park whose reset is still ahead has its reset re-armed. A
-   * park waiting for the user (`switch_provider`, `ask`) is left for the user.
-   * Returns what it did, for the log.
-   */
-  releaseRestoredParks(): { released: string[]; armed: string[] } {
-    const released: string[] = [];
-    const armed: string[] = [];
-    const now = this.opts.now();
-    for (const chatId of this.owed.creditParks()) {
-      if (this.rateLimitTimers.has(chatId) || this.runs.has(chatId)) continue;
-      const park = this.owed.parked(chatId);
-      const next = park?.limitNext ?? this.limitBehaviour;
-      if (next === 'ask' || next === 'switch_provider') continue;
-      const resetsAt = park?.limit?.resetsAt;
-      const model = this.chatState.get(chatId)?.model;
-      // Where the host can say whether any account it may use has credit, it is
-      // asked; where it cannot, the provider is: a refusal parks the turn again.
-      const credit =
-        !harnessTraitsForModel(model).hostCreditAggregate ||
-        this.opts.hostOutOfCredit?.(chatId) !== true;
-      // A reset still ahead with credit elsewhere is tried now too: the turn
-      // runs on whichever account it may use has credit, and a refusal (its
-      // only account still spent) parks it again, holding the line.
-      if ((resetsAt !== undefined && resetsAt <= now) || credit) {
-        released.push(chatId);
-        this.enqueueResume(chatId, () => this.releaseParkedChat(chatId, 'acct'));
-      } else if (resetsAt !== undefined) {
-        armed.push(chatId);
-        this.armLimitResetTimer(chatId, resetsAt);
-        this.emitState(chatId);
-      }
-    }
-    if (released.length + armed.length > 0) {
-      this.opts.logger.info(
-        { released, armed },
-        'resume: parks carried over a restart — released where they may run, reset re-armed where it is ahead',
-      );
-    }
-    return { released, armed };
   }
 
   /** Per-host harness config (Task 3). Updated via `setHarnessConfig`. */
@@ -2165,80 +1842,10 @@ export class Daemon {
     this.harnessConfig = config;
   }
 
-  /**
-   * Most recent `resetsAt` ms-epoch per chat and scope, from `onRateLimit`
-   * events. Tracked separately so auto-resume picks the SOONEST relevant
-   * window: a 5-hour session limit resets hours from now, not days.
-   */
-  private readonly lastResetsAtByScope = new Map<string, { session?: number; week?: number }>();
-
-  /**
-   * Per-chat overload retry count for exponential backoff (Task 2). Reset
-   * when a non-overloaded error occurs or when a turn succeeds.
-   */
-  private readonly overloadRetryCount = new Map<string, number>();
-  /**
-   * The accounts a chat has ALREADY been failed over onto for the turn it is
-   * currently trying to get through, cleared the moment a turn settles.
-   *
-   * Failover re-runs the turn on another account, and the re-run reports the
-   * failure against the chat's PREFERENCE, not the account it actually ran on
-   * (the preference is deliberately never rewritten). So a host whose accounts
-   * are all spent read the same "account A is out, move to B" every time and
-   * re-ran the turn forever: on 2026-09-07 three chats span a fresh `claude`
-   * process every second for hours, none of which could ever succeed. A turn
-   * gets ONE go on each account; when the next one has already been tried it is
-   * not a failover any more, and the turn falls through to the rate-limit park
-   * that waits for the reset.
-   */
-  private readonly failoverTriedAccounts = new Map<string, Set<string>>();
-
-  /**
-   * Chats the user told to run now. A chat locked to an account (a child agent
-   * inherits its parent's) stays on it through a pause, so resuming it would
-   * re-run on the spent key and park again. Resuming by hand lifts the lock for
-   * this turn: it runs on the first account in the order that has credit. The
-   * lock itself is untouched. Cleared when the turn settles or is stopped.
-   */
-  private readonly anyAccountChats = new Set<string>();
-
-  /** Is this chat running past its account lock because it was resumed by hand? */
-  runsOnAnyAccount(chatId: string): boolean {
-    return this.anyAccountChats.has(chatId);
-  }
-
-  /**
-   * The account each chat's most recent turn resolved onto, as `resolveOAuth`
-   * reported it. Set as that turn starts, and left standing after it — a usage
-   * reading that lands late still belongs to the turn that produced it.
-   *
-   * Deliberately not chat state and never persisted: a chat has no account
-   * (spec/10 § Backend credentials — multiple accounts), only a turn does, and
-   * the next turn resolves the host's keys again from the top. It exists so a
-   * failure can be attributed to the key that actually spent.
-   */
-  private readonly runningOnAccount = new Map<string, string>();
-  /**
-   * Consecutive generic `sdk_error` retries per chat, for the backoff in the
-   * catch below. Cleared by a settled turn, so it counts a run of failures
-   * rather than a chat's lifetime total.
-   */
-  private readonly sdkRetryCount = new Map<string, number>();
-  /** Armed generic-error retries, so shutdown can cancel them. */
-  private readonly sdkRetryTimers = new KeyedTimers();
   /** Chats whose turn is held until the host is fully awake, and since when. */
   private readonly waitingForWakeSince = new Map<string, number>();
   /** Set once the host starts going down; see `beginShutdown`. */
   private stopping = false;
-  /**
-   * Turns parked waiting for a retry — a rate-limit reset or a backoff step.
-   * Held here as well as in the timer's closure so `persistPendingTurn` can
-   * write them to meta.json: a park can last hours, every deploy restarts the
-   * host, and a timer does not survive that. On the way back up
-   * `resumeInterruptedTurns` re-sends them like any other interrupted turn.
-   */
-
-  /** Stop background timers. Call before letting the host go out of scope in tests. */
   /**
    * The host is going down. From here on a turn that errors or ends is the
    * restart's doing, not the work finishing, so it must not end an
@@ -2275,14 +1882,10 @@ export class Daemon {
     this.snooze.dispose();
     this.sweeps.dispose();
     this.delegates.dispose();
-    this.rateLimitTimers.dispose();
-    this.sdkRetryTimers.dispose();
-    this.sdkRetryCount.clear();
+    this.parks.dispose();
     // NOT persisted away on shutdown: a parked turn is still owed, and
     // meta.json is exactly how the next host finds out about it.
     this.owed.forgetParks();
-    this.lastResetsAtByScope.clear();
-    this.overloadRetryCount.clear();
     // Disarm in-memory wake timers (the persisted wake.json files remain, so a
     // restart re-adds them — spec/02 § Self-wake durability).
     this.wake.dispose();
@@ -2397,7 +2000,7 @@ export class Daemon {
     for (const m of metas) {
       const head = m.pendingTurn;
       if (head?.waitingFor === 'credit' && this.chatState.loaded(m.chatId)) {
-        this.restoreCreditHold(m.chatId, head);
+        this.owed.restoreParked(m.chatId, 'credit', head);
       }
     }
     this.resendLogTails(metas);
@@ -2768,11 +2371,6 @@ export class Daemon {
     }
   }
 
-  /** Put a credit-parked turn back on hold (idempotent: hydrate and resume both call it). */
-  private restoreCreditHold(chatId: string, head: PendingTurn): void {
-    this.owed.restoreParked(chatId, 'credit', head);
-  }
-
   private restartHost: RestartResumeHost | undefined;
   private restartResumeHost(): RestartResumeHost {
     this.restartHost ??= {
@@ -2782,7 +2380,7 @@ export class Daemon {
       metaStore: this.opts.metaStore,
       now: () => this.opts.now(),
       emit: (e) => this.events.emit(e),
-      restoreCreditPark: (chatId, turn) => this.restoreCreditHold(chatId, turn),
+      restoreCreditPark: (chatId, turn) => this.owed.restoreParked(chatId, 'credit', turn),
       reattachOwedTurn: (chatId, turn, localId) =>
         this.refuseVisibly(
           chatId,
@@ -2799,17 +2397,12 @@ export class Daemon {
         const anchorSeq = anchorOf(turn.retryOfSeq, this.chatLog.drawnSeqOf(chatId, localId));
         this.refuseVisibly(
           chatId,
-          this.owed.settle(chatId, {
-            prompt: turn.message,
-            localId,
-            ...(turn.waitingFor !== undefined ? { refused: true } : {}),
+          this.owed.resend(chatId, turn, localId, {
+            refused: turn.waitingFor !== undefined,
             ...(turn.waitingFor === 'retry' ? { retrying: true } : {}),
             // The persisted record may predate the message being drawn; the log
             // is what says whether it was.
             ...(anchorSeq !== undefined ? { anchorSeq } : {}),
-            ...(turn.origin ? { origin: turn.origin } : {}),
-            ...(turn.fork ? { fork: turn.fork } : {}),
-            ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
             ...(cutOff ? { cutOff: true } : {}),
             head: turn,
           }),
@@ -2943,7 +2536,7 @@ export class Daemon {
    * identical wake turns and ended its own loop.
    */
   private isWaitingOnCredit(chatId: string): boolean {
-    if (this.owed.parkedOnCredit(chatId) || this.rateLimitTimers.has(chatId)) return true;
+    if (this.parks.waitingOnCredit(chatId)) return true;
     if (this.runs.has(chatId)) return false;
     const last =
       (this.opts.metaStore.read(chatId)?.lastError as ChatLastError | undefined) ??
@@ -3435,7 +3028,9 @@ export class Daemon {
           )
         : 0;
     const busy =
-      this.pumping.has(chatId) || this.creditParked(chatId) || this.awaitingRecovery.has(chatId);
+      this.pumping.has(chatId) ||
+      this.owed.parkedOnCredit(chatId) ||
+      this.awaitingRecovery.has(chatId);
     if (!busy) return false;
     // A duplicate of a turn already taken is answered below, not sent back.
     if (this.seenLocalIdsOf(chatId).has(req.localId)) return false;
@@ -3621,7 +3216,7 @@ export class Daemon {
     if (req.fromUser === true) {
       // A person's new message is a new try: it gets the whole retry ladder, not
       // what is left of the previous message's.
-      this.sdkRetryCount.delete(req.chatId);
+      this.parks.newTry(req.chatId);
       state.lastUserActivity = this.opts.now();
       this.opts.metaStore.update(req.chatId, (m) => ({
         ...m,
@@ -3976,9 +3571,7 @@ export class Daemon {
         config,
         chatId,
         localId,
-        ...(this.runningOnAccount.has(chatId)
-          ? { accountId: this.runningOnAccount.get(chatId) }
-          : {}),
+        ...(this.accounts.ranOn.has(chatId) ? { accountId: this.accounts.ranOn.get(chatId) } : {}),
         ...(surviving !== undefined ? { attach: { consumed: surviving.consumed } } : {}),
         log: this.opts.logger,
       },
@@ -4087,11 +3680,6 @@ export class Daemon {
     }
   }
 
-  /** True while the chat's own turn is parked waiting for credit: nothing else starts over it. */
-  private creditParked(chatId: string): boolean {
-    return this.owed.parkedOnCredit(chatId);
-  }
-
   /**
    * Take one message the server's queue pulled, into the running turn at a tool
    * boundary instead of leaving it for after the whole turn (spec/04 § Message
@@ -4101,7 +3689,7 @@ export class Daemon {
   private deliverMidTurn(req: SendInputOptions, message: string): string {
     const { chatId, localId } = req;
     const content = persistedUserContent(message);
-    const drawn = this.isDrawnDelivery(chatId, localId);
+    const drawn = this.owed.isDrawn(chatId, localId);
     if (drawn) {
       // Already in the chat where it was said; delivered here, recorded once.
       this.owed.takeDrawn(chatId, localId);
@@ -4141,11 +3729,6 @@ export class Daemon {
     return req.origin === 'machine'
       ? `An automatic message arrived while you were working:\n\n${message}`
       : `The user sent a message while you were working:\n\n${message}`;
-  }
-
-  /** True for a turn whose message is already in the chat (`deliverDrawn`) and has not started yet. */
-  private isDrawnDelivery(chatId: string, localId: string | undefined): boolean {
-    return this.owed.isDrawn(chatId, localId);
   }
 
   /**
@@ -4188,190 +3771,6 @@ export class Daemon {
   }
 
   /**
-   * Is the account this turn ran on out of credit? One provider-generic answer:
-   * the backend's structured limit first, then the host's own usage probe.
-   * Never the wording of the error.
-   */
-  private accountOutOfCredit(chatId: string, limit: LimitFacts | undefined): boolean {
-    const ranOn = this.runningOnAccount.get(chatId);
-    const info = this.opts.accountLimitInfo?.(ranOn);
-    const probeBlocked =
-      info?.scope !== undefined &&
-      info.estimated !== true &&
-      (info.resetsAt === undefined || info.resetsAt > this.opts.now());
-    return isAccountExhausted(limit, { probeBlocked });
-  }
-
-  /** A reset the failure itself states and that is still ahead, structured first. */
-  private statedResetOf(limit: LimitFacts | undefined, errMsg: string): number | undefined {
-    const now = this.opts.now();
-    const at = limit?.resetsAt ?? parseLimitResetsAt(errMsg, now);
-    return at !== undefined && at > now ? at : undefined;
-  }
-
-  /**
-   * The limit a turn met, in figures — the structured account of it that the
-   * surfaces render instead of the provider's sentence (spec/12). Built for
-   * every limit, parked on a timer or not: a limit nobody scheduled is still one.
-   */
-  private limitMet(
-    chatId: string,
-    errMsg: string,
-    limit: LimitFacts | undefined,
-    /**
-     * A reset the caller read off the failure or the account's own windows.
-     * Only ever a STATED one — never the instant an auto-resume was armed for,
-     * which falls back to a made-up minute when nothing stated anything.
-     */
-    statedResetsAt: number | undefined,
-  ): TurnLimit {
-    const ranOn = this.runningOnAccount.get(chatId);
-    const info = this.opts.accountLimitInfo?.(ranOn);
-    // The probe's reset is preferred over the one the failure states: it is the
-    // window's own figure. A non-positive value is no reset at all: nobody's
-    // window resets at epoch 0, and it would render as a ~56-year-old countdown.
-    const stated = (v: number | undefined): number | undefined =>
-      v !== undefined && v > 0 ? v : undefined;
-    const resetsAt = stated(info?.resetsAt) ?? stated(limit?.resetsAt) ?? stated(statedResetsAt);
-    const routing = this.opts.accountRouting?.(this.chatState.get(chatId)?.model);
-    return {
-      ...(routing !== undefined ? { routing } : {}),
-      ...(ranOn !== undefined ? { accountId: ranOn } : {}),
-      ...(info?.label !== undefined ? { accountLabel: info.label } : {}),
-      scope: info?.scope ?? 'unknown',
-      ...(info?.utilization !== undefined ? { utilization: info.utilization } : {}),
-      ...(resetsAt !== undefined ? { resetsAt } : {}),
-      ...(info?.overageBlocked !== undefined ? { overageBlocked: info.overageBlocked } : {}),
-      ...(info?.overageReason !== undefined ? { overageReason: info.overageReason } : {}),
-      message: errMsg,
-    };
-  }
-
-  /**
-   * Record a turn as owed while it waits out a retry, and write that to disk.
-   * The in-memory timer is the fast path; meta.json is what survives a deploy.
-   */
-  private parkTurn(
-    chatId: string,
-    message: string,
-    localId: string | undefined,
-    /**
-     * spec/12 § A turn is owed until it settles — the seq of the user bubble
-     * this turn is already drawn as, so the re-send folds back onto it. Carried
-     * on the park too, so a host restarted mid-park resumes onto the same
-     * bubble the in-process ladder would have.
-     */
-    retryOfSeq: number | undefined,
-    waitingFor: 'credit' | 'retry',
-    limitNext?: LimitNext,
-    /** For a credit wait, the limit the turn met. */
-    limit?: TurnLimit,
-    /** When the park's timer releases it, if one is armed. */
-    resumeAt?: number,
-  ): void {
-    // spec/09 § Whose turn it was — a park is the SAME turn waiting to go round
-    // again, so it keeps the origin it already had. Read off chat state, which
-    // still holds the origin of the turn that just failed.
-    const origin = this.chatState.get(chatId)?.turnOrigin;
-    this.owed.park(
-      chatId,
-      waitingFor,
-      {
-        message,
-        ...(localId !== undefined ? { localId } : {}),
-        ...(origin && origin !== 'user' ? { origin } : {}),
-        ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
-        waitingFor,
-        ...(limitNext !== undefined ? { limitNext } : {}),
-        ...(limit !== undefined ? { limit } : {}),
-      },
-      resumeAt,
-    );
-  }
-
-  /** Retry ladder for a chat: a delegated child gets a longer one. */
-  private sdkRetryLadder(chatId: string): readonly number[] {
-    return this.delegates.isDelegate(chatId) ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
-  }
-
-  /**
-   * Re-send a turn that died on a transient SDK failure, with a widening
-   * backoff and a hard ceiling.
-   *
-   * The rate-limit branch above handles the failure whose reset time we know;
-   * this handles the rest, where we do not. Three attempts at 10s / 30s / 90s
-   * covers a connection blip or a brief API fault without hammering a service
-   * that is genuinely down, and the ceiling means a chat that fails for a real
-   * reason still settles into `errored` rather than looping forever.
-   *
-   * NOT retried, deliberately: a user stop (the aborted-signal check returns
-   * before this), a refused credential (no amount of retrying fixes it) and a
-   * dead session (its own branch clears the session id so the NEXT turn starts
-   * fresh - retrying that one here would race the clear).
-   */
-  private scheduleSdkRetry(
-    chatId: string,
-    prompt: string,
-    errMsg: string,
-    /**
-     * spec/12 § A turn is owed until it settles — the seq of the user message
-     * this turn is already drawn as. Every rung carries the ORIGINAL's seq, not
-     * the previous rung's, so three retries leave ONE bubble with three attempts
-     * hanging off it rather than a chain of three bubbles.
-     */
-    retryOfSeq: number | undefined,
-  ): void {
-    // A 529 backs off from 5 s, doubling to a 60 s cap, and is retried for as
-    // long as the provider stays overloaded; every other transient error is on
-    // the 10 s / 30 s / 90 s ladder (a delegated child's is longer) with a hard
-    // ceiling (spec/12 § Transient errors).
-    const overloaded = isOverloadedError(errMsg);
-    const ladder = this.sdkRetryLadder(chatId);
-    const attempt = (overloaded ? this.overloadRetryCount : this.sdkRetryCount).get(chatId) ?? 0;
-    if (!overloaded && attempt + 1 > ladder.length) {
-      this.opts.logger.error(
-        { chatId, attempt: attempt + 1, err: errMsg },
-        'sdk error: retries exhausted, leaving the chat errored',
-      );
-      return;
-    }
-    const next = attempt + 1;
-    (overloaded ? this.overloadRetryCount : this.sdkRetryCount).set(chatId, next);
-    const delayMs = overloaded ? overloadBackoffMs(next, 5_000, 60_000) : (ladder[next - 1] ?? 0);
-    this.owed.park(
-      chatId,
-      'retry',
-      this.retryPark(chatId, prompt, retryOfSeq),
-      this.opts.now() + delayMs,
-    );
-    this.opts.logger.warn(
-      { chatId, attempt: next, delayMs, overloaded, err: errMsg },
-      'sdk error: scheduling retry',
-    );
-    if (next === 1) this.delegates.onRetryScheduled(chatId, errMsg);
-    const notice = overloaded
-      ? `Provider overloaded, retrying (attempt ${next})`
-      : `Provider error, retrying (attempt ${next} of ${ladder.length})`;
-    this.sdkRetryTimers.set(chatId, delayMs, () =>
-      this.resendRetriedTurn(chatId, `sdk-retry-${chatId}-${next}`, notice),
-    );
-    this.emitState(chatId);
-  }
-
-  /** The owed record of a turn waiting out a retry. */
-  private retryPark(chatId: string, message: string, retryOfSeq: number | undefined): PendingTurn {
-    // spec/09 § Whose turn it was — a park is the SAME turn waiting to go round
-    // again, so it keeps the origin it already had.
-    const origin = this.chatState.get(chatId)?.turnOrigin;
-    return {
-      message,
-      ...(origin && origin !== 'user' ? { origin } : {}),
-      ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
-      waitingFor: 'retry',
-    };
-  }
-
-  /**
    * Hold a turn until the host is in a full wake. Surfaces see
    * `waitingForWakeSince` for as long as it is held. Returns once the host
    * is awake, or the turn is stopped.
@@ -4405,31 +3804,6 @@ export class Daemon {
       this.emitState(chatId);
       this.opts.logger.info({ chatId, stopped: signal.aborted }, 'wake hold over');
     }
-  }
-
-  private resendRetriedTurn(chatId: string, localIdPrefix: string, notice: string): void {
-    const parked = this.owed.parked(chatId);
-    // A turn that arrived while we were waiting has already settled the park,
-    // and a stop or delete means nobody wants this one any more.
-    if (parked?.waitingFor !== 'retry' || !this.chatState.get(chatId)) return;
-    this.owed.unpark(chatId);
-    // Each attempt is shown in the chat; the message itself is not recorded again.
-    this.events.notice(chatId, notice);
-    // A FRESH localId per attempt, never the original turn's: (chatId,
-    // localId) is the idempotency key, so re-sending under the failed turn's
-    // id is silently deduped and the retry never happens.
-    this.refuseVisibly(
-      chatId,
-      this.owed.settle(chatId, {
-        refused: true,
-        prompt: parked.message,
-        localId: `${localIdPrefix}-${this.opts.now()}`,
-        ...(parked.retryOfSeq !== undefined ? { anchorSeq: parked.retryOfSeq } : {}),
-        // spec/09 § Whose turn it was — a retry is the same turn, so it settles
-        // as whatever it was.
-        ...(parked.origin ? { origin: parked.origin } : {}),
-      }),
-    );
   }
 
   /**
@@ -4493,7 +3867,7 @@ export class Daemon {
       // running and be holding messages for it, and it releases them only on an
       // idle report — silence here left them queued for ever.
       await delegatesStopped;
-      if (this.cancelRetryOnStop(chatId)) return;
+      if (this.parks.cancelRetryOnStop(chatId)) return;
       if (!this.pumping.has(chatId) && this.chatState.get(chatId)?.activity === 'idle') {
         this.emitState(chatId);
       }
@@ -4505,16 +3879,6 @@ export class Daemon {
     await delegatesStopped;
     // Backstop: if no queue drain got there first, announce it here.
     this.announceStopped(chatId);
-  }
-
-  /** A turn parked on a limit or a retry backoff is still owed, and its timer would re-send it, un-archiving the chat. */
-  private clearRetryState(chatId: string): void {
-    this.rateLimitTimers.clear(chatId);
-    this.sdkRetryTimers.clear(chatId);
-    this.sdkRetryCount.delete(chatId);
-    this.overloadRetryCount.delete(chatId);
-    this.failoverTriedAccounts.delete(chatId);
-    this.anyAccountChats.delete(chatId);
   }
 
   /** Stopping a chat stops all its branches: every other branch's own pump, queue and all. */
@@ -4533,27 +3897,6 @@ export class Daemon {
       }
       this.stopBranch(chatId, b.branchId, 'other');
     }
-  }
-
-  /**
-   * Stop pressed while a failed turn waits to be sent again (spec/12: the chat
-   * reads Running for the whole retry ladder and through an overload backoff,
-   * so Stop is on offer). No turn is in flight to abort; what Stop ends is the
-   * re-send. The timer is cancelled and the turn is no longer owed, in memory
-   * or on disk, so neither the timer nor a host restart brings it back. The
-   * chat is left as the failure it already was. Returns whether anything was
-   * waiting.
-   */
-  private cancelRetryOnStop(chatId: string): boolean {
-    if (!this.sdkRetryTimers.has(chatId)) return false;
-    this.sdkRetryTimers.clear(chatId);
-    this.sdkRetryCount.delete(chatId);
-    this.overloadRetryCount.delete(chatId);
-    this.owed.unpark(chatId);
-    this.persistPendingTurn(chatId);
-    this.opts.logger.info({ chatId }, 'stop: cancelled the retry a failed turn was waiting on');
-    this.emitState(chatId);
-    return true;
   }
 
   /**
@@ -5691,7 +5034,7 @@ export class Daemon {
       ...(state.sessionId !== undefined && state.sessionAccountId !== undefined
         ? { sessionAccountId: state.sessionAccountId }
         : {}),
-      ...(this.anyAccountChats.has(chatId) ? { anyAccount: true } : {}),
+      ...(this.accounts.runsOnAnyAccount(chatId) ? { anyAccount: true } : {}),
     });
     // spec/10 § Spending caps — the turn would start on an account at a cap
     // Patch enforces. It does not start: no model is asked and nothing is
@@ -5710,16 +5053,14 @@ export class Daemon {
     // failure has to name the key that spent, or a host whose first key is out
     // marks the wrong one and never learns.
     if (oauth.ok) {
-      const previous = this.runningOnAccount.get(chatId);
+      const previous = this.accounts.ranOn.get(chatId);
       // A reattached turn is still running on the account it was started on,
       // whatever the host resolves to now: a refusal has to be blamed there.
       const carriedOn =
         localId !== undefined && this.opts.durableTurns
           ? survivingTurn(this.opts.durableTurns, chatId, localId)?.accountId
           : undefined;
-      if (carriedOn !== undefined) this.runningOnAccount.set(chatId, carriedOn);
-      else if (oauth.accountId === undefined) this.runningOnAccount.delete(chatId);
-      else this.runningOnAccount.set(chatId, oauth.accountId);
+      this.accounts.setRanOn(chatId, carriedOn ?? oauth.accountId);
       if (
         carriedOn === undefined &&
         refusedAtLimit === undefined &&
@@ -5818,7 +5159,7 @@ export class Daemon {
     // Clear any pending rate-limit auto-resume timer: a new turn starting (either
     // the auto-retry firing, or the user sending manually before it fires) means
     // the chat is back in play — we don't want to double-retry.
-    this.rateLimitTimers.clear(chatId);
+    this.parks.disarm(chatId);
 
     // spec/09 § Whose turn it was. Stamped as the turn goes running and left
     // standing when it settles, because the frame the server acts on is the
@@ -6341,18 +5682,7 @@ export class Daemon {
           this.emitState(chatId);
           return true;
         }
-        // Successful turn clears any overload backoff count so the next retry
-        // starts fresh from 5 s if the server is overloaded again (Task 2).
-        this.overloadRetryCount.delete(chatId);
-        // A settled turn also ends any run of generic SDK failures, so the
-        // next one starts from the first backoff step rather than inheriting
-        // an old chat's exhausted budget.
-        this.sdkRetryCount.delete(chatId);
-        // A turn that got through owes nothing to the accounts it was bounced
-        // between: the next turn starts with every account eligible again.
-        this.failoverTriedAccounts.delete(chatId);
-        this.anyAccountChats.delete(chatId);
-        this.owed.unpark(chatId);
+        this.parks.settled(chatId);
         // The drain is over, so this frame reports the whole drain ending. If the
         // user sent anything into it they are waiting on it, whatever the last
         // turn happened to be (spec/09 § Whose turn it was).
@@ -6393,544 +5723,15 @@ export class Daemon {
         this.goals.evaluate(chatId);
         return true;
       } catch (err) {
-        // spec/04 § History — the chat's history could not be written. Checked
-        // before the stop below: a failed append aborts the turn itself, and
-        // that abort is not the user's.
-        const historyFailure =
-          this.events.historyFailure(chatId) ??
-          (err instanceof HistoryWriteError ? err : undefined);
-        if (historyFailure) {
-          turnError = { code: 'history_write_failed', message: historyFailure.message };
-          this.reportHistoryFailure(chatId, historyFailure, userMessageSeq);
-          return false;
-        }
-        // A turn the host ended on purpose (`patch stop`, a promote: the turn
-        // control stated why) is NOT an error: the SDK iterator throws an
-        // AbortError, but the chat was ended deliberately. `stopChat` emits
-        // `chat.stopped`. Settle the chat back to `idle` WITHOUT a spurious
-        // chat.error or marking it `errored` (which would inflate doctor's
-        // errored-chat count and surface a red error in the UI). The goal's
-        // hold, the log's outcome and the announcement all follow the stated
-        // cause. spec/13 + spec/17: `patch stop` = clean termination.
-        if (this.turnControl.stated(chatId) !== undefined) {
-          this.chatState.setActivity(chatId, 'idle');
-          this.emitState(chatId);
-          return false;
-        }
-        const errMsg = (err as Error).message ?? String(err);
-        turnError = { code: 'sdk_error', message: errMsg };
-        // A turn that died because the host slept under it did not fail: it was cut
-        // off, and none of the retry budgets below are spent on it.
-        this.opts.sleepWatch?.check();
-        const sleptThrough =
-          /went to sleep/i.test(errMsg) || this.opts.sleepWatch?.sleptSince(turnStartedAt) === true;
-        if (sleptThrough) {
-          this.opts.logger.warn(
-            { chatId, errMsg },
-            'turn died while the host slept — the chat is interrupted until continued',
-          );
-          naturalEnd = 'cut-off';
-          turnError = undefined;
-          // The turn may be under way at the provider: the chat waits for Continue.
-          this.owed.markInterrupted(chatId);
-          return false;
-        }
-        // What the provider said about the limit, structured — carried through
-        // the error boundary rather than re-read out of the sentence. Undefined
-        // for a failure that stated no limit (a crash, an abort).
-        const limit = err instanceof TurnFailedError ? err.limit : undefined;
-        // A rate-limit or overloaded error is temporary — the limit resets on a
-        // known schedule (the SDK's `rate_limit_event` carries `resetsAt`). When
-        // `autoResumeRateLimit` is on, park the turn and retry at `resetsAt`
-        // instead of leaving the chat in a permanent `errored` state. The chat
-        // moves to `idle` immediately (so a manual re-send is also possible) and
-        // surfaces see `rateLimitResumingAt` so they can show "paused — resuming
-        // at HH:MM". A chat stopped by the user mid-turn has its aborter set, so
-        // the aborted-check above already returned — this branch is only reached
-        // for genuine API-side limit rejections.
-        // THIS ACCOUNT is out of credit, and the host may have another with
-        // funds. Re-run the turn: the account resolver has just been told this
-        // account is spent, so the re-run resolves to one that is not.
-        //
-        // The chat's own account preference is deliberately NOT rewritten. It is
-        // re-resolved every turn, so the moment the spent account's limit resets
-        // this chat is back on it — it is the higher priority and always was.
-        // Re-pinning would strand it on the second account, spending the wrong
-        // credit indefinitely, and would need undoing later by something that
-        // remembered why.
-        //
-        // Only THIS turn pays a failure. Every other chat routes around the
-        // spent account without failing at all.
-        //
-        // IS THERE CREDIT ANYWHERE ON THIS HOST? Asked of the host rather than
-        // of this error, so it is true for a turn that died of something else
-        // entirely while every key was spent, and settled BEFORE the failover
-        // walk below can mark another account and change the answer.
-        // This aggregate reads Claude's account rotation. Codex failures must
-        // use their own structured limit or account probe below.
-        let hostOutOfCredit =
-          harnessTraitsForModel(state.model).hostCreditAggregate &&
-          this.opts.hostOutOfCredit?.(chatId) === true;
-        // spec/10 § Limits: a turn pauses only when no account it may use has
-        // credit. Which accounts it may use is the route's business — every
-        // account for an Automatic chat, its own for a locked one, whatever the
-        // limit behaviour (only the user's per-turn "another account" moves a
-        // lock) — so the walk below is the same for all three behaviours.
-        if (
-          harnessTraitsForModel(state.model).turnRetrySafe(err) &&
-          this.accountOutOfCredit(chatId, limit) &&
-          this.opts.nextAccountAfterExhausted
-        ) {
-          const cur = this.chatState.get(chatId);
-          const failed = this.runningOnAccount.get(chatId);
-          const next = this.opts.nextAccountAfterExhausted(chatId, failed, errMsg, limit);
-          const tried = this.failoverTriedAccounts.get(chatId) ?? new Set<string>();
-          if (failed !== undefined) tried.add(failed);
-          if (next !== undefined && next !== failed && !tried.has(next)) {
-            // `next` counts as tried from here: a host that keeps handing out the
-            // spent key while its rotation keeps naming another would otherwise
-            // re-run this turn for ever. Under round-robin another chat's turn
-            // can move the rotation on so the re-run lands elsewhere; the key it
-            // skipped then waits for the reset rather than being tried — the
-            // price of the loop being impossible.
-            tried.add(next);
-            this.failoverTriedAccounts.set(chatId, tried);
-            this.opts.logger.warn(
-              { chatId, spentAccount: failed ?? null, runningOn: next },
-              'account out of credit — re-running this turn on an account that has some',
-            );
-            if (prompt !== undefined) {
-              void this.owed
-                .settle(chatId, {
-                  refused: true,
-                  prompt,
-                  localId: `acct-failover-${chatId}-${this.opts.now()}`,
-                  ...(userMessageSeq !== undefined ? { anchorSeq: userMessageSeq } : {}),
-                  ...(cur?.turnOrigin === 'machine' ? { origin: 'machine' as const } : {}),
-                })
-                ?.catch((err: unknown) => {
-                  // The re-run never started: nothing is pending, so a snooze may end.
-                  this.snooze.wakeIfComplete(chatId);
-                  this.opts.logger.error(
-                    { chatId, err },
-                    'account failover re-run failed to start',
-                  );
-                });
-            }
-            this.chatState.setActivity(chatId, 'idle');
-            this.emitState(chatId);
-            return false;
-          }
-          this.failoverTriedAccounts.set(chatId, tried);
-          // Nowhere left to go: this IS a host with no credit, whatever a
-          // store-less `hostOutOfCredit` was able to say a moment ago.
-          hostOutOfCredit = true;
-          this.opts.logger.warn(
-            { chatId, spentAccount: failed ?? null, alreadyTried: [...tried] },
-            'account out of credit and no other untried account has any — waiting for the reset',
-          );
-        }
-        // A limit always pauses visibly (spec/12 § A usage or rate limit); what
-        // follows is the user's `limitBehaviour`, or the user when the account
-        // is out of credit.
-        if (
-          harnessTraitsForModel(state.model).turnRetrySafe(err) &&
-          // A failure that STATES when it lifts is a limit whatever its wording:
-          // the structured `resetsAt`, or a reset the prose gives. Without this
-          // such a failure matched neither phrase list and went down the 10/30/90s
-          // ladder against a limit that was already known to last hours.
-          (statedLimitOf(limit, errMsg) !== undefined ||
-            (limit?.resetsAt !== undefined && statedLimitOf(limit, errMsg) !== undefined))
-        ) {
-          const now = this.opts.now();
-          /**
-           * The instant to re-run the turn at — or UNDEFINED for "park it and
-           * wait to be told", which is a real and correct outcome rather than a
-           * missing value.
-           *
-           * It is undefined when nothing stated a reset AND the host has no
-           * credit on any account. There is then no instant worth arming for:
-           * the only honest wait is for one of `creditResume.ts`'s events — a
-           * key added, a key reconnected, or a usage reading that shows an
-           * account spendable again — and a timer is a guess competing with
-           * them. The 60-second guess that used to go here re-ran a real turn
-           * against a host it had JUST reported as having no credit anywhere,
-           * once a minute, for as long as the limit lasted.
-           *
-           * It also defeated the observation path that was supposed to save it:
-           * every re-run refused again and re-marked the account, so
-           * `observedUsable`'s "is this reading LATER than the refusal" test
-           * never came true and logged the contradiction 334 times instead.
-           */
-          let resumeAt: number | undefined;
-          /** What releases the pause. */
-          let next: LimitNext;
-          /**
-           * The reset the provider actually STATED, which is not the same thing
-           * as the instant a resume was armed for. Only a stated one may reach
-           * the block, and through it the countdown (spec/12): where nothing
-           * states a reset there is no countdown at all, because a promise the
-           * limit has not made is worse than an open-ended wait. Publishing the
-           * 60-second fallback here made every unstated limit claim to reset in
-           * a minute, and a minute later the notice read as though the limit
-           * were over while the account was still spent for days.
-           */
-          let statedResetsAt: number | undefined;
-          {
-            // 429 / usage-limit: pick the SOONEST per-scope resetsAt so a
-            // 5-hour session limit (resetting hours from now) is not
-            // accidentally deferred to the 7-day week's resetsAt (days away).
-            // Task 1 fix: track session and week separately.
-            const scopes = this.lastResetsAtByScope.get(chatId);
-            // The failure carries its own reset instant — `quotaLimits.resetsAt`,
-            // an exact epoch on the same message as the text. Prefer it over
-            // re-deriving one from the prose ("… resets 7pm (UTC)"), which is
-            // both lossy and one wording change away from silently returning
-            // nothing. The prose parse stays as the fallback for a provider
-            // that states a reset but carries no structured field.
-            const stated = limit?.resetsAt ?? parseLimitResetsAt(errMsg, now);
-            // The account's own window is what the limit card counts down to
-            // (`setLimitBlock` prefers it), so it arms the resume too — else a
-            // card can promise a reset nothing is waiting for.
-            const accountReset = this.opts.accountLimitInfo?.(
-              this.runningOnAccount.get(chatId),
-            )?.resetsAt;
-            const candidates = [scopes?.session, scopes?.week, stated, accountReset].filter(
-              (t): t is number => t !== undefined && t > now,
-            );
-            const soonest = candidates.length > 0 ? Math.min(...candidates) : undefined;
-            statedResetsAt = soonest;
-            if (soonest === undefined) {
-              // No reset stated: the account is out (billing or credit), not
-              // limited until a time. Out of credit stops and asks (decision 25):
-              // no timer, and no guessed minute — a pause is never retried on a
-              // timer before its reset (spec/10 § Limits). Any account that
-              // could take it has already been tried above.
-              resumeAt = undefined;
-              next = 'ask';
-            } else if (this.limitBehaviour === 'switch_provider') {
-              // Paused with its reset showing; the chat offers the provider
-              // switch and nothing runs until the user chooses.
-              resumeAt = undefined;
-              next = 'switch_provider';
-            } else {
-              resumeAt = soonest;
-              next = this.limitBehaviour;
-            }
-          }
-          // The limit this turn met, kept on the park: the one record of the pause,
-          // read by the owed fact and by a restart that re-arms the reset.
-          const hold = this.limitMet(chatId, errMsg, limit, statedResetsAt);
-          if (prompt !== undefined) {
-            this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit', next, hold, resumeAt);
-          }
-          // A usage limit is a failed turn that happens to be owed, not a
-          // finished one: `idle` drew the green tick and rang "finished". The
-          // transcript bubble carries the detail, so no `chat.error` row — but
-          // the state is `errored`, with patch's own words as the last error
-          // for the triangle and the failure notification. An overload backoff
-          // is transient load and stays quiet.
-          {
-            const stated = statedLimitOf(limit, errMsg);
-            const reportedMsg =
-              stated === undefined
-                ? errMsg
-                : limitFailureMessage(stated, {
-                    ...(hold.accountLabel !== undefined ? { accountLabel: hold.accountLabel } : {}),
-                    ...(hold.resetsAt !== undefined ? { resetsAt: hold.resetsAt } : {}),
-                  });
-            const detail = {
-              code: 'sdk_error' as const,
-              message: reportedMsg,
-              at: this.opts.now(),
-              outOfCredit: true as const,
-            };
-            turnError = { code: detail.code, message: reportedMsg };
-            this.chatState.setLastError(chatId, detail);
-            this.chatState.setActivity(chatId, 'errored');
-            // A wait that is not coming back soon is an error to read, not a
-            // pause: a cancelled account resets weeks away, and the chat sat
-            // empty with only the banner to say why (18 Nov 2026). A short
-            // wait stays quiet — the transcript's pause bubble covers it.
-            if (resumeAt === undefined || resumeAt - now > LONG_CREDIT_WAIT_MS) {
-              this.events.emit({
-                type: 'chat.error',
-                chatId,
-                error: { code: 'sdk_error', message: reportedMsg },
-                seq: this.events.nextSeq(chatId),
-                ...(userMessageSeq !== undefined ? { causeSeq: userMessageSeq } : {}),
-              });
-            }
-            // AND ON DISK — not as `status`, which stays `active` because a
-            // parked turn is a chat with work owed rather than a dead one (the
-            // lifecycle status is what archives and sidebars read), but the
-            // DETAIL has to survive a restart. Chat state is memory: a host
-            // restarted during a limit forgot both the park and the reason for
-            // it, which left the turn on disk with nothing able to say it had
-            // ever been about credit. The boot re-arm reads this back.
-            this.opts.metaStore.update(chatId, (m) => ({
-              ...m,
-              lastError: detail,
-              updatedAt: this.opts.now(),
-            }));
-          }
-          this.emitState(chatId);
-          // Whichever of the two this is, said as what it is. A park with no
-          // timer is not a quiet version of a scheduled resume — it is the host
-          // declining to guess, and a log that called it "scheduling" would
-          // have nothing to show for the schedule it claimed.
-          if (resumeAt === undefined) {
-            this.rateLimitTimers.clear(chatId);
-            this.opts.logger.warn(
-              // The provider's own sentence, in full, for diagnosis: the chat
-              // shows Patch's words.
-              { chatId, next, errMsg },
-              next === 'switch_provider'
-                ? 'limit hit — turn paused until the reset; the chat offers a provider switch and nothing runs until the user chooses'
-                : 'out of credit or no stated reset — turn parked until the user continues it',
-            );
-            return false;
-          }
-          const delayMs = resumeAt - now;
-          this.opts.logger.warn(
-            { chatId, resumeAt, delayMs },
-            'rate limit hit — scheduling auto-resume',
-          );
-          this.armLimitResetTimer(chatId, resumeAt);
-          return false;
-        }
-        // The credential passed the pre-query gate but the API rejected it, so
-        // it is dead and NO turn on this host can run until it is replaced.
-        // Same outcome as a gate miss: the chat stays idle and re-runnable, and
-        // the host is reported unauthenticated rather than this looking like a
-        // one-off SDK fault on one chat.
-        if (this.credentialRejectionOf(chatId, errMsg)) {
-          this.emitCredentialRejected(chatId, errMsg, userMessageSeq);
-          this.chatState.setActivity(chatId, 'idle');
-          this.emitState(chatId);
-          return false;
-        }
-        // Claude Code ran the turn in a permission mode nobody chose — and it
-        // is not the `plan` exception (spec/02 § Permission mode), which never
-        // reaches here: `sdkBackend.ts` yields a `permissionModeAutoDowngrade`
-        // envelope for that case instead of throwing, and `handleEnvelope`
-        // records it as an ordinary mode change. Every OTHER target is
-        // terminal by construction: the mode is unavailable to that `claude`
-        // build or that model, so every retry resolves to the same substitution
-        // and only buries the reason under three more failures. Report it and
-        // stop — the fix is a mode change, a CLI update, or a model change, all
-        // of which are a person's decision.
-        if (err instanceof PermissionModeDowngradedError) {
-          const seq = this.events.nextSeq(chatId);
-          const detail = {
-            code: 'permission_mode_downgraded' as const,
-            message: errMsg,
-            at: this.opts.now(),
-          };
-          turnError = { code: detail.code, message: errMsg };
-          this.events.emit({
-            type: 'chat.error',
-            chatId,
-            error: { code: detail.code, message: errMsg },
-            seq,
-            ...(userMessageSeq !== undefined ? { causeSeq: userMessageSeq } : {}),
-          } satisfies ChatErrorEvent);
-          this.chatState.setLastError(chatId, detail);
-          this.opts.metaStore.update(chatId, (m) => ({
-            ...m,
-            status: 'errored',
-            lastError: detail,
-            updatedAt: this.opts.now(),
-          }));
-          this.chatState.setActivity(chatId, 'errored');
-          this.emitState(chatId);
-          this.opts.logger.error(
-            {
-              chatId,
-              requested: err.requested,
-              effective: err.effective,
-              model: this.chatState.get(chatId)?.model ?? null,
-            },
-            'permission mode downgraded by the agent — turn refused',
-          );
-          return false;
-        }
-        // The SDK aborted a turn nobody stopped, typically after a long or hung tool
-        // call. It may have taken the prompt, so nothing is sent again: the chat
-        // reads Interrupted and Continue is the way on (spec/12 § Continue).
-        if (isSessionAbort(err, errMsg)) {
-          this.opts.logger.warn({ chatId, error: errMsg }, 'session aborted without a stop');
-          this.owed.markInterrupted(chatId);
-          this.chatState.setActivity(chatId, 'idle');
-          this.emitState(chatId);
-          return false;
-        }
-        // Distinguish a stale/missing session from generic SDK failures
-        // (spec/04 line 46), in the provider's own words: clear the session so
-        // the next input starts fresh, and surface the provider's lost-session code.
-        const lostTraits = harnessTraitsForModel(this.chatState.get(chatId)?.model);
-        const isSessionInvalid = lostTraits.sessionLost(err);
-        const code: ChatErrorCode = isSessionInvalid ? lostTraits.sessionLostCode : 'sdk_error';
-        if (isSessionInvalid) {
-          const cur = this.chatState.get(chatId);
-          if (cur) {
-            cur.sessionId = undefined;
-            cur.status = 'errored';
-            this.opts.metaStore.update(chatId, (m) => {
-              const { sessionId: _drop, ...rest } = m;
-              void _drop;
-              return {
-                ...rest,
-                status: 'errored',
-                lastError: { code, message: errMsg, at: this.opts.now() },
-                updatedAt: this.opts.now(),
-              };
-            });
-          }
-          // The session is gone and has been cleared, so the chat's NEXT turn
-          // must be allowed to start a genuinely fresh session. A chat
-          // hydrated-from-disk is otherwise pinned to RESUME-only (F1 guard):
-          // with no session id that guard would reject every future turn with
-          // `claude_session_missing`, deadlocking the chat forever. Drop it
-          // from the hydrated set so the recovery turn is treated as a
-          // legitimate first turn (spec/04 line 46: "starts fresh").
-          this.hydratedFromDisk.delete(chatId);
-          this.specialThread.retireSession(chatId, {
-            why: 'the provider could not resume its session',
-          });
-        }
-        // A LIMIT THE PROVIDER STATED, THAT NOBODY PARKED — auto-resume off, or
-        // its retry budget spent. Patch renders its own structured account of
-        // this exact failure (spec/12), so the provider's sentence must not be
-        // what any surface shows: it is reported in patch's words, from the
-        // fields it stated, and the sentence stays in the log and on the block's
-        // `raw` where a diagnosis needs it.
-        //
-        // The block is published HERE and not only on the park path, so there is
-        // something in the sentence's place — removing it and leaving nothing
-        // would be the worse bug. Driven off the structured facts, never off a
-        // match on the wording.
-        const stated = statedLimitOf(limit, errMsg);
-        // A failure that stated NOTHING about a limit, on a host with no credit
-        // on any account, is still a turn blocked on credit — and it must be
-        // RECORDED as one. A chat's stored `lastError` is the only evidence the
-        // credit-return sweep has (`offerErroredOnExhaustedAccount` classifies
-        // it by text, and so does the re-arm at boot), so a message that says
-        // only "Claude Code process exited with code 143" is a turn that can
-        // never be picked up again however much credit arrives.
-        //
-        // Patch's own account of the credit state goes FIRST, so it is what a
-        // reader and the sweep both see, and the real failure is preserved in
-        // full after it — patch does not get to replace a message it has no
-        // account of (see `limitFailure.ts`), only to say what else it knows.
-        const blockedOnCredit =
-          stated !== undefined || hostOutOfCredit || limit?.resetsAt !== undefined;
-        // Written off the limit, so the sentence and the bubble state the same
-        // account and the same instant rather than two readings of one limit.
-        const block = blockedOnCredit ? this.limitMet(chatId, errMsg, limit, undefined) : undefined;
-        const limitWords =
-          stated === undefined
-            ? undefined
-            : limitFailureMessage(stated, {
-                ...(block?.accountLabel !== undefined ? { accountLabel: block.accountLabel } : {}),
-                ...(block?.resetsAt !== undefined ? { resetsAt: block.resetsAt } : {}),
-              });
-        // `errMsg` stays the provider's words for every predicate above; what
-        // the bubble and the job's run row show is said in plain terms — a
-        // slept-through turn is owed, not failed, and a session crash is
-        // named by its error rather than its field dump.
-        const reportedMsg =
-          limitWords ??
-          (hostOutOfCredit
-            ? `Usage limit reached — every account on this host is out of credit. The turn also failed with: ${errMsg}`
-            : describeTurnFailure(errMsg, {
-                sleptThrough: sleptThrough && !isSessionInvalid && !blockedOnCredit,
-              }));
-        // THE PARK COMES BEFORE THE RECORD OF THE FAILURE. The failure is written
-        // to the chat log by the `chat.error` below, and a restart reads a failed
-        // turn nothing owes as settled. So the turn is parked (persisted, and
-        // replacing the running entry) first: a host that dies between the two
-        // finds the turn owed, never a failure with nobody left to retry it.
-        const failureClass = classifyFailure(errMsg);
-        if (blockedOnCredit) {
-          // A STATED LIMIT IS NOT ON THE LADDER, and neither is ANY failure on
-          // a host with no credit anywhere. The window resets hours away, so
-          // three attempts a minute apart only fail three more times. The turn
-          // is still owed, and stays owed: parked with no timer, so `Try now`,
-          // the credit-return sweep and the next host boot each have the turn
-          // to run, and a turn that settles clears it.
-          this.parkTurn(chatId, prompt, localId, turnAnchorSeq, 'credit', 'ask', block);
-        } else if (!isSessionInvalid && failureClass.kind === 'transient') {
-          this.scheduleSdkRetry(chatId, prompt, errMsg, turnAnchorSeq);
-        }
-        turnError = { code, message: reportedMsg };
-        const seq = this.events.nextSeq(chatId);
-        const errorEvent: ChatErrorEvent = {
-          type: 'chat.error',
-          chatId,
-          error: { code, message: reportedMsg },
-          seq,
-          // Lets the surface attach this failure to the turn's own message
-          // (spec/12) instead of a standalone error row.
-          ...(userMessageSeq !== undefined ? { causeSeq: userMessageSeq } : {}),
-        };
-        // m6: stash on chat_state so patch_peek and chat.state surface the
-        // most-recent error reason without forcing surfaces to read history.
-        const lastErr = {
-          code,
-          message: reportedMsg,
-          at: this.opts.now(),
-          ...(blockedOnCredit ? { outOfCredit: true as const } : {}),
-        };
-        this.chatState.setLastError(chatId, lastErr);
-        // chat_state is memory: a host restart drops it, and with it the only
-        // record of WHY a chat died. The session-invalid branch above persists
-        // its own; every other code needs the same, or a chat that failed
-        // before a restart comes back looking untouched (`lastError: null`,
-        // `activity: idle`) and is indistinguishable from one that never ran.
-        if (!isSessionInvalid) {
-          this.opts.metaStore.update(chatId, (m) => ({
-            ...m,
-            lastError: lastErr,
-            updatedAt: this.opts.now(),
-          }));
-        }
-        this.chatState.setActivity(chatId, 'errored');
-        // spec/09 § A turn that failed — say on THIS frame whether the ladder
-        // below will run the turn again, because the server decides whether to
-        // notify on the edge into `errored` and the retry is armed after it.
-        // Same condition as the branch below plus `scheduleSdkRetry`'s budget.
-        this.emitState(chatId);
-        // After the state frame, so the server never sees a failure it has not
-        // yet been told is being retried.
-        this.events.emit(errorEvent);
-        this.opts.logger.error({ chatId, err, code }, 'SDK run errored');
-        // Everything above reports the failure; this retries it. A turn should
-        // only die for a reason someone chose - the user stopped it, the
-        // credential was refused, the session is gone, or the retries ran out.
-        // A dropped connection or a 5xx mid-stream is none of those, and used
-        // to discard the turn in silence. The chat still goes `errored` and
-        // still emits chat.error, so surfaces show the failure; the retry then
-        // either clears it or exhausts its budget in the open.
-        if (blockedOnCredit) {
-          // Parked above, before the failure was recorded.
-        } else if (!isSessionInvalid && failureClass.kind === 'permanent') {
-          // A PERMANENT failure (bad request, refused credential, over-long
-          // prompt...) fails identically every time: no ladder, the chat
-          // settles errored with the real message.
-          this.opts.logger.warn(
-            { chatId, errMsg, reason: failureClass.reason },
-            'failure classified permanent — not retrying',
-          );
-        } else if (!isSessionInvalid) {
-          // Loud on purpose: a failure that reaches the ladder carried no reset
-          // pattern recognised. If it WAS a limit, this line is the unrecognised
-          // shape that needs teaching — so it logs the raw error and limit facts.
-          this.opts.logger.warn(
-            { chatId, errMsg, limit: limit ?? null },
-            `failure matched no stated limit and no reset — transient (${failureClass.reason}), on the retry ladder (scheduled above)`,
-          );
-        }
+        const outcome = this.failures.handle(chatId, err, {
+          prompt,
+          localId,
+          anchorSeq: turnAnchorSeq,
+          userMessageSeq,
+          startedAt: turnStartedAt,
+        });
+        turnError = outcome.turnError;
+        if (outcome.naturalEnd) naturalEnd = outcome.naturalEnd;
         return false;
         /* v8 ignore next -- coverage-v8 records a phantom always-0 branch at the try/catch->finally boundary; both the try's normal-return and this catch's return are exercised by tests, so this is an instrumentation artifact, not a reachable path. */
       } finally {
@@ -6947,7 +5748,7 @@ export class Daemon {
         if (this.opts.durableTurns) removeFinishedTurn(this.opts.durableTurns, chatId, localId);
         // However it ended, the line need not wait on it any longer; a refusal
         // has parked it again by now, and the line holds on that.
-        this.admitResume(chatId);
+        this.parks.admit(chatId);
         this.toolsInFlight.delete(chatId);
         // A turn aborted/errored before its final `assistant` envelope leaves
         // a streaming accumulator: keep what had streamed as the reply (the
@@ -7180,7 +5981,7 @@ export class Daemon {
       env.type === 'tool_use' ||
       env.type === 'result'
     ) {
-      this.admitResume(chatId);
+      this.parks.admit(chatId);
     }
     // The harness's own id for this message rides on every history record the
     // envelope produces (`logEmitted`), and only for as long as it is handled.
@@ -7326,7 +6127,7 @@ export class Daemon {
           { sync: true },
         );
         cur.sessionId = env.sessionId;
-        cur.sessionAccountId = this.runningOnAccount.get(chatId);
+        cur.sessionAccountId = this.accounts.ranOn.get(chatId);
         const sessionFromSeq =
           userMessageSeq ?? Math.max(0, this.chatLog.recordedHighWater(chatId));
         this.opts.metaStore.update(chatId, (m) => ({
@@ -7375,11 +6176,7 @@ export class Daemon {
       // hours from now; using the 7-day week's resetsAt would park the retry
       // for days, which is Task 1's bug.
       if (env.rateLimit.window.resetsAt !== undefined) {
-        const existing = this.lastResetsAtByScope.get(chatId) ?? {};
-        this.lastResetsAtByScope.set(chatId, {
-          ...existing,
-          [env.rateLimit.scope]: env.rateLimit.window.resetsAt,
-        });
+        this.parks.noteScopeReset(chatId, env.rateLimit.scope, env.rateLimit.window.resetsAt);
       }
     }
 
@@ -7857,7 +6654,7 @@ export class Daemon {
     // The chat's state once more, after the end: the last frame of a turn is read
     // against the status the end gave it, never against a turn still held open.
     this.emitState(chatId);
-    this.opts.onTurnEnd?.(chatId, this.runningOnAccount.get(chatId));
+    this.opts.onTurnEnd?.(chatId, this.accounts.ranOn.get(chatId));
     try {
       this.events.mirrorSeq(chatId);
     } catch (err) {
@@ -8204,7 +7001,7 @@ export class Daemon {
    * (spec/10 § Backend credentials — multiple accounts).
    */
   accountRunningOn(chatId: string): string | undefined {
-    return this.runningOnAccount.get(chatId);
+    return this.accounts.ranOn.get(chatId);
   }
 
   async backendCredential(model?: string, preferredAccountId?: string): Promise<OAuthCheckResult> {
@@ -8324,7 +7121,7 @@ export class Daemon {
     if (closest !== current) this.permissionMode.automatic(chatId, closest);
     this.emitState(chatId);
     // After the state is out, so the re-sent turn starts on the new model.
-    if (opts?.retry) this.resumeRateLimitedNow(chatId);
+    if (opts?.retry) this.parks.resumeNow(chatId);
   }
 
   /**
@@ -8369,8 +7166,8 @@ export class Daemon {
       }
     }
     // A chat waiting out its old account's limit has a new account to try.
-    if (this.creditParked(chatId) || this.rateLimitTimers.has(chatId)) {
-      this.resumeRateLimitedNow(chatId);
+    if (this.parks.waitingOnCredit(chatId)) {
+      this.parks.resumeNow(chatId);
     }
   }
 

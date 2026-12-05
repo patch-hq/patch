@@ -2850,7 +2850,7 @@ async function startHost(
     }
     if (shared.limitBehaviour !== limitBehaviour) {
       limitBehaviour = shared.limitBehaviour;
-      daemon.setLimitBehaviour(limitBehaviour);
+      daemon.parks.setLimitBehaviour(limitBehaviour);
       hostStateStore.update({ limitBehaviour });
       logger.info({ limitBehaviour }, 'limit behaviour changed');
     }
@@ -3122,7 +3122,7 @@ async function startHost(
       // where it may run, and its reset re-armed where it is still ahead
       // (spec/10 § Limits). Nothing else would wake it: no timer survived the
       // restart, and a usage reading may never come.
-      daemon.releaseRestoredParks();
+      daemon.parks.releaseRestored();
       // The first account and key sync is in: only now is a missing credential
       // or an unreadable catalogue a real fault rather than a host still starting.
       const result = await resolveOAuth();
@@ -5173,10 +5173,10 @@ async function startHost(
    */
   const creditResume = new CreditResume({
     rotation: accountRotation,
-    resumeParked: () => daemon.resumeAllRateLimited(),
+    resumeParked: () => daemon.parks.releaseAll(),
     refreshUsage: () => void accountUsage?.refreshAll(true),
-    hasOrphanedParks: () => daemon.hasOrphanedCreditParks(),
-    hasCreditParks: () => daemon.hasCreditParks(),
+    hasOrphanedParks: () => daemon.parks.hasOrphanedCreditParks(),
+    hasCreditParks: () => daemon.parks.hasCreditParks(),
     report: () => emit(buildAccountReport()),
     readings: () =>
       (readPatchStore(oauthOpts)?.accounts ?? []).flatMap((a) => {
@@ -5259,7 +5259,7 @@ async function startHost(
       store,
       daemon.chatState.get(chatId)?.preferredAccountId,
       undefined,
-      daemon.runsOnAnyAccount(chatId),
+      daemon.accounts.runsOnAnyAccount(chatId),
     );
     // A turn refused before it started, because its account was already known
     // to be spent, has taught nothing new: the record (and when it was made,
@@ -5914,7 +5914,7 @@ async function startHost(
         store,
         chatId === undefined ? undefined : daemon.chatState.get(chatId)?.preferredAccountId,
         undefined,
-        chatId === undefined ? undefined : daemon.runsOnAnyAccount(chatId),
+        chatId === undefined ? undefined : daemon.accounts.runsOnAnyAccount(chatId),
       );
       return accountRotation.usableAccount(accounts, route) === undefined;
     },
@@ -6310,7 +6310,7 @@ async function startHost(
   // Apply persisted auto-resume setting before hydrate so any in-flight chats
   // restored from disk get the right setting immediately.
   daemon.setAutoJobs(autoJobs);
-  daemon.setLimitBehaviour(limitBehaviour);
+  daemon.parks.setLimitBehaviour(limitBehaviour);
   daemon.permissions.setQuestionExpiry({
     enabled: questionExpiry,
     seconds: questionExpirySeconds,
@@ -6769,7 +6769,7 @@ async function startHost(
       // Nothing ahead to arm for — but a chat parked across the restart, whose
       // reset has since passed, still needs a look at what credit there is now.
       // The reading it triggers resumes it (`creditResume.observedUsable`).
-      if (daemon.hasCreditParks()) void accountUsage?.refreshAll(true);
+      if (daemon.parks.hasCreditParks()) void accountUsage?.refreshAll(true);
       return;
     }
     // WHICH key that chat spent is not on disk, so none is sidelined: a guess
@@ -9084,7 +9084,7 @@ export async function handleServerEvent(
         // spec/10 § Usage: stop waiting out the limit and try now. Logged
         // either way — "I pressed it and nothing happened" has to be
         // answerable from the log.
-        const resumed = daemon.resumeRateLimitedNow(event.chatId);
+        const resumed = daemon.parks.resumeNow(event.chatId);
         logger.info({ chatId: event.chatId, resumed }, 'manual resume from a usage-limit pause');
         return;
       }

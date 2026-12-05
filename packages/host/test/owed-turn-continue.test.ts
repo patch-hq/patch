@@ -74,7 +74,7 @@ function setup(scripts: Script[]) {
     generateChatId: () => 'chat-1',
     nextAccountAfterExhausted: () => undefined,
   });
-  daemon.setLimitBehaviour('other_account');
+  daemon.parks.setLimitBehaviour('other_account');
   return { daemon, runs, events, folder, home };
 }
 
@@ -120,7 +120,7 @@ describe('an owed turn resumed after a usage limit', () => {
   it('continues with one visible message when the provider already took it', async () => {
     const { daemon, runs, events } = await cutTurn([FIRST, CUT_MID_TURN, { out: [], end: 'ok' }]);
     await settle();
-    expect(daemon.resumeAllRateLimited()).toBe(1);
+    expect(daemon.parks.releaseAll()).toBe(1);
     await settle();
 
     const continued = CONTINUE;
@@ -140,7 +140,7 @@ describe('an owed turn resumed after a usage limit', () => {
       { out: [], end: 'ok' },
     ]);
     await settle();
-    daemon.resumeAllRateLimited();
+    daemon.parks.releaseAll();
     await settle();
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, PROMPT]);
@@ -156,7 +156,7 @@ describe('an owed turn resumed after a usage limit', () => {
       { out: [], end: 'ok' },
     ]);
     await settle();
-    daemon.resumeAllRateLimited();
+    daemon.parks.releaseAll();
     await settle(500);
 
     // The original prompt is not handed to a fresh session behind the user's back.

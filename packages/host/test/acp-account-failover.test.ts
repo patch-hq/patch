@@ -217,7 +217,7 @@ function setup(
     now: () => 1_700_000_000_000,
     generateChatId: () => 'chat-1',
   });
-  daemon.setLimitBehaviour(behaviour);
+  daemon.parks.setLimitBehaviour(behaviour);
   const spawn = async (): Promise<string> => {
     const chatId = await daemon.spawnChat({
       folder: cwd,

@@ -63,7 +63,7 @@ function setup(opts: { err: () => Error; autoResume?: boolean }) {
     generateChatId: () => 'chat-1',
     accountLimitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
   });
-  daemon.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
+  daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
 }
 
@@ -141,7 +141,7 @@ describe('a limit failure nobody parked', () => {
     const { daemon, folder, runs } = setup({ err: statedLimit });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    expect(daemon.resumeRateLimitedNow(chatId)).toBe(true);
+    expect(daemon.parks.resumeNow(chatId)).toBe(true);
     for (let i = 0; i < 20 && runs.n < 2; i++) await new Promise((r) => setTimeout(r, 20));
     expect(runs.n).toBe(2);
     daemon.shutdown();
@@ -174,7 +174,7 @@ describe('a limit failure nobody parked', () => {
     const { daemon, folder, runs } = setup({ err: statedLimit });
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
-    daemon.resumeRateLimitedNow(chatId);
+    daemon.parks.resumeNow(chatId);
     for (let i = 0; i < 20 && runs.n < 2; i++) await new Promise((r) => setTimeout(r, 20));
     expect(runs.prompts[1]).toBe('go');
     daemon.shutdown();
@@ -192,7 +192,7 @@ describe('a limit failure nobody parked', () => {
 
   it('says nothing structured about a chat that never hit a limit', () => {
     const { daemon } = setup({ err: statedLimit });
-    expect(daemon.resumeRateLimitedNow('chat-nope')).toBe(false);
+    expect(daemon.parks.resumeNow('chat-nope')).toBe(false);
     daemon.shutdown();
   });
 });

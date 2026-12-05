@@ -53,7 +53,7 @@ function setup() {
     hostOutOfCredit: () => true,
     accountLimitInfo: () => ({ label: 'Default', scope: 'session', resetsAt: ACCOUNT_RESET }),
   });
-  daemon.setLimitBehaviour('other_account');
+  daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder };
 }
 
