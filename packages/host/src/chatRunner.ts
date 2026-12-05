@@ -6740,6 +6740,13 @@ export class Daemon {
     const draft = this.opts.draftGoal;
     // Optional so host tests never touch the SDK; the real host always sets it.
     if (!draft) return;
+    // After a compaction the window can hold only the summary; with nothing at all
+    // the drafter would be asked to write a goal from an empty page.
+    if (!state.lastMessages.some((m) => m.content.trim() !== '')) {
+      throw new Error(
+        'setSnoozed: this chat has no conversation to draft a goal from, so it was not snoozed',
+      );
+    }
     const goal = await draft({
       chatId,
       transcript: renderGoalTranscript(state.lastMessages),

@@ -38,7 +38,11 @@ export interface MakeGoalDrafterOptions {
   logger?: Logger;
 }
 
-/** First line, wrapping quotes and a leading "Goal:" removed, whitespace collapsed, length capped; null when nothing is left. */
+/** A model declining to write the goal ("I cannot provide a goal because there is no conversation…") is not a goal. */
+const REFUSAL =
+  /^(i\s+(cannot|can't|can not|am unable to|'m unable to|’m unable to|don't|do not|need)\b|i'm sorry|i’m sorry|sorry\b|unfortunately\b|there is no (conversation|transcript)|no conversation\b|as an ai\b)/i;
+
+/** First line, wrapping quotes and a leading "Goal:" removed, whitespace collapsed, length capped; null when nothing is left or the reply is a refusal. */
 export function sanitizeGoal(raw: string): string | null {
   let t = (raw.split(/\r?\n/).find((l) => l.trim() !== '') ?? '').trim();
   t = stripWrappingQuotes(t)
@@ -46,6 +50,7 @@ export function sanitizeGoal(raw: string): string | null {
     .replace(/\s+/g, ' ')
     .trim();
   if (t === '') return null;
+  if (REFUSAL.test(t)) return null;
   if (t.length > MAX_GOAL_LEN) t = `${cutAt(t, MAX_GOAL_LEN - 1).trimEnd()}…`;
   return t;
 }
