@@ -427,7 +427,8 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     reasoningEffort: 'low',
     usdPerMTok: { input: 2, cachedInput: 0.1, output: 10 },
   },
-  // The same two Claude models on the account's Claude subscriptions: no price, tokens only.
+  // Claude on the account's Claude subscriptions: no price, tokens only. The subscription
+  // has no model list to read, so every current Claude model is named here.
   {
     provider: 'claude-subscription',
     id: 'claude-haiku-5-5',
@@ -438,6 +439,18 @@ export const LOCAL_MODELS: readonly LocalModel[] = [
     provider: 'claude-subscription',
     id: 'claude-sonnet-5-5',
     label: 'Claude Sonnet 5.5',
+    reasoningEffort: 'low',
+  },
+  {
+    provider: 'claude-subscription',
+    id: 'claude-opus-5-5',
+    label: 'Claude Opus 5.5',
+    reasoningEffort: 'low',
+  },
+  {
+    provider: 'claude-subscription',
+    id: 'claude-fable-5-2',
+    label: 'Claude Fable 5.2',
     reasoningEffort: 'low',
   },
   // Groq's hosted open models answer in a fraction of a second.

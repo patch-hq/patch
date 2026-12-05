@@ -8,7 +8,7 @@
 // can all reuse ONE picker rather than three separate wrapping-chip rows.
 
 import React from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown } from 'lucide-react-native';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
@@ -28,6 +28,7 @@ export function OptionPicker({
   onSelect,
   emptyText,
   disabled = false,
+  searchPlaceholder,
 }: {
   testID: string;
   /** The active option's id — drives the checkmark. Compared by id, not by
@@ -43,10 +44,19 @@ export function OptionPicker({
   /** Shown in the open list instead of any options, when there are none. */
   emptyText: string;
   disabled?: boolean;
+  /** A long list: a search field above it, filtering by label, with this placeholder. */
+  searchPlaceholder?: string;
 }): React.ReactElement {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = React.useState(false);
+  const [query, setQuery] = React.useState('');
+  const close = (): void => {
+    setOpen(false);
+    setQuery('');
+  };
+  const q = query.trim().toLowerCase();
+  const shown = q === '' ? options : options.filter((o) => o.label.toLowerCase().includes(q));
 
   return (
     <>
@@ -84,10 +94,10 @@ export function OptionPicker({
         <ChevronDown size={14} color={colors.ink3} />
       </Pressable>
 
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
         <Pressable
           style={{ flex: 1 }}
-          onPress={() => setOpen(false)}
+          onPress={close}
           accessibilityLabel={`Dismiss ${testID} list`}
         >
           <View
@@ -96,7 +106,7 @@ export function OptionPicker({
               top: insets.top + 52,
               left: space.md,
               right: space.md,
-              maxHeight: 360,
+              maxHeight: searchPlaceholder === undefined ? 360 : 520,
               backgroundColor: colors.paperRaised,
               borderRadius: radii.md,
               borderWidth: 1,
@@ -109,7 +119,30 @@ export function OptionPicker({
               shadowOffset: { width: 0, height: 4 },
             }}
           >
-            {options.length === 0 ? (
+            {searchPlaceholder !== undefined ? (
+              <TextInput
+                testID={`${testID}-search`}
+                placeholder={searchPlaceholder}
+                placeholderTextColor={colors.ink3}
+                value={query}
+                onChangeText={setQuery}
+                autoCorrect={false}
+                autoCapitalize="none"
+                style={{
+                  marginHorizontal: space.md,
+                  marginBottom: space.xs,
+                  paddingHorizontal: space.sm,
+                  paddingVertical: space.xs,
+                  borderWidth: 1,
+                  borderColor: colors.divider,
+                  borderRadius: radii.md,
+                  color: colors.ink,
+                  fontFamily: fonts.body,
+                  fontSize: 15,
+                }}
+              />
+            ) : null}
+            {shown.length === 0 ? (
               <Text
                 testID={`${testID}-empty`}
                 style={{
@@ -119,13 +152,13 @@ export function OptionPicker({
                   fontSize: textMin,
                 }}
               >
-                {emptyText}
+                {options.length === 0 ? emptyText : 'Nothing matches'}
               </Text>
             ) : (
               <ScrollView>
-                {options.map((o, n) => {
+                {shown.map((o, n) => {
                   const active = o.id === selectedId;
-                  const heading = o.group !== undefined && o.group !== options[n - 1]?.group;
+                  const heading = o.group !== undefined && o.group !== shown[n - 1]?.group;
                   return (
                     <React.Fragment key={o.id}>
                       {heading ? (
@@ -145,7 +178,7 @@ export function OptionPicker({
                       <Pressable
                         testID={`${testID}-option-${o.id === '' ? 'default' : o.id}`}
                         onPress={() => {
-                          setOpen(false);
+                          close();
                           onSelect(o.id);
                         }}
                         style={({ pressed }) => ({

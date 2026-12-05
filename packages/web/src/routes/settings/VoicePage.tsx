@@ -18,7 +18,7 @@ import {
   VoiceInstructionsRow,
   VoiceRelayRows,
 } from './VoiceAgentGroup.js';
-import { DirectCallRows } from './DirectCallsGroup.js';
+import { DirectCallReplyRow, DirectCallRows } from './DirectCallsGroup.js';
 import { Disclosure, Group, Pills, Row, SettingsPage } from './ui.js';
 import {
   PAUSE_WHEN_QUIET_CHOICES,
@@ -101,7 +101,10 @@ function CallGroup(): JSX.Element {
           <StartMessagesRow />
         </>
       ) : (
-        <DirectCallRows />
+        <>
+          <DirectCallRows />
+          <DirectCallReplyRow />
+        </>
       )}
       <Row title="Pause when quiet for" testid="pause-when-quiet-row">
         <Pills

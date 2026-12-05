@@ -23,6 +23,8 @@ import { patchShared } from './sharedWrite.js';
 import { useDevices } from './DevicesPage.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { Disclosure, Note, Pills, Row } from './ui.js';
+import { PromptRow } from './PromptRow.js';
+import { DEFAULT_VOICE_DIRECT_CALL_REPLY } from '@patch/wire';
 import { CatalogLine, SoundControls, useVoiceCatalog } from './VoiceAgentGroup.js';
 
 /** A choice from a provider's list. A stored one the list no longer has stays shown. */
@@ -233,4 +235,21 @@ export function DirectCallRows(): JSX.Element {
     );
   }
   return <Steps report={report} />;
+}
+
+/** What the chat's agent is told on each turn spoken on a direct call (spec/07 § Direct calls). */
+export function DirectCallReplyRow(): JSX.Element {
+  const current = usePreferencesStore((s) => s.preferences.voiceDirectCallReply);
+  return (
+    <PromptRow
+      id="voice-direct-call-reply"
+      title="How the agent answers on a call"
+      defaultText={DEFAULT_VOICE_DIRECT_CALL_REPLY}
+      current={current}
+      onSave={(text) => patchShared('call answers', { voiceDirectCallReply: text })}
+      onDefault={() =>
+        patchShared('call answers', { voiceDirectCallReply: DEFAULT_VOICE_DIRECT_CALL_REPLY })
+      }
+    />
+  );
 }

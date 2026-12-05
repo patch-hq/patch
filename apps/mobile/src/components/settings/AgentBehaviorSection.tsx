@@ -26,6 +26,7 @@ import {
   DEFAULT_VOICE_RELAY_CHAT_REPLY,
   DEFAULT_VOICE_RELAY_FAILURE,
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  DEFAULT_VOICE_DIRECT_CALL_REPLY,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
   DEFAULT_WATCH_CHECK_IN_PROMPT,
 } from '@patch/wire';
@@ -95,6 +96,7 @@ export type Layer =
   | 'voice-guest'
   | 'voice-instructions'
   | 'voice-relay-handoff-answer'
+  | 'voice-direct-call-reply'
   | 'voice-relay-chat-reply'
   | 'voice-relay-unprompted'
   | 'voice-relay-failure'
@@ -115,6 +117,7 @@ export const LAYER_TITLE: Record<Layer, string> = {
   'voice-guest': 'Guests',
   'voice-instructions': 'Voice instructions',
   'voice-relay-handoff-answer': 'Hand-off answer',
+  'voice-direct-call-reply': 'How the agent answers on a call',
   'voice-relay-chat-reply': 'Reply from another chat',
   'voice-relay-unprompted': 'Unprompted message',
   'voice-relay-failure': 'Failure',
@@ -137,6 +140,7 @@ const EDITOR_TITLE: Record<Layer, string> = {
   'voice-guest': 'Guest prompt',
   'voice-instructions': 'Voice instructions',
   'voice-relay-handoff-answer': 'Hand-off answer',
+  'voice-direct-call-reply': 'Answers on a call',
   'voice-relay-chat-reply': 'Reply from another chat',
   'voice-relay-unprompted': 'Unprompted message',
   'voice-relay-failure': 'Failure',
@@ -159,6 +163,10 @@ export const TEXT_PROMPTS = {
   'voice-relay-handoff-answer': {
     key: 'voiceRelayHandoffAnswer',
     fallback: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  },
+  'voice-direct-call-reply': {
+    key: 'voiceDirectCallReply',
+    fallback: DEFAULT_VOICE_DIRECT_CALL_REPLY,
   },
   'voice-relay-chat-reply': {
     key: 'voiceRelayChatReply',

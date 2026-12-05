@@ -437,6 +437,11 @@ describe('Voice calls: the voice agent', () => {
     await openModels(r);
     expect(modelOption(r, 'openai/gpt-6-luna')).not.toBeNull();
     expect(modelOption(r, 'openai/gpt-4o')).not.toBeNull();
+    await actAsync(() =>
+      findHost(r.root, byTestId('voice-local-model-picker-search')).props.onChangeText('4o'),
+    );
+    expect(modelOption(r, 'openai/gpt-4o')).not.toBeNull();
+    expect(modelOption(r, 'openai/gpt-6-luna')).toBeNull();
   });
 
   it('lists the models a host read, shows the default voice in use and lets another be picked', async () => {
