@@ -192,7 +192,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
         throw new Error('a voice agent call does not submit turns itself');
       },
       onCallEnded: (info) => glue.callEnded(info),
-      onCallSwitched: (chatId) => daemon.recordCallNote(chatId, 'Switched to a new call'),
+      onCallSwitched: (chatId) => daemon.voice.recordCallNote(chatId, 'Switched to a new call'),
     });
     server = Object.assign(handle, { port: handle.address().port });
   };
@@ -327,7 +327,7 @@ describe('a voice call, end to end', () => {
     const c = await w.call(chatId);
     w.hold();
     const work = typed(w.daemon, chatId);
-    await vi.waitFor(() => expect(w.daemon.isTurnRunning(chatId)).toBe(true));
+    await vi.waitFor(() => expect(w.daemon.stateEvent.isRunning(chatId)).toBe(true));
     c.hangUp();
     await vi.waitFor(() => expect(w.banners()).toHaveLength(1));
     w.release();
@@ -340,7 +340,7 @@ describe('a voice call, end to end', () => {
     const c = await w.call(chatId);
     w.hold();
     c.handOff('c1', 'do a long job');
-    await vi.waitFor(() => expect(w.daemon.isTurnRunning(chatId)).toBe(true));
+    await vi.waitFor(() => expect(w.daemon.stateEvent.isRunning(chatId)).toBe(true));
     c.hangUp();
     await vi.waitFor(() => expect(w.banners()).toHaveLength(1));
     expect(w.banners()[0]).not.toMatch(/agent/);
@@ -365,7 +365,7 @@ describe('a voice call, end to end', () => {
     const chatId = await begin();
     w.hold();
     const work = typed(w.daemon, chatId);
-    await vi.waitFor(() => expect(w.daemon.isTurnRunning(chatId)).toBe(true));
+    await vi.waitFor(() => expect(w.daemon.stateEvent.isRunning(chatId)).toBe(true));
     const c = await w.call(chatId);
     c.handOff('c1', 'check the weather');
     await new Promise((r) => setTimeout(r, 100));
@@ -389,13 +389,17 @@ describe('a voice call, end to end', () => {
 
   it('look_back answers from what is actually in the chat, and from nothing else', async () => {
     const chatId = await begin();
-    w.daemon.recordVoiceMessage({ chatId, role: 'user', content: 'why did the chat get archived' });
-    w.daemon.recordVoiceMessage({
+    w.daemon.voice.recordMessage({
+      chatId,
+      role: 'user',
+      content: 'why did the chat get archived',
+    });
+    w.daemon.voice.recordMessage({
       chatId,
       role: 'assistant',
       content: 'a client on your IP sent the archive request',
     });
-    w.daemon.recordVoiceMessage({ chatId, role: 'user', content: 'what is the weather' });
+    w.daemon.voice.recordMessage({ chatId, role: 'user', content: 'what is the weather' });
     const c = await w.call(chatId);
     const ask = async (id: string, query: string): Promise<string> => {
       c.gemini.say({
@@ -429,7 +433,7 @@ describe('a voice call, end to end', () => {
     const c = await w.call(chatId);
     w.hold();
     c.handOff('c1', 'list the files');
-    await vi.waitFor(() => expect(w.daemon.isTurnRunning(chatId)).toBe(true));
+    await vi.waitFor(() => expect(w.daemon.stateEvent.isRunning(chatId)).toBe(true));
     c.gemini.say({ toolCall: { functionCalls: [{ id: 's1', name: 'check_status', args: {} }] } });
     let status = '';
     await vi.waitFor(() => {

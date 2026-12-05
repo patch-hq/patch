@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon, ChatNotFoundError } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { ChatNotFoundError } from '../src/chat/errors.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
 import { buildControl } from '../src/control.js';
 import { MemoryJobsStore, JobNotFoundError, JobsLinkOfflineError } from '../src/jobs-interface.js';
@@ -35,7 +36,7 @@ function fakeHost(overrides: Record<string, unknown>): Daemon {
     chatState: new ChatStateMap(),
     // Every provider these fakes stand in for declares every capability.
     refuseUnlessCapable: () => false,
-    chatActivity: () => null,
+    stateEvent: { activity: () => null },
     ...overrides,
   } as unknown as Daemon;
 }

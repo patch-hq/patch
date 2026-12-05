@@ -4,6 +4,7 @@ import {
   OUT_OF_BAND_SEQ,
   isOutboxEvent,
   type ChatErrorCode,
+  type ChatMessageEvent,
   type LoggedEvent,
   type NativeRef,
   type StoppedBy,
@@ -257,6 +258,19 @@ export class ChatEvents {
     }
     this.record(chatId, { k: 'seq.reserve' }, { seq });
     return {};
+  }
+
+  /** One line in the chat's record, from Patch and not the agent. */
+  notice(chatId: string, content: string, extra: Partial<ChatMessageEvent> = {}): void {
+    this.emit({
+      type: 'chat.message',
+      chatId,
+      role: 'system',
+      content,
+      ...extra,
+      seq: this.nextSeq(chatId),
+      createdAt: this.host.now(),
+    });
   }
 
   emit(event: WireEvent, o: { skipHistory?: boolean } = {}): void {

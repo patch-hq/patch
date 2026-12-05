@@ -16,12 +16,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import { Daemon } from '../src/chatRunner.js';
 import {
-  Daemon,
   UnknownModelError,
   NoModelCatalogueError,
   ProviderSwitchNeedsNewChatError,
-} from '../src/chatRunner.js';
+} from '../src/chat/errors.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { chatStateFromMeta } from '../src/chatState.js';
@@ -272,6 +272,6 @@ describe('the state a host announces on (re)connect carries the chat model', () 
     restarted.hydrate();
     void metaStore;
 
-    expect(restarted.currentStateEvent(chatId)?.model).toBe('claude-opus-4-1');
+    expect(restarted.stateEvent.build(chatId)?.model).toBe('claude-opus-4-1');
   });
 });

@@ -108,12 +108,12 @@ describe('the Manager’s bounded context', () => {
     const { daemon, sdk, folder } = setup(4);
     const chatId = await daemon.spawnChat({ folder });
     await turn(daemon, sdk, chatId);
-    daemon.recordVoiceMessage({
+    daemon.voice.recordMessage({
       chatId,
       role: 'user',
       content: '[voice • mobile] is the key set up',
     });
-    daemon.recordVoiceMessage({
+    daemon.voice.recordMessage({
       chatId,
       role: 'assistant',
       content: '[voice • mobile] let me check',

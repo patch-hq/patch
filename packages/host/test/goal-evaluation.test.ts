@@ -135,7 +135,7 @@ describe('maybeEvaluateGoal — turn already running', () => {
     // Judge is still thinking; the user starts another turn meanwhile.
     void daemon.sendInput({ chatId, message: 'more', localId: 'u2' });
     await tick(40);
-    expect(daemon.isTurnRunning(chatId)).toBe(true);
+    expect(daemon.stateEvent.isRunning(chatId)).toBe(true);
 
     try {
       releaseVerdict({ verdict: 'not_met', reason: 'Tests are still red' });
@@ -757,7 +757,7 @@ describe('goal paused by a user stop', () => {
     await tick(80);
     const resubmit = events.find((e) => e.type === 'chat.message' && 'goalTrigger' in e);
     expect(resubmit).toBeUndefined();
-    expect(daemon.isTurnRunning(chatId)).toBe(false);
+    expect(daemon.stateEvent.isRunning(chatId)).toBe(false);
   });
 
   it('un-pauses when the next turn starts', async () => {

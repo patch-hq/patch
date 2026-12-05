@@ -99,7 +99,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
     };
     try {
       expect(await send('first')).toEqual({ ok: true, queued: false });
-      await vi.waitFor(() => expect(daemon.chatActivity(chatId)).not.toBe('idle'));
+      await vi.waitFor(() => expect(daemon.stateEvent.activity(chatId)).not.toBe('idle'));
       expect(await send('second')).toEqual({ ok: true, queued: true });
       expect(await send('third')).toEqual({ ok: true, queued: true });
       await vi.waitFor(

@@ -6,7 +6,8 @@
 // the server's record by that id (`patch.reply.request`).
 
 import { formatChatSend, isReservedSpecialThread, type WireEvent } from '@patch/wire';
-import { ChatNotFoundError, type Daemon } from './chatRunner.js';
+import { type Daemon } from './chatRunner.js';
+import { ChatNotFoundError } from './chat/errors.js';
 
 export interface ChatDeliveryDeps {
   daemon: Pick<Daemon, 'submitInput' | 'chatState'>;

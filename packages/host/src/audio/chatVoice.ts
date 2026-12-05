@@ -12,14 +12,11 @@
 //     nothing else the chat's agent writes reaches a call,
 //   - costing a call when it ends.
 
+import type { VoiceBridge } from '../chat/voiceBridge.js';
+import type { StateEventBuilder } from '../chat/stateEvent.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
-import type {
-  ChatActivity,
-  ChatVoiceHandoffEvent,
-  VoiceRelayInstructions,
-  WireEvent,
-} from '@patch/wire';
+import type { ChatVoiceHandoffEvent, VoiceRelayInstructions, WireEvent } from '@patch/wire';
 import { parseYesNo, type SessionInit, type VoiceTurnSource } from './session.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
 import {
@@ -38,7 +35,6 @@ import {
   ageWords,
   relayPush,
   startContextText,
-  type StartFacts,
   type SendToChatOutcome,
   type SwitchOutcome,
   type VoiceAgentLink,
@@ -76,16 +72,20 @@ export type VoiceHandoffRecord = Omit<ChatVoiceHandoffEvent, 'type' | 'seq' | 'b
 
 /** What the glue needs from the chat host. */
 export interface ChatVoiceHost {
-  recordVoiceMessage(req: {
-    chatId: string;
-    role: 'user' | 'assistant';
-    content: string;
-    /** The words of a reply that follow `content` and were never said (spec/07 § Barge-in). */
-    unspoken?: string;
-    createdAt?: number;
-    /** False for a line the agent is about to be given itself (a hand-off). */
-    owed?: boolean;
-  }): number;
+  voice: Pick<
+    VoiceBridge,
+    | 'recordMessage'
+    | 'updateMessage'
+    | 'recordCallNote'
+    | 'deliverResult'
+    | 'recordHandoff'
+    | 'recordToolCall'
+    | 'recordToolResult'
+    | 'startFacts'
+    | 'lastAgentMessage'
+    | 'search'
+  >;
+  stateEvent: Pick<StateEventBuilder, 'activity'>;
   /** Queue a turn for the chat's agent; rejects when it could not be given to the agent. */
   sendInput(req: {
     chatId: string;
@@ -95,49 +95,6 @@ export interface ChatVoiceHost {
     fromUser: true;
     deliverDrawn: number;
   }): Promise<void>;
-  /** Change a spoken message in place at its own seq. */
-  updateVoiceMessage(req: {
-    chatId: string;
-    role: 'user' | 'assistant';
-    seq: number;
-    content: string;
-    unspoken?: string;
-    createdAt: number;
-  }): void;
-  recordCallSummary(chatId: string, line: string): void;
-  /** A quiet `[call]` line in the chat (a call's start, a hand-off marker, a switch-over). */
-  recordCallNote(chatId: string, line: string): void;
-  /**
-   * An answer a call still owed lands after it ended: reach the user with it
-   * (spec/07 § Answers after hang-up). `deviceId` is the voice device the call
-   * was on, when it was on one.
-   */
-  deliverVoiceResult(result: { chatId: string; message: string; deviceId?: string }): void;
-  /** Record where a hand-off stands (`chat.voice_handoff`): every surface draws it on its row. */
-  recordVoiceHandoff(handoff: VoiceHandoffRecord): void;
-  /** Show a tool the voice ran through an MCP server in the chat, as any tool call is. */
-  recordVoiceToolCall(req: {
-    chatId: string;
-    callId: string;
-    tool: string;
-    args: unknown;
-    startedAt: number;
-  }): void;
-  recordVoiceToolResult(req: {
-    chatId: string;
-    callId: string;
-    tool: string;
-    result: string;
-    isError: boolean;
-  }): void;
-  /** The chat as it stands, for a start context (the `voiceStartMessages` setting). Throws for an unknown chat. */
-  voiceStartFacts(chatId: string, recent: number): StartFacts;
-  /** The chat agent's last message, from the chat's own record. */
-  lastAgentMessage(chatId: string): { text: string; at: number } | null;
-  /** What the chat is doing now; null for a chat this host does not have. */
-  chatActivity(chatId: string): ChatActivity | null;
-  /** A call's `look_back`: the chat's messages that match a few words. */
-  searchChat(chatId: string, query: string): string;
   /** The permission the chat is waiting on, if any. */
   getPendingPermissionForChat(chatId: string): string | undefined;
   submitPermissionResponse(r: { requestId: string; decision: 'approve' | 'deny' }): unknown;
@@ -259,7 +216,7 @@ export function createChatVoice(deps: {
    */
   const reachUser = (chatId: string, source: VoiceTurnSource, text: string): void => {
     try {
-      daemon.deliverVoiceResult({
+      daemon.voice.deliverResult({
         chatId,
         message: text.trim(),
         ...(source.kind === 'voice-device' ? { deviceId: source.deviceId } : {}),
@@ -282,7 +239,7 @@ export function createChatVoice(deps: {
   /** A quiet line in the calling chat; a chat that cannot take it is logged, not fatal. */
   const note = (chatId: string, line: string): void => {
     try {
-      daemon.recordCallNote(chatId, line);
+      daemon.voice.recordCallNote(chatId, line);
     } catch (err) {
       logger.error({ chatId, err: (err as Error).message }, 'voice: could not write a call note');
     }
@@ -293,7 +250,7 @@ export function createChatVoice(deps: {
   const publish = (h: Handoff, next: VoiceHandoffRecord): void => {
     h.record = next;
     try {
-      daemon.recordVoiceHandoff(next);
+      daemon.voice.recordHandoff(next);
     } catch (err) {
       logger.error(
         { chatId: next.chatId, handoffId: next.handoffId, err: (err as Error).message },
@@ -316,7 +273,7 @@ export function createChatVoice(deps: {
   /** The chat's name for a label; its id when it has none. */
   const chatLabel = (chatId: string): string => {
     try {
-      return daemon.voiceStartFacts(chatId, 0).name ?? chatId;
+      return daemon.voice.startFacts(chatId, 0).name ?? chatId;
     } catch {
       return chatId;
     }
@@ -426,7 +383,7 @@ export function createChatVoice(deps: {
   };
 
   async function startContext(chatId: string): Promise<string> {
-    const facts = daemon.voiceStartFacts(chatId, deps.startMessages());
+    const facts = daemon.voice.startFacts(chatId, deps.startMessages());
     // Every open chat, from the server's registry: a call that cannot read it fails loudly.
     const roster = await deps.lookup.openChatsRoster(chatId);
     logger.info({ chatId, messages: facts.recent.length }, 'voice: start context');
@@ -435,7 +392,7 @@ export function createChatVoice(deps: {
 
   function chatNowLines(chatId: string): string[] {
     const t = now();
-    const activity = daemon.chatActivity(chatId);
+    const activity = daemon.stateEvent.activity(chatId);
     const c = chats.get(chatId);
     const lines: string[] = [];
     if (activity === null) {
@@ -459,7 +416,7 @@ export function createChatVoice(deps: {
       );
       if (c?.step) lines.push(`Current step: ${c.step.label}, for ${ageWords(t - c.step.since)}.`);
     }
-    const last = daemon.lastAgentMessage(chatId);
+    const last = daemon.voice.lastAgentMessage(chatId);
     lines.push(
       last === null
         ? 'It has not written a message yet.'
@@ -481,7 +438,7 @@ export function createChatVoice(deps: {
   }): { localId: string; rowSeq: number; done: Promise<void> } => {
     const voicePrefix = voiceTag(req.source, true);
     const localId = voiceLocalId(req.source);
-    const drawn = daemon.recordVoiceMessage({
+    const drawn = daemon.voice.recordMessage({
       chatId: req.chatId,
       role: 'user',
       content: `${voicePrefix}${req.message}`,
@@ -567,20 +524,20 @@ export function createChatVoice(deps: {
     },
 
     lookBack(chatId, query) {
-      return daemon.searchChat(chatId, query);
+      return daemon.voice.search(chatId, query);
     },
 
     recordToolCall(chatId, req) {
       const callId = `voice-tool-${randomUUID()}`;
       const tool = `mcp__${req.server}__${req.tool}`;
-      daemon.recordVoiceToolCall({
+      daemon.voice.recordToolCall({
         chatId,
         callId,
         tool,
         args: req.args,
         startedAt: Date.now(),
       });
-      return (outcome) => daemon.recordVoiceToolResult({ chatId, callId, tool, ...outcome });
+      return (outcome) => daemon.voice.recordToolResult({ chatId, callId, tool, ...outcome });
     },
     findChats(chatId, query, scope) {
       return deps.lookup.findChats(query, chatId, scope);
@@ -607,7 +564,7 @@ export function createChatVoice(deps: {
       }
       // A chat takes a message at any time: mid-turn it queues behind the turn
       // (the same path as a message typed into a busy chat) and runs in order.
-      const activity = daemon.chatActivity(target.chatId);
+      const activity = daemon.stateEvent.activity(target.chatId);
       const queued = activity !== null && activity !== 'idle' && activity !== 'errored';
       const localId = `voice-send-${now()}-${randomUUID().slice(0, 8)}`;
       const delivery = await deps.deliver({
@@ -744,7 +701,7 @@ export function createChatVoice(deps: {
     deps.ledger.record(costing);
     logger.info({ costing }, 'voice: call costed');
     try {
-      daemon.recordCallSummary(costing.chatId, callSummaryLine(costing, owed));
+      daemon.voice.recordCallNote(costing.chatId, callSummaryLine(costing, owed));
     } catch (err) {
       logger.error(
         { chatId: costing.chatId, err: (err as Error).message },
@@ -817,7 +774,7 @@ export function createChatVoice(deps: {
               asVoice(() => {
                 if (seq === undefined) {
                   at = now();
-                  seq = daemon.recordVoiceMessage({
+                  seq = daemon.voice.recordMessage({
                     chatId,
                     role,
                     content,
@@ -825,7 +782,14 @@ export function createChatVoice(deps: {
                     createdAt: at,
                   });
                 } else {
-                  daemon.updateVoiceMessage({ chatId, role, seq, content, ...rest, createdAt: at });
+                  daemon.voice.updateMessage({
+                    chatId,
+                    role,
+                    seq,
+                    content,
+                    ...rest,
+                    createdAt: at,
+                  });
                 }
               }),
             );

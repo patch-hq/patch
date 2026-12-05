@@ -68,8 +68,8 @@ describe('voice exchanges in the chat timeline', () => {
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
 
-    daemon.recordVoiceMessage({ chatId, role: 'user', content: '[voice • web] what is a nebula' });
-    daemon.recordVoiceMessage({ chatId, role: 'assistant', content: 'A cloud of gas and dust.' });
+    daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] what is a nebula' });
+    daemon.voice.recordMessage({ chatId, role: 'assistant', content: 'A cloud of gas and dust.' });
 
     expect(capturedPrompts).toEqual([]);
     const msgs = messages(events);
@@ -93,20 +93,20 @@ describe('voice exchanges in the chat timeline', () => {
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
 
-    const seq = daemon.recordVoiceMessage({
+    const seq = daemon.voice.recordMessage({
       chatId,
       role: 'assistant',
       content: 'A cloud',
       createdAt: 100,
     });
     // An agent message arrives while the reply is still being spoken.
-    const agentSeq = daemon.recordVoiceMessage({
+    const agentSeq = daemon.voice.recordMessage({
       chatId,
       role: 'assistant',
       content: 'agent says',
       owed: false,
     });
-    daemon.updateVoiceMessage({
+    daemon.voice.updateMessage({
       chatId,
       role: 'assistant',
       seq,
@@ -133,8 +133,8 @@ describe('voice exchanges in the chat timeline', () => {
   it("tells the agent's next turn what was said by voice, once, as a visible note", async () => {
     const { daemon, events, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.recordVoiceMessage({ chatId, role: 'user', content: '[voice • web] what is a nebula' });
-    daemon.recordVoiceMessage({ chatId, role: 'assistant', content: 'A cloud of gas and dust.' });
+    daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] what is a nebula' });
+    daemon.voice.recordMessage({ chatId, role: 'assistant', content: 'A cloud of gas and dust.' });
     events.length = 0;
 
     await daemon.sendInput({ chatId, message: 'make me notes on that', localId: randomUUID() });
@@ -160,9 +160,9 @@ describe('voice exchanges in the chat timeline', () => {
   it('does not replay voice exchanges the agent already saw', async () => {
     const { daemon, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.recordVoiceMessage({ chatId, role: 'user', content: '[voice • web] one' });
+    daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] one' });
     await daemon.sendInput({ chatId, message: 'a', localId: randomUUID() });
-    daemon.recordVoiceMessage({ chatId, role: 'user', content: '[voice • web] two' });
+    daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] two' });
     await daemon.sendInput({ chatId, message: 'b', localId: randomUUID() });
 
     expect(capturedPrompts[1]).toContain('User: two');
@@ -176,13 +176,13 @@ describe('voice context — what the fast voice is seeded with', () => {
     const chatId = await daemon.spawnChat({ folder });
     // Far more than one 200-event history page.
     for (let i = 0; i < 260; i++) {
-      daemon.recordVoiceMessage({
+      daemon.voice.recordMessage({
         chatId,
         role: i % 2 === 0 ? 'user' : 'assistant',
         content: `m${i}`,
       });
     }
-    const ctx = daemon.voiceContext(chatId, { maxChars: 40 });
+    const ctx = daemon.voice.context(chatId, { maxChars: 40 });
     const texts = ctx.turns.map((t) => t.text);
     expect(texts.at(-1)).toBe('m259');
     expect(texts).not.toContain('m0');
@@ -195,20 +195,20 @@ describe('voice context — what the fast voice is seeded with', () => {
   it('gives a call how the chat began, even when that is long ago', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.recordVoiceMessage({
+    daemon.voice.recordMessage({
       chatId,
       role: 'user',
       content: '[voice • web] fix the voice call',
     });
     for (let i = 0; i < 6; i++) {
-      daemon.recordVoiceMessage({
+      daemon.voice.recordMessage({
         chatId,
         role: 'assistant',
         content: `status ${i} ${'x'.repeat(30)}`,
       });
     }
     // A budget that leaves the first message out of the recent turns.
-    const ctx = daemon.voiceContext(chatId, { maxChars: 120 });
+    const ctx = daemon.voice.context(chatId, { maxChars: 120 });
     expect(ctx.turns.some((t) => t.text === 'fix the voice call')).toBe(false);
     expect(ctx.opening).toBe('fix the voice call');
   });
@@ -216,8 +216,8 @@ describe('voice context — what the fast voice is seeded with', () => {
   it('strips the voice tag and leaves out system messages', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.recordVoiceMessage({ chatId, role: 'user', content: '[voice • mobile] hello there' });
-    const ctx = daemon.voiceContext(chatId, { maxChars: 10_000 });
+    daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • mobile] hello there' });
+    const ctx = daemon.voice.context(chatId, { maxChars: 10_000 });
     expect(ctx.turns).toEqual([{ role: 'user', text: 'hello there' }]);
   });
 });
@@ -227,7 +227,7 @@ describe('call summary (spec/07 § Call cost)', () => {
     const { daemon, events, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
-    daemon.recordCallSummary(chatId, 'Call 0:52 · Gemini Flash · $0.017');
+    daemon.voice.recordCallNote(chatId, 'Call 0:52 · Gemini Flash · $0.017');
     expect(capturedPrompts).toEqual([]);
     expect(messages(events).map((m) => [m.role, m.content])).toEqual([
       ['system', '[call] Call 0:52 · Gemini Flash · $0.017'],
@@ -260,7 +260,7 @@ describe('looking back in a chat (spec/07 § Keeping voice and text as one conve
   async function chatWith(lines: Array<['user' | 'assistant', string]>) {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    for (const [role, content] of lines) daemon.recordVoiceMessage({ chatId, role, content });
+    for (const [role, content] of lines) daemon.voice.recordMessage({ chatId, role, content });
     return { daemon, chatId };
   }
 
@@ -271,7 +271,7 @@ describe('looking back in a chat (spec/07 § Keeping voice and text as one conve
       ['user', 'why did the chat get archived last night'],
       ['assistant', `archived by a client on your IP ${'x'.repeat(600)}`],
     ]);
-    const out = daemon.searchChat(chatId, 'archived chat');
+    const out = daemon.voice.search(chatId, 'archived chat');
     const lines = out.split('\n');
     expect(lines[0]).toBe('User: why did the chat get archived last night');
     expect(lines.some((l) => l.includes('weather'))).toBe(false);
@@ -281,14 +281,14 @@ describe('looking back in a chat (spec/07 § Keeping voice and text as one conve
 
   it('says plainly when nothing matches or there is nothing to search for', async () => {
     const { daemon, chatId } = await chatWith([['user', 'hello there']]);
-    expect(daemon.searchChat(chatId, 'zebra')).toBe('Nothing in this chat matches "zebra".');
-    expect(daemon.searchChat(chatId, 'a an')).toMatch(/key words/);
+    expect(daemon.voice.search(chatId, 'zebra')).toBe('Nothing in this chat matches "zebra".');
+    expect(daemon.voice.search(chatId, 'a an')).toMatch(/key words/);
   });
 
   it('leaves out the voice tag, and fails for a chat that does not exist', async () => {
     const { daemon, chatId } = await chatWith([['user', '[voice • web] the oven is broken']]);
-    expect(daemon.searchChat(chatId, 'oven')).toBe('User: the oven is broken');
-    expect(() => daemon.searchChat('no-such-chat', 'oven')).toThrow();
+    expect(daemon.voice.search(chatId, 'oven')).toBe('User: the oven is broken');
+    expect(() => daemon.voice.search('no-such-chat', 'oven')).toThrow();
   });
 
   it("hands a call the chat's goal, open to-dos and status alongside its history", async () => {
@@ -297,7 +297,7 @@ describe('looking back in a chat (spec/07 § Keeping voice and text as one conve
       { text: 'write tests', status: 'completed' },
       { text: 'deploy it', status: 'pending' },
     ]);
-    const ctx = daemon.voiceContext(chatId, { maxChars: 10_000 });
+    const ctx = daemon.voice.context(chatId, { maxChars: 10_000 });
     expect(ctx.openTodos).toEqual(['deploy it']);
     expect(ctx.status).toBeNull();
     expect(ctx.goal).toBeNull();

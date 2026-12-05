@@ -835,8 +835,8 @@ describe('patch_delegate', () => {
     await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
 
     listCalls = 0;
-    expect(daemon.currentStateEvent(parentChatId)?.backgroundTasks).toBe(1);
-    expect(daemon.currentStateEvent(parentChatId)?.runningAgents).toBe(1);
+    expect(daemon.stateEvent.build(parentChatId)?.backgroundTasks).toBe(1);
+    expect(daemon.stateEvent.build(parentChatId)?.runningAgents).toBe(1);
     expect(listCalls).toBe(0);
     // A chat's replay lists its delegates, and a reconnect replays every chat.
     expect(daemon.listDelegates(parentChatId)).toHaveLength(1);
