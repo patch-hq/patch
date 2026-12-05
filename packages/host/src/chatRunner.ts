@@ -1354,7 +1354,7 @@ export interface SendInputOptions {
   voicePrefix?: string;
   /**
    * Composer attachments (spec/14 & spec/15 § Composer). Refs only — the bytes
-   * were already stored under the chat's dir by `storeAttachment` (the server
+   * were already stored under the chat's dir by `ChatAttachments.store` (the server
    * round-trips the upload over `patch.attachment.store_*` before the surface
    * sends this turn). The host resolves each ref to its on-disk path and folds
    * the paths into the prompt so Claude reads the files. NO FALLBACK: a ref with
@@ -6628,7 +6628,7 @@ export class Daemon {
 
     // spec/14 & spec/15 § Composer — fold attachment paths into the turn so the
     // agent reads the files. Each ref was stored under the chat's dir by
-    // `storeAttachment`; resolve it to its absolute on-disk path (NO FALLBACK: a
+    // `ChatAttachments.store`; resolve it to its absolute on-disk path (NO FALLBACK: a
     // ref with no file on disk throws, failing the turn rather than silently
     // dropping the attachment). The block is plain data appended to the prompt —
     // Claude's Read tool handles images and text by path.

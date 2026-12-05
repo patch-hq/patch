@@ -9394,7 +9394,7 @@ export async function handleServerEvent(
       }
       case 'file.write': {
         // Editor save from a surface (diff editor or file browser). Accepted
-        // whatever the chat is doing; writeFile rejects with a chat.error only
+        // whatever the chat is doing; ChatFiles.write rejects with a chat.error only
         // when the path escapes the chat folder, and commits atomically
         // otherwise. See spec/14-design-web.md § Editor.
         daemon.files.write(event.chatId, event.path, event.content);

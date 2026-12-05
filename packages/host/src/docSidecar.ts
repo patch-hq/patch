@@ -124,7 +124,7 @@ export function applyFindReplace(content: string, find: string, replace: string)
   return content.slice(0, at) + replace + content.slice(at + find.length);
 }
 
-/** Pushed on every real content change — see `chatRunner.ts`'s `writeFile` and its agent-edit hook. */
+/** Pushed on every real content change — see `DocEditor`. */
 export function recordVersion(
   sidecar: DocSidecarData,
   content: string,

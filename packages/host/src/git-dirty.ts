@@ -55,7 +55,7 @@ export function gitDirtyPaths(root: string): Promise<Set<string>> {
 /**
  * Drop any cached dirty-set for `root` so the next `gitDirtyPaths(root)` call
  * shells out fresh. Called right after a write the host knows about — an
- * editor save (`Daemon.writeFile`), a file-browser create/rename/delete
+ * editor save (`ChatFiles.write`), a file-browser create/rename/delete
  * (`runFileOp`), or an agent tool call that edits a file (`Edit`/`Write`/
  * `NotebookEdit` landing in `chat.tool_result`) — so the green ● never serves
  * a stale answer for the couple of seconds the cache would otherwise hold.
