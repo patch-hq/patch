@@ -14,7 +14,7 @@ Visual language. The phone reads like the desktop app: soft, calm and warm — n
 
 Spacing. Padding, margin and gap follow one 8px-based scale (`4 · 8 · 12 · 16 · 24 · 32 · 48`); a screen uses scale steps throughout. Every screen is held to the same scale so the app reads as one system — no one-off insets.
 
-Safe area (top). The app draws its own header (there is no native navigation bar — `headerShown` is off), so every screen must inset its top content below the status bar / notch. The first painted element (a screen title, a section header, a back-bar) sits below the device's top safe-area inset, with the normal `space.*` gap added on top of that inset, clear of the status bar. The inset is counted once, by that wrapper: a screen's own top bar (chat detail, Jobs, the job editor) adds only its small normal padding (`space.sm`) on top, never a second inset's worth of spacing. Use the top inset from `react-native-safe-area-context` (a single shared screen wrapper), applied uniformly so no screen title ever collides with the clock/battery row. The Chats tab's slim header (§ Chats tab → Header) is its first painted element and its gap below the inset.
+Safe area (top). The app draws its own header (there is no native navigation bar — `headerShown` is off), so every screen must inset its top content below the status bar / notch. The first painted element (a screen title, a section header, a back-bar) sits below the device's top safe-area inset, with the normal `space.*` gap added on top of that inset, clear of the status bar. The inset is counted once, by that wrapper: a screen's own top bar (chat detail, Jobs, the job editor) adds only its small normal padding (`space.sm`) on top, never a second inset's worth of spacing. The strip behind the status bar is `paper`, except while a screen whose top bar is white (`paperRaised`: chat detail, Jobs, the job editor) is focused, when it is white too, so the strip and the bar read as one block. Use the top inset from `react-native-safe-area-context` (a single shared screen wrapper), applied uniformly so no screen title ever collides with the clock/battery row. The Chats tab's slim header (§ Chats tab → Header) is its first painted element and its gap below the inset.
 
 Minimum text size. `textMin` (14) is the floor for every string the app draws, however secondary — the same number web's `--text-min` holds (`14-design-web.md` § Legibility), so the two surfaces read alike. It is a scale value like `space` and `radii`: a screen writes `fontSize: textMin`, never a bare literal below it. Enforced by a test that scans every screen and component and fails on a sub-floor literal; an exception needs an allow-list entry and a comment at the call site saying why.
 
@@ -473,6 +473,17 @@ The Chats header carries a bell beside Search, the phone's door onto the agent-n
 - Opening a chat that is already on screen lands on that chat rather than stacking a second copy of it.
 - Presence rule: phone push suppressed if any surface has a heartbeat in the last 30s, unless `priority: 'silent'` or a call ring (`09-notifications.md` § push). `urgent` is suppressed like `normal`; it differs only in its sound, played by the `patch_urgent_alert` channel.
 - A batch check-in notification (§ Batch view, `09-notifications.md` § Batch check-in) carries `kind: 'batch'` instead of a `chatId`, and a tap lands on the `Batch` tab rather than a chat — held the same way a killed-app tap is if the navigator isn't up yet.
+
+## Ready chip
+
+While any chat is ready for the user, Android 16 shows `N ready` as a chip beside the clock, in every app (a Live Update). Ready is the Unread view's set (`needsAttention`: finished and unread on this phone, waiting on the user, failed, or reported), counted over the inbox only, so archived, hidden and snoozed chats and the Manager are left out. Read state is this phone's own, so the chip agrees with this phone's list.
+
+- It is one ongoing notification on the `patch_ready` channel (low importance: no sound, no heads-up; the chat's own notification already alerted), asking to be promoted, with the chip's words as its short critical text. Its title is the chat's name when one is ready and `N chats ready` otherwise; its text is why (`Ready`, `Waiting on you`, `Failed`) or the ready chats' names.
+- A tap opens the one ready chat, or the Chats tab on the Unread view (`patch://chats?view=unread`) when there are several.
+- None ready, no notification. It is redrawn only when what it says changes.
+- It follows the store while the app runs. With the app put away, a chat push wakes the background push task, which re-reads the roster and redraws. A push the presence rule held back (§ Push notifications) does not reach the phone, so the chip catches up the next time the app runs.
+- Below Android 16 the notification shows without a chip. On Android 16 with Live Updates turned off for Patch, the app says so once.
+- A tablet used as a screen (spec/16 § Screens) draws no chip.
 
 ## Permissions on first use
 
