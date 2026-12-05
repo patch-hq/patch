@@ -7,9 +7,17 @@ import { test, expect, type Page } from '@playwright/test';
 
 const HARNESS = '/app/dev-harness.html?chat=thread_manager';
 
-function setStatus(page: Page, state: string, extra: Record<string, unknown> = {}): Promise<void> {
+const AWAY: Record<string, 'offline' | 'restarting'> = {
+  host_offline: 'offline',
+  host_restarting: 'restarting',
+};
+const SINCE = new Date(2026, 10, 30, 16, 41).getTime();
+
+// The status the server sends: an away state carries away, awaySince and hostName together.
+function setStatus(page: Page, state: string): Promise<void> {
+  const extra = AWAY[state] ? { away: AWAY[state], awaySince: SINCE, hostName: 'Mac' } : {};
   return page.evaluate(
-    ([s, more]) => {
+    ([s, more, since]) => {
       const w = window as unknown as {
         __chatStore: {
           getState: () => { chats: Record<string, { chatId: string }> };
@@ -23,7 +31,7 @@ function setStatus(page: Page, state: string, extra: Record<string, unknown> = {
             ...(st.chats['thread_manager'] as object),
             chatStatus: {
               state: s,
-              since: new Date(2026, 10, 30, 16, 41).getTime(),
+              since,
               ...(more as object),
             },
             lastSeq: 9,
@@ -33,7 +41,7 @@ function setStatus(page: Page, state: string, extra: Record<string, unknown> = {
         },
       }));
     },
-    [state, extra] as const,
+    [state, extra, SINCE] as const,
   );
 }
 
