@@ -118,7 +118,9 @@ test.describe('Settings → Agent → Questions', () => {
   }) => {
     await page.getByTestId(SECONDS).fill('0');
     await page.getByTestId(SECONDS).press('Enter');
-    await expect(page.getByText(/between 5 and 3600 seconds/)).toBeVisible();
+    const toast = page.getByTestId('toast');
+    await expect(toast).toContainText('Invalid value');
+    await expect(toast.getByTestId('toast-detail')).toContainText('5–3600 seconds');
     expect(server.patches).toEqual([]);
   });
 });

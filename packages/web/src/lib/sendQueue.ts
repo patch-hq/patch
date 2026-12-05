@@ -297,7 +297,7 @@ async function upload(item: Outgoing): Promise<void> {
       attachments: refs,
       deliveryPending: true,
     });
-  } catch (e) {
+  } catch {
     if (item.cancelled) return;
     const chain = chains.get(chatId)!;
     chain.splice(chain.indexOf(item), 1);
@@ -305,7 +305,7 @@ async function upload(item: Outgoing): Promise<void> {
     useChatStore.getState().patchLocalMessage(chatId, localId, {
       upload: { done: 0, total, failed: true },
     });
-    useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: (e as Error).message });
+    // The message shows Not uploaded with Retry, and the attachment's own upload already raised the toast with its cause.
   }
   drain(chatId);
 }

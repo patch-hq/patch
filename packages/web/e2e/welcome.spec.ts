@@ -300,7 +300,7 @@ test('with an AI connected, a model list that fails says so in words, the code o
   await page.getByTestId('welcome-next').click();
   await page.getByTestId('welcome-next').click();
   const problem = page.getByTestId('welcome-model-problem');
-  await expect(problem).toContainText('Couldn’t load the model list');
+  await expect(problem).toContainText('Couldn’t load models');
   await expect(problem.locator('p')).not.toContainText('upstream');
   await problem.getByText('Details').click();
   await expect(page.getByTestId('welcome-model-problem-detail-text')).toHaveText('upstream');
