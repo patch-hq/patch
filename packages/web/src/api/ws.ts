@@ -24,8 +24,6 @@ import {
   providerForBackendId,
   restartingVersion,
   type WireEvent,
-  providerDescriptor,
-  providerForBackendId,
 } from '@patch/wire';
 import { loadCredential, decodeSurfaceClaims } from '../lib/credential.js';
 import { useChatStore } from '../stores/chatStore.js';
