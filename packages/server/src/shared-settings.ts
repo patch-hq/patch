@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { realMcpOAuthOps, type McpOAuthOps } from './mcp-oauth.js';
-import { hostSecrets, tokenExpiry, refreshOpenAI, refreshClaude } from './provider-refresh.js';
+import {
+  hostSecrets,
+  validAuthJson,
+  tokenExpiry,
+  refreshOpenAI,
+  refreshClaude,
+} from './provider-refresh.js';
 // Shared settings (spec/01 § Settings).
 //
 // The server is the source of truth for every setting that is not tied to one
@@ -996,7 +1002,16 @@ export class SharedSettingsService {
       hostId,
       version: this.version,
       settings: this.current(),
-      secrets: hostSecrets(forHost),
+      secrets: hostSecrets(forHost, (account) => {
+        this.renewalErrors.set(
+          account.id,
+          `${account.label}: stored sign-in is not valid JSON; sign in again`,
+        );
+        this.opts.logger?.error(
+          { accountId: account.id, hostId },
+          'shared settings: ChatGPT account has malformed authJson and was left out of the snapshot',
+        );
+      }),
       ...(elsewhere.length > 0
         ? { claudeHeldElsewhere: elsewhere.map((a) => ({ id: a.id, label: a.label })) }
         : {}),
@@ -1100,6 +1115,10 @@ export class SharedSettingsService {
     }
     for (const account of imported.secrets.codex) {
       if (!account.authJson) continue;
+      if (account.kind === 'chatgpt' && !validAuthJson(account.authJson)) {
+        skipped.push(`${account.label} (sign-in data is not valid JSON)`);
+        continue;
+      }
       const clash = this.secrets.codex.find(
         (a) => account.identity !== undefined && a.identity === account.identity,
       );
