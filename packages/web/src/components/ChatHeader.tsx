@@ -203,6 +203,9 @@ export function ChatHeader({
   const threadsActiveTab = useSideThreadsStore((s) => s.activeTabByChatId[row.chatId]);
 
   const isSpecial = SPECIAL_THREAD_ID_SET.has(row.chatId);
+  // The Manager is never switched off from here: its chat always works, and
+  // Auto manager (ManagerBar) is what turns its automatic work off.
+  const canDisable = row.chatId !== SPECIAL_THREAD_IDS.manager;
   // For a special thread the label is authoritative and shown once as the title.
   // Otherwise spec/04 § Name: the AI-generated title; until it lands, the folder
   // basename, then "New chat" — never the raw first message or ULID.
@@ -709,23 +712,24 @@ export function ChatHeader({
                   ) : null}
                   {isSpecial ? (
                     <>
-                      {/* Disable (spec/06 § Disabled) — the special-thread "off"
-                      switch, since these have no archive/snooze to reach for
-                      instead. Manager especially: the watch loop stops
-                      delivering it turns while disabled. */}
-                      <button
-                        type="button"
-                        className="head-menu-item"
-                        data-testid="action-disable"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          void toggleDisabled();
-                        }}
-                      >
-                        <Power size={14} aria-hidden />
-                        {row.disabled ? 'Enable' : 'Disable'}
-                      </button>
+                      {/* Disable (spec/06 § Disabled) — Speakers' "off" switch.
+                      The Manager's is the Auto manager toggle at the top of
+                      its chat (ManagerBar). */}
+                      {canDisable ? (
+                        <button
+                          type="button"
+                          className="head-menu-item"
+                          data-testid="action-disable"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            void toggleDisabled();
+                          }}
+                        >
+                          <Power size={14} aria-hidden />
+                          {row.disabled ? 'Enable' : 'Disable'}
+                        </button>
+                      ) : null}
                       {/* Clear context (spec/06 § Session rotation) — the manual
                       version of the overnight rotation: retire the
                       accumulated session and start fresh with a handoff
@@ -971,7 +975,7 @@ export function ChatHeader({
                     Hide
                   </button>
                 ) : null}
-                {isSpecial ? (
+                {isSpecial && canDisable ? (
                   <button
                     type="button"
                     className="head-menu-item"

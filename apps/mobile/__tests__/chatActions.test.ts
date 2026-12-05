@@ -73,7 +73,7 @@ describe('chatKebabItems', () => {
     ]);
   });
 
-  it('Manager: New chat, Call, Tools, Documents, Disable, Clear context — never Pin/Snooze/Archive/Delete', () => {
+  it('Manager: New chat, Call, Tools, Documents, Clear context — never Pin/Snooze/Archive/Delete', () => {
     expect(chatKebabItems(SPECIAL_THREAD_IDS.manager, { ...PLAIN, pinned: true })).toEqual([
       'New chat',
       'Read everything aloud',
@@ -81,22 +81,14 @@ describe('chatKebabItems', () => {
       'Tools',
       'Documents',
       'Loop or wake…',
-      'Disable',
       'Clear context',
     ]);
   });
 
-  it('a disabled special thread offers Enable instead', () => {
-    expect(chatKebabItems(SPECIAL_THREAD_IDS.manager, { ...PLAIN, disabled: true })).toEqual([
-      'New chat',
-      'Read everything aloud',
-      'Call',
-      'Tools',
-      'Documents',
-      'Loop or wake…',
-      'Enable',
-      'Clear context',
-    ]);
+  it('a disabled Manager offers neither Enable nor Disable: Auto manager is the switch', () => {
+    const items = chatKebabItems(SPECIAL_THREAD_IDS.manager, { ...PLAIN, disabled: true });
+    expect(items).not.toContain('Enable');
+    expect(items).not.toContain('Disable');
   });
 
   it('never offers "Design a change to Chat" for any chat', () => {

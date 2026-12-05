@@ -64,7 +64,7 @@ test.describe('chat header actions', () => {
     await page.getByTestId('action-more').click();
     await expect(page.getByTestId('action-delete')).toHaveCount(0);
     await expect(page.getByTestId('action-tools')).toBeVisible();
-    await expect(page.getByTestId('action-disable')).toBeVisible();
+    await expect(page.getByTestId('action-disable')).toHaveCount(0);
     await expect(page.getByTestId('action-clear-context')).toBeVisible();
   });
 

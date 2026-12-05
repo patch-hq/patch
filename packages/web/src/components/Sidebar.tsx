@@ -53,6 +53,7 @@ import {
   SNOOZE_UNTIL_COMPLETE,
   isSnoozeUntilComplete,
   errorCopy,
+  SPECIAL_THREAD_IDS,
 } from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
@@ -2117,7 +2118,7 @@ const ChatRowView = memo(function ChatRowView({
     // spec/06 § Disabled — a turned-off special thread greys out in the
     // sidebar the same way an archived row does, so it reads as "off" at a
     // glance rather than looking like every other live thread.
-    row.disabled ? 'is-thread-disabled' : '',
+    row.disabled && row.chatId !== SPECIAL_THREAD_IDS.manager ? 'is-thread-disabled' : '',
     // A deleted row has no `.row-tools` (its only action is the inline Restore
     // inside `.row-when`), so it opts OUT of the hover overlay that hides the
     // time under the tools — spec/14 § Row tools.

@@ -97,6 +97,7 @@ import { ParentChatBar } from '../components/ParentChatBar.js';
 import { FinishedGoalBanner, GoalBanner } from '../components/GoalBanner.js';
 import { TaskBar } from '../components/TaskBar.js';
 import { ReminderBanner } from '../components/ReminderBanner.js';
+import { ManagerBar } from '../components/ManagerBar.js';
 import { WakeBar } from '../components/WakeBar.js';
 import { JobTickBar } from '../components/JobTickBar.js';
 import { api } from '../api/rest.js';
@@ -585,10 +586,10 @@ export function ChatRoute({
   // server's status for this chat says which (spec/05 § Chat status), never presence.
   const hostOnline = !useChatStore((st) => isHostAway(st.chats[chatId]?.chatStatus));
 
-  // spec/06 § Disabled — a turned-off special thread also loses its composer,
-  // Manager included: there is nothing to type into a thread whose ingress
-  // (watch loop / bot / voice) has been told to stop delivering turns.
-  const disabledThread: boolean = row?.disabled ?? false;
+  // spec/06 § Disabled — a turned-off Speakers thread loses its composer: there
+  // is nothing to type into a thread whose ingress has been told to stop.
+  // The Manager's flag is "Auto manager off" (ManagerBar): its chat stays usable.
+  const disabledThread: boolean = (row?.disabled ?? false) && chatId !== SPECIAL_THREAD_IDS.manager;
   const composerBlocked: boolean = disabledThread;
 
   // Only the FOCUSED pane's tab may claim `activeChatId` — with panes and
@@ -2725,6 +2726,7 @@ export function ChatRoute({
         <DelegateStrip chatId={chatId} />
         <ArtifactBar chatId={chatId} />
       </div>
+      {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
       <ReminderBanner row={row} />
       <ProviderContextPanel row={row} />
       <WakeBar row={row} />

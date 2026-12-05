@@ -504,8 +504,9 @@ describe('ChatHeader', () => {
       expect(screen.queryByTestId('action-delete')).not.toBeInTheDocument();
       expect(screen.queryByTestId('menu-snooze-row')).not.toBeInTheDocument();
       // Session rotation only makes sense for a special thread's ever-growing
-      // context, so Disable and Clear context are offered here...
-      expect(screen.getByTestId('action-disable')).toBeInTheDocument();
+      // context, so Clear context is offered here. The Manager is never
+      // disabled from the menu: Auto manager at the top of its chat does that.
+      expect(screen.queryByTestId('action-disable')).not.toBeInTheDocument();
       expect(screen.getByTestId('action-clear-context')).toBeInTheDocument();
     },
   );
@@ -797,7 +798,7 @@ describe('ChatHeader', () => {
       openHamburger();
       expect(screen.getByTestId('hamburger-editor')).toBeInTheDocument();
       expect(screen.getByTestId('hamburger-tools')).toBeInTheDocument();
-      expect(screen.getByTestId('hamburger-disable')).toBeInTheDocument();
+      expect(screen.queryByTestId('hamburger-disable')).not.toBeInTheDocument();
       expect(screen.getByTestId('hamburger-clear-context')).toBeInTheDocument();
       expect(screen.queryByTestId('hamburger-snooze-row')).not.toBeInTheDocument();
       expect(screen.queryByTestId('hamburger-archive')).not.toBeInTheDocument();

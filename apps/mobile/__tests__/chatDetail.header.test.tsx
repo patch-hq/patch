@@ -674,7 +674,7 @@ describe('chat-detail — kebab menu', () => {
     expect(routerMock.back).not.toHaveBeenCalled();
   });
 
-  it('Manager shows the menu with what applies: New chat, Call, Tools, Documents, Disable, Clear context', () => {
+  it('Manager shows the menu with what applies: New chat, Call, Tools, Documents, Clear context', () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
     const r = renderRN(<ChatDetailScreen />);
@@ -695,22 +695,19 @@ describe('chat-detail — kebab menu', () => {
       'Documents',
       'Add tasks',
       'Loop or wake…',
-      'Disable',
       'Clear context',
     ]);
   });
 
-  it('Disable on Manager turns it off through the same route as web, then offers Enable', async () => {
+  it('Auto manager switch on the Manager chat turns it off through the same route as web', async () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
     const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    tapItem(r.root, 'Disable');
+    findHost(r.root, byTestId('manager-auto')).props.onValueChange(false);
     await Promise.resolve();
     expect(apiMocks.disableChat).toHaveBeenCalledWith(SPECIAL_THREAD_IDS.manager, true);
     expect(useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]!.disabled).toBe(true);
-    findHost(r.root, byLabel('More')).props.onPress();
-    expect(menuLabels(r.root)).toContain('Enable');
+    expect(findHost(r.root, byTestId('manager-auto')).props.value).toBe(false);
   });
 
   it('Clear context on Manager calls rotateChat through the same route as web', async () => {
