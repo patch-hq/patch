@@ -97,6 +97,18 @@ as a child of the host: each turn under a detached runner, each terminal session
 and each script job's command (`08-triggers-and-jobs.md` § Action — `script`). The host
 reattaches to each on start.
 
+An uncaught exception ends the host, and the service manager starts another:
+because the work runs as its own processes, a crash is a restart like any other.
+Writes to a dead child are answered where each stream is opened, so a dead child
+is reported once by its exit, never as a host crash.
+
+A script job's command and a `patch_watch` command share one detached-process
+module: the wrapper that records the exit code in a sidecar, the pid with the
+OS start time of that pid, the check that a recorded pid is still the same
+process (a pid reused after a reboot is not adopted), killing the whole group,
+and telling a command that finished from one that was lost, and whether the
+machine rebooted since.
+
 A turn's runner owns the provider process's stdio and keeps everything said to
 and by it on disk, under `<patchHome>/turns/<chatId>/`. On start the host reads
 those directories against the chats' owed turns. A turn whose runner is still up,
@@ -395,7 +407,7 @@ was last sent in memory and asks the agent again when they change.
   server; a switched-off tool of any other kind is refused, since ACP cannot
   switch it off. ACP chats get no generated title (it would be a turn of the
   agent's own, kept in its history).
-- Self-update holds for calls. Installing an update restarts the host, which cuts any voice session it holds (a session whose line dropped counts until its resume window runs out), so an update (automatic, staged for a server restart, or asked for) waits while a session is open and installs the moment the last one ends. The hold has no limit and no install-anyway: a call is never cut by an update. While it waits the host reports `updateWaitingForCalls` and every surface says "Update waits for the call to end" on the host's row, and the host logs an error every 30 minutes that it is still held, so a stuck update is never quiet. A restart that is not an update (a crash, a manual restart) cannot be held; the call then comes back as a new session (`07-voice-app.md` § A dropped call comes back).
+- Self-update holds for calls. Installing an update restarts the host, which cuts any voice session it holds (a session whose line dropped counts until its resume window runs out), so an update (automatic, staged for a server restart, or asked for) waits while a session is open and installs the moment the last one ends. The hold has no limit and no install-anyway: a call is never cut by an update. While it waits the host reports `updateWaitingForCalls` and every surface says "Update waits for the call to end" on the host's row, and the host logs an error every 30 minutes that it is still held, so a stuck update is never quiet. A session counts only while it is alive: an app session whose surface has sent nothing at all (no microphone audio, no heartbeat echo, no control frame) for 5 minutes is ended with reason `silent` and logged as an error, since a live app sends both every second and only a connection that died without closing goes that quiet. A voice device's session is not swept: its firmware does not echo the heartbeat. A restart that is not an update (a crash, a manual restart) cannot be held; the call then comes back as a new session (`07-voice-app.md` § A dropped call comes back).
 - Turns outlive the host. An ACP agent runs under the same detached runner as a
   Codex turn (both are JSON-RPC lines on stdio). ACP has no way for a new
   process to rejoin a running prompt, so the runner is what is reattached: the

@@ -1,15 +1,13 @@
-// A write to a child process that has already died (an agent SDK subprocess
-// killed under memory pressure) raises EPIPE as an unhandled 'error' event,
-// which Node turns into a process crash. That took the whole host down, and
-// every chat with it, whenever the host stalled. EPIPE on a write is one
-// dead child, not a dead host: log it loudly and carry on. Everything else
-// still logs fatally and exits, as before.
+// An uncaught exception ends the host: it is logged fatally and the process
+// exits, and the service manager starts a new host. That is safe because turns,
+// terminals, watches and jobs run as their own processes and the next host
+// reattaches (spec/02 § Turns outlive the host).
 //
-// A full disk (ENOSPC on a write) is the same shape: one failed write, not a
-// reason to take every chat down. It is logged loudly on every occurrence and
-// the host stays up, so it recovers as soon as space is freed.
+// A write to a process that has died is not left to this last resort: every
+// stream the host holds to a child answers its own 'error' event at the place it
+// is opened (the runner socket in `RunnerLink`, each child's stdin where it is
+// spawned), so a dead child is reported once, by its exit, not as a host crash.
 interface GuardLogger {
-  error(obj: object, msg: string): void;
   fatal(obj: object, msg: string): void;
 }
 
@@ -18,21 +16,6 @@ export function handleUncaught(
   logger: GuardLogger,
   exit: (code: number) => void,
 ): void {
-  const e = err as NodeJS.ErrnoException;
-  if (e?.code === 'EPIPE' && e.syscall === 'write') {
-    logger.error({ err }, 'uncaught EPIPE writing to a dead child process; host kept alive');
-    return;
-  }
-  if (e instanceof Error && e.message === 'Cannot write to terminated process') {
-    // The agent SDK's transport throws this when a write races a child that has
-    // already exited. Same dead child as EPIPE, not a dead host.
-    logger.error({ err }, 'uncaught write to a terminated child process; host kept alive');
-    return;
-  }
-  if (e?.code === 'ENOSPC' && e.syscall === 'write') {
-    logger.error({ err }, 'uncaught ENOSPC: disk is full, a write failed; host kept alive');
-    return;
-  }
   logger.fatal({ err }, 'uncaught exception; exiting');
   exit(1);
 }
