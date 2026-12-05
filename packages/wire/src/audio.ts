@@ -412,6 +412,23 @@ export type VoiceCatalogView =
   | { state: 'no-key' };
 
 /**
+ * The ElevenLabs models Settings offers for a use (spec/07 § Speech engines for everything
+ * outside a call): `call` only those the live speech stream accepted; `speech` (outside a
+ * call: alerts, read-aloud) every model ElevenLabs lists. One copy for web and mobile.
+ */
+export function elevenLabsModelChoices(
+  entry: VoiceCatalogEntry,
+  use: 'call' | 'speech',
+): CatalogItem[] {
+  const call = entry.speechModels ?? [];
+  if (use === 'call') return call;
+  return [
+    ...call,
+    ...(entry.unavailableSpeechModels ?? []).map(({ id, label }) => ({ id, label })),
+  ].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/**
  * The read Settings → Voice calls lists a provider's models and voices from:
  * the freshest successful read any host has made, online hosts first. With
  * none, the failure says why; a host with the key that has not read yet is
@@ -422,6 +439,10 @@ export interface CatalogHost {
   online: boolean;
   voiceCatalog?: VoiceCatalog | undefined;
 }
+
+/** What Settings says when Anthropic refuses an organisation-level key for want of a workspace. */
+export const ANTHROPIC_NEEDS_WORKSPACE =
+  'the key belongs to the whole Anthropic organisation, so it needs a workspace. Choose one in Settings → Connected services → Anthropic.';
 
 export function voiceCatalogView(
   provider: CatalogProvider,
@@ -437,7 +458,13 @@ export function voiceCatalogView(
   const ok = reads.find((r) => r.entry.error === undefined);
   if (ok) return { state: 'ready', entry: ok.entry, hostName: ok.h.hostName };
   const failed = reads[0];
-  if (failed) return { state: 'failed', message: `${failed.h.hostName}: ${failed.entry.error}` };
+  if (failed) {
+    // An organisation-level Anthropic key with no workspace chosen: say what to do, not the 400.
+    if (provider === 'anthropic' && /anthropic-workspace-id/.test(failed.entry.error ?? '')) {
+      return { state: 'failed', message: ANTHROPIC_NEEDS_WORKSPACE };
+    }
+    return { state: 'failed', message: `${failed.h.hostName}: ${failed.entry.error}` };
+  }
   if (accountKeys[provider] === true) return { state: 'loading' };
   return { state: 'no-key' };
 }

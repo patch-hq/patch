@@ -882,14 +882,24 @@ describe('SharedSettingsService', () => {
   });
 
   describe('the ElevenLabs speech model', () => {
-    const hostWith = (hostId: string, models: string[] | null): WireEvent =>
+    const hostWith = (hostId: string, models: string[] | null, refused: string[] = []): WireEvent =>
       ({
         type: 'host.host',
         voiceLocal: { whisper: false, parakeet: false, kokoro: false },
         voiceCatalog:
           models === null
             ? {}
-            : { elevenlabs: { speechModels: models.map((id) => ({ id, label: id })), at: 1 } },
+            : {
+                elevenlabs: {
+                  speechModels: models.map((id) => ({ id, label: id })),
+                  unavailableSpeechModels: refused.map((id) => ({
+                    id,
+                    label: id,
+                    reason: 'unsupported_model',
+                  })),
+                  at: 1,
+                },
+              },
         autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
         autoJobUsage: [],
         hostId,
@@ -922,6 +932,20 @@ describe('SharedSettingsService', () => {
         'ElevenLabs model eleven_v4_turbo cannot be used for calls. The models that can: eleven_flash_v2_5, eleven_turbo_v2_5.',
       );
       expect(service.current().elevenLabsModel).toBeUndefined();
+    });
+
+    it('takes a model the live stream refused for speech outside a call, not for calls', () => {
+      online = ['d1'];
+      service.handleHostEvent(hostWith('d1', ['eleven_flash_v2_5'], ['eleven_v4']));
+      expect(service.update({ elevenLabsSpeechModel: 'eleven_v4' }).elevenLabsSpeechModel).toBe(
+        'eleven_v4',
+      );
+      expect(() => service.update({ elevenLabsModel: 'eleven_v4' })).toThrow(
+        /cannot be used for calls/,
+      );
+      expect(() => service.update({ elevenLabsSpeechModel: 'eleven_v9' })).toThrow(
+        'ElevenLabs does not list a speech model eleven_v9. The models it lists: eleven_flash_v2_5, eleven_v4.',
+      );
     });
 
     it('refuses any model when no online host has read the list', () => {

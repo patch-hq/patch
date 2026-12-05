@@ -120,7 +120,9 @@ export function SpokenSpeechRows(): React.ReactElement {
             </Row>
             {engine === 'kokoro' ? <KokoroSlowRow /> : null}
             <TtsVoiceRow engine={engine} preferences={preferences} />
-            {engine === 'elevenlabs' ? <ElevenLabsModelRow preferences={preferences} /> : null}
+            {engine === 'elevenlabs' ? (
+              <ElevenLabsModelRow preferences={preferences} use="speech" />
+            ) : null}
           </Disclosure>
         );
       }}

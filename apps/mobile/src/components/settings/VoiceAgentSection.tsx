@@ -14,6 +14,7 @@ import {
   VoiceAgentProvider,
   soundValues,
   voiceCatalogView,
+  elevenLabsModelChoices,
   backendSetupLine,
   toneFor,
   setupVoice,
@@ -651,7 +652,9 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
           onSelect={(backend) => write({ ...local, tts: { backend } })}
         />
       </Row>
-      {local.tts.backend === 'elevenlabs' ? <ElevenLabsModelRow preferences={preferences} /> : null}
+      {local.tts.backend === 'elevenlabs' ? (
+        <ElevenLabsModelRow preferences={preferences} use="call" />
+      ) : null}
       <Row title={CALL_ROW.voice} testID="voice-local-voice-row" stack>
         <CatalogPicker
           items={voices}
@@ -931,27 +934,31 @@ function CostRows({ preferences }: { preferences: AccountPreferences }): React.R
 }
 
 /**
- * The ElevenLabs speech model (spec/07 § Speech engines for everything outside a call): one
- * account setting, shown wherever ElevenLabs is the engine — spoken alerts and a Local call's
- * voice. The list is only the models a call can speak with, as the host found them. Until one
- * is chosen it is Automatic: the lowest-latency model in a call, the full one for an alert.
+ * An ElevenLabs speech model (spec/07 § Speech engines for everything outside a call). Two
+ * account settings: `call`, a Local call's voice, offers only the models the live speech
+ * stream accepted; `speech`, alerts and read-aloud, offers every model ElevenLabs lists.
+ * Until one is chosen it is Automatic: the lowest-latency model in a call, the full one
+ * outside.
  */
 export function ElevenLabsModelRow({
   preferences,
+  use,
 }: {
   preferences: AccountPreferences;
+  use: 'call' | 'speech';
 }): React.ReactElement {
+  const setting = use === 'call' ? 'elevenLabsModel' : 'elevenLabsSpeechModel';
   const catalog = useVoiceCatalog('elevenlabs');
-  const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
-  const current = preferences.elevenLabsModel;
+  const models = catalog.state === 'ready' ? elevenLabsModelChoices(catalog.entry, use) : [];
+  const current = preferences[setting];
   return (
     <Row
       title="Model"
-      testID="elevenlabs-model-row"
+      testID={use === 'call' ? 'elevenlabs-model-row' : 'elevenlabs-speech-model-row'}
       subtitle={catalog.state === 'failed' ? catalog.message : undefined}
       right={
         <OptionPicker
-          testID="elevenlabs-model"
+          testID={use === 'call' ? 'elevenlabs-model' : 'elevenlabs-speech-model'}
           selectedId={current ?? ''}
           selectedLabel={
             current === undefined
@@ -960,7 +967,7 @@ export function ElevenLabsModelRow({
           }
           options={models.map((m) => ({ id: m.id, label: m.label }))}
           disabled={models.length === 0}
-          onSelect={(id) => void patchShared('Model', { elevenLabsModel: id })}
+          onSelect={(id) => void patchShared('Model', { [setting]: id })}
           emptyText="No models"
         />
       }

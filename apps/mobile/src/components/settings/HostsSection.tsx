@@ -45,6 +45,7 @@ import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { SecretsSection } from './SecretsSection';
 import { PROVIDERS } from './providers';
 import { SettingsPage } from './SettingsPage';
+import { OptionPicker } from '../OptionPicker';
 import { ButtonRow, Chevron, Dot, ErrorLine, Field, Muted, Row, SettingsButton } from './ui';
 
 /** How a host's `platform` reads: macOS, Linux, Windows, else as reported. */
@@ -900,8 +901,11 @@ export function ProviderKeys(): React.ReactElement {
       {shared.secrets.providerKeys.map((k) => {
         const { label } = providerKeyInfo(k.id);
         const row = `provider-key-${k.id}`;
+        const workspaces = k.check?.workspaces;
+        const workspaceName =
+          workspaces?.find((w) => w.id === k.workspaceId)?.name ?? k.workspaceId;
         const status = k.set
-          ? `Set${k.last4 ? ` · ends ${k.last4}` : ''}${k.workspaceId ? ` · workspace ${k.workspaceId}` : ''}`
+          ? `Set${k.last4 ? ` · ends ${k.last4}` : ''}${workspaceName ? ` · workspace ${workspaceName}` : ''}`
           : 'Not set';
         // An organisation-level Anthropic key works only once a workspace is named.
         const workspaceAsked = k.set && (k.check?.needsWorkspace === true || !!k.workspaceId);
@@ -981,14 +985,36 @@ export function ProviderKeys(): React.ReactElement {
           >
             {workspaceAsked && editingWorkspace ? (
               <View style={{ marginTop: space.sm }}>
-                <Field
-                  testID={`${row}-workspace-input`}
-                  accessibilityLabel="Anthropic workspace ID"
-                  placeholder="wrkspc_…"
-                  value={workspaceDraft}
-                  onChangeText={setWorkspaceDraft}
-                  autoFocus
-                />
+                {workspaces ? (
+                  <OptionPicker
+                    testID={`${row}-workspace-select`}
+                    selectedId={workspaceDraft}
+                    selectedLabel={
+                      workspaces.find((w) => w.id === workspaceDraft)?.name ?? 'Choose a workspace'
+                    }
+                    options={workspaces.map((w) => ({ id: w.id, label: w.name }))}
+                    disabled={!reachable || busy}
+                    onSelect={setWorkspaceDraft}
+                    emptyText="The organisation has no workspaces"
+                  />
+                ) : (
+                  <>
+                    {k.check?.workspacesError ? (
+                      <ErrorLine
+                        testID={`${row}-workspaces-error`}
+                        message={k.check.workspacesError}
+                      />
+                    ) : null}
+                    <Field
+                      testID={`${row}-workspace-input`}
+                      accessibilityLabel="Anthropic workspace ID"
+                      placeholder="wrkspc_…"
+                      value={workspaceDraft}
+                      onChangeText={setWorkspaceDraft}
+                      autoFocus
+                    />
+                  </>
+                )}
                 <ButtonRow>
                   <SettingsButton
                     testID={`${row}-workspace-save`}

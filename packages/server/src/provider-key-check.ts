@@ -178,6 +178,59 @@ async function runProbe(
   return { kind: 'unreachable', message: `HTTP ${res.status}${suffix}` };
 }
 
+const ANTHROPIC_WORKSPACES_URL = 'https://api.anthropic.com/v1/organizations/workspaces';
+
+/**
+ * The workspaces of the organisation an organisation-level Anthropic key belongs to, every
+ * page, archived ones left out. Anthropic lets such a key read them, so Settings can offer
+ * a choice instead of asking for an id. Free: a read, nothing generated.
+ */
+export async function listAnthropicWorkspaces(
+  fetchFn: FetchLike,
+  key: string,
+): Promise<{ workspaces: { id: string; name: string }[] } | { workspacesError: string }> {
+  const workspaces: { id: string; name: string }[] = [];
+  let after: string | undefined;
+  do {
+    let res: Response;
+    try {
+      res = await fetchFn(
+        `${ANTHROPIC_WORKSPACES_URL}?limit=100${after ? `&after_id=${encodeURIComponent(after)}` : ''}`,
+        { method: 'GET', headers: anthropicKeyHeaders(key), signal: AbortSignal.timeout(10_000) },
+      );
+    } catch (err) {
+      return { workspacesError: `Could not list the workspaces: ${(err as Error).message}` };
+    }
+    const text = await res.text().catch(() => '');
+    if (!res.ok) {
+      const detail = providerError(text);
+      return {
+        workspacesError: `Anthropic would not list the workspaces (HTTP ${res.status})${detail ? `: ${detail}` : ''}`,
+      };
+    }
+    let body: {
+      data?: { id?: string; name?: string; archived_at?: string | null }[];
+      has_more?: boolean;
+      last_id?: string | null;
+    };
+    try {
+      body = JSON.parse(text) as typeof body;
+    } catch {
+      return {
+        workspacesError: 'Anthropic answered the workspace list with something that is not JSON',
+      };
+    }
+    if (!Array.isArray(body.data)) {
+      return { workspacesError: 'Anthropic answered the workspace list with no data' };
+    }
+    for (const w of body.data) {
+      if (w.id && !w.archived_at) workspaces.push({ id: w.id, name: w.name || w.id });
+    }
+    after = body.has_more && body.last_id ? body.last_id : undefined;
+  } while (after);
+  return { workspaces };
+}
+
 /** Run every probe for `id` and summarise what the key can do. */
 export async function checkProviderKey(
   id: ProviderKeyId,
@@ -198,17 +251,24 @@ export async function checkProviderKey(
   const rejected = results.find(
     (r): r is Extract<ProbeResult, { kind: 'rejected' }> => r.kind === 'rejected',
   );
+  // An organisation-level Anthropic key (it needs a workspace, or has one set): the
+  // workspaces to choose from.
+  const workspaceChoice =
+    id === 'anthropic' && (rejected?.needsWorkspace || workspaceId)
+      ? await listAnthropicWorkspaces(fetchFn, key)
+      : {};
 
   if (works.length > 0 && lacks.length > 0) {
-    return { status: 'limited', features: works, missing: lacks, checkedAt };
+    return { status: 'limited', features: works, missing: lacks, ...workspaceChoice, checkedAt };
   }
-  if (works.length > 0) return { status: 'ok', features: works, checkedAt };
+  if (works.length > 0) return { status: 'ok', features: works, ...workspaceChoice, checkedAt };
   if (rejected) {
     return {
       status: 'rejected',
       features: [],
       message: rejected.message,
       ...(rejected.needsWorkspace ? { needsWorkspace: true as const } : {}),
+      ...workspaceChoice,
       checkedAt,
     };
   }

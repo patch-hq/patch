@@ -69,16 +69,31 @@ describe('ElevenLabsBackend.synthesize', () => {
     ]);
   });
 
-  test('a model chosen in Settings applies to every purpose', async () => {
+  test('the call model speaks a conversation and the speech model everything else', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(streamOf([1, 0]));
     const b = createElevenLabs({
       apiKey: 'k'.repeat(20),
-      getModel: () => 'eleven_v3',
+      getModel: () => 'eleven_turbo_v2_5',
+      getSpeechModel: () => 'eleven_v4',
       logger,
       fetchImpl,
     });
     await b.synthesize('Hi', 'v', { purpose: 'announce' });
-    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe('eleven_v3');
+    await b.synthesize('Hi', 'v', { purpose: 'live' });
+    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe('eleven_v4');
+    expect(JSON.parse(fetchImpl.mock.calls[1]![1].body).model_id).toBe('eleven_turbo_v2_5');
+  });
+
+  test('a call model chosen in Settings leaves speech outside a call on its default', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(streamOf([1, 0]));
+    const b = createElevenLabs({
+      apiKey: 'k'.repeat(20),
+      getModel: () => 'eleven_turbo_v2_5',
+      logger,
+      fetchImpl,
+    });
+    await b.synthesize('Hi', 'v', { purpose: 'announce' });
+    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe(ELEVENLABS_ANNOUNCE_MODEL);
   });
 
   test('announcements use the higher-quality model', async () => {

@@ -3048,8 +3048,10 @@ export const SharedSettings = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
-    /** The ElevenLabs speech model id, from the provider's own list. Absent: the low-latency model for conversation, the full one for announcements. */
+    /** The ElevenLabs model calls speak with, one the live speech stream accepts. Absent: the low-latency model. */
     elevenLabsModel: z.string().min(1).optional(),
+    /** The ElevenLabs model for speech outside a call (alerts, read-aloud): any model ElevenLabs lists. Absent: the full model. */
+    elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
      * The account's one voice agent setup (spec/07 § The voice agent): provider,
      * then each provider's model, voice and how it sounds.
@@ -4091,6 +4093,7 @@ export const HostInfoEvent = z
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
+    elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
      * What this host read from each speech engine's own API: its voices, or why
      * the read failed. An engine the host cannot reach (no key) is absent.

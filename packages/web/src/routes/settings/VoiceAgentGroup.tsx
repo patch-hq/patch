@@ -12,6 +12,7 @@ import {
   VoiceAgentProvider,
   soundValues,
   voiceCatalogView,
+  elevenLabsModelChoices,
   backendSetupLine,
   toneFor,
   setupVoice,
@@ -632,7 +633,7 @@ function LocalAgentRows(): JSX.Element {
           onChange={(backend) => write({ ...local, tts: { backend } })}
         />
       </Row>
-      {local.tts.backend === 'elevenlabs' ? <ElevenLabsModelRow /> : null}
+      {local.tts.backend === 'elevenlabs' ? <ElevenLabsModelRow use="call" /> : null}
       <Row
         title={CALL_ROW.voice}
         sub={list !== undefined && 'error' in list ? list.error : undefined}
@@ -717,15 +718,16 @@ export function VoiceRelayRows(): JSX.Element {
 }
 
 /**
- * The ElevenLabs speech model (spec/07 § Speech engines for everything outside a call): one
- * account setting, shown wherever ElevenLabs is the engine — spoken alerts and a Local call's
- * voice. The list is only the models a call can speak with, as the host found them.
+ * An ElevenLabs speech model (spec/07 § Speech engines for everything outside a call). Two
+ * account settings: `call`, a Local call's voice, offers only the models the live speech
+ * stream accepted; `speech`, alerts and read-aloud, offers every model ElevenLabs lists.
  */
-export function ElevenLabsModelRow(): JSX.Element {
-  const elevenLabsModel = usePreferencesStore((s) => s.preferences.elevenLabsModel);
+export function ElevenLabsModelRow({ use }: { use: 'call' | 'speech' }): JSX.Element {
+  const setting = use === 'call' ? 'elevenLabsModel' : 'elevenLabsSpeechModel';
+  const elevenLabsModel = usePreferencesStore((s) => s.preferences[setting]);
   const loaded = usePreferencesStore((s) => s.loaded);
   const catalog = useVoiceCatalog('elevenlabs');
-  const models = catalog.state === 'ready' ? (catalog.entry.speechModels ?? []) : [];
+  const models = catalog.state === 'ready' ? elevenLabsModelChoices(catalog.entry, use) : [];
   return (
     <Row
       title="Model"
@@ -743,10 +745,10 @@ export function ElevenLabsModelRow(): JSX.Element {
     >
       <select
         aria-label="Model"
-        data-testid="elevenlabs-model"
+        data-testid={use === 'call' ? 'elevenlabs-model' : 'elevenlabs-speech-model'}
         value={elevenLabsModel ?? ''}
         disabled={!loaded || models.length === 0}
-        onChange={(e) => void patchShared('model', { elevenLabsModel: e.target.value })}
+        onChange={(e) => void patchShared('model', { [setting]: e.target.value })}
       >
         {elevenLabsModel === undefined ? <option value="">Automatic</option> : null}
         {models.map((m) => (

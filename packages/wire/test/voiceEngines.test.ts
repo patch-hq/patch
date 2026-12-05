@@ -19,6 +19,8 @@ import {
   toneFor,
   voiceBackendFor,
   voiceCatalogView,
+  elevenLabsModelChoices,
+  ANTHROPIC_NEEDS_WORKSPACE,
   LOCAL_MODELS,
   localModelGroups,
   addKeyRowText,
@@ -203,6 +205,42 @@ describe('voiceBackendFor', () => {
 });
 
 describe('voiceCatalogView', () => {
+  test('an organisation-level Anthropic key with no workspace says to choose one, not the 400', () => {
+    const view = voiceCatalogView(
+      'anthropic',
+      [
+        {
+          hostName: 'box',
+          online: true,
+          voiceCatalog: {
+            anthropic: {
+              at: 1,
+              error:
+                'Anthropic model list failed: HTTP 400 — must include the anthropic-workspace-id header',
+            },
+          },
+        },
+      ],
+      { anthropic: true },
+    );
+    expect(view).toEqual({ state: 'failed', message: ANTHROPIC_NEEDS_WORKSPACE });
+  });
+
+  test('ElevenLabs offers calls only the live-stream models, and everything else every listed one', () => {
+    const entry = {
+      at: 1,
+      speechModels: [{ id: 'eleven_flash_v2_5', label: 'Flash v2.5' }],
+      unavailableSpeechModels: [
+        { id: 'eleven_v4', label: 'Eleven v4', reason: 'unsupported_model' },
+      ],
+    };
+    expect(elevenLabsModelChoices(entry, 'call').map((m) => m.id)).toEqual(['eleven_flash_v2_5']);
+    expect(elevenLabsModelChoices(entry, 'speech')).toEqual([
+      { id: 'eleven_v4', label: 'Eleven v4' },
+      { id: 'eleven_flash_v2_5', label: 'Flash v2.5' },
+    ]);
+  });
+
   const ok = { at: 2, models: [{ id: 'm', label: 'M' }] };
   test('the freshest good read, online hosts first', () => {
     const view = voiceCatalogView(

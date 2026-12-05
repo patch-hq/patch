@@ -1132,14 +1132,14 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
     expect(api.setPreferences).toHaveBeenLastCalledWith({ deepgramVoice: 'aura-2-draco-en' });
   });
 
-  it('chooses an ElevenLabs model from ElevenLabs’ own list, Automatic until one is chosen', async () => {
+  it('chooses an ElevenLabs model for speech outside a call from every model it lists, v4 included', async () => {
     reportVoices();
     reportHost('d1', {
       voiceCatalog: {
         elevenlabs: {
-          speechModels: [
-            { id: 'eleven_flash_v2_5', label: 'Eleven Flash v2.5' },
-            { id: 'eleven_v4', label: 'Eleven v4' },
+          speechModels: [{ id: 'eleven_flash_v2_5', label: 'Eleven Flash v2.5' }],
+          unavailableSpeechModels: [
+            { id: 'eleven_v4', label: 'Eleven v4', reason: 'unsupported_model' },
           ],
           voices: [],
           at: 1,
@@ -1152,12 +1152,12 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
     });
     const r = renderRN(<VoicePage />);
     await open(r, 'settings-spoken-speech');
-    expect(textOf(findHost(r.root, byTestId('elevenlabs-model')))).toBe('Automatic');
-    await pick(r, 'elevenlabs-model', 'eleven_flash_v2_5');
-    expect(api.setPreferences).toHaveBeenLastCalledWith({ elevenLabsModel: 'eleven_flash_v2_5' });
+    expect(textOf(findHost(r.root, byTestId('elevenlabs-speech-model')))).toBe('Automatic');
+    await pick(r, 'elevenlabs-speech-model', 'eleven_v4');
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ elevenLabsSpeechModel: 'eleven_v4' });
   });
 
-  it('Local speaking with ElevenLabs offers its speech model, the same setting as spoken alerts', async () => {
+  it('Local speaking with ElevenLabs offers the call model: only those the live stream accepts', async () => {
     reportHost('d1', {
       voiceCatalog: {
         elevenlabs: {

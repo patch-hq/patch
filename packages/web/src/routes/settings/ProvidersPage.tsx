@@ -345,8 +345,11 @@ function ProviderKeys(): JSX.Element {
       {shared.secrets.providerKeys.map((k) => {
         const { label } = providerKeyInfo(k.id);
         const row = `provider-key-${k.id}`;
+        const workspaces = k.check?.workspaces;
+        const workspaceName =
+          workspaces?.find((w) => w.id === k.workspaceId)?.name ?? k.workspaceId;
         const status = k.set
-          ? `Set${k.last4 ? ` · ends ${k.last4}` : ''}${k.workspaceId ? ` · workspace ${k.workspaceId}` : ''}`
+          ? `Set${k.last4 ? ` · ends ${k.last4}` : ''}${workspaceName ? ` · workspace ${workspaceName}` : ''}`
           : 'Not set';
         // An organisation-level Anthropic key works only once a workspace is named.
         const workspaceAsked = k.set && (k.check?.needsWorkspace === true || !!k.workspaceId);
@@ -432,18 +435,46 @@ function ProviderKeys(): JSX.Element {
                   if (v !== '') void saveWorkspace(v);
                 }}
               >
-                <input
-                  type="text"
-                  className="set-grow"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label="Anthropic workspace ID"
-                  placeholder="wrkspc_…"
-                  data-testid={`${row}-workspace-input`}
-                  value={workspaceDraft}
-                  onChange={(e) => setWorkspaceDraft(e.target.value)}
-                  autoFocus
-                />
+                {workspaces ? (
+                  <select
+                    className="set-grow"
+                    aria-label="Anthropic workspace"
+                    data-testid={`${row}-workspace-select`}
+                    value={workspaceDraft}
+                    onChange={(e) => setWorkspaceDraft(e.target.value)}
+                    autoFocus
+                  >
+                    {workspaceDraft === '' ? <option value="">Choose a workspace</option> : null}
+                    {workspaces.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <>
+                    {k.check?.workspacesError ? (
+                      <span
+                        className="set-sub set-sub-error"
+                        data-testid={`${row}-workspaces-error`}
+                      >
+                        {k.check.workspacesError}
+                      </span>
+                    ) : null}
+                    <input
+                      type="text"
+                      className="set-grow"
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-label="Anthropic workspace ID"
+                      placeholder="wrkspc_…"
+                      data-testid={`${row}-workspace-input`}
+                      value={workspaceDraft}
+                      onChange={(e) => setWorkspaceDraft(e.target.value)}
+                      autoFocus
+                    />
+                  </>
+                )}
                 <button
                   type="button"
                   className="set-btn ghost"

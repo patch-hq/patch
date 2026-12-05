@@ -1134,16 +1134,16 @@ describe('Settings → Dictation and Voice', () => {
       expect(screen.getByTestId('tts-voice-row')).toHaveTextContent('key');
     });
 
-    it('chooses an ElevenLabs model from the provider list and writes it to the account', async () => {
+    it('offers every ElevenLabs model for speech outside a call, v4 included, and writes the choice', async () => {
       usePresenceStore.getState().setHostOnline('d1', true);
       reportHost('d1', {
         voiceKeys: { gemini: false, openai: false, groq: false, elevenlabs: true },
         voiceCatalog: {
           elevenlabs: {
             at: 1,
-            speechModels: [
-              { id: 'eleven_v4_turbo', label: 'Eleven v4 Turbo' },
-              { id: 'eleven_v3_conversational', label: 'Eleven v3 Conversational' },
+            speechModels: [{ id: 'eleven_flash_v2_5', label: 'Eleven Flash v2.5' }],
+            unavailableSpeechModels: [
+              { id: 'eleven_v4', label: 'Eleven v4', reason: 'unsupported_model' },
             ],
           },
         },
@@ -1153,10 +1153,15 @@ describe('Settings → Dictation and Voice', () => {
       loadShared({ settings: { ttsBackend: 'elevenlabs' } });
       renderSettings('/settings/voice');
       fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
-      const select = await screen.findByTestId('elevenlabs-model');
-      fireEvent.change(select, { target: { value: 'eleven_v3_conversational' } });
+      const select = (await screen.findByTestId('elevenlabs-speech-model')) as HTMLSelectElement;
+      expect([...select.options].map((o) => o.value)).toEqual([
+        '',
+        'eleven_flash_v2_5',
+        'eleven_v4',
+      ]);
+      fireEvent.change(select, { target: { value: 'eleven_v4' } });
       await waitFor(() =>
-        expect(server.writes).toContainEqual({ elevenLabsModel: 'eleven_v3_conversational' }),
+        expect(server.writes).toContainEqual({ elevenLabsSpeechModel: 'eleven_v4' }),
       );
     });
 
