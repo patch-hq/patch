@@ -12,7 +12,7 @@ import type { ChatStateMap, SdkPermissionMode } from '../chatState.js';
 import type { MetaStore } from '../meta.js';
 import { clearPendingDecision, persistPendingDecision } from '../pendingDecisions.js';
 import type { ReleaseCause, TurnControl } from '../turnControl.js';
-import type { ChatEvents } from './events.js';
+import type { ChatEvents, EmitContext } from './events.js';
 import { KeyedTimers } from './keyedTimers.js';
 import {
   PermissionEditInvalidError,
@@ -162,6 +162,7 @@ export class ChatPermissions {
     description: string | undefined,
     branchId?: string,
     decisionReason?: string,
+    ctx?: EmitContext,
   ): Promise<PermissionResult> {
     const mode = this.host.mode(chatId);
     const refused = refusal({
@@ -189,6 +190,7 @@ export class ChatPermissions {
         { requestId: randomUUID(), tool, args, description: shown },
         branchId,
         gate,
+        ctx,
       );
     });
   }
@@ -199,6 +201,7 @@ export class ChatPermissions {
     perm: { requestId: string; tool: string; args: unknown; description?: string | undefined },
     branchId?: string,
     gate?: (result: PermissionResult) => void,
+    ctx?: EmitContext,
   ): void {
     const { requestId, tool } = perm;
     persistPendingDecision(dirname(this.host.metaStore.pathFor(chatId)), {
@@ -214,7 +217,7 @@ export class ChatPermissions {
       perm.args && typeof perm.args === 'object' ? (perm.args as Record<string, unknown>) : {},
     );
     const window = answerWindow(tool, this.questionExpiry);
-    const resolvedBranch = branchId ?? this.host.events.branchIdFor(chatId);
+    const resolvedBranch = branchId ?? ctx?.branchId ?? this.host.events.branchIdFor(chatId);
     const isActive =
       resolvedBranch === (this.host.metaStore.read(chatId)?.activeBranchId ?? resolvedBranch);
     const ev: ChatPermissionRequestEvent = {
@@ -227,7 +230,7 @@ export class ChatPermissions {
         ...(perm.description !== undefined ? { description: perm.description } : {}),
         ...(edit ? { proposedDiff: edit.proposedDiff } : {}),
       },
-      seq: this.host.events.nextSeq(chatId),
+      seq: this.host.events.nextSeq(chatId, ctx),
       ...(window
         ? { expiry: { at: this.host.now() + window.timeoutMs, windowMs: window.timeoutMs } }
         : {}),
@@ -256,7 +259,7 @@ export class ChatPermissions {
       ...(ev.branchId !== undefined ? { branchId: ev.branchId } : {}),
       release: (cause) => this.release(chatId, requestId, cause),
     });
-    this.host.events.emit(ev);
+    this.host.events.emit(ev, { ctx });
     // A side branch's request raises the chat's aggregate status only.
     if (isActive) this.host.chatState.setActivity(chatId, 'awaiting-permission');
     this.host.surfaceForPrompt(chatId);

@@ -53,23 +53,36 @@ export function stoppedByField(by: StoppedBy | undefined): { stoppedBy?: Stopped
 }
 
 type RecordBody = Parameters<ChatLog['append']>[1];
-type RecordOptions = { seq?: number; sync?: boolean; nativeRef?: NativeRef; dedupeKey?: string };
+type RecordOptions = {
+  seq?: number;
+  sync?: boolean;
+  nativeRef?: NativeRef;
+  dedupeKey?: string;
+  branchId?: string;
+};
+
+/** What the caller knows of where an event belongs; without it the chat's active track and no harness message. */
+export interface EmitContext {
+  branchId?: string;
+  ref?: NativeRef;
+}
 
 /** The one place a chat's events become history and wire traffic. */
 export class ChatEvents {
   private readonly branchIds = new Map<string, string>();
-  /** The running turn keeps its track even if a fork makes another one active. */
-  private readonly turnBranches = new Map<string, string>();
-  private readonly envelopeRefs = new Map<string, NativeRef>();
   private readonly historyFailures = new Map<string, HistoryWriteError>();
 
   constructor(private readonly host: ChatEventsHost) {}
 
   /** The history log is the seq authority (spec/02 § Sequence durability). */
-  nextSeq(chatId: string): number {
+  nextSeq(chatId: string, ctx?: EmitContext): number {
     const state = this.host.chatState.get(chatId);
     if (!state) throw new Error(`bumpSeq: unknown chatId ${chatId}`);
-    const seq = this.host.chatLog.allocate(chatId, state.nextSeq, this.branchIdFor(chatId));
+    const seq = this.host.chatLog.allocate(
+      chatId,
+      state.nextSeq,
+      ctx?.branchId ?? this.branchIdFor(chatId),
+    );
     state.nextSeq = seq + 1;
     state.lastUpdated = this.host.now();
     return seq;
@@ -113,8 +126,6 @@ export class ChatEvents {
   }
 
   branchIdFor(chatId: string): string {
-    const turnBranch = this.turnBranches.get(chatId);
-    if (turnBranch !== undefined) return turnBranch;
     const cached = this.branchIds.get(chatId);
     if (cached !== undefined) return cached;
     const meta = this.host.metaStore.read(chatId);
@@ -132,22 +143,6 @@ export class ChatEvents {
 
   forgetBranch(chatId: string): void {
     this.branchIds.delete(chatId);
-  }
-
-  pinTurnBranch(chatId: string, branchId: string): void {
-    this.turnBranches.set(chatId, branchId);
-  }
-
-  setEnvelopeRef(chatId: string, ref: NativeRef): void {
-    this.envelopeRefs.set(chatId, ref);
-  }
-
-  envelopeRef(chatId: string): NativeRef | undefined {
-    return this.envelopeRefs.get(chatId);
-  }
-
-  clearEnvelopeRef(chatId: string): void {
-    this.envelopeRefs.delete(chatId);
   }
 
   historyFailure(chatId: string): HistoryWriteError | undefined {
@@ -178,6 +173,7 @@ export class ChatEvents {
     error: { code: ChatErrorCode; message: string } | undefined,
     usage: Record<string, unknown> | undefined,
     stoppedBy?: StoppedBy,
+    ctx?: EmitContext,
   ): void {
     this.historyFailures.delete(chatId);
     try {
@@ -190,7 +186,7 @@ export class ChatEvents {
           ...(error !== undefined ? { error } : {}),
           ...(usage !== undefined ? { usage } : {}),
         },
-        { branchId: this.branchIdFor(chatId), sync: true },
+        { branchId: ctx?.branchId ?? this.branchIdFor(chatId), sync: true },
       );
     } catch (err) {
       this.host.logger.error(
@@ -199,7 +195,6 @@ export class ChatEvents {
       );
     }
     this.host.chatLog.endTurn(chatId);
-    this.turnBranches.delete(chatId);
   }
 
   /** Show on the chat that something done in the background failed, and log it. */
@@ -221,22 +216,23 @@ export class ChatEvents {
     chatId: string,
     event: WireEvent,
     seq: number,
+    ctx: EmitContext | undefined,
   ): false | { nativeRef?: NativeRef; branchId?: string } {
     if (isLoggedEvent(event)) {
-      const ref =
-        event.type === 'chat.tool_run_summary' ? undefined : this.envelopeRefs.get(chatId);
+      const ref = event.type === 'chat.tool_run_summary' ? undefined : ctx?.ref;
       const logged = this.record(
         chatId,
         { k: 'event', event: stripSurfaceId(event) },
         {
           seq,
+          ...(ctx?.branchId !== undefined ? { branchId: ctx.branchId } : {}),
           // A person's message is the one thing that cannot be regenerated.
           sync: event.type === 'chat.message' && event.role === 'user',
           ...(ref !== undefined ? { nativeRef: ref, dedupeKey: nativeDedupeKey(ref, event) } : {}),
         },
       );
       if (!logged) return false;
-      const branchId = this.branchIdFor(chatId);
+      const branchId = ctx?.branchId ?? this.branchIdFor(chatId);
       return ref !== undefined ? { nativeRef: ref, branchId } : { branchId };
     }
     if (event.type === 'chat.permission_request') {
@@ -261,19 +257,27 @@ export class ChatEvents {
   }
 
   /** One line in the chat's record, from Patch and not the agent. */
-  notice(chatId: string, content: string, extra: Partial<ChatMessageEvent> = {}): void {
-    this.emit({
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content,
-      ...extra,
-      seq: this.nextSeq(chatId),
-      createdAt: this.host.now(),
-    });
+  notice(
+    chatId: string,
+    content: string,
+    extra: Partial<ChatMessageEvent> = {},
+    ctx?: EmitContext,
+  ): void {
+    this.emit(
+      {
+        type: 'chat.message',
+        chatId,
+        role: 'system',
+        content,
+        ...extra,
+        seq: this.nextSeq(chatId, ctx),
+        createdAt: this.host.now(),
+      },
+      { ctx },
+    );
   }
 
-  emit(event: WireEvent, o: { skipHistory?: boolean } = {}): void {
+  emit(event: WireEvent, o: { skipHistory?: boolean; ctx?: EmitContext } = {}): void {
     const skipHistory = o.skipHistory === true;
     this.host.beforeLog(event);
     const chatId = (event as { chatId?: unknown }).chatId;
@@ -288,7 +292,7 @@ export class ChatEvents {
       seq >= 0 &&
       this.host.chatState.has(chatId)
     ) {
-      const logged = this.logEmitted(chatId, event, seq);
+      const logged = this.logEmitted(chatId, event, seq, o.ctx);
       if (!logged) {
         this.host.logger.info(
           { chatId, seq, type: event.type },

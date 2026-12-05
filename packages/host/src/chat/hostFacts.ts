@@ -8,7 +8,10 @@ export interface HostFactsHost {
   readonly hostId: string;
   readonly chatLog: ChatLog;
   readonly chatState: ChatStateMap;
-  readonly turnControl: Pick<TurnControl, 'blockers' | 'lastEnd'>;
+  readonly turnControl: Pick<
+    TurnControl<{ readonly toolsInFlight: ReadonlyMap<string, number> }>,
+    'blockers' | 'lastEnd' | 'runOf'
+  >;
   readonly owed: Pick<
     OwedTurns,
     | 'parkedOnCredit'
@@ -21,8 +24,6 @@ export interface HostFactsHost {
   >;
   /** What a parked turn does next when its own limit says nothing. */
   limitBehaviour(): LimitBehaviour;
-  /** chatId -> callId -> when the tool call began, for calls not yet returned. */
-  readonly toolsInFlight: ReadonlyMap<string, ReadonlyMap<string, number>>;
   /** The refusal that stopped each chat's last turn. */
   readonly refused: ReadonlyMap<string, { code: string; message: string }>;
   readonly runningOnAccount: ReadonlyMap<string, string>;
@@ -78,7 +79,7 @@ export class HostFacts {
   }
 
   private oldestToolInFlight(chatId: string): number | null {
-    const started = [...(this.host.toolsInFlight.get(chatId)?.values() ?? [])];
+    const started = [...(this.host.turnControl.runOf(chatId)?.toolsInFlight.values() ?? [])];
     return started.length > 0 ? Math.min(...started) : null;
   }
 

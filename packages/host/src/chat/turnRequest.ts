@@ -1,5 +1,6 @@
 import type { TurnOrigin } from '@patch/wire';
 import type { ChatStateMap } from '../chatState.js';
+import type { TurnPolicy } from './turnRun.js';
 
 /** {@link SendInputOptions.hookTrigger} — mirrors the wire's `ChatMessageEvent.hookTrigger`. */
 export interface HookTriggerInfo {
@@ -37,6 +38,10 @@ export interface TurnRequest {
   jobTrigger?: boolean;
   hookTrigger?: HookTriggerInfo;
   goalTrigger?: GoalTriggerInfo;
+  /** The track it runs on; absent is the chat's main track. */
+  track?: { branchId?: string };
+  /** What it does to the chat around it; absent is the main track's. */
+  policy?: TurnPolicy;
 }
 
 /** A message a person wrote: not a wake, a job, a hook or a goal resubmit. */
