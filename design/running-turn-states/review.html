@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Review</title>
+<style>body{font:16px/1.45 system-ui,sans-serif;color:#1f1f1c;background:#faf8f3;margin:0;padding:24px;max-width:960px}
+h1{font-size:22px;margin:0 0 20px}h2{font-size:18px;margin:32px 0 8px}h3{font-size:16px;margin:24px 0 2px}p{margin:0 0 8px;color:#55554f}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pair div{min-width:0}.pair span{display:block;font-size:13px;color:#77776f;margin-bottom:4px}
+.pair img{max-width:100%;height:auto;border:1px solid #e2dfd6;border-radius:6px;background:#fff}
+@media(max-width:560px){.pair{grid-template-columns:1fr}body{padding:16px}}</style></head><body>
+<h1>Running-turn states: before and after</h1>
+<h3>Queue status text</h3><p>Plain muted text at 14px instead of a bordered chip; “Send now” is the only bordered control. Head chip reads “After this step” to match “2nd · after this step”.</p><div class="pair"><div><span>Before</span><img src="before/queue-chips.png" alt="before: Queue status text"></div><div><span>After</span><img src="after/queue-chips.png" alt="after: Queue status text"></div></div>
+<h3>Not sent yet (stuck)</h3><p>Same plain text, kept in the warning colour.</p><div class="pair"><div><span>Before</span><img src="before/refused-chips.png" alt="before: Not sent yet (stuck)"></div><div><span>After</span><img src="after/refused-chips.png" alt="after: Not sent yet (stuck)"></div></div>
+<h3>Refused control toast</h3><p>Short label: “Already sent” (or “Message not found”). A refused edit still puts the text back in the composer.</p><div class="pair"><div><span>Before</span><img src="before/toast.png" alt="before: Refused control toast"></div><div><span>After</span><img src="after/toast.png" alt="after: Refused control toast"></div></div>
+<h3>Stopped line</h3><p>“Stopped” and Continue, 14px.</p><div class="pair"><div><span>Before</span><img src="before/stopped-line.png" alt="before: Stopped line"></div><div><span>After</span><img src="after/stopped-line.png" alt="after: Stopped line"></div></div>
+<h3>Interrupted line</h3><p>“Interrupted”, 14px.</p><div class="pair"><div><span>Before</span><img src="before/interrupted-line.png" alt="before: Interrupted line"></div><div><span>After</span><img src="after/interrupted-line.png" alt="after: Interrupted line"></div></div>
+<h3>Goal bar subtitle</h3><p>“You stopped the chat”; the pill already says Paused.</p><div class="pair"><div><span>Before</span><img src="before/goal-subtitle.png" alt="before: Goal bar subtitle"></div><div><span>After</span><img src="after/goal-subtitle.png" alt="after: Goal bar subtitle"></div></div>
+<h2>Suggestions (not applied)</h2>
+<p>While waiting on a browser sign-in there is no in-chat card with Done / Open browser; the person has to find the browser panel.</p>
+<p>Send now and × repeat on every queued message. Showing Send now only on the head would cut clutter, but the spec says always visible.</p>
+<p>Stopped and Interrupted lines are visually weak. A subtle divider style would mark where a turn ended.</p>
+</body></html>

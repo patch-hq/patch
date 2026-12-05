@@ -80,7 +80,7 @@ describe('queued messages on the chat screen', () => {
     queue('B', 'second queued', { when: 'turn', since: 0 });
     const r = renderRN(<ChatDetailScreen />);
     const badges = findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children);
-    expect(badges).toEqual(['Goes in after this step', '2nd · after this turn']);
+    expect(badges).toEqual(['After this step', '2nd · after this turn']);
   });
 
   it('carries only the place from a server that states no delivery', () => {
@@ -258,7 +258,7 @@ describe('editing a queued message', () => {
       action: 'unqueue',
       reason: 'delivered',
     });
-    expect(useUiStore.getState().errors[0]?.message).toMatch(/can't be removed/);
+    expect(useUiStore.getState().errors[0]?.message).toMatch(/Already sent/);
     expect(queryHost(r.root, byTestId('queued-tools'))).not.toBeNull();
   });
 
@@ -275,7 +275,7 @@ describe('editing a queued message', () => {
       action: 'edit',
       reason: 'delivered',
     });
-    expect(useUiStore.getState().errors[0]?.message).toMatch(/can't be edited/);
+    expect(useUiStore.getState().errors[0]?.message).toMatch(/Already sent/);
     expect(getComposerDraft('c1')).toBe('my edit');
   });
 

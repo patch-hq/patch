@@ -120,9 +120,7 @@ describe('ChatRoute — /goal command + goal banner', () => {
     const banner = screen.getByTestId('goal-banner');
     expect(banner).toHaveAttribute('data-paused', 'true');
     // The note needs the user, so it shows while the row is folded.
-    expect(screen.getByTestId('goal-banner-paused-note')).toHaveTextContent(
-      'Paused because you stopped the chat',
-    );
+    expect(screen.getByTestId('goal-banner-paused-note')).toHaveTextContent('You stopped the chat');
     expect(screen.getByTestId('goal-pill')).toHaveTextContent('Paused');
   });
 

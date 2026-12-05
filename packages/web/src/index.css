@@ -4236,18 +4236,12 @@ button.nav-row {
 }
 .queued-badge {
   font-size: var(--text-min);
-  /* ink-2, not ink-3: the whole queued message is dimmed (.msg.queued), and
-     ink-3 under that dim left the label at 2.7:1. */
+  /* Plain muted text, not a chip: it sits beside Send now, the only bordered
+     control. ink-2, not ink-3: the whole queued message is dimmed (.msg.queued). */
   color: var(--ink-2);
-  background: var(--bg-soft);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 1px 6px;
 }
 .queued-badge[data-tone='stuck'] {
   color: var(--danger);
-  background: var(--danger-tint);
-  border-color: var(--danger);
 }
 .queued-tools {
   flex-wrap: wrap;

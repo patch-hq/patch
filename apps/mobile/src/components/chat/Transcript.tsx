@@ -87,7 +87,11 @@ export function Transcript({
             </Text>
             {canContinue ? (
               <Pressable testID="turn-end-continue" accessibilityRole="button" onPress={onContinue}>
-                <Text style={{ color: colors.ink, textDecorationLine: 'underline' }}>Continue</Text>
+                <Text
+                  style={{ color: colors.ink, fontSize: textMin, textDecorationLine: 'underline' }}
+                >
+                  Continue
+                </Text>
               </Pressable>
             ) : null}
           </View>

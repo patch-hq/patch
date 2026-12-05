@@ -790,7 +790,10 @@ describe('ChatRoute regression', () => {
     });
 
     it('names a chat the roster leaves out by asking the server', async () => {
-      vi.mocked(api.getChat).mockResolvedValueOnce({ chatId: 'c-arch', name: 'Old archived chat' } as never);
+      vi.mocked(api.getChat).mockResolvedValueOnce({
+        chatId: 'c-arch',
+        name: 'Old archived chat',
+      } as never);
       seedChat('c-agents', [
         {
           seq: 1,
@@ -2021,7 +2024,7 @@ describe('ChatRoute regression', () => {
         reason: 'delivered',
       });
     });
-    expect(useUiStore.getState().errors.some((e) => /can't be removed/.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /Already sent/.test(e.message))).toBe(true);
     expect(screen.getByTestId('queued-badge')).toBeInTheDocument();
   });
 
@@ -2051,7 +2054,7 @@ describe('ChatRoute regression', () => {
         reason: 'delivered',
       });
     });
-    expect(useUiStore.getState().errors.some((e) => /can't be edited/.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /Already sent/.test(e.message))).toBe(true);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('new text');
   });
 
@@ -2289,7 +2292,7 @@ describe('ChatRoute regression', () => {
     // Counted over the queued block only — the settled turns above it do not
     // push the first queued message to "3rd".
     expect(screen.getAllByTestId('queued-badge').map((el) => el.textContent)).toEqual([
-      'Goes in after this step',
+      'After this step',
       '2nd · after this step',
       '3rd · after this turn',
     ]);
@@ -2582,7 +2585,7 @@ describe('ChatRoute regression', () => {
   // spec/14 § Running-turn controls — the server states how the last turn ended
   // (`chatStatus.lastEnd`); the line is drawn from that, with Continue on a stop,
   // never "retry", which would resubmit text the agent already has in context.
-  it('a stopped end shows "You stopped this." (muted, not the failed line) with Continue', () => {
+  it('a stopped end shows "Stopped" (muted, not the failed line) with Continue', () => {
     seedChat(
       'c-turn-stopped',
       [{ seq: 1, kind: 'message', role: 'user', content: 'refactor the scheduler', at: 0 }],
@@ -2590,7 +2593,7 @@ describe('ChatRoute regression', () => {
     );
     renderChat('c-turn-stopped');
     const line = screen.getByTestId('turn-stopped');
-    expect(line).toHaveTextContent('You stopped this.');
+    expect(line).toHaveTextContent('Stopped');
     expect(screen.getByTestId('turn-stopped-continue')).toHaveTextContent('Continue');
     expect(screen.queryByTestId('turn-failed')).not.toBeInTheDocument();
     expect(screen.queryByTestId('delivery-failed')).not.toBeInTheDocument();
@@ -2606,7 +2609,7 @@ describe('ChatRoute regression', () => {
     );
     renderChat('c-turn-interrupted');
     const line = screen.getByTestId('turn-interrupted');
-    expect(line).toHaveTextContent('Interrupted by your next message.');
+    expect(line).toHaveTextContent('Interrupted');
     expect(screen.queryByTestId('turn-stopped-continue')).not.toBeInTheDocument();
     expect(line.querySelector('button')).toBeNull();
   });
