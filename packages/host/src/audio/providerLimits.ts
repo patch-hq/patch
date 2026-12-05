@@ -5,7 +5,7 @@
 // Each provider says it differently: ElevenLabs Agents closes the socket with
 // code 3000 ("the agent is not available") and its HTTP API answers
 // `quota_exceeded`; OpenAI answers `insufficient_quota`; Gemini answers
-// `RESOURCE_EXHAUSTED`; Deepgram answers 402. A refusal that is only a rate limit (a busy minute) is
+// `RESOURCE_EXHAUSTED`; Deepgram and DeepInfra answer 402. A refusal that is only a rate limit (a busy minute) is
 // not a limit here: it is not "out of credits", and saying so would be false.
 
 import { providerLimitMessage, type HostVoiceLimit, type LimitedProvider } from '@patch/wire';
@@ -32,6 +32,7 @@ const QUOTA_TEXT: Record<LimitedProvider, RegExp> = {
   anthropic: /credit balance is too low/i,
   groq: /insufficient_quota|exceeded your current quota|quota exceeded/i,
   deepgram: /insufficient credits|not have enough credits|out of credits/i,
+  deepinfra: /insufficient balance|out of credits|add credits|balance is too low/i,
 };
 
 /** How Gemini names the per-model quota a refusal hit (`Quota exceeded for metric: …, limit: 15, model: …`). */
@@ -48,7 +49,7 @@ export function providerLimitFrom(
 ): HostVoiceLimit | null {
   if (provider === 'elevenlabs' && failure.wsCode === 3000) return { provider };
   // Deepgram refuses an account with nothing left to spend with 402 Payment Required.
-  if (provider === 'deepgram' && failure.status === 402) {
+  if ((provider === 'deepgram' || provider === 'deepinfra') && failure.status === 402) {
     return { provider };
   }
   const said = `${failure.errorCode ?? ''} ${failure.text ?? ''}`;

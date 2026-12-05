@@ -366,6 +366,9 @@ import { createElevenLabs } from './audio/elevenlabs.js';
 import { createOpenAiTts } from './audio/openai-tts.js';
 import { createGeminiTts } from './audio/gemini-tts.js';
 import { createDeepgramTts } from './audio/deepgram-tts.js';
+import { createDeepInfraTts, DEEPINFRA_MODELS } from './audio/deepinfra-tts.js';
+import { createCartesiaTts } from './audio/cartesia-tts.js';
+import { createGoogleTts } from './audio/google-tts.js';
 import { createTtsRouter, type TtsBackend } from './audio/tts.js';
 import {
   TTS_BACKEND_PROVIDER,
@@ -384,7 +387,7 @@ import {
   DeepgramMeetingBackend,
   type DiarisedClipEngine,
 } from './audio/meeting-stt.js';
-import { costCall, costDirectCall } from './audio/voiceCost.js';
+import { costCall, costDirectCall, type SpeechUsage } from './audio/voiceCost.js';
 import { createSileroVadFactory, MockVad, DEFAULT_VAD_CONFIG, type Vad } from './audio/vad.js';
 import { clipHasSpeech } from './meetingSpeechGate.js';
 import {
@@ -1710,6 +1713,29 @@ async function startHost(
       publishHost();
     },
   });
+  const speechUsage = (usage: SpeechUsage): void => {
+    voiceLedger.recordSpeech(usage);
+    publishHost();
+  };
+  const deepinfraTts = (id: keyof typeof DEEPINFRA_MODELS): TtsBackend =>
+    createDeepInfraTts({
+      model: DEEPINFRA_MODELS[id],
+      apiKey: () => providerKeys.get('deepinfra'),
+      logger: logger.child({ component: id }),
+      onUsage: speechUsage,
+    });
+  const cartesiaTts = createCartesiaTts({
+    apiKey: () => providerKeys.get('cartesia'),
+    logger: logger.child({ component: 'cartesia-tts' }),
+    onUsage: speechUsage,
+  });
+  const googleTts = (id: 'google-neural2' | 'google-chirp3'): TtsBackend =>
+    createGoogleTts({
+      id,
+      apiKey: () => providerKeys.get('googlecloud'),
+      logger: logger.child({ component: id }),
+      onUsage: speechUsage,
+    });
   const refreshElevenLabsPlan = (): void => {
     if (!providerKeys.has('elevenlabs')) {
       elevenLabsPlan = undefined;
@@ -6769,6 +6795,13 @@ async function startHost(
     openai: openaiTts,
     gemini: geminiTts,
     deepgram: deepgramTts,
+    'deepinfra-kokoro': deepinfraTts('deepinfra-kokoro'),
+    'deepinfra-chatterbox': deepinfraTts('deepinfra-chatterbox'),
+    'deepinfra-orpheus': deepinfraTts('deepinfra-orpheus'),
+    'deepinfra-inworld': deepinfraTts('deepinfra-inworld'),
+    cartesia: cartesiaTts,
+    'google-neural2': googleTts('google-neural2'),
+    'google-chirp3': googleTts('google-chirp3'),
   };
   /**
    * The voice an engine speaks in for the account: the one chosen in Settings,

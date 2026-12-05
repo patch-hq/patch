@@ -75,6 +75,13 @@ const HostStateFile = z
     openaiVoice: z.string().min(1).optional(),
     geminiVoice: z.string().min(1).optional(),
     deepgramVoice: z.string().min(1).optional(),
+    deepinfraKokoroVoice: z.string().min(1).optional(),
+    deepinfraChatterboxVoice: z.string().min(1).optional(),
+    deepinfraOrpheusVoice: z.string().min(1).optional(),
+    deepinfraInworldVoice: z.string().min(1).optional(),
+    cartesiaVoice: z.string().min(1).optional(),
+    googleNeural2Voice: z.string().min(1).optional(),
+    googleChirp3Voice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
     elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
