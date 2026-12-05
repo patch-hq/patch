@@ -695,8 +695,8 @@ describe('ServerQueue', () => {
       const q = make();
       facts(q, {});
       online = false;
+      chats.setHostAway(() => ({ kind: 'offline', since: 1, hostName: 'Mac' }));
       q.enqueue('srf-1', input('L1'));
-      chats.markHostAway('d1', 'offline');
       q.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent);
       expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'held', reason: 'host_away' });
     });
