@@ -41,6 +41,7 @@ import { useDraftStore } from '../stores/draftStore.js';
 import { useSignInStore } from '../stores/signInStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
+import { takeSignInRaise } from '../lib/signInRaise.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { callEnds } from '../lib/callEnds.js';
@@ -1100,10 +1101,15 @@ export class PatchWs {
       // in a chat pinned to a host whose credential was fine.
       usePresenceStore.getState().setHostAccount(event);
       // A sign-in finishes in the user's browser, which is then frontmost. Bring
-      // the desktop app back so they land where they left off. Only a change
-      // from signed-out to signed-in on a host already known: the first report
-      // after connecting is not a sign-in.
-      if (previous !== undefined && previous.connected !== true && event.connected === true) {
+      // the desktop app back so they land where they left off — but only for a
+      // sign-in this app started: a restarting host also goes from signed-out
+      // to signed-in, and that must not pull the app over what they are doing.
+      if (
+        previous !== undefined &&
+        previous.connected !== true &&
+        event.connected === true &&
+        takeSignInRaise()
+      ) {
         getDesktopBridge()?.requestRaise?.();
       }
       return;
