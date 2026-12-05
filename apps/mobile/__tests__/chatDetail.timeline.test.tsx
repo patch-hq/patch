@@ -1544,6 +1544,23 @@ describe('voice call lines', () => {
   });
 });
 
+describe("another chat's answer to a call", () => {
+  it('is a "From" card, not a raw line', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 2,
+      role: 'system',
+      content: '[call] [reply from Angle grinder; chat c-grinder] Wear goggles.',
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    const card = findHost(r.root, byTestId('call-reply'));
+    expect(hasText(card, 'Angle grinder')).toBe(true);
+    expect(hasText(card, 'Wear goggles.')).toBe(true);
+    expect(findAllHost(r.root, byTestId('call-summary'))).toHaveLength(0);
+  });
+});
+
 describe('messages exchanged with other agents', () => {
   function nameChat(chatId: string, name: string): void {
     useChatStore.setState((st) => ({

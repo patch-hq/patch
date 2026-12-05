@@ -59,3 +59,39 @@ describe('sendToCall', () => {
     expect(isGroupableToolCall('mcp__patch__patch_send_to', {})).toBe(true);
   });
 });
+
+describe('call replies', () => {
+  it('round-trips a reply with the chat it came from', async () => {
+    const { formatCallReply, parseCallReply } = await import('../src/chat-send.js');
+    const line = formatCallReply('c-1', 'Angle grinder [safety]', { text: '**Wear** goggles.' });
+    expect(parseCallReply(line)).toEqual({
+      chatId: 'c-1',
+      title: 'Angle grinder [safety',
+      text: '**Wear** goggles.',
+      failed: false,
+    });
+  });
+  it('round-trips a failure', async () => {
+    const { formatCallReply, parseCallReply } = await import('../src/chat-send.js');
+    const line = formatCallReply('c-1', 'Garden', { error: 'turn failed' });
+    expect(parseCallReply(line)).toMatchObject({
+      chatId: 'c-1',
+      failed: true,
+      text: 'turn failed',
+    });
+  });
+  it('reads the older line, without the chat id', async () => {
+    const { parseCallReply } = await import('../src/chat-send.js');
+    expect(parseCallReply('<- "Garden": Added ferns.\n\nMore.')).toEqual({
+      chatId: null,
+      title: 'Garden',
+      text: 'Added ferns.\n\nMore.',
+      failed: false,
+    });
+    expect(parseCallReply('<- "Garden": failed: offline')).toMatchObject({
+      failed: true,
+      text: 'offline',
+    });
+    expect(parseCallReply('Call ended · 1:00 · Local · $0')).toBeNull();
+  });
+});

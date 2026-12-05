@@ -56,3 +56,59 @@ export function sendToCall(
   if (typeof message !== 'string' || message === '') return null;
   return { chatId, message };
 }
+
+/**
+ * A call's message to another chat, answered (spec/07 § Voice tools — Send to
+ * chat): one quiet `[call]` line in the calling chat carrying the reply and
+ * which chat it came from, so a surface draws it as a "From <chat>" card that
+ * opens that chat. The `[call] ` prefix is the host's, not part of this text.
+ */
+export interface CallReply {
+  /** The chat that answered; null on a line written before the id was carried. */
+  chatId: string | null;
+  /** The chat's name when it answered. */
+  title: string;
+  /** The reply, or why there was none. */
+  text: string;
+  failed: boolean;
+}
+
+const CALL_REPLY = /^\[(reply|failed) from (?:([^\n]*?); )?chat ([^\s\]]+)\] ([\s\S]*)$/;
+/** The line before the chat's id was carried: `<- "<chat>": <reply>`. */
+const LEGACY_CALL_REPLY = /^<- "([^"\n]*)": ([\s\S]*)$/;
+
+export function formatCallReply(
+  chatId: string,
+  title: string,
+  outcome: { text: string } | { error: string },
+): string {
+  const name = title.replace(/[\s\]]+/g, ' ').trim();
+  const head = name === '' ? `chat ${chatId}` : `${name}; chat ${chatId}`;
+  return 'error' in outcome
+    ? `[failed from ${head}] ${outcome.error}`
+    : `[reply from ${head}] ${outcome.text}`;
+}
+
+/** `null` when the line is not a reply from another chat. */
+export function parseCallReply(line: string): CallReply | null {
+  const m = CALL_REPLY.exec(line);
+  if (m) {
+    const chatId = m[3] ?? '';
+    return {
+      chatId,
+      title: m[2] ?? chatId,
+      text: (m[4] ?? '').trim(),
+      failed: m[1] === 'failed',
+    };
+  }
+  const legacy = LEGACY_CALL_REPLY.exec(line);
+  if (!legacy) return null;
+  const rest = (legacy[2] ?? '').trim();
+  const failed = rest.startsWith('failed: ');
+  return {
+    chatId: null,
+    title: legacy[1] ?? '',
+    text: failed ? rest.slice('failed: '.length) : rest,
+    failed,
+  };
+}

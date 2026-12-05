@@ -319,7 +319,9 @@ describe('audio server — a hosted call to the Manager', () => {
     expect(g.clientTurns()[0]).toContain('Chat: Garden planning');
     expect(g.clientTurns()[0]).toContain('Added ferns to the north bed.');
     // The send is the tool box, not a line: only the reply is a note.
-    expect(t.managerNotes).toEqual(['<- "Garden planning": Added ferns to the north bed.']);
+    expect(t.managerNotes).toEqual([
+      '[reply from Garden planning; chat c-garden] Added ferns to the north bed.',
+    ]);
     // A message to another chat does not go through the Manager's own agent.
     expect(t.agentTurns).toEqual([]);
     call.ws.close();

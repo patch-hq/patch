@@ -31,7 +31,7 @@ import {
   type RealCharge,
 } from './voiceCost.js';
 import type { VoiceLedger } from './voiceLedger.js';
-import { spokenTime } from '@patch/wire';
+import { formatCallReply, spokenTime } from '@patch/wire';
 import { CALL_SWITCHED_LINE } from '@patch/wire/audio';
 import { accountTimeZone } from '../accountTime.js';
 import {
@@ -623,11 +623,12 @@ export function createChatVoice(deps: {
         .awaitReply({ callerChatId: chatId, chatId: target.chatId, localId })
         .then(
           (text) => {
-            note(chatId, `<- "${name}": ${text.trim() === '' ? '(no reply text)' : text.trim()}`);
+            const said = text.trim() === '' ? '(no reply text)' : text.trim();
+            note(chatId, formatCallReply(target.chatId, name, { text: said }));
             return text;
           },
           (err: Error) => {
-            note(chatId, `<- "${name}": failed: ${err.message}`);
+            note(chatId, formatCallReply(target.chatId, name, { error: err.message }));
             throw err;
           },
         )
