@@ -20954,7 +20954,7 @@ a.drop-target,
 
 /* Manager chat top bar: Auto manager toggle + collapsible options panel. */
 .manager-bar {
-  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-bottom: 1px solid var(--line-soft);
 }
 .manager-bar-head {
   display: flex;
