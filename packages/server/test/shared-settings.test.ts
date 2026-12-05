@@ -392,6 +392,46 @@ describe('SharedSettingsService', () => {
     expect(sent.map((s) => s.event.type)).toEqual(['settings.snapshot']);
   });
 
+  it('still snapshots every host when one ChatGPT account holds malformed authJson, and says so', async () => {
+    service.handleHostEvent({
+      type: 'settings.account_signed_in',
+      hostId: 'd1',
+      requestId: 'r',
+      account: { id: 'bad', label: 'Broken', kind: 'chatgpt', authJson: 'not json' },
+    });
+    service.handleHostEvent({
+      type: 'settings.account_signed_in',
+      hostId: 'd1',
+      requestId: 'r2',
+      account: {
+        id: 'good',
+        label: 'Fine',
+        kind: 'chatgpt',
+        authJson: JSON.stringify({ tokens: { access_token: 'a', refresh_token: 'r' } }),
+      },
+    });
+    online = ['d1'];
+    service.hostOnline('d1');
+    await new Promise((r) => setTimeout(r, 10));
+    sent = [];
+    service.hostOnline('d1');
+    const snap = snapshots('d1');
+    expect(snap).toHaveLength(1);
+    expect(snap[0]!.event.secrets.codex.map((a) => a.id)).toEqual(['good']);
+    expect(service.changedEvent().problem).toContain('Broken');
+  });
+
+  it('refuses to import a ChatGPT account whose authJson is not JSON', () => {
+    service.mergeImport('d1', {
+      settings: {},
+      secrets: {
+        ...EMPTY_SHARED_SECRETS,
+        codex: [{ id: 'bad', label: 'Broken', kind: 'chatgpt', authJson: 'not json' }],
+      },
+    });
+    expect(service.accountIds('codex')).toEqual([]);
+  });
+
   it('takes host-held settings from the FIRST host imported only', () => {
     service.mergeImport('d1', {
       settings: { permissionModeDefault: 'plan', questionExpirySeconds: 60, defaultModel: 'x' },
