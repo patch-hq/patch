@@ -1,0 +1,48 @@
+/** setTimeout's signed-32-bit ceiling (~24.8 days); a longer delay fires at once. */
+export const MAX_TIMEOUT_MS = 2_147_483_000;
+
+/**
+ * One pending timer per key. Setting a key replaces its timer, a fired timer
+ * removes itself before it runs, and no timer holds the process open. A delay
+ * past the ceiling is clamped: the callback decides whether to re-arm.
+ */
+export class KeyedTimers<K = string> {
+  private readonly timers = new Map<K, ReturnType<typeof setTimeout>>();
+  private closed = false;
+
+  set(key: K, ms: number, fn: () => void): void {
+    this.clear(key);
+    if (this.closed) return;
+    const timer = setTimeout(
+      () => {
+        this.timers.delete(key);
+        fn();
+      },
+      Math.min(Math.max(0, ms), MAX_TIMEOUT_MS),
+    );
+    timer.unref?.();
+    this.timers.set(key, timer);
+  }
+
+  clear(key: K): void {
+    const timer = this.timers.get(key);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    this.timers.delete(key);
+  }
+
+  has(key: K): boolean {
+    return this.timers.has(key);
+  }
+
+  keys(): K[] {
+    return [...this.timers.keys()];
+  }
+
+  /** Clear every timer and refuse new ones. */
+  dispose(): void {
+    this.closed = true;
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+  }
+}

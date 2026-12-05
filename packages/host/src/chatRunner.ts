@@ -141,6 +141,8 @@ import {
 import { eventIdentity, identityHash, persistedUserContent, type SessionProbe } from './history.js';
 import { extractNotes, noteBlock, type NoteItem } from './notes.js';
 import { randomUUID } from 'node:crypto';
+import { PendingWork } from './chat/pendingWork.js';
+import { KeyedTimers } from './chat/keyedTimers.js';
 import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
 import { resumeAfterRestart, type PendingTurn, type RestartResumeHost } from './restartResume.js';
@@ -1357,12 +1359,6 @@ import { RepeatFailureGuard, type RepeatTrip } from './repeatFailureGuard.js';
  */
 export const HISTORY_PAGE_HARD_CAP = 200;
 
-/**
- * setTimeout's signed-32-bit ms ceiling (~24.8 days). A snooze longer than this
- * (a custom "in two months") re-arms in chunks rather than firing immediately,
- * which is what a raw overflowing delay would do.
- */
-const MAX_SNOOZE_TIMEOUT_MS = 2_147_483_000;
 /** How often the wall-clock sweep checks for lapsed snoozes. */
 const SNOOZE_SWEEP_MS = 30_000;
 /** "Until done" (spec/04 § Snooze): how long a stranded goal waits before the chat comes back. */
@@ -2443,9 +2439,9 @@ export class Daemon {
    */
   /** Chats whose current goal-evaluation deferral has already been logged. */
   private readonly goalDeferLogged = new Set<string>();
-  private readonly goalWatchPollTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly goalWatchPollTimers = new KeyedTimers();
   /** Timed holds (spec/04 § Goals — blocked): wakes a goal held until a stated time. */
-  private readonly goalHoldTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly goalHoldTimers = new KeyedTimers();
   /** OAuth gate run before every query. See HostOptions.resolveOAuth. */
   private readonly resolveOAuth: NonNullable<HostOptions['resolveOAuth']>;
   /**
@@ -2579,6 +2575,11 @@ export class Daemon {
 
   private readonly wake: WakeScheduler;
   private readonly watch: WatchScheduler;
+  private readonly pending = new PendingWork({
+    watchCount: (chatId) => this.watch.count(chatId),
+    peekWake: (chatId) => this.wake.peek(chatId),
+    hasRunningDelegates: (chatId) => this.hasRunningDelegates(chatId),
+  });
   private readonly browser: BrowserManager;
   private readonly browserHandoff_: BrowserHandoff;
 
@@ -2594,11 +2595,11 @@ export class Daemon {
    */
   private readonly rehideOnExpiry = new Set<string>();
   /** Per-chat snooze-expiry timers (spec/04 § Snooze). Re-armed on hydrate. */
-  private readonly snoozeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly snoozeTimers = new KeyedTimers();
   /** "Until done" time limit, per chat (spec/04 § Snooze). */
-  private readonly snoozeLimitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly snoozeLimitTimers = new KeyedTimers();
   /** Fires when a goal-held snooze has had nothing that could wake the chat for the grace period. */
-  private readonly snoozeStrandedTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly snoozeStrandedTimers = new KeyedTimers();
   /** Chats whose goal is being judged right now. */
   private readonly goalEvalsInFlight = new Set<string>();
   /**
@@ -2639,7 +2640,7 @@ export class Daemon {
    * it again once the limit resets (or after a 60s backoff). Cleared when the
    * timer fires, is cancelled, or the host shuts down.
    */
-  private readonly rateLimitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly rateLimitTimers = new KeyedTimers();
 
   /**
    * What a turn does after it pauses on a temporary limit (spec/10 § When an
@@ -2749,8 +2750,7 @@ export class Daemon {
     // auto-resume decides whether a TIMER was set, not whether the turn is still
     // owed. The owed turn is the park, which a restart brings back from disk.
     const pending = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
-    const timer = this.rateLimitTimers.get(chatId);
-    if (!pending && !timer) {
+    if (!pending && !this.rateLimitTimers.has(chatId)) {
       // Nobody presses this button at a chat that is not showing a pause, so a
       // press with nothing parked means the SURFACE's copy of the pause has
       // outlived the host's. Say so with a fresh state, rather than returning in
@@ -2760,8 +2760,7 @@ export class Daemon {
       this.opts.logger.info({ chatId }, 'resume-now with nothing parked — nothing to resume');
       return false;
     }
-    if (timer) clearTimeout(timer);
-    this.rateLimitTimers.delete(chatId);
+    this.rateLimitTimers.clear(chatId);
     this.refused.delete(chatId);
     this.owed.unpark(chatId);
     // The account that ran out is eligible again for this attempt: the user is
@@ -2894,9 +2893,7 @@ export class Daemon {
   private releaseParkedChat(chatId: string, kind: 'acct' | 'rl'): Promise<void> | undefined {
     const pending = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
     if (!pending) return undefined;
-    const timer = this.rateLimitTimers.get(chatId);
-    if (timer) clearTimeout(timer);
-    this.rateLimitTimers.delete(chatId);
+    this.rateLimitTimers.clear(chatId);
     this.owed.unpark(chatId);
     // Every account is eligible again for this attempt when credit came back
     // somewhere: the set of keys this chat already tried is a record of the
@@ -2978,17 +2975,10 @@ export class Daemon {
    * every chat parked on the same reset has a timer firing at the same instant.
    */
   private armLimitResetTimer(chatId: string, at: number): void {
-    const existing = this.rateLimitTimers.get(chatId);
-    if (existing) clearTimeout(existing);
     this.owed.setResumeAt(chatId, at);
-    const timer = setTimeout(
-      () => {
-        this.rateLimitTimers.delete(chatId);
-        this.enqueueResume(chatId, () => this.releaseParkedChat(chatId, 'rl'));
-      },
-      Math.min(Math.max(0, at - this.opts.now()), 2_147_483_000),
+    this.rateLimitTimers.set(chatId, at - this.opts.now(), () =>
+      this.enqueueResume(chatId, () => this.releaseParkedChat(chatId, 'rl')),
     );
-    this.rateLimitTimers.set(chatId, timer);
   }
 
   /**
@@ -3133,7 +3123,7 @@ export class Daemon {
    */
   private readonly sdkRetryCount = new Map<string, number>();
   /** Armed generic-error retries, so shutdown can cancel them. */
-  private readonly sdkRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly sdkRetryTimers = new KeyedTimers();
   /** Chats whose turn is held until the host is fully awake, and since when. */
   private readonly waitingForWakeSince = new Map<string, number>();
   /** Set once the host starts going down; see `beginShutdown`. */
@@ -3180,12 +3170,9 @@ export class Daemon {
     void this.opts.sharedMcp?.close().catch((err: unknown) => {
       this.opts.logger.error({ err }, 'shutdown: shared MCP pool close failed');
     });
-    for (const t of this.snoozeTimers.values()) clearTimeout(t);
-    this.snoozeTimers.clear();
-    for (const t of this.snoozeLimitTimers.values()) clearTimeout(t);
-    this.snoozeLimitTimers.clear();
-    for (const t of this.snoozeStrandedTimers.values()) clearTimeout(t);
-    this.snoozeStrandedTimers.clear();
+    this.snoozeTimers.dispose();
+    this.snoozeLimitTimers.dispose();
+    this.snoozeStrandedTimers.dispose();
     if (this.snoozeSweep !== null) clearInterval(this.snoozeSweep);
     this.snoozeSweep = null;
     if (this.liveTrimTimer !== null) clearInterval(this.liveTrimTimer);
@@ -3194,10 +3181,8 @@ export class Daemon {
     this.delegateOrphanSweep = null;
     if (this.delegateActivityRefresh !== null) clearInterval(this.delegateActivityRefresh);
     this.delegateActivityRefresh = null;
-    for (const t of this.rateLimitTimers.values()) clearTimeout(t);
-    this.rateLimitTimers.clear();
-    for (const t of this.sdkRetryTimers.values()) clearTimeout(t);
-    this.sdkRetryTimers.clear();
+    this.rateLimitTimers.dispose();
+    this.sdkRetryTimers.dispose();
     this.sdkRetryCount.clear();
     // NOT persisted away on shutdown: a parked turn is still owed, and
     // meta.json is exactly how the next host finds out about it.
@@ -3210,10 +3195,8 @@ export class Daemon {
     // Disarm goal-evaluation watch-deferral polls (spec/04 § Goals). The goal
     // itself is persisted, so a restart just stops polling until this chat's
     // next real turn re-evaluates it.
-    for (const t of this.goalWatchPollTimers.values()) clearTimeout(t);
-    this.goalWatchPollTimers.clear();
-    for (const t of this.goalHoldTimers.values()) clearTimeout(t);
-    this.goalHoldTimers.clear();
+    this.goalWatchPollTimers.dispose();
+    this.goalHoldTimers.dispose();
     // Stop the resident watch poll. Persisted watch records (and any process
     // they still name) are untouched — a fresh host re-attaches on hydrate.
     this.watch.dispose();
@@ -3610,7 +3593,7 @@ export class Daemon {
       const state = this.chatState.get(m.chatId);
       if (!state || state.goal === null || state.status !== 'active') continue;
       if (this.owed.isOwed(m.chatId)) continue;
-      if (this.watch.count(m.chatId) === 0 && !this.hasRunningDelegates(m.chatId)) continue;
+      if (!this.pending.awaitingOutside(m.chatId)) continue;
       this.armGoalWatchPoll(m.chatId);
     }
   }
@@ -5685,7 +5668,7 @@ export class Daemon {
     const restore = this.snoozeToRestore(chatId);
     // The goal hold lifts now even when the Done turn has to queue behind a
     // running one.
-    this.cancelGoalHoldTimer(chatId);
+    this.goalHoldTimers.clear(chatId);
     if (state.goalProgress?.waitingOnUser) {
       state.goalProgress = { ...state.goalProgress, waitingOnUser: false };
     }
@@ -5753,12 +5736,6 @@ export class Daemon {
     return { until: last.until, setId: last.setId, waitForSet: last.waitForSet === true };
   }
 
-  private cancelGoalHoldTimer(chatId: string): void {
-    const t = this.goalHoldTimers.get(chatId);
-    if (t !== undefined) clearTimeout(t);
-    this.goalHoldTimers.delete(chatId);
-  }
-
   /**
    * spec/04 § Goals — blocked. The agent itself says it needs the user
    * (`patch_ask_human`): an armed goal is held exactly as if the judge had said
@@ -5769,11 +5746,9 @@ export class Daemon {
     const state = this.chatState.get(chatId);
     if (!state || state.goal === null || !state.goalProgress) return;
     state.goalProgress = { ...state.goalProgress, waitingOnUser: true, waitingOnOthers: false };
-    this.cancelGoalHoldTimer(chatId);
+    this.goalHoldTimers.clear(chatId);
     if (resumeAt !== undefined) {
-      const delay = Math.max(0, resumeAt - this.opts.now());
-      const timer = setTimeout(() => {
-        this.goalHoldTimers.delete(chatId);
+      this.goalHoldTimers.set(chatId, resumeAt - this.opts.now(), () => {
         const s = this.chatState.get(chatId);
         if (!s || s.goal === null || !s.goalProgress?.waitingOnUser) return;
         s.goalProgress = { ...s.goalProgress, waitingOnUser: false };
@@ -5789,9 +5764,7 @@ export class Daemon {
         }).catch((err) => {
           this.opts.logger.warn({ chatId, err }, 'goal timed hold: resume failed to send');
         });
-      }, delay);
-      timer.unref?.();
-      this.goalHoldTimers.set(chatId, timer);
+      });
     }
     this.emitState(chatId);
   }
@@ -5885,12 +5858,8 @@ export class Daemon {
     }
     // A turn parked on a usage limit or a retry backoff is still owed, and its
     // timer would re-send it — which, being a message, would un-archive.
-    const limitTimer = this.rateLimitTimers.get(chatId);
-    if (limitTimer !== undefined) clearTimeout(limitTimer);
-    this.rateLimitTimers.delete(chatId);
-    const retryTimer = this.sdkRetryTimers.get(chatId);
-    if (retryTimer !== undefined) clearTimeout(retryTimer);
-    this.sdkRetryTimers.delete(chatId);
+    this.rateLimitTimers.clear(chatId);
+    this.sdkRetryTimers.clear(chatId);
     this.sdkRetryCount.delete(chatId);
     // Backoff and failover memory belong to the work just stopped: left behind,
     // the chat's next overload would start at the 60s cap, and an account that
@@ -5898,10 +5867,8 @@ export class Daemon {
     this.overloadRetryCount.delete(chatId);
     this.failoverTriedAccounts.delete(chatId);
     this.anyAccountChats.delete(chatId);
-    const goalPoll = this.goalWatchPollTimers.get(chatId);
-    if (goalPoll !== undefined) clearTimeout(goalPoll);
-    this.goalWatchPollTimers.delete(chatId);
-    this.cancelGoalHoldTimer(chatId);
+    this.goalWatchPollTimers.clear(chatId);
+    this.goalHoldTimers.clear(chatId);
     this.goalDeferLogged.delete(chatId);
     this.owed.unpark(chatId);
     this.persistPendingTurn(chatId);
@@ -6565,7 +6532,6 @@ export class Daemon {
    */
   private hasWorkToComplete(chatId: string): boolean {
     const state = this.chatState.get(chatId);
-    const wake = this.wake.peek(chatId);
     return (
       this.aggregateActivity(chatId) === 'running' ||
       // A turn still being started (its preflight can wait seconds on a macOS
@@ -6576,11 +6542,9 @@ export class Daemon {
       this.owed.isInterrupted(chatId) ||
       this.owed.retrying(chatId) ||
       (state?.goal ?? null) !== null ||
-      (wake !== null && wake.every === undefined) ||
       // A running patch_watch is the chat waiting for an outside event (an email
       // reply, a build): the snooze lasts until it fires.
-      this.watch.count(chatId) > 0 ||
-      this.hasRunningDelegates(chatId)
+      this.pending.awaitingOutside(chatId)
     );
   }
 
@@ -6647,9 +6611,8 @@ export class Daemon {
       !this.goalEvalsInFlight.has(chatId) &&
       !this.goalWatchPollTimers.has(chatId) &&
       !this.goalHoldTimers.has(chatId) &&
-      this.watch.count(chatId) === 0 &&
       this.wake.peek(chatId) === null &&
-      !this.hasRunningDelegates(chatId)
+      !this.pending.awaitingOutside(chatId)
     );
   }
 
@@ -6657,24 +6620,22 @@ export class Daemon {
   private watchForStrandedSnooze(chatId: string): void {
     if (this.chatState.get(chatId)?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
     const stranded = this.isStrandedForSnooze(chatId);
-    const armed = this.snoozeStrandedTimers.get(chatId);
     if (!stranded) {
-      if (armed !== undefined) {
-        clearTimeout(armed);
-        this.snoozeStrandedTimers.delete(chatId);
-      }
+      this.snoozeStrandedTimers.clear(chatId);
       return;
     }
-    if (armed !== undefined) return;
-    const timer = setTimeout(() => {
-      this.snoozeStrandedTimers.delete(chatId);
-      const cur = this.chatState.get(chatId);
-      if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || !this.isStrandedForSnooze(chatId)) return;
-      this.opts.logger.warn({ chatId }, 'snooze until done: nothing left to wake the chat');
-      this.wakeFromSnooze(chatId, 'nothing is left running and the goal is not met');
-    }, this.opts.snoozeStrandedGraceMs ?? SNOOZE_STRANDED_GRACE_MS);
-    timer.unref?.();
-    this.snoozeStrandedTimers.set(chatId, timer);
+    if (this.snoozeStrandedTimers.has(chatId)) return;
+    this.snoozeStrandedTimers.set(
+      chatId,
+      this.opts.snoozeStrandedGraceMs ?? SNOOZE_STRANDED_GRACE_MS,
+      () => {
+        const cur = this.chatState.get(chatId);
+        if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || !this.isStrandedForSnooze(chatId))
+          return;
+        this.opts.logger.warn({ chatId }, 'snooze until done: nothing left to wake the chat');
+        this.wakeFromSnooze(chatId, 'nothing is left running and the goal is not met');
+      },
+    );
   }
 
   /** The time limit on an "until done" snooze, counted from when the snooze began. */
@@ -6685,42 +6646,27 @@ export class Daemon {
     if (!open) return;
     const limit = this.opts.snoozeUntilDoneLimitMs ?? SNOOZE_UNTIL_DONE_LIMIT_MS;
     const delay = recheckInMs ?? Math.max(0, open.startedAt + limit - this.opts.now());
-    const timer = setTimeout(
-      () => {
-        this.snoozeLimitTimers.delete(chatId);
-        const cur = this.chatState.get(chatId);
-        if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
-        if (recheckInMs === undefined && this.opts.now() < open.startedAt + limit) {
-          this.armSnoozeLimit(chatId);
-          return;
-        }
-        // Waiting on an outside party is not the agent running out of time: a
-        // running watch, wake or delegate (or the judge saying so) holds on.
-        if (
-          cur.goalProgress?.waitingOnOthers === true ||
-          this.watch.count(chatId) > 0 ||
-          this.wake.peek(chatId) !== null ||
-          this.hasRunningDelegates(chatId)
-        ) {
-          this.armSnoozeLimit(chatId, SNOOZE_LIMIT_RECHECK_MS);
-          return;
-        }
-        this.opts.logger.warn({ chatId }, 'snooze until done: time limit reached');
-        this.wakeFromSnooze(chatId, 'it ran out of time before the goal was met');
-      },
-      Math.min(delay, MAX_SNOOZE_TIMEOUT_MS),
-    );
-    timer.unref?.();
-    this.snoozeLimitTimers.set(chatId, timer);
+    this.snoozeLimitTimers.set(chatId, delay, () => {
+      const cur = this.chatState.get(chatId);
+      if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
+      if (recheckInMs === undefined && this.opts.now() < open.startedAt + limit) {
+        this.armSnoozeLimit(chatId);
+        return;
+      }
+      // Waiting on an outside party is not the agent running out of time: a
+      // running watch, wake or delegate (or the judge saying so) holds on.
+      if (cur.goalProgress?.waitingOnOthers === true || this.pending.awaitingOutside(chatId)) {
+        this.armSnoozeLimit(chatId, SNOOZE_LIMIT_RECHECK_MS);
+        return;
+      }
+      this.opts.logger.warn({ chatId }, 'snooze until done: time limit reached');
+      this.wakeFromSnooze(chatId, 'it ran out of time before the goal was met');
+    });
   }
 
   private clearSnoozeLimit(chatId: string): void {
-    const t = this.snoozeLimitTimers.get(chatId);
-    if (t !== undefined) clearTimeout(t);
-    this.snoozeLimitTimers.delete(chatId);
-    const s = this.snoozeStrandedTimers.get(chatId);
-    if (s !== undefined) clearTimeout(s);
-    this.snoozeStrandedTimers.delete(chatId);
+    this.snoozeLimitTimers.clear(chatId);
+    this.snoozeStrandedTimers.clear(chatId);
   }
 
   /** Write a goal for a chat snoozed until done that has none, and set it (no turn is sent). */
@@ -6878,11 +6824,7 @@ export class Daemon {
    * so "next week" (and anything longer a custom snooze can name) is safe.
    */
   private armSnoozeTimer(chatId: string, snoozedUntil: number | null): void {
-    const existing = this.snoozeTimers.get(chatId);
-    if (existing !== undefined) {
-      clearTimeout(existing);
-      this.snoozeTimers.delete(chatId);
-    }
+    this.snoozeTimers.clear(chatId);
     if (snoozedUntil === null) {
       this.clearSnoozeLimit(chatId);
       return;
@@ -6895,21 +6837,14 @@ export class Daemon {
     this.clearSnoozeLimit(chatId);
     this.ensureSnoozeSweep();
     const delay = Math.max(0, snoozedUntil - this.opts.now());
-    const timer = setTimeout(
-      () => {
-        this.snoozeTimers.delete(chatId);
-        if (this.opts.now() < snoozedUntil) {
-          // Chunked long delay — keep waiting.
-          this.armSnoozeTimer(chatId, snoozedUntil);
-          return;
-        }
-        this.wakeFromSnooze(chatId);
-      },
-      Math.min(delay, MAX_SNOOZE_TIMEOUT_MS),
-    );
-    // Never hold the process open just to end a snooze.
-    timer.unref?.();
-    this.snoozeTimers.set(chatId, timer);
+    this.snoozeTimers.set(chatId, delay, () => {
+      if (this.opts.now() < snoozedUntil) {
+        // Chunked long delay — keep waiting.
+        this.armSnoozeTimer(chatId, snoozedUntil);
+        return;
+      }
+      this.wakeFromSnooze(chatId);
+    });
   }
 
   /**
@@ -7033,9 +6968,7 @@ export class Daemon {
         const state = this.chatState.get(chatId);
         if (!state || state.snoozedUntil === null) continue;
         if (state.snoozedUntil <= this.opts.now()) {
-          const t = this.snoozeTimers.get(chatId);
-          if (t !== undefined) clearTimeout(t);
-          this.snoozeTimers.delete(chatId);
+          this.snoozeTimers.clear(chatId);
           this.lapseSnooze(chatId);
         } else {
           live = true;
@@ -8226,14 +8159,9 @@ export class Daemon {
     const notice = overloaded
       ? `Provider overloaded, retrying (attempt ${next})`
       : `Provider error, retrying (attempt ${next} of ${ladder.length})`;
-    const existing = this.sdkRetryTimers.get(chatId);
-    if (existing) clearTimeout(existing);
-    const timer = setTimeout(() => {
-      this.sdkRetryTimers.delete(chatId);
-      this.resendRetriedTurn(chatId, `sdk-retry-${chatId}-${next}`, notice);
-    }, delayMs);
-    timer.unref?.();
-    this.sdkRetryTimers.set(chatId, timer);
+    this.sdkRetryTimers.set(chatId, delayMs, () =>
+      this.resendRetriedTurn(chatId, `sdk-retry-${chatId}-${next}`, notice),
+    );
     this.emitState(chatId);
   }
 
@@ -8353,10 +8281,8 @@ export class Daemon {
     const state = this.chatState.get(chatId);
     if (!state || state.goal === null || !state.goalProgress) return;
     this.projectGoalHold(chatId);
-    const timer = this.goalWatchPollTimers.get(chatId);
-    if (timer) {
-      clearTimeout(timer);
-      this.goalWatchPollTimers.delete(chatId);
+    if (this.goalWatchPollTimers.has(chatId)) {
+      this.goalWatchPollTimers.clear(chatId);
       state.goalEvalAwaitingWatches = false;
     }
   }
@@ -8426,10 +8352,8 @@ export class Daemon {
    * waiting.
    */
   private cancelRetryOnStop(chatId: string): boolean {
-    const retryTimer = this.sdkRetryTimers.get(chatId);
-    if (retryTimer === undefined) return false;
-    clearTimeout(retryTimer);
-    this.sdkRetryTimers.delete(chatId);
+    if (!this.sdkRetryTimers.has(chatId)) return false;
+    this.sdkRetryTimers.clear(chatId);
     this.sdkRetryCount.delete(chatId);
     this.overloadRetryCount.delete(chatId);
     this.owed.unpark(chatId);
@@ -10723,11 +10647,7 @@ export class Daemon {
     // Clear any pending rate-limit auto-resume timer: a new turn starting (either
     // the auto-retry firing, or the user sending manually before it fires) means
     // the chat is back in play — we don't want to double-retry.
-    const rlTimer = this.rateLimitTimers.get(chatId);
-    if (rlTimer) {
-      clearTimeout(rlTimer);
-      this.rateLimitTimers.delete(chatId);
-    }
+    this.rateLimitTimers.clear(chatId);
 
     // spec/09 § Whose turn it was. Stamped as the turn goes running and left
     // standing when it settles, because the frame the server acts on is the
@@ -10789,7 +10709,7 @@ export class Daemon {
       };
       this.projectGoalHold(chatId);
     }
-    this.cancelGoalHoldTimer(chatId);
+    this.goalHoldTimers.clear(chatId);
     this.emitState(chatId);
     this.resumeSnoozeAfterAnswer(chatId);
 
@@ -11615,10 +11535,8 @@ export class Daemon {
           // timer is not a quiet version of a scheduled resume — it is the host
           // declining to guess, and a log that called it "scheduling" would
           // have nothing to show for the schedule it claimed.
-          const existing = this.rateLimitTimers.get(chatId);
-          if (existing) clearTimeout(existing);
           if (resumeAt === undefined) {
-            this.rateLimitTimers.delete(chatId);
+            this.rateLimitTimers.clear(chatId);
             this.opts.logger.warn(
               // The provider's own sentence, in full, for diagnosis: the chat
               // shows Patch's words.
@@ -12127,8 +12045,9 @@ export class Daemon {
     // judging the goal now would call an idle parent done while it is in flight.
     // Every deferral is logged at warn level once per episode (not per 15 s
     // poll) with its reason; the poll re-checks until the blocker clears.
-    const watches = this.watch.count(chatId);
-    const delegates = this.hasRunningDelegates(chatId);
+    const watches = this.pending.watches(chatId);
+    const delegates = this.pending.delegates(chatId);
+    const wakes = this.pending.oneShotWake(chatId);
     const pendingPermission = this.hasPendingPermission(chatId);
     // A time check-in that has come due is not held back by running watches or
     // delegates: a watcher that never ends must not stop the goal being checked
@@ -12138,20 +12057,27 @@ export class Daemon {
       checkInEveryNow !== null &&
       checkInEveryNow.unit === 'minutes' &&
       this.opts.now() - state.goalCheckInLastAt >= checkInEveryNow.n * 60_000;
-    if ((watches > 0 || delegates) && checkInDue && !pendingPermission) {
+    if ((watches > 0 || delegates || wakes) && checkInDue && !pendingPermission) {
       this.opts.logger.warn(
-        { chatId, runningWatches: watches, runningDelegates: delegates },
+        { chatId, runningWatches: watches, runningDelegates: delegates, pendingWake: wakes },
         'goal check-in due: evaluating despite background work',
       );
-    } else if (watches > 0 || delegates || pendingPermission) {
+    } else if (watches > 0 || delegates || wakes || pendingPermission) {
       if (!this.goalDeferLogged.has(chatId)) {
         this.goalDeferLogged.add(chatId);
         this.opts.logger.warn(
-          { chatId, runningWatches: watches, runningDelegates: delegates, pendingPermission },
+          {
+            chatId,
+            runningWatches: watches,
+            runningDelegates: delegates,
+            pendingWake: wakes,
+            pendingPermission,
+          },
           'goal evaluation deferred: waiting on ' +
             [
               watches > 0 ? 'a running patch_watch task' : null,
               delegates ? 'a running delegated agent' : null,
+              wakes ? 'a scheduled wake' : null,
               pendingPermission ? 'a pending permission request' : null,
             ]
               .filter(Boolean)
@@ -12355,15 +12281,12 @@ export class Daemon {
     if (this.goalWatchPollTimers.has(chatId)) return;
     const state = this.chatState.get(chatId);
     if (state) state.goalEvalAwaitingWatches = true;
-    const timer = setTimeout(() => {
-      this.goalWatchPollTimers.delete(chatId);
+    this.goalWatchPollTimers.set(chatId, this.opts.goalWatchPollMs ?? GOAL_WATCH_POLL_MS, () => {
       const cur = this.chatState.get(chatId);
       if (!cur || cur.goal === null) return;
       cur.goalEvalAwaitingWatches = false;
       this.maybeEvaluateGoal(chatId);
-    }, this.opts.goalWatchPollMs ?? GOAL_WATCH_POLL_MS);
-    timer.unref?.();
-    this.goalWatchPollTimers.set(chatId, timer);
+    });
   }
 
   /**
@@ -12461,11 +12384,7 @@ export class Daemon {
       // Waiting on something outside (a watch, an agent, a wake it set itself) is
       // not waiting on the user: that will wake the chat on its own, and there is
       // nothing for the user to do, so no "needs you" is raised.
-      if (
-        this.watch.count(chatId) > 0 ||
-        this.hasRunningDelegates(chatId) ||
-        this.wake.peek(chatId) !== null
-      ) {
+      if (this.pending.awaitingOutside(chatId)) {
         this.emitState(chatId);
         return;
       }
