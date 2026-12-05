@@ -49,6 +49,8 @@ import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useBatchStore } from './stores/batchStore.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { VoiceBar } from './components/VoiceBar.js';
+import { DictationPopup } from './components/DictationPopup.js';
+import { useDictationSessionStore } from './stores/dictationSessionStore.js';
 import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { startVoiceNote, cancelVoiceNote } from './lib/voiceController.js';
 import { warmCallSounds } from './lib/callSound.js';
@@ -2937,6 +2939,9 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 (window as unknown as { __viewPositionStore?: typeof useViewPositionStore }).__viewPositionStore =
   useViewPositionStore;
 
+// Exposed so the dictation pop-up spec can start a session without a microphone.
+(window as unknown as { __dictationStore?: typeof useDictationSessionStore }).__dictationStore =
+  useDictationSessionStore;
 // Exposed so the voice specs can drive a call's live transcript and chat.
 (window as unknown as { __voiceStore?: typeof useVoiceStore }).__voiceStore = useVoiceStore;
 // Exposed so the narrow-layout spec can simulate a MANUAL sidebar
@@ -4594,6 +4599,7 @@ function Harness(): JSX.Element {
       <UpdateBanner />
       {columns}
       <VoiceNoteOverlay />
+      <DictationPopup />
     </>
   );
   // Without `?voice` the harness is the columns alone, exactly as every layout

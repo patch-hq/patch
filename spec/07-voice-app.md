@@ -710,6 +710,14 @@ A dictation that produces no text says which of three things happened: no audio 
 
 An in-flight dictation is discarded without transcribing by `esc` on web/desktop, and on mobile by a clear control at the left of the action row, which stands in for the attach buttons while a dictation is in flight.
 
+#### When the input is off screen
+
+Nothing dictated is ever lost, and it is never lost by going somewhere else. A dictation belongs to the app, not to the composer (or the Pad pane) that started it: leaving the chat — another page, another chat — does not end it. The recording and its live leg carry on, the live words are always visible, and when the words land they go into the input they were dictated into: the chat's draft (or the composer, if the user has come back to the chat by then, after what they have typed since), or the Pad's note box. Where that input is not on screen the live words show in the floating dictation pop-up (`14-design-web.md` § Dictation pop-up) with Keep, Discard and, after a failed read, Try again; the dictate chord pressed anywhere while such a dictation runs is the same as Keep, never a second recording. Only Discard, `esc` in the input or the clear control throws a dictation away; leaving never does.
+
+Failures lose nothing either. A read that fails keeps what the user said: the words heard live land in the input (and the failure is shown), and where the engine has no live words the recording is kept and Try again reads it again. A read that finds no speech says so.
+
+On a Pad (`14-design-web.md` § Pads), the same holds for a note box's mic: the recording is the app's, the note waits for its words when ended mid-dictation, and words with no box to take them open as a note.
+
 ### Speech to text
 
 There is one speech-to-text setting, `voiceConfig.speechToText` (`patch settings set speech-to-text`). It is what reads speech in a host-speech conversation (§ Host speech engines), what every host transcribes clips and meeting notes with, and what the dictation tidy-up reads each phrase with. It is not the host's `WHISPER_BACKEND`, and there is no separate host setting or `auto`: it is always one named engine. It is shown where it is used: a direct call's Speech to text, and Tidy up each phrase with in Settings → Dictation, which is shown only for the engines tidy-up applies to (the live ones, Deepgram and Built-in) and offers Off and the four engines below; choosing an engine there is choosing it everywhere. It offers `Groq Whisper` (`groq`, the default), `Whisper on host` (`whisper`), `Parakeet on host` (`parakeet`) and `ElevenLabs Scribe` (`elevenlabs`). It is read on every new session, so a change applies to the next call.

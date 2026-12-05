@@ -5,6 +5,8 @@
 // screen) does the chord fall back to a voice note. Each such
 // composer registers its mic here so AppShell can reach it.
 
+import { stopForeignDictation } from '../stores/dictationSessionStore.js';
+
 /**
  * `at` is the gesture's event `timeStamp` (keyboard or pointer). A hold is
  * measured between two of them, never from when a handler happened to run.
@@ -30,9 +32,17 @@ export function composerMicFor(chatId: string): ComposerMic | undefined {
 
 // The composer a chord press went to, so its release goes to the same one.
 let hotkeyMic: ComposerMic | null = null;
+const IGNORE: ComposerMic = { down() {}, up() {} };
 
 /** Dictate chord pressed with `chatId` open. False when no composer took it (→ voice note). */
 export function composerHotkeyDown(chatId: string, at: number): boolean {
+  // A dictation already running where this chord's composer can't reach (a
+  // Pad's note box, or a chat the user has left) is what the chord ends: a
+  // second recording would collide with it and lose its words.
+  if (stopForeignDictation()) {
+    hotkeyMic = IGNORE;
+    return true;
+  }
   hotkeyMic = mics.get(chatId) ?? null;
   hotkeyMic?.down(at);
   return hotkeyMic !== null;
@@ -44,4 +54,25 @@ export function composerHotkeyUp(at: number): boolean {
   hotkeyMic = null;
   mic?.up(at);
   return mic !== null;
+}
+
+// Words of a dictation whose composer was left before they landed. If the user
+// has come back to the chat, its (new) composer takes them into the box in
+// front of them; if not, they go into the chat's draft. Either way they end up
+// in the input they were dictated into.
+const lateWords = new Map<string, (words: string) => void>();
+
+/** Register the composer on screen for `chatId` to take late words; returns the unregister. */
+export function registerLateWords(chatId: string, take: (words: string) => void): () => void {
+  lateWords.set(chatId, take);
+  return () => {
+    if (lateWords.get(chatId) === take) lateWords.delete(chatId);
+  };
+}
+
+/** Land late `words` for `chatId`: in its composer if one is up, else through `intoDraft`. */
+export function landLateWords(chatId: string, words: string, intoDraft: () => void): void {
+  const take = lateWords.get(chatId);
+  if (take) take(words);
+  else intoDraft();
 }
