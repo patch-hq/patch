@@ -2599,15 +2599,15 @@ export class Daemon {
    * which pauses while the host sleeps, so a snooze armed over a
    * weekend fires hours or days late. This sweep compares `now()` instead.
    */
-  private snoozeSweep: ReturnType<typeof setInterval> | null = null;
+  private readonly sweeps = new KeyedTimers<
+    'snooze' | 'liveTrim' | 'delegateOrphan' | 'delegateActivity'
+  >();
   /** Activity last seen for each snoozed chat, to spot a turn finishing or failing. */
   private readonly snoozeLastActivity = new Map<string, ChatActivity>();
   /** Snoozed chats that were already waiting on a person when the snooze began. */
   private readonly snoozeWaitingAtStart = new Set<string>();
   /** When each chat's current run began, from the first state emit that showed it running. */
   private readonly runningSince = new Map<string, number>();
-  private delegateOrphanSweep: ReturnType<typeof setInterval> | null = null;
-  private delegateActivityRefresh: ReturnType<typeof setInterval> | null = null;
   /** Subagent chatId → host epoch ms of the last event it produced. */
   private readonly delegateLastActivity = new Map<string, number>();
   /** Subagent chatId → the last-activity value most recently sent to surfaces. */
@@ -3165,14 +3165,7 @@ export class Daemon {
     this.snoozeTimers.dispose();
     this.snoozeLimitTimers.dispose();
     this.snoozeStrandedTimers.dispose();
-    if (this.snoozeSweep !== null) clearInterval(this.snoozeSweep);
-    this.snoozeSweep = null;
-    if (this.liveTrimTimer !== null) clearInterval(this.liveTrimTimer);
-    this.liveTrimTimer = null;
-    if (this.delegateOrphanSweep !== null) clearInterval(this.delegateOrphanSweep);
-    this.delegateOrphanSweep = null;
-    if (this.delegateActivityRefresh !== null) clearInterval(this.delegateActivityRefresh);
-    this.delegateActivityRefresh = null;
+    this.sweeps.dispose();
     this.rateLimitTimers.dispose();
     this.sdkRetryTimers.dispose();
     this.sdkRetryCount.clear();
@@ -3353,7 +3346,6 @@ export class Daemon {
   }
 
   private readonly liveChats: LiveChats;
-  private liveTrimTimer: ReturnType<typeof setInterval> | null = null;
   /** Chats being opened right now, so opening one that names itself does not recurse. */
   private readonly opening = new Set<string>();
 
@@ -3443,15 +3435,13 @@ export class Daemon {
   }
 
   private startLiveListTrim(): void {
-    if (this.liveTrimTimer !== null) return;
-    this.liveTrimTimer = setInterval(() => {
+    this.sweeps.every('liveTrim', 30_000, () => {
       try {
         this.trimLiveChats();
       } catch (err) {
         this.opts.logger.error({ err }, 'live-chats list trim failed');
       }
-    }, 30_000);
-    this.liveTrimTimer.unref();
+    });
   }
 
   /** Chats start-up and the wake and watch timers look after: the live list, plus anything loaded. */
@@ -6832,21 +6822,23 @@ export class Daemon {
    * of its own (subagent events never reach the wire).
    */
   private ensureDelegateActivityRefresh(): void {
-    if (this.delegateActivityRefresh !== null) return;
-    this.delegateActivityRefresh = setInterval(() => {
-      for (const state of this.chatState.list()) {
-        const sub = state.subagent;
-        if (!sub || sub.outcome !== undefined || sub.userPaused) continue;
-        // Parked on a usage limit: the update would have to restate the park.
-        if (this.pausedDelegates.has(state.chatId)) continue;
-        const seen = this.delegateLastActivity.get(state.chatId);
-        if (seen === undefined || seen === this.delegateActivitySent.get(state.chatId)) continue;
-        const status: DelegateStatus =
-          state.activity === 'awaiting-permission' ? 'awaiting-permission' : 'running';
-        this.emitDelegateUpdate(sub.parentChatId, state.chatId, sub.label, status);
-      }
-    }, this.opts.delegateActivityRefreshMs ?? DELEGATE_ACTIVITY_REFRESH_MS);
-    this.delegateActivityRefresh.unref?.();
+    this.sweeps.every(
+      'delegateActivity',
+      this.opts.delegateActivityRefreshMs ?? DELEGATE_ACTIVITY_REFRESH_MS,
+      () => {
+        for (const state of this.chatState.list()) {
+          const sub = state.subagent;
+          if (!sub || sub.outcome !== undefined || sub.userPaused) continue;
+          // Parked on a usage limit: the update would have to restate the park.
+          if (this.pausedDelegates.has(state.chatId)) continue;
+          const seen = this.delegateLastActivity.get(state.chatId);
+          if (seen === undefined || seen === this.delegateActivitySent.get(state.chatId)) continue;
+          const status: DelegateStatus =
+            state.activity === 'awaiting-permission' ? 'awaiting-permission' : 'running';
+          this.emitDelegateUpdate(sub.parentChatId, state.chatId, sub.label, status);
+        }
+      },
+    );
   }
 
   /**
@@ -6883,58 +6875,59 @@ export class Daemon {
 
   private ensureDelegateOrphanSweep(): void {
     this.ensureDelegateActivityRefresh();
-    if (this.delegateOrphanSweep !== null) return;
-    this.delegateOrphanSweep = setInterval(() => {
-      const sweepEvery = this.opts.delegateOrphanSweepMs ?? DELEGATE_ORPHAN_SWEEP_MS;
-      const nowMs = this.opts.now();
-      const last = this.delegateOrphanSweepLastAt;
-      this.delegateOrphanSweepLastAt = nowMs;
-      if (last !== null && nowMs - last > sweepEvery * 3) {
-        // The host was asleep (or stalled): children look idle only because
-        // their own streams were paused too. Start the two-sighting count over.
-        this.opts.logger.warn(
-          { gapMs: nowMs - last },
-          'delegate orphan sweep resumed after a long gap: not failing children on stale sightings',
-        );
-        this.delegateOrphanSeen.clear();
-        return;
-      }
-      const seen = new Set<string>();
-      for (const state of this.chatState.list()) {
-        const chatId = state.chatId;
-        if (!state.subagent || state.subagent.outcome !== undefined) continue;
-        if (this.runs.has(chatId)) {
-          this.delegateIdlePendingSince.delete(chatId);
-          this.delegateIdleNoticed.delete(chatId);
-          continue;
-        }
-        if (state.activity === 'awaiting-permission') continue;
-        if (this.delegateHasPendingWork(chatId)) {
-          this.noticeIdleDelegate(chatId, state);
-          continue;
-        }
-        this.delegateIdlePendingSince.delete(chatId);
-        if (this.owed.parkedOnCredit(chatId)) continue;
-        if (this.sdkRetryTimers.has(chatId) || this.owed.retrying(chatId)) continue;
-        if (this.delegateOrphanSeen.has(chatId)) {
+    this.sweeps.every(
+      'delegateOrphan',
+      this.opts.delegateOrphanSweepMs ?? DELEGATE_ORPHAN_SWEEP_MS,
+      () => {
+        const sweepEvery = this.opts.delegateOrphanSweepMs ?? DELEGATE_ORPHAN_SWEEP_MS;
+        const nowMs = this.opts.now();
+        const last = this.delegateOrphanSweepLastAt;
+        this.delegateOrphanSweepLastAt = nowMs;
+        if (last !== null && nowMs - last > sweepEvery * 3) {
+          // The host was asleep (or stalled): children look idle only because
+          // their own streams were paused too. Start the two-sighting count over.
           this.opts.logger.warn(
-            { chatId },
-            'subagent session ended without reporting: failing it to its parent',
+            { gapMs: nowMs - last },
+            'delegate orphan sweep resumed after a long gap: not failing children on stale sightings',
           );
-          this.finishDelegate(chatId, 'failed', 'the session ended without returning a result');
-        } else {
-          seen.add(chatId);
+          this.delegateOrphanSeen.clear();
+          return;
         }
-      }
-      this.delegateOrphanSeen.clear();
-      for (const id of seen) this.delegateOrphanSeen.add(id);
-    }, this.opts.delegateOrphanSweepMs ?? DELEGATE_ORPHAN_SWEEP_MS);
-    this.delegateOrphanSweep.unref?.();
+        const seen = new Set<string>();
+        for (const state of this.chatState.list()) {
+          const chatId = state.chatId;
+          if (!state.subagent || state.subagent.outcome !== undefined) continue;
+          if (this.runs.has(chatId)) {
+            this.delegateIdlePendingSince.delete(chatId);
+            this.delegateIdleNoticed.delete(chatId);
+            continue;
+          }
+          if (state.activity === 'awaiting-permission') continue;
+          if (this.delegateHasPendingWork(chatId)) {
+            this.noticeIdleDelegate(chatId, state);
+            continue;
+          }
+          this.delegateIdlePendingSince.delete(chatId);
+          if (this.owed.parkedOnCredit(chatId)) continue;
+          if (this.sdkRetryTimers.has(chatId) || this.owed.retrying(chatId)) continue;
+          if (this.delegateOrphanSeen.has(chatId)) {
+            this.opts.logger.warn(
+              { chatId },
+              'subagent session ended without reporting: failing it to its parent',
+            );
+            this.finishDelegate(chatId, 'failed', 'the session ended without returning a result');
+          } else {
+            seen.add(chatId);
+          }
+        }
+        this.delegateOrphanSeen.clear();
+        for (const id of seen) this.delegateOrphanSeen.add(id);
+      },
+    );
   }
 
   private ensureSnoozeSweep(): void {
-    if (this.snoozeSweep !== null) return;
-    this.snoozeSweep = setInterval(() => {
+    this.sweeps.every('snooze', SNOOZE_SWEEP_MS, () => {
       let live = false;
       for (const chatId of [...this.snoozeTimers.keys()]) {
         const state = this.chatState.get(chatId);
@@ -6946,12 +6939,8 @@ export class Daemon {
           live = true;
         }
       }
-      if (!live && this.snoozeSweep !== null) {
-        clearInterval(this.snoozeSweep);
-        this.snoozeSweep = null;
-      }
-    }, SNOOZE_SWEEP_MS);
-    this.snoozeSweep.unref?.();
+      if (!live) this.sweeps.clear('snooze');
+    });
   }
 
   /**

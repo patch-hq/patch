@@ -7,7 +7,7 @@ export const MAX_TIMEOUT_MS = 2_147_483_000;
  * past the ceiling is clamped: the callback decides whether to re-arm.
  */
 export class KeyedTimers<K = string> {
-  private readonly timers = new Map<K, ReturnType<typeof setTimeout>>();
+  private readonly timers = new Map<K, ReturnType<typeof setTimeout | typeof setInterval>>();
   private closed = false;
 
   set(key: K, ms: number, fn: () => void): void {
@@ -20,6 +20,14 @@ export class KeyedTimers<K = string> {
       },
       Math.min(Math.max(0, ms), MAX_TIMEOUT_MS),
     );
+    timer.unref?.();
+    this.timers.set(key, timer);
+  }
+
+  /** Repeat `fn` until cleared. A key that is already repeating is left alone. */
+  every(key: K, ms: number, fn: () => void): void {
+    if (this.closed || this.timers.has(key)) return;
+    const timer = setInterval(fn, ms);
     timer.unref?.();
     this.timers.set(key, timer);
   }

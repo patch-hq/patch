@@ -21,16 +21,11 @@ export interface ChatEventsHost {
   readonly metaStore: MetaStore;
   readonly logger: Logger;
   now(): number;
-  /** Hand an event to the outbox. */
   send(event: WireEvent): void;
   turnRunning(chatId: string): boolean;
-  /** End the running turn as failed (a history write could not be made). */
   failTurn(chatId: string): void;
-  /** A subagent produced an event. */
   onSubagentActivity(chatId: string): void;
-  /** Runs first on every event, before it is logged. */
   beforeLog(event: WireEvent): void;
-  /** Runs on every event that was sent, in the order the composition root lists. */
   afterSend(event: WireEvent, ctx: { skipHistory: boolean; subagent: boolean }): void;
 }
 
@@ -65,17 +60,15 @@ type RecordOptions = { seq?: number; sync?: boolean; nativeRef?: NativeRef; dedu
  * anything is shown, and routes a subagent's events to its parent.
  */
 export class ChatEvents {
-  /** Branch a chat's records are stamped with when no turn is running. */
   private readonly branchIds = new Map<string, string>();
-  /** Branch of the running turn: it keeps its track even if a fork makes another active. */
+  /** The running turn keeps its track even if a fork makes another one active. */
   private readonly turnBranches = new Map<string, string>();
-  /** The harness's own id for the message being handled. */
   private readonly envelopeRefs = new Map<string, NativeRef>();
   private readonly historyFailures = new Map<string, HistoryWriteError>();
 
   constructor(private readonly host: ChatEventsHost) {}
 
-  /** Allocate the next persisted seq. The history log is the seq authority (spec/02 § Sequence durability). */
+  /** The history log is the seq authority (spec/02 § Sequence durability). */
   nextSeq(chatId: string): number {
     const state = this.host.chatState.get(chatId);
     if (!state) throw new Error(`bumpSeq: unknown chatId ${chatId}`);
@@ -98,11 +91,7 @@ export class ChatEvents {
     return seq;
   }
 
-  /**
-   * Mirror the chat's seq position into meta.json when a turn settles and on
-   * shutdown; the log already holds every seq. `sessionId` is not mirrored: it is
-   * written where it changes, and re-asserting it here would clobber a clear.
-   */
+  /** `sessionId` is not mirrored: it is written where it changes, and re-asserting it here would clobber a clear. */
   mirrorSeq(chatId: string): void {
     const state = this.host.chatState.get(chatId);
     if (!state || !this.host.metaStore.read(chatId)) return;
@@ -114,10 +103,8 @@ export class ChatEvents {
     this.host.chatState.noteMirrored(chatId);
   }
 
-  /** Make the history log durable and release it (shutdown). */
   flush(): void {
-    // Only chats that moved since meta.json last held them: rewriting all of a
-    // host's loaded chats froze the event loop for 10-49 s.
+    // Rewriting every loaded chat froze the event loop for 10-49 s.
     for (const state of this.host.chatState.list()) {
       if (!this.host.chatState.needsMirror(state.chatId)) continue;
       try {
@@ -151,12 +138,10 @@ export class ChatEvents {
     return branchId;
   }
 
-  /** The cached track is stale (a fork, a branch switch, a new turn). */
   forgetBranch(chatId: string): void {
     this.branchIds.delete(chatId);
   }
 
-  /** The turn about to run belongs to `branchId`, whatever becomes active meanwhile. */
   pinTurnBranch(chatId: string, branchId: string): void {
     this.turnBranches.set(chatId, branchId);
   }
@@ -173,12 +158,10 @@ export class ChatEvents {
     this.envelopeRefs.delete(chatId);
   }
 
-  /** The history write that failed the running turn, if one did. */
   historyFailure(chatId: string): HistoryWriteError | undefined {
     return this.historyFailures.get(chatId);
   }
 
-  /** Append a record. A failed write on a running turn ends that turn. */
   record(chatId: string, body: RecordBody, o: RecordOptions = {}): boolean {
     try {
       return this.host.chatLog.append(chatId, body, { branchId: this.branchIdFor(chatId), ...o });
