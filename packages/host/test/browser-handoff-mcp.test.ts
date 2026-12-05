@@ -128,20 +128,20 @@ describeRealBrowser('patch_browser_handoff — MCP to Chromium', () => {
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain('in the user');
 
-    await daemon.browserHandoffInput('caller-1', prompt.handoffId, {
+    await daemon.browser.handoff.input('caller-1', prompt.handoffId, {
       kind: 'pointer',
       action: 'click',
       x: 50,
       y: 30,
     });
-    await daemon.browserHandoffInput('caller-1', prompt.handoffId, {
+    await daemon.browser.handoff.input('caller-1', prompt.handoffId, {
       kind: 'text',
       text: PASSWORD,
     });
-    await daemon.browserHandoffInput('caller-1', prompt.handoffId, { kind: 'key', key: 'Enter' });
+    await daemon.browser.handoff.input('caller-1', prompt.handoffId, { kind: 'key', key: 'Enter' });
     await until(() => submitted.length === 1, 'the form submit');
     await until(() => browser.redactedUrl(tabId).endsWith('/done'), 'the page to navigate');
-    daemon.browserHandoffControl('caller-1', 'done', prompt.handoffId);
+    daemon.browser.handoff.control('caller-1', 'done', prompt.handoffId);
 
     const result = await pending;
     expect(result.isError).toBe(false);
@@ -194,7 +194,7 @@ describeRealBrowser('patch_browser_handoff — MCP to Chromium', () => {
     });
     expect(mixed.isError).toBe(true);
 
-    daemon.browserHandoffControl('caller-1', 'done', body.handoffId as string);
+    daemon.browser.handoff.control('caller-1', 'done', body.handoffId as string);
     await until(() => states().some((e) => e.status === 'ended'), 'the share to end');
     expect(states().at(-1)).toMatchObject({ status: 'ended', outcome: 'done', shared: true });
   });

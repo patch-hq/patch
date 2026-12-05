@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon, COMPUTER_USE_TOOL, type BrowserManager } from '../src/chatRunner.js';
+import { Daemon, type BrowserManager } from '../src/chatRunner.js';
+import { COMPUTER_USE_TOOL } from '../src/browserService.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 
@@ -59,7 +60,7 @@ describe('computer use permission', () => {
     const { daemon, events, folder, browser } = setup();
     const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
     await tick();
-    const call = daemon.browserMouse(chatId, 't1', click);
+    const call = daemon.browser.mouse(chatId, 't1', click);
     await tick();
     expect(lastRequest(events).request.tool).toBe(COMPUTER_USE_TOOL);
     expect(browser.pointer).not.toHaveBeenCalled();
@@ -75,7 +76,7 @@ describe('computer use permission', () => {
     const { daemon, events, folder, browser } = setup();
     const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
     await tick();
-    const call = daemon.browserKey(chatId, 't1', ['Enter']);
+    const call = daemon.browser.key(chatId, 't1', ['Enter']);
     const assertion = expect(call).rejects.toThrow(/denied/i);
     await tick();
     daemon.submitPermissionResponse({
@@ -90,7 +91,7 @@ describe('computer use permission', () => {
     const { daemon, events, folder, setAlwaysAllowed } = setup();
     const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
     await tick();
-    const first = daemon.browserMouse(chatId, 't1', click);
+    const first = daemon.browser.mouse(chatId, 't1', click);
     await tick();
     daemon.submitPermissionResponse({
       requestId: lastRequest(events).requestId,
@@ -98,7 +99,7 @@ describe('computer use permission', () => {
     });
     await first;
     const asked = events.filter((e) => e.type === 'chat.permission_request').length;
-    await daemon.browserKey(chatId, 't1', ['Enter']);
+    await daemon.browser.key(chatId, 't1', ['Enter']);
     expect(events.filter((e) => e.type === 'chat.permission_request').length).toBe(asked);
     expect(setAlwaysAllowed).not.toHaveBeenCalled();
   });
@@ -107,7 +108,7 @@ describe('computer use permission', () => {
     const { daemon, events, folder, setAlwaysAllowed } = setup();
     const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
     await tick();
-    const first = daemon.browserMouse(chatId, 't1', click);
+    const first = daemon.browser.mouse(chatId, 't1', click);
     await tick();
     daemon.submitPermissionResponse({
       requestId: lastRequest(events).requestId,
@@ -116,7 +117,7 @@ describe('computer use permission', () => {
     await first;
     expect(setAlwaysAllowed).toHaveBeenCalledTimes(1);
     const asked = events.filter((e) => e.type === 'chat.permission_request').length;
-    await daemon.browserMouse('some-other-chat', 't1', click);
+    await daemon.browser.mouse('some-other-chat', 't1', click);
     expect(events.filter((e) => e.type === 'chat.permission_request').length).toBe(asked);
   });
 
@@ -124,7 +125,7 @@ describe('computer use permission', () => {
     const { daemon, events, folder, browser } = setup(true);
     const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
     await tick();
-    await daemon.browserMouse(chatId, 't1', click);
+    await daemon.browser.mouse(chatId, 't1', click);
     expect(browser.pointer).toHaveBeenCalled();
     expect(events.some((e) => e.type === 'chat.permission_request')).toBe(false);
   });

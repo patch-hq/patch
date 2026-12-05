@@ -162,18 +162,7 @@ import {
   type WatchRecord,
 } from './watch.js';
 import type { WebBotAuthConfig } from './webBotAuth.js';
-import {
-  BrowserManager,
-  type ComputerUseStatus,
-  BrowserNotInstalledError,
-  type BrowserProfile,
-  type OpenResult,
-  type PointerRequest,
-  type ReadResult,
-  type StorageState,
-  type TabInfo,
-  type AppBrowserLink,
-} from './browser.js';
+import { BrowserManager, BrowserNotInstalledError, type AppBrowserLink } from './browser.js';
 import { persistPendingDecision, clearPendingDecision } from './pendingDecisions.js';
 import {
   buildGoalNote,
@@ -241,13 +230,11 @@ import {
 import { importDocx, exportMarkdownToDocx, exportMarkdownToPdf } from './docConvert.js';
 import type {
   AccountStrategy,
-  BrowserHandoffInput,
-  BrowserViewInput,
   ChatInputEvent,
   ChatInputSource,
   DocExportFormat,
 } from '@patch/wire';
-import { BrowserHandoff, type HandoffResult, type ShareResult } from './browserHandoff.js';
+import { BrowserService } from './browserService.js';
 import { voicePrefixForSource } from './specialThreads.js';
 import {
   sweepAgentWorktrees,
@@ -804,12 +791,6 @@ export interface HostOptions {
     setAlwaysAllowed: () => void;
   };
 }
-
-/**
- * The permission card's tool label for computer use. The web card keys its
- * "Always allow" wording off this exact string (ChatRoute.tsx).
- */
-export const COMPUTER_USE_TOOL = 'Computer use';
 
 /**
  * Tools a `patch_delegate` subagent never gets, on top of whatever the user
@@ -2466,27 +2447,25 @@ export class Daemon {
       limitBehaviour: () => this.limitBehaviour,
       send: (event) => this.opts.emit(event),
     });
-    // spec/02 § Browser: the agent browser, one real Chromium this host owns.
-    // Rooted beside the meta store, same trick ChatLog's blobsDir above uses
-    // to find `<home>` without a separate config field.
-    this.browser =
-      options.browser ??
-      new BrowserManager({
+    this.browser = new BrowserService(
+      {
+        events: this.events,
+        logger: options.logger,
+        requestPermission: (chatId, tool, args, description) =>
+          this.requestPermission(chatId, tool, args, description),
+        blockers: this.turnControl,
+        onWaitingChange: (chatId) => {
+          if (this.chatState.get(chatId)) this.emitState(chatId);
+        },
+      },
+      {
+        ...(options.browser ? { manager: options.browser } : {}),
         root: join(dirname(dirname(dirname(options.metaStore.pathFor('_')))), 'browser'),
-        logger: options.logger.child({ component: 'browser' }),
         ...(options.webBotAuth ? { webBotAuth: options.webBotAuth } : {}),
         ...(options.appBrowser ? { appBrowser: options.appBrowser } : {}),
-        onActivity: (chatId) => this.emitBrowserStatus(chatId),
-      });
-    this.browserHandoff_ = new BrowserHandoff({
-      browser: this.browser,
-      emit: (e) => this.events.emit(e),
-      logger: options.logger.child({ component: 'browser-handoff' }),
-      blockers: this.turnControl,
-      onWaitingChange: (chatId) => {
-        if (this.chatState.get(chatId)) this.emitState(chatId);
+        ...(options.computerUse ? { computerUse: options.computerUse } : {}),
       },
-    });
+    );
     // Seed the mutable harness config from the initial opts (Task 3).
     if (options.harnessConfig) {
       this.harnessConfig = { ...options.harnessConfig };
@@ -2514,13 +2493,7 @@ export class Daemon {
       this.goalHoldTimers.has(chatId),
   });
 
-  private readonly browser: BrowserManager;
-  private readonly browserHandoff_: BrowserHandoff;
-
-  /** Apply the shared optional identity to existing and future browser sessions. */
-  setWebBotAuth(config: WebBotAuthConfig | undefined): void {
-    this.browser.setWebBotAuth(config);
-  }
+  readonly browser: BrowserService;
 
   /**
    * Chats a permission prompt took out of Hidden (spec/04 § Hidden). If the
@@ -3109,10 +3082,7 @@ export class Daemon {
     // Stop the resident watch poll. Persisted watch records (and any process
     // they still name) are untouched — a fresh host re-attaches on hydrate.
     this.watch.dispose();
-    // Close every open browser tab/context and this manager's own Xvfb.
-    // Fire-and-forget: shutdown() is sync (tests call it to go out of scope
-    // without awaiting), and a slow Playwright teardown must never block it.
-    this.browserHandoff_.dispose();
+    // Fire-and-forget: shutdown() is sync, and a slow Playwright teardown must never block it.
     void this.browser.dispose().catch((err: unknown) => {
       this.opts.logger.error({ err }, 'shutdown: browser dispose failed');
     });
@@ -3923,327 +3893,6 @@ export class Daemon {
     // lands, not wait for the chat's next turn to settle.
     if (stopped) this.emitState(chatId);
     return stopped;
-  }
-
-  // ---- Browser (spec/02 § Browser, spec/06 § Browser tools) ---------------
-  // Thin passthroughs to BrowserManager, same shape as the watch methods
-  // above. `chatId` is carried through to the tab (BrowserManager's
-  // `ownerChatId`) for a future "Browsing <site>" status row — this step
-  // emits no new chat state itself.
-
-  /** `patch_browser_open`. */
-  async browserOpen(chatId: string, url: string, profile?: BrowserProfile): Promise<OpenResult> {
-    return this.browser.open({ url, ...(profile ? { profile } : {}), chatId });
-  }
-
-  /** `patch_browser_read`. */
-  browserRead(tabId: string, opts?: Parameters<BrowserManager['read']>[1]): Promise<ReadResult> {
-    return this.browser.read(tabId, opts);
-  }
-
-  /** The chat's browser, as its surfaces show it beside Watch and Stop (`patch.browser_view.status`). */
-  private emitBrowserStatus(chatId: string): void {
-    const st = this.browser.statusForChat(chatId);
-    this.events.emit({
-      type: 'patch.browser_view.status',
-      chatId,
-      active: st.active,
-      ...(st.action ? { action: st.action } : {}),
-      tabs: st.tabs.map(({ tabId, url, handedOff, driver, cursor, appTarget }) => ({
-        tabId,
-        url,
-        handedOff,
-        ...(driver === 'user' ? { driver } : {}),
-        ...(cursor ? { cursor } : {}),
-        ...(appTarget ? { appTarget } : {}),
-      })),
-      ...(st.openedAt !== undefined ? { since: st.openedAt } : {}),
-    });
-  }
-
-  /** `patch.browser_view.stop` from a surface: the user stops this chat's browsing. */
-  async browserViewStop(chatId: string): Promise<void> {
-    try {
-      await this.browser.stopChat(chatId);
-    } catch (err) {
-      this.opts.logger.warn({ chatId, err }, 'browser: stop for chat failed');
-    }
-  }
-
-  /** `patch_browser_navigate`. */
-  browserNavigate(tabId: string, action: 'goto' | 'back' | 'forward' | 'reload', url?: string) {
-    return this.browser.navigate(tabId, action, url);
-  }
-
-  /** `patch_browser_switch_tab`. */
-  browserSwitchTab(tabId: string) {
-    return this.browser.switchTo(tabId);
-  }
-
-  /** `patch_browser_wait`. */
-  browserWait(tabId: string, c: Parameters<BrowserManager['waitFor']>[1]) {
-    return this.browser.waitFor(tabId, c);
-  }
-
-  /** `patch_browser_interact`. */
-  browserInteract(tabId: string, req: Parameters<BrowserManager['interact']>[1]) {
-    return this.browser.interact(tabId, req);
-  }
-
-  /** `patch_browser_dialog`. */
-  browserDialog(tabId: string, req: { accept?: boolean; promptText?: string }) {
-    return this.browser.dialog(tabId, req);
-  }
-
-  /** `patch_browser_downloads`. */
-  browserDownloads(tabId: string | undefined, waitMs?: number) {
-    return this.browser.downloadsOf(tabId, waitMs);
-  }
-
-  /** `patch_browser_state`. */
-  browserState(
-    tabId: string,
-    req:
-      | { action: 'get'; domain?: string }
-      | {
-          action: 'set';
-          cookies?: Array<Record<string, unknown>>;
-          origins?: StorageState['origins'];
-          localStorage?: Record<string, string>;
-        }
-      | { action: 'save'; path: string; domain?: string }
-      | { action: 'load'; path: string }
-      | { action: 'clear'; cookies?: boolean; localStorage?: boolean },
-  ): Promise<unknown> {
-    switch (req.action) {
-      case 'get':
-        return this.browser.stateGet(tabId, req.domain);
-      case 'set': {
-        const { action: _a, ...state } = req;
-        return this.browser.stateSet(tabId, state);
-      }
-      case 'save':
-        return this.browser.stateSave(tabId, req.path, req.domain);
-      case 'load':
-        return this.browser.stateLoad(tabId, req.path);
-      case 'clear':
-        return this.browser.stateClear(tabId, req).then(() => ({}));
-    }
-  }
-
-  /** `patch_browser_eval`. */
-  browserEval(tabId: string, expression: string, frameUrl?: string) {
-    return this.browser.evaluate(tabId, expression, frameUrl ? { frameUrl } : {});
-  }
-
-  /** `patch_browser_console`. */
-  browserConsole(tabId: string, opts: Parameters<BrowserManager['consoleMessages']>[1]) {
-    return this.browser.consoleMessages(tabId, opts);
-  }
-
-  /** `patch_browser_network`. */
-  async browserNetwork(
-    tabId: string,
-    opts: Parameters<BrowserManager['networkRequests']>[1] & { bodyOf?: number },
-  ) {
-    if (opts?.bodyOf !== undefined)
-      return { body: await this.browser.responseBody(tabId, opts.bodyOf) };
-    return { requests: this.browser.networkRequests(tabId, opts) };
-  }
-
-  /** `patch_browser_viewport`. */
-  browserViewport(tabId: string, req: Parameters<BrowserManager['setViewport']>[1]) {
-    return this.browser.setViewport(tabId, req);
-  }
-
-  /** `patch_browser_click`. */
-  browserClick(tabId: string, ref: string): Promise<void> {
-    return this.browser.click(tabId, ref);
-  }
-
-  /** `patch_browser_type`. */
-  browserType(tabId: string, ref: string, text: string, submit?: boolean): Promise<void> {
-    return this.browser.type(tabId, ref, text, submit !== undefined ? { submit } : undefined);
-  }
-
-  /** `patch_browser_fill_form`. */
-  browserFillForm(tabId: string, fields: { ref: string; value: string }[]): Promise<void> {
-    return this.browser.fillForm(tabId, fields);
-  }
-
-  /** `patch_browser_select`. */
-  browserSelect(tabId: string, ref: string, value: string): Promise<void> {
-    return this.browser.select(tabId, ref, value);
-  }
-
-  /** `patch_browser_upload`. */
-  browserUpload(tabId: string, filePaths: string[], ref?: string): Promise<void> {
-    return this.browser.upload(tabId, filePaths, ref);
-  }
-
-  /** `patch_browser_screenshot`. */
-  browserScreenshot(
-    tabId: string,
-    opts?: { ref?: string; fullPage?: boolean },
-  ): Promise<{ data: string; mimeType: string }> {
-    return this.browser.screenshot(tabId, opts);
-  }
-
-  /**
-   * Computer use is off by default. A standing "Always allow" (host.json) lets
-   * every chat through; otherwise the first use in a chat asks Deny / Allow /
-   * Always allow ("Always allow" arrives as the permission card's
-   * session-allow, and is stored for the whole host rather than the session).
-   * Allow covers the rest of THIS chat. Deny throws, so the tool call fails
-   * with the reason — no fallback to acting anyway.
-   */
-  private async requireComputerUse(chatId: string): Promise<void> {
-    if (this.opts.computerUse?.alwaysAllowed()) return;
-    if (this.computerUseAllowedChats.has(chatId)) return;
-    const result = await this.requestPermission(
-      chatId,
-      COMPUTER_USE_TOOL,
-      {},
-      'Let this chat click, drag, scroll and press keys in the agent browser by screen position.',
-    );
-    if (!result.approve) {
-      throw new Error(
-        result.denyMessage ?? 'Computer use was denied by the user. Do not retry; ask them first.',
-      );
-    }
-    this.computerUseAllowedChats.add(chatId);
-    if (result.sessionAllow === true) this.opts.computerUse?.setAlwaysAllowed();
-  }
-
-  private readonly computerUseAllowedChats = new Set<string>();
-
-  /** `patch_browser_mouse` — acts, then returns a fresh screenshot plus its viewport size. */
-  async browserMouse(
-    chatId: string,
-    tabId: string,
-    req: PointerRequest,
-  ): Promise<{ data: string; mimeType: string; width: number; height: number }> {
-    await this.requireComputerUse(chatId);
-    await this.browser.pointer(tabId, req);
-    return this.browserScreenshotWithSize(tabId);
-  }
-
-  /** `patch_browser_key` — acts, then returns a fresh screenshot plus its viewport size. */
-  async browserKey(
-    chatId: string,
-    tabId: string,
-    keys: string[],
-  ): Promise<{ data: string; mimeType: string; width: number; height: number }> {
-    await this.requireComputerUse(chatId);
-    await this.browser.pressKeys(tabId, keys);
-    return this.browserScreenshotWithSize(tabId);
-  }
-
-  private async browserScreenshotWithSize(
-    tabId: string,
-  ): Promise<{ data: string; mimeType: string; width: number; height: number }> {
-    const shot = await this.browser.screenshot(tabId);
-    return { ...shot, ...(await this.browser.viewport(tabId)) };
-  }
-
-  /**
-   * `patch_browser_handoff` — the user takes the tab over. Resolves with the
-   * outcome and an address stripped of its query; nothing the user sees or
-   * types is returned.
-   */
-  browserHandoff(args: {
-    chatId: string;
-    /** The side branch whose turn made the call; absent for the main track. */
-    branchId?: string;
-    tabId: string;
-    reason: string;
-    callbackPort?: number;
-    timeoutMs?: number;
-    /** Aborts when the agent's tool call is gone: the hand-off is cancelled. */
-    signal?: AbortSignal;
-  }): Promise<HandoffResult> {
-    return this.browserHandoff_.request(args);
-  }
-
-  /** `patch_browser_handoff` with `share`: the user reviews the tab; the agent is not blocked. */
-  browserShare(args: { chatId: string; tabId: string; reason: string }): Promise<ShareResult> {
-    return this.browserHandoff_.share(args);
-  }
-
-  /** `patch.browser_view.watch` from a surface. */
-  browserViewWatch(
-    chatId: string,
-    tabId: string | undefined,
-    watch: boolean,
-    view: { viewerId?: string; viewport?: { width: number; height: number; scale: number } } = {},
-  ): void {
-    this.browserHandoff_.watch(chatId, tabId, watch, view);
-  }
-
-  /** `patch.browser_view.input` from a surface: the user's own input, never logged. */
-  browserViewInput(chatId: string, tabId: string, input: BrowserViewInput): Promise<void> {
-    return this.browserHandoff_.viewInput(chatId, tabId, input);
-  }
-
-  /** `patch.browser_view.open` from a surface: a tab the person drives, at the address they typed. */
-  async browserViewOpen(chatId: string, address: string): Promise<void> {
-    try {
-      await this.browserHandoff_.open(chatId, address);
-    } catch (err) {
-      this.opts.logger.warn({ chatId, err }, 'browser view: could not open the typed address');
-    }
-  }
-
-  /** `patch.browser_view.drive` from a surface: Take over / Hand back. */
-  browserViewDrive(chatId: string, tabId: string, driver: 'agent' | 'user'): void {
-    try {
-      this.browserHandoff_.drive(chatId, tabId, driver);
-    } catch (err) {
-      this.opts.logger.warn({ chatId, tabId, err }, 'browser view: drive failed');
-    }
-  }
-
-  /** `patch.browser_handoff.input` from a surface. */
-  browserHandoffInput(
-    chatId: string,
-    handoffId: string,
-    input: BrowserHandoffInput,
-  ): Promise<void> {
-    return this.browserHandoff_.input(chatId, handoffId, input);
-  }
-
-  /** `patch.browser_handoff.control` from a surface. */
-  browserHandoffControl(chatId: string, action: 'done' | 'cancel', handoffId: string): void {
-    this.browserHandoff_.control(chatId, action, handoffId);
-  }
-
-  /** `patch_browser_tabs`. */
-  browserTabs(): Promise<TabInfo[]> {
-    return this.browser.tabs();
-  }
-
-  /** Settings → Computer use: is the agent driving this host right now? */
-  computerUseStatus(): ComputerUseStatus {
-    return this.browser.status();
-  }
-
-  /** Settings → Computer use → Stop. Returns how many windows it closed. */
-  computerUseStop(): Promise<number> {
-    return this.browser.stop();
-  }
-
-  /** `patch_browser_close`. */
-  browserClose(tabId: string): Promise<void> {
-    return this.browser.close(tabId);
-  }
-
-  /** Release Patch-owned browser renderers once a chat has no turn left to run. */
-  private closeBrowserWork(chatId: string): void {
-    void this.browser
-      .closeOwnedByChat(chatId)
-      .catch((err: unknown) =>
-        this.events.backgroundFailure(chatId, 'browser: failed to close completed chat work', err),
-      );
   }
 
   /**
@@ -5656,7 +5305,7 @@ export class Daemon {
       this.announceArchiveStopped(chatId);
     }
     if (archived) await this.stopAllWork(chatId);
-    if (archived) this.closeBrowserWork(chatId);
+    if (archived) this.browser.closeForChat(chatId);
     this.emitState(chatId);
   }
 
@@ -6823,7 +6472,7 @@ export class Daemon {
     // Deleted means stopped, as archived does: status first, then end whatever
     // the chat has in motion so nothing it set going can fire into it later.
     if (deleted) await this.stopAllWork(chatId);
-    if (deleted) this.closeBrowserWork(chatId);
+    if (deleted) this.browser.closeForChat(chatId);
     this.emitState(chatId);
   }
 
@@ -8956,7 +8605,7 @@ export class Daemon {
       );
     }
     if (!this.runs.has(chatId) && !this.turnControl.sideTurnRunning(chatId)) {
-      this.closeBrowserWork(chatId);
+      this.browser.closeForChat(chatId);
     }
     if (branch && !branch.name) this.maybeGenerateBranchName(chatId, branchId, prompt);
   }
@@ -11205,7 +10854,7 @@ export class Daemon {
         // Release every renderer this chat opened. The logged-in profile itself remains resident, so sessions/cookies
         // survive and a later turn can simply open a fresh page.
         if (!this.turnControl.sideTurnRunning(chatId)) {
-          this.closeBrowserWork(chatId);
+          this.browser.closeForChat(chatId);
         }
         // spec/06 § Cross-chat tools — a subagent chat delivers its result (or
         // failure) to its parent the moment ITS OWN turn truly settles. Every

@@ -2642,7 +2642,7 @@ async function startHost(
     setAccountTimeZone(shared.timezone);
     if (shared.agentIdentity.enabled !== webBotAuthEnabled) {
       webBotAuthEnabled = shared.agentIdentity.enabled;
-      daemon.setWebBotAuth(webBotAuthEnabled ? webBotAuth : undefined);
+      daemon.browser.manager.setWebBotAuth(webBotAuthEnabled ? webBotAuth : undefined);
       logger.info({ enabled: webBotAuthEnabled }, 'Web Bot Auth browser signing changed');
     }
     if (shared.permissionModeDefault !== daemon.permissionModeDefault()) {
@@ -4504,8 +4504,8 @@ async function startHost(
         // is driving it, or (action 'stop') close its windows and cancel it.
         const { requestId, action } = event;
         void (async () => {
-          const closed = action === 'stop' ? await daemon.computerUseStop() : undefined;
-          const st = daemon.computerUseStatus();
+          const closed = action === 'stop' ? await daemon.browser.manager.stop() : undefined;
+          const st = daemon.browser.manager.status();
           sender({
             type: 'patch.browser_use.response',
             requestId,
@@ -9342,7 +9342,7 @@ export async function handleServerEvent(
         return;
       }
       case 'patch.browser_view.watch': {
-        daemon.browserViewWatch(event.chatId, event.tabId, event.watch, {
+        daemon.browser.handoff.watch(event.chatId, event.tabId, event.watch, {
           ...(event.viewerId !== undefined ? { viewerId: event.viewerId } : {}),
           ...(event.viewport !== undefined ? { viewport: event.viewport } : {}),
         });
@@ -9350,28 +9350,28 @@ export async function handleServerEvent(
       }
       case 'patch.browser_view.input': {
         // The user's own input: handed straight to the page, never logged.
-        void daemon.browserViewInput(event.chatId, event.tabId, event.input);
+        void daemon.browser.handoff.viewInput(event.chatId, event.tabId, event.input);
         return;
       }
       case 'patch.browser_view.drive': {
-        daemon.browserViewDrive(event.chatId, event.tabId, event.driver);
+        void daemon.browser.viewDrive(event.chatId, event.tabId, event.driver);
         return;
       }
       case 'patch.browser_view.open': {
-        void daemon.browserViewOpen(event.chatId, event.url);
+        void daemon.browser.viewOpen(event.chatId, event.url);
         return;
       }
       case 'patch.browser_view.stop': {
-        void daemon.browserViewStop(event.chatId);
+        void daemon.browser.viewStop(event.chatId);
         return;
       }
       case 'patch.browser_handoff.input': {
         // The user's own keystrokes: handed straight to the page, never logged.
-        void daemon.browserHandoffInput(event.chatId, event.handoffId, event.input);
+        void daemon.browser.handoff.input(event.chatId, event.handoffId, event.input);
         return;
       }
       case 'patch.browser_handoff.control': {
-        daemon.browserHandoffControl(event.chatId, event.action, event.handoffId);
+        daemon.browser.handoff.control(event.chatId, event.action, event.handoffId);
         return;
       }
       case 'chat.permission_response': {
