@@ -1788,7 +1788,7 @@ const chatStatusFields = {
    * ended, or from a host that states none.
    */
   lastEnd: z
-    .object({ turnId: z.string().min(1), cause: TurnEndCause })
+    .object({ turnId: z.string().min(1), cause: TurnEndCause, stoppedBy: StoppedBy.optional() })
     .strict()
     .optional(),
   /**
