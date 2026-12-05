@@ -4,7 +4,7 @@
 // finishing. It decides only which chats count and when a delivery is due
 // (`managerWake`); the turn itself — reading each chat's last reply and
 // sending one message into the Manager — is the Manager's home host's
-// (`ChatRunner.deliverFinishedChats`).
+// (`SpecialThread.deliverFinished`).
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';

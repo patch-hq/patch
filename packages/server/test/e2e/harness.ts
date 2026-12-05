@@ -631,7 +631,7 @@ async function handleServerEvent(
         daemon.files.write(event.chatId, event.path, event.content);
         return;
       case 'manager.finished_run':
-        send(await daemon.deliverFinishedChats(event));
+        send(await daemon.specialThread.deliverFinished(event));
         return;
       default:
         return;

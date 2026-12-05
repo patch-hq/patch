@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type ChatStateEvent, type WireEvent } from '@patch/wire';
-import { Daemon, finishedLine, carriedMessages, type HostOptions } from '../src/chatRunner.js';
+import { Daemon, type HostOptions } from '../src/chatRunner.js';
+import { carriedMessages, finishedLine } from '../src/chat/specialThread.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 
@@ -82,7 +83,7 @@ describe('the Manager prompt', () => {
     n = 0;
     const t = setup();
     t.daemon.setHarnessConfig({ toolsPrompt: 'TOOLS' });
-    t.daemon.setManagerPrompt('You are the Manager.');
+    t.daemon.specialThread.setPrompt('You are the Manager.');
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     await turn(t, manager);
     expect(t.sdk.lastOptions()?.toolsPrompt).toBe('TOOLS\n\nYou are the Manager.');
@@ -94,10 +95,10 @@ describe('the Manager prompt', () => {
   it('is there on the first turn of a fresh session too', async () => {
     n = 0;
     const t = setup();
-    t.daemon.setManagerPrompt('You are the Manager.');
+    t.daemon.specialThread.setPrompt('You are the Manager.');
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     await turn(t, manager);
-    await t.daemon.rotateThread(manager, { carry: false });
+    await t.daemon.specialThread.rotate(manager, { carry: false });
     await turn(t, manager, 'native-2');
     expect(t.sdk.lastOptions()?.resumeSessionId).toBeUndefined();
     expect(t.sdk.lastOptions()?.toolsPrompt).toBe('You are the Manager.');
@@ -115,7 +116,7 @@ describe('the open chats roster', () => {
     expect(t.sdk.lastOptions()?.prompt).toContain('Black Friday deal evaluation');
     await turn(t, manager);
     expect(t.sdk.lastOptions()?.prompt).not.toContain('Open chats');
-    await t.daemon.rotateThread(manager, { carry: false });
+    await t.daemon.specialThread.rotate(manager, { carry: false });
     await turn(t, manager, 'native-2');
     expect(t.sdk.lastOptions()?.prompt).toContain('Black Friday deal evaluation');
     const other = await t.daemon.spawnChat({ folder: t.folder });
@@ -129,7 +130,7 @@ describe('the Manager prompt on an ACP agent', () => {
   it('is said not to apply, once per session rather than every turn', async () => {
     n = 0;
     const t = setup();
-    t.daemon.setManagerPrompt('You are the Manager.');
+    t.daemon.specialThread.setPrompt('You are the Manager.');
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     t.daemon.chatState.get(manager)!.model = 'acp/gemini/gemini-pro';
     const notes = (): string[] =>
@@ -139,7 +140,7 @@ describe('the Manager prompt on an ACP agent', () => {
     await turn(t, manager, 'acp-gemini-r-one').catch(() => undefined);
     expect(notes()).toHaveLength(1);
     // A fresh session is told again.
-    await t.daemon.rotateThread(manager, { carry: false });
+    await t.daemon.specialThread.rotate(manager, { carry: false });
     await turn(t, manager, 'acp-gemini-r-two');
     expect(notes()).toHaveLength(2);
   });
@@ -147,7 +148,7 @@ describe('the Manager prompt on an ACP agent', () => {
   it('says nothing on an agent that takes the prompt', async () => {
     n = 0;
     const t = setup();
-    t.daemon.setManagerPrompt('You are the Manager.');
+    t.daemon.specialThread.setPrompt('You are the Manager.');
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     await turn(t, manager);
     expect(systemLines(t.events).some((l) => l.startsWith('Manager prompt not applied'))).toBe(
@@ -164,7 +165,7 @@ describe('Clear', () => {
     await turn(t, manager);
     await turn(t, manager);
     t.events.length = 0;
-    await t.daemon.rotateThread(manager, { carry: false });
+    await t.daemon.specialThread.rotate(manager, { carry: false });
     expect(systemLines(t.events)).toEqual(['Cleared · new session']);
     expect(t.daemon.chatState.get(manager)?.sessionId).toBeUndefined();
     await turn(t, manager, 'native-2');
@@ -187,7 +188,7 @@ describe('the Manager’s session in chat.state', () => {
       messages: 4,
       startedAt: 1_700_000_000_000,
     });
-    await t.daemon.rotateThread(manager, { carry: false });
+    await t.daemon.specialThread.rotate(manager, { carry: false });
     expect(t.daemon.stateEvent.build(manager)?.session).toBeNull();
     // An ordinary chat carries no session field.
     const other = await t.daemon.spawnChat({ folder: t.folder });
@@ -202,7 +203,7 @@ describe('the Manager folder', () => {
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     await turn(t, manager);
     const next = dir('patch-mgr-next-');
-    t.daemon.setManagerFolder(next);
+    t.daemon.specialThread.setFolder(next);
     expect(t.daemon.chatState.get(manager)?.folder).toBe(next);
     expect(t.metaStore.read(manager)?.folder).toBe(next);
     expect(systemLines(t.events)).toContain(`Folder changed · ${next} · new session`);
@@ -218,7 +219,7 @@ describe('the Manager folder', () => {
     const t = setup();
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     const missing = join(t.folder, 'nope');
-    t.daemon.setManagerFolder(missing);
+    t.daemon.specialThread.setFolder(missing);
     expect(t.daemon.chatState.get(manager)?.folder).toBe(t.folder);
     expect(systemLines(t.events)).toContain(`Folder not changed: ${missing} is not a folder on d1`);
   });
@@ -228,7 +229,7 @@ describe('the Manager folder', () => {
     const t = setup({ hostName: () => 'Studio Mac' });
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     const missing = join(t.folder, 'nope');
-    t.daemon.setManagerFolder(missing);
+    t.daemon.specialThread.setFolder(missing);
     const line = `Folder not changed: ${missing} is not a folder on Studio Mac`;
     expect(systemLines(t.events)).toEqual([line]);
     // The host restarts and is given the same setting again.
@@ -243,10 +244,10 @@ describe('the Manager folder', () => {
       now: () => 1_700_000_000_000,
     });
     expect(again.chatState.get(manager)).toBeDefined();
-    again.setManagerFolder(missing);
+    again.specialThread.setFolder(missing);
     expect(systemLines(t.events)).toEqual([line]);
     // A different path is a new refusal, said once.
-    again.setManagerFolder(join(t.folder, 'other'));
+    again.specialThread.setFolder(join(t.folder, 'other'));
     expect(systemLines(t.events)).toHaveLength(2);
   });
 
@@ -258,7 +259,7 @@ describe('the Manager folder', () => {
     const state = t.daemon.chatState.get(manager)!;
     state.activity = 'running';
     const next = dir('patch-mgr-later-');
-    t.daemon.setManagerFolder(next);
+    t.daemon.specialThread.setFolder(next);
     expect(state.folder).toBe(t.folder);
     state.activity = 'idle';
     await turn(t, manager, 'native-2');
@@ -272,7 +273,7 @@ describe('a change of home', () => {
     const t = setup();
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     t.events.length = 0;
-    await t.daemon.handOverThread(manager, {
+    await t.daemon.specialThread.handOver(manager, {
       nextSeq: 10,
       fromHostName: 'Laptop',
       toHostName: 'Server',
@@ -295,7 +296,7 @@ describe('finished chats', () => {
     await turn(t, c1, 'c1-native', 'Should I use the paid timetable API?');
     t.events.length = 0;
     t.sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'mgr' }]);
-    const result = await t.daemon.deliverFinishedChats({
+    const result = await t.daemon.specialThread.deliverFinished({
       runId: 'r1',
       chats: [{ chatId: c1, hostId: 'd1', folder: t.folder, name: 'Bus tracker' }],
       windowMinutes: 30,
@@ -336,7 +337,7 @@ describe('finished chats', () => {
     await tick(200);
     expect(t.daemon.readHistory({ chatId: c1, fromSeq: 600 }).events.length).toBeGreaterThan(0);
     t.sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'mgr' }]);
-    await t.daemon.deliverFinishedChats({
+    await t.daemon.specialThread.deliverFinished({
       runId: 'long',
       chats: [{ chatId: c1, hostId: 'd1', folder: t.folder, name: 'Long' }],
     });
@@ -365,7 +366,7 @@ describe('finished chats', () => {
     });
     await t.daemon.spawnChat({ folder: t.folder });
     t.sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'mgr' }]);
-    await t.daemon.deliverFinishedChats({
+    await t.daemon.specialThread.deliverFinished({
       runId: 'r2',
       chats: [
         { chatId: 'far', hostId: 'd2', hostName: 'Studio Mac', folder: '/w/bus-tracker', name: '' },
@@ -390,7 +391,7 @@ describe('finished chats', () => {
       throw new Error('queue full');
     };
     t.events.length = 0;
-    const result = await t.daemon.deliverFinishedChats({
+    const result = await t.daemon.specialThread.deliverFinished({
       runId: 'r9',
       chats: [{ chatId: 'x', hostId: 'd2', folder: '/x', name: 'X' }],
     });
@@ -410,7 +411,7 @@ describe('finished chats', () => {
     const manager = await t.daemon.spawnChat({ folder: t.folder });
     await t.daemon.lifecycle.setDisabled(manager, true);
     const calls = t.sdk.calls?.length;
-    const result = await t.daemon.deliverFinishedChats({
+    const result = await t.daemon.specialThread.deliverFinished({
       runId: 'r3',
       chats: [{ chatId: 'x', hostId: 'd1', folder: '/x', name: 'X' }],
     });

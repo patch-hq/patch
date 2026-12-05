@@ -13,8 +13,6 @@ import {
   type DurableTurnConfig,
 } from './durableTurn.js';
 import { cancelBashCall } from './cancelCommand.js';
-import { spokenTime } from '@patch/wire';
-import { accountTimeZone } from './accountTime.js';
 import type { SleepGuard } from './sleepGuard.js';
 import type { SleepWatch } from './sleepWatch.js';
 import { expandHome } from './expandHome.js';
@@ -31,12 +29,11 @@ import { mcpHttpHeaders, type SecretLookup } from './mcpClient.js';
 // Per spec/02-host.md and spec/04-chats-and-folders.md.
 
 import { existsSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
 import {
   providerDescriptor,
-  providerForModel,
   retiredModelNotice,
   modelSupportsEffort,
   ChatErrorCode,
@@ -57,11 +54,8 @@ import type {
   ChatToolResultEvent,
   ChatProviderContextEvent,
   ChatNoteEvent,
-  ChatDelegateUpdateEvent,
   LimitNext,
-  ChatSpawnedEvent,
   ChatStoppedEvent,
-  ChatBranchesEvent,
   AutoJobSettings,
   TurnOrigin,
   RateLimitWindow,
@@ -69,7 +63,6 @@ import type {
   LoggedEvent,
   LogRecord,
   NativeRef,
-  AdoptedChat,
   StoppedBy,
   TurnOutcome,
   TurnLimit,
@@ -93,8 +86,8 @@ import { randomUUID } from 'node:crypto';
 import {
   ChatStateMap,
   chatStateFromMeta,
+  lastAssistantMessage,
   type ChatState,
-  type ChatMessageSnapshot,
   type ChatLastError,
   type SdkPermissionMode,
 } from './chatState.js';
@@ -112,6 +105,9 @@ import { KeyedTimers } from './chat/keyedTimers.js';
 import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
 import { resumeAfterRestart, type PendingTurn, type RestartResumeHost } from './restartResume.js';
+import { BranchGraph } from './chat/branchGraph.js';
+import { Delegates } from './chat/delegates.js';
+import { SpecialThread } from './chat/specialThread.js';
 import { OwedTurns, type ProviderRecord } from './owedTurn.js';
 import {
   ChatNotFoundError,
@@ -148,8 +144,6 @@ import {
   resolvePermissionModeForModel,
   closestPermissionModeForModel,
   SPECIAL_THREAD_IDS,
-  type ManagerFinishedChat,
-  type ManagerFinishedResultEvent,
   type ToolGroup,
   agentDisabledToolIds,
 } from '@patch/wire';
@@ -620,7 +614,7 @@ export interface HostOptions {
    * The Manager's bounded context window (spec/06 § Bounded context) —
    * how many of its own messages the model sees, reconstructed fresh from
    * that window once the full track grows past it. Mutable at runtime via
-   * `setManagerContextWindow` (`host.settings` → `managerContextWindow`),
+   * `specialThread.setContextWindow` (`host.settings` → `managerContextWindow`),
    * same pattern as the other live settings. Defaults to a generous 200 so a host
    * that hasn't heard from the server yet doesn't truncate aggressively.
    */
@@ -729,60 +723,6 @@ export interface HostOptions {
   };
 }
 
-/**
- * Tools a `patch_delegate` subagent never gets, on top of whatever the user
- * has switched off for the chat (spec/02 § Native subagent dispatch —
- * "talking to the user is the parent's job"). Fully-qualified MCP ids, same
- * form as the user's own Tools-panel toggle (`toolsCatalog.ts`'s
- * `patchToolId`) — this is the one place the host itself needs that
- * prefix, so it is inlined rather than importing the web package for it.
- */
-const SUBAGENT_DISALLOWED_PATCH_TOOLS = [
-  'mcp__patch__patch_notify',
-  'mcp__patch__patch_surface',
-  'mcp__patch__patch_call',
-  'mcp__patch__patch_end_call',
-  'mcp__patch__patch_speak',
-  'mcp__patch__patch_ask_human',
-  'mcp__patch__patch_artifact',
-  'mcp__patch__patch_pad_create',
-  'mcp__patch__patch_pad_update',
-  'mcp__patch__patch_pad_reply',
-  'mcp__patch__patch_pad_list',
-  'mcp__patch__patch_pad_collect',
-  // Only a chat the user is in starts agents: nesting is invisible to them.
-  'mcp__patch__patch_agent',
-  'mcp__patch__patch_spawn',
-  // A subagent's final reply IS its report: the host hands it to the parent.
-  // Offering a way to "send it to the parent" (refused: there is no side
-  // branch, and the parent is not addressable) let the child swap the report
-  // for a note about the failure.
-  'mcp__patch__patch_send_back',
-  'mcp__patch__patch_send_to',
-];
-
-/** `patch_delegate`'s live/settled state (spec/06 § Cross-chat tools). */
-export type DelegateStatus = 'running' | 'awaiting-permission' | 'done' | 'failed' | 'stopped';
-
-/** One row of `patch_delegate_list` / the parent's tool-row live state. */
-/** What a waited-on subagent settled as (`patch_delegate` `wait: true`). */
-export interface DelegateResult {
-  status: 'done' | 'failed' | 'stopped';
-  reply: string;
-  /** The account the subagent's last turn ran on (label); absent when it ran on none. */
-  account?: string;
-}
-
-export interface DelegateSummary {
-  id: string;
-  label: string;
-  status: DelegateStatus;
-  /** The user paused it (status stays `running`). */
-  paused?: boolean;
-  createdAt: number;
-  finishedAt: number | null;
-}
-
 export interface SpawnChatOptions {
   folder: string;
   name?: string;
@@ -841,6 +781,9 @@ const SDK_RETRY_BACKOFF_MS = [10_000, 30_000, 90_000];
  * keeps retrying through a long host-wide fault (out of memory kills claude
  * with exit 137 for minutes at a time) instead of giving up inside two.
  */
+const DELEGATE_ORPHAN_SWEEP_MS = 60_000;
+const DELEGATE_IDLE_NOTICE_MS = 30 * 60_000;
+const DELEGATE_ACTIVITY_REFRESH_MS = 15_000;
 const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_800_000, 3_600_000];
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
 const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
@@ -910,55 +853,6 @@ const TITLE_GEN_ATTEMPTS = 5;
 
 /** Delay before the first retry in `maybeGenerateTitle`; doubles each attempt, so a host that is briefly saturated (a deploy restart) gets time to recover. */
 const TITLE_GEN_RETRY_DELAY_MS = 3_000;
-
-/** Longest stretch of one message a handover note carries. */
-const MANAGER_HANDOVER_MESSAGE_CHARS = 4_000;
-
-/** The window a special thread is bounded to when no `managerContextWindow` is set. */
-const DEFAULT_CONTEXT_WINDOW = 80;
-
-/**
- * How many messages a fresh special-thread session is handed (spec/06 §
- * Bounded context): half the window, so the next trim is half a window away
- * and the prompt stays cacheable in between.
- */
-export function carriedMessages(window: number): number {
-  return Math.max(1, Math.floor(window / 2));
-}
-
-/** `1 message`, `2 messages`. */
-function carriedWords(n: number): string {
-  return `${n} message${n === 1 ? '' : 's'}`;
-}
-
-/** A batch interval as the finished-chats line says it. */
-function intervalWords(minutes: number): string {
-  if (minutes % 1440 === 0) return minutes === 1440 ? 'day' : `${minutes / 1440} days`;
-  if (minutes % 60 === 0) return minutes === 60 ? 'hour' : `${minutes / 60} hours`;
-  return `${minutes} min`;
-}
-
-/**
- * The plain line after a finished-chats delivery's notes (spec/06 §
- * Finished chats): the chat by name for one, a count otherwise, and the
- * interval when it was a batch.
- */
-/** A finished chat's name, or its folder's last part when it has none. */
-function chatLabel(chat: { name: string; folder: string }): string {
-  return chat.name.trim() || basename(chat.folder) || chat.folder;
-}
-
-export function finishedLine(
-  chats: readonly { name: string; folder: string }[],
-  windowMinutes?: number,
-): string {
-  const within = windowMinutes !== undefined ? ` in the last ${intervalWords(windowMinutes)}` : '';
-  if (chats.length === 1) {
-    const only = chats[0]!;
-    return `${chatLabel(only)} finished${within}.`;
-  }
-  return `${chats.length} chats finished${within}.`;
-}
 
 /**
  * The run of a turn refused before it started because every account it may use
@@ -1038,7 +932,7 @@ const anchorOf = (recorded: number | undefined, drawn: number | undefined): numb
   recorded ?? drawn;
 
 export { OUT_OF_BAND_SEQ } from '@patch/wire';
-import { OUT_OF_BAND_SEQ, formatAgentReturn, isGroupableToolCall } from '@patch/wire';
+import { OUT_OF_BAND_SEQ, isGroupableToolCall } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from './chatLog.js';
 import { readTrack, readTrackRecords } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
@@ -1063,16 +957,6 @@ import { RepeatFailureGuard, type RepeatTrip } from './repeatFailureGuard.js';
  */
 export const HISTORY_PAGE_HARD_CAP = 200;
 
-/** How often unsettled subagents are checked for a dead session. */
-const DELEGATE_ORPHAN_SWEEP_MS = 60_000;
-/** A subagent idle this long with only a watch/wake pending is reported to its parent as quiet. */
-const DELEGATE_IDLE_NOTICE_MS = 30 * 60_000;
-/** How often a live subagent's last-activity time is restated to its parent's surfaces. */
-const DELEGATE_ACTIVITY_REFRESH_MS = 15_000;
-
-/** Appended to a `patch_agent` child's system prompt: its final reply already reaches the parent. */
-export const SUBAGENT_REPLY_INSTRUCTION =
-  'Your final reply is delivered to the chat that started you automatically.';
 
 /**
  * What a `chat.input` frame asks the runner to do. One place, so a message that
@@ -1321,7 +1205,6 @@ export interface ForkRun {
  * shape as the wire `ChatBranch` plus the daemon-internal `sessionId` — the
  * Claude session backing that track, which never leaves the host.
  */
-type PersistedBranch = NonNullable<ChatMeta['branches']>[number];
 
 /** Whether a starting turn holds chat state that only it can release. */
 interface TurnStartGuard {
@@ -1357,10 +1240,6 @@ export class Daemon {
    * the abort, the stated cause, and every approval, question and hand-off.
    */
   private readonly turnControl = new TurnControl();
-  /** The Manager prompt (`managerPrompt`); unset until the first settings snapshot. */
-  private managerPrompt: string | undefined;
-  /** A Manager folder waiting for the Manager to be idle (`setManagerFolder`). */
-  private wantedManagerFolder: string | undefined;
   /**
    * Chats with an active serial pump — a turn is running OR its queue is
    * draining. This is the SINGLE guard that gates "enqueue behind the running
@@ -1454,11 +1333,7 @@ export class Daemon {
     currentSessionId: (chatId) => this.chatState.get(chatId)?.sessionId,
     model: (chatId) => this.chatState.get(chatId)?.model,
     cannotContinue: (chatId, message) => this.failPreflight(chatId, 'sdk_error', message),
-    isUnattendedChild: (chatId) => {
-      const sub =
-        this.chatState.get(chatId)?.subagent ?? this.opts.metaStore.read(chatId)?.subagent;
-      return sub !== undefined && sub.outcome === undefined && !sub.userPaused;
-    },
+    isUnattendedChild: (chatId) => this.delegates.isUnattended(chatId),
   });
   /**
    * Chats being moved to another host (spec/04 § Moving a chat to another
@@ -1578,7 +1453,7 @@ export class Daemon {
       send: (event) => this.opts.emit(event),
       turnRunning: (chatId) => this.turnControl.isRunning(chatId),
       failTurn: (chatId) => this.turnControl.end(chatId, { cause: 'failed' }),
-      onSubagentActivity: (chatId) => this.delegateLastActivity.set(chatId, this.opts.now()),
+      onSubagentActivity: (chatId) => this.delegates.noteActivity(chatId),
       beforeLog: (event) => this.permissions.noteEcho(event),
       afterSend: (event, { skipHistory, subagent }) => {
         if (!skipHistory) this.trackToolRun(event);
@@ -1586,6 +1461,69 @@ export class Daemon {
         if (event.type === 'chat.tool_call') this.agentHooks.noteToolCall(event.chatId, event.tool);
         this.trackRunningBash(event);
       },
+    });
+    const core: ChatHostCore = {
+      chatState: this.chatState,
+      metaStore: options.metaStore,
+      events: this.events,
+      logger: options.logger,
+      now: () => this.opts.now(),
+      emitState: (chatId) => this.emitState(chatId),
+    };
+    this.delegates = new Delegates({
+      ...core,
+      owed: this.owed,
+      intervals: {
+        orphanSweepMs: options.delegateOrphanSweepMs ?? DELEGATE_ORPHAN_SWEEP_MS,
+        idleNoticeMs: options.delegateIdleNoticeMs ?? DELEGATE_IDLE_NOTICE_MS,
+        activityRefreshMs: options.delegateActivityRefreshMs ?? DELEGATE_ACTIVITY_REFRESH_MS,
+      },
+      now: () => this.opts.now(),
+      generateChatId: () => this.opts.generateChatId(),
+      agentDefaultModel: () => this.opts.agentDefaultModel?.(),
+      snippet: makePreviewSnippet,
+      spawnChat: (req) => this.spawnChat(req),
+      emitSpawned: (chatId, parentChatId) => this.emitSpawned(chatId, parentChatId),
+      sendInput: (req) => this.sendInput(req),
+      stopChat: (chatId) => this.stopChat(chatId, 'other'),
+      ensureLoaded: (chatId) => this.ensureLoaded(chatId) !== undefined,
+      emitState: (chatId) => this.emitState(chatId),
+      wasUserEnded: (chatId) => this.turnControl.wasUserEnded(chatId),
+      hasRun: (chatId) => this.runs.has(chatId),
+      turnRunning: (chatId) => this.turnControl.isRunning(chatId),
+      hasScheduledWork: (chatId) => this.pending.hasScheduledWork(chatId),
+      retryArmed: (chatId) => this.sdkRetryTimers.has(chatId),
+      accountOf: (chatId) => {
+        const ranOn = this.runningOnAccount.get(chatId);
+        return ranOn === undefined
+          ? undefined
+          : (this.opts.accountLabel?.(this.chatState.get(chatId)?.model, ranOn) ?? ranOn);
+      },
+    });
+    this.specialThread = new SpecialThread(
+      {
+        ...core,
+        chatLog: this.chatLog,
+        hostId: options.hostId,
+        hostName: () => options.hostName?.() ?? options.hostId,
+        voiceNoteSeqs: (chatId) => this.voice.noteSeqs(chatId),
+        sendInput: (req) => this.sendInput(req),
+        forgetHydration: (chatId) => this.hydratedFromDisk.delete(chatId),
+        ...(options.peekRemoteChat ? { peekRemoteChat: options.peekRemoteChat } : {}),
+      },
+      options.managerContextWindow,
+    );
+    this.branches = new BranchGraph({
+      ...core,
+      chatLog: this.chatLog,
+      generateTitle: () => this.opts.generateTitle,
+      summarizeSendBack: () =>
+        this.autoJobs.sendBackSummary ? this.opts.summarizeBranchSendBack : undefined,
+      harnessOf: (chatId) => this.harnessOf(chatId),
+      refuseUnlessCapable: (chatId, capability) => this.refuseUnlessCapable(chatId, capability),
+      sendInput: (req) => this.sendInput(req),
+      sendToBranch: (req) => this.sendToBranch(req),
+      turnRunning: (chatId) => this.turnControl.isRunning(chatId),
     });
     this.voice = new VoiceBridge({
       chatLog: this.chatLog,
@@ -1681,8 +1619,8 @@ export class Daemon {
       aggregateActivity: (chatId) => this.aggregateActivity(chatId),
       accountLabel: options.accountLabel,
       permissionMode: (chatId) => this.permissionMode.of(chatId),
-      runningDelegates: (chatId) => this.countRunningDelegates(chatId),
-      sessionMessages: (chatId, meta) => this.sessionMessages(chatId, meta),
+      runningDelegates: (chatId) => this.delegates.running(chatId).length,
+      sessionMessages: (chatId, meta) => this.specialThread.sessionMessages(chatId, meta),
       snippet: makePreviewSnippet,
     });
     this.hostFacts = new HostFacts({
@@ -1733,14 +1671,6 @@ export class Daemon {
       logger: options.logger,
       now: () => this.opts.now(),
     });
-    const core: ChatHostCore = {
-      chatState: this.chatState,
-      metaStore: options.metaStore,
-      events: this.events,
-      logger: options.logger,
-      now: () => this.opts.now(),
-      emitState: (chatId) => this.emitState(chatId),
-    };
     const sendInput = (req: SendInputOptions) => this.sendInput(req);
     this.goalJudge = new GoalJudgeInput({
       ...core,
@@ -1820,12 +1750,15 @@ export class Daemon {
     }
   }
 
+  readonly delegates: Delegates;
+  readonly branches: BranchGraph;
+  readonly specialThread: SpecialThread;
   private readonly wake: WakeScheduler;
   private readonly watch: WatchScheduler;
   private readonly pending = new PendingWork({
     watchCount: (chatId) => this.watch.count(chatId),
     peekWake: (chatId) => this.wake.peek(chatId),
-    hasRunningDelegates: (chatId) => this.hasRunningDelegates(chatId),
+    hasRunningDelegates: (chatId) => this.delegates.running(chatId).length > 0,
     owed: {
       isOwed: (chatId) => this.owed.isOwed(chatId),
       isInterrupted: (chatId) => this.owed.isInterrupted(chatId),
@@ -1854,17 +1787,7 @@ export class Daemon {
    * which pauses while the host sleeps, so a snooze armed over a
    * weekend fires hours or days late. This sweep compares `now()` instead.
    */
-  private readonly sweeps = new KeyedTimers<'liveTrim' | 'delegateOrphan' | 'delegateActivity'>();
-  /** Subagent chatId → host epoch ms of the last event it produced. */
-  private readonly delegateLastActivity = new Map<string, number>();
-  /** Subagent chatId → the last-activity value most recently sent to surfaces. */
-  private readonly delegateActivitySent = new Map<string, number>();
-  /** Unsettled subagents seen with no turn running on the previous sweep. */
-  private readonly delegateOrphanSeen = new Set<string>();
-  private delegateOrphanSweepLastAt: number | null = null;
-  /** chatId → when an idle subagent was first seen waiting only on pending background work. */
-  private readonly delegateIdlePendingSince = new Map<string, number>();
-  private readonly delegateIdleNoticed = new Set<string>();
+  private readonly sweeps = new KeyedTimers<'liveTrim'>();
   /** chatId → callId → start time of tool calls that have not returned yet. */
   private readonly toolsInFlight = new Map<string, Map<string, number>>();
   /** Spots an agent re-running the same failing tool call (repeatFailureGuard.ts). */
@@ -2351,6 +2274,7 @@ export class Daemon {
     });
     this.snooze.dispose();
     this.sweeps.dispose();
+    this.delegates.dispose();
     this.rateLimitTimers.dispose();
     this.sdkRetryTimers.dispose();
     this.sdkRetryCount.clear();
@@ -2730,7 +2654,6 @@ export class Daemon {
     this.wake.loadAll(ownedIds);
     this.watch.loadAll(ownedIds);
     this.goals.resumeDeferred(owned.map((m) => m.chatId));
-    this.ensureDelegateOrphanSweep();
   }
 
   /** The chat's last turn was cut off with its machine: the inline line says where it stopped (spec/12 § Continue). */
@@ -3281,89 +3204,13 @@ export class Daemon {
       lastUserActivity: now,
     };
     this.opts.metaStore.write(meta);
-    this.chatState.set({
-      chatId,
-      name: meta.name,
-      preview: meta.preview ?? null,
-      goal: meta.goal ?? null,
-      goalQueue: meta.goalQueue ?? [],
-      goalReminderEvery: meta.goalReminderEvery ?? null,
-      goalCheckInEvery: meta.goalCheckInEvery ?? null,
-      goalReminderTurnsSince: 0,
-      goalReminderLastAt: this.opts.now(),
-      goalCheckInTurnsSince: 0,
-      goalCheckInLastAt: this.opts.now(),
-      goalProgress: null,
-      lastGoal: meta.lastGoal ?? null,
-      goalRefusalStreak: 0,
-      reminder: meta.reminder ?? null,
-      reminderEvery: null,
-      reminderTurnsSince: 0,
-      reminderLastAt: this.opts.now(),
-      declaredStatus: null,
-      statusSummary: null,
-      statusKind: null,
-      turnSummary: null,
-      todos: [],
-      lastFiredTodo: null,
-      todosEditedBySurface: false,
-      hiddenNotice: null,
-      goalNotice: null,
-      pendingHookAdvice: [],
-      consecutiveHookBlocks: 0,
-      pendingAgentResponseCheckId: null,
-      turnWasHookResubmit: false,
-      folder,
-      activity: 'idle',
-      // A brand-new chat has run no turn yet; its first one stamps the real
-      // origin (spec/09 § Whose turn it was).
-      turnOrigin: 'user',
-      lastMessages: [],
-      lastUpdated: now,
-      sessionId: undefined,
-      model,
-      // A brand-new chat has no effort override of its own (spec/04 §
-      // Effort) — it runs at the model's own default until one is set.
-      effort: undefined,
-      permissionMode,
-      ...(req.preferredAccountId !== undefined
-        ? { preferredAccountId: req.preferredAccountId }
-        : {}),
-      disabledTools: undefined,
-      nextSeq: 0,
-      pinned: false,
-      pinnedAt: null,
-      disabled: false,
-      status,
-      archivedAt,
-      snoozedUntil: null,
-      snoozeRecords: [],
-      hidden,
-      createdAt: now,
-      lastUserActivity: now,
-      lastError: null,
-      subagent: req.subagent ? { ...req.subagent } : undefined,
-      ...(req.spawnedByChatId !== undefined ? { spawnedByChatId: req.spawnedByChatId } : {}),
-    });
+    this.chatState.set(chatStateFromMeta(meta, now));
 
     if (req.localId !== undefined) {
       this.seenSpawnLocalIds.set(req.localId, chatId);
     }
 
-    const spawned: ChatSpawnedEvent = {
-      type: 'chat.spawned',
-      chatId,
-      hostId: this.opts.hostId,
-      folder,
-      ...(req.spawnedByChatId !== undefined ? { parentChatId: req.spawnedByChatId } : {}),
-      ...this.parentNameField(req.spawnedByChatId),
-      // The model the chat STARTS on (spec/04 § Spawn); it can be changed later
-      // (§ Model), and a change is announced on `chat.state`, not by re-emitting
-      // this. Absent when this host has no model catalogue support configured
-      // at all (`model` stays `undefined` above rather than the resolved block).
-      ...(model !== undefined ? { model } : {}),
-    };
-    this.events.emit(spawned);
+    this.emitSpawned(chatId, req.spawnedByChatId);
     // Emit initial chat.state so surfaces have full sidebar info immediately.
     this.emitState(chatId);
 
@@ -3380,599 +3227,20 @@ export class Daemon {
     return chatId;
   }
 
-  // ---------------------------------------------------------------------
-  // Delegate: durable subagent primitive (spec/06 § Cross-chat tools —
-  // patch_delegate). A subagent is an ordinary chat — same meta.json, same
-  // SDK session, same restart-resume — carrying `meta.subagent`, which is
-  // what makes `private emit()` withhold it from the server and what
-  // `listWithFilter` excludes from every listing. Durability and parallelism
-  // both fall out of that for free: nothing here is special-cased for restart
-  // or for running several at once, because to the rest of the host a
-  // subagent chat IS just a chat.
-
-  /**
-   * `patch_delegate` — create a subagent chat under `parentChatId`, start it
-   * on `prompt`, and return immediately (mirrors `patch_watch`'s shape: the
-   * caller does not await completion). Defaults the folder to the PARENT
-   * chat's own, and the model to the account's `agentDefaultModel` (then the
-   * parent's own). The label shown on the parent's tool row and in the
-   * `[from <label>]` delivery is derived from the prompt, the same way a
-   * chat's sidebar preview is.
-   */
-  async createDelegate(opts: {
-    parentChatId: string;
-    prompt: string;
-    /** Short name for the agent; shown on its rows and its return. Defaults to a snippet of the prompt. */
-    title?: string;
-    model?: string;
-    folder?: string;
-    /**
-     * A stored account id to lock the subagent to, already resolved by the
-     * caller. Absent: it follows the parent's lock, or automatic routing.
-     */
-    preferredAccountId?: string;
-    /** Tools withheld from this subagent (SDK tool names or `mcp__…` ids). */
-    disallowedTools?: string[];
-    /**
-     * The caller blocks for the result: `result` resolves when the subagent
-     * settles and the host does NOT also deliver it as a `[from]` turn.
-     */
-    wait?: boolean;
-  }): Promise<{ id: string; label: string; result?: Promise<DelegateResult> }> {
-    const parent = this.chatState.get(opts.parentChatId);
-    if (!parent) throw new ChatNotFoundError(opts.parentChatId);
-    const label = opts.title?.trim() || (makePreviewSnippet(opts.prompt) ?? 'subagent');
-    // The id is allocated here, not inside spawnChat, so the waiter is
-    // registered before the first turn can possibly settle.
-    const chatId = this.opts.generateChatId();
-    const result = opts.wait ? this.registerDelegateWaiter(chatId) : undefined;
-    try {
-      await this.spawnChat({
-        chatId,
-        folder: opts.folder ?? parent.folder,
-        // explicit model > account agentDefaultModel > parent's model
-        ...(opts.model !== undefined
-          ? { model: opts.model }
-          : this.opts.agentDefaultModel?.() !== undefined
-            ? { model: this.opts.agentDefaultModel() as string }
-            : parent.model !== undefined
-              ? { model: parent.model }
-              : {}),
-        permissionMode: parent.permissionMode,
-        // A parent locked to an account is on it for a reason (often a move off
-        // a spent one); the child follows it. An unlocked parent leaves the
-        // child on automatic routing, which skips exhausted accounts.
-        ...(opts.preferredAccountId !== undefined
-          ? { preferredAccountId: opts.preferredAccountId }
-          : parent.preferredAccountId !== undefined
-            ? { preferredAccountId: parent.preferredAccountId }
-            : {}),
-        prompt: opts.prompt,
-        subagent: {
-          parentChatId: opts.parentChatId,
-          label,
-          ...(opts.disallowedTools?.length ? { disallowedTools: opts.disallowedTools } : {}),
-        },
-      });
-    } catch (err) {
-      this.delegateWaiters.delete(chatId);
-      throw err;
-    }
-    // Announce the child as running now, so the parent's agent row and strip
-    // appear while it works (a waited call has no ack to key them on).
-    this.emitDelegateUpdate(opts.parentChatId, chatId, label, 'running');
-    if (this.chatState.has(opts.parentChatId)) this.emitState(opts.parentChatId);
-    this.ensureDelegateOrphanSweep();
-    return { id: chatId, label, ...(result ? { result } : {}) };
-  }
-
-  /** Subagent id → resolvers of callers blocked on it (`wait: true`). Live only: a restart drops the blocked call, so the delivery path takes over. */
-  private readonly delegateWaiters = new Map<string, Array<(r: DelegateResult) => void>>();
-
-  private registerDelegateWaiter(id: string): Promise<DelegateResult> {
-    return new Promise<DelegateResult>((resolve) => {
-      const list = this.delegateWaiters.get(id) ?? [];
-      list.push(resolve);
-      this.delegateWaiters.set(id, list);
-    });
-  }
-
-  /**
-   * The caller blocked on `id` (`wait: true`) is gone — its connection closed
-   * before the result arrived. Drop its waiter so the subagent's settle takes
-   * the delivery path and the result reaches the parent as a `[from]` turn;
-   * left registered, it would be handed to a dead socket and lost.
-   */
-  abandonDelegateWait(id: string): void {
-    this.delegateWaiters.delete(id);
-  }
-
-  /**
-   * `patch_delegate_send` — a follow-up message to one of the caller's own
-   * subagents. A settled one is re-armed (outcome cleared, running again) and
-   * keeps its whole context; a running one queues the message behind its
-   * current turn. Throws for an id that is not the caller's subagent — loudly,
-   * unlike stop, since a message that goes nowhere is a bug to surface.
-   */
-  async sendToDelegate(opts: {
-    parentChatId: string;
-    id: string;
-    message: string;
-    wait?: boolean;
-  }): Promise<{ id: string; result?: Promise<DelegateResult> }> {
-    const meta = this.opts.metaStore.read(opts.id);
-    if (!meta?.subagent || meta.subagent.parentChatId !== opts.parentChatId) {
-      throw new Error(`${opts.id} is not a subagent of this chat`);
-    }
-    if (!this.chatState.has(opts.id)) this.chatState.hydrate([meta]);
-    const result = opts.wait ? this.registerDelegateWaiter(opts.id) : undefined;
-    this.rearmDelegate(opts.id);
-    try {
-      await this.sendInput({
-        chatId: opts.id,
-        message: opts.message,
-        localId: randomUUID(),
-        origin: 'machine',
-      });
-    } catch (err) {
-      this.delegateWaiters.delete(opts.id);
-      throw err;
-    }
-    return { id: opts.id, ...(result ? { result } : {}) };
-  }
-
-  /**
-   * A settled subagent that starts another turn is running again, whoever woke
-   * it (its parent, a background job it started, a timer): clear the outcome so
-   * that turn's settle delivers its result to the parent. Without this the
-   * later turn finishes with `outcome` still stamped and its report is dropped.
-   */
-  private rearmDelegate(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (state?.subagent?.outcome === undefined) return;
-    const { outcome: _o, finishedAt: _f, ...base } = state.subagent;
-    const rest = { ...base, runStartedAt: this.opts.now(), followUp: true };
-    state.subagent = rest;
-    this.opts.metaStore.update(chatId, (m) => {
-      if (!m.subagent) return m;
-      const { outcome: _mo, finishedAt: _mf, ...mrest } = m.subagent;
-      return {
-        ...m,
-        subagent: { ...mrest, runStartedAt: rest.runStartedAt, followUp: true },
-      };
-    });
-    this.emitDelegateUpdate(rest.parentChatId, chatId, rest.label, 'running');
-  }
-
-  /**
-   * True when `chatId` is a `patch_delegate` subagent. The outbound gate in
-   * index.ts uses it to drop every frame addressed to a subagent — including
-   * ones that never pass through `emit()` (notify/push, voice, auto-title).
-   */
-  isSubagent(chatId: string): boolean {
-    return this.chatState.get(chatId)?.subagent !== undefined;
-  }
-
-  /**
-   * `chatId`'s parent, if it is a `patch_delegate` subagent: sent with its
-   * record (`host.record_import`'s `parentChatId`) so the server keeps the
-   * transcript against the parent, the gate on the parent's read-only
-   * transcript route (a subagent is never in the chat registry).
-   */
-  delegateParentOf(chatId: string): string | undefined {
-    // Never loads the chat: the subagent import asks this of chats the host
-    // is not holding (spec/02 § Chat loading).
-    return (this.chatState.loaded(chatId)?.subagent ?? this.opts.metaStore.read(chatId)?.subagent)
-      ?.parentChatId;
-  }
-
-  /** Every `patch_agent` subagent on this host, loaded or not, read from metas. */
-  subagentIds(): string[] {
-    return this.opts.metaStore
-      .list()
-      .filter((m) => m.subagent !== undefined)
-      .map((m) => m.chatId);
-  }
-
-  /**
-   * `patch_delegate_list` — every subagent `parentChatId` has created, newest first.
-   *
-   * Reads the in-memory chat states, never `metaStore.list()`: this used to
-   * run once per chat on every reconnect, so a disk scan here was chats × chats file reads (the second time that froze a
-   * 9,000-chat host). `state.subagent` mirrors `meta.subagent`.
-   */
-  /** `parentChatName` for a `chat.spawned` frame, when this host knows the parent. */
-  private parentNameField(parentChatId: string | undefined): { parentChatName?: string } {
-    const name = parentChatId === undefined ? undefined : this.chatState.get(parentChatId)?.name;
-    return name ? { parentChatName: name } : {};
-  }
-
-  listDelegates(parentChatId: string): DelegateSummary[] {
-    const out: DelegateSummary[] = [];
-    for (const live of this.chatState.list()) {
-      if (live.subagent?.parentChatId !== parentChatId) continue;
-      const meta = {
-        chatId: live.chatId,
-        subagent: live.subagent,
-        createdAt: live.createdAt,
-        status: live.status,
-      };
-      // A subagent that ended without ever passing through `maybeSettleDelegate`
-      // (its folder vanished, so the turn never started) has no outcome and
-      // would read as running for ever. An errored chat that is not retrying,
-      // not parked on credit and not mid-run is over: report it failed.
-      const stranded =
-        meta.subagent.outcome === undefined &&
-        !this.turnControl.isRunning(meta.chatId) &&
-        !this.owed.parkedOnCredit(meta.chatId) &&
-        live.activity === 'errored' &&
-        !this.owed.retrying(meta.chatId);
-      const status: DelegateStatus =
-        meta.subagent.outcome ??
-        (stranded
-          ? 'failed'
-          : live.activity === 'awaiting-permission'
-            ? 'awaiting-permission'
-            : 'running');
-      out.push({
-        id: meta.chatId,
-        label: meta.subagent.label,
-        status,
-        ...(meta.subagent.userPaused && meta.subagent.outcome === undefined
-          ? { paused: true }
-          : {}),
-        createdAt: meta.createdAt,
-        finishedAt: meta.subagent.finishedAt ?? null,
-      });
-    }
-    return out.sort((a, b) => b.createdAt - a.createdAt);
-  }
-
-  /**
-   * `patch_delegate_stop` — stop `id`, but only if it is really a subagent
-   * `parentChatId` itself created (a chat cannot stop a sibling's, or
-   * anything that isn't a delegate at all). Returns false, not an error, for
-   * one already finished or unknown — mirrors `patch_watch_stop`.
-   */
-  async stopDelegate(parentChatId: string, id: string): Promise<boolean> {
-    const meta = this.opts.metaStore.read(id);
-    if (!meta?.subagent || meta.subagent.parentChatId !== parentChatId) return false;
-    if (meta.subagent.outcome !== undefined) return false;
-    if (!this.chatState.has(id)) this.chatState.hydrate([meta]);
-    await this.stopChat(id, 'other');
-    this.finishDelegate(id, 'stopped');
-    return true;
-  }
-
-  /** Persist and mirror the user-pause flag on a subagent. */
-  private setDelegatePaused(chatId: string, paused: boolean): void {
-    const state = this.chatState.get(chatId);
-    if (!state?.subagent) return;
-    const { userPaused: _u, ...rest } = state.subagent;
-    state.subagent = paused ? { ...rest, userPaused: true } : rest;
-    this.opts.metaStore.update(chatId, (m) => {
-      if (!m.subagent) return m;
-      const { userPaused: _mu, ...mrest } = m.subagent;
-      return { ...m, subagent: paused ? { ...mrest, userPaused: true } : mrest };
-    });
-  }
-
-  /** The parent's own, unfinished subagent `id`; hydrated into chat state. Undefined for anything else. */
-  private liveDelegateMeta(parentChatId: string, id: string): ChatMeta | undefined {
-    const meta = this.opts.metaStore.read(id);
-    if (!meta?.subagent || meta.subagent.parentChatId !== parentChatId) return undefined;
-    if (!this.chatState.has(id)) this.chatState.hydrate([meta]);
-    return meta;
-  }
-
-  /**
-   * The user pauses a running subagent: its turn is interrupted but it is not
-   * settled, so nothing is reported to the parent and it keeps its context.
-   * False when it is not the parent's, or already finished.
-   */
-  async pauseDelegate(parentChatId: string, id: string): Promise<boolean> {
-    const meta = this.liveDelegateMeta(parentChatId, id);
-    if (!meta?.subagent || meta.subagent.outcome !== undefined) return false;
-    if (this.chatState.get(id)?.subagent?.userPaused) return true;
-    this.setDelegatePaused(id, true);
-    await this.stopChat(id, 'other');
-    this.emitDelegateUpdate(parentChatId, id, meta.subagent.label, 'running');
-    return true;
-  }
-
-  /** The user resumes a paused subagent: it carries on from where it stopped. */
-  async resumeDelegate(parentChatId: string, id: string): Promise<boolean> {
-    const meta = this.liveDelegateMeta(parentChatId, id);
-    if (!meta?.subagent || meta.subagent.outcome !== undefined) return false;
-    if (!this.chatState.get(id)?.subagent?.userPaused) return false;
-    // Not awaited: the call settles with the turn it starts, which is the
-    // agent's whole next run, and the caller only asked for it to begin.
-    void this.sendInput({
-      chatId: id,
-      message: 'You were paused. Carry on from where you stopped.',
-      localId: randomUUID(),
-      origin: 'machine',
-    }).catch((err: unknown) =>
-      this.events.backgroundFailure(id, 'patch_delegate: resume failed', err),
-    );
-    return true;
-  }
-
-  /**
-   * The user spins a subagent off into a chat of its own: it stops being a
-   * subagent (nothing it does is reported to the parent again) and becomes an
-   * ordinary chat in the list, with its whole context and any run in flight.
-   * Returns the chat id, or undefined when `id` is not the parent's subagent.
-   */
-  spinOffDelegate(parentChatId: string, id: string): string | undefined {
-    const meta = this.liveDelegateMeta(parentChatId, id);
-    const state = this.chatState.get(id);
-    if (!meta?.subagent || !state?.subagent) return undefined;
-    const { label } = meta.subagent;
-    this.opts.metaStore.update(id, (m) => {
-      const { subagent: _s, ...rest } = m;
-      return {
-        ...rest,
-        spawnedByChatId: parentChatId,
-        name: m.name ?? label,
-        updatedAt: this.opts.now(),
-      };
-    });
-    delete state.subagent;
-    state.spawnedByChatId = parentChatId;
-    state.name = state.name ?? label;
-    this.pausedDelegates.delete(id);
-    // A caller blocked on it gets an answer rather than waiting for ever.
-    const waiters = this.delegateWaiters.get(id);
-    this.delegateWaiters.delete(id);
-    for (const w of waiters ?? []) {
-      w({ status: 'stopped', reply: 'The user spun this agent off into its own chat.' });
-    }
+  /** `chat.spawned` for a chat this host just made (or just made independent of its parent). */
+  private emitSpawned(chatId: string, parentChatId?: string): void {
+    const state = this.chatState.get(chatId)!;
+    const parentName =
+      parentChatId === undefined ? undefined : this.chatState.get(parentChatId)?.name;
     this.events.emit({
       type: 'chat.spawned',
-      chatId: id,
+      chatId,
       hostId: this.opts.hostId,
       folder: state.folder,
-      parentChatId,
-      ...this.parentNameField(parentChatId),
+      ...(parentChatId !== undefined ? { parentChatId } : {}),
+      ...(parentName ? { parentChatName: parentName } : {}),
       ...(state.model !== undefined ? { model: state.model } : {}),
     });
-    this.emitState(id);
-    this.emitDelegateUpdate(parentChatId, id, label, 'stopped', undefined, id);
-    if (this.chatState.has(parentChatId)) this.emitState(parentChatId);
-    return id;
-  }
-
-  /**
-   * Stop every still-running subagent `parentChatId` has created — "archiving
-   * or stopping the parent stops its subagents" (spec/06). Called from
-   * `stopChat` itself so BOTH a plain stop and an archive (which stops the
-   * chat first, see `stopAllWork`) cascade through one place. Recurses through
-   * `stopChat`, so a delegate that itself delegated stops its own chain too.
-   * A no-op scan (no matching meta) for the overwhelmingly common case of an
-   * ordinary chat that never delegated anything.
-   */
-  private async stopDelegatesOf(parentChatId: string): Promise<void> {
-    const delegates = this.opts.metaStore
-      .list()
-      .filter((m) => m.subagent?.parentChatId === parentChatId && m.subagent.outcome === undefined);
-    await Promise.all(
-      delegates.map(async (meta) => {
-        if (!this.chatState.has(meta.chatId)) this.chatState.hydrate([meta]);
-        await this.stopChat(meta.chatId, 'other');
-        this.finishDelegate(meta.chatId, 'stopped');
-      }),
-    );
-  }
-
-  /**
-   * Read a subagent's settled turn off `maybeSettleDelegate` (the ONLY
-   * caller) and deliver it into its parent. Idempotent — `state.subagent`
-   * is checked for an already-stamped `outcome` by the caller, but this is
-   * re-checked here too since `stopDelegatesOf`/`stopDelegate` can reach the
-   * same chat by a different path.
-   */
-  private finishDelegate(
-    chatId: string,
-    outcome: 'done' | 'failed' | 'stopped',
-    failure?: string,
-  ): void {
-    const state = this.chatState.get(chatId);
-    if (!state?.subagent || state.subagent.outcome !== undefined) return;
-    const { parentChatId, label } = state.subagent;
-    this.delegateIdlePendingSince.delete(chatId);
-    this.delegateIdleNoticed.delete(chatId);
-    const finishedAt = this.opts.now();
-    state.subagent = { ...state.subagent, outcome, finishedAt };
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      subagent: m.subagent ? { ...m.subagent, outcome, finishedAt } : m.subagent,
-      updatedAt: finishedAt,
-    }));
-    // A stop the parent itself asked for (directly, or by archiving) already
-    // told the parent what happened — nothing to deliver. A stop is also
-    // never "failed": the subagent didn't fail, it was ended.
-    const reply =
-      outcome === 'done'
-        ? lastAssistantMessage(state)?.content.trim() || '(no reply)'
-        : outcome === 'failed'
-          ? `FAILED — ${failure ?? state.lastError?.message ?? 'the turn ended in error'}`
-          : 'stopped';
-    // A caller blocked on this subagent (`wait: true`) gets the result as its
-    // tool result, so it is not ALSO delivered as a turn.
-    const waiters = this.delegateWaiters.get(chatId);
-    this.delegateWaiters.delete(chatId);
-    if (waiters?.length) {
-      const ranOn = this.runningOnAccount.get(chatId);
-      const account =
-        ranOn !== undefined ? (this.opts.accountLabel?.(state.model, ranOn) ?? ranOn) : undefined;
-      for (const w of waiters) {
-        w({ status: outcome, reply, ...(account !== undefined ? { account } : {}) });
-      }
-    } else if (outcome !== 'stopped') {
-      // A wake that adds no assistant message would re-send the same report.
-      const last = outcome === 'done' ? lastAssistantMessage(state) : undefined;
-      if (last === undefined || last.seq !== state.deliveredReportSeq) {
-        if (last !== undefined) state.deliveredReportSeq = last.seq;
-        this.deliverToParent(parentChatId, formatAgentReturn(label, chatId, reply));
-      }
-    }
-    this.emitDelegateUpdate(parentChatId, chatId, label, outcome);
-    if (this.chatState.has(parentChatId)) this.emitState(parentChatId);
-  }
-
-  /**
-   * Checked at the end of EVERY turn a subagent chat runs (the `finally` in
-   * `runQuery`/`runTurnsFrom` — same shape as `stampTurnSummary`'s hook). A
-   * no-op for every ordinary chat (`state.subagent` unset) and for a subagent
-   * mid-queue or still `awaiting-permission` — those settle later, from the
-   * same hook on their own next finally. a user's stop wins over the activity
-   * read: a stop lands the chat `idle` too, and without checking it first a
-   * subagent the parent just stopped would be delivered as a normal success.
-   */
-  private maybeSettleDelegate(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state?.subagent || state.subagent.outcome !== undefined) return;
-    if (state.subagent.userPaused) {
-      // The user paused it: the stop that ended this turn is not a settle. It
-      // stays alive and unreported until a turn runs again or it is stopped.
-      this.emitDelegateUpdate(state.subagent.parentChatId, chatId, state.subagent.label, 'running');
-      return;
-    }
-    if (this.turnControl.wasUserEnded(chatId)) {
-      this.finishDelegate(chatId, 'stopped');
-    } else if (state.activity === 'idle') {
-      // A turn that ends while the child's own background work is still pending
-      // (a watch running, a wake armed) is a progress note, not the result: the
-      // child carries on when that fires. Settling here would hand the parent
-      // the note as the final report and drop the real one.
-      if (this.pending.hasScheduledWork(chatId)) {
-        this.emitDelegateUpdate(
-          state.subagent.parentChatId,
-          chatId,
-          state.subagent.label,
-          'running',
-        );
-        return;
-      }
-      this.finishDelegate(chatId, 'done');
-    } else if (state.activity === 'errored' && !this.owed.retrying(chatId)) {
-      // Out of credit is a state, not an error: parked or not, the chat is
-      // resumable and settles later. Tell the parent it is waiting, never FAILED.
-      if (this.owed.parkedOnCredit(chatId)) this.announceDelegatePaused(chatId, state.subagent);
-      else this.finishDelegate(chatId, 'failed');
-    }
-  }
-
-  /** Tell a delegate's parent the subagent is waiting on credit, not dead. */
-  private announceDelegatePaused(
-    chatId: string,
-    subagent: NonNullable<ChatState['subagent']>,
-  ): void {
-    const block = this.owed.parked(chatId)?.limit;
-    this.emitDelegateUpdate(
-      subagent.parentChatId,
-      chatId,
-      subagent.label,
-      'running',
-      block?.resetsAt !== undefined ? { resetsAt: block.resetsAt } : {},
-    );
-    // A caller blocked on `wait: true` keeps waiting for the real result.
-    if (this.delegateWaiters.get(chatId)?.length) return;
-    const on = block?.accountLabel === undefined ? '' : ` on ${block.accountLabel}`;
-    const resume =
-      block?.resetsAt === undefined
-        ? 'It waits for credit to return.'
-        : `It resumes automatically at ${spokenTime(block.resetsAt, Date.now(), accountTimeZone())}.`;
-    this.deliverToParent(
-      subagent.parentChatId,
-      formatAgentReturn(
-        subagent.label,
-        chatId,
-        `OUT OF CREDIT (not an error) — usage limit reached${on}. ${resume} The agent is still alive: do not start a replacement.`,
-      ),
-    );
-  }
-
-  /** Deliver a host message into `parentChatId`, lazy-hydrating it from
-   *  disk like `deliverWatch`/`deliverWake` do, dropping silently if the
-   *  parent chat is gone. */
-  private deliverToParent(parentChatId: string, message: string): void {
-    if (!this.ensureLoaded(parentChatId)) {
-      this.opts.logger.warn(
-        { parentChatId },
-        'patch_delegate: parent chat gone, dropping delivery',
-      );
-      return;
-    }
-    void this.sendInput({
-      chatId: parentChatId,
-      message,
-      localId: randomUUID(),
-      origin: 'machine',
-    }).catch((err: unknown) =>
-      this.events.backgroundFailure(parentChatId, 'patch_delegate: delivery to parent failed', err),
-    );
-  }
-
-  /** When the subagent's current run began, and whether it is a follow-up wake. Live statuses only. */
-  private delegateRunFields(
-    delegateId: string,
-    status: DelegateStatus,
-  ): { runStartedAt?: number; lastActivityAt?: number; followUp?: boolean } {
-    if (status !== 'running' && status !== 'awaiting-permission') return {};
-    const sub =
-      this.chatState.get(delegateId)?.subagent ?? this.opts.metaStore.read(delegateId)?.subagent;
-    const startedAt = sub?.runStartedAt ?? this.opts.metaStore.read(delegateId)?.createdAt;
-    // Quiet since the run began counts as "last active at the start".
-    const seen = this.delegateLastActivity.get(delegateId);
-    const lastActivityAt =
-      seen !== undefined && (startedAt === undefined || seen >= startedAt) ? seen : startedAt;
-    if (lastActivityAt !== undefined) this.delegateActivitySent.set(delegateId, lastActivityAt);
-    return {
-      ...(startedAt !== undefined ? { runStartedAt: startedAt } : {}),
-      ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
-      ...(sub?.followUp ? { followUp: true } : {}),
-    };
-  }
-
-  /** Live status ping for the parent's `patch_delegate` tool row (spec/14 §
-   *  Main chat panel — Delegate tool row). Never withheld by `private emit()`
-   *  — it is emitted under the PARENT's own chatId, which is never itself a
-   *  subagent. */
-  private emitDelegateUpdate(
-    parentChatId: string,
-    delegateId: string,
-    label: string,
-    status: DelegateStatus,
-    outOfCredit?: { resetsAt?: number },
-    spunOffChatId?: string,
-  ): void {
-    if (!this.chatState.has(parentChatId)) return;
-    if (outOfCredit) this.pausedDelegates.add(delegateId);
-    else this.pausedDelegates.delete(delegateId);
-    if (status !== 'running' && status !== 'awaiting-permission') {
-      this.delegateLastActivity.delete(delegateId);
-      this.delegateActivitySent.delete(delegateId);
-    }
-    const userPaused =
-      status === 'running' && this.chatState.get(delegateId)?.subagent?.userPaused === true;
-    const delegateModel =
-      this.chatState.get(delegateId)?.model ?? this.opts.metaStore.read(delegateId)?.model;
-    const ev: ChatDelegateUpdateEvent = {
-      type: 'chat.delegate_update',
-      chatId: parentChatId,
-      delegateId,
-      label,
-      status,
-      ...(userPaused ? {} : this.delegateRunFields(delegateId, status)),
-      ...(delegateModel !== undefined ? { model: delegateModel } : {}),
-      ...(outOfCredit ? { outOfCredit } : {}),
-      ...(userPaused ? { paused: true } : {}),
-      ...(spunOffChatId !== undefined ? { spunOffChatId } : {}),
-      seq: this.events.nextSeq(parentChatId),
-    };
-    this.events.emit(ev);
   }
 
   /**
@@ -4016,561 +3284,6 @@ export class Daemon {
     }
     if (patch === null || o.emit !== false) this.emitState(chatId);
     return patch !== null;
-  }
-
-  /** True while a `patch_delegate` subagent of `parentChatId` has not yet finished. */
-  private hasRunningDelegates(parentChatId: string): boolean {
-    return this.countRunningDelegates(parentChatId) > 0;
-  }
-
-  /**
-   * Counted from the in-memory chat states, never `metaStore.list()`: this runs
-   * inside every state event, and on reconnect a state event goes out for every
-   * chat — a disk scan here made reconnect chats × chats file reads and froze
-   * a 9,000-chat host for an hour. `state.subagent` mirrors `meta.subagent`,
-   * outcome included (`settleDelegate`, `clearDelegateOutcome`).
-   */
-  private countRunningDelegates(parentChatId: string): number {
-    let n = 0;
-    for (const s of this.chatState.list()) {
-      if (s.subagent?.parentChatId === parentChatId && s.subagent.outcome === undefined) n++;
-    }
-    return n;
-  }
-
-  /**
-   * The user made this host the home of a special thread (spec/06 § Changing
-   * home). The thread's record carries on from `nextSeq` under the same chat id,
-   * a divider marks the handover naming both hosts, and `message`, the summary
-   * the user approved, goes as an ordinary message (nothing when it is empty).
-   */
-  async handOverThread(
-    chatId: string,
-    handover: {
-      nextSeq: number;
-      fromHostName: string;
-      toHostName: string;
-      message: string;
-      folderReset?: string;
-    },
-  ): Promise<void> {
-    this.continueFrom(chatId, handover.nextSeq);
-    const at = this.opts.now();
-    this.events.emit({
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content: `Home moved · ${handover.fromHostName} to ${handover.toHostName}`,
-      seq: this.events.nextSeq(chatId),
-      createdAt: at,
-    });
-    if (handover.folderReset !== undefined) {
-      this.events.emit({
-        type: 'chat.message',
-        chatId,
-        role: 'system',
-        content: `Folder back to the default · ${handover.folderReset} is on ${handover.fromHostName}`,
-        seq: this.events.nextSeq(chatId),
-        createdAt: at,
-      });
-    }
-    if (handover.message.trim() === '') return;
-    await this.sendInput({
-      chatId,
-      message: handover.message,
-      localId: `handover-${chatId}-${at}`,
-      fromUser: true,
-    });
-  }
-
-  /**
-   * This host takes over a chat of a host it replaces (spec/11 § Replacing a
-   * host). The chat keeps its id and continues from the server's high-water
-   * mark. Its `meta.json` is written from what the server's record holds,
-   * naming the provider session the record last saw: the user carried the
-   * session files across, and a session that did not come is found missing at
-   * the next turn and ends the model's memory there, saying so. A chat this host
-   * already has (its directory came across too) keeps what it has and only
-   * moves its numbering forward. A folder that is not here marks the chat
-   * folder-missing when it loads, as for any chat.
-   */
-  adoptChat(chat: AdoptedChat): void {
-    if (this.opts.metaStore.read(chat.chatId) === undefined) {
-      const now = this.opts.now();
-      this.opts.metaStore.write({
-        chatId: chat.chatId,
-        folder: chat.folder,
-        name: chat.name,
-        nextSeq: chat.nextSeq,
-        pinned: chat.pinned,
-        pinnedAt: chat.pinned ? now : null,
-        disabled: false,
-        status: chat.status,
-        archivedAt: chat.status === 'archived' ? now : null,
-        ...(chat.model !== undefined ? { model: chat.model } : {}),
-        ...(chat.permissionMode !== undefined ? { permissionMode: chat.permissionMode } : {}),
-        ...(chat.sessionId !== undefined ? { sessionId: chat.sessionId } : {}),
-        createdAt: chat.createdAt ?? now,
-        updatedAt: now,
-        lastUserActivity: now,
-      });
-    }
-    if (!this.chatState.get(chat.chatId)) {
-      throw new Error(`adoptChat: ${chat.chatId} could not be loaded after writing its meta.json`);
-    }
-    this.continueFrom(chat.chatId, chat.nextSeq);
-    this.emitState(chat.chatId);
-  }
-
-  /**
-   * This host takes over writing a chat whose record the server holds up to
-   * `nextSeq - 1` (a change of the Manager's home, a replaced host). The chat's
-   * numbering moves forward to `nextSeq`, never back, and is saved in its
-   * `meta.json` at once, so a restart before the chat next writes still
-   * carries on from there rather than from this host's own older log.
-   */
-  continueFrom(chatId: string, nextSeq: number): void {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    if (nextSeq <= state.nextSeq) return;
-    state.nextSeq = nextSeq;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      nextSeq: Math.max(m.nextSeq, nextSeq),
-      updatedAt: this.opts.now(),
-    }));
-  }
-
-  /**
-   * spec/04 § Resume — the chat's provider session is gone and Patch does not
-   * rebuild it. The session id is cleared so the next turn starts a fresh
-   * session, and a divider in the record says plainly that the model's memory
-   * of the chat ends here (surfaces offer "Start a linked chat" beside it).
-   * The record itself is untouched and stays readable.
-   */
-  private endSessionMemory(chatId: string, why: string): void {
-    const state = this.chatState.get(chatId);
-    if (state) {
-      state.sessionId = undefined;
-      state.sessionAccountId = undefined;
-    }
-    this.opts.metaStore.update(chatId, (m) => {
-      const {
-        sessionId: _session,
-        sessionAccountId: _account,
-        managerPromptNoted: _noted,
-        ...rest
-      } = m;
-      void _session;
-      void _account;
-      void _noted;
-      return { ...rest, updatedAt: this.opts.now() };
-    });
-    // A chat restored from disk is otherwise held to resuming; with nothing to
-    // resume its next turn is a first turn.
-    this.hydratedFromDisk.delete(chatId);
-    this.events.notice(
-      chatId,
-      `The model's memory of this chat ends here: ${why}. The next message starts a new session.`,
-      { sessionGone: true },
-    );
-  }
-
-  /**
-   * The Manager's bounded context (spec/06 § Bounded context), through
-   * what the provider supports: a fresh session, never a rebuilt one. Once
-   * the current session holds `managerContextWindow` messages, counting the
-   * ones it was handed, the session is retired, a divider marks it, and the
-   * last half-window of messages from Patch's record are returned as a `Handoff` note for
-   * the front of this turn's message — recorded and shown like every note, so
-   * nothing reaches the model unseen. Empty when no handover is due.
-   */
-  private managerHandover(chatId: string): string {
-    const window = this.opts.managerContextWindow;
-    const state = this.chatState.get(chatId);
-    const meta = this.opts.metaStore.read(chatId);
-    if (window === undefined || window <= 0 || !state?.sessionId || !meta) return '';
-    if (this.sessionMessages(chatId, meta) < window) return '';
-    const handoff = this.recordHandoff(chatId, carriedMessages(window));
-    this.retireSession(chatId, handoff.carried);
-    this.events.notice(
-      chatId,
-      `New session · the last ${carriedWords(handoff.carried)} carried over`,
-    );
-    this.opts.logger.info(
-      { chatId, window, carried: handoff.carried },
-      'manager: fresh session, recent conversation carried in a visible note',
-    );
-    return handoff.note;
-  }
-
-  /**
-   * The messages the chat's current session holds: those handed to it in its
-   * `Handoff` note and those recorded since it began.
-   */
-  private sessionMessages(
-    chatId: string,
-    meta: { sessionFromSeq?: number; sessionCarried?: number },
-  ): number {
-    const from = meta.sessionFromSeq ?? 0;
-    return (
-      (meta.sessionCarried ?? 0) + this.recordMessages(chatId).filter((m) => m.seq >= from).length
-    );
-  }
-
-  /** The chat's user and assistant messages on its active track, from Patch's record. */
-  private recordMessages(
-    chatId: string,
-  ): Array<{ seq: number; role: 'user' | 'assistant'; content: string }> {
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta) return [];
-    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
-    return readTrack(this.chatLog, chatId, meta, branchId, -1).flatMap(({ event }) =>
-      event.type === 'chat.message' &&
-      (event.role === 'user' || event.role === 'assistant') &&
-      event.content.trim() !== ''
-        ? [{ seq: event.seq, role: event.role, content: event.content }]
-        : [],
-    );
-  }
-
-  /**
-   * A special thread's fresh session is handed the last `window` messages of
-   * Patch's own record, quoted, as a `Handoff` note for the front of its first
-   * turn (spec/06 § Bounded context, § Session rotation). The note is an entry
-   * like any other, so what the new session was given is in the record.
-   */
-  private recordHandoff(chatId: string, window: number): { note: string; carried: number } {
-    const name = chatId === SPECIAL_THREAD_IDS.manager ? 'Manager' : 'Speakers';
-    // What this turn's Voice conversation note already gives the agent is not quoted twice.
-    const inVoiceNote = this.voice.noteSeqs(chatId);
-    const recent = this.recordMessages(chatId)
-      .filter((m) => !inVoiceNote?.has(m.seq))
-      .slice(-window);
-    const lines = recent.map(
-      (m) =>
-        `${m.role === 'user' ? 'User' : name}: ${m.content.length > MANAGER_HANDOVER_MESSAGE_CHARS ? `${m.content.slice(0, MANAGER_HANDOVER_MESSAGE_CHARS)}…` : m.content}`,
-    );
-    return {
-      carried: recent.length,
-      note: noteBlock(
-        'Handoff',
-        `This is a fresh session of the ${name} thread. The last ${recent.length} messages of its conversation follow, as Patch recorded them; older ones are in its history.\n\n${lines.join('\n\n')}`,
-      ),
-    };
-  }
-
-  /**
-   * Clear the chat's session so its next turn starts a fresh one. `carried`
-   * is how many messages that fresh session is handed in a `Handoff` note.
-   */
-  private retireSession(chatId: string, carried = 0): void {
-    const state = this.chatState.get(chatId);
-    if (state) {
-      state.sessionId = undefined;
-      state.sessionAccountId = undefined;
-    }
-    this.opts.metaStore.update(chatId, (m) => {
-      const {
-        sessionId: _session,
-        sessionAccountId: _account,
-        sessionCarried: _carried,
-        managerPromptNoted: _noted,
-        ...rest
-      } = m;
-      void _session;
-      void _account;
-      void _carried;
-      void _noted;
-      return {
-        ...rest,
-        ...(carried > 0 ? { sessionCarried: carried } : {}),
-        updatedAt: this.opts.now(),
-      };
-    });
-  }
-
-  /**
-   * Retire a special thread's provider session and start a fresh one (spec/06
-   * § Session rotation): the scheduled alternative to waiting for the
-   * provider's own compaction. The fresh session's first message carries the
-   * last messages of Patch's record as a visible `Handoff` note. `chatId` never
-   * changes: only the session underneath it does. Refuses a chat that's
-   * mid-turn (the caller retries next cycle). `carry: false` is Clear
-   * (spec/06 § Bounded context): the session is retired with no carry-over and
-   * nothing is sent; the next turn starts fresh with only the Manager prompt.
-   */
-  async rotateThread(chatId: string, opts: { carry?: boolean } = {}): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    if (!isReservedSpecialThread(chatId)) {
-      throw new Error(`rotateThread: ${chatId} is not a special thread`);
-    }
-    if (state.activity === 'running' || state.activity === 'awaiting-permission') {
-      throw new Error(`rotateThread: ${chatId} is mid-turn`);
-    }
-    if (state.sessionId === undefined) {
-      // Nothing to rotate away from — a thread that has never run a turn (or
-      // was already rotated onto a session that has not run one yet).
-      this.opts.logger.info({ chatId }, 'rotateThread: no session yet, nothing to rotate');
-      return;
-    }
-    if (opts.carry === false) {
-      this.events.notice(chatId, 'Cleared · new session');
-      this.retireSession(chatId);
-      this.emitState(chatId);
-      this.opts.logger.info({ chatId }, 'rotateThread: session cleared, nothing carried');
-      return;
-    }
-    // What the fresh session is given comes from Patch's own record, never
-    // from a request to the outgoing session the user would not see.
-    const handoff = this.recordHandoff(
-      chatId,
-      carriedMessages(this.opts.managerContextWindow ?? DEFAULT_CONTEXT_WINDOW),
-    );
-    // Boundary marker, same arrangement a compaction boundary uses — a system
-    // chat.message, so it shows with the rest of the chat.
-    this.events.notice(
-      chatId,
-      `Session rotated · the last ${carriedWords(handoff.carried)} carried over`,
-    );
-    this.retireSession(chatId, handoff.carried);
-    this.opts.logger.info(
-      { chatId, carried: handoff.carried },
-      'rotateThread: session rotated, fresh session gets a visible handoff from the record',
-    );
-    // The fresh session's first message: the handoff note (its own entry in
-    // the record) and a line saying why it is there. Patch started it, not a person.
-    await this.sendInput({
-      chatId,
-      message: `${handoff.note}Picking up after a scheduled session rotation.`,
-      localId: `rotation-${chatId}-${this.opts.now()}`,
-      origin: 'machine',
-    });
-  }
-
-  /**
-   * A finished chat's last assistant message, read from the end of the record
-   * on whichever host the chat is on: this host's own log, or the server's
-   * record through the relay `patch_peek` uses.
-   */
-  private async lastAssistantText(chat: ManagerFinishedChat): Promise<string> {
-    if (chat.hostId === this.opts.hostId) {
-      const meta = this.opts.metaStore.read(chat.chatId);
-      if (!meta || !this.chatState.has(chat.chatId)) throw new ChatNotFoundError(chat.chatId);
-      const branchId = meta.activeBranchId ?? this.events.branchIdFor(chat.chatId);
-      const track = readTrack(this.chatLog, chat.chatId, meta, branchId, -1);
-      for (let i = track.length - 1; i >= 0; i--) {
-        const event = track[i]!.event;
-        if (event.type === 'chat.message' && event.role === 'assistant' && event.content.trim()) {
-          return event.content;
-        }
-      }
-      return '';
-    }
-    if (!this.opts.peekRemoteChat) {
-      throw new Error('this host cannot read another host’s chats');
-    }
-    const peek = await this.opts.peekRemoteChat({
-      sourceChatId: SPECIAL_THREAD_IDS.manager,
-      targetChatId: chat.chatId,
-      limit: 1,
-    });
-    const state = peek.chat_state as { lastMessages?: unknown; lastMessage?: unknown } | null;
-    if (!state || !Array.isArray(state.lastMessages)) {
-      throw new Error('the Patch server did not say what the chat last said; update the server');
-    }
-    return typeof state.lastMessage === 'string' ? state.lastMessage : '';
-  }
-
-  private managerDisabled(): boolean {
-    return this.chatState.get(SPECIAL_THREAD_IDS.manager)?.disabled === true;
-  }
-
-  /**
-   * Tell the Manager which chats finished (spec/06 § Finished chats): one
-   * machine turn into its own conversation, a `Finished · <name>` note per
-   * chat (id, host, folder, link, last reply) and a plain line after them.
-   * A Manager mid-turn queues it like any other message. A chat whose
-   * record cannot be read still gets its note, saying so, so nothing is
-   * dropped unseen.
-   */
-  async deliverFinishedChats(req: {
-    runId: string;
-    chats: ManagerFinishedChat[];
-    windowMinutes?: number;
-  }): Promise<ManagerFinishedResultEvent> {
-    const result = (delivered: number, error?: string): ManagerFinishedResultEvent => ({
-      type: 'manager.finished_result',
-      runId: req.runId,
-      delivered,
-      ...(error !== undefined ? { error } : {}),
-    });
-    if (!this.chatState.has(SPECIAL_THREAD_IDS.manager)) {
-      return result(0, 'this host does not run the Manager');
-    }
-    // The server stops collecting for a disabled Manager, but a delivery
-    // already on its way still arrives.
-    if (this.managerDisabled()) return result(0, 'the Manager is disabled');
-    const notes = await Promise.all(
-      req.chats.map(async (chat) => {
-        let reply: string;
-        try {
-          reply = (await this.lastAssistantText(chat)) || '(no reply in its record)';
-        } catch (err) {
-          this.opts.logger.warn(
-            { chatId: chat.chatId, err: (err as Error).message },
-            'manager-finished: could not read the chat’s last reply',
-          );
-          reply = `(its last reply could not be read: ${(err as Error).message})`;
-        }
-        const label = `Finished · ${chatLabel(chat).replace(/[\]\n]/g, ' ')}`;
-        return noteBlock(
-          label,
-          [
-            `Chat: ${chat.chatId}`,
-            `Host: ${chat.hostName ?? chat.hostId}`,
-            `Folder: ${chat.folder}`,
-            `Link: patch://chats/${chat.chatId}`,
-            '',
-            'Last reply:',
-            reply,
-          ].join('\n'),
-        );
-      }),
-    );
-    try {
-      await this.sendInput({
-        chatId: SPECIAL_THREAD_IDS.manager,
-        message: notes.join('') + finishedLine(req.chats, req.windowMinutes),
-        localId: `finished-${req.runId}`,
-        origin: 'machine',
-      });
-    } catch (err) {
-      const message = (err as Error).message;
-      this.opts.logger.error({ runId: req.runId, err: message }, 'manager-finished: not delivered');
-      // The server sends these chats again; the thread says why they are late.
-      this.events.notice(SPECIAL_THREAD_IDS.manager, `Finished chats not delivered: ${message}`);
-      return { ...result(0, message), recorded: true };
-    }
-    return result(req.chats.length);
-  }
-
-  /**
-   * A subagent normally reports to its parent from the end of its own turn
-   * (`maybeSettleDelegate`). If its session dies without that hook running, the
-   * parent would wait for ever. A subagent with no turn running or queued, not
-   * waiting on approval or credit, still unsettled on two sweeps in a row, is
-   * failed to its parent.
-   */
-  /**
-   * Restate each live subagent whose last-activity time has moved, so a
-   * surface can tell a working child from a stuck one without any chat event
-   * of its own (subagent events never reach the wire).
-   */
-  private ensureDelegateActivityRefresh(): void {
-    this.sweeps.every(
-      'delegateActivity',
-      this.opts.delegateActivityRefreshMs ?? DELEGATE_ACTIVITY_REFRESH_MS,
-      () => {
-        for (const state of this.chatState.list()) {
-          const sub = state.subagent;
-          if (!sub || sub.outcome !== undefined || sub.userPaused) continue;
-          // Parked on a usage limit: the update would have to restate the park.
-          if (this.pausedDelegates.has(state.chatId)) continue;
-          const seen = this.delegateLastActivity.get(state.chatId);
-          if (seen === undefined || seen === this.delegateActivitySent.get(state.chatId)) continue;
-          const status: DelegateStatus =
-            state.activity === 'awaiting-permission' ? 'awaiting-permission' : 'running';
-          this.emitDelegateUpdate(sub.parentChatId, state.chatId, sub.label, status);
-        }
-      },
-    );
-  }
-
-  /**
-   * An idle subagent whose only reason to stay unsettled is a pending watch or
-   * wake is not failed (it may genuinely fire), but it must not be silent
-   * either: after a while the parent is told once, with the child's last
-   * message, so it can wait, resume or stop it.
-   */
-  private noticeIdleDelegate(chatId: string, state: ChatState): void {
-    if (!state.subagent || this.delegateIdleNoticed.has(chatId)) return;
-    const now = this.opts.now();
-    const since = this.delegateIdlePendingSince.get(chatId);
-    if (since === undefined) {
-      this.delegateIdlePendingSince.set(chatId, now);
-      return;
-    }
-    const limit = this.opts.delegateIdleNoticeMs ?? DELEGATE_IDLE_NOTICE_MS;
-    if (now - since < limit) return;
-    this.delegateIdleNoticed.add(chatId);
-    const last = lastAssistantMessage(state)?.content.trim() || '(no message)';
-    this.opts.logger.warn(
-      { chatId },
-      'subagent idle on pending background work: telling its parent',
-    );
-    this.deliverToParent(
-      state.subagent.parentChatId,
-      formatAgentReturn(
-        state.subagent.label,
-        chatId,
-        `STILL WAITING, NO FINAL REPORT — the agent ended its turn and has been idle for ${Math.round((now - since) / 60_000)} min with a watch or wake pending. It is not finished. Its last message: ${last}\nWait, message it to resume it, or stop it.`,
-      ),
-    );
-  }
-
-  private ensureDelegateOrphanSweep(): void {
-    this.ensureDelegateActivityRefresh();
-    this.sweeps.every(
-      'delegateOrphan',
-      this.opts.delegateOrphanSweepMs ?? DELEGATE_ORPHAN_SWEEP_MS,
-      () => {
-        const sweepEvery = this.opts.delegateOrphanSweepMs ?? DELEGATE_ORPHAN_SWEEP_MS;
-        const nowMs = this.opts.now();
-        const last = this.delegateOrphanSweepLastAt;
-        this.delegateOrphanSweepLastAt = nowMs;
-        if (last !== null && nowMs - last > sweepEvery * 3) {
-          // The host was asleep (or stalled): children look idle only because
-          // their own streams were paused too. Start the two-sighting count over.
-          this.opts.logger.warn(
-            { gapMs: nowMs - last },
-            'delegate orphan sweep resumed after a long gap: not failing children on stale sightings',
-          );
-          this.delegateOrphanSeen.clear();
-          return;
-        }
-        const seen = new Set<string>();
-        for (const state of this.chatState.list()) {
-          const chatId = state.chatId;
-          if (!state.subagent || state.subagent.outcome !== undefined) continue;
-          if (this.runs.has(chatId)) {
-            this.delegateIdlePendingSince.delete(chatId);
-            this.delegateIdleNoticed.delete(chatId);
-            continue;
-          }
-          if (state.activity === 'awaiting-permission') continue;
-          if (this.pending.hasScheduledWork(chatId)) {
-            this.noticeIdleDelegate(chatId, state);
-            continue;
-          }
-          this.delegateIdlePendingSince.delete(chatId);
-          if (this.owed.parkedOnCredit(chatId)) continue;
-          if (this.sdkRetryTimers.has(chatId) || this.owed.retrying(chatId)) continue;
-          if (this.delegateOrphanSeen.has(chatId)) {
-            this.opts.logger.warn(
-              { chatId },
-              'subagent session ended without reporting: failing it to its parent',
-            );
-            this.finishDelegate(chatId, 'failed', 'the session ended without returning a result');
-          } else {
-            seen.add(chatId);
-          }
-        }
-        this.delegateOrphanSeen.clear();
-        for (const id of seen) this.delegateOrphanSeen.add(id);
-      },
-    );
   }
 
   /**
@@ -4697,7 +3410,7 @@ export class Daemon {
     if (req.own === true || req.deliver !== undefined) return false;
     const { chatId } = req;
     // A subagent is the host's own: the server holds nothing for it.
-    if (this.chatState.get(chatId)?.subagent) return false;
+    if (this.delegates.isDelegate(chatId)) return false;
     // A message for another branch runs on that branch's own pump.
     if (req.branchId !== undefined) {
       const meta = this.opts.metaStore.read(chatId);
@@ -4779,7 +3492,7 @@ export class Daemon {
       );
       return;
     }
-    this.rearmDelegate(req.chatId);
+    this.delegates.rearm(req.chatId);
     // Read by the run of this turn, by its localId: it carries the turn
     // through the queue without a field of its own on every hop.
     if (req.deliverDrawn !== undefined && req.localId !== undefined) {
@@ -5065,7 +3778,7 @@ export class Daemon {
     // spec/04 § Send back — a side branch's conclusion owed to this turn
     // (this turn targets the active branch here; a non-active `branchId`
     // already returned via `sendToBranch`, above, which folds the same way).
-    const sendBackReminder = this.consumeBranchSendBacks(
+    const sendBackReminder = this.branches.consumeSendBacks(
       req.chatId,
       this.opts.metaStore.read(req.chatId)?.activeBranchId ?? this.events.branchIdFor(req.chatId),
     );
@@ -5578,7 +4291,7 @@ export class Daemon {
 
   /** Retry ladder for a chat: a delegated child gets a longer one. */
   private sdkRetryLadder(chatId: string): readonly number[] {
-    return this.chatState.get(chatId)?.subagent ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
+    return this.delegates.isDelegate(chatId) ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
   }
 
   /**
@@ -5635,17 +4348,7 @@ export class Daemon {
       { chatId, attempt: next, delayMs, overloaded, err: errMsg },
       'sdk error: scheduling retry',
     );
-    const sub = this.chatState.get(chatId)?.subagent;
-    if (sub && next === 1) {
-      this.deliverToParent(
-        sub.parentChatId,
-        formatAgentReturn(
-          sub.label,
-          chatId,
-          `INTERRUPTED, RESTARTING AUTOMATICALLY — the agent's process died (${errMsg.slice(0, 200)}). It is not finished and will be resumed on its own; no action needed.`,
-        ),
-      );
-    }
+    if (next === 1) this.delegates.onRetryScheduled(chatId, errMsg);
     const notice = overloaded
       ? `Provider overloaded, retrying (attempt ${next})`
       : `Provider error, retrying (attempt ${next} of ${ladder.length})`;
@@ -5776,7 +4479,7 @@ export class Daemon {
     // subagent running, and that is exactly the case this cascade is for.
     // Started, not awaited, and stopped in parallel: Stop must abort THIS
     // chat's turn at once, not wait for each subagent to wind down first.
-    const delegatesStopped = this.stopDelegatesOf(chatId);
+    const delegatesStopped = this.delegates.stopAllOf(chatId);
     // Stated BEFORE the abort it makes, so whichever settling frame the aborted
     // run produces already carries it (spec/09 § A turn the user stopped).
     const ended = this.turnControl.end(chatId, statedEndOf(by));
@@ -5915,395 +4618,23 @@ export class Daemon {
     this.events.emit(stopped);
   }
 
-  // ---- Branching: a chat is a graph, not a line (spec/04 § Branching) -------
-
-  /**
-   * The chat's track graph, creating the ROOT branch on first use. A chat that
-   * predates branching (or has simply never been forked) gets exactly one root
-   * branch here — synthesised from the chat's current `sessionId`, so the
-   * graph and the session id can never disagree. Idempotent: once persisted it
-   * is read back untouched.
-   */
-  private ensureBranches(chatId: string): { branches: PersistedBranch[]; activeBranchId: string } {
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta) throw new ChatNotFoundError(chatId);
-    const existing = meta.branches;
-    if (existing && existing.length > 0 && meta.activeBranchId) {
-      return { branches: existing, activeBranchId: meta.activeBranchId };
-    }
-    const state = this.chatState.get(chatId);
-    const root: PersistedBranch = {
-      branchId: `${chatId}-b0`,
-      parentBranchId: null,
-      forkFromSeq: null,
-      label: 'main',
-      createdAt: meta.createdAt,
-      ...(state?.sessionId ? { sessionId: state.sessionId } : {}),
-    };
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      branches: [root],
-      activeBranchId: root.branchId,
-      updatedAt: this.opts.now(),
-    }));
-    return { branches: [root], activeBranchId: root.branchId };
-  }
-
-  /** The chat's graph as the wire event surfaces render the track switcher from. */
-  branchesEvent(chatId: string): ChatBranchesEvent {
-    const { branches, activeBranchId } = this.ensureBranches(chatId);
-    return {
-      type: 'chat.branches',
-      chatId,
-      activeBranchId,
-      // `sessionId`/`harnessSessions` are daemon-internal plumbing — surfaces
-      // switch by branchId and never see which native session backs a track.
-      branches: branches.map(({ sessionId: _drop, harnessSessions: _drop2, ...b }) => {
-        void _drop;
-        void _drop2;
-        // spec/14 § Side threads panel — tab status dot. A side branch's own
-        // pump (`sideBranchRunning`, below) is the one per-branch activity
-        // signal the host tracks; the active branch's own running-ness is
-        // already covered by `chat.state` and has no need of this field.
-        const running = this.sideBranchRunning.has(this.branchKey(chatId, b.branchId));
-        return running ? { ...b, running: true as const } : b;
-      }),
-    };
-  }
-
-  private emitBranches(chatId: string): void {
-    this.events.emit(this.branchesEvent(chatId));
-  }
-
-  /**
-   * The provider ids a turn's own user message is recorded under, for a
-   * provider whose user turns carry one (`branching.userTurnIds`): the id the
-   * provider is to keep the message under, and the session it lands in. A new
-   * session (fresh, or forked) is given its id here, so the message can name
-   * it before the provider reports it.
-   */
-  private userTurnIds(
-    chatId: string,
-    resumable: string | undefined,
-    forked: boolean,
-  ): { promptId: string; newSessionId?: string; ref: NativeRef } | undefined {
-    const harness = this.harnessOf(chatId);
-    if (!providerDescriptor(harness).branching.userTurnIds) return undefined;
-    const promptId = randomUUID();
-    const newSessionId = forked || resumable === undefined ? randomUUID() : undefined;
-    return {
-      promptId,
-      ...(newSessionId !== undefined ? { newSessionId } : {}),
-      ref: { harness, sessionId: newSessionId ?? resumable!, id: promptId },
-    };
-  }
-
-  /**
-   * Edit a user turn, forking a new TRACK from it (spec/04 § Branching).
-   *
-   * The prefix up to the turn BEFORE `seq` is shared; `message` replaces the
-   * edited turn and runs as the first turn of a brand-new Claude session, so the
-   * original track's transcript is untouched and stays switchable-to.
-   *
-   * NO FALLBACK: a `seq` that is not a user turn in this chat's transcript is a
-   * `fork_point_not_found` error and creates no branch — forking from the end
-   * instead would silently turn the edit into an ordinary new message.
-   */
-  async forkChat(req: {
-    chatId: string;
-    seq: number;
-    message: string;
-    localId: string;
-    attachments?: SendInputOptions['attachments'];
-    disabledTools?: SendInputOptions['disabledTools'];
-    /** Named by the server from its record of the chat; the host never reads its own log for it. */
-    forkPoint?: ForkRun;
-  }): Promise<void> {
-    const state = this.chatState.get(req.chatId);
-    if (!state) throw new ChatNotFoundError(req.chatId);
-    if (!modelHasCapability(state.model, 'editAtMessage')) {
-      this.events.emit({
-        type: 'chat.error',
-        chatId: req.chatId,
-        error: {
-          code: 'capability_unsupported',
-          message: `editing a message is not supported by this chat's provider`,
-        },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      this.opts.logger.warn({ chatId: req.chatId }, 'refused: provider lacks editAtMessage');
-      return;
-    }
-    if (req.message.trim().length === 0 && (req.attachments ?? []).length === 0) {
-      this.events.emit({
-        type: 'chat.error',
-        chatId: req.chatId,
-        error: {
-          code: 'fork_empty_message',
-          message: 'an edited turn needs text or an attachment',
-        },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      this.opts.logger.warn({ chatId: req.chatId, seq: req.seq }, 'fork refused: empty turn');
-      return;
-    }
-    const graph = this.ensureBranches(req.chatId);
-
-    const point = req.forkPoint;
-    if (!point) {
-      this.events.emit({
-        type: 'chat.error',
-        chatId: req.chatId,
-        error: {
-          code: 'fork_point_not_found',
-          message: `no user turn at seq ${req.seq} to fork from`,
-        },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      this.opts.logger.warn(
-        { chatId: req.chatId, seq: req.seq },
-        'fork refused: the server named no fork point (NO FALLBACK)',
-      );
-      return;
-    }
-
-    const branch: PersistedBranch = {
-      branchId: `${req.chatId}-b${graph.branches.length}`,
-      parentBranchId: graph.activeBranchId,
-      forkFromSeq: req.seq,
-      label: `edit ${graph.branches.length}`,
-      createdAt: this.opts.now(),
-    };
-    this.opts.metaStore.update(req.chatId, (m) => ({
-      ...m,
-      branches: [...graph.branches, branch],
-      activeBranchId: branch.branchId,
-      updatedAt: this.opts.now(),
-    }));
-    this.events.forgetBranch(req.chatId);
-    this.emitBranches(req.chatId);
-
-    // `state.sessionId` is still the PARENT's: that is exactly what the
-    // fork resumes from. The new session id arrives on the turn's `result`
-    // envelope and is recorded onto this (now active) branch.
-    await this.sendInput({
-      chatId: req.chatId,
-      message: req.message,
-      localId: req.localId,
-      fork: point,
-      ...(req.attachments !== undefined ? { attachments: req.attachments } : {}),
-      ...(req.disabledTools !== undefined ? { disabledTools: req.disabledTools } : {}),
-      // A fork or side message is typed by a person (spec/04 § Hidden).
-      fromUser: true,
-    });
-  }
-
-  /**
-   * Start a SIDE thread off the message at `seq` (spec/04 § Side threads).
-   *
-   * Same machinery as `forkChat`, one difference that is the whole point: the
-   * shared prefix includes the message itself, so `message` is asked ALONGSIDE
-   * that turn rather than in place of it, and the main track's continuation
-   * below it is left completely alone. The message may be an assistant turn —
-   * a side question about an answer is the common case.
-   *
-   * NO FALLBACK: a `seq` that is not in this chat's transcript is a
-   * `fork_point_not_found` error and creates no branch — hanging the side
-   * thread off the end instead would silently make it an ordinary main-track
-   * message.
-   */
-  async sideChat(req: {
-    chatId: string;
-    seq: number;
-    message: string;
-    localId: string;
-    /**
-     * Which branch `seq` belongs to (spec/14 § Side threads panel —
-     * "branching again from inside the panel"). Absent means the chat's
-     * active branch — the ordinary main-track trigger, unchanged.
-     */
-    branchId?: string;
-    /** Named by the server from its record of the chat; the host never reads its own log for it. */
-    forkPoint?: ForkRun;
-  }): Promise<void> {
-    const state = this.chatState.get(req.chatId);
-    if (!state) throw new ChatNotFoundError(req.chatId);
-
-    if (!modelHasCapability(state.model, 'branchAtTurn')) {
-      this.events.emit({
-        type: 'chat.error',
-        chatId: req.chatId,
-        error: {
-          code: 'capability_unsupported',
-          message: `a side thread is not supported by this chat's provider`,
-        },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      this.opts.logger.warn({ chatId: req.chatId }, 'refused: provider lacks branchAtTurn');
-      return;
-    }
-    const graph = this.ensureBranches(req.chatId);
-
-    const fromBranchId = req.branchId ?? graph.activeBranchId;
-    const fromBranch = graph.branches.find((b) => b.branchId === fromBranchId);
-    if (!fromBranch) {
-      this.events.emit({
-        type: 'chat.error',
-        chatId: req.chatId,
-        error: { code: 'branch_not_found', message: `no branch ${fromBranchId}` },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      return;
-    }
-
-    const point = req.forkPoint;
-    if (!point) {
-      this.events.emit({
-        type: 'chat.error',
-        chatId: req.chatId,
-        error: {
-          code: 'fork_point_not_found',
-          message: `no message at seq ${req.seq} to hang a side thread off`,
-        },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      this.opts.logger.warn(
-        { chatId: req.chatId, seq: req.seq },
-        'side thread refused: the server named no fork point (NO FALLBACK)',
-      );
-      return;
-    }
-
-    const branch: PersistedBranch = {
-      branchId: `${req.chatId}-b${graph.branches.length}`,
-      parentBranchId: fromBranchId,
-      forkFromSeq: req.seq,
-      label: `side ${graph.branches.length}`,
-      createdAt: this.opts.now(),
-      sideThread: true,
-    };
-    // spec/04 § Side threads / § Branching ("activeBranchId stays as the
-    // chat's main track"): a side branch does NOT become active. It runs
-    // independently, alongside whatever the active track is doing — unlike
-    // an edit fork (forkChat, above), which still switches.
-    this.opts.metaStore.update(req.chatId, (m) => ({
-      ...m,
-      branches: [...graph.branches, branch],
-      updatedAt: this.opts.now(),
-    }));
-    this.emitBranches(req.chatId);
-
-    await this.sendToBranch({
-      chatId: req.chatId,
-      branchId: branch.branchId,
-      message: req.message,
-      localId: req.localId,
-      fork: point,
-    });
-  }
-
-  /**
-   * Make `branchId` the chat's active track (spec/04 § Branching): repoint
-   * `activeBranchId` — and with it `sessionId` — and tell surfaces, which
-   * re-replay to render the newly-active track.
-   *
-   * NO FALLBACK: an unknown branch, or one whose first turn has not yet produced
-   * a session id, is a `branch_not_found` error and leaves the active track
-   * exactly as it was.
-   */
-  async switchBranch(chatId: string, branchId: string): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    const graph = this.ensureBranches(chatId);
-    const target = graph.branches.find((b) => b.branchId === branchId);
-    if (!target || target.sessionId === undefined || target.sessionId.length === 0) {
-      this.events.emit({
-        type: 'chat.error',
-        chatId,
-        error: {
-          code: 'branch_not_found',
-          message: !target
-            ? `chat ${chatId} has no branch ${branchId}`
-            : `branch ${branchId} has no session yet — its first turn hasn't landed`,
-        },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      return;
-    }
-    if (graph.activeBranchId === branchId) return;
-    // A running turn belongs to the CURRENT track; switching underneath it would
-    // land its output on the wrong branch. Stop it first, explicitly.
-    if (this.turnControl.isRunning(chatId)) {
-      this.events.emit({
-        type: 'chat.error',
-        chatId,
-        error: {
-          code: 'branch_not_found',
-          message: 'cannot switch track while a turn is running — stop it first',
-        },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      return;
-    }
-    state.sessionId = target.sessionId;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      activeBranchId: branchId,
-      sessionId: target.sessionId,
-      updatedAt: this.opts.now(),
-    }));
-    this.events.forgetBranch(chatId);
-    this.emitBranches(chatId);
-    this.emitState(chatId);
-  }
-
   // -------------------------------------------------------------------------
-  // Parallel branches (spec/04 § Branching — "Every branch can take input and
-  // run independently"). A SIDE branch (created by `sideChat`, above) never
-  // becomes `activeBranchId`, so it cannot run through the single-turn-per-
-  // chat pump (`sendInput`/`runQuery`) that path still owns unchanged. It runs
-  // through this smaller, independent pump instead — its own queue, its own
-  // abort controller, its own session — so it can be mid-turn at the same time
-  // as the active branch.
-  //
-  // Deliberately NOT at parity with the active branch's own runner: no
-  // provider/harness switching, no compaction, no SDK-error retry ladder, no
-  // rate-limit backoff. A side branch's content (messages, tool calls) is
-  // persisted to its own track for replay but NOT broadcast live — no surface
-  // today knows how to render a second track, so broadcasting it would
-  // interleave it into the one view a surface draws for this chat (step 2,
-  // "side threads in a tabbed panel", is what gives it somewhere to go).
-  // `chat.state` (aggregate activity) and `chat.permission_request` (branch-
-  // tagged) are the two live signals this step DOES surface, because the
-  // DONE WHEN list requires them: a side branch's question must reach
-  // somebody, and the sidebar must know the chat is still working.
+  // Parallel branches (spec/04 § Branching): a side branch never becomes
+  // `activeBranchId`, so it runs on this smaller independent pump (own queue,
+  // abort controller and session) beside the active branch. It has no retry
+  // ladder, compaction or provider switching, and its content is persisted to
+  // its own track but not broadcast live; only `chat.state` and branch-tagged
+  // permission requests reach surfaces.
 
   private branchKey(chatId: string, branchId: string): string {
     return `${chatId}::${branchId}`;
   }
 
-  /** A side branch's own, independent turn-execution state (branchKey-keyed). */
+  /** A side branch's queued messages, keyed by `branchKey`. */
   private readonly sideBranchQueues = new Map<
     string,
     Array<{ message: string; localId: string }>
   >();
-  private readonly sideBranchRunning = new Set<string>();
-  /** The side branch's own last assistant text, for the send-back summariser. */
-  private readonly sideBranchLastAssistantText = new Map<string, string>();
-  /** The side branch's first message, for naming + the send-back summariser. */
-  private readonly sideBranchFirstMessage = new Map<string, string>();
-  /**
-   * A send-back still owed to whichever turn next runs on this PARENT branch
-   * (branchKey-keyed), folded into that turn's prompt as a note
-   * the instant it is accepted — the SAME mechanism every other note uses
-   * (spec/04 § Notes to the agent), mirroring `pendingHookAdvice` (spec/04 § Turns a hook resubmits). Consumed
-   * once the moment that turn is accepted, then cleared.
-   */
-  private readonly pendingBranchSendBacks = new Map<
-    string,
-    Array<{ fromBranchId: string; fromBranchName: string | null; summary: string; at: number }>
-  >();
-
   /**
    * Send input to a SPECIFIC branch (spec/04 § Branching). Mirrors
    * `sendInput`'s accept/queue shape, scoped to this one branch's own pump
@@ -6319,14 +4650,14 @@ export class Daemon {
   }): Promise<void> {
     const state = this.chatState.get(req.chatId);
     if (!state) throw new ChatNotFoundError(req.chatId);
-    const graph = this.ensureBranches(req.chatId);
+    const graph = this.branches.graph(req.chatId);
     const branch = graph.branches.find((b) => b.branchId === req.branchId);
     if (!branch) {
       throw new Error(`sendToBranch: chat ${req.chatId} has no branch ${req.branchId}`);
     }
     this.events.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
     const key = this.branchKey(req.chatId, req.branchId);
-    if (this.sideBranchRunning.has(key)) {
+    if (this.branches.isRunning(req.chatId, req.branchId)) {
       const queue = this.sideBranchQueues.get(key) ?? [];
       queue.push({ message: req.message, localId: req.localId });
       this.sideBranchQueues.set(key, queue);
@@ -6352,11 +4683,11 @@ export class Daemon {
     fork?: ForkRun,
   ): Promise<void> {
     const key = this.branchKey(chatId, branchId);
-    this.sideBranchRunning.add(key);
+    this.branches.setRunning(chatId, branchId, true);
     this.emitState(chatId);
     // spec/14 § Side threads panel — the tab's status dot reads this branch's
     // own `running`, not just the chat's aggregate activity.
-    this.emitBranches(chatId);
+    this.branches.emit(chatId);
     try {
       await this.runBranchQuery(chatId, branchId, firstMessage, localId, fork);
       for (;;) {
@@ -6371,10 +4702,10 @@ export class Daemon {
         await this.runBranchQuery(chatId, branchId, next.message, next.localId);
       }
     } finally {
-      this.sideBranchRunning.delete(key);
+      this.branches.setRunning(chatId, branchId, false);
       this.sideBranchQueues.delete(key);
       this.emitState(chatId);
-      this.emitBranches(chatId);
+      this.branches.emit(chatId);
     }
   }
 
@@ -6476,10 +4807,9 @@ export class Daemon {
     localId: string,
     fork?: ForkRun,
   ): Promise<void> {
-    const key = this.branchKey(chatId, branchId);
     const state = this.chatState.get(chatId);
     if (!state) return;
-    if (!this.sideBranchFirstMessage.has(key)) this.sideBranchFirstMessage.set(key, prompt);
+    this.branches.noteFirstMessage(chatId, branchId, prompt);
 
     const abortController = new AbortController();
     this.turnControl.begin(chatId, abortController, branchId);
@@ -6502,7 +4832,7 @@ export class Daemon {
 
     const turnId = randomUUID();
     this.turnControl.bindTurn(chatId, turnId, branchId);
-    const reminder = this.consumeBranchSendBacks(chatId, branchId);
+    const reminder = this.branches.consumeSendBacks(chatId, branchId);
     const composedPrompt = reminder + prompt;
     const userContent = persistedUserContent(composedPrompt) ?? '';
     this.emitNotes(chatId, extractNotes(composedPrompt));
@@ -6527,7 +4857,7 @@ export class Daemon {
       fork?.throughNativeId === null
         ? undefined
         : (fork?.fromSessionId ?? ownSession ?? state.sessionId);
-    const sideIds = this.userTurnIds(chatId, sideResumeId, fork !== undefined);
+    const sideIds = this.branches.userTurnIds(chatId, sideResumeId, fork !== undefined);
     try {
       // The side branch's turn opens in the log like any other, so the server
       // sees it start as well as end (spec/12 § Chat status).
@@ -6663,7 +4993,7 @@ export class Daemon {
     if (!this.runs.has(chatId) && !this.turnControl.sideTurnRunning(chatId)) {
       this.browser.closeForChat(chatId);
     }
-    if (branch && !branch.name) this.maybeGenerateBranchName(chatId, branchId, prompt);
+    if (branch && !branch.name) this.branches.generateName(chatId, branchId, prompt);
   }
 
   /**
@@ -6707,7 +5037,6 @@ export class Daemon {
         this.opts.logger.error({ chatId, branchId, err }, 'side branch: could not record an event');
       }
     };
-    const lastTextKey = this.branchKey(chatId, branchId);
     switch (env.type) {
       case 'tool_use':
         if (env.tool) {
@@ -6740,7 +5069,7 @@ export class Daemon {
       case 'system':
         if (env.content) {
           if (env.type === 'assistant')
-            this.sideBranchLastAssistantText.set(lastTextKey, env.content);
+            this.branches.noteReply(chatId, branchId, env.content, false);
           const seq = this.events.nextSeq(chatId);
           const msgEvent: ChatMessageEvent = {
             type: 'chat.message',
@@ -6755,10 +5084,7 @@ export class Daemon {
         break;
       case 'assistant_delta':
         if (env.content) {
-          this.sideBranchLastAssistantText.set(
-            lastTextKey,
-            (this.sideBranchLastAssistantText.get(lastTextKey) ?? '') + env.content,
-          );
+          this.branches.noteReply(chatId, branchId, env.content, true);
         }
         break;
       case 'error':
@@ -6771,65 +5097,6 @@ export class Daemon {
         break;
     }
     return { sessionId: env.sessionId };
-  }
-
-  /** Same mechanism as a chat's own name (spec/04 § Name), scoped to one branch. */
-  private maybeGenerateBranchName(chatId: string, branchId: string, firstMessage: string): void {
-    const gen = this.opts.generateTitle;
-    if (!gen) return;
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-    const folder = state.folder;
-    void (async () => {
-      try {
-        const name = await gen({
-          chatId,
-          firstUserMessage: firstMessage,
-          folder,
-          ...(state.model !== undefined ? { chatModel: state.model } : {}),
-        });
-        if (name === null || name.trim() === '') return;
-        const meta = this.opts.metaStore.read(chatId);
-        const current = meta?.branches?.find((b) => b.branchId === branchId);
-        // Only when still unnamed — a rename the user made in the meantime wins.
-        if (!current || current.name) return;
-        this.opts.metaStore.update(chatId, (m) => ({
-          ...m,
-          branches: (m.branches ?? []).map((b) => (b.branchId === branchId ? { ...b, name } : b)),
-          updatedAt: this.opts.now(),
-        }));
-        this.emitBranches(chatId);
-      } catch (err) {
-        this.opts.logger.warn({ chatId, branchId, err }, 'branch name generation failed');
-      }
-    })();
-  }
-
-  /**
-   * Surface → host rename of a side branch (spec/04 § Branching). NO
-   * FALLBACK: an unknown branch is a `branch_not_found` error.
-   */
-  renameBranch(chatId: string, branchId: string, name: string): void {
-    const meta = this.opts.metaStore.read(chatId);
-    const branch = meta?.branches?.find((b) => b.branchId === branchId);
-    if (!branch) {
-      this.events.emit({
-        type: 'chat.error',
-        chatId,
-        error: { code: 'branch_not_found', message: `chat ${chatId} has no branch ${branchId}` },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      return;
-    }
-    const trimmed = name.trim();
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      branches: (m.branches ?? []).map((b) =>
-        b.branchId === branchId ? { ...b, name: trimmed } : b,
-      ),
-      updatedAt: this.opts.now(),
-    }));
-    this.emitBranches(chatId);
   }
 
   /**
@@ -6850,122 +5117,6 @@ export class Daemon {
       };
       this.events.emit(ev);
     }
-  }
-
-  /**
-   * Pull (and clear) whatever a side branch has sent back to THIS branch,
-   * rendered as a leading note ("From <branch>") for the turn about to run on
-   * it — recorded as its own `chat.note` entry (spec/04 § Notes to the agent).
-   * Empty string when nothing is owed.
-   */
-  private consumeBranchSendBacks(chatId: string, branchId: string): string {
-    const key = this.branchKey(chatId, branchId);
-    const owed = this.pendingBranchSendBacks.get(key);
-    if (!owed || owed.length === 0) return '';
-    this.pendingBranchSendBacks.delete(key);
-    const now = this.opts.now();
-    return owed
-      .map((sb) =>
-        noteBlock(
-          `From ${(sb.fromBranchName ?? 'a side branch').replace(/[\]\r\n]+/g, ' ')}`,
-          `From ${sb.fromBranchName ?? 'a side branch'} (${spokenTime(sb.at, now, accountTimeZone())}): ${sb.summary}`,
-        ),
-      )
-      .join('');
-  }
-
-  /**
-   * A side branch posts its conclusion back to its parent track (spec/04 §
-   * Send back). Two halves, both from the SAME generated summary: a quiet
-   * `From <branch name>:` row lands in the parent's track RIGHT NOW (visible
-   * even if the parent's next turn is a long way off — principles.md § no
-   * invisible injection), and the summary is ALSO queued to ride as a
-   * note on the parent's next turn, so its agent reads it as
-   * part of that turn's own context rather than having to notice the row.
-   *
-   * NO FALLBACK: a branch with no parent, or one that has already sent back,
-   * refuses naming why. A summariser failure still records the attempt — the
-   * row says the summary could not be generated rather than saying nothing.
-   */
-  async sendBackToParent(
-    chatId: string,
-    branchId: string,
-  ): Promise<{ ok: true } | { ok: false; error: string }> {
-    const meta = this.opts.metaStore.read(chatId);
-    const branch = meta?.branches?.find((b) => b.branchId === branchId);
-    if (!branch) return { ok: false, error: `chat ${chatId} has no branch ${branchId}` };
-    if (branch.parentBranchId === null) {
-      return { ok: false, error: 'the root branch has no parent to send back to' };
-    }
-    if (branch.sentBack) {
-      return { ok: false, error: 'this branch has already sent back to its parent' };
-    }
-    const state = this.chatState.get(chatId);
-    if (!state) return { ok: false, error: `chat ${chatId} not found` };
-    const parentBranchId = branch.parentBranchId;
-    const key = this.branchKey(chatId, branchId);
-    const firstMessage = this.sideBranchFirstMessage.get(key) ?? '';
-    const lastAssistantText = this.sideBranchLastAssistantText.get(key) ?? '';
-
-    let summary: string;
-    const gen = this.autoJobs.sendBackSummary ? this.opts.summarizeBranchSendBack : undefined;
-    if (gen) {
-      try {
-        summary = await gen({
-          chatId,
-          branchId,
-          folder: state.folder,
-          firstMessage,
-          lastAssistantText,
-        });
-      } catch (err) {
-        summary = `(could not summarise: ${err instanceof Error ? err.message : String(err)})`;
-      }
-    } else {
-      summary =
-        lastAssistantText.trim() !== '' ? lastAssistantText.trim() : '(no conclusion recorded)';
-    }
-
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      branches: (m.branches ?? []).map((b) =>
-        b.branchId === branchId ? { ...b, sentBack: true } : b,
-      ),
-      updatedAt: this.opts.now(),
-    }));
-    this.emitBranches(chatId);
-
-    const fromBranchName = branch.name ?? null;
-    const parentKey = this.branchKey(chatId, parentBranchId);
-    const owed = this.pendingBranchSendBacks.get(parentKey) ?? [];
-    owed.push({ fromBranchId: branchId, fromBranchName, summary, at: this.opts.now() });
-    this.pendingBranchSendBacks.set(parentKey, owed);
-
-    const seq = this.events.nextSeq(chatId);
-    const row: ChatMessageEvent = {
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content: `From ${fromBranchName ?? 'a side branch'}: ${summary}`,
-      seq,
-      createdAt: this.opts.now(),
-      branchSendBack: { fromBranchId: branchId, fromBranchName },
-    };
-    try {
-      this.chatLog.append(
-        chatId,
-        { k: 'event', event: row },
-        { branchId: parentBranchId, sync: true },
-      );
-    } catch (err) {
-      this.opts.logger.error({ chatId, branchId, err }, 'send back: could not record the row');
-    }
-    // Live-emit only when the parent IS the active branch — the chat's one
-    // live view. A parent that is itself a side branch gets the row on its
-    // own track's next replay, same as the rest of its content (§ Parallel
-    // branches, above).
-    if (parentBranchId === (meta?.activeBranchId ?? parentBranchId)) this.events.emit(row);
-    return { ok: true };
   }
 
   /**
@@ -6991,10 +5142,7 @@ export class Daemon {
       idle: 0,
     };
     let best = state.activity;
-    const prefix = `${chatId}::`;
-    for (const key of this.sideBranchRunning) {
-      if (key.startsWith(prefix) && rank.running > rank[best]) best = 'running';
-    }
+    if (this.branches.anyRunning(chatId) && rank.running > rank[best]) best = 'running';
     // Whatever the turn is parked on (an approval, a question, a hand-off) is the
     // same "waiting on you" to the sidebar and the notifier alike.
     if (this.turnControl.blockers(chatId).length > 0) best = 'awaiting-permission';
@@ -7029,6 +5177,7 @@ export class Daemon {
     const keptAt = setAsideMovedChat(chatId, this.movePaths(), this.opts.now());
     this.turnControl.forget(chatId);
     this.chatState.delete(chatId);
+    this.branches.forget(chatId);
     this.hydratedFromDisk.delete(chatId);
     this.seenLocalIds.delete(chatId);
     this.movingOut.delete(chatId);
@@ -7188,9 +5337,6 @@ export class Daemon {
   // Internal: run one SDK query for the chat. Emits wire events as they
   // arrive, persists nextSeq + sessionId after every emit.
 
-  /** Subagents whose last update told the parent they are out of credit. */
-  private readonly pausedDelegates = new Set<string>();
-
   /**
    * Run one turn. Starting a turn takes several steps after the chat has been
    * marked as running (the session is made ready, remote MCP tokens are read
@@ -7248,7 +5394,7 @@ export class Daemon {
           loggedStoppedBy(end),
         );
       }
-      this.maybeSettleDelegate(chatId);
+      this.delegates.onTurnSettled(chatId);
       // Still thrown: the pump ends here and settles whatever was queued behind
       // this turn (`runTurnsFrom`), as it does for any turn that throws.
       throw err;
@@ -7297,7 +5443,7 @@ export class Daemon {
     // Whatever started this turn (not only `sendInput`: a retry, a resend, a
     // held or restart-resumed turn), a settled child that runs again is running
     // again — else this turn's final report is dropped as already delivered.
-    this.rearmDelegate(chatId);
+    this.delegates.rearm(chatId);
 
     // A chat on Patch's retired local-model loop keeps its history but cannot
     // continue (spec/02 § Provider adapters): say so, never run it elsewhere.
@@ -7313,13 +5459,7 @@ export class Daemon {
       this.emitState(chatId);
       return false;
     }
-    if (state.subagent?.userPaused) {
-      // A turn is running again, whoever started it: no longer paused.
-      this.setDelegatePaused(chatId, false);
-      this.emitDelegateUpdate(state.subagent.parentChatId, chatId, state.subagent.label, 'running');
-    } else if (state.subagent && this.pausedDelegates.has(chatId)) {
-      this.emitDelegateUpdate(state.subagent.parentChatId, chatId, state.subagent.label, 'running');
-    }
+    this.delegates.onTurnStarting(chatId);
 
     // G2-d4: capture a one-line snippet of the FIRST user message as the chat's
     // durable `preview`. The sidebar uses it to give otherwise-unnamed rows —
@@ -7351,8 +5491,7 @@ export class Daemon {
     if (chatId === SPECIAL_THREAD_IDS.manager && !fork) {
       // A folder change waiting for the Manager to be idle lands first, so
       // this turn starts its fresh session in the new folder.
-      this.applyManagerFolder();
-      prompt = this.managerHandover(chatId) + prompt;
+      prompt = this.specialThread.beforeTurn(chatId) + prompt;
       // A fresh Manager session starts knowing every open chat; a later turn
       // reaches them with patch_list_open_chats. A roster that cannot be read
       // fails the turn rather than start the Manager believing it knows them all.
@@ -7409,7 +5548,7 @@ export class Daemon {
           activeBranchId: writingTo,
           updatedAt: this.opts.now(),
         }));
-        this.emitBranches(chatId);
+        this.branches.emit(chatId);
         this.emitState(chatId);
       } else if (activeBranch !== undefined && activeBranch !== writingTo && !forkQueued) {
         this.failPreflight(
@@ -7498,7 +5637,7 @@ export class Daemon {
         'resume session id has no transcript on disk (mock-origin or pruned); ' +
           'the session is gone, so this turn starts a fresh one',
       );
-      this.endSessionMemory(chatId, 'its session is no longer on this host');
+      this.specialThread.retireSession(chatId, { why: 'its session is no longer on this host' });
     }
 
     // Register the abort controller BEFORE the first await (the session load
@@ -7848,7 +5987,7 @@ export class Daemon {
     const turnIds =
       reattachesDrawnTurn || deliversDrawnTurn
         ? undefined
-        : this.userTurnIds(chatId, turnResumeId, fork !== undefined);
+        : this.branches.userTurnIds(chatId, turnResumeId, fork !== undefined);
     if (reattachesDrawnTurn) {
       userMessageSeq = retryOfSeq;
     } else if (deliversDrawnTurn) {
@@ -7964,7 +6103,7 @@ export class Daemon {
     }
     const targetHarness = this.harnessOf(chatId);
     if (chatId === SPECIAL_THREAD_IDS.manager && !modelHasCapability(state.model, 'systemPrompt')) {
-      this.noteManagerPromptNotApplied(chatId, state.model);
+      this.specialThread.noteNotApplied(chatId, state.model);
     }
     // A session made by another provider cannot be resumed here: a chat whose
     // model was switched in place before linked chats (or a special thread
@@ -7972,7 +6111,7 @@ export class Daemon {
     // carries one provider's session into another's (spec/04 § Provider switches).
     const sessionHarness: HarnessId | undefined = harnessOfSessionId(state.sessionId);
     if (sessionHarness !== undefined && sessionHarness !== targetHarness && !fork) {
-      this.endSessionMemory(chatId, 'it was made by another provider');
+      this.specialThread.retireSession(chatId, { why: 'it was made by another provider' });
     }
     const resumeId: string | undefined =
       fork?.throughNativeId === null
@@ -8014,13 +6153,10 @@ export class Daemon {
       // spec/02 § Native subagent dispatch — talking to the user is the
       // PARENT's job, so a subagent never gets the tools that do it, on top
       // of whatever the user has toggled off for this chat.
-      disabledTools: state.subagent
-        ? [
-            ...(this.effectiveDisabledTools(state.disabledTools) ?? []),
-            ...(state.subagent.disallowedTools ?? []),
-            ...SUBAGENT_DISALLOWED_PATCH_TOOLS,
-          ]
-        : this.effectiveDisabledTools(state.disabledTools),
+      disabledTools: this.delegates.disabledTools(
+        chatId,
+        this.effectiveDisabledTools(state.disabledTools),
+      ),
       // Wired for EVERY mode: the underlying SDK decides internally whether
       // to actually invoke this, based on its own per-mode rules AND its own
       // safety checks — `auto`'s classifier and `bypassPermissions` normally
@@ -8659,7 +6795,9 @@ export class Daemon {
           // from the hydrated set so the recovery turn is treated as a
           // legitimate first turn (spec/04 line 46: "starts fresh").
           this.hydratedFromDisk.delete(chatId);
-          this.endSessionMemory(chatId, 'the provider could not resume its session');
+          this.specialThread.retireSession(chatId, {
+            why: 'the provider could not resume its session',
+          });
         }
         // A LIMIT THE PROVIDER STATED, THAT NOBODY PARKED — auto-resume off, or
         // its retry budget spent. Patch renders its own structured account of
@@ -8825,7 +6963,7 @@ export class Daemon {
         // failure) to its parent the moment ITS OWN turn truly settles. Every
         // turn this chat ever runs passes through this one finally, so this is
         // the single hook, whatever branch above got it here.
-        this.maybeSettleDelegate(chatId);
+        this.delegates.onTurnSettled(chatId);
       }
     })();
     this.runs.set(chatId, run);
@@ -9785,7 +7923,7 @@ export class Daemon {
   private sendTurnBoundary(chatId: string, record: LogRecord): void {
     const boundary = turnBoundaryOf(chatId, record);
     if (!boundary) return;
-    if (this.chatState.get(chatId)?.subagent) return;
+    if (this.delegates.isDelegate(chatId)) return;
     this.opts.emit(boundary);
   }
 
@@ -9797,7 +7935,7 @@ export class Daemon {
    */
   private sendSideBranchEntry(chatId: string, record: LogRecord): void {
     if (record.rec.k !== 'event' || !this.opts.recordOnly) return;
-    if (this.chatState.get(chatId)?.subagent) return;
+    if (this.delegates.isDelegate(chatId)) return;
     const branch = this.opts.metaStore
       .read(chatId)
       ?.branches?.find((b) => b.branchId === record.branchId);
@@ -10086,73 +8224,6 @@ export class Daemon {
   }
 
   /**
-   * Update the Manager's live bounded-context window (from `host.settings`
-   * → `managerContextWindow`). Takes effect on the Manager's next turn.
-   */
-  setManagerContextWindow(window: number): void {
-    this.opts.managerContextWindow = window;
-  }
-
-  /** The Manager prompt (`managerPrompt`), appended to the Manager's turns from its next one. */
-  setManagerPrompt(prompt: string): void {
-    this.managerPrompt = prompt;
-  }
-
-  /**
-   * Point the Manager at a folder (spec/06 § Manager prompt and folder). Done
-   * now when the Manager is idle, else at the start of its next turn, so a
-   * running turn is never moved under itself.
-   */
-  setManagerFolder(folder: string): void {
-    this.wantedManagerFolder = folder;
-    const state = this.chatState.get(SPECIAL_THREAD_IDS.manager);
-    if (state && state.activity !== 'running' && state.activity !== 'awaiting-permission') {
-      this.applyManagerFolder();
-    }
-  }
-
-  /**
-   * Move the Manager to the wanted folder: its chat folder changes and its
-   * provider session is retired (a session belongs to its folder), with a
-   * divider saying so. A path that is not a folder on this host is refused
-   * in the Manager's record, and the folder stays as it was.
-   */
-  private applyManagerFolder(): void {
-    const chatId = SPECIAL_THREAD_IDS.manager;
-    const wanted = this.wantedManagerFolder;
-    const state = this.chatState.get(chatId);
-    if (wanted === undefined || !state || state.folder === wanted) return;
-    this.wantedManagerFolder = undefined;
-    const say = (content: string): void => this.events.notice(chatId, content);
-    let isFolder = false;
-    try {
-      isFolder = statSync(wanted).isDirectory();
-    } catch {
-      isFolder = false;
-    }
-    if (!isFolder) {
-      this.opts.logger.error({ folder: wanted }, 'manager: folder refused, not a folder here');
-      // Said once per path: the same setting arrives again at every restart.
-      if (this.opts.metaStore.read(chatId)?.folderRefused === wanted) return;
-      this.opts.metaStore.update(chatId, (m) => ({ ...m, folderRefused: wanted }));
-      const host = this.opts.hostName?.() ?? this.opts.hostId;
-      say(`Folder not changed: ${wanted} is not a folder on ${host}`);
-      return;
-    }
-    state.folder = wanted;
-    this.opts.metaStore.update(chatId, (m) => {
-      const { folderRefused: _refused, ...rest } = m;
-      void _refused;
-      return { ...rest, folder: wanted };
-    });
-    const hadSession = state.sessionId !== undefined;
-    this.retireSession(chatId);
-    say(`Folder changed · ${wanted}${hadSession ? ' · new session' : ''}`);
-    this.opts.logger.info({ folder: wanted }, 'manager: folder changed');
-    this.emitState(chatId);
-  }
-
-  /**
    * Say in the chat that this turn runs on a different account because the
    * last one ran out (spec/10 § Backend credentials). Emitted as a system line,
    * so it is logged and replayed like every other message.
@@ -10354,29 +8425,14 @@ export class Daemon {
   }
 
   /**
-   * A provider that takes no system prompt (an ACP agent) is never given the
-   * Manager prompt (spec/06 § Manager prompt and folder). Said in the Manager's thread
-   * once per session, not on every turn: the flag is cleared whenever the
-   * session is.
-   */
-  private noteManagerPromptNotApplied(chatId: string, model: string | undefined): void {
-    if (this.managerPrompt === undefined || this.managerPrompt.trim() === '') return;
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta || meta.managerPromptNoted === true) return;
-    this.opts.metaStore.update(chatId, (m) => ({ ...m, managerPromptNoted: true }));
-    const provider = providerDescriptor(providerForModel(model)).label;
-    this.events.notice(chatId, `Manager prompt not applied · ${provider} takes no system prompt`);
-  }
-
-  /**
    * What a turn appends to the system prompt: the patch-tools guidance, then
    * on the Manager's turns only the Manager prompt, and for a subagent its reply note.
    */
   private appendedPromptFor(chatId: string): { toolsPrompt?: string } {
     const parts = [
       this.harnessConfig.toolsPrompt,
-      chatId === SPECIAL_THREAD_IDS.manager ? this.managerPrompt : undefined,
-      this.opts.metaStore.read(chatId)?.subagent ? SUBAGENT_REPLY_INSTRUCTION : undefined,
+      this.specialThread.promptFor(chatId),
+      this.delegates.replyInstruction(chatId),
     ].filter((p): p is string => p !== undefined && p.trim() !== '');
     return parts.length > 0 ? { toolsPrompt: parts.join('\n\n') } : {};
   }
@@ -10390,15 +8446,6 @@ export class Daemon {
  * still whole and the cut can be made somewhere sensible.
  */
 const TURN_SUMMARY_MAX = 240;
-
-/** The most recent assistant message in the chat's rolling window, if any. */
-function lastAssistantMessage(state: ChatState): ChatMessageSnapshot | undefined {
-  for (let i = state.lastMessages.length - 1; i >= 0; i--) {
-    const msg = state.lastMessages[i];
-    if (msg?.role === 'assistant') return msg;
-  }
-  return undefined;
-}
 
 /**
  * An assistant's final message reduced to one line a notification can carry, or

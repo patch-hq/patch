@@ -169,7 +169,7 @@ describe('the Manager’s bounded context', () => {
     await turn(daemon, sdk, chatId);
     await turn(daemon, sdk, chatId);
     expect(sdk.lastOptions()?.resumeSessionId).toBe('native');
-    daemon.setManagerContextWindow(2);
+    daemon.specialThread.setContextWindow(2);
     await turn(daemon, sdk, chatId);
     expect(sdk.lastOptions()?.resumeSessionId).toBeUndefined();
   });

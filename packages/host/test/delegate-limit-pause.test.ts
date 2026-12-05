@@ -61,7 +61,7 @@ describe.each([true, false])(
       });
       daemon.setLimitBehaviour(autoResume ? 'other_account' : 'switch_provider');
       const parentChatId = await daemon.spawnChat({ folder });
-      const { id } = await daemon.createDelegate({ parentChatId, prompt: 'work' });
+      const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
 
       const fromAgent = () =>
         events.filter(
@@ -77,7 +77,7 @@ describe.each([true, false])(
       expect(msg).toContain('Work');
       // Told in the account's zone (London in this suite), zone named.
       expect(msg).toMatch(/resumes automatically at .*\d\d:\d\d (GMT|BST)/);
-      expect(daemon.listDelegates(parentChatId)).toEqual([
+      expect(daemon.delegates.list(parentChatId)).toEqual([
         expect.objectContaining({ id, status: 'running' }),
       ]);
       expect(fromAgent()).toHaveLength(1);

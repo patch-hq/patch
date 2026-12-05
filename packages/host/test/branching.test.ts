@@ -137,7 +137,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
     const rootBranchId = lastBranches(events).branches[0]!.branchId;
 
     events.length = 0;
-    await daemon.switchBranch(chatId, rootBranchId);
+    await daemon.branches.switchTo(chatId, rootBranchId);
 
     expect(lastBranches(events).activeBranchId).toBe(rootBranchId);
     expect(metaStore.read(chatId)!.sessionId).toBe(rootSessionId);
@@ -193,7 +193,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'only question', localId: 'l1' });
 
-    const graph = daemon.branchesEvent(chatId);
+    const graph = daemon.branches.event(chatId);
     expect(graph!.branches).toHaveLength(1);
     expect(graph!.branches[0]!.parentBranchId).toBeNull();
     expect(graph!.activeBranchId).toBe(graph!.branches[0]!.branchId);
@@ -251,7 +251,7 @@ describe('spec/04 § Branching — NO FALLBACK on a bad fork/switch', () => {
     const sessionBefore = metaStore.read(chatId)!.sessionId;
 
     events.length = 0;
-    await daemon.switchBranch(chatId, 'branch-that-does-not-exist');
+    await daemon.branches.switchTo(chatId, 'branch-that-does-not-exist');
 
     const err = events.find((e) => e.type === 'chat.error');
     expect(err).toBeDefined();

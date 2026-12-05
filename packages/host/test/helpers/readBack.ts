@@ -8,11 +8,14 @@ import { trackFilter, type WireEvent } from '@patch/wire';
 import type { Daemon } from '../../src/chatRunner.js';
 
 export function readBack(
-  daemon: Pick<Daemon, 'recordForImport' | 'branchesEvent'>,
+  daemon: {
+    recordForImport: Daemon['recordForImport'];
+    branches: Pick<Daemon['branches'], 'event'>;
+  },
   chatId: string,
   o: { branchId?: string; fromSeq?: number } = {},
 ): WireEvent[] {
-  const graph = daemon.branchesEvent(chatId);
+  const graph = daemon.branches.event(chatId);
   const target = o.branchId ?? graph.activeBranchId;
   const inTrack = trackFilter(graph.branches, target);
   const root = graph.branches.find((b) => b.parentBranchId === null)?.branchId ?? target;

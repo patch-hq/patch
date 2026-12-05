@@ -5397,9 +5397,9 @@ describe('handleServerEvent', () => {
 
   // spec/14 § Side threads panel — "Send back to chat" button, the
   // surface-triggered counterpart of the agent's own `patch_send_back` tool.
-  it('chat.send_back_request is routed to daemon.sendBackToParent', async () => {
+  it('chat.send_back_request is routed to daemon.branches.sendBackToParent', async () => {
     const { daemon } = makeHost();
-    const spy = vi.spyOn(daemon, 'sendBackToParent').mockResolvedValue({ ok: true });
+    const spy = vi.spyOn(daemon.branches, 'sendBackToParent').mockResolvedValue({ ok: true });
     const { sender, sent } = captureSender();
     await handleServerEvent(
       { type: 'chat.send_back_request', chatId: 'c-sb', branchId: 'c-sb-b1' },
@@ -5413,7 +5413,7 @@ describe('handleServerEvent', () => {
 
   it('chat.send_back_request emits chat.error on refusal, naming why', async () => {
     const { daemon } = makeHost();
-    vi.spyOn(daemon, 'sendBackToParent').mockResolvedValue({
+    vi.spyOn(daemon.branches, 'sendBackToParent').mockResolvedValue({
       ok: false,
       error: 'this branch has already sent back to its parent',
     });
@@ -5685,7 +5685,9 @@ describe('handleServerEvent', () => {
 
   it('a failed finished-chats delivery reports a manager.finished_result error, not a chat.error for a chat that does not exist', async () => {
     const { daemon } = makeHost();
-    vi.spyOn(daemon, 'deliverFinishedChats').mockRejectedValue(new Error('history relay down'));
+    vi.spyOn(daemon.specialThread, 'deliverFinished').mockRejectedValue(
+      new Error('history relay down'),
+    );
     const { sender, sent } = captureSender();
     await handleServerEvent(
       {

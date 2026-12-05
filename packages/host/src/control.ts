@@ -2323,7 +2323,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
     const { chatId, branchId } = parsed.data;
     try {
-      const result = await opts.daemon!.sendBackToParent(chatId, branchId);
+      const result = await opts.daemon!.branches.sendBackToParent(chatId, branchId);
       toolLog({
         tool: 'patch_send_back',
         callerChatId: chatId,
@@ -2926,7 +2926,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // the parent as a turn instead of being resolved into a dead socket.
   const abandonDelegateWaitOnClose = (reply: FastifyReply, id: string): void => {
     reply.raw.once('close', () => {
-      if (!reply.raw.writableFinished) opts.daemon!.abandonDelegateWait(id);
+      if (!reply.raw.writableFinished) opts.daemon!.delegates.abandonWait(id);
     });
   };
 
@@ -2939,7 +2939,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, prompt, title, model, folder, account, disallowedTools, wait } = parsed.data;
-    if (opts.daemon!.isSubagent(chatId)) {
+    if (opts.daemon!.delegates.isDelegate(chatId)) {
       return reply.code(403).send({
         error: 'forbidden',
         message: 'An agent cannot start agents or chats; only a chat the user is in can.',
@@ -2974,7 +2974,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       }
     }
     try {
-      const { id, label, result } = await opts.daemon!.createDelegate({
+      const { id, label, result } = await opts.daemon!.delegates.create({
         parentChatId: chatId,
         prompt,
         ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
@@ -3020,7 +3020,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
     const { chatId, id, message, wait } = parsed.data;
     try {
-      const { result } = await opts.daemon!.sendToDelegate({
+      const { result } = await opts.daemon!.delegates.send({
         parentChatId: chatId,
         id,
         message,
@@ -3046,7 +3046,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
-    const delegates = opts.daemon!.listDelegates(parsed.data.chatId);
+    const delegates = opts.daemon!.delegates.list(parsed.data.chatId);
     return { delegates };
   });
 
@@ -3057,7 +3057,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
-    const stopped = await opts.daemon!.stopDelegate(parsed.data.chatId, parsed.data.id);
+    const stopped = await opts.daemon!.delegates.stop(parsed.data.chatId, parsed.data.id);
     return { ok: true, stopped };
   });
 
@@ -3081,7 +3081,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       goal,
       hidden,
     } = parsed.data;
-    if (callerChatId !== undefined && opts.daemon!.isSubagent(callerChatId)) {
+    if (callerChatId !== undefined && opts.daemon!.delegates.isDelegate(callerChatId)) {
       return reply.code(403).send({
         error: 'forbidden',
         message: 'An agent cannot start agents or chats; only a chat the user is in can.',

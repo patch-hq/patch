@@ -1,6 +1,6 @@
 // Scheduled special-thread session rotation (spec/06 § Session rotation).
 //
-// Deterministic here, the actual rotation mechanics (`rotateThread`) live on
+// Deterministic here, the actual rotation mechanics (`SpecialThread.rotate`) live on
 // the host — same split as the Manager watch loop: the server is the one
 // component that always runs regardless of which surface is open, so it owns
 // the clock; the host owns the session it's rotating.

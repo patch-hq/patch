@@ -1,6 +1,6 @@
 // Finished chats → the Manager (spec/06 § Finished chats), the server half:
 // which chats count as finished and when a delivery is due. The turn itself
-// is the home host's (`ChatRunner.deliverFinishedChats`, tested there).
+// is the home host's (`SpecialThread.deliverFinished`, tested there).
 
 import { describe, test, expect, beforeEach } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

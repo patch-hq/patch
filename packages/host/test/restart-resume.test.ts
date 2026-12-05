@@ -629,7 +629,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
     const parentId = await chatWithHistory(first.daemon, folder, g1);
-    await first.daemon.createDelegate({ parentChatId: parentId, prompt: 'do it' });
+    await first.daemon.delegates.create({ parentChatId: parentId, prompt: 'do it' });
     await tick();
 
     const g2 = gatedBackend();

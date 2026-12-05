@@ -214,7 +214,7 @@ describe('a hidden chat never archives itself, including with a subagent running
   it('stays active (and keeps the subagent running) when its own turn settles first', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, hidden: true });
-    const { id: delegateId } = await daemon.createDelegate({
+    const { id: delegateId } = await daemon.delegates.create({
       parentChatId: chatId,
       prompt: 'hang',
     });

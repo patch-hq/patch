@@ -350,7 +350,7 @@ describe('agents cannot start agents', () => {
   it('refuses patch_spawn and patch_delegate from a subagent, allows them from an ordinary chat', async () => {
     const { daemon, jobs, folder } = setup();
     const parent = await daemon.spawnChat({ folder, prompt: 'hi' });
-    const { id: sub } = await daemon.createDelegate({ parentChatId: parent, prompt: 'work' });
+    const { id: sub } = await daemon.delegates.create({ parentChatId: parent, prompt: 'work' });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const spawn = await app.inject({
