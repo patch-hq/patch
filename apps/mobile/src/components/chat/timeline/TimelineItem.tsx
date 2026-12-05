@@ -5,6 +5,7 @@ import { ArtifactCard } from './ArtifactCard';
 import type { ChatEventEntry, VoiceHandoffView } from '../../../stores/chatStore';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import {
+  AutomatedTurnItem,
   CutOffLine,
   HandoffRow,
   HostWasOfflineLine,
@@ -74,6 +75,9 @@ export const TimelineItem = React.memo(function TimelineItem({
     // Another chat's `patch_send_to` landing here: "From <chat>", opening it.
     const send = parseChatSend(entry.content ?? '');
     if (send) return <FromChatCard send={send} />;
+    // A turn Patch started itself (watch update, wake, todo, job, hook, goal) is system furniture, not the user's words.
+    if (entry.origin === 'machine' || entry.jobTrigger || entry.hookTrigger || entry.goalTrigger)
+      return <AutomatedTurnItem entry={entry} />;
   }
   // spec/15 § Chat detail — hand-off rows: what the call's voice agent asked the
   // chat's agent, with its answer inside.
