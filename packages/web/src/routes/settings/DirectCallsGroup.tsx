@@ -244,6 +244,7 @@ export function DirectCallReplyRow(): JSX.Element {
     <PromptRow
       id="voice-direct-call-reply"
       title="How the agent answers on a call"
+      sub="Added to each thing you say on the call, before the chat's agent reads it."
       defaultText={DEFAULT_VOICE_DIRECT_CALL_REPLY}
       current={current}
       onSave={(text) => patchShared('call answers', { voiceDirectCallReply: text })}

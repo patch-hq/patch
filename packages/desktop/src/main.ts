@@ -127,7 +127,7 @@ import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
 import { createFileLogger, ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
-import { initUiLog } from './ui-activity-log';
+import { initUiLog, uiLog } from './ui-activity-log';
 import { attachUiActivityLog } from './ui-activity-hooks';
 import {
   buildNotificationExtras,
@@ -2188,6 +2188,10 @@ function setupAutoUpdater(): void {
     requestMeetingPermission(kind, meetingPermissionDeps),
   );
   ipcMain.on('patch:system-audio:stop', () => systemAudio.stop());
+  // What a call's audio ran on (microphone, output, processing), for tracing a call that misbehaved.
+  ipcMain.on('patch:call-audio', (_e, detail: unknown) => {
+    if (typeof detail === 'string') uiLog('call-audio', detail.slice(0, 600));
+  });
   // Meeting mode, opt-in: raw lanes saved to userData/meeting-recordings/<time>/
   // so the system-audio level and the echo canceller can be checked.
   let recorder: MeetingRecorder | null = null;

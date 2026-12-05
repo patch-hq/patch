@@ -186,6 +186,8 @@ export class CascadeSession implements VoiceSessionLike {
   private replySamples = 0;
   private utteranceEndedAt = 0;
   private firstAudioLogged = false;
+  /** What the mic carried while a reply could be heard: why a barge-in did or did not happen. */
+  private overReply: { ms: number; peak: number; maxProb: number; voicedMs: number } | null = null;
   // --- cost ---
   private tokens: EngineTokens = ZERO_TOKENS;
   private sttRequests = 0;
@@ -438,6 +440,7 @@ export class CascadeSession implements VoiceSessionLike {
     const ms = (frame.length / 16000) * 1000;
     const r = await this.vad.feed(frame, ms);
     if (r.event !== null) this.vadEvents += 1;
+    this.noteMicOverReply(frame, ms, r.prob);
     if (r.event === 'utterance_start') {
       if (this.inSpeech) {
         // Speech resumed inside a pause: the same utterance.
@@ -470,6 +473,50 @@ export class CascadeSession implements VoiceSessionLike {
     if (this.pausedMs !== null) await this.maybeEndUtterance();
   }
 
+  /** Whether anything of a reply can still be heard on the surface. */
+  private replyAudible(): boolean {
+    return (
+      this.phase === 'responding' ||
+      this.reply?.playing() === true ||
+      this.lastReply?.playing() === true
+    );
+  }
+
+  /**
+   * Tracks the mic while a reply can be heard, and logs it once the reply stops: the loudest the
+   * mic got and the VAD's highest speech probability. A reply the user could not cut off shows
+   * here whether their voice reached the host quietly, or not at all.
+   */
+  private noteMicOverReply(frame: Int16Array, ms: number, prob: number): void {
+    if (!this.replyAudible()) {
+      this.flushMicOverReply('ended');
+      return;
+    }
+    let peak = 0;
+    for (let i = 0; i < frame.length; i++) {
+      const v = Math.abs(frame[i]!);
+      if (v > peak) peak = v;
+    }
+    const o = (this.overReply ??= { ms: 0, peak: 0, maxProb: 0, voicedMs: 0 });
+    o.ms += ms;
+    if (peak > o.peak) o.peak = peak;
+    if (prob > o.maxProb) o.maxProb = prob;
+    if (prob >= SPEECH_PROB) o.voicedMs += ms;
+  }
+
+  private flushMicOverReply(how: 'ended' | 'cut' | 'closed'): void {
+    const o = this.overReply;
+    if (o === null) return;
+    this.overReply = null;
+    this.log('mic over reply', {
+      how,
+      ms: Math.round(o.ms),
+      micPeakDbfs: o.peak === 0 ? null : Math.round(20 * Math.log10(o.peak / 32768) * 10) / 10,
+      maxSpeechProb: Math.round(o.maxProb * 100) / 100,
+      voicedMs: Math.round(o.voicedMs),
+    });
+  }
+
   /** The user starts speaking: if the voice is mid-reply, that is a barge-in. */
   private beginUtterance(): void {
     this.inSpeech = true;
@@ -482,7 +529,8 @@ export class CascadeSession implements VoiceSessionLike {
     this.lastPartial = '';
     this.userTurn?.finish();
     this.userTurn = undefined;
-    if (this.phase === 'responding' || this.reply?.playing() || this.lastReply?.playing()) {
+    if (this.replyAudible()) {
+      this.flushMicOverReply('cut');
       this.bargeIn();
     }
     if (this.state !== 'transcribing') this.setState('transcribing');
@@ -953,6 +1001,7 @@ export class CascadeSession implements VoiceSessionLike {
     this.reply?.flush();
     this.lastReply?.flush();
     await this.chain.catch(() => undefined);
+    this.flushMicOverReply('closed');
     await this.vad.close().catch(() => undefined);
     this.log('closing', { reason });
   }
