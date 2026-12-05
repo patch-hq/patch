@@ -504,6 +504,32 @@ describe('maybeEvaluateGoal — deferred while patch_watch is running', () => {
   }, 8000);
 });
 
+describe('maybeEvaluateGoal — deferred while a one-shot wake is armed', () => {
+  it('waits for a pending one-shot wake, but a looping wake does not hold the judge', async () => {
+    const evaluateGoal = vi.fn(
+      async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
+    );
+    const { daemon, folder } = setup(evaluateGoal, { goalWatchPollMs: 5_000 });
+    const oneShot = await daemon.spawnChat({ folder });
+    const looping = await daemon.spawnChat({ folder });
+    await tick();
+    await daemon.setGoal(oneShot, 'Do the thing');
+    await daemon.setGoal(looping, 'Do the thing');
+    daemon.scheduleWake(oneShot, { in: '1h', message: 'check back' });
+    daemon.scheduleWake(looping, { in: '1h', every: '1h', message: 'check back' });
+
+    await daemon.sendInput({ chatId: oneShot, message: 'go', localId: 'u1' });
+    await daemon.sendInput({ chatId: looping, message: 'go', localId: 'u2' });
+    await tick(80);
+
+    expect(evaluateGoal).toHaveBeenCalledTimes(1);
+    expect(daemon.chatState.get(oneShot)?.goal).toBe('Do the thing');
+    expect(daemon.chatState.get(oneShot)?.goalEvalAwaitingWatches).toBe(true);
+    expect(daemon.chatState.get(looping)?.goal).toBeNull();
+    daemon.shutdown();
+  });
+});
+
 describe('maybeEvaluateGoal — deferred on a watch across a host restart', () => {
   it('re-arms the deferral poll on boot so the goal is judged once the watch finishes', async () => {
     const evaluateGoal = vi.fn(

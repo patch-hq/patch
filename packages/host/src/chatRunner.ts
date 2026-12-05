@@ -2844,9 +2844,9 @@ export class Daemon {
         }
         await Promise.race([
           admitted,
-          (settled ?? Promise.resolve()).catch((err: unknown) => {
-            this.opts.logger.error({ err, chatId: head.chatId }, 'resume: turn failed to start');
-          }),
+          (settled ?? Promise.resolve()).catch((err: unknown) =>
+            this.events.backgroundFailure(head.chatId, 'resume: turn failed to start', err),
+          ),
         ]);
         clearTimeout(timer);
         this.resumeAdmits.delete(head.chatId);
@@ -4579,9 +4579,9 @@ export class Daemon {
       // chat.error rather than rejecting spawnChat (the chat exists either way).
       // Routed through the pump so input arriving DURING the spawn turn queues
       // behind it instead of hitting the "already running" guard (spec/04).
-      void this.runTurnsFrom(chatId, req.prompt).catch((err: unknown) => {
-        this.opts.logger.error({ chatId, err }, 'spawn-prompt run failed');
-      });
+      void this.runTurnsFrom(chatId, req.prompt).catch((err: unknown) =>
+        this.events.backgroundFailure(chatId, 'spawn-prompt run failed', err),
+      );
     }
 
     return chatId;
@@ -4899,9 +4899,9 @@ export class Daemon {
       message: 'You were paused. Carry on from where you stopped.',
       localId: randomUUID(),
       origin: 'machine',
-    }).catch((err: unknown) => {
-      this.opts.logger.error({ chatId: id, err }, 'patch_delegate: resume failed');
-    });
+    }).catch((err: unknown) =>
+      this.events.backgroundFailure(id, 'patch_delegate: resume failed', err),
+    );
     return true;
   }
 
@@ -5122,9 +5122,9 @@ export class Daemon {
       message,
       localId: randomUUID(),
       origin: 'machine',
-    }).catch((err: unknown) => {
-      this.opts.logger.error({ parentChatId, err }, 'patch_delegate: delivery to parent failed');
-    });
+    }).catch((err: unknown) =>
+      this.events.backgroundFailure(parentChatId, 'patch_delegate: delivery to parent failed', err),
+    );
   }
 
   /** When the subagent's current run began, and whether it is a follow-up wake. Live statuses only. */
@@ -5206,23 +5206,37 @@ export class Daemon {
 
   /** Pin/unpin a chat. Persists + emits chat.state. */
   async setPinned(chatId: string, pinned: boolean): Promise<void> {
+    this.changeChat(chatId, (state, now) => {
+      if (state.pinned === pinned) return null;
+      state.pinned = pinned;
+      state.pinnedAt = pinned ? now : null;
+      return { pinned, pinnedAt: pinned ? now : null };
+    });
+  }
+
+  /**
+   * Change one fact of a chat. `change` edits the state and returns the meta
+   * fields to persist, or null when nothing changed; either way surfaces get the
+   * stored state. Moving between sections is not activity, so it leaves
+   * `updatedAt` alone (`touch: false`).
+   */
+  private changeChat(
+    chatId: string,
+    change: (state: ChatState, now: number) => Partial<ChatMeta> | null,
+    o: { touch?: boolean } = {},
+  ): void {
     const state = this.chatState.get(chatId);
     if (!state) throw new ChatNotFoundError(chatId);
-    if (state.pinned === pinned) {
-      // Idempotent — re-emit so surfaces converge on stored state.
-      this.emitState(chatId);
-      return;
-    }
     const now = this.opts.now();
-    state.pinned = pinned;
-    state.pinnedAt = pinned ? now : null;
-    state.lastUpdated = now;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      pinned,
-      pinnedAt: pinned ? now : null,
-      updatedAt: now,
-    }));
+    const patch = change(state, now);
+    if (patch !== null) {
+      if (o.touch !== false) state.lastUpdated = now;
+      this.opts.metaStore.update(chatId, (m) => ({
+        ...m,
+        ...patch,
+        updatedAt: o.touch === false ? m.updatedAt : now,
+      }));
+    }
     this.emitState(chatId);
   }
 
@@ -5516,21 +5530,16 @@ export class Daemon {
    * overwritten by the summariser, which only runs while the name is null.
    */
   async setName(chatId: string, name: string | null): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    if (!this.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
     if (isReservedSpecialThread(chatId)) {
       throw new Error(`setName: ${chatId} is a special thread and cannot be renamed`);
     }
     const trimmed = name === null || name.trim() === '' ? null : name.trim();
-    if (state.name === trimmed) {
-      this.emitState(chatId);
-      return;
-    }
-    const now = this.opts.now();
-    state.name = trimmed;
-    state.lastUpdated = now;
-    this.opts.metaStore.update(chatId, (m) => ({ ...m, name: trimmed, updatedAt: now }));
-    this.emitState(chatId);
+    this.changeChat(chatId, (state) => {
+      if (state.name === trimmed) return null;
+      state.name = trimmed;
+      return { name: trimmed };
+    });
   }
 
   /**
@@ -5543,27 +5552,16 @@ export class Daemon {
     reminder: string | null,
     every: ReminderEvery | null = null,
   ): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
     // A cleared reminder has no cadence; a cadence with no text is a caller bug.
     const cadence = reminder === null ? null : every;
-    if (state.reminder === reminder && sameEvery(state.reminderEvery, cadence)) {
-      this.emitState(chatId);
-      return;
-    }
-    const now = this.opts.now();
-    state.reminder = reminder;
-    state.reminderEvery = cadence;
-    state.reminderTurnsSince = 0;
-    state.reminderLastAt = now;
-    state.lastUpdated = now;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      reminder,
-      reminderEvery: cadence,
-      updatedAt: now,
-    }));
-    this.emitState(chatId);
+    this.changeChat(chatId, (state, now) => {
+      if (state.reminder === reminder && sameEvery(state.reminderEvery, cadence)) return null;
+      state.reminder = reminder;
+      state.reminderEvery = cadence;
+      state.reminderTurnsSince = 0;
+      state.reminderLastAt = now;
+      return { reminder, reminderEvery: cadence };
+    });
   }
 
   /** Archive/unarchive a chat. Persists + emits chat.state. */
@@ -5699,9 +5697,9 @@ export class Daemon {
     void this.setSnoozed(chatId, restore.until, {
       setId: restore.setId,
       ...(restore.waitForSet ? { waitForSet: true } : {}),
-    }).catch((err) => {
-      this.opts.logger.warn({ chatId, err }, 'could not return the chat to its snooze');
-    });
+    }).catch((err: unknown) =>
+      this.events.backgroundFailure(chatId, 'could not return the chat to its snooze', err),
+    );
   }
 
   /** The snooze a `patch_ask_human` ended, if it is still worth going back to. */
@@ -5741,9 +5739,9 @@ export class Daemon {
           localId: randomUUID(),
           origin: 'machine',
           goalTrigger: { reason },
-        }).catch((err) => {
-          this.opts.logger.warn({ chatId, err }, 'goal timed hold: resume failed to send');
-        });
+        }).catch((err: unknown) =>
+          this.events.backgroundFailure(chatId, 'goal timed hold: resume failed to send', err),
+        );
       });
     }
     this.emitState(chatId);
@@ -5891,27 +5889,24 @@ export class Daemon {
       );
     }
     this.rehideOnExpiry.delete(chatId);
-    if (state.hidden === hidden) {
-      this.emitState(chatId);
-      return;
-    }
-    state.hidden = hidden;
-    this.bumpForSectionMove(state);
-    // spec/04 § Hidden — the agent is told on its next turn. Undoing a change
-    // the agent was never told about cancels it instead of announcing a no-op.
-    const notice = hidden ? 'hidden' : 'shown';
-    state.hiddenNotice =
-      state.hiddenNotice !== null && state.hiddenNotice !== notice ? null : notice;
-    // Like snooze, moving between sections is not activity: `updatedAt` stays
-    // as it was, so the chat keeps its place by recency. `lastUpdated` moves
-    // only so a surface can tell this state from an older roster snapshot.
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      hidden,
-      hiddenByUser: hidden && opts.byUser === true ? true : undefined,
-      updatedAt: m.updatedAt,
-    }));
-    this.emitState(chatId);
+    // Like snooze, moving between sections is not activity: `updatedAt` stays as
+    // it was, and `lastUpdated` moves only so a surface can tell this state from
+    // an older roster snapshot.
+    this.changeChat(
+      chatId,
+      () => {
+        if (state.hidden === hidden) return null;
+        state.hidden = hidden;
+        this.bumpForSectionMove(state);
+        // spec/04 § Hidden — the agent is told on its next turn. Undoing a change
+        // the agent was never told about cancels it instead of announcing a no-op.
+        const notice = hidden ? 'hidden' : 'shown';
+        state.hiddenNotice =
+          state.hiddenNotice !== null && state.hiddenNotice !== notice ? null : notice;
+        return { hidden, hiddenByUser: hidden && opts.byUser === true ? true : undefined };
+      },
+      { touch: false },
+    );
   }
 
   /** True while a `patch_delegate` subagent of `parentChatId` has not yet finished. */
@@ -5944,23 +5939,15 @@ export class Daemon {
    * just greyed out with its composer inactive.
    */
   async setDisabled(chatId: string, disabled: boolean): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    if (!this.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
     if (!isReservedSpecialThread(chatId)) {
       throw new Error(`setDisabled: ${chatId} is not a special thread`);
     }
-    if (state.disabled === disabled) {
-      this.emitState(chatId);
-      return;
-    }
-    state.disabled = disabled;
-    state.lastUpdated = this.opts.now();
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      disabled,
-      updatedAt: this.opts.now(),
-    }));
-    this.emitState(chatId);
+    this.changeChat(chatId, (state) => {
+      if (state.disabled === disabled) return null;
+      state.disabled = disabled;
+      return { disabled };
+    });
   }
 
   /**
@@ -8258,9 +8245,9 @@ export class Daemon {
       message: `Stopped: the agent ran the same failing ${loop.tool} call ${loop.count} times (${loop.summary})`,
       priority: 'urgent',
     });
-    void this.stopChat(chatId, 'other').catch((err: unknown) => {
-      this.opts.logger.error({ err, chatId }, 'stopping a repeating chat failed');
-    });
+    void this.stopChat(chatId, 'other').catch((err: unknown) =>
+      this.events.backgroundFailure(chatId, 'stopping a repeating chat failed', err),
+    );
   }
 
   /**
@@ -12212,9 +12199,9 @@ export class Daemon {
       'report',
       `Goal is not being checked: the goal judge failed ${n} turns running (${why}). The chat may stop without meeting its goal.`,
       { keepSnoozed: true },
-    ).catch((err) => {
-      this.opts.logger.warn({ chatId, err }, 'goal judge failure: declareStatus failed');
-    });
+    ).catch((err: unknown) =>
+      this.events.backgroundFailure(chatId, 'goal judge failure: declareStatus failed', err),
+    );
   }
 
   /**
@@ -12361,9 +12348,9 @@ export class Daemon {
           'report',
           `Goal check-in: off track. ${result.onTrackReason}`,
           { keepSnoozed: true },
-        ).catch((err) => {
-          this.opts.logger.warn({ chatId, err }, 'goal check-in: declareStatus failed');
-        });
+        ).catch((err: unknown) =>
+          this.events.backgroundFailure(chatId, 'goal check-in: declareStatus failed', err),
+        );
       }
     }
 
@@ -12393,9 +12380,8 @@ export class Daemon {
       state.goalProgress = { ...state.goalProgress, waitingOnUser: true };
       this.emitState(chatId);
       void this.declareStatus(chatId, 'question', `Goal waiting on you: ${result.reason}`).catch(
-        (err) => {
-          this.opts.logger.warn({ chatId, err }, 'goal waiting on user: declareStatus failed');
-        },
+        (err: unknown) =>
+          this.events.backgroundFailure(chatId, 'goal waiting on user: declareStatus failed', err),
       );
       return;
     }
@@ -12411,9 +12397,9 @@ export class Daemon {
           chatId,
           'report',
           `Goal deadlocked: the agent declined ${this.goalRefusalLimit} times running. ${result.reason}`,
-        ).catch((err) => {
-          this.opts.logger.warn({ chatId, err }, 'goal deadlock guard: declareStatus failed');
-        });
+        ).catch((err: unknown) =>
+          this.events.backgroundFailure(chatId, 'goal deadlock guard: declareStatus failed', err),
+        );
         // Needs the user: the one case besides met/impossible that ends a goal chat's snooze.
         this.wakeFromSnooze(chatId);
         this.opts.logger.warn(
@@ -12440,9 +12426,9 @@ export class Daemon {
         // a hidden/job chat stays hidden.
         origin: 'machine',
         goalTrigger: { reason: result.reason },
-      }).catch((err) => {
-        this.opts.logger.warn({ chatId, err }, 'goal not-met resubmit failed to send');
-      });
+      }).catch((err: unknown) =>
+        this.events.backgroundFailure(chatId, 'goal not-met resubmit failed to send', err),
+      );
       return;
     }
 
@@ -12499,9 +12485,8 @@ export class Daemon {
           ? ` The ${unstarted} goal${unstarted === 1 ? '' : 's'} queued after it ${unstarted === 1 ? 'was' : 'were'} not started.`
           : '';
       void this.declareStatus(chatId, 'report', `Goal impossible: ${result.reason}${tail}`).catch(
-        (err) => {
-          this.opts.logger.warn({ chatId, err }, 'goal impossible: declareStatus failed');
-        },
+        (err: unknown) =>
+          this.events.backgroundFailure(chatId, 'goal impossible: declareStatus failed', err),
       );
     }
     // 'met' with nothing queued needs nothing further — the ordinary
@@ -12517,9 +12502,9 @@ export class Daemon {
         localId: randomUUID(),
         origin: 'machine',
         goalTrigger: { reason: 'Previous goal met. Starting the next goal in the sequence.' },
-      }).catch((err) => {
-        this.opts.logger.warn({ chatId, err }, 'goal sequence: next goal failed to send');
-      });
+      }).catch((err: unknown) =>
+        this.events.backgroundFailure(chatId, 'goal sequence: next goal failed to send', err),
+      );
     }
   }
 
@@ -12619,12 +12604,9 @@ export class Daemon {
       // `report` is persisted, un-hides/un-archives the chat, and emits —
       // the same "needs attention" claim the agent's own `patch_surface`
       // makes, just made by the host on a hook's behalf this time.
-      void this.declareStatus(event.chatId, 'report', summary).catch((err) => {
-        this.opts.logger.warn(
-          { chatId: event.chatId, err },
-          'hook loop guard: declareStatus failed',
-        );
-      });
+      void this.declareStatus(event.chatId, 'report', summary).catch((err: unknown) =>
+        this.events.backgroundFailure(event.chatId, 'hook loop guard: declareStatus failed', err),
+      );
       this.opts.logger.warn(
         { chatId: event.chatId, limit: HOOK_BLOCK_LOOP_LIMIT },
         'agent_response hook block loop guard tripped; chat surfaced instead of resubmitted',
@@ -12646,9 +12628,9 @@ export class Daemon {
       // spec/14 § Agent-response hooks — same quiet furniture treatment as a
       // job trigger turn, not a user bubble.
       hookTrigger: { hooks: blocking.map((b) => ({ hookId: b.hookId, hookName: b.hookName })) },
-    }).catch((err) => {
-      this.opts.logger.warn({ chatId: event.chatId, err }, 'hook block resubmit failed to send');
-    });
+    }).catch((err: unknown) =>
+      this.events.backgroundFailure(event.chatId, 'hook block resubmit failed to send', err),
+    );
   }
 
   /**
@@ -13515,23 +13497,25 @@ export class Daemon {
     // the time this returns — the `chat.state` the caller emits next already
     // carries them.
     if (state.status === 'archived') {
-      void this.setArchived(chatId, false).catch((err: unknown) => {
-        this.opts.logger.error(
-          { chatId, err },
+      void this.setArchived(chatId, false).catch((err: unknown) =>
+        this.events.backgroundFailure(
+          chatId,
           'failed to unarchive a chat that is awaiting permission',
-        );
-      });
+          err,
+        ),
+      );
     }
     // A hidden run that blocks on the user comes into the list (spec/04 §
     // Hidden) — the case `startHidden` jobs need, since nobody looks in Hidden
     // for a question.
     if (unhide && state.hidden) {
-      void this.setHidden(chatId, false).catch((err: unknown) => {
-        this.opts.logger.error(
-          { chatId, err },
+      void this.setHidden(chatId, false).catch((err: unknown) =>
+        this.events.backgroundFailure(
+          chatId,
           'failed to unhide a chat that is awaiting permission',
-        );
-      });
+          err,
+        ),
+      );
       if (expires) this.rehideOnExpiry.add(chatId);
     }
   }
@@ -13729,9 +13713,9 @@ export class Daemon {
       this.rehideOnExpiry.delete(chatId);
       return;
     }
-    void this.setHidden(chatId, true).catch((err: unknown) => {
-      this.opts.logger.error({ chatId, err }, 'failed to re-hide a chat whose prompt expired');
-    });
+    void this.setHidden(chatId, true).catch((err: unknown) =>
+      this.events.backgroundFailure(chatId, 'failed to re-hide a chat whose prompt expired', err),
+    );
   }
 
   /**
@@ -15931,12 +15915,13 @@ export class Daemon {
     this.opts.metaStore.update(chatId, (m) => ({ ...m, permissionMode: mode }));
     this.emitState(chatId);
     // The running process keeps the mode its turn started with unless told.
-    void setLiveRunPermissionMode(chatId, mode).catch((err: unknown) => {
-      this.opts.logger.error(
-        { err, chatId, mode },
+    void setLiveRunPermissionMode(chatId, mode).catch((err: unknown) =>
+      this.events.backgroundFailure(
+        chatId,
         'could not move the running turn to the new permission mode',
-      );
-    });
+        err,
+      ),
+    );
     // Re-picking the mode a chat is already on changes nothing, so it marks
     // nothing — the line records where the conversation changed, not where the
     // menu was opened.
