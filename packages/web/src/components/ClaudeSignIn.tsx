@@ -12,7 +12,7 @@ import { api } from '../api/rest.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { problemText } from '../routes/settings/sharedWrite.js';
 import { SignInTrouble } from './SignInTrouble.js';
-import { noteSignInStarted } from '../lib/signInRaise.js';
+import { noteSignInStarted } from '../lib/signInConfirm.js';
 
 type Phase =
   | { kind: 'idle' }
