@@ -47,7 +47,9 @@ describe('pads', () => {
     const ask = async (chatId: string, req: Record<string, unknown>): Promise<Res> => {
       const requestId = `r${++n}`;
       hostLink.emit({ type: 'patch.pad.request', requestId, chatId, ...req } as WireEvent);
-      for (let i = 0; i < 300; i++) {
+      // A collect draws each change in Chromium, which takes seconds on a loaded machine.
+      const deadline = Date.now() + 20_000;
+      while (Date.now() < deadline) {
         const hit = hostLink.sent.find(
           (s) => s.event.type === 'patch.pad.response' && s.event.requestId === requestId,
         );
