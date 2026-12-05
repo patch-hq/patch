@@ -470,6 +470,17 @@ The Chats header carries a bell beside Search, the phone's door onto the agent-n
 - Presence rule: phone push suppressed if any surface has a heartbeat in the last 30s, unless `priority: 'silent'` or a call ring (`09-notifications.md` § push). `urgent` is suppressed like `normal`; it differs only in its sound, played by the `patch_urgent_alert` channel.
 - A batch check-in notification (§ Batch view, `09-notifications.md` § Batch check-in) carries `kind: 'batch'` instead of a `chatId`, and a tap lands on the `Batch` tab rather than a chat — held the same way a killed-app tap is if the navigator isn't up yet.
 
+## Ready chip
+
+While any chat is ready for the user, Android 16 shows `N ready` as a chip beside the clock, in every app (a Live Update). Ready is the Unread view's set (`needsAttention`: finished and unread on this phone, waiting on the user, failed, or reported), counted over the inbox only, so archived, hidden and snoozed chats and the Manager are left out. Read state is this phone's own, so the chip agrees with this phone's list.
+
+- It is one ongoing notification on the `patch_ready` channel (low importance: no sound, no heads-up; the chat's own notification already alerted), asking to be promoted, with the chip's words as its short critical text. Its title is the chat's name when one is ready and `N chats ready` otherwise; its text is why (`Ready`, `Waiting on you`, `Failed`) or the ready chats' names.
+- A tap opens the one ready chat, or the Chats tab on the Unread view (`patch://chats?view=unread`) when there are several.
+- None ready, no notification. It is redrawn only when what it says changes.
+- It follows the store while the app runs. With the app put away, a chat push wakes the background push task, which re-reads the roster and redraws. A push the presence rule held back (§ Push notifications) does not reach the phone, so the chip catches up the next time the app runs.
+- Below Android 16 the notification shows without a chip. On Android 16 with Live Updates turned off for Patch, the app says so once.
+- A tablet used as a screen (spec/16 § Screens) draws no chip.
+
 ## Permissions on first use
 
 No permission is requested at install or first launch. Each is requested at the moment a feature needs it, and always explained first:

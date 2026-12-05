@@ -10,7 +10,7 @@ import { AppErrorScreen } from '../src/components/AppErrorScreen';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
-import { Text, View, useColorScheme } from 'react-native';
+import { Platform, Text, View, useColorScheme } from 'react-native';
 import {
   useFonts as useFraunces,
   Fraunces_400Regular_Italic,
@@ -19,6 +19,7 @@ import {
 } from '@expo-google-fonts/fraunces';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
+import { startReadyChip } from '../src/lib/readyChip';
 import { installRelayTransport } from '../src/lib/relayTransport';
 import { bootstrap } from '../src/lib/bootstrap';
 import { getScreenToken } from '../src/lib/screenMode';
@@ -289,6 +290,13 @@ export default function RootLayout(): React.ReactElement | null {
   const pathname = useCurrentRoute().pathname;
   const onScreen = pathname === '/screen';
   useShakeToCapture(pathname);
+
+  // The status-bar "N ready" chip (spec/15 § Ready chip). Android only; a
+  // tablet used as a screen is a display, not the user's phone.
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || onScreen) return undefined;
+    return startReadyChip();
+  }, [onScreen]);
 
   // An answered incoming call opens its chat (spec/15 § Manager incoming-call
   // UX): the call lives inside the chat — its stream is the transcript and its

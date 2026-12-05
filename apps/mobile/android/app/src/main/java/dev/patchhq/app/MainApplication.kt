@@ -23,6 +23,8 @@ class MainApplication : Application(), ReactApplication {
         object : DefaultReactNativeHost(this) {
           override fun getPackages(): List<ReactPackage> {
             val packages = PackageList(this).packages
+            // Status-bar ready chip (not autolinked) — see plugins/withReadyChip.js.
+            packages.add(PatchReadyChipPackage())
             // Media key presses for phone control (not autolinked) — see
             // plugins/withPhoneControl.js.
             packages.add(PatchMediaKeyPackage())

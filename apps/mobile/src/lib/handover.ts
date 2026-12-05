@@ -215,6 +215,19 @@ export function pushPayload(taskData: unknown): unknown {
   return d;
 }
 
+/** A push about one chat (finished, failed, waiting, an agent's notify) rather than a handover, timer or call. */
+export function isChatPush(payload: unknown): boolean {
+  if (payload === null || typeof payload !== 'object') return false;
+  const d = payload as Record<string, unknown>;
+  const kind = d['kind'];
+  return (
+    typeof d['chatId'] === 'string' &&
+    kind !== 'view_position' &&
+    kind !== 'call' &&
+    kind !== 'timer'
+  );
+}
+
 /** Define the background task and register it with expo-notifications. Called once, from the entry. */
 export function defineHandoverTask(): void {
   TaskManager.defineTask(HANDOVER_TASK, ({ data, error }) => {
@@ -222,7 +235,13 @@ export function defineHandoverTask(): void {
       console.warn('[patch] handover task error', error);
       return Promise.resolve();
     }
-    receiveHandoverPush(pushPayload(data));
+    const payload = pushPayload(data);
+    receiveHandoverPush(payload);
+    // A push about a chat may change what is ready: redraw the status-bar chip
+    // (spec/15 § Ready chip). Loaded lazily so this entry module stays small.
+    if (isChatPush(payload)) {
+      return import('./readyChip').then((m) => m.refreshReadyChip());
+    }
     return Promise.resolve();
   });
   Notifications.registerTaskAsync(HANDOVER_TASK)
