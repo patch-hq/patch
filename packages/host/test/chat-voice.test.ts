@@ -595,7 +595,7 @@ describe('chat voice glue', () => {
       .filter((m) => m.role === 'system')
       .map((m) => m.content);
     // The send is the call's tool box; the chat records only the reply.
-    expect(notes).toEqual(['[call] <- "Old thing": Back on it.']);
+    expect(notes).toEqual(['[call] [reply from Old thing; chat c-old] Back on it.']);
   });
 
   it('send to chat: no chat, several chats, this chat and an empty message send nothing', async () => {
@@ -826,9 +826,7 @@ describe('chat voice glue', () => {
       glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
       events.length = 0;
       endCall(glue, chatId);
-      expect(lines(events)).toEqual([
-        '[call] Call ended · 4:12 · Local · $0 · 1 job still running',
-      ]);
+      expect(lines(events)).toEqual(['[call] Call ended · 4:12 · Local · $0 · 1 answer to come']);
     });
 
     it('says how many hand-offs are still running when there are several', async () => {
@@ -840,7 +838,7 @@ describe('chat voice glue', () => {
       glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'two', source });
       events.length = 0;
       endCall(glue, chatId);
-      expect(lines(events)[0]).toMatch(/ · 2 hand-offs still running$/);
+      expect(lines(events)[0]).toMatch(/ · 2 answers to come$/);
     });
 
     it('a call that ran in two ElevenLabs conversations has both charges added in its one line', async () => {
@@ -975,7 +973,7 @@ describe('chat voice glue', () => {
       if (!sent.ok) throw new Error('not sent');
       events.length = 0;
       endCall(glue, chatId);
-      expect(lines(events)[0]).toMatch(/ · 1 job still running$/);
+      expect(lines(events)[0]).toMatch(/ · 1 answer to come$/);
       replies.get(other)!.resolve('done');
       await sent.reply;
     });
