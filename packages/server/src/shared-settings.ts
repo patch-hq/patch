@@ -492,6 +492,10 @@ export class SharedSettingsService {
     // host's own file (spec/02 § Claude Code settings), so the retired key is
     // dropped on read and gone from the file at the next write.
     delete raw['claudeSettings'];
+    // The goal judge's prompt was a saved full copy of the default. Its
+    // verdicts now live in code, and `goalGuidance` holds only extra guidance,
+    // so an old saved copy is dropped rather than read as guidance.
+    delete raw['goalEvalPrompt'];
     // Chat titles and status lines were two switches. The status line is gone,
     // and the title switch is now `autoJobs.title`, keeping what it was set to.
     delete raw['statusGenerationEnabled'];

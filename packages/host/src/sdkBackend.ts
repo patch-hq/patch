@@ -131,8 +131,24 @@ export interface SdkEnvelope {
   raw?: unknown;
 }
 
+/**
+ * One tool offered to a one-shot inference through an in-process tool server,
+ * for a caller that wants a structured answer rather than text to parse (the
+ * goal judge's `give_verdict`). Never run: the call is the answer, and arrives
+ * as a `tool_use` envelope named `mcp__<server>__<name>`.
+ */
+export interface AnswerTool {
+  server: string;
+  name: string;
+  description: string;
+  /** JSON Schema of the arguments (an object schema). */
+  inputSchema: Record<string, unknown>;
+}
+
 export interface SdkRunOptions {
   prompt: string;
+  /** One-shot path only: the structured answer tool (see `AnswerTool`). */
+  answerTool?: AnswerTool | undefined;
   /**
    * A tool-less, stateless inference rather than a coding-agent turn. This is
    * for titles, labels and small structured classifications: the real backend
@@ -2344,6 +2360,36 @@ export function skillsMissingFromInit(msg: unknown, cwd: string): string[] {
     .filter((n) => !listed.includes(n));
 }
 
+/**
+ * The in-process tool server for `AnswerTool`, as SDK options. Listed and
+ * allowed, never acted on: the handler only acknowledges, since the call itself
+ * is what the caller reads.
+ */
+export async function answerToolOptions(tool: AnswerTool | undefined): Promise<Partial<Options>> {
+  if (tool === undefined) return {};
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+  const { ListToolsRequestSchema, CallToolRequestSchema } =
+    await import('@modelcontextprotocol/sdk/types.js');
+  const server = new McpServer({ name: tool.server, version: '1.0.0' });
+  server.server.registerCapabilities({ tools: {} });
+  server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: [
+      {
+        name: tool.name,
+        description: tool.description,
+        inputSchema: { type: 'object' as const, ...tool.inputSchema },
+      },
+    ],
+  }));
+  server.server.setRequestHandler(CallToolRequestSchema, () => ({
+    content: [{ type: 'text' as const, text: 'Recorded. Your answer is complete; stop now.' }],
+  }));
+  return {
+    allowedTools: [`mcp__${tool.server}__${tool.name}`],
+    mcpServers: { [tool.server]: { type: 'sdk', name: tool.server, instance: server } },
+  };
+}
+
 async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   const { query } = await loadSdk();
   const { env, mcpServers } = buildSdkEnv(opts);
@@ -2399,6 +2445,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       settings,
       ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
       ...inferenceProfileOptions(opts),
+      ...(await answerToolOptions(opts.answerTool)),
     },
   });
   live.query = q;

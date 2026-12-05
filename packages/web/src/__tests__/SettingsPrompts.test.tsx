@@ -5,7 +5,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import {
-  DEFAULT_GOAL_EVAL_PROMPT,
   DEFAULT_MEETING_ACTIONS_PROMPT,
   DEFAULT_MEETING_MODEL,
   DEFAULT_MEETING_NOTES_PROMPT,
@@ -61,7 +60,7 @@ describe('Settings prompts', () => {
           ['link-summary', DEFAULT_LINK_SUMMARY_PROMPT],
         ],
       ],
-      ['goals', [['goal-judge', DEFAULT_GOAL_EVAL_PROMPT]]],
+      ['goals', [['goal-judge', 'None']]],
       [
         'manager',
         [

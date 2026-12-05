@@ -12,7 +12,7 @@ import { createMockSdkBackend } from '../src/sdkBackend.js';
 
 type Verdict = { verdict: 'met' | 'not_met' | 'impossible'; reason: string } | null;
 
-async function setup(answer: Verdict) {
+async function setup(answer: Verdict, judge?: (input: unknown) => Verdict) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-goalclaim-')));
   let id = 0;
   const daemon = new Daemon({
@@ -24,7 +24,7 @@ async function setup(answer: Verdict) {
     logger: pino({ level: 'silent' }),
     now: () => Date.now(),
     generateChatId: () => `chat-${++id}`,
-    evaluateGoal: (async () => answer) as never,
+    evaluateGoal: (async (input: unknown) => (judge ? judge(input) : answer)) as never,
   });
   const chatId = await daemon.spawnChat({ folder });
   await daemon.setGoal(chatId, 'Ship it');
@@ -55,31 +55,43 @@ describe('claimGoalOutcome', () => {
   });
 });
 
-describe('claimGoalNeedsYou', () => {
-  const items = [
-    { kind: 'decision' as const, what: 'pick the vendor', evidence: '"I will choose"' },
-  ];
+describe('appealGoalRuling', () => {
+  const appeal = {
+    verdict: 'blocked' as const,
+    argument: 'Step 3 of the skill says to stop and confirm',
+    evidence: [{ kind: 'skill_step' as const, where: 'new-feature step 3', quote: 'confirm' }],
+  };
 
-  it('holds the goal as waiting on the user when the judge accepts the claim', async () => {
-    const { daemon, chatId } = await setup({ verdict: 'blocked' as never, reason: 'ok' });
-    const out = await daemon.claimGoalNeedsYou(chatId, items);
-    expect(out.accepted).toBe(true);
-    expect(out.reason).toContain('pick the vendor');
+  it('moves the goal to the appealed verdict when the judge accepts', async () => {
+    const { daemon, chatId } = await setup({ verdict: 'blocked' as never, reason: 'Step 3 holds' });
+    const out = await daemon.appealGoalRuling(chatId, appeal);
+    expect(out).toMatchObject({ accepted: true, verdict: 'blocked', reason: 'Step 3 holds' });
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Ship it');
     expect(state?.goalProgress?.waitingOnUser).toBe(true);
   });
 
-  it('sends the agent back when the judge rejects the claim', async () => {
-    const { daemon, chatId } = await setup({ verdict: 'not_met', reason: 'you can research it' });
-    const out = await daemon.claimGoalNeedsYou(chatId, items);
+  it('sends the judge reply back and leaves the goal running when it rejects', async () => {
+    const { daemon, chatId } = await setup({ verdict: 'not_met', reason: 'no such step exists' });
+    const out = await daemon.appealGoalRuling(chatId, appeal);
     expect(out.accepted).toBe(false);
-    expect(out.reason).toContain('you can research it');
+    expect(out.reason).toContain('no such step exists');
     expect(daemon.chatState.get(chatId)?.goalProgress?.waitingOnUser).not.toBe(true);
+  });
+
+  it('can be repeated, and gives the judge the ruling it disputes the second time', async () => {
+    const seen: unknown[] = [];
+    const { daemon, chatId } = await setup(null, (input) => {
+      seen.push(input);
+      return { verdict: 'not_met', reason: 'still no' };
+    });
+    await daemon.appealGoalRuling(chatId, appeal);
+    await daemon.appealGoalRuling(chatId, appeal);
+    expect(seen).toHaveLength(2);
   });
 
   it('refuses when the judge gives no answer', async () => {
     const { daemon, chatId } = await setup(null);
-    expect((await daemon.claimGoalNeedsYou(chatId, items)).accepted).toBe(false);
+    expect((await daemon.appealGoalRuling(chatId, appeal)).accepted).toBe(false);
   });
 });

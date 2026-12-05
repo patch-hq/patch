@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseGoalOutcome } from '../src/goal-outcome.js';
+import { parseGoalAppeal, parseGoalOutcome } from '../src/goal-outcome.js';
 
 describe('parseGoalOutcome', () => {
   it('parses a met outcome', () => {
@@ -27,5 +27,21 @@ describe('parseGoalOutcome', () => {
 
   it('returns null for a goal-shaped line with an unrecognised outcome', () => {
     expect(parseGoalOutcome('[goal: not_met]\nkeep going')).toBeNull();
+  });
+});
+
+describe('parseGoalAppeal', () => {
+  it('parses the three kinds of appeal row', () => {
+    expect(parseGoalAppeal('[goal appeal: appealed]\nStep 3 says confirm')).toEqual({
+      result: 'appealed',
+      reason: 'Step 3 says confirm',
+    });
+    expect(parseGoalAppeal('[goal appeal: accepted]\nChecked it')?.result).toBe('accepted');
+    expect(parseGoalAppeal('[goal appeal: rejected]\nNo such step')?.result).toBe('rejected');
+  });
+
+  it('returns null for anything else', () => {
+    expect(parseGoalAppeal('[goal: met]\nx')).toBeNull();
+    expect(parseGoalAppeal('[goal appeal: maybe]\nx')).toBeNull();
   });
 });

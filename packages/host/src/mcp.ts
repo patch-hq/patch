@@ -897,42 +897,46 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
   );
 
-  // ---- patch_goal_needs_you -------------------------------------------------
+  // ---- patch_goal_appeal ----------------------------------------------------
   server.registerTool(
-    'patch_goal_needs_you',
+    'patch_goal_appeal',
     {
       description:
-        "Say THIS chat's goal is not met and you are blocked on the user. List each item the user alone " +
-        'must supply: a decision they reserved for themselves, or a physical action only they can do. ' +
-        'Give each item evidence (for a reserved decision, quote the message where they kept it for ' +
-        "themselves). The goal judge only checks the claim: the items must be really the user's, with no " +
-        'work you or another agent could do left over and no agents still running. If it agrees the goal ' +
-        'moves to Needs you; if not you get its reason back and carry on. Do not use this for anything ' +
-        'you can decide, research or do yourself.',
+        "Dispute the goal judge's latest ruling on THIS chat's goal. Say which verdict you think is right " +
+        '(met, blocked, waiting or impossible), argue why, and give evidence the judge can check itself: a ' +
+        'step of a skill you are following (for example one that says to stop and confirm with the user), ' +
+        'a message from the user, a file, or a tool result. The judge reads the evidence itself and ' +
+        'answers your appeal specifically, accepting or rejecting with a reason; you get that reply back. ' +
+        'If it accepts, the goal moves to that verdict. If it rejects, carry on, or appeal again with ' +
+        'better evidence. Use it when you think the ruling is wrong, not to avoid work you can do yourself.',
       inputSchema: {
-        items: z
+        verdict: z
+          .enum(['met', 'blocked', 'waiting', 'impossible'])
+          .describe('The verdict you say is right.'),
+        argument: z.string().min(1).describe('Why that verdict is right and the ruling is not.'),
+        evidence: z
           .array(
             z.object({
               kind: z
-                .enum(['decision', 'action'])
-                .describe('A decision the user reserved, or a physical action only they can do.'),
-              what: z.string().min(1).describe('Exactly what the user must decide or do.'),
-              evidence: z
+                .enum(['skill_step', 'user_message', 'file', 'tool_result'])
+                .describe('What sort of evidence this is.'),
+              where: z
                 .string()
                 .min(1)
                 .describe(
-                  'Why it is theirs: a quote of them reserving the decision, or why only a person can do it.',
+                  'Where the judge finds it: the skill and step, the message, the file path, the tool call.',
                 ),
+              quote: z.string().min(1).optional().describe('The exact words, when it is text.'),
             }),
           )
           .min(1),
       },
     },
-    async ({ items }) => {
+    async ({ verdict, argument, evidence }) => {
       const res = await uds<unknown>({
         method: 'POST',
-        path: '/internal/goal/needs-you',
-        body: { chatId: callerChatId, items },
+        path: '/internal/goal/appeal',
+        body: { chatId: callerChatId, verdict, argument, evidence },
       });
       return toolResult(res);
     },

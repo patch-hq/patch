@@ -4322,6 +4322,33 @@ describe('ChatRoute regression', () => {
       );
     });
 
+    it('renders an appeal and the judge answer as quiet system rows', () => {
+      seedChat('c-goal-appeal', [
+        {
+          seq: 0,
+          kind: 'message',
+          role: 'system',
+          content: '[goal appeal: appealed]\nThe agent argues for "blocked": step 3 says confirm',
+          at: 0,
+        },
+        {
+          seq: 1,
+          kind: 'message',
+          role: 'system',
+          content: '[goal appeal: rejected]\nStep 3 is not in the history',
+          at: 1,
+        },
+      ]);
+      renderChat('c-goal-appeal');
+      const labels = screen.getAllByTestId('goal-appeal-summary').map((n) => n.textContent);
+      expect(labels).toEqual([
+        expect.stringContaining('Goal ruling appealed'),
+        expect.stringContaining('Appeal rejected'),
+      ]);
+      fireEvent.click(screen.getAllByTestId('goal-appeal-summary')[1]!);
+      expect(screen.getByTestId('goal-appeal-detail').textContent).toContain('not in the history');
+    });
+
     describe('voice hand-off rows (spec/14 § Main chat panel — Hand-off rows)', () => {
       const handoff = {
         seq: 1,
