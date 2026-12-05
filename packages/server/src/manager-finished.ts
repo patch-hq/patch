@@ -230,7 +230,7 @@ export class ManagerFinishedCollector {
     }
     // Off means nothing is collected, so no backlog floods in when it is turned on.
     if (this.isOff()) return;
-    const wentIdle = phase === 'idle' && previous === 'running' && event.turnStopped !== true;
+    const wentIdle = phase === 'idle' && previous === 'running' && event.stoppedBy === undefined;
     // A goal met or given up ends the chat's work as surely as a turn does:
     // the host clears it in a later frame, with the chat already idle.
     const goalEnded =

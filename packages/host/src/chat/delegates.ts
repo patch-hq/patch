@@ -426,7 +426,7 @@ export class Delegates {
     if (sub.userPaused) {
       // The stop that ended this turn is not a settle: it stays alive and unreported.
       this.announce(chatId, 'running');
-    } else if (this.host.turnControl.wasUserEnded(chatId)) {
+    } else if (this.host.turnControl.endedBy(chatId) !== undefined) {
       this.finish(chatId, 'stopped');
     } else if (state.activity === 'idle') {
       // A turn that ends with its own watch or wake pending is a progress note,

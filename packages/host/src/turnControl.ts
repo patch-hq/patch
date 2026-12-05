@@ -149,7 +149,7 @@ export class TurnControl<Run = unknown> {
   private readonly announce = new Map<string, TurnEnd>();
   private readonly ended = new Map<string, TurnEnd>();
   /** A user's stop, or a message that cut the turn off, has ended work and no turn has started since. */
-  private readonly userEnded = new Set<string>();
+  private readonly userEnded = new Map<string, StoppedBy>();
   /** A bare stop, held until the next turn starts: the chat's goal waits for the person. */
   private readonly stopHeld = new Set<string>();
 
@@ -245,8 +245,8 @@ export class TurnControl<Run = unknown> {
   }
 
   /** A person ended this turn (or the last one) by stopping it or interrupting it, and no turn has started since. */
-  wasUserEnded(chatId: string): boolean {
-    return this.userEnded.has(chatId);
+  endedBy(chatId: string): StoppedBy | undefined {
+    return this.userEnded.get(chatId);
   }
 
   /** A bare stop is holding the chat's goal; cleared by the next turn starting. */
@@ -279,8 +279,12 @@ export class TurnControl<Run = unknown> {
     const turn = this.running.get(turnKey(chatId, branchId));
     if (!turn) return undefined;
     if (turn.stated === undefined || outranks(stated, turn.stated)) turn.stated = stated;
-    if (stated.cause !== 'failed' && !side) this.userEnded.add(chatId);
     const now = turn.stated;
+    if (now.cause === 'stopped') {
+      if (!side) this.userEnded.set(chatId, now.stoppedBy);
+    } else if (now.cause === 'interrupted') {
+      if (!side) this.userEnded.set(chatId, 'other');
+    }
     const end: TurnEnd = {
       turnId: turn.turnId,
       cause: now.cause,

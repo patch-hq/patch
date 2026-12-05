@@ -3,7 +3,7 @@
 //
 // The decision is the server's, but the fact it decides on is the host's, and
 // the two halves are only correct together: the host has to stamp
-// `turnStopped` on the frame that settles the stopped turn and clear it as the
+// `stoppedBy` on the frame that settles the stopped turn and clear it as the
 // next turn starts, and the server has to read it off THAT frame rather than
 // off `chat.stopped` — which, on a bare stop, the host does not emit until
 // after the idle frame has already been handled.
@@ -89,7 +89,7 @@ describe('e2e: a stopped chat is silent, the turn after it is not', () => {
     const settled = states.filter(
       (e) => e.type === 'chat.state' && e.chatId === chatId && e.chatStatus?.state === 'idle',
     );
-    expect((settled.at(-1) as { turnStopped?: boolean }).turnStopped).toBe(true);
+    expect((settled.at(-1) as { stoppedBy?: string }).stoppedBy).toBe('user');
     expect(raised.filter((n) => n.chatId === chatId)).toEqual([]);
 
     // ---- the user sends another turn and lets it finish. The chat is not silenced.
@@ -122,7 +122,7 @@ describe('e2e: a stopped chat is silent, the turn after it is not', () => {
     const finished = states.filter(
       (e) => e.type === 'chat.state' && e.chatId === chatId && e.chatStatus?.state === 'idle',
     );
-    expect((finished.at(-1) as { turnStopped?: boolean }).turnStopped).toBe(false);
+    expect((finished.at(-1) as { stoppedBy?: string }).stoppedBy).toBeUndefined();
     expect(raised.filter((n) => n.chatId === chatId).map((n) => n.channel)).toEqual([
       'desktop',
       'push',
