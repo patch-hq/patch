@@ -1,0 +1,178 @@
+import type { AttachmentRef } from '@patch/wire';
+import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
+import type { ChatState } from '../chatState.js';
+import { prefixKeepingCommandFirst } from '../leadCommand.js';
+import { noteBlock } from '../notes.js';
+import {
+  buildGoalNote,
+  buildGoalReminder,
+  buildHiddenNote,
+  buildPeriodicReminder,
+  buildTodoEditNote,
+} from '../todos.js';
+
+/**
+ * Folded into a voice hand-off's turn: the request was spoken to the call's fast voice
+ * and relayed here, and the answer is read aloud to the person on the call.
+ */
+export const VOICE_HANDOFF_REMINDER = noteBlock(
+  'Voice hand-off',
+  "This turn is a request spoken on a voice call and relayed to you by the call's voice. " +
+    'Do exactly what it asks and nothing more: do not resume, continue or report on any other ' +
+    'work you have in progress, and do not start anything else. Reply in a sentence or two that ' +
+    'reads well aloud, with no formatting. If it asks about something you are mid-way through, ' +
+    'say where it stands.',
+);
+
+/**
+ * The prompt is built AROUND the typed text: `head` is everything folded in front of it (voice
+ * prefix, reminders) and the attachment block goes after it. Kept apart so a queued turn's typed
+ * text can be edited in place without losing any of it (spec/04 ## Message queueing § Edit).
+ * `head` is null only when a rewrite did not keep the typed text as its suffix; the whole rewrite
+ * is then all there is, and the turn cannot be edited.
+ */
+export class PromptParts {
+  private head: string | null;
+  private whole = '';
+
+  constructor(
+    private readonly message: string,
+    voicePrefix: string,
+    rewritten: string | undefined,
+  ) {
+    this.head = voicePrefix;
+    if (rewritten === undefined) return;
+    if (rewritten.endsWith(voicePrefix + message)) {
+      this.head = rewritten.slice(0, rewritten.length - message.length);
+    } else {
+      this.head = null;
+      this.whole = rewritten;
+    }
+  }
+
+  prepend(block: string): void {
+    if (block === '') return;
+    if (this.head !== null) this.head = block + this.head;
+    else this.whole = block + this.whole;
+  }
+
+  render(attachmentBlock: string | undefined): string {
+    const text =
+      this.head === null ? this.whole : prefixKeepingCommandFirst(this.head, this.message);
+    if (attachmentBlock === undefined) return text;
+    return text.length > 0 ? `${text}\n\n${attachmentBlock}` : attachmentBlock;
+  }
+}
+
+export interface PromptInput {
+  chatId: string;
+  message: string;
+  voicePrefix?: string;
+  attachments?: AttachmentRef[];
+}
+
+export interface PromptHost {
+  now(): number;
+  /** The host's own rewrite of the input, when it has one. */
+  rewrite(): string | undefined;
+  recordGoalReminder(chatId: string, at: number): void;
+  /** A side branch's conclusion owed to this turn (spec/04 § Send back). */
+  consumeSendBacks(chatId: string): string;
+  /** What the fast voice said on this chat that the agent never saw (spec/07). */
+  consumeVoice(chatId: string): string;
+  consumeDocumentDiffs(chatId: string): string;
+  consumeDocumentComments(chatId: string): string;
+  directCallNote(chatId: string): string | undefined;
+  /** The absolute on-disk path of a stored attachment; throws when the file is gone (no fallback). */
+  attachmentPath(chatId: string, att: AttachmentRef): string;
+}
+
+/** A reminder on a cadence is due every N agent turns or N minutes. */
+function cadenceDue(
+  every: { unit: 'turns' | 'minutes'; n: number },
+  turnsSince: number,
+  lastAt: number,
+  now: number,
+): boolean {
+  return every.unit === 'turns' ? turnsSince >= every.n : now - lastAt >= every.n * 60_000;
+}
+
+/**
+ * The reminders a turn carries, in the order they are folded in. Each is consumed as it is
+ * read (one reminder per change), so this runs once per accepted turn.
+ */
+function reminders(host: PromptHost, state: ChatState, input: PromptInput): string[] {
+  const out: string[] = [];
+  const now = host.now();
+  // spec/02 § Task list — the user edited the list from a surface; the agent's own TodoWrite
+  // state cannot be written from out here, so it is told once per edit.
+  if (state.todosEditedBySurface) {
+    state.todosEditedBySurface = false;
+    out.push(buildTodoEditNote(state.todos));
+  }
+  // spec/04 § Hidden — the user hid or showed this chat since the agent's last turn.
+  if (state.hiddenNotice !== null) {
+    out.push(buildHiddenNote(state.hiddenNotice));
+    state.hiddenNotice = null;
+  }
+  // spec/04 § Goals — set, replaced or cleared since the last turn; a turn carrying that
+  // notice does not also count toward the goal's own cadence.
+  const goalNoticed = state.goalNotice !== null;
+  if (state.goalNotice !== null) {
+    out.push(buildGoalNote(state.goalNotice.goal));
+    state.goalNotice = null;
+  }
+  if (state.goal !== null && state.goalReminderEvery !== null && !goalNoticed) {
+    state.goalReminderTurnsSince += 1;
+    if (
+      cadenceDue(
+        state.goalReminderEvery,
+        state.goalReminderTurnsSince,
+        state.goalReminderLastAt,
+        now,
+      )
+    ) {
+      state.goalReminderTurnsSince = 0;
+      state.goalReminderLastAt = now;
+      host.recordGoalReminder(state.chatId, now);
+      out.push(buildGoalReminder(state.goal));
+    }
+  }
+  // spec/04 § Reminders — a standing principle is re-injected so it does not scroll out of attention.
+  if (state.reminder !== null && state.reminderEvery !== null) {
+    state.reminderTurnsSince += 1;
+    if (cadenceDue(state.reminderEvery, state.reminderTurnsSince, state.reminderLastAt, now)) {
+      state.reminderTurnsSince = 0;
+      state.reminderLastAt = now;
+      out.push(buildPeriodicReminder(state.reminder));
+    }
+  }
+  out.push(host.consumeSendBacks(input.chatId));
+  out.push(host.consumeVoice(input.chatId));
+  out.push(host.consumeDocumentDiffs(input.chatId));
+  // spec/07 — a hand-off lands in whatever the chat was doing; without this the agent treats it as
+  // an interjection and every spoken request fans out into the earlier work. A turn spoken on a
+  // direct call is answered aloud by the device, so it is told to answer at spoken length.
+  if (input.voicePrefix?.startsWith('[voice hand-off')) {
+    out.push(VOICE_HANDOFF_REMINDER);
+  } else if (input.voicePrefix?.startsWith('[voice')) {
+    const callNote = host.directCallNote(input.chatId);
+    if (callNote !== undefined) out.push(noteBlock('Direct call', callNote));
+  }
+  out.push(host.consumeDocumentComments(input.chatId));
+  return out;
+}
+
+/** The prompt the agent reads: the typed text, the reminders folded in front of it, and the attachments after. */
+export function buildPrompt(host: PromptHost, state: ChatState, input: PromptInput): string {
+  const parts = new PromptParts(input.message, input.voicePrefix ?? '', host.rewrite());
+  for (const reminder of reminders(host, state, input)) parts.prepend(reminder);
+  // spec/14 & spec/15 § Composer — fold attachment paths into the turn so the agent reads the files.
+  const block =
+    input.attachments && input.attachments.length > 0
+      ? `${ATTACHMENT_BLOCK_HEADER}\n${input.attachments
+          .map((att) => attachmentLine(att.kind, host.attachmentPath(input.chatId, att), att.name))
+          .join('\n')}`
+      : undefined;
+  return parts.render(block);
+}
