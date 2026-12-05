@@ -117,7 +117,8 @@
       p = p.parentElement
     ) {
       var r = p.getBoundingClientRect();
-      if (r.width >= vw * 0.9 && r.height >= vh * 0.5) break; // a page-sized wrapper isn't an object
+      // A page- or pane-sized wrapper (a main area beside a sidebar) isn't an object.
+      if ((r.width >= vw * 0.9 && r.height >= vh * 0.5) || r.width * r.height >= vw * vh * 0.4) break;
       if (drawsBox(p)) return p;
     }
     return t;
