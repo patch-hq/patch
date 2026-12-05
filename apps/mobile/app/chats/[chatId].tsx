@@ -3,6 +3,8 @@ import { ArtifactViewerHost } from '../../src/components/ArtifactViewer';
 import { BackHandler, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { ChatErrorBoundary } from '../../src/components/ChatErrorBoundary';
 import { ChatFindBar } from '../../src/components/ChatFindBar';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { ManagerBar } from '../../src/components/chat/ManagerBar';
 import { ChatHeader } from '../../src/components/chat/ChatHeader';
 import { ChatNotFound } from '../../src/components/ChatNotFound';
 import { ChatStatus } from '../../src/components/chat/status/ChatStatus';
@@ -89,6 +91,7 @@ function ChatDetailBody(): React.ReactElement {
   return (
     <View testID="chat-surface" style={{ flex: 1, backgroundColor: colors.paper }}>
       <ChatHeader chatId={chatId} row={row} title={title} onToggleFind={find.toggle} />
+      {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar chatId={chatId} row={row} /> : null}
       {find.open ? <ChatFindBar {...find.barProps} /> : null}
       <ChatStatus chatId={chatId} row={row} onReviewPending={scroll.goToNewest} />
       {/* The Android window is adjustResize, so only iOS pads (spec/15 § Composer). */}

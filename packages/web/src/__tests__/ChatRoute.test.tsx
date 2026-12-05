@@ -197,6 +197,33 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('composer-readonly')).not.toBeInTheDocument();
   });
 
+  it('keeps the full composer for a Manager with Auto manager off (spec/06 § Auto manager)', () => {
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'thread_manager',
+        hostId: 'd1',
+        permissionMode: 'bypassPermissions' as const,
+        name: 'Manager',
+        folder: 'manager',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: true,
+        pinnedAt: 1,
+        disabled: true,
+        lastUpdated: 0,
+      },
+    ]);
+    render(
+      <MemoryRouter initialEntries={['/chats/thread_manager']}>
+        <Routes>
+          <Route path="/chats/:chatId" element={<ChatRoute ws={null} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('composer')).toBeInTheDocument();
+    expect(screen.queryByTestId('composer-readonly')).not.toBeInTheDocument();
+  });
+
   // G5-d1: opening a long chat lands the stream on the LATEST message (bottom),
   // not the top of history. jsdom has no layout engine, so we fake the scroll
   // geometry and assert the route drove scrollTop to scrollHeight on mount.

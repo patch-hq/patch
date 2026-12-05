@@ -37,7 +37,7 @@ describe('mobile special-thread action policy', () => {
               disabled: false,
             });
             expect(items.filter((i) => LIFECYCLE.includes(i))).toEqual([]);
-            expect(items).toContain('Disable');
+            expect(items).not.toContain('Disable');
           }
     }
   });
