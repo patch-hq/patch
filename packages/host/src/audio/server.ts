@@ -122,6 +122,15 @@ const AUDIO_PATH_PREFIX = '/audio/';
 const CLOSE_BAD_FRAME = 4400;
 const CLOSE_AUTH_FAILED = 4401;
 const CLOSE_NORMAL = 1000;
+
+/**
+ * An app session whose surface has sent nothing for this long is over (spec/02
+ * § Self-update holds for calls): a live app streams its microphone and
+ * answers the heartbeat every second, so only a connection that died without
+ * closing goes this quiet. Left open, it would hold every update for ever.
+ */
+export const SILENT_SESSION_MS = 5 * 60_000;
+const SILENT_SWEEP_MS = 60_000;
 /** Close reason the clients read as 'the agent hung up' (spec/07). */
 const END_BY_AGENT = 'ended_by_agent';
 /** Close reason for a call the user ended: every surface stops speaking at once (spec/07 § Ending a call). */
@@ -334,6 +343,9 @@ export interface AudioServerOptions {
   maxConcurrentSessions?: number;
   /** Heartbeat interval on an app call. Tests shorten it; production uses the wire's. */
   heartbeatIntervalMs?: number;
+  /** How long a session may be silent before it is ended, and how often that is checked. Tests shorten them. */
+  silentSessionMs?: number;
+  silentSweepMs?: number;
   /** How long a call is held for its device to resume it. Tests shorten it; production uses the wire's. */
   resumeWindowMs?: number;
   /**
@@ -539,6 +551,8 @@ interface ActiveSession {
    * something.
    */
   lastActivityAt: number;
+  /** When its surface last sent anything at all: a mic frame, a heartbeat's echo, a control frame. */
+  lastInboundAt: number;
   /** spec/07 § Call cost — set for call / hands-free sessions only. */
   call?: {
     init: SessionInit;
@@ -881,6 +895,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     const current = (): VoiceSessionLike | undefined => sessions.get(key)?.session;
 
     ws.on('message', (data: Buffer | string, isBinary: boolean) => {
+      const from = sessions.get(key);
+      if (from !== undefined && from.link.socket === ws) from.lastInboundAt = Date.now();
       if (isBinary) {
         if (!session) {
           rejectConn(ws, 'invalid_frame', 'binary frame before session_start');
@@ -1087,6 +1103,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             key = prior.id;
             isAppCall = true;
             prior.lastActivityAt = Date.now();
+            prior.lastInboundAt = Date.now();
             // The first state that is not `connecting` is how the device knows the line is back.
             send(ws, { type: 'audio.state', sessionId: prior.id, state: prior.session.getState() });
             prior.heartbeat = startCallHeartbeat(
@@ -1733,6 +1750,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           id: start.sessionId,
           link,
           lastActivityAt: Date.now(),
+          lastInboundAt: Date.now(),
           ...(isAppCall
             ? { call: { init: sessionInit, startedAt: Date.now(), mic: new MicLevelWatch() } }
             : {}),
@@ -2022,6 +2040,25 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     });
   }
 
+  // A session whose surface went silent without closing is ended, not left to hold updates.
+  const silentAfter = opts.silentSessionMs ?? SILENT_SESSION_MS;
+  const silentSweep = setInterval(() => {
+    const now = Date.now();
+    for (const [, active] of [...sessions]) {
+      // A dropped call waiting for its device has its own deadline, and a voice
+      // device's firmware neither echoes the heartbeat nor always streams.
+      if (active.held !== undefined || active.surfaceKind === 'device') continue;
+      const silentMs = now - active.lastInboundAt;
+      if (silentMs < silentAfter) continue;
+      log.error(
+        { sessionId: active.id, role: active.role, surfaceKind: active.surfaceKind, silentMs },
+        'audio: session silent with its connection still open; ending it',
+      );
+      endHere(active, CLOSE_NORMAL, 'silent');
+    }
+  }, opts.silentSweepMs ?? SILENT_SWEEP_MS);
+  silentSweep.unref?.();
+
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);
     http.listen(opts.port, opts.host, () => resolve());
@@ -2153,6 +2190,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       hangUpByUser(active);
     },
     async close(): Promise<void> {
+      clearInterval(silentSweep);
       for (const [, active] of sessions) {
         if (active.held !== undefined) clearTimeout(active.held.timer);
         closedHere.set(active.link.socket, 'host_shutdown');
