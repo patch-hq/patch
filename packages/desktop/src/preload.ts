@@ -71,6 +71,10 @@ const deviceIdentity = ipcRenderer.sendSync('patch:device-identity') as
 
 contextBridge.exposeInMainWorld('patch', {
   deviceIdentity,
+  // A call's microphone, output and audio processing, into the desktop log (ui.log).
+  logCallAudio(detail: string): void {
+    ipcRenderer.send('patch:call-audio', detail);
+  },
   // The real path of a File the person dropped onto the window (a dropped
   // folder arrives as a File too). The renderer cannot read a path off a File
   // itself; only Electron's webUtils can. Synchronous so a drop handler can

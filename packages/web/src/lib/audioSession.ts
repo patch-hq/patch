@@ -186,6 +186,40 @@ function defaultResolveAudioUrl(path: string): string {
 }
 
 /**
+ * The desktop app writes what a call's audio ran on into its own log (`~/.patch/logs/ui.log`):
+ * the microphone, the output, and the processing the browser actually applied. A call that
+ * misbehaves (a barge-in that never lands) is then traceable to the device. Outside the desktop
+ * app there is no log to write to, and nothing is done.
+ */
+async function logCallAudio(stream: MediaStream, audioCtx: AudioContext): Promise<void> {
+  const bridge = (window as { patch?: { logCallAudio?: (detail: string) => void } }).patch;
+  if (bridge?.logCallAudio === undefined) return;
+  const track = stream.getAudioTracks()[0];
+  const settings = track?.getSettings() ?? {};
+  let output = 'unknown';
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const sinkId = (audioCtx as { sinkId?: unknown }).sinkId;
+    const wanted = typeof sinkId === 'string' && sinkId !== '' ? sinkId : 'default';
+    output =
+      devices.find((d) => d.kind === 'audiooutput' && d.deviceId === wanted)?.label ?? 'unknown';
+  } catch (err) {
+    output = `unreadable (${(err as Error).message})`;
+  }
+  bridge.logCallAudio(
+    [
+      `mic="${track?.label ?? 'none'}"`,
+      `out="${output}"`,
+      `echoCancellation=${String(settings.echoCancellation)}`,
+      `autoGainControl=${String(settings.autoGainControl)}`,
+      `noiseSuppression=${String(settings.noiseSuppression)}`,
+      `micRate=${String(settings.sampleRate)}`,
+      `ctxRate=${audioCtx.sampleRate}`,
+    ].join(' '),
+  );
+}
+
+/**
  * Open a voice audio session against the host. Resolves once the WSS is open
  * and the `audio.session_start` control frame has been sent and mic capture has
  * started. Rejects (and cleans up) on mint failure, mic-permission denial, or
@@ -247,6 +281,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   if (audioCtx.state === 'suspended') {
     await audioCtx.resume();
   }
+  if (stream) void logCallAudio(stream, audioCtx);
   const source = stream ? audioCtx.createMediaStreamSource(stream) : null;
   // ScriptProcessor is deprecated but universally available and works in
   // headless test browsers; an AudioWorklet would be the modern path but is

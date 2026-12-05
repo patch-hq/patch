@@ -411,6 +411,58 @@ describe('CascadeSession — barge-in', () => {
   });
 });
 
+describe('CascadeSession — the mic over a reply', () => {
+  /** A logger that keeps each line, to read what a call recorded. */
+  function recording(): { logger: pino.Logger; lines: Array<Record<string, unknown>> } {
+    const lines: Array<Record<string, unknown>> = [];
+    const stream = {
+      write: (l: string) => void lines.push(JSON.parse(l) as Record<string, unknown>),
+    };
+    return { logger: pino({ level: 'info' }, stream), lines };
+  }
+
+  test('a reply nobody cut off logs how loud and how speech-like the mic was while it played', async () => {
+    const hold = gate();
+    const rec = recording();
+    const s = setup([[text('A long answer begins here. '), text('And it goes on.')]], {
+      logger: rec.logger,
+    });
+    s.tts.hold = hold.wait;
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.session.getState()).toBe('speaking'));
+    for (let i = 0; i < 5; i++) await s.session.onMicFrame(quiet());
+    await s.session.close('ended');
+    hold.release();
+    const line = rec.lines.find((l) => l['msg'] === 'cascade: mic over reply');
+    expect(line).toMatchObject({ how: 'closed', voicedMs: 0 });
+    expect(line!['ms']).toBeGreaterThan(0);
+    expect(line!['maxSpeechProb']).toBeLessThan(0.5);
+    expect(s.events.map((e) => e.type)).not.toContain('audio.barge_in');
+  });
+
+  test('a barge-in logs the mic over the reply it cut', async () => {
+    const hold = gate();
+    const rec = recording();
+    const s = setup(
+      [[text('A long answer begins here. '), text('And it goes on.')]],
+      { logger: rec.logger },
+      ['tell me a story', 'stop'],
+    );
+    s.tts.hold = hold.wait;
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.session.getState()).toBe('speaking'));
+    for (let i = 0; i < 6; i++) await s.session.onMicFrame(loud());
+    await vi.waitFor(() => expect(s.events.map((e) => e.type)).toContain('audio.barge_in'));
+    hold.release();
+    const line = rec.lines.find((l) => l['msg'] === 'cascade: mic over reply');
+    expect(line).toMatchObject({ how: 'cut' });
+    expect(line!['maxSpeechProb']).toBeGreaterThan(0.6);
+    expect(line!['micPeakDbfs']).toBeGreaterThan(-20);
+  });
+});
+
 describe('CascadeSession — speaking again before the reply', () => {
   test('words said while the voice thinks cut nothing the surface hears, and the session never reads as quiet', async () => {
     const hold = gate();

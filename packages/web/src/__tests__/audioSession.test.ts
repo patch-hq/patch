@@ -232,6 +232,60 @@ describe('audioSession', () => {
     });
   });
 
+  it('in the desktop app, logs the microphone, output and processing a call ran on', async () => {
+    const lines: string[] = [];
+    const w = window as { patch?: unknown };
+    const before = w.patch;
+    w.patch = { logCallAudio: (d: string) => lines.push(d) };
+    const mediaDevices = navigator.mediaDevices;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        enumerateDevices: async () => [
+          { kind: 'audiooutput', deviceId: 'default', label: 'Default - Headphones' },
+        ],
+      },
+    });
+    try {
+      const track = {
+        kind: 'audio',
+        label: 'Headset Microphone',
+        stop() {},
+        getSettings: () => ({
+          echoCancellation: true,
+          autoGainControl: false,
+          noiseSuppression: false,
+          sampleRate: 48000,
+        }),
+      };
+      const p = openAudioSession({
+        chatId: 'c1',
+        role: 'voice-note',
+        callbacks: noopCallbacks(),
+        deps: {
+          WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+          getUserMedia: async () =>
+            ({ getTracks: () => [track], getAudioTracks: () => [track] }) as unknown as MediaStream,
+          AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
+          resolveAudioUrl: (path) => `ws://daemon${path}`,
+        },
+      });
+      for (let i = 0; i < 50 && FakeWebSocket.instances.length === 0; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      FakeWebSocket.instances[0]!.open();
+      await p;
+      await vi.waitFor(() => expect(lines).toHaveLength(1));
+      expect(lines[0]).toContain('mic="Headset Microphone"');
+      expect(lines[0]).toContain('out="Default - Headphones"');
+      expect(lines[0]).toContain('echoCancellation=true');
+      expect(lines[0]).toContain('micRate=48000');
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: mediaDevices });
+      w.patch = before;
+    }
+  });
+
   it('mints a token then sends a well-formed audio.session_start as the first frame', async () => {
     const { ws } = await open(noopCallbacks());
     expect(ws.url).toBe('ws://daemon/audio/sess-9');

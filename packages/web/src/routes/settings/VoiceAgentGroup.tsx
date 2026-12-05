@@ -657,6 +657,7 @@ export function VoiceInstructionsRow(): JSX.Element {
     <PromptRow
       id="voice-instructions"
       title="Voice instructions"
+      sub="Who the voice is and how it talks. Given to it once, when a call starts."
       defaultText={DEFAULT_VOICE_INSTRUCTIONS}
       current={current}
       onSave={(text) => patchShared('voice instructions', { voiceInstructions: text })}
@@ -671,24 +672,28 @@ const RELAY_ROWS = [
   {
     id: 'voice-relay-handoff-answer',
     title: 'Hand-off answer',
+    sub: "How the voice says an answer from this chat's agent to something it passed on.",
     key: 'voiceRelayHandoffAnswer',
     def: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
   },
   {
     id: 'voice-relay-chat-reply',
     title: 'Reply from another chat',
+    sub: 'How the voice says the reply from another chat it sent a message to.',
     key: 'voiceRelayChatReply',
     def: DEFAULT_VOICE_RELAY_CHAT_REPLY,
   },
   {
     id: 'voice-relay-unprompted',
     title: 'Unprompted message',
+    sub: "How the voice says a message this chat's agent posts during the call without being asked.",
     key: 'voiceRelayUnprompted',
     def: DEFAULT_VOICE_RELAY_UNPROMPTED,
   },
   {
     id: 'voice-relay-failure',
     title: 'Failure',
+    sub: 'How the voice says that a hand-off or a message to another chat did not work.',
     key: 'voiceRelayFailure',
     def: DEFAULT_VOICE_RELAY_FAILURE,
   },
@@ -704,6 +709,7 @@ export function VoiceRelayRows(): JSX.Element {
           key={r.id}
           id={r.id}
           title={r.title}
+          sub={r.sub}
           defaultText={r.def}
           current={preferences[r.key]}
           onSave={(text) => patchShared(r.title, { [r.key]: text })}

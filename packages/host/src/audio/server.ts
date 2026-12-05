@@ -1829,6 +1829,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           {
             sessionId: start.sessionId,
             surfaceKind: start.surfaceKind,
+            surfaceId: start.surfaceId,
             chatId: start.chatId,
             active: sessions.size,
           },
