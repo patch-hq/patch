@@ -51,13 +51,39 @@ const waiting = new Map<string, string[]>();
 
 const sessions = () => useDictationSessionStore.getState();
 
+// Whether the Pad's note box can be seen: its frame is bound, the frame is on
+// screen, and the note box being dictated into is inside the frame's viewport.
+// The frame and the note report the last two; both are true until they say.
+const frameInView = new Map<string, boolean>();
+const noteInView = new Map<string, boolean>();
+
+function targetVisible(padId: string): boolean {
+  return frames.has(padId) && frameInView.get(padId) !== false && noteInView.get(padId) !== false;
+}
+
+function refreshVisible(padId: string): void {
+  if (active?.padId === padId) sessions().setVisible(active.token, targetVisible(padId));
+}
+
+/** The Pad's frame element came into view or left it (PadPane). */
+export function setPadFrameInView(padId: string, visible: boolean): void {
+  frameInView.set(padId, visible);
+  refreshVisible(padId);
+}
+
+/** The note box being dictated into came into view or left the frame's viewport. */
+export function setPadNoteInView(padId: string, visible: boolean): void {
+  noteInView.set(padId, visible);
+  refreshVisible(padId);
+}
+
 /** The pane's frame for `padId` is up; messages for the Pad go through `post`. Returns the unbind. */
 export function bindPadFrame(padId: string, post: (m: FrameMessage) => void): () => void {
   frames.set(padId, post);
-  if (active?.padId === padId) sessions().setVisible(active.token, true);
+  refreshVisible(padId);
   return () => {
     if (frames.get(padId) === post) frames.delete(padId);
-    if (active?.padId === padId) sessions().setVisible(active.token, false);
+    refreshVisible(padId);
   };
 }
 
@@ -178,7 +204,8 @@ async function start(padId: string, chatId: string, label: string): Promise<void
       retry: () => void read(a),
     },
   );
-  sessions().setVisible(a.token, frames.has(padId));
+  noteInView.delete(padId);
+  sessions().setVisible(a.token, targetVisible(padId));
   try {
     const rec = await startRecording();
     if (a.cancelled) {

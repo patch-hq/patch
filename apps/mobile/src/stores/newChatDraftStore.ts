@@ -23,6 +23,7 @@ import type { WireEvent } from '@patch/wire';
 import { store } from '../lib/credential';
 import { getWs } from '../api/ws';
 import { useUiStore } from './uiStore';
+import { useDictationSessionStore } from './dictationSessionStore';
 
 /** How long after the last local edit we wait before telling the server. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
@@ -329,7 +330,14 @@ export const useNewChatDraftStore = create<NewChatDraftState>((set, get) => ({
 
   pruneBlank(keepId) {
     const cur = get().drafts;
-    const dead = Object.keys(cur).filter((id) => id !== keepId && !hasDraftText(cur[id]!.text));
+    // A draft a dictation is still speaking into is kept: its words are on their way.
+    const dictating = useDictationSessionStore.getState().session?.target;
+    const dead = Object.keys(cur).filter(
+      (id) =>
+        id !== keepId &&
+        !hasDraftText(cur[id]!.text) &&
+        !(dictating?.draft === true && dictating.key === id),
+    );
     if (dead.length === 0) return;
     const drafts = { ...cur };
     for (const id of dead) delete drafts[id];

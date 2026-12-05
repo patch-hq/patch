@@ -76,3 +76,24 @@ export function landLateWords(chatId: string, words: string, intoDraft: () => vo
   if (take) take(words);
   else intoDraft();
 }
+
+// A composer that is on the page can be brought to the user: scrolled into view
+// and focused. The dictation pop-up's click uses it when the input a dictation
+// is going into is mounted but scrolled out of sight.
+const reveals = new Map<string, () => void>();
+
+/** Register how to bring the composer for `key` (draft id, else chat id) into view; returns the unregister. */
+export function registerComposerReveal(key: string, reveal: () => void): () => void {
+  reveals.set(key, reveal);
+  return () => {
+    if (reveals.get(key) === reveal) reveals.delete(key);
+  };
+}
+
+/** Bring the on-page composer for `key` into view. False when none is mounted. */
+export function revealComposer(key: string): boolean {
+  const reveal = reveals.get(key);
+  if (!reveal) return false;
+  reveal();
+  return true;
+}
