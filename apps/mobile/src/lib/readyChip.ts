@@ -123,8 +123,9 @@ export function syncReadyChip(): Promise<void> {
       }
     } catch (e) {
       lastKey = null; // try again on the next change
-      // Nothing the user can do about a native chip failure: log it, no toast.
-      console.error(`ready chip failed: ${(e as Error).message}`);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('readyChipFailed'), { detail: (e as Error).message });
     }
   });
   return chain;

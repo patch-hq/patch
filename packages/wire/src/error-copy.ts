@@ -176,6 +176,7 @@ const TITLES = {
   wordsNotKept: 'Words not kept',
   dictationBusy: 'Still transcribing',
   readyChipOff: 'Live Update off',
+  readyChipFailed: 'Ready chip failed',
   terminalFailed: 'Terminal failed',
   couldntOpen: 'Couldn’t open page',
   connectionSetupFailed: 'Connection setup failed',

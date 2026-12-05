@@ -248,7 +248,7 @@ describe('clicking the pop-up', () => {
 });
 
 describe('words with nowhere to go are never silent', () => {
-  it('a new-chat draft that was deleted mid-dictation reports the words in the error', async () => {
+  it('a new-chat draft that was deleted mid-dictation reports the words in the error detail', async () => {
     const draftId = useDraftStore.getState().create('/work');
     const ui = render(
       composer({ chatId: 'new', newChatDraftId: draftId, resolveChatId: async () => 'chat9' }),
@@ -258,7 +258,9 @@ describe('words with nowhere to go are never silent', () => {
     useDraftStore.getState().remove(draftId);
     act(() => session()!.controls.stop());
     await waitFor(() =>
-      expect(useUiStore.getState().errors.some((e) => /spoken words/.test(e.message))).toBe(true),
+      expect(useUiStore.getState().errors.some((e) => /spoken words/.test(e.detail ?? ''))).toBe(
+        true,
+      ),
     );
   });
 });
