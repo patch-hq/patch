@@ -228,7 +228,7 @@ describe('a chat keeps one provider for its life (spec/04 § Provider switches)'
     });
     const chatId = await daemon.spawnChat({ folder, model: 'claude-opus-5', prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
-    daemon.setChatPermissionMode(chatId, 'auto');
+    daemon.permissionMode.set(chatId, 'auto');
     events.length = 0;
     await expect(daemon.setChatModel(chatId, 'openai/gpt-5')).rejects.toBeInstanceOf(
       ProviderSwitchNeedsNewChatError,

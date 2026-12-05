@@ -368,22 +368,22 @@ describe('Host ChatRunner', () => {
     expect(events.some((e) => e.type === 'chat.permission_request')).toBe(true);
   });
 
-  it('G5-9: injectPermissionRequest + submitPermissionResponse echoes chat.permission_response to surfaces', async () => {
+  it('G5-9: permissions.inject + permissions.respond echoes chat.permission_response to surfaces', async () => {
     // The spoken yes/no voice path (and the dev diag seam behind it) resolves
     // the request DAEMON-SIDE — the surface never sent a response, so without an
-    // echo the surface's inline card stays pending. Assert submitPermissionResponse
+    // echo the surface's inline card stays pending. Assert permissions.respond
     // emits chat.permission_response carrying the chatId + decision so surfaces
     // can flip the matching inline card (spec/07 ## Permission prompts during voice).
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     await new Promise((r) => setTimeout(r, 10));
-    const requestId = daemon.injectPermissionRequest(chatId, 'Bash', 'rm -rf build');
+    const requestId = daemon.permissions.inject(chatId, 'Bash', 'rm -rf build');
     expect(requestId).toBeDefined();
     // Pending request is discoverable for the focused chat (spoken-yes/no lookup).
-    expect(daemon.getPendingPermissionForChat(chatId)).toBe(requestId);
+    expect(daemon.permissions.pendingFor(chatId)).toBe(requestId);
     events.length = 0;
     // Spoken "yes" → host resolves it.
-    daemon.submitPermissionResponse({ requestId: requestId!, decision: 'approve' });
+    daemon.permissions.respond({ requestId: requestId!, decision: 'approve' });
     const echo = events.find((e) => e.type === 'chat.permission_response');
     expect(echo).toBeDefined();
     expect((echo as { chatId?: string }).chatId).toBe(chatId);
@@ -391,7 +391,7 @@ describe('Host ChatRunner', () => {
     expect((echo as { decision?: string }).decision).toBe('approve');
     expect((echo as { approve?: boolean }).approve).toBe(true);
     // Request is genuinely cleared, not re-surfaced.
-    expect(daemon.getPendingPermissionForChat(chatId)).toBeUndefined();
+    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
     // Chat settled out of awaiting-permission.
     const lastState = [...events].reverse().find((e) => e.type === 'chat.state');
     expect((lastState as { activity?: string } | undefined)?.activity).not.toBe(
@@ -403,9 +403,9 @@ describe('Host ChatRunner', () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     await new Promise((r) => setTimeout(r, 10));
-    const requestId = daemon.injectPermissionRequest(chatId, 'Bash', 'rm -rf build')!;
+    const requestId = daemon.permissions.inject(chatId, 'Bash', 'rm -rf build')!;
     events.length = 0;
-    daemon.submitPermissionResponse({ requestId, decision: 'deny' });
+    daemon.permissions.respond({ requestId, decision: 'deny' });
     const echo = events.find((e) => e.type === 'chat.permission_response');
     expect((echo as { decision?: string }).decision).toBe('deny');
     expect((echo as { approve?: boolean }).approve).toBe(false);
@@ -2122,7 +2122,7 @@ describe('Host ChatRunner', () => {
     it('ExitPlanMode (approved) restores the mode the chat was on before entering', async () => {
       const { daemon, sdk, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      await daemon.setChatPermissionMode(chatId, 'bypassPermissions');
+      await daemon.permissionMode.set(chatId, 'bypassPermissions');
 
       sdk.enqueue([
         { type: 'result', sessionId: 's1' },
@@ -2701,17 +2701,34 @@ describe('Host ChatRunner', () => {
         | { request: { proposedDiff?: string } }
         | undefined;
       expect(permEv?.request.proposedDiff).toBeUndefined();
-      expect(daemon.dirtyFilePaths(chatId).size).toBe(0);
-      // Still resolvable via the pendingPermissionEvents-only path, and the
-      // chat stays awaiting-permission until then (hasPendingPermission's
+      expect(daemon.permissions.dirtyFilePaths(chatId).size).toBe(0);
+      // Still resolvable via the request map, and the
+      // chat stays awaiting-permission until then (hasPending's
       // second loop).
       expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
-      daemon.submitPermissionResponse({ requestId: 'p-bash', decision: 'deny' });
-      expect(daemon.getPendingPermissionForChat(chatId)).toBeUndefined();
+      daemon.permissions.respond({ requestId: 'p-bash', decision: 'deny' });
+      expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
     });
 
+    /** Answer a real gated request with an edit and return what the SDK is handed back. */
+    async function editedInput(
+      daemon: Daemon,
+      chatId: string,
+      tool: string,
+      args: Record<string, unknown>,
+      editedNewString: string,
+    ): Promise<Record<string, unknown> | undefined> {
+      const gated = daemon.permissions.request(chatId, tool, args, undefined);
+      daemon.permissions.respond({
+        requestId: daemon.permissions.pendingFor(chatId)!,
+        decision: 'approve_with_edits',
+        editedNewString,
+      });
+      return (await gated).updatedInput;
+    }
+
     it('Edit tool: tracks the dirty file path; approve_with_edits substitutes new_string via the real flow', async () => {
-      const { daemon, sdk, events, folder } = setup();
+      const { daemon, sdk, folder } = setup();
       sdk.enqueue([
         {
           type: 'permission',
@@ -2725,20 +2742,19 @@ describe('Host ChatRunner', () => {
       ]);
       const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 20));
-      const dirty = daemon.dirtyFilePaths(chatId);
+      const dirty = daemon.permissions.dirtyFilePaths(chatId);
       expect(dirty.size).toBe(1);
       expect([...dirty][0]).toContain('src/a.ts');
-      events.length = 0;
-      daemon.submitPermissionResponse({
-        requestId: 'p-edit',
-        decision: 'approve_with_edits',
-        editedNewString: 'z',
-      });
-      const synthetic = events.find((e) => e.type === 'chat.tool_call') as
-        | { args: { new_string?: string } }
-        | undefined;
-      expect(synthetic?.args.new_string).toBe('z');
-      expect(daemon.dirtyFilePaths(chatId).size).toBe(0);
+      daemon.permissions.respond({ requestId: 'p-edit', decision: 'deny' });
+      const updated = await editedInput(
+        daemon,
+        chatId,
+        'Edit',
+        { file_path: 'src/a.ts', old_string: 'x', new_string: 'y' },
+        'z',
+      );
+      expect(updated?.new_string).toBe('z');
+      expect(daemon.permissions.dirtyFilePaths(chatId).size).toBe(0);
     });
 
     // spec/03 § Answering with content: an empty `editedNewString` is a real
@@ -2747,7 +2763,7 @@ describe('Host ChatRunner', () => {
     // anywhere downstream would silently drop it and approve the agent's
     // ORIGINAL new_string instead, which is the opposite of what was approved.
     it('Edit tool: an EMPTY editedNewString substitutes an empty new_string (an edit that deletes)', async () => {
-      const { daemon, sdk, events, folder } = setup();
+      const { daemon, sdk, folder } = setup();
       sdk.enqueue([
         {
           type: 'permission',
@@ -2759,18 +2775,17 @@ describe('Host ChatRunner', () => {
           },
         },
       ]);
-      await daemon.spawnChat({ folder, prompt: 'go' });
+      const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 20));
-      events.length = 0;
-      daemon.submitPermissionResponse({
-        requestId: 'p-edit-empty',
-        decision: 'approve_with_edits',
-        editedNewString: '',
-      });
-      const synthetic = events.find((e) => e.type === 'chat.tool_call') as
-        | { args: { new_string?: string } }
-        | undefined;
-      expect(synthetic?.args.new_string).toBe('');
+      daemon.permissions.respond({ requestId: 'p-edit-empty', decision: 'deny' });
+      const updated = await editedInput(
+        daemon,
+        chatId,
+        'Edit',
+        { file_path: 'src/a.ts', old_string: 'x', new_string: 'y' },
+        '',
+      );
+      expect(updated?.new_string).toBe('');
     });
 
     it('Edit tool: a plain "approve" (no edits) does not synthesize a tool_call', async () => {
@@ -2789,9 +2804,9 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 20));
       events.length = 0;
-      daemon.submitPermissionResponse({ requestId: 'p-edit-plain', decision: 'approve' });
+      daemon.permissions.respond({ requestId: 'p-edit-plain', decision: 'approve' });
       expect(events.some((e) => e.type === 'chat.tool_call')).toBe(false);
-      expect(daemon.dirtyFilePaths(chatId).size).toBe(0);
+      expect(daemon.permissions.dirtyFilePaths(chatId).size).toBe(0);
     });
 
     it('Write tool: computes a diff and substitutes content via approve_with_edits', async () => {
@@ -2807,22 +2822,21 @@ describe('Host ChatRunner', () => {
           },
         },
       ]);
-      await daemon.spawnChat({ folder, prompt: 'go' });
+      const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 20));
       const permEv = events.find((e) => e.type === 'chat.permission_request') as
         | { request: { proposedDiff?: string } }
         | undefined;
       expect(permEv?.request.proposedDiff).toContain('+orig');
-      events.length = 0;
-      daemon.submitPermissionResponse({
-        requestId: 'p-write',
-        decision: 'approve_with_edits',
-        editedNewString: 'new content',
-      });
-      const synthetic = events.find((e) => e.type === 'chat.tool_call') as
-        | { args: { content?: string } }
-        | undefined;
-      expect(synthetic?.args.content).toBe('new content');
+      daemon.permissions.respond({ requestId: 'p-write', decision: 'deny' });
+      const updated = await editedInput(
+        daemon,
+        chatId,
+        'Write',
+        { file_path: 'note.txt', content: 'orig' },
+        'new content',
+      );
+      expect(updated?.content).toBe('new content');
     });
 
     it('NotebookEdit tool: computes a diff and substitutes new_source via approve_with_edits', async () => {
@@ -2838,22 +2852,21 @@ describe('Host ChatRunner', () => {
           },
         },
       ]);
-      await daemon.spawnChat({ folder, prompt: 'go' });
+      const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 20));
       const permEv = events.find((e) => e.type === 'chat.permission_request') as
         | { request: { proposedDiff?: string } }
         | undefined;
       expect(permEv?.request.proposedDiff).toContain('+a=2');
-      events.length = 0;
-      daemon.submitPermissionResponse({
-        requestId: 'p-nb',
-        decision: 'approve_with_edits',
-        editedNewString: 'a=3',
-      });
-      const synthetic = events.find((e) => e.type === 'chat.tool_call') as
-        | { args: { new_source?: string } }
-        | undefined;
-      expect(synthetic?.args.new_source).toBe('a=3');
+      daemon.permissions.respond({ requestId: 'p-nb', decision: 'deny' });
+      const updated = await editedInput(
+        daemon,
+        chatId,
+        'NotebookEdit',
+        { notebook_path: 'nb.ipynb', old_source: 'a=1', new_source: 'a=2' },
+        'a=3',
+      );
+      expect(updated?.new_source).toBe('a=3');
     });
 
     it('Edit tool with an absolute file_path is used as-is (no join with the chat folder)', async () => {
@@ -2871,7 +2884,7 @@ describe('Host ChatRunner', () => {
       ]);
       const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 20));
-      const dirty = [...daemon.dirtyFilePaths(chatId)];
+      const dirty = [...daemon.permissions.dirtyFilePaths(chatId)];
       expect(dirty).toEqual(['/tmp/abs-file.ts']);
     });
 
@@ -2898,11 +2911,11 @@ describe('Host ChatRunner', () => {
     });
   });
 
-  describe('submitPermissionResponse: not-found branch', () => {
+  describe('permissions.respond: not-found branch', () => {
     it('warns and no-ops for a requestId that is not tracked anywhere', () => {
       const { daemon } = setup();
       expect(() =>
-        daemon.submitPermissionResponse({ requestId: 'never-existed', decision: 'approve' }),
+        daemon.permissions.respond({ requestId: 'never-existed', decision: 'approve' }),
       ).not.toThrow();
     });
   });
@@ -3994,7 +4007,7 @@ describe('Host ChatRunner', () => {
     });
   });
 
-  describe('submitPermissionResponse: settles to "running" when the SDK query is still in flight', () => {
+  describe('permissions.respond: settles to "running" when the SDK query is still in flight', () => {
     it('a non-edit permission resolved while still running settles to running, not idle', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-perm-running-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-perm-running-folder-')));
@@ -4032,7 +4045,7 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawnChat({ folder });
       const p = daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
       await new Promise((r) => setTimeout(r, 15));
-      daemon.submitPermissionResponse({ requestId: 'p-run', decision: 'approve' });
+      daemon.permissions.respond({ requestId: 'p-run', decision: 'approve' });
       // The SDK iterator is still parked on the gate -> the query is still running.
       expect(daemon.chatState.get(chatId)?.activity).toBe('running');
       releaseGate?.();
@@ -4077,7 +4090,7 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawnChat({ folder });
       const p = daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
       await new Promise((r) => setTimeout(r, 15));
-      daemon.submitPermissionResponse({ requestId: 'p-run-edit', decision: 'approve' });
+      daemon.permissions.respond({ requestId: 'p-run-edit', decision: 'approve' });
       expect(daemon.chatState.get(chatId)?.activity).toBe('running');
       releaseGate?.();
       await p;
@@ -4085,10 +4098,10 @@ describe('Host ChatRunner', () => {
     });
   });
 
-  describe('injectPermissionRequest: unknown chatId', () => {
+  describe('permissions.inject: unknown chatId', () => {
     it('returns undefined and does not emit anything for an unknown chat', () => {
       const { daemon, events } = setup();
-      const requestId = daemon.injectPermissionRequest('no-such-chat', 'Bash', 'rm -rf');
+      const requestId = daemon.permissions.inject('no-such-chat', 'Bash', 'rm -rf');
       expect(requestId).toBeUndefined();
       expect(events).toHaveLength(0);
     });
@@ -4159,7 +4172,7 @@ describe('Host ChatRunner', () => {
       await daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
       await new Promise((r) => setTimeout(r, 20));
       void events;
-      const dirty = [...daemon.dirtyFilePaths(chatId)];
+      const dirty = [...daemon.permissions.dirtyFilePaths(chatId)];
       expect(dirty).toEqual([`${folder}/a.ts`]);
       expect(dirty[0]).not.toContain('//a.ts');
     });

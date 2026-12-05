@@ -1872,7 +1872,7 @@ function buildCanUseTool(
     }
     // spec/15 § Chat detail, option 2 — "allow all <tool> during this
     // session": the surface sent `approve_with_session_allow`
-    // (chatRunner.ts `requestPermission`/`submitPermissionResponse`), so this
+    // (chatRunner.ts `permissions.request`/`permissions.respond`), so this
     // call is approved AND the SDK is told to add its own standing rule for
     // the tool, `destination: 'session'` — the SDK stops escalating it to
     // `canUseTool` for the rest of THIS session, rather than Patch tracking a

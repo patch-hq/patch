@@ -2,7 +2,7 @@
 // (spec/04 § Current status, § Lifecycle).
 //
 // Four things put a chat in the sidebar and nothing else does: a permission
-// prompt (`unarchiveForPermission`), a `question` — the chat is blocked on the
+// prompt (`surfaceForPrompt`), a `question` — the chat is blocked on the
 // user, whether that is an answer or a thing only they can do in the world —
 // and a `report`, the one an agent elects for itself.
 //

@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon, AUTO_BASH_DENIED_MESSAGE, autoBashDeniedMessage } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { AUTO_BASH_DENIED_MESSAGE, autoBashDeniedMessage } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 
@@ -37,7 +38,7 @@ async function setup(mode: 'auto' | 'default') {
     permissionModeDefault: mode,
   });
   const chatId = await daemon.spawnChat({ folder, permissionMode: mode });
-  const gate = (daemon as unknown as { requestPermission: Gate }).requestPermission.bind(daemon);
+  const gate: Gate = (...args) => daemon.permissions.request(...args);
   const state = (daemon as unknown as { chatState: Map<string, { turnOrigin?: string }> })
     .chatState;
   const setOrigin = (o: 'user' | 'machine') => {

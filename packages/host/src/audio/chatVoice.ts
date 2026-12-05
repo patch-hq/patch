@@ -14,6 +14,7 @@
 
 import type { VoiceBridge } from '../chat/voiceBridge.js';
 import type { StateEventBuilder } from '../chat/stateEvent.js';
+import type { ChatPermissions } from '../chat/permissions.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import type { ChatVoiceHandoffEvent, VoiceRelayInstructions, WireEvent } from '@patch/wire';
@@ -95,9 +96,8 @@ export interface ChatVoiceHost {
     fromUser: true;
     deliverDrawn: number;
   }): Promise<void>;
-  /** The permission the chat is waiting on, if any. */
-  getPendingPermissionForChat(chatId: string): string | undefined;
-  submitPermissionResponse(r: { requestId: string; decision: 'approve' | 'deny' }): unknown;
+  /** The permission the chat is waiting on, and the way to answer it. */
+  permissions: Pick<ChatPermissions, 'pendingFor' | 'respond'>;
 }
 
 export interface ChatVoice {
@@ -460,11 +460,11 @@ export function createChatVoice(deps: {
     relayInstructions: deps.relayInstructions,
 
     answerPermission(chatId, words) {
-      const requestId = deps.daemon.getPendingPermissionForChat(chatId);
+      const requestId = deps.daemon.permissions.pendingFor(chatId);
       if (requestId === undefined) return false;
       const approve = parseYesNo(words);
       if (approve === null) return false;
-      deps.daemon.submitPermissionResponse({ requestId, decision: approve ? 'approve' : 'deny' });
+      deps.daemon.permissions.respond({ requestId, decision: approve ? 'approve' : 'deny' });
       return true;
     },
 

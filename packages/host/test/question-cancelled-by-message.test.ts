@@ -23,7 +23,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon, QUESTION_SUPERSEDED_MESSAGE, questionExpiredMessage } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import {
+  QUESTION_SUPERSEDED_MESSAGE,
+  questionExpiredMessage,
+} from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 
@@ -124,7 +128,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     // and the chat is idle rather than parked.
     expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    expect(daemon.getPendingPermissionForChat(chatId)).toBeUndefined();
+    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
 
   it('cancels a question raised AFTER the message was already queued', async () => {
@@ -191,7 +195,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     await tick();
     const { requestId } = permissionRequest(events);
 
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId,
       decision: 'deny',
       userReason: 'use the staging db instead',
@@ -210,8 +214,8 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     await tick();
-    const a = daemon.injectPermissionRequest(chatId, 'AskUserQuestion', 'first question');
-    const b = daemon.injectPermissionRequest(chatId, 'AskUserQuestion', 'second question');
+    const a = daemon.permissions.inject(chatId, 'AskUserQuestion', 'first question');
+    const b = daemon.permissions.inject(chatId, 'AskUserQuestion', 'second question');
     expect(a).toBeDefined();
     expect(b).toBeDefined();
 
@@ -223,7 +227,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
         .map((r) => r.requestId)
         .sort(),
     ).toEqual([a, b].sort());
-    expect(daemon.getPendingPermissionForChat(chatId)).toBeUndefined();
+    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
 
   it('leaves a chat with no question outstanding completely alone', async () => {
@@ -273,13 +277,13 @@ describe('typing does NOT decide a tool approval (spec/02)', () => {
     // turn paused ON PURPOSE — auto-denying it on a keystroke would be the
     // destructive surprise the expiry window deliberately declines to inflict.
     expect(permissionResponses(events)).toHaveLength(0);
-    expect(daemon.getPendingPermissionForChat(chatId)).toBe(req.requestId);
+    expect(daemon.permissions.pendingFor(chatId)).toBe(req.requestId);
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
     expect(assistantText(events)).not.toContain(`[mock] echo: ${TYPED}`);
 
     // Answering it by hand still drains the queue, so the message was queued
     // rather than dropped.
-    daemon.submitPermissionResponse({ requestId: req.requestId, decision: 'approve' });
+    daemon.permissions.respond({ requestId: req.requestId, decision: 'approve' });
     await vi.waitFor(() => expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`));
   });
 });
@@ -298,9 +302,9 @@ describe("only a person's message answers a question (spec/02)", () => {
     await tick();
 
     expect(permissionResponses(events)).toHaveLength(0);
-    expect(daemon.getPendingPermissionForChat(chatId)).toBe(req.requestId);
+    expect(daemon.permissions.pendingFor(chatId)).toBe(req.requestId);
 
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: req.requestId,
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ 'Which one?': 'Other text' }),

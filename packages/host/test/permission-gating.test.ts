@@ -6,7 +6,7 @@
 // `[[bash-permission]]` dev trigger awaits `onPermissionRequest` exactly like
 // the real SDK's `canUseTool` would), asserting the chat.permission_request
 // event + `awaiting-permission` activity land BEFORE the tool runs, and that
-// submitPermissionResponse is what unblocks it — not a mock backend
+// permissions.respond is what unblocks it — not a mock backend
 // implementation, so the same coverage is representative of the real SDK's
 // canUseTool wiring proven separately in sdkBackend-real.test.ts.
 
@@ -68,7 +68,7 @@ describe('permission gating: blocking modes actually hold the tool call', () => 
     expect(events.some((e) => e.type === 'chat.tool_call' && e.tool === 'Bash')).toBe(false);
 
     const requestId = (req as { requestId: string }).requestId;
-    daemon.submitPermissionResponse({ requestId, decision: 'approve' });
+    daemon.permissions.respond({ requestId, decision: 'approve' });
     await tick();
 
     // Now the tool actually ran, and the chat settled back to idle.
@@ -85,7 +85,7 @@ describe('permission gating: blocking modes actually hold the tool call', () => 
       | { requestId: string }
       | undefined;
     expect(req).toBeDefined();
-    daemon.submitPermissionResponse({ requestId: req!.requestId, decision: 'deny' });
+    daemon.permissions.respond({ requestId: req!.requestId, decision: 'deny' });
     await tick();
 
     expect(events.some((e) => e.type === 'chat.tool_call' && e.tool === 'Bash')).toBe(false);
@@ -136,7 +136,7 @@ describe('permission gating: the SDK can still escalate a safety check even unde
     expect(events.some((e) => e.type === 'chat.tool_call' && e.tool === 'Write')).toBe(false);
 
     const requestId = (req as { requestId: string }).requestId;
-    daemon.submitPermissionResponse({ requestId, decision: 'approve' });
+    daemon.permissions.respond({ requestId, decision: 'approve' });
     await tick();
 
     expect(events.some((e) => e.type === 'chat.tool_call' && e.tool === 'Write')).toBe(true);

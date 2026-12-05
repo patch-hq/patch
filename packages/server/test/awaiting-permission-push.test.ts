@@ -99,7 +99,7 @@ function state(chatId: string, over: Record<string, unknown>): WireEvent {
 
 /**
  * The frames a host emits when a turn blocks on the user, in the order
- * `chatRunner.ts`'s `handlePermissionEnvelope` emits them: the request, then
+ * `chatRunner.ts`'s `ChatPermissions.raise` emits them: the request, then
  * the state that parks the chat.
  */
 function blockTurn(

@@ -151,7 +151,7 @@ describe('a downgrade to `plan` is not an error', () => {
     );
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
-    daemon.setChatPermissionMode(chatId, 'plan');
+    daemon.permissionMode.set(chatId, 'plan');
 
     const marks = events.filter(
       (e): e is ChatMessageEvent =>

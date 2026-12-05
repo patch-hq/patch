@@ -11414,7 +11414,7 @@ export type ChatCallTimeoutEvent = z.infer<typeof ChatCallTimeoutEvent>;
  * mid-voice permission banner (tap + spoken yes/no) is exercisable against the
  * dev stack, where tools are auto-approved and a real prompt never surfaces
  * (spec/07 ## Permission prompts during voice). Handled by
- * `Daemon.injectPermissionRequest`.
+ * `Daemon.permissions.inject`.
  */
 export const PatchDiagInjectPermissionEvent = z
   .object({

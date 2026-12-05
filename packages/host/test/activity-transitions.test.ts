@@ -77,7 +77,7 @@ describe('C1 activity-transition matrix', () => {
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
 
     // Surface approves → back to running.
-    daemon.submitPermissionResponse({ requestId: 'req-1', decision: 'approve' });
+    daemon.permissions.respond({ requestId: 'req-1', decision: 'approve' });
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
 
     await new Promise((r) => setTimeout(r, 60));
@@ -117,7 +117,7 @@ describe('C1 activity-transition matrix', () => {
     expect(lastBefore).toBe('awaiting-permission');
 
     // Resolving settles to idle (the mock turn is already complete).
-    daemon.submitPermissionResponse({ requestId: 'req-mock', decision: 'approve' });
+    daemon.permissions.respond({ requestId: 'req-mock', decision: 'approve' });
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(activitySequence(events).at(-1)).toBe('idle');
   });

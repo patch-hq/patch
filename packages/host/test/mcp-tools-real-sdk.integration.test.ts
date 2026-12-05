@@ -70,7 +70,7 @@ const silent = pino({ level: 'silent' });
  * is wired for every permission mode (93f1df0), because the SDK can escalate a
  * safety check even under `auto` and an escalation with nowhere to go hangs
  * forever. In production the web/desktop/mobile surface shows a card and emits
- * `chat.permission_response`; `submitPermissionResponse` is what unblocks the
+ * `chat.permission_response`; `permissions.respond` is what unblocks the
  * SDK's `canUseTool` callback.
  *
  * Nothing here played that part, so every `mcp__patch__*` call sat unanswered
@@ -81,7 +81,7 @@ const silent = pino({ level: 'silent' });
  *
  * Approving blindly is right HERE and only here: this test is about the tool
  * round-trip and its host-side effects, not about permission UX (covered by
- * the permission tests, which drive `submitPermissionResponse` directly). The
+ * the permission tests, which drive `permissions.respond` directly). The
  * session's blast radius is already bounded by `NO_ESCAPE_HATCH` and the
  * live-state guards.
  */
@@ -90,7 +90,7 @@ function answerPermissionLikeASurface(target: Daemon | undefined, e: WireEvent):
   // Guard the constructor window: `emit` is handed to `new Host()`, so an
   // event raised during construction would arrive before the binding is set.
   if (target === undefined) return;
-  target.submitPermissionResponse({ requestId: e.requestId, decision: 'approve' });
+  target.permissions.respond({ requestId: e.requestId, decision: 'approve' });
 }
 
 function oauthAvailable(): boolean {
