@@ -1,6 +1,11 @@
 {
  "screens": [
   {
+   "id": "review",
+   "name": "Review \u00b7 before and after",
+   "path": "review.html"
+  },
+  {
    "id": "index",
    "name": "Before \u00b7 the incident",
    "path": "index.html"

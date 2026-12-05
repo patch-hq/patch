@@ -48,7 +48,7 @@ describe('pad editor in a browser', () => {
     await browser?.close();
     await built?.app.close();
     rmSync(dir, { recursive: true, force: true });
-  });
+  }, 30_000);
 
   let n = 0;
   /** A fresh Pad (two screens) — each test owns one, so a retry never inherits state. */

@@ -21,7 +21,7 @@ test.describe('stopped turn status', () => {
     await expect(page.getByTestId('msg').first().getByTestId('turn-stopped')).toHaveCount(0);
 
     const status = page.getByTestId('turn-stopped');
-    await expect(status).toContainText('You stopped this.');
+    await expect(status).toContainText('Stopped');
     await expect(status).not.toContainText('cancelled');
 
     const continueBtn = page.getByTestId('turn-stopped-continue');
@@ -72,7 +72,7 @@ test.describe('interrupted turn status', () => {
     await expect(page.getByTestId('msg').first().getByTestId('turn-interrupted')).toHaveCount(0);
 
     const status = page.getByTestId('turn-interrupted');
-    await expect(status).toHaveText('Interrupted by your next message.');
+    await expect(status).toHaveText('Interrupted');
     await expect(status).not.toContainText('cancelled');
 
     // No retry, no Continue — the agent already saw it via the promoted turn.

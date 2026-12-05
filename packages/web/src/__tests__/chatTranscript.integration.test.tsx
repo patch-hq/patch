@@ -542,7 +542,7 @@ describe('integration: stopping a turn with nothing queued marks it stopped and 
     });
 
     const stopped = await screen.findByTestId('turn-stopped');
-    expect(stopped).toHaveTextContent('You stopped this.');
+    expect(stopped).toHaveTextContent('Stopped');
     // The partial reply is settled — no caret still promising more text.
     expect(document.querySelector('.stream-caret')).toBeNull();
 

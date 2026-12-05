@@ -142,7 +142,7 @@ export function queueChip(args: {
   }
   if (delivery?.when === 'tool') {
     return {
-      text: position > 1 ? `${place}after this step` : 'Goes in after this step',
+      text: position > 1 ? `${place}after this step` : 'After this step',
       title: 'Goes in when the agent finishes its current tool call',
       tone: 'normal',
     };
@@ -170,13 +170,8 @@ export function queueRefusedText(
   action: 'unqueue' | 'promote' | 'edit',
   reason: 'delivered' | 'unknown',
 ): string {
-  const why =
-    reason === 'unknown'
-      ? "That message isn't in the queue any more"
-      : `That message has already gone in, so it can't be ${
-          action === 'unqueue' ? 'removed' : action === 'promote' ? 'sent now' : 'edited'
-        }`;
-  return action === 'edit' ? `${why}. Your edit is in the composer.` : `${why}.`;
+  const why = reason === 'unknown' ? 'Message not found' : 'Already sent';
+  return action === 'edit' ? `${why}. Your edit is in the composer.` : why;
 }
 
 // ------------------------------------------------------------- how a turn ended
@@ -187,8 +182,8 @@ export function queueRefusedText(
  * down) keeps the host's own record line with its Continue.
  */
 export function turnEndLine(cause: TurnEndCause | undefined): string | null {
-  if (cause === 'stopped') return 'You stopped this.';
-  if (cause === 'interrupted') return 'Interrupted by your next message.';
+  if (cause === 'stopped') return 'Stopped';
+  if (cause === 'interrupted') return 'Interrupted';
   return null;
 }
 
@@ -254,4 +249,4 @@ export function goalPausedByStop(
   return legacyPausedByStop === true;
 }
 
-export const GOAL_PAUSED_BY_STOP_TEXT = 'Paused because you stopped the chat';
+export const GOAL_PAUSED_BY_STOP_TEXT = 'You stopped the chat';

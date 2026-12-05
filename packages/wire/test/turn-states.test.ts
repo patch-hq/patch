@@ -19,7 +19,7 @@ const since = NOW - 5 * 60_000;
 describe('queueChip', () => {
   it('says when a message goes in, by the server delivery', () => {
     expect(queueChip({ position: 1, delivery: { when: 'tool', since } }).text).toBe(
-      'Goes in after this step',
+      'After this step',
     );
     expect(queueChip({ position: 2, delivery: { when: 'tool', since } }).text).toBe(
       '2nd · after this step',
@@ -96,8 +96,8 @@ describe('creditPause', () => {
 
 describe('turnEndLine', () => {
   it('speaks only for a turn a person ended', () => {
-    expect(turnEndLine('stopped')).toBe('You stopped this.');
-    expect(turnEndLine('interrupted')).toBe('Interrupted by your next message.');
+    expect(turnEndLine('stopped')).toBe('Stopped');
+    expect(turnEndLine('interrupted')).toBe('Interrupted');
     for (const c of ['completed', 'failed', 'cut-off', undefined] as const) {
       expect(turnEndLine(c)).toBeNull();
     }
@@ -182,9 +182,13 @@ describe('goalPausedByStop', () => {
 
 describe('queueRefusedText', () => {
   it('says why, per control', () => {
-    expect(queueRefusedText('unqueue', 'delivered')).toMatch(/can't be removed/);
-    expect(queueRefusedText('promote', 'delivered')).toMatch(/can't be sent now/);
-    expect(queueRefusedText('edit', 'delivered')).toMatch(/composer/);
-    expect(queueRefusedText('edit', 'unknown')).toMatch(/isn't in the queue/);
+    expect(queueRefusedText('unqueue', 'delivered')).toBe('Already sent');
+    expect(queueRefusedText('promote', 'delivered')).toBe('Already sent');
+    expect(queueRefusedText('edit', 'delivered')).toBe(
+      'Already sent. Your edit is in the composer.',
+    );
+    expect(queueRefusedText('edit', 'unknown')).toBe(
+      'Message not found. Your edit is in the composer.',
+    );
   });
 });

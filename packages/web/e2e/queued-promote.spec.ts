@@ -39,7 +39,7 @@ test.describe('queued message promote (↑)', () => {
   test('the queue numbers itself, and removing the head renumbers the rest', async ({ page }) => {
     await page.goto(QUEUED);
     const queued = page.locator('[data-queued="true"]');
-    await expect(queued.nth(0).getByTestId('queued-badge')).toHaveText('Goes in after this step');
+    await expect(queued.nth(0).getByTestId('queued-badge')).toHaveText('After this step');
     await expect(queued.nth(1).getByTestId('queued-badge')).toHaveText('2nd · after this step');
 
     // The turn box spans the whole row; only the bubble itself takes the pointer.
@@ -64,7 +64,7 @@ test.describe('queued message promote (↑)', () => {
     const after = page.locator('[data-queued="true"]');
     await expect(after).toHaveCount(1);
     await expect(after.nth(0)).toContainText('second queued turn');
-    await expect(after.nth(0).getByTestId('queued-badge')).toHaveText('Goes in after this step');
+    await expect(after.nth(0).getByTestId('queued-badge')).toHaveText('After this step');
   });
 
   test('clicking ↑ never reorders the queued block — the turn queued above stays above', async ({

@@ -599,6 +599,7 @@ button.nav-row { background: none; border-width: medium; border-style: none; bor
 .context-menu-searchable { max-height: calc(-12px + 100vh); overflow-y: auto; }
 .context-menu-search { position: sticky; top: 0px; z-index: 1; box-sizing: border-box; width: 100%; min-width: 260px; margin: 0px 0px 4px; padding: 9px 10px; border-top: 0px; border-right: 0px; border-left: 0px; border-image: initial; border-bottom: 1px solid var(--line-soft); background: var(--bg-elevated); color: var(--ink); font: inherit; outline: none; }
 .context-menu-section { padding: 8px 10px 3px; font-size: var(--text-min); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); }
+.context-menu-chevron { margin-left: auto; display: inline-flex; opacity: 0.6; }
 .context-menu-item.sub { padding-left: 28px; }
 .context-menu-item.danger:hover, .context-menu-item.danger:focus { color: var(--danger); background: var(--danger-tint); }
 .snooze-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
@@ -676,8 +677,8 @@ button.nav-row { background: none; border-width: medium; border-style: none; bor
 .msg-user.queued .content { border-style: dashed; }
 .msg-user.queued .content.queued-editable { cursor: text; }
 .queued-tools { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.queued-badge { font-size: var(--text-min); color: var(--ink-2); background: var(--bg-soft); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
-.queued-badge[data-tone="stuck"] { color: var(--danger); background: var(--danger-tint); border-color: var(--danger); }
+.queued-badge { font-size: var(--text-min); color: var(--ink-2); }
+.queued-badge[data-tone="stuck"] { color: var(--danger); }
 .queued-tools { flex-wrap: wrap; }
 .queued-promote { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0px 8px; font-size: var(--text-min); border: 1px solid var(--line); background: transparent; color: var(--ink-2); border-radius: 4px; cursor: pointer; opacity: 1; }
 .queued-promote:hover { background: var(--bg-soft); color: var(--ink); }
