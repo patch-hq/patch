@@ -13,6 +13,7 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { reportAccount, clearSharedAccounts } from './presenceHelpers.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { DictationPreviewCallbacks, startDictationPreview } from '../lib/dictationPreview.js';
@@ -46,6 +47,7 @@ describe('dictation survives leaving the chat', () => {
     usePresenceStore.getState().setHostOnline('d1', true);
     reportAccount('d1', true);
     useDictationSessionStore.getState()._reset();
+    useComposerDraftStore.getState()._reset();
     useUiStore.setState({ errors: [] });
     useChatStore.getState()._reset();
   });
@@ -78,9 +80,7 @@ describe('dictation survives leaving the chat', () => {
   }
 
   it('keeps recording and showing live words after the composer unmounts, then lands the words in the draft', async () => {
-    const onValueChange = vi.fn();
     const { rec, preview, ui } = await startDictating({
-      onValueChange,
       transcribe: async () => ({ transcript: 'buy oat milk' }),
     });
     expect(session()?.targetVisible).toBe(true);
@@ -98,7 +98,7 @@ describe('dictation survives leaving the chat', () => {
 
     // The pop-up's Keep button.
     act(() => session()!.controls.stop());
-    await waitFor(() => expect(onValueChange).toHaveBeenCalledWith('buy oat milk'));
+    await waitFor(() => expect(useComposerDraftStore.getState().get('c1')).toBe('buy oat milk'));
     expect(session()).toBeNull();
     expect(rec.stop).toHaveBeenCalledOnce();
   });
@@ -124,9 +124,7 @@ describe('dictation survives leaving the chat', () => {
   });
 
   it('a failed read after leaving still keeps the words heard live, and says so', async () => {
-    const onValueChange = vi.fn();
     const { preview, ui } = await startDictating({
-      onValueChange,
       transcribe: async () => {
         throw new Error('quota');
       },
@@ -134,7 +132,9 @@ describe('dictation survives leaving the chat', () => {
     preview.emit('remember the vet');
     ui.unmount();
     act(() => session()!.controls.stop());
-    await waitFor(() => expect(onValueChange).toHaveBeenCalledWith('remember the vet'));
+    await waitFor(() =>
+      expect(useComposerDraftStore.getState().get('c1')).toBe('remember the vet'),
+    );
     expect(useUiStore.getState().errors.some((e) => /quota/.test(e.detail ?? ''))).toBe(true);
   });
 
