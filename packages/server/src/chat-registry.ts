@@ -323,7 +323,7 @@ export class ChatRegistry {
   /** The latest turn details each chat's host reported, carried on the server's own frames. */
   private readonly turnDetails = new Map<
     string,
-    Pick<ChatStateEvent, 'turnOrigin' | 'turnStopped' | 'turnSummary'>
+    Pick<ChatStateEvent, 'turnOrigin' | 'stoppedBy' | 'turnSummary'>
   >();
   /** Frames the event gate has already applied, so the event tap does not apply them twice. */
   private readonly gated = new WeakSet<object>();
@@ -816,7 +816,7 @@ export class ChatRegistry {
       this.chats.set(event.chatId, next);
       this.turnDetails.set(event.chatId, {
         ...(event.turnOrigin !== undefined ? { turnOrigin: event.turnOrigin } : {}),
-        ...(event.turnStopped !== undefined ? { turnStopped: event.turnStopped } : {}),
+        ...(event.stoppedBy !== undefined ? { stoppedBy: event.stoppedBy } : {}),
         ...(event.turnSummary !== undefined ? { turnSummary: event.turnSummary } : {}),
       });
       // This frame is the host's own word for the chat; it reaches surfaces itself.

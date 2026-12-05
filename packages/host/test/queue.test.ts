@@ -128,12 +128,12 @@ describe('message queueing (spec/04)', () => {
   });
 
   // spec/09 § A turn the user stopped. The server withholds the "<chat>
-  // finished" notification on the settling frame's own `turnStopped`, and this
+  // finished" notification on the settling frame's own `stoppedBy`, and this
   // is why it cannot use `chat.stopped` instead: on a bare stop the settling
   // `chat.state{idle}` is emitted by `runQuery`'s aborted branch and the stop is
   // announced afterwards, by the other awaiter of the same run. The order is the
   // opposite of the promote case above, so no ordering rule covers both.
-  it('a bare stop settles idle carrying turnStopped, and announces the stop after it', async () => {
+  it('a bare stop settles idle carrying stoppedBy, and announces the stop after it', async () => {
     const g = abortableGatedBackend();
     const { daemon, events, folder } = setup(g.backend);
     const chatId = await daemon.spawner.spawn({ folder });
@@ -148,7 +148,7 @@ describe('message queueing (spec/04)', () => {
       (e) => e.type === 'chat.state' && (e as { activity: string }).activity === 'idle',
     );
     expect(settled).toHaveLength(1);
-    expect((settled[0] as { turnStopped?: boolean }).turnStopped).toBe(true);
+    expect((settled[0] as { stoppedBy?: string }).stoppedBy).toBe('user');
 
     // The frame that settles the turn reaches the server before the stop is announced.
     const stoppedAt = events.findIndex((e, i) => i >= mark && e.type === 'chat.stopped');

@@ -2064,7 +2064,7 @@ export const ChatStateEvent = z
      * never sends it, so a chat on that host still announces a stopped turn as
      * finished — the behaviour it already had.
      */
-    turnStopped: z.boolean().optional(),
+    stoppedBy: StoppedBy.optional(),
     /**
      * Whether the host will run this errored turn again on its own — a rung
      * of the SDK-error retry ladder is armed (spec/09 § A turn that failed).
@@ -2196,7 +2196,7 @@ export const ChatStateEvent = z
      * the turn settles, so it rides on the settling frame itself.
      *
      * Describes ONE settled turn: cleared as the next turn goes `running`, like
-     * `turnStopped`, so a settling frame never quotes the previous turn.
+     * `stoppedBy`, so a settling frame never quotes the previous turn.
      *
      * Optional, and absent means "this frame offers no closing text" — a host
      * predating the field never sends it, and its chats must keep announcing

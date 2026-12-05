@@ -7,6 +7,7 @@ import {
 } from '@patch/wire';
 import type { ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
+import { stoppedByField } from './events.js';
 import type { ChatState } from '../chatState.js';
 import type { WakeRecord } from '../wake.js';
 
@@ -179,7 +180,7 @@ export class StateEventBuilder {
     return {
       turnOrigin: s.turnOrigin,
       // Whether the user killed the turn this state belongs to (spec/09 § A turn the user stopped).
-      turnStopped: this.host.turnControl.wasUserEnded(chatId),
+      ...stoppedByField(this.host.turnControl.endedBy(chatId)),
       // Whether an errored turn is final; the server reads it on the edge into `errored` to decide whether to notify.
       turnRetrying: this.host.owed.retrying(chatId),
       status: s.status,

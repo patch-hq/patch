@@ -174,7 +174,7 @@ export class ChatCompletionNotifier {
     // Absent means NOT stopped: a host predating the field never sends it, so
     // its chats keep announcing a stopped turn as finished rather than falling
     // silent on turns that really did complete.
-    if (event.turnStopped === true) {
+    if (event.stoppedBy !== undefined) {
       this.owed.delete(chatId);
       return;
     }
@@ -271,7 +271,7 @@ export class ChatCompletionNotifier {
     this.expired.delete(chatId);
     if (isTransientChatError(event.chatStatus?.reason)) return;
     if (event.turnOrigin === 'machine') return;
-    if (event.turnStopped === true) return;
+    if (event.stoppedBy !== undefined) return;
     if (isReservedSpecialThread(chatId)) return;
 
     const chat = this.deps.chats.get(chatId);
