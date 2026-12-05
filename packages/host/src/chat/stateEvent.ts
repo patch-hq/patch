@@ -25,7 +25,7 @@ export interface StateEventHost {
   accountLabel?(model: string | undefined, accountId: string): string | undefined;
   readonly runningOnAccount: ReadonlyMap<string, string>;
   readonly waitingForWakeSince: ReadonlyMap<string, number>;
-  readonly turnControl: Pick<TurnControl, 'wasUserEnded'>;
+  readonly turnControl: Pick<TurnControl, 'wasUserEnded' | 'holdsGoal'>;
   readonly owed: Pick<OwedTurns, 'retrying'>;
   readonly wake: Pick<WakeScheduler, 'peek'>;
   readonly watch: Pick<WatchScheduler, 'count'>;
@@ -143,7 +143,11 @@ export class StateEventBuilder {
       goalQueue: s.goalQueue,
       goalReminderEvery: s.goalReminderEvery,
       goalCheckInEvery: s.goalCheckInEvery,
-      goalProgress: s.goalProgress,
+      // A bare stop holds the goal; the turn control owns that fact, so it is read here, never copied.
+      goalProgress:
+        s.goalProgress && this.host.turnControl.holdsGoal(s.chatId)
+          ? { ...s.goalProgress, pausedByStop: true }
+          : s.goalProgress,
       lastGoal: s.lastGoal,
       reminder: s.reminder,
       reminderEvery: s.reminderEvery,

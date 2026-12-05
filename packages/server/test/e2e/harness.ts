@@ -606,16 +606,16 @@ async function handleServerEvent(
         await daemon.resumeChat(event.chatId);
         return;
       case 'chat.pin_request':
-        await daemon.setPinned(event.chatId, event.pinned);
+        await daemon.lifecycle.setPinned(event.chatId, event.pinned);
         return;
       case 'chat.archive_request':
-        await daemon.setArchived(event.chatId, event.archived);
+        await daemon.lifecycle.setArchived(event.chatId, event.archived);
         return;
       case 'chat.rename_request':
-        await daemon.setName(event.chatId, event.name);
+        await daemon.lifecycle.setName(event.chatId, event.name);
         return;
       case 'chat.todos_request':
-        daemon.setTodos(event.chatId, event.todos);
+        daemon.todos.set(event.chatId, event.todos);
         return;
       case 'chat.permission_response':
         daemon.permissions.respond({

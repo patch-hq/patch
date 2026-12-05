@@ -61,7 +61,7 @@ describe('patch_send_to returns a chat to the main view', () => {
   it('ends a snooze', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setSnoozed(chatId, NOW + 3_600_000);
+    await daemon.snooze.set(chatId, NOW + 3_600_000);
     await daemon.submitInput({
       chatId,
       message: 'hi',
@@ -78,7 +78,7 @@ describe('patch_send_to returns a chat to the main view', () => {
   it('un-archives and un-hides an archived hidden chat', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, hidden: true });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     await daemon.submitInput({
       chatId,
       message: 'hi',
@@ -94,7 +94,7 @@ describe('patch_send_to returns a chat to the main view', () => {
   it('a host send that is not an agent writing leaves hidden and snoozed alone', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, hidden: true });
-    await daemon.setSnoozed(chatId, NOW + 3_600_000);
+    await daemon.snooze.set(chatId, NOW + 3_600_000);
     await daemon.sendInput({ chatId, message: 'tick', localId: 'L1', origin: 'machine' });
     await tick();
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);

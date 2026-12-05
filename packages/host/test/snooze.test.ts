@@ -58,7 +58,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
     expect(metaStore.read(chatId)?.snoozedUntil ?? null).toBe(null);
     events.length = 0;
     const until = T0 + 60_000;
-    await daemon.setSnoozed(chatId, until);
+    await daemon.snooze.set(chatId, until);
     expect(snoozedUntilOf(events)).toBe(until);
     expect(metaStore.read(chatId)?.snoozedUntil).toBe(until);
     // Snooze is NOT archive/delete — the chat is still active.
@@ -69,7 +69,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
   it('a snoozed chat leaves the default list and appears in the snoozed-only list', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setSnoozed(chatId, T0 + 60_000);
+    await daemon.snooze.set(chatId, T0 + 60_000);
     expect(daemon.listWithFilter().some((c) => c.chatId === chatId)).toBe(false);
     expect(daemon.listWithFilter({ snoozed: 'only' }).some((c) => c.chatId === chatId)).toBe(true);
     expect(daemon.listWithFilter({ snoozed: 'include' }).some((c) => c.chatId === chatId)).toBe(
@@ -81,9 +81,9 @@ describe('Host snooze (spec/04 § Snooze)', () => {
   it('unsnooze (null) returns the chat to the active list immediately', async () => {
     const { daemon, folder, events, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setSnoozed(chatId, T0 + 60_000);
+    await daemon.snooze.set(chatId, T0 + 60_000);
     events.length = 0;
-    await daemon.setSnoozed(chatId, null);
+    await daemon.snooze.set(chatId, null);
     expect(snoozedUntilOf(events)).toBe(null);
     expect(metaStore.read(chatId)?.snoozedUntil).toBe(null);
     expect(daemon.listWithFilter().some((c) => c.chatId === chatId)).toBe(true);
@@ -97,7 +97,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       let clock = T0;
       const { daemon, folder, events, metaStore } = setup({ now: () => clock });
       const chatId = await daemon.spawnChat({ folder });
-      await daemon.setSnoozed(chatId, T0 + 60_000);
+      await daemon.snooze.set(chatId, T0 + 60_000);
       events.length = 0;
       clock = T0 + 60_000;
       await vi.advanceTimersByTimeAsync(60_000);
@@ -116,8 +116,8 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       let clock = T0;
       const { daemon, folder, metaStore } = setup({ now: () => clock });
       const chatId = await daemon.spawnChat({ folder });
-      await daemon.setGoal(chatId, 'Get the quote');
-      await daemon.setSnoozed(chatId, T0 + 60_000);
+      await daemon.goals.setGoal(chatId, 'Get the quote');
+      await daemon.snooze.set(chatId, T0 + 60_000);
       clock = T0 + 60_000;
       await vi.advanceTimersByTimeAsync(60_000);
       expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -134,7 +134,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       let clock = T0;
       const { daemon, folder, events, metaStore } = setup({ now: () => clock });
       const chatId = await daemon.spawnChat({ folder });
-      await daemon.setSnoozed(chatId, T0 + 3_600_000);
+      await daemon.snooze.set(chatId, T0 + 3_600_000);
       events.length = 0;
       // The wall clock passes the wake time but the timer's own clock has only
       // advanced a minute, as on a laptop that slept.
@@ -154,7 +154,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       let clock = T0;
       const { daemon, folder } = setup({ now: () => clock });
       const chatId = await daemon.spawnChat({ folder });
-      await daemon.setSnoozed(chatId, T0 + 60_000);
+      await daemon.snooze.set(chatId, T0 + 60_000);
       const before = daemon.chatState.get(chatId)!.lastUpdated;
       clock = T0 + 60_000;
       await vi.advanceTimersByTimeAsync(60_000);
@@ -168,20 +168,20 @@ describe('Host snooze (spec/04 § Snooze)', () => {
   it('rejects a snoozedUntil in the past (NO FALLBACK to "now")', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await expect(daemon.setSnoozed(chatId, T0 - 1)).rejects.toThrow(/past/i);
+    await expect(daemon.snooze.set(chatId, T0 - 1)).rejects.toThrow(/past/i);
     daemon.shutdown();
   });
 
   it('rejects snoozing a special thread', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, chatId: 'thread_manager' });
-    await expect(daemon.setSnoozed(chatId, T0 + 60_000)).rejects.toThrow(/special/i);
+    await expect(daemon.snooze.set(chatId, T0 + 60_000)).rejects.toThrow(/special/i);
     daemon.shutdown();
   });
 
   it('setSnoozed on an unknown chat → ChatNotFoundError', async () => {
     const { daemon } = setup();
-    await expect(daemon.setSnoozed('nope', T0 + 1000)).rejects.toThrow(ChatNotFoundError);
+    await expect(daemon.snooze.set('nope', T0 + 1000)).rejects.toThrow(ChatNotFoundError);
     daemon.shutdown();
   });
 
@@ -192,8 +192,8 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       const first = setup({ now: () => clock });
       const lapsed = await first.daemon.spawnChat({ folder: first.folder });
       const future = await first.daemon.spawnChat({ folder: first.folder });
-      await first.daemon.setSnoozed(lapsed, T0 + 10_000);
-      await first.daemon.setSnoozed(future, T0 + 600_000);
+      await first.daemon.snooze.set(lapsed, T0 + 10_000);
+      await first.daemon.snooze.set(future, T0 + 600_000);
       first.daemon.shutdown();
 
       // Restart: the clock has moved past the first snooze but not the second.
@@ -222,13 +222,13 @@ describe('hide / snooze move lastUpdated (a surface tells them from a stale rost
     const { daemon, folder } = setup({ now: () => T0 });
     const chatId = await daemon.spawnChat({ folder });
     const seen = [daemon.chatState.get(chatId)!.lastUpdated];
-    await daemon.setSnoozed(chatId, T0 + 60_000);
+    await daemon.snooze.set(chatId, T0 + 60_000);
     seen.push(daemon.chatState.get(chatId)!.lastUpdated);
-    await daemon.setSnoozed(chatId, null);
+    await daemon.snooze.set(chatId, null);
     seen.push(daemon.chatState.get(chatId)!.lastUpdated);
-    await daemon.setHidden(chatId, true);
+    await daemon.lifecycle.setHidden(chatId, true);
     seen.push(daemon.chatState.get(chatId)!.lastUpdated);
-    await daemon.setHidden(chatId, false);
+    await daemon.lifecycle.setHidden(chatId, false);
     seen.push(daemon.chatState.get(chatId)!.lastUpdated);
     for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThan(seen[i - 1]!);
     daemon.shutdown();

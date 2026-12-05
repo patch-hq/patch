@@ -59,7 +59,7 @@ describe('Host setName (spec/04 § Name — rename)', () => {
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
 
-    await daemon.setName(chatId, 'Bed Planner Rework');
+    await daemon.lifecycle.setName(chatId, 'Bed Planner Rework');
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv).toBeDefined();
@@ -70,10 +70,10 @@ describe('Host setName (spec/04 § Name — rename)', () => {
   it('clears the name when set to null (surface falls back to the folder basename)', async () => {
     const { daemon, folder, events, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setName(chatId, 'Temporary Label');
+    await daemon.lifecycle.setName(chatId, 'Temporary Label');
     events.length = 0;
 
-    await daemon.setName(chatId, null);
+    await daemon.lifecycle.setName(chatId, null);
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv && 'name' in stateEv && stateEv.name).toBe(null);
@@ -84,17 +84,17 @@ describe('Host setName (spec/04 § Name — rename)', () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    await daemon.setName(chatId, '  Spaced Out  ');
+    await daemon.lifecycle.setName(chatId, '  Spaced Out  ');
     expect(metaStore.read(chatId)?.name).toBe('Spaced Out');
 
-    await daemon.setName(chatId, '   ');
+    await daemon.lifecycle.setName(chatId, '   ');
     expect(metaStore.read(chatId)?.name ?? null).toBe(null);
   });
 
   it('survives a fresh state hydrate from disk (persisted, not in-memory only)', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setName(chatId, 'Persisted Name');
+    await daemon.lifecycle.setName(chatId, 'Persisted Name');
 
     const events: WireEvent[] = [];
     const host2 = new Daemon({
@@ -116,15 +116,15 @@ describe('Host setName (spec/04 § Name — rename)', () => {
 
   it('throws ChatNotFoundError for an unknown chat', async () => {
     const { daemon } = setup();
-    await expect(daemon.setName('nope', 'x')).rejects.toThrow(ChatNotFoundError);
+    await expect(daemon.lifecycle.setName('nope', 'x')).rejects.toThrow(ChatNotFoundError);
   });
 
   it('refuses to rename a special thread (its name is fixed)', async () => {
     const { daemon, folder } = setup();
     await daemon.spawnChat({ folder, chatId: SPECIAL_THREAD_IDS.manager });
-    await expect(daemon.setName(SPECIAL_THREAD_IDS.manager, 'Not Manager')).rejects.toThrow(
-      /special thread/,
-    );
+    await expect(
+      daemon.lifecycle.setName(SPECIAL_THREAD_IDS.manager, 'Not Manager'),
+    ).rejects.toThrow(/special thread/);
   });
 
   it('a rename made before the first turn stops the AI summariser overwriting it', async () => {
@@ -137,7 +137,7 @@ describe('Host setName (spec/04 § Name — rename)', () => {
     });
     const chatId = await daemon.spawnChat({ folder });
 
-    await daemon.setName(chatId, 'My Own Name');
+    await daemon.lifecycle.setName(chatId, 'My Own Name');
     sdk.enqueue([{ type: 'assistant', content: 'hi', sessionId: 's1' }]);
     await daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 30));

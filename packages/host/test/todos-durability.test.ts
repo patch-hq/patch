@@ -158,7 +158,7 @@ describe('task list durability', () => {
       sequencedBackend([[todoWrite([['read spec', 'completed']])]]),
     );
     const chatId = await daemon.spawnChat({ folder });
-    daemon.setTodos(chatId, [{ text: 'read spec', status: 'pending', attachments: att }]);
+    daemon.todos.set(chatId, [{ text: 'read spec', status: 'pending', attachments: att }]);
     expect(reloaded(chatId)?.todos?.[0]?.attachments).toEqual(att);
     await daemon.sendInput({ chatId, message: 'go', localId: 'u-go' });
     await tick();
@@ -183,7 +183,7 @@ describe('task list durability', () => {
       { autoAdvanceTodos: false },
     );
     const chatId = await daemon.spawnChat({ folder });
-    daemon.setTodos(chatId, [{ text: 'mine', status: 'pending' }]);
+    daemon.todos.set(chatId, [{ text: 'mine', status: 'pending' }]);
     await daemon.sendInput({ chatId, message: 'go', localId: 'u-go' });
     await tick();
     expect(reloaded(chatId)?.todos).toEqual([{ text: 'mine', status: 'pending' }]);

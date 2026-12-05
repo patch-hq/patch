@@ -45,8 +45,8 @@ async function snoozedThenAsked(task: string) {
   const chatId = await daemon.spawnChat({ folder });
   void daemon.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'user' });
   await sleep(20);
-  await daemon.setSnoozed(chatId, SNOOZE_UNTIL_COMPLETE);
-  await daemon.declareStatus(chatId, 'question', task);
+  await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
+  await daemon.lifecycle.declareStatus(chatId, 'question', task);
   await sleep(20);
   return { daemon, chatId, release };
 }
@@ -58,7 +58,7 @@ describe('resolveAsk', () => {
     expect(st.snoozedUntil).toBe(null);
     expect(st.snoozeRecords.at(-1)?.outcome.kind).toBe('waiting');
 
-    await daemon.resolveAsk(chatId, 'agent');
+    await daemon.lifecycle.resolveAsk(chatId, 'agent');
     expect(st.declaredStatus).toBe(null);
     expect(st.statusKind).toBe(null);
     expect(st.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -69,7 +69,7 @@ describe('resolveAsk', () => {
   it('the user pressing Done clears the ask, sends an explicit "user says they have done this" message and restores the snooze', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
     const send = vi.spyOn(daemon, 'sendInput');
-    await daemon.resolveAsk(chatId, 'user');
+    await daemon.lifecycle.resolveAsk(chatId, 'user');
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         chatId,
@@ -88,7 +88,7 @@ describe('resolveAsk', () => {
   it('the user rejecting sends "Rejected: <task>"', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
     const send = vi.spyOn(daemon, 'sendInput');
-    await daemon.resolveAsk(chatId, 'user', true);
+    await daemon.lifecycle.resolveAsk(chatId, 'user', true);
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         chatId,
@@ -102,8 +102,10 @@ describe('resolveAsk', () => {
 
   it('refuses when nothing is outstanding', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('x');
-    await daemon.resolveAsk(chatId, 'agent');
-    await expect(daemon.resolveAsk(chatId, 'user')).rejects.toThrow(/not waiting on an action/);
+    await daemon.lifecycle.resolveAsk(chatId, 'agent');
+    await expect(daemon.lifecycle.resolveAsk(chatId, 'user')).rejects.toThrow(
+      /not waiting on an action/,
+    );
     release();
     daemon.shutdown();
   });

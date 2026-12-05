@@ -208,7 +208,7 @@ describe('a chat model change reaches every surface holding the chat', () => {
     const { daemon, folder, events } = setup();
     const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
     events.length = 0;
-    await daemon.setPinned(chatId, true);
+    await daemon.lifecycle.setPinned(chatId, true);
     expect(states(events).at(-1)?.model).toBe('claude-sonnet-4-6');
   });
 
@@ -216,7 +216,7 @@ describe('a chat model change reaches every surface holding the chat', () => {
     const { daemon, folder, events } = setup();
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
-    await daemon.setPinned(chatId, true);
+    await daemon.lifecycle.setPinned(chatId, true);
     expect(states(events).at(-1)?.model).toBeUndefined();
   });
 });

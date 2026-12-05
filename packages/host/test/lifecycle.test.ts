@@ -94,7 +94,7 @@ describe('Host lifecycle (group 7)', () => {
     const { daemon, folder, events, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
-    await daemon.setPinned(chatId, true);
+    await daemon.lifecycle.setPinned(chatId, true);
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv).toBeDefined();
     expect(stateEv && 'pinned' in stateEv && stateEv.pinned).toBe(true);
@@ -108,7 +108,7 @@ describe('Host lifecycle (group 7)', () => {
     const { daemon, folder, events, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv && 'status' in stateEv && stateEv.status).toBe('archived');
     expect(metaStore.read(chatId)?.status).toBe('archived');
@@ -116,8 +116,8 @@ describe('Host lifecycle (group 7)', () => {
 
   it('setPinned/setArchived on unknown chat → ChatNotFoundError', async () => {
     const { daemon } = setup();
-    await expect(daemon.setPinned('nope', true)).rejects.toThrow(ChatNotFoundError);
-    await expect(daemon.setArchived('nope', true)).rejects.toThrow(ChatNotFoundError);
+    await expect(daemon.lifecycle.setPinned('nope', true)).rejects.toThrow(ChatNotFoundError);
+    await expect(daemon.lifecycle.setArchived('nope', true)).rejects.toThrow(ChatNotFoundError);
   });
 
   // E5: soft-delete moves a chat to status=deleted (out of active + archived
@@ -126,7 +126,7 @@ describe('Host lifecycle (group 7)', () => {
     const { daemon, folder, events, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
-    await daemon.setDeleted(chatId, true);
+    await daemon.lifecycle.setDeleted(chatId, true);
     const delEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(delEv && 'status' in delEv && delEv.status).toBe('deleted');
     expect(metaStore.read(chatId)?.status).toBe('deleted');
@@ -142,7 +142,7 @@ describe('Host lifecycle (group 7)', () => {
     expect(daemon.listWithFilter({ deleted: 'only' }).some((c) => c.chatId === chatId)).toBe(true);
     // Restore brings it back to active.
     events.length = 0;
-    await daemon.setDeleted(chatId, false);
+    await daemon.lifecycle.setDeleted(chatId, false);
     const restoreEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(restoreEv && 'status' in restoreEv && restoreEv.status).toBe('active');
     expect(metaStore.read(chatId)?.status).toBe('active');
@@ -152,11 +152,11 @@ describe('Host lifecycle (group 7)', () => {
   it('setDeleted is idempotent (re-emits state) and rejects an unknown chat', async () => {
     const { daemon, folder, events } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setDeleted(chatId, true);
+    await daemon.lifecycle.setDeleted(chatId, true);
     events.length = 0;
-    await daemon.setDeleted(chatId, true); // already deleted → re-emit, no change
+    await daemon.lifecycle.setDeleted(chatId, true); // already deleted → re-emit, no change
     expect(events.filter((e) => e.type === 'chat.state').length).toBe(1);
-    await expect(daemon.setDeleted('nope', true)).rejects.toThrow(ChatNotFoundError);
+    await expect(daemon.lifecycle.setDeleted('nope', true)).rejects.toThrow(ChatNotFoundError);
   });
 
   // E3: auto-archive has been removed entirely. Chats never leave the active
@@ -181,7 +181,7 @@ describe('Host lifecycle (group 7)', () => {
   it('sendInput un-archives a chat — a message brings it back to the home screen', async () => {
     const { daemon, sdk, folder, events, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     events.length = 0;
     sdk.enqueue([{ type: 'assistant', content: 'reply' }]);
     await daemon.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
@@ -211,7 +211,7 @@ describe('Host lifecycle (group 7)', () => {
   it('an agent-origin sendInput un-archives a chat too', async () => {
     const { daemon, sdk, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     sdk.enqueue([{ type: 'assistant', content: 'reply' }]);
     await daemon.sendInput({
       chatId,
@@ -253,7 +253,7 @@ describe('Host lifecycle (group 7)', () => {
   it('resumeChat keeps an archived chat archived — opening does not pop it back', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     const state = await daemon.resumeChat(chatId);
     expect(state.status).toBe('archived');
     expect(metaStore.read(chatId)?.status).toBe('archived');

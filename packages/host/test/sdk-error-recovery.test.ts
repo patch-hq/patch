@@ -194,7 +194,7 @@ describe('an "until complete" snooze waits out the retry ladder', () => {
       'snz-recover',
     );
     const chatId = await daemon.spawnChat({ folder, prompt: 'flaky' });
-    await daemon.setSnoozed(chatId, SNOOZE_UNTIL_COMPLETE);
+    await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
     await vi.advanceTimersByTimeAsync(100);
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
     expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -211,7 +211,7 @@ describe('an "until complete" snooze waits out the retry ladder', () => {
     const { backend } = alwaysThrows('ECONNRESET');
     const { daemon, folder } = makeHost(backend, 'snz-exhaust');
     const chatId = await daemon.spawnChat({ folder, prompt: 'never works' });
-    await daemon.setSnoozed(chatId, SNOOZE_UNTIL_COMPLETE);
+    await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
     await vi.advanceTimersByTimeAsync(100);
     expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     await vi.advanceTimersByTimeAsync(400_000);

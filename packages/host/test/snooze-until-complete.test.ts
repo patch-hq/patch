@@ -61,7 +61,7 @@ describe('Snooze until complete', () => {
     const id = await daemon.spawnChat({ folder });
     const turn = daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(20);
-    await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     await sleep(40);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     expect(daemon.listWithFilter().some((c) => c.chatId === id)).toBe(false);
@@ -82,14 +82,14 @@ describe('Snooze until complete', () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
-    await daemon.setGoal(id, 'ship it');
-    await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await daemon.goals.setGoal(id, 'ship it');
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     release();
     await daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(80);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    await daemon.setGoal(id, null);
+    await daemon.goals.setGoal(id, null);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
   });
@@ -101,8 +101,8 @@ describe('Snooze until complete', () => {
       i.condition === 'Third' ? null : { verdict: 'met', reason: 'done' },
     );
     const id = await daemon.spawnChat({ folder });
-    await daemon.setGoal(id, 'First', { then: ['Second', 'Third'] });
-    await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await daemon.goals.setGoal(id, 'First', { then: ['Second', 'Third'] });
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     const seen: Array<number | null> = [];
     daemon.chatState.get(id);
     await daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
@@ -110,7 +110,7 @@ describe('Snooze until complete', () => {
     seen.push(daemon.chatState.get(id)?.snoozedUntil ?? null);
     expect(daemon.chatState.get(id)?.goal).toBe('Third');
     expect(seen).toEqual([SNOOZE_UNTIL_COMPLETE]);
-    await daemon.setGoal(id, null);
+    await daemon.goals.setGoal(id, null);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
   });
@@ -119,9 +119,9 @@ describe('Snooze until complete', () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
-    await daemon.setGoal(id, 'ship it');
-    await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
-    await daemon.declareStatus(id, 'question', 'Which account should I use?');
+    await daemon.goals.setGoal(id, 'ship it');
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
+    await daemon.lifecycle.declareStatus(id, 'question', 'Which account should I use?');
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     expect(daemon.listWithFilter().some((c) => c.chatId === id)).toBe(true);
     release();
@@ -130,7 +130,7 @@ describe('Snooze until complete', () => {
     expect(daemon.chatState.get(id)?.declaredStatus).toBe(null);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     expect(daemon.listWithFilter().some((c) => c.chatId === id)).toBe(false);
-    await daemon.setGoal(id, null);
+    await daemon.goals.setGoal(id, null);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
   });
@@ -139,9 +139,9 @@ describe('Snooze until complete', () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
-    await daemon.setGoal(id, 'ship it');
-    await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
-    await daemon.declareStatus(id, 'report', 'Reply arrived');
+    await daemon.goals.setGoal(id, 'ship it');
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
+    await daemon.lifecycle.declareStatus(id, 'report', 'Reply arrived');
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     release();
     daemon.shutdown();
@@ -151,9 +151,9 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
-    await expect(daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
+    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
     const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-    await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     expect(rec.taskId).toBeTruthy();
     daemon.stopWatch(id, rec.taskId);
@@ -166,7 +166,7 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
-    await daemon.setHidden(id, true, { byUser: true });
+    await daemon.lifecycle.setHidden(id, true, { byUser: true });
     const rec = daemon.startWatch(id, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
     expect(rec.taskId).toBeTruthy();
     await sleep(6000);
@@ -178,7 +178,7 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
-    await daemon.setHidden(id, true);
+    await daemon.lifecycle.setHidden(id, true);
     daemon.startWatch(id, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
     await sleep(6000);
     expect(daemon.chatState.get(id)?.hidden).toBe(true);
@@ -189,9 +189,9 @@ describe('Snooze until complete', () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
-    await daemon.setGoal(id, 'ship it');
-    daemon.holdGoalForUser(id);
-    await daemon.declareStatus(id, 'question', 'Goal waiting on you: Apple');
+    await daemon.goals.setGoal(id, 'ship it');
+    daemon.goals.holdForUser(id);
+    await daemon.lifecycle.declareStatus(id, 'question', 'Goal waiting on you: Apple');
     release();
     await daemon.sendInput({ chatId: id, message: 'tick', localId: 'M1', origin: 'machine' });
     await sleep(40);
@@ -206,7 +206,7 @@ describe('Snooze until complete', () => {
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
     daemon.scheduleWake(id, { in: '1h', message: 'check again' });
-    await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     daemon.cancelWake(id);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
@@ -217,12 +217,12 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
-    await daemon.setGoal(id, 'wait for Apple');
-    await daemon.declareStatus(id, 'question', 'waiting on Apple');
-    await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await daemon.goals.setGoal(id, 'wait for Apple');
+    await daemon.lifecycle.declareStatus(id, 'question', 'waiting on Apple');
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     await sleep(40);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    await daemon.setGoal(id, null);
+    await daemon.goals.setGoal(id, null);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
   });
@@ -232,7 +232,7 @@ describe('Snooze until complete', () => {
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
     daemon.scheduleWake(id, { in: '1h', every: '1h', message: 'tick' });
-    await expect(daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
+    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
     daemon.shutdown();
   });
 
@@ -244,8 +244,8 @@ describe('Snooze until complete', () => {
     const turn = daemon.sendInput({ chatId: busy, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(20);
     const opts = { setId: 'set-p', waitForSet: true };
-    await daemon.setSnoozed(busy, SNOOZE_UNTIL_COMPLETE, opts);
-    await daemon.setSnoozed(idle, SNOOZE_UNTIL_COMPLETE, opts);
+    await daemon.snooze.set(busy, SNOOZE_UNTIL_COMPLETE, opts);
+    await daemon.snooze.set(idle, SNOOZE_UNTIL_COMPLETE, opts);
     await sleep(40);
     expect(daemon.chatState.get(idle)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     release();
@@ -261,7 +261,7 @@ describe('Snooze until complete', () => {
     const { daemon, folder } = setup(backend);
     const idle = await daemon.spawnChat({ folder });
     await expect(
-      daemon.setSnoozed(idle, SNOOZE_UNTIL_COMPLETE, { setId: 'set-p', waitForSet: true }),
+      daemon.snooze.set(idle, SNOOZE_UNTIL_COMPLETE, { setId: 'set-p', waitForSet: true }),
     ).rejects.toThrow(/no running work/);
     daemon.shutdown();
   });
@@ -270,7 +270,7 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawnChat({ folder });
-    await expect(daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
+    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
   });
@@ -279,8 +279,8 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const first = setup(backend);
     const id = await first.daemon.spawnChat({ folder: first.folder });
-    await first.daemon.setGoal(id, 'ship it');
-    await first.daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await first.daemon.goals.setGoal(id, 'ship it');
+    await first.daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     first.daemon.shutdown();
     const second = setup(backend, first.home);
     second.daemon.hydrate();
@@ -292,13 +292,13 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const first = setup(backend);
     const id = await first.daemon.spawnChat({ folder: first.folder });
-    await first.daemon.setGoal(id, 'wait for Apple');
+    await first.daemon.goals.setGoal(id, 'wait for Apple');
     const rec = first.daemon.startWatch(id, {
       command: 'sleep 30',
       description: 'w',
       timeoutSec: 60,
     });
-    await first.daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await first.daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     first.daemon.shutdown();
     const second = setup(backend, first.home);
     second.daemon.hydrate();
@@ -313,7 +313,7 @@ describe('Snooze until complete', () => {
     const id = await a.daemon.spawnChat({ folder: a.folder });
     void a.daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(20);
-    await a.daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await a.daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     // No shutdown(): a killed host is what leaves the turn owed in meta.json.
 
     const second = gated();
@@ -345,7 +345,7 @@ describe('Snooze until complete', () => {
     const id = await daemon.spawnChat({ folder });
     void daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(10);
-    await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     daemon.beginShutdown();
     await sleep(120);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -362,7 +362,7 @@ describe('Snooze until complete', () => {
     await sleep(20);
     expect(daemon.chatState.get(agent)?.subagent?.outcome).toBeUndefined();
 
-    await daemon.setSnoozed(parent, SNOOZE_UNTIL_COMPLETE);
+    await daemon.snooze.set(parent, SNOOZE_UNTIL_COMPLETE);
     await sleep(60);
     expect(daemon.chatState.get(parent)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
 
@@ -382,7 +382,7 @@ describe('Snooze until complete', () => {
     await sleep(20);
     expect(daemon.chatState.get(agent)?.subagent?.outcome).toBeUndefined();
 
-    await daemon.setSnoozed(parent, SNOOZE_UNTIL_COMPLETE);
+    await daemon.snooze.set(parent, SNOOZE_UNTIL_COMPLETE);
     await sleep(60);
     expect(daemon.chatState.get(parent)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
 
@@ -405,7 +405,7 @@ describe('Snooze until complete', () => {
       });
       const id = await daemon.spawnChat({ folder });
       daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       expect(drafts).toEqual([id]);
       expect(daemon.chatState.get(id)?.goal).toBe('Get the quote and bring Tom the decision');
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -420,8 +420,8 @@ describe('Snooze until complete', () => {
         },
       });
       const id = await daemon.spawnChat({ folder });
-      await daemon.setGoal(id, 'ship it');
-      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      await daemon.goals.setGoal(id, 'ship it');
+      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       expect(daemon.chatState.get(id)?.goal).toBe('ship it');
       daemon.shutdown();
     });
@@ -433,7 +433,7 @@ describe('Snooze until complete', () => {
       });
       const id = await daemon.spawnChat({ folder });
       daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-      await expect(daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/draft a goal/);
+      await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/draft a goal/);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
       daemon.shutdown();
     });
@@ -445,7 +445,7 @@ describe('Snooze until complete', () => {
       });
       const id = await daemon.spawnChat({ folder });
       const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       daemon.stopWatch(id, rec.taskId);
       await sleep(300);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -464,7 +464,7 @@ describe('Snooze until complete', () => {
       );
       const id = await daemon.spawnChat({ folder });
       const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       daemon.stopWatch(id, rec.taskId);
       await sleep(600);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
@@ -490,7 +490,7 @@ describe('Snooze until complete', () => {
       );
       const id = await daemon.spawnChat({ folder });
       const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       daemon.stopWatch(id, rec.taskId);
       await sleep(400);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
@@ -517,7 +517,7 @@ describe('Snooze until complete', () => {
       );
       const id = await daemon.spawnChat({ folder });
       daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-      await daemon.setSnoozed(id, SNOOZE_UNTIL_COMPLETE);
+      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       await sleep(400);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
       expect(events.some((e) => e.type === 'notify')).toBe(false);

@@ -53,7 +53,7 @@ describe('Snooze until complete across an account failover', () => {
     const chat = await daemon.spawnChat({ folder });
     void daemon.sendInput({ chatId: chat, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(20);
-    await daemon.setSnoozed(chat, SNOOZE_UNTIL_COMPLETE);
+    await daemon.snooze.set(chat, SNOOZE_UNTIL_COMPLETE);
 
     await sleep(300); // failed run → failover → re-run now blocked on the gate
     expect(runs).toBe(2);

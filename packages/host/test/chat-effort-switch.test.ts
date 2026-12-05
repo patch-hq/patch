@@ -179,7 +179,7 @@ describe('a chat effort change reaches every surface holding the chat', () => {
     const { daemon, folder, events } = setup();
     const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
     events.length = 0;
-    await daemon.setPinned(chatId, true);
+    await daemon.lifecycle.setPinned(chatId, true);
     expect(states(events).at(-1)?.effort).toBeNull();
   });
 
@@ -187,7 +187,7 @@ describe('a chat effort change reaches every surface holding the chat', () => {
     const { daemon, folder, events } = setup();
     const chatId = await daemon.spawnChat({ folder, model: 'openai/gpt-5-codex' });
     events.length = 0;
-    await daemon.setPinned(chatId, true);
+    await daemon.lifecycle.setPinned(chatId, true);
     expect(states(events).at(-1)?.effort).toBeUndefined();
   });
 });

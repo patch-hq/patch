@@ -48,13 +48,13 @@ describe('archive then restore', () => {
           : [],
       );
 
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     expect(notes()).toHaveLength(0);
-    await daemon.setArchived(chatId, false);
+    await daemon.lifecycle.setArchived(chatId, false);
     expect(notes()).toHaveLength(1);
     expect(notes()[0]).toContain('scheduled wake');
-    await daemon.setArchived(chatId, true);
-    await daemon.setArchived(chatId, false);
+    await daemon.lifecycle.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, false);
     expect(notes()).toHaveLength(1);
     daemon.shutdown();
   });

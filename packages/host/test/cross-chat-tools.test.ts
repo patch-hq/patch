@@ -127,7 +127,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
     const { daemon, jobs, folder, events } = setup();
     const chatId = await daemon.spawnChat({ folder });
     const callerChatId = await daemon.spawnChat({ folder });
-    await daemon.setName(callerChatId, 'Release notes');
+    await daemon.lifecycle.setName(callerChatId, 'Release notes');
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -178,7 +178,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
   it('refuses to send to an archived target until the sender confirms', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
@@ -203,7 +203,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
   it('un-archives an archived target and tells the sender it was archived', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,

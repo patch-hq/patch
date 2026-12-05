@@ -919,7 +919,7 @@ describe('patch_delegate', () => {
     const { id } = await daemon.createDelegate({ parentChatId, prompt: 'task' });
     await new Promise((r) => setTimeout(r, 20));
 
-    await daemon.setArchived(parentChatId, true);
+    await daemon.lifecycle.setArchived(parentChatId, true);
 
     expect(daemon.listDelegates(parentChatId)).toEqual([
       expect.objectContaining({ id, status: 'stopped' }),
@@ -935,7 +935,7 @@ describe('patch_delegate', () => {
       messagesOn(events, parentChatId).some((m) => m.content.includes('done already')),
     );
 
-    await daemon.setArchived(parentChatId, true);
+    await daemon.lifecycle.setArchived(parentChatId, true);
     expect(daemon.listDelegates(parentChatId)).toEqual([
       expect.objectContaining({ id, status: 'done' }),
     ]);

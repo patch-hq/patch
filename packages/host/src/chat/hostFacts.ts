@@ -1,6 +1,6 @@
 import type { HostChatFacts, HostChatFactsEvent, LimitBehaviour, WireEvent } from '@patch/wire';
 import type { ChatLog } from '../chatLog.js';
-import type { ChatStateMap } from '../chatState.js';
+import type { ChatState, ChatStateMap } from '../chatState.js';
 import type { OwedTurns } from '../owedTurn.js';
 import type { TurnControl } from '../turnControl.js';
 
@@ -128,4 +128,9 @@ export class HostFacts {
       accountId: this.host.runningOnAccount.get(chatId) ?? null,
     };
   }
+}
+
+/** The agent's declared status is a question the person has yet to answer. */
+export function isAskingQuestion(s: Pick<ChatState, 'declaredStatus' | 'statusKind'>): boolean {
+  return s.declaredStatus !== null && s.statusKind === 'question';
 }

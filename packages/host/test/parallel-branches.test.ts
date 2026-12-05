@@ -207,7 +207,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     });
     await sleep(20); // let the side branch's turn actually start
 
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     // The abort unblocks the side branch's own turn promptly rather than
     // waiting out the full 200ms delay.
     await sidePromise;

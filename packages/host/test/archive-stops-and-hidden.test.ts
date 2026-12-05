@@ -84,7 +84,7 @@ describe('archiving stops everything the chat has in motion', () => {
     await tick();
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
 
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     await tick();
 
     expect(daemon.chatState.get(chatId)?.status).toBe('archived');
@@ -100,7 +100,7 @@ describe('archiving stops everything the chat has in motion', () => {
     daemon.scheduleWake(chatId, { in: '1h', message: 'check again' });
     expect(daemon.peekWake(chatId)).not.toBeNull();
 
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
 
     expect(daemon.peekWake(chatId)).toBeNull();
   });
@@ -111,7 +111,7 @@ describe('archiving stops everything the chat has in motion', () => {
     daemon.startWatch(chatId, { command: 'sleep 30', description: 'slow thing', timeoutSec: 600 });
     expect(daemon.listWatch(chatId).filter((w) => w.status === 'running')).toHaveLength(1);
 
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
     await tick();
 
     expect(daemon.listWatch(chatId).filter((w) => w.status === 'running')).toHaveLength(0);
@@ -124,7 +124,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
   it("the user's own message brings it into the active list", async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
 
     await daemon.sendInput({ chatId, message: 'back to this', localId: 'L1', fromUser: true });
 
@@ -136,7 +136,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
   it('an internal host delivery into an archived chat is dropped and leaves it archived', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
 
     await daemon.sendInput({
       chatId,
@@ -152,7 +152,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
   it("a sibling agent's patch_send_to un-archives the chat", async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
 
     await daemon.sendInput({
       chatId,
@@ -172,7 +172,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
     await tick();
     // Finishing leaves it in Hidden; only a person archives it.
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
 
     // Not awaited to completion before checking: the chat must be hidden the
     // moment it starts running, not only after.
@@ -258,7 +258,7 @@ describe('Hidden', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, hidden: true });
 
-    await daemon.declareStatus(chatId, 'report', 'Found three new listings');
+    await daemon.lifecycle.declareStatus(chatId, 'report', 'Found three new listings');
 
     expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
   });
@@ -291,7 +291,7 @@ describe('Hidden', () => {
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
 
-    await daemon.declareStatus(chatId, 'question', 'Which phone number should I use?');
+    await daemon.lifecycle.declareStatus(chatId, 'question', 'Which phone number should I use?');
 
     expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
@@ -302,7 +302,7 @@ describe('Hidden', () => {
     const { daemon, prompts, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder, hidden: true });
 
-    await daemon.setHidden(chatId, false);
+    await daemon.lifecycle.setHidden(chatId, false);
 
     expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
     expect(metaStore.read(chatId)?.hidden).toBe(false);
@@ -312,9 +312,9 @@ describe('Hidden', () => {
   it('refuses to hide an archived chat or a special thread', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setArchived(chatId, true);
+    await daemon.lifecycle.setArchived(chatId, true);
 
-    await expect(daemon.setHidden(chatId, true)).rejects.toThrow(/only an active chat/);
+    await expect(daemon.lifecycle.setHidden(chatId, true)).rejects.toThrow(/only an active chat/);
   });
 });
 

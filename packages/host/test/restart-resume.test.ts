@@ -661,7 +661,7 @@ describe('resuming turns a host restart interrupted', () => {
     // Deleting stops the chat's work, and this backend never honours an abort (it
     // models a host that dies mid-turn), so the stop is left pending: what the
     // restart sees is the deleted status, which is persisted first.
-    void first.daemon.setDeleted(chatId, true);
+    void first.daemon.lifecycle.setDeleted(chatId, true);
     await tick();
 
     const g2 = gatedBackend();
