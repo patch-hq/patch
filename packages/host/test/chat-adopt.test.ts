@@ -72,7 +72,7 @@ describe('taking over a replaced host’s chats', () => {
   it('writes the chat from the server’s record and continues from its high-water mark', async () => {
     const { daemon, metaStore, events } = host();
     const c = chat();
-    daemon.adoptChat(c);
+    daemon.specialThread.adopt(c);
     expect(metaStore.read('c1')).toMatchObject({
       chatId: 'c1',
       folder: c.folder,
@@ -92,7 +92,7 @@ describe('taking over a replaced host’s chats', () => {
 
   it('keeps the position across a restart before the chat writes again', async () => {
     const first = host();
-    first.daemon.adoptChat(chat());
+    first.daemon.specialThread.adopt(chat());
     const second = host(first.home);
     await second.daemon.sendInput({ chatId: 'c1', message: 'after restart', localId: 'l2' });
     expect(Math.min(...seqsOf(second.events, 'c1'))).toBe(40);
@@ -100,20 +100,20 @@ describe('taking over a replaced host’s chats', () => {
 
   it('a chat whose own directory came across too keeps what it has and only moves forward', () => {
     const { daemon, metaStore } = host();
-    daemon.adoptChat(chat({ name: 'Carried name', nextSeq: 3 }));
-    daemon.adoptChat(chat({ name: 'Server name', nextSeq: 12, sessionId: 'other' }));
+    daemon.specialThread.adopt(chat({ name: 'Carried name', nextSeq: 3 }));
+    daemon.specialThread.adopt(chat({ name: 'Server name', nextSeq: 12, sessionId: 'other' }));
     expect(metaStore.read('c1')).toMatchObject({
       name: 'Carried name',
       sessionId: 'carried-session',
       nextSeq: 12,
     });
-    daemon.adoptChat(chat({ nextSeq: 2 }));
+    daemon.specialThread.adopt(chat({ nextSeq: 2 }));
     expect(metaStore.read('c1')?.nextSeq).toBe(12);
   });
 
   it('a chat whose folder did not come across is taken and marked folder-missing, not dropped', () => {
     const { daemon, metaStore } = host();
-    daemon.adoptChat(chat({ folder: '/no/such/folder/here' }));
+    daemon.specialThread.adopt(chat({ folder: '/no/such/folder/here' }));
     expect(metaStore.read('c1')).toMatchObject({ folderMissing: true });
     expect(daemon.chatState.get('c1')).toBeDefined();
   });
@@ -141,9 +141,11 @@ describe('taking over a replaced host’s chats', () => {
   it('one chat that cannot be taken is named with why; the rest still come', () => {
     const taken: string[] = [];
     const daemon = {
-      adoptChat: (c: AdoptedChat) => {
-        if (c.chatId === 'bad') throw new Error('meta.json could not be written');
-        taken.push(c.chatId);
+      specialThread: {
+        adopt: (c: AdoptedChat) => {
+          if (c.chatId === 'bad') throw new Error('meta.json could not be written');
+          taken.push(c.chatId);
+        },
       },
     } as unknown as Daemon;
     const answer = answerChatAdopt(

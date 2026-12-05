@@ -46,7 +46,7 @@ describe('per-chat paths do not scan every chat on disk', () => {
     daemon.chatState.get(child)!.subagent = { parentChatId: parent, label: 'worker' };
 
     listCalls = 0;
-    const delegates = daemon.listDelegates(parent);
+    const delegates = daemon.delegates.list(parent);
 
     expect(delegates.map((d) => d.id)).toEqual([child]);
     expect(delegates[0]!.status).toBe('running');

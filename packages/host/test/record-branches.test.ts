@@ -57,7 +57,7 @@ describe("an entry's branch, for the server's record", () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'question', localId: 'L1' });
     await settle();
-    const root = daemon.branchesEvent(chatId).activeBranchId;
+    const root = daemon.branches.event(chatId).activeBranchId;
     const entries = events.filter((e) => e.type === 'chat.message');
     expect(entries.length).toBeGreaterThan(0);
     for (const e of entries) expect(e).toMatchObject({ branchId: root });
@@ -79,7 +79,7 @@ describe("an entry's branch, for the server's record", () => {
     events.length = 0;
     await sideAt(daemon, { chatId, seq: first.seq, message: 'aside', localId: 'S1' });
     await settle();
-    const side = daemon.branchesEvent(chatId).branches.find((b) => b.sideThread === true)!;
+    const side = daemon.branches.event(chatId).branches.find((b) => b.sideThread === true)!;
     expect(side).toBeDefined();
     const asked = recorded.find((e) => e.type === 'chat.message' && e.role === 'user');
     expect(asked).toMatchObject({ content: 'aside', branchId: side.branchId });

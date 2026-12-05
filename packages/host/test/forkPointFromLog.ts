@@ -7,21 +7,23 @@ import { forkPointIndex, type BranchEntry, type WireEvent } from '@patch/wire';
 import { readTrackRecords } from '../src/readTrack.js';
 
 type Daemon = {
-  forkChat(req: Record<string, unknown>): Promise<void>;
-  sideChat(req: Record<string, unknown>): Promise<void>;
+  branches: {
+    fork(req: Record<string, unknown>): Promise<void>;
+    sideChat(req: Record<string, unknown>): Promise<void>;
+  };
 };
 type Internals = {
   opts: { metaStore: { read(chatId: string): unknown } };
   chatLog: unknown;
   chatState: Map<string, { model?: string }>;
-  ensureBranches(chatId: string): { activeBranchId: string };
+  branches: { graph(chatId: string): { activeBranchId: string } };
 };
 
 function pointOf(d: Daemon, chatId: string, seq: number, kind: 'edit' | 'side', branchId?: string) {
   const inner = d as unknown as Internals;
   const meta = inner.opts.metaStore.read(chatId);
   if (!meta) return undefined;
-  const track = branchId ?? inner.ensureBranches(chatId).activeBranchId;
+  const track = branchId ?? inner.branches.graph(chatId).activeBranchId;
   const records = readTrackRecords(inner.chatLog as never, chatId, meta as never, track).filter(
     (r) => r.rec.k === 'event',
   );
@@ -47,10 +49,10 @@ function pointOf(d: Daemon, chatId: string, seq: number, kind: 'edit' | 'side', 
 
 export function forkAt(d: Daemon, req: { chatId: string; seq: number } & Record<string, unknown>) {
   const forkPoint = pointOf(d, req.chatId, req.seq, 'edit');
-  return d.forkChat({ ...req, ...(forkPoint ? { forkPoint } : {}) });
+  return d.branches.fork({ ...req, ...(forkPoint ? { forkPoint } : {}) });
 }
 
 export function sideAt(d: Daemon, req: { chatId: string; seq: number } & Record<string, unknown>) {
   const forkPoint = pointOf(d, req.chatId, req.seq, 'side', req.branchId as string | undefined);
-  return d.sideChat({ ...req, ...(forkPoint ? { forkPoint } : {}) });
+  return d.branches.sideChat({ ...req, ...(forkPoint ? { forkPoint } : {}) });
 }

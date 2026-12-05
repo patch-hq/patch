@@ -1,6 +1,6 @@
 // Scheduled special-thread session rotation (spec/06 § Session rotation).
 // The judgement (the digest, the actual session swap) is the host's
-// (`rotateThread` in chatRunner.ts); what's tested here is the deterministic
+// (`SpecialThread.rotate`); what's tested here is the deterministic
 // half — when a rotation fires, which threads it skips, and that it fires at
 // most once per thread per day.
 

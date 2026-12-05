@@ -241,7 +241,7 @@ export const ChatMeta = z
      * line: editing a user turn forks a new track from it. Oldest-first, root
      * (`parentBranchId: null`) at index 0. Optional for back-compat — a meta
      * written before branching existed gets its root branch synthesised on
-     * first read (see chatRunner `ensureBranches`), never a second source of
+     * first read (see `BranchGraph.graph`), never a second source of
      * truth.
      */
     branches: z
@@ -491,7 +491,7 @@ export const ChatMeta = z
      * row and in the `[from <label>]` result it delivers. `outcome` is unset
      * while it is still running and is stamped exactly once, when it settles
      * — `done`/`failed` by its own turn, `stopped` by the parent stopping or
-     * archiving it (chatRunner.ts `maybeSettleDelegate`/`finishDelegate`).
+     * archiving it (`Delegates`).
      * Every enumeration a user can see (`listWithFilter`, search, the outbound
      * wire relay) excludes a chat carrying this field — it is how a subagent
      * stays invisible everywhere except the parent's own tool row.

@@ -209,8 +209,8 @@ describe('D1 thread bootstrap over a running host', () => {
     const cwd = mkTmp('d1-cwd-');
     const s1 = await startHost({ home, cwd });
     // A change of the Manager's home: the server holds the Manager up to 39.
-    s1.daemon.continueFrom('thread_manager', 40);
-    s1.daemon.continueFrom('thread_manager', 12); // never back
+    s1.daemon.specialThread.continueFrom('thread_manager', 40);
+    s1.daemon.specialThread.continueFrom('thread_manager', 12); // never back
     await s1.close();
 
     // The host restarts (a self-update) before the Manager says anything.

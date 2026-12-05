@@ -2760,7 +2760,7 @@ async function startHost(
     }
     if (shared.managerContextWindow !== managerContextWindow) {
       managerContextWindow = shared.managerContextWindow;
-      daemon.setManagerContextWindow(managerContextWindow);
+      daemon.specialThread.setContextWindow(managerContextWindow);
       hostStateStore.update({ managerContextWindow });
       logger.info({ managerContextWindow }, 'manager context window changed');
     }
@@ -3627,11 +3627,11 @@ async function startHost(
           event,
           {
             hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            isDelegateOf: (parent, id) => daemon.delegateParentOf(id) === parent,
-            pause: (parent, id) => daemon.pauseDelegate(parent, id),
-            resume: (parent, id) => daemon.resumeDelegate(parent, id),
-            stop: (parent, id) => daemon.stopDelegate(parent, id),
-            spinOff: (parent, id) => daemon.spinOffDelegate(parent, id),
+            isDelegateOf: (parent, id) => daemon.delegates.parentOf(id) === parent,
+            pause: (parent, id) => daemon.delegates.pause(parent, id),
+            resume: (parent, id) => daemon.delegates.resume(parent, id),
+            stop: (parent, id) => daemon.delegates.stop(parent, id),
+            spinOff: (parent, id) => daemon.delegates.spinOff(parent, id),
           },
           sender,
           logger,
@@ -4136,10 +4136,10 @@ async function startHost(
         const MANAGER_THREAD: SpecialThreadId = 'thread_manager';
         const nextSeqs = event.nextSeqs ?? { [MANAGER_THREAD]: event.nextSeq };
         for (const [chatId, nextSeq] of Object.entries(nextSeqs)) {
-          if (chatId !== MANAGER_THREAD) daemon.continueFrom(chatId, nextSeq);
+          if (chatId !== MANAGER_THREAD) daemon.specialThread.continueFrom(chatId, nextSeq);
         }
-        daemon
-          .handOverThread(MANAGER_THREAD, {
+        daemon.specialThread
+          .handOver(MANAGER_THREAD, {
             nextSeq: nextSeqs[MANAGER_THREAD] ?? event.nextSeq,
             fromHostName: event.fromHostName,
             toHostName: event.toHostName,
@@ -5016,7 +5016,7 @@ async function startHost(
     // permission and notify frames reach here by other routes, so gate every
     // chat-addressed frame. `chat.delegate_update` carries the PARENT's id.
     const addressed = (event as { chatId?: unknown }).chatId;
-    if (typeof addressed === 'string' && daemon.isSubagent(addressed)) return;
+    if (typeof addressed === 'string' && daemon.delegates.isDelegate(addressed)) return;
     voiceReplies.observe(event);
     chatVoice.observe(event);
     link.send(event);
@@ -6112,7 +6112,7 @@ async function startHost(
       daemon
         .list()
         .map((c) => c.chatId)
-        .filter((id) => !daemon.isSubagent(id)),
+        .filter((id) => !daemon.delegates.isDelegate(id)),
     recordOf: (chatId) => {
       try {
         return daemon.recordForImport(chatId);
@@ -6129,7 +6129,7 @@ async function startHost(
     // Every subagent on the host, loaded or not: one that finished long ago
     // still needs its transcript readable from the server. Read from metas,
     // so listing them loads none.
-    listChats: () => daemon.subagentIds(),
+    listChats: () => daemon.delegates.ids(),
     // Read from disk without loading the subagent (spec/02 § Chat loading).
     recordOf: (chatId) => {
       try {
@@ -6139,7 +6139,7 @@ async function startHost(
         throw err;
       }
     },
-    parentOf: (chatId) => daemon.delegateParentOf(chatId),
+    parentOf: (chatId) => daemon.delegates.parentOf(chatId),
     // Paced, so a few hundred old subagents do not land in one burst at startup.
     pauseMs: 250,
     send: (event) => link.send(event),
@@ -6376,9 +6376,9 @@ async function startHost(
   function applyManagerSettings(): void {
     // A host that no longer runs the Manager leaves its copy where it was.
     if (!runsManager) return;
-    if (managerPrompt !== undefined) daemon.setManagerPrompt(managerPrompt);
+    if (managerPrompt !== undefined) daemon.specialThread.setPrompt(managerPrompt);
     if (managerFolder === undefined) return;
-    daemon.setManagerFolder(
+    daemon.specialThread.setFolder(
       managerFolder === '' ? specialThreadFolder(hostCwd, 'thread_manager') : managerFolder,
     );
   }
@@ -8777,7 +8777,7 @@ export function answerChatAdopt(
   const refused: Array<{ chatId: string; message: string }> = [];
   for (const chat of event.chats) {
     try {
-      daemon.adoptChat(chat);
+      daemon.specialThread.adopt(chat);
       adopted.push(chat.chatId);
     } catch (err) {
       const message = (err as Error).message;
@@ -9097,7 +9097,7 @@ export async function handleServerEvent(
       case 'chat.fork_request': {
         // spec/04 § Branching: edit a user turn — fork a new track from it.
         await daemon.untilAccepted(event.chatId, event.localId, () =>
-          daemon.forkChat({
+          daemon.branches.fork({
             chatId: event.chatId,
             seq: event.seq,
             message: event.message,
@@ -9113,7 +9113,7 @@ export async function handleServerEvent(
         // spec/04 § Side threads: a side message off this turn — its own track,
         // sharing the prefix up to and including it.
         await daemon.untilAccepted(event.chatId, event.localId, () =>
-          daemon.sideChat({
+          daemon.branches.sideChat({
             chatId: event.chatId,
             seq: event.seq,
             message: event.message,
@@ -9126,19 +9126,19 @@ export async function handleServerEvent(
       }
       case 'chat.branch_switch_request': {
         // spec/04 § Branching: make that track the active one.
-        await daemon.switchBranch(event.chatId, event.branchId);
+        await daemon.branches.switchTo(event.chatId, event.branchId);
         return;
       }
       case 'chat.branch_rename_request': {
         // spec/04 § Branching — "Side branches get a name … renameable".
-        daemon.renameBranch(event.chatId, event.branchId, event.name);
+        daemon.branches.rename(event.chatId, event.branchId, event.name);
         return;
       }
       case 'chat.send_back_request': {
         // spec/04 § Send back; spec/14 § Side threads panel — "Send back to
         // chat" button. Same effect as the agent's own `patch_send_back`
         // tool, triggered directly by the surface instead.
-        const result = await daemon.sendBackToParent(event.chatId, event.branchId);
+        const result = await daemon.branches.sendBackToParent(event.chatId, event.branchId);
         if (!result.ok) {
           sender({
             type: 'chat.error',
@@ -9260,7 +9260,10 @@ export async function handleServerEvent(
         // rather than propagated, since there is no request-side connection
         // waiting on an answer.
         try {
-          await daemon.rotateThread(event.chatId, event.carry === false ? { carry: false } : {});
+          await daemon.specialThread.rotate(
+            event.chatId,
+            event.carry === false ? { carry: false } : {},
+          );
         } catch (err) {
           logger.warn(
             { chatId: event.chatId, err: (err as Error).message },
@@ -9272,7 +9275,7 @@ export async function handleServerEvent(
       case 'manager.finished_run': {
         // Fire-and-forget from the server (spec/06 § Finished chats) — the
         // result goes back over the SAME link, never blocking the sender.
-        sender(await daemon.deliverFinishedChats(event));
+        sender(await daemon.specialThread.deliverFinished(event));
         return;
       }
       case 'chat.snooze_request': {

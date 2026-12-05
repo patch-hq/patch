@@ -358,7 +358,10 @@ describe('Snooze until complete', () => {
     const { daemon, folder } = setup(backend);
     const parent = await daemon.spawnChat({ folder });
     // The parent itself is idle; only its agent has work in flight.
-    const { id: agent } = await daemon.createDelegate({ parentChatId: parent, prompt: 'research' });
+    const { id: agent } = await daemon.delegates.create({
+      parentChatId: parent,
+      prompt: 'research',
+    });
     await sleep(20);
     expect(daemon.chatState.get(agent)?.subagent?.outcome).toBeUndefined();
 
@@ -378,7 +381,10 @@ describe('Snooze until complete', () => {
     const { daemon, folder } = setup(backend);
     const parent = await daemon.spawnChat({ folder });
     // The parent itself is idle; only its agent has work in flight.
-    const { id: agent } = await daemon.createDelegate({ parentChatId: parent, prompt: 'research' });
+    const { id: agent } = await daemon.delegates.create({
+      parentChatId: parent,
+      prompt: 'research',
+    });
     await sleep(20);
     expect(daemon.chatState.get(agent)?.subagent?.outcome).toBeUndefined();
 

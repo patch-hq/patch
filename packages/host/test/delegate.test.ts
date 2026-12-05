@@ -14,7 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon, SUBAGENT_REPLY_INSTRUCTION } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { SUBAGENT_REPLY_INSTRUCTION } from '../src/chat/delegates.js';
 import { SUBAGENT_PERMISSION_DENIED_MESSAGE } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend } from '../src/sdkBackend.js';
@@ -66,9 +67,9 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawnChat({ folder });
     // The end-of-turn hook never runs: the session died.
-    (daemon as unknown as { maybeSettleDelegate: () => void }).maybeSettleDelegate = () => {};
+    daemon.delegates.onTurnSettled = () => {};
     sdk.enqueue([{ type: 'assistant', content: 'partial' }, { type: 'result' }]);
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'work' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${id}] FAILED`)),
     );
@@ -81,9 +82,9 @@ describe('patch_delegate', () => {
     let clock = 1_700_000_000_000;
     const { daemon, sdk, events, folder } = setup({ now: () => clock });
     const parentChatId = await daemon.spawnChat({ folder });
-    (daemon as unknown as { maybeSettleDelegate: () => void }).maybeSettleDelegate = () => {};
+    daemon.delegates.onTurnSettled = () => {};
     sdk.enqueue([{ type: 'assistant', content: 'partial' }, { type: 'result' }]);
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'work' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
     // Every sweep tick sees a clock that jumped hours: the host was asleep.
     const timer = setInterval(() => {
       clock += 3 * 60 * 60 * 1000;
@@ -106,9 +107,9 @@ describe('patch_delegate', () => {
     const pinned = await daemon.spawnChat({ folder, preferredAccountId: 'acc-2' });
     const free = await daemon.spawnChat({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    await daemon.createDelegate({ parentChatId: pinned, prompt: 'a' });
+    await daemon.delegates.create({ parentChatId: pinned, prompt: 'a' });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    await daemon.createDelegate({ parentChatId: free, prompt: 'b' });
+    await daemon.delegates.create({ parentChatId: free, prompt: 'b' });
     const children = spawned.filter((r) => r.subagent !== undefined);
     expect(children[0]?.preferredAccountId).toBe('acc-2');
     expect(children[1]?.preferredAccountId).toBeUndefined();
@@ -125,7 +126,7 @@ describe('patch_delegate', () => {
     const parent = await daemon.spawnChat({ folder, model: 'parent-model' });
     const run = async (model?: string) => {
       sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-      await daemon.createDelegate({
+      await daemon.delegates.create({
         parentChatId: parent,
         prompt: 'x',
         ...(model ? { model } : {}),
@@ -144,10 +145,10 @@ describe('patch_delegate', () => {
     const { daemon, sdk, folder } = setup();
     const parent = await daemon.spawnChat({ folder, preferredAccountId: 'acc-1' });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    const inherited = (await daemon.createDelegate({ parentChatId: parent, prompt: 'a' })).id;
+    const inherited = (await daemon.delegates.create({ parentChatId: parent, prompt: 'a' })).id;
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
     const own = (
-      await daemon.createDelegate({
+      await daemon.delegates.create({
         parentChatId: parent,
         prompt: 'b',
         preferredAccountId: 'acc-3',
@@ -171,7 +172,11 @@ describe('patch_delegate', () => {
     }) as typeof daemon.spawnChat;
     const parent = await daemon.spawnChat({ folder, preferredAccountId: 'acc-2' });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    await daemon.createDelegate({ parentChatId: parent, prompt: 'a', preferredAccountId: 'acc-3' });
+    await daemon.delegates.create({
+      parentChatId: parent,
+      prompt: 'a',
+      preferredAccountId: 'acc-3',
+    });
     const children = spawned.filter((r) => r.subagent !== undefined);
     expect(children[0]?.preferredAccountId).toBe('acc-3');
   });
@@ -187,7 +192,7 @@ describe('patch_delegate', () => {
     }) as typeof sdk.run;
     const parentChatId = await daemon.spawnChat({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    await daemon.createDelegate({ parentChatId, prompt: 'do it' });
+    await daemon.delegates.create({ parentChatId, prompt: 'do it' });
     await flushUntil(() => messagesOn(events, parentChatId).some((m) => m.role === 'user'));
     expect(runs.find((r) => r.prompt === 'do it')?.toolsPrompt).toBe(
       `TOOLS\n\n${SUBAGENT_REPLY_INSTRUCTION}`,
@@ -204,7 +209,7 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawnChat({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    const { id, label } = await daemon.createDelegate({
+    const { id, label } = await daemon.delegates.create({
       parentChatId,
       prompt: 'You are researching FOLK HISTORY sites and a very long brief follows',
       title: 'Folk history sites',
@@ -226,7 +231,7 @@ describe('patch_delegate', () => {
       'unabridged — every word of it, not a summary.';
     sdk.enqueue([{ type: 'assistant', content: fullReply }, { type: 'result' }]);
 
-    const { id, label } = await daemon.createDelegate({
+    const { id, label } = await daemon.delegates.create({
       parentChatId,
       prompt: 'Research the thing and report back in full',
     });
@@ -265,7 +270,7 @@ describe('patch_delegate', () => {
       ),
     ).toBe(true);
 
-    const delegates = daemon.listDelegates(parentChatId);
+    const delegates = daemon.delegates.list(parentChatId);
     expect(delegates).toHaveLength(1);
     expect(delegates[0]).toMatchObject({ id, label, status: 'done' });
   });
@@ -274,8 +279,8 @@ describe('patch_delegate', () => {
     const { daemon, sdk, folder, home, metaStore } = setup();
     const parentChatId = await daemon.spawnChat({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'the old answer' }, { type: 'result' }]);
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'look into it' });
-    await flushUntil(() => daemon.listDelegates(parentChatId)[0]?.status === 'done');
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'look into it' });
+    await flushUntil(() => daemon.delegates.list(parentChatId)[0]?.status === 'done');
     daemon.shutdown();
 
     // A later start of the host: the finished subagent has no work, so it is
@@ -297,9 +302,9 @@ describe('patch_delegate', () => {
     const imp = new RecordImport({
       path: join(home, 'delegate-record-import.json'),
       logger: silent,
-      listChats: () => later.subagentIds(),
+      listChats: () => later.delegates.ids(),
       recordOf: (chatId) => later.delegateRecordForImport(chatId),
-      parentOf: (chatId) => later.delegateParentOf(chatId),
+      parentOf: (chatId) => later.delegates.parentOf(chatId),
       send: (e) => sent.push(e),
       defer: (fn) => fn(),
     });
@@ -348,13 +353,13 @@ describe('patch_delegate', () => {
       discoverMcpServers: () => [],
     });
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id: childId } = await daemon.createDelegate({ parentChatId, prompt: 'long run' });
+    const { id: childId } = await daemon.delegates.create({ parentChatId, prompt: 'long run' });
     await flushUntil(() =>
       messagesOn(events, parentChatId).some(
         (m) => m.role === 'user' && m.content.includes('started the run, waiting'),
       ),
     );
-    expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id: childId, status: 'done' });
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id: childId, status: 'done' });
     await daemon.stopChat(childId, 'user');
   });
 
@@ -362,14 +367,14 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawnChat({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'done' }, { type: 'result' }]);
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'Do a thing' });
-    expect(daemon.isSubagent(id)).toBe(true);
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'Do a thing' });
+    expect(daemon.delegates.isDelegate(id)).toBe(true);
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('done')),
     );
-    expect(daemon.isSubagent(id)).toBe(true);
-    expect(daemon.isSubagent(parentChatId)).toBe(false);
-    expect(daemon.isSubagent('pending-spawn')).toBe(false);
+    expect(daemon.delegates.isDelegate(id)).toBe(true);
+    expect(daemon.delegates.isDelegate(parentChatId)).toBe(false);
+    expect(daemon.delegates.isDelegate('pending-spawn')).toBe(false);
   });
 
   it('restarts a child whose process was killed (out of memory) and tells its parent', async () => {
@@ -404,7 +409,7 @@ describe('patch_delegate', () => {
       discoverMcpServers: () => [],
     });
     const parentChatId = await daemon.spawnChat({ folder });
-    await daemon.createDelegate({ parentChatId, prompt: 'work' });
+    await daemon.delegates.create({ parentChatId, prompt: 'work' });
     await flushUntil(
       () => messagesOn(events, parentChatId).some((m) => m.content.includes('RESTARTING')),
       3000,
@@ -443,7 +448,7 @@ describe('patch_delegate', () => {
     });
     const parentChatId = await daemon.spawnChat({ folder });
 
-    const { id, label } = await daemon.createDelegate({
+    const { id, label } = await daemon.delegates.create({
       parentChatId,
       prompt: 'this will fail',
     });
@@ -457,7 +462,7 @@ describe('patch_delegate', () => {
     expect(delivered.content).toContain(`[from ${label}; agent `);
     expect(delivered.content).toContain('FAILED');
 
-    expect(daemon.listDelegates(parentChatId)).toEqual([
+    expect(daemon.delegates.list(parentChatId)).toEqual([
       expect.objectContaining({ id, status: 'failed' }),
     ]);
   });
@@ -466,7 +471,7 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawnChat({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'interim: still working' }, { type: 'result' }]);
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'long job' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'long job' });
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('interim: still working')),
     );
@@ -483,7 +488,7 @@ describe('patch_delegate', () => {
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('FINAL REPORT')),
     );
-    expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'done' });
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'done' });
   });
 
   it('a child that ends a turn with a wake armed is not done: only its final report reaches the parent', async () => {
@@ -492,9 +497,9 @@ describe('patch_delegate', () => {
     const wake = (daemon as unknown as { wake: { peek(id: string): unknown } }).wake;
     const spy = vi.spyOn(wake, 'peek').mockReturnValue({} as never);
     sdk.enqueue([{ type: 'assistant', content: 'still waiting' }, { type: 'result' }]);
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'long job' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'long job' });
     await new Promise((r) => setTimeout(r, 300));
-    expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'running' });
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'running' });
     expect(messagesOn(events, parentChatId).some((m) => m.content.includes('still waiting'))).toBe(
       false,
     );
@@ -505,7 +510,7 @@ describe('patch_delegate', () => {
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('FINAL REPORT')),
     );
-    expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'done' });
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'done' });
   });
 
   it('a child idle on pending background work is reported to its parent as still waiting, once', async () => {
@@ -514,7 +519,7 @@ describe('patch_delegate', () => {
     const wake = (daemon as unknown as { wake: { peek(id: string): unknown } }).wake;
     vi.spyOn(wake, 'peek').mockReturnValue({} as never);
     sdk.enqueue([{ type: 'assistant', content: "I'll stop it and re-run" }, { type: 'result' }]);
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'long job' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'long job' });
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('STILL WAITING')),
     );
@@ -524,14 +529,14 @@ describe('patch_delegate', () => {
     );
     expect(notices).toHaveLength(1);
     expect(notices[0]?.content).toContain("I'll stop it and re-run");
-    expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'running' });
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'running' });
   });
 
   it('does not deliver the same reply twice when a settled subagent is woken and says nothing new', async () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawnChat({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'ONLY REPORT' }, { type: 'result' }]);
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'job' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'job' });
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('ONLY REPORT')),
     );
@@ -555,8 +560,8 @@ describe('patch_delegate', () => {
     sdk.enqueue([{ type: 'assistant', content: 'result two' }, { type: 'result' }]);
 
     const [a, b] = await Promise.all([
-      daemon.createDelegate({ parentChatId, prompt: 'task A' }),
-      daemon.createDelegate({ parentChatId, prompt: 'task B' }),
+      daemon.delegates.create({ parentChatId, prompt: 'task A' }),
+      daemon.delegates.create({ parentChatId, prompt: 'task B' }),
     ]);
     expect(a.id).not.toBe(b.id);
 
@@ -566,7 +571,7 @@ describe('patch_delegate', () => {
         messagesOn(events, parentChatId).some((m) => m.content.includes('result two')),
     );
 
-    const statuses = daemon.listDelegates(parentChatId).map((d) => d.status);
+    const statuses = daemon.delegates.list(parentChatId).map((d) => d.status);
     expect(statuses).toEqual(['done', 'done']);
   });
 
@@ -633,7 +638,7 @@ describe('patch_delegate', () => {
     });
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-act-folder-')));
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     const updates = () =>
       events.filter(
         (e): e is Extract<WireEvent, { type: 'chat.delegate_update' }> =>
@@ -644,10 +649,7 @@ describe('patch_delegate', () => {
 
     // The subagent produces something later: the refresh restates it.
     clock += 90_000;
-    (daemon as unknown as { delegateLastActivity: Map<string, number> }).delegateLastActivity.set(
-      id,
-      clock,
-    );
+    daemon.delegates.noteActivity(id);
     await flushUntil(() => updates().at(-1)!.lastActivityAt === clock);
     expect(updates().at(-1)).toMatchObject({ status: 'running', runStartedAt: first.runStartedAt });
     await daemon.stopChat(parentChatId, 'user');
@@ -657,33 +659,33 @@ describe('patch_delegate', () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawnChat({ folder });
 
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     // Allow the in-flight SDK run to actually reach the hanging backend's
     // await before stopping it, same as chatRunner.test.ts's "allow the
     // in-flight SDK run to flush" — otherwise stopChat's running-turn
     // check can race the fire-and-forget prompt kickoff.
     await new Promise((r) => setTimeout(r, 20));
-    expect(daemon.listDelegates(parentChatId)[0]?.status).toBe('running');
+    expect(daemon.delegates.list(parentChatId)[0]?.status).toBe('running');
 
-    const stopped = await daemon.stopDelegate(parentChatId, id);
+    const stopped = await daemon.delegates.stop(parentChatId, id);
     expect(stopped).toBe(true);
 
-    expect(daemon.listDelegates(parentChatId)).toEqual([
+    expect(daemon.delegates.list(parentChatId)).toEqual([
       expect.objectContaining({ id, status: 'stopped' }),
     ]);
     // A stop is never reported as a result — the caller already knows.
     expect(messagesOn(events, parentChatId)).toHaveLength(0);
 
     // A second stop is a no-op, not an error (mirrors patch_watch_stop).
-    expect(await daemon.stopDelegate(parentChatId, id)).toBe(false);
+    expect(await daemon.delegates.stop(parentChatId, id)).toBe(false);
   });
 
   it('lists a subagent whose chat errored without settling as failed, not running', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     await new Promise((r) => setTimeout(r, 20));
-    expect(daemon.listDelegates(parentChatId)[0]?.status).toBe('running');
+    expect(daemon.delegates.list(parentChatId)[0]?.status).toBe('running');
 
     // Simulate the stranded case: the run is gone and the chat is errored.
     const d = daemon as unknown as {
@@ -692,18 +694,18 @@ describe('patch_delegate', () => {
     };
     d.turnControl.abandon(id);
     d.chatState.setActivity(id, 'errored');
-    expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'failed' });
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'failed' });
   });
 
   it('a user pause interrupts the turn without settling or reporting it, and stop still works', async () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     await new Promise((r) => setTimeout(r, 20));
 
-    expect(await daemon.pauseDelegate(parentChatId, id)).toBe(true);
+    expect(await daemon.delegates.pause(parentChatId, id)).toBe(true);
     // Alive, not settled: still running, flagged paused, nothing delivered.
-    expect(daemon.listDelegates(parentChatId)).toEqual([
+    expect(daemon.delegates.list(parentChatId)).toEqual([
       expect.objectContaining({ id, status: 'running', paused: true }),
     ]);
     expect(messagesOn(events, parentChatId)).toHaveLength(0);
@@ -713,33 +715,33 @@ describe('patch_delegate', () => {
     expect(update).toMatchObject({ status: 'running', paused: true });
 
     // Pausing again is idempotent; a stranger's id is refused.
-    expect(await daemon.pauseDelegate(parentChatId, id)).toBe(true);
-    expect(await daemon.pauseDelegate('someone-else', id)).toBe(false);
+    expect(await daemon.delegates.pause(parentChatId, id)).toBe(true);
+    expect(await daemon.delegates.pause('someone-else', id)).toBe(false);
 
     // A paused agent can still be stopped outright.
-    expect(await daemon.stopDelegate(parentChatId, id)).toBe(true);
-    expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'stopped' });
-    expect(await daemon.pauseDelegate(parentChatId, id)).toBe(false);
+    expect(await daemon.delegates.stop(parentChatId, id)).toBe(true);
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'stopped' });
+    expect(await daemon.delegates.pause(parentChatId, id)).toBe(false);
   });
 
   it('resume only applies to a paused agent, and runs it again', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     await new Promise((r) => setTimeout(r, 20));
 
-    expect(await daemon.resumeDelegate(parentChatId, id)).toBe(false);
-    await daemon.pauseDelegate(parentChatId, id);
-    expect(await daemon.resumeDelegate(parentChatId, id)).toBe(true);
-    await flushUntil(() => daemon.listDelegates(parentChatId)[0]?.paused === undefined);
-    expect(daemon.listDelegates(parentChatId)[0]?.status).toBe('running');
-    await daemon.stopDelegate(parentChatId, id);
+    expect(await daemon.delegates.resume(parentChatId, id)).toBe(false);
+    await daemon.delegates.pause(parentChatId, id);
+    expect(await daemon.delegates.resume(parentChatId, id)).toBe(true);
+    await flushUntil(() => daemon.delegates.list(parentChatId)[0]?.paused === undefined);
+    expect(daemon.delegates.list(parentChatId)[0]?.status).toBe('running');
+    await daemon.delegates.stop(parentChatId, id);
   });
 
   it('spinning off makes it an ordinary chat in the list and ends its reporting to the parent', async () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id } = await daemon.createDelegate({
+    const { id } = await daemon.delegates.create({
       parentChatId,
       prompt: 'a slow task',
       title: 'slow one',
@@ -747,13 +749,13 @@ describe('patch_delegate', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(daemon.listWithFilter({}).map((c) => c.chatId)).not.toContain(id);
 
-    expect(daemon.spinOffDelegate('someone-else', id)).toBeUndefined();
-    expect(daemon.spinOffDelegate(parentChatId, id)).toBe(id);
+    expect(daemon.delegates.spinOff('someone-else', id)).toBeUndefined();
+    expect(daemon.delegates.spinOff(parentChatId, id)).toBe(id);
 
-    expect(daemon.isSubagent(id)).toBe(false);
-    expect(daemon.delegateParentOf(id)).toBeUndefined();
+    expect(daemon.delegates.isDelegate(id)).toBe(false);
+    expect(daemon.delegates.parentOf(id)).toBeUndefined();
     expect(daemon.listWithFilter({}).map((c) => c.chatId)).toContain(id);
-    expect(daemon.listDelegates(parentChatId)).toEqual([]);
+    expect(daemon.delegates.list(parentChatId)).toEqual([]);
     expect(
       events.some(
         (e) => e.type === 'chat.spawned' && e.chatId === id && e.parentChatId === parentChatId,
@@ -778,10 +780,10 @@ describe('patch_delegate', () => {
         )
         .at(-1)?.backgroundTasks;
 
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     await flushUntil(() => lastCount() === 1);
 
-    await daemon.stopDelegate(parentChatId, id);
+    await daemon.delegates.stop(parentChatId, id);
     await flushUntil(() => lastCount() === 0);
   });
 
@@ -796,11 +798,11 @@ describe('patch_delegate', () => {
         )
         .at(-1);
 
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     await flushUntil(() => last()?.runningAgents === 1);
     expect(last()?.backgroundTasks).toBe(1);
 
-    await daemon.stopDelegate(parentChatId, id);
+    await daemon.delegates.stop(parentChatId, id);
     await flushUntil(() => last()?.runningAgents === 0);
   });
 
@@ -829,14 +831,14 @@ describe('patch_delegate', () => {
       discoverMcpServers: () => [],
     });
     const parentChatId = await daemon.spawnChat({ folder });
-    await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
 
     listCalls = 0;
     expect(daemon.stateEvent.build(parentChatId)?.backgroundTasks).toBe(1);
     expect(daemon.stateEvent.build(parentChatId)?.runningAgents).toBe(1);
     expect(listCalls).toBe(0);
     // A chat's replay lists its delegates, and a reconnect replays every chat.
-    expect(daemon.listDelegates(parentChatId)).toHaveLength(1);
+    expect(daemon.delegates.list(parentChatId)).toHaveLength(1);
     expect(listCalls).toBe(0);
   });
 
@@ -880,7 +882,7 @@ describe('patch_delegate', () => {
     });
     const parentChatId = await daemon.spawnChat({ folder });
     void daemon.sendInput({ chatId: parentChatId, message: 'go', localId: 'L1' });
-    await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     await new Promise((r) => setTimeout(r, 20));
 
     const t0 = Date.now();
@@ -894,7 +896,7 @@ describe('patch_delegate', () => {
   it('announces a new subagent as running the moment it is created', async () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     expect(events.filter((e) => e.type === 'chat.delegate_update' && e.delegateId === id)).toEqual([
       expect.objectContaining({ chatId: parentChatId, status: 'running' }),
     ]);
@@ -904,24 +906,24 @@ describe('patch_delegate', () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawnChat({ folder });
     const strangerChatId = await daemon.spawnChat({ folder });
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'task' });
     await new Promise((r) => setTimeout(r, 20));
 
-    expect(await daemon.stopDelegate(strangerChatId, id)).toBe(false);
-    expect(daemon.listDelegates(parentChatId)[0]?.status).toBe('running');
+    expect(await daemon.delegates.stop(strangerChatId, id)).toBe(false);
+    expect(daemon.delegates.list(parentChatId)[0]?.status).toBe('running');
 
-    await daemon.stopDelegate(parentChatId, id); // clean up the hung turn
+    await daemon.delegates.stop(parentChatId, id); // clean up the hung turn
   });
 
   it('archiving the parent stops its still-running subagents', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'task' });
     await new Promise((r) => setTimeout(r, 20));
 
     await daemon.lifecycle.setArchived(parentChatId, true);
 
-    expect(daemon.listDelegates(parentChatId)).toEqual([
+    expect(daemon.delegates.list(parentChatId)).toEqual([
       expect.objectContaining({ id, status: 'stopped' }),
     ]);
   });
@@ -930,13 +932,13 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawnChat({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'done already' }, { type: 'result' }]);
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'quick task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'quick task' });
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('done already')),
     );
 
     await daemon.lifecycle.setArchived(parentChatId, true);
-    expect(daemon.listDelegates(parentChatId)).toEqual([
+    expect(daemon.delegates.list(parentChatId)).toEqual([
       expect.objectContaining({ id, status: 'done' }),
     ]);
   });
@@ -968,7 +970,7 @@ describe('patch_delegate', () => {
       discoverMcpServers: () => [],
     });
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'task' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'task' });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(disabledByChatId.get(id)).toEqual(
@@ -1027,14 +1029,14 @@ describe('patch_delegate', () => {
       discoverMcpServers: () => [],
     });
     const parentChatId = await daemon.spawnChat({ folder, permissionMode: 'bypassPermissions' });
-    const { id } = await daemon.createDelegate({ parentChatId, prompt: 'pick an approach' });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'pick an approach' });
     expect(daemon.permissionMode.of(id)).toBe('bypassPermissions');
 
-    await flushUntil(() => daemon.listDelegates(parentChatId)[0]?.status === 'done');
+    await flushUntil(() => daemon.delegates.list(parentChatId)[0]?.status === 'done');
     expect(denyMessage).toBe(SUBAGENT_PERMISSION_DENIED_MESSAGE);
     expect(events.some((e) => e.type === 'chat.permission_request')).toBe(false);
     expect(daemon.chatState.get(parentChatId)?.activity).not.toBe('awaiting-permission');
-    expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id, status: 'done' });
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'done' });
   });
 
   describe('Task/Agent semantics — wait, capabilities, stay alive', () => {
@@ -1042,7 +1044,7 @@ describe('patch_delegate', () => {
       const { daemon, sdk, events, folder } = setup();
       const parentChatId = await daemon.spawnChat({ folder });
       sdk.enqueue([{ type: 'assistant', content: 'the inline answer' }, { type: 'result' }]);
-      const res = await daemon.createDelegate({ parentChatId, prompt: 'do it', wait: true });
+      const res = await daemon.delegates.create({ parentChatId, prompt: 'do it', wait: true });
       expect(res.result).toBeDefined();
       const settled = await res.result!;
       expect(settled).toEqual({ status: 'done', reply: 'the inline answer' });
@@ -1075,7 +1077,7 @@ describe('patch_delegate', () => {
         discoverMcpServers: () => [],
       });
       const parentChatId = await daemon.spawnChat({ folder });
-      const res = await daemon.createDelegate({ parentChatId, prompt: 'x', wait: true });
+      const res = await daemon.delegates.create({ parentChatId, prompt: 'x', wait: true });
       const settled = await res.result!;
       expect(settled.status).toBe('failed');
       expect(settled.reply).toContain('FAILED');
@@ -1105,7 +1107,7 @@ describe('patch_delegate', () => {
         discoverMcpServers: () => [],
       });
       const parentChatId = await daemon.spawnChat({ folder });
-      const { id } = await daemon.createDelegate({
+      const { id } = await daemon.delegates.create({
         parentChatId,
         prompt: 'task',
         disallowedTools: ['Bash', 'Write'],
@@ -1120,30 +1122,30 @@ describe('patch_delegate', () => {
       const { daemon, sdk, folder } = setup();
       const parentChatId = await daemon.spawnChat({ folder });
       sdk.enqueue([{ type: 'assistant', content: 'first' }, { type: 'result' }]);
-      const first = await daemon.createDelegate({ parentChatId, prompt: 'start', wait: true });
+      const first = await daemon.delegates.create({ parentChatId, prompt: 'start', wait: true });
       expect((await first.result!).reply).toBe('first');
-      expect(daemon.listDelegates(parentChatId)[0]!.status).toBe('done');
+      expect(daemon.delegates.list(parentChatId)[0]!.status).toBe('done');
 
       sdk.enqueue([{ type: 'assistant', content: 'second' }, { type: 'result' }]);
-      const next = await daemon.sendToDelegate({
+      const next = await daemon.delegates.send({
         parentChatId,
         id: first.id,
         message: 'and now this',
         wait: true,
       });
       expect(await next.result!).toEqual({ status: 'done', reply: 'second' });
-      expect(daemon.listDelegates(parentChatId)).toHaveLength(1);
+      expect(daemon.delegates.list(parentChatId)).toHaveLength(1);
     });
 
     it('a follow-up wake restarts the run clock host-side and a reconnecting surface is told the same start', async () => {
       const { daemon, sdk, folder } = setup();
       const parentChatId = await daemon.spawnChat({ folder });
       sdk.enqueue([{ type: 'assistant', content: 'first' }, { type: 'result' }]);
-      const first = await daemon.createDelegate({ parentChatId, prompt: 'start', wait: true });
+      const first = await daemon.delegates.create({ parentChatId, prompt: 'start', wait: true });
       await first.result!;
 
       sdk.enqueue([{ type: 'assistant', content: 'second' }, { type: 'result' }]);
-      const next = await daemon.sendToDelegate({
+      const next = await daemon.delegates.send({
         parentChatId,
         id: first.id,
         message: 'again',
@@ -1161,12 +1163,12 @@ describe('patch_delegate', () => {
       const { daemon, folder } = setup();
       const a = await daemon.spawnChat({ folder });
       const b = await daemon.spawnChat({ folder });
-      const { id } = await daemon.createDelegate({ parentChatId: a, prompt: 'x' });
-      await expect(daemon.sendToDelegate({ parentChatId: b, id, message: 'hi' })).rejects.toThrow(
+      const { id } = await daemon.delegates.create({ parentChatId: a, prompt: 'x' });
+      await expect(daemon.delegates.send({ parentChatId: b, id, message: 'hi' })).rejects.toThrow(
         /not a subagent/,
       );
       await expect(
-        daemon.sendToDelegate({ parentChatId: a, id: b, message: 'hi' }),
+        daemon.delegates.send({ parentChatId: a, id: b, message: 'hi' }),
       ).rejects.toThrow(/not a subagent/);
     });
   });
@@ -1228,7 +1230,7 @@ describe('patch_delegate across a host restart', () => {
     {
       const { daemon } = host(home, held);
       parentChatId = await daemon.spawnChat({ folder });
-      ({ id: childId } = await daemon.createDelegate({
+      ({ id: childId } = await daemon.delegates.create({
         parentChatId,
         prompt: 'work',
         title: 'Worker',
@@ -1264,7 +1266,7 @@ describe('patch_delegate across a host restart', () => {
       let n = 0;
       const { daemon } = host(home, sdk1);
       topId = await daemon.spawnChat({ folder });
-      ({ id: midId } = await daemon.createDelegate({
+      ({ id: midId } = await daemon.delegates.create({
         parentChatId: topId,
         prompt: 'mid',
         title: 'Mid',
@@ -1272,7 +1274,7 @@ describe('patch_delegate across a host restart', () => {
       await new Promise((r) => setTimeout(r, 50));
       // the middle agent has settled; now its own child starts and hangs
       (daemon as unknown as { opts: { sdkBackend: SdkBackend } }).opts.sdkBackend = held;
-      ({ id: leafId } = await daemon.createDelegate({
+      ({ id: leafId } = await daemon.delegates.create({
         parentChatId: midId,
         prompt: 'leaf',
         title: 'Leaf',
@@ -1297,14 +1299,14 @@ describe('patch_delegate across a host restart', () => {
   it('a waiting caller that went away gets the result delivered to the parent as a turn instead', async () => {
     const { daemon, events, folder } = setupWaitGone();
     const parentChatId = await daemon.spawnChat({ folder });
-    const { id, result } = await daemon.createDelegate({
+    const { id, result } = await daemon.delegates.create({
       parentChatId,
       prompt: 'work',
       title: 'Worker',
       wait: true,
     });
     void result;
-    daemon.abandonDelegateWait(id);
+    daemon.delegates.abandonWait(id);
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${id}`)),
     );

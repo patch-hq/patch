@@ -2008,14 +2008,14 @@ describe('Host ChatRunner', () => {
     it('does nothing for a special thread with no session yet', async () => {
       const { daemon, folder } = setupRotatable();
       const chatId = await daemon.spawnChat({ folder });
-      await expect(daemon.rotateThread(chatId)).resolves.toBeUndefined();
+      await expect(daemon.specialThread.rotate(chatId)).resolves.toBeUndefined();
       expect(daemon.chatState.get(chatId)?.sessionId).toBeUndefined();
     });
 
     it('refuses to rotate an ordinary (non-special) chat', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      await expect(daemon.rotateThread(chatId)).rejects.toThrow(/not a special thread/i);
+      await expect(daemon.specialThread.rotate(chatId)).rejects.toThrow(/not a special thread/i);
     });
 
     it('carries the record over in a visible note: nothing is asked of the outgoing session', async () => {
@@ -2038,7 +2038,7 @@ describe('Host ChatRunner', () => {
         { type: 'assistant', content: 'got it', sessionId: 'sess-fresh' },
       ]);
       events.length = 0;
-      await daemon.rotateThread(chatId);
+      await daemon.specialThread.rotate(chatId);
       await new Promise((r) => setTimeout(r, 20));
 
       // The boundary is a system chat.message, so it shows with the rest of the chat.
@@ -2094,7 +2094,7 @@ describe('Host ChatRunner', () => {
       void daemon.sendInput({ chatId, message: 'go', localId: 'l1' });
       await new Promise((r) => setTimeout(r, 20));
       expect(daemon.chatState.get(chatId)?.activity).toBe('running');
-      await expect(daemon.rotateThread(chatId)).rejects.toThrow(/mid-turn/i);
+      await expect(daemon.specialThread.rotate(chatId)).rejects.toThrow(/mid-turn/i);
     });
   });
 

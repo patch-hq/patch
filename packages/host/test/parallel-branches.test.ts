@@ -346,7 +346,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     const err = events.find((e) => e.type === 'chat.error');
     expect(err).toBeDefined();
     expect((err as { error: { code: string } }).error.code).toBe('branch_not_found');
-    expect(daemon.branchesEvent(chatId).branches).toHaveLength(1); // just root — nothing created
+    expect(daemon.branches.event(chatId).branches).toHaveLength(1); // just root — nothing created
   });
 
   it('a renamed branch is never overwritten by generation', async () => {
@@ -359,7 +359,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'hi', localId: 's1' });
     const sideBranchId = metaStore.read(chatId)!.branches![1]!.branchId;
 
-    daemon.renameBranch(chatId, sideBranchId, 'My Own Name');
+    daemon.branches.rename(chatId, sideBranchId, 'My Own Name');
     await sleep(10);
 
     expect(metaStore.read(chatId)!.branches!.find((b) => b.branchId === sideBranchId)!.name).toBe(
@@ -382,7 +382,7 @@ describe('spec/04 § Send back summary switch', () => {
     const firstTurn = replies(replay(daemon, chatId))[0]!;
     await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
     const sideBranchId = lastBranches(events).branches[1]!.branchId;
-    await daemon.sendBackToParent(chatId, sideBranchId);
+    await daemon.branches.sendBackToParent(chatId, sideBranchId);
     expect(asked).toBe(0);
   });
 
@@ -400,7 +400,7 @@ describe('spec/04 § Send back summary switch', () => {
     const firstTurn = replies(replay(daemon, chatId))[0]!;
     await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
     const sideBranchId = lastBranches(events).branches[1]!.branchId;
-    await daemon.sendBackToParent(chatId, sideBranchId);
+    await daemon.branches.sendBackToParent(chatId, sideBranchId);
     expect(asked).toBe(1);
   });
 });
@@ -422,7 +422,7 @@ describe('spec/04 § Send back', () => {
     const sideBranchId = graph.branches[1]!.branchId;
 
     events.length = 0;
-    const result = await daemon.sendBackToParent(chatId, sideBranchId);
+    const result = await daemon.branches.sendBackToParent(chatId, sideBranchId);
     expect(result).toEqual({ ok: true });
 
     // The quiet row landed live, on the parent (main) track.
@@ -459,7 +459,7 @@ describe('spec/04 § Send back', () => {
     expect(persistedUserTurn).not.toHaveProperty('systemContext');
 
     // Sending back twice is refused.
-    const second = await daemon.sendBackToParent(chatId, sideBranchId);
+    const second = await daemon.branches.sendBackToParent(chatId, sideBranchId);
     expect(second.ok).toBe(false);
   });
 
@@ -467,9 +467,9 @@ describe('spec/04 § Send back', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'hello', localId: 'l1' });
-    const rootBranchId = daemon.branchesEvent(chatId).branches[0]!.branchId;
+    const rootBranchId = daemon.branches.event(chatId).branches[0]!.branchId;
 
-    const result = await daemon.sendBackToParent(chatId, rootBranchId);
+    const result = await daemon.branches.sendBackToParent(chatId, rootBranchId);
     expect(result).toEqual({ ok: false, error: expect.stringContaining('root') });
   });
 });

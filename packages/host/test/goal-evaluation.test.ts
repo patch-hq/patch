@@ -600,7 +600,7 @@ describe('maybeEvaluateGoal — patch_delegate', () => {
     const chatId = await daemon.spawnChat({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
-    await daemon.createDelegate({ parentChatId: chatId, prompt: 'slow-delegate-work' });
+    await daemon.delegates.create({ parentChatId: chatId, prompt: 'slow-delegate-work' });
 
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(150);

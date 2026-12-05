@@ -398,7 +398,16 @@ export interface ChatSubagentInfo {
   userPaused?: boolean;
 }
 
-export function chatStateFromMeta(meta: ChatMeta): ChatState {
+/** The most recent assistant message in the chat's rolling window, if any. */
+export function lastAssistantMessage(state: ChatState): ChatMessageSnapshot | undefined {
+  for (let i = state.lastMessages.length - 1; i >= 0; i--) {
+    const msg = state.lastMessages[i];
+    if (msg?.role === 'assistant') return msg;
+  }
+  return undefined;
+}
+
+export function chatStateFromMeta(meta: ChatMeta, now: number = Date.now()): ChatState {
   return {
     chatId: meta.chatId,
     name: meta.name,
@@ -427,7 +436,7 @@ export function chatStateFromMeta(meta: ChatMeta): ChatState {
     reminder: meta.reminder ?? null,
     reminderEvery: meta.reminderEvery ?? null,
     reminderTurnsSince: 0,
-    reminderLastAt: Date.now(),
+    reminderLastAt: now,
     // Status summary is in-memory only (regenerated per turn), so a rehydrated
     // chat starts with none until its next turn settles.
     // A DECLARED status is persisted, so a rehydrated chat keeps it — that is

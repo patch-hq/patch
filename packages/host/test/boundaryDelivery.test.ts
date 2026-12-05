@@ -310,7 +310,7 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
     const prompts: string[] = [];
     const { daemon, events, folder } = setup(okBackend(prompts));
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.handOverThread(chatId, {
+    await daemon.specialThread.handOver(chatId, {
       nextSeq: 40,
       fromHostName: 'Laptop',
       toHostName: 'Server',
@@ -342,7 +342,7 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
     const prompts: string[] = [];
     const { daemon, events, folder } = setup(okBackend(prompts));
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.handOverThread(chatId, {
+    await daemon.specialThread.handOver(chatId, {
       nextSeq: 5,
       fromHostName: 'A',
       toHostName: 'B',
@@ -363,7 +363,7 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
         ...events.filter((e) => e.type === 'chat.message').map((e) => (e as { seq: number }).seq),
       );
     const before = maxSeq();
-    await daemon.handOverThread(chatId, {
+    await daemon.specialThread.handOver(chatId, {
       nextSeq: 1,
       fromHostName: 'A',
       toHostName: 'B',
