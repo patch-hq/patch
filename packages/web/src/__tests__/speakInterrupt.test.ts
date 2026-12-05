@@ -68,8 +68,8 @@ describe('speakInterrupt log', () => {
     __setSpeakOpenerForTests(f.opener);
     await speakInterrupt('call-9', 'c1', 'hello');
     expect(f.speak).toHaveBeenCalledWith('hello');
-    f.cb().onReplyAudio?.();
-    f.cb().onReplyAudio?.();
+    f.cb().onReplyAudio?.(0);
+    f.cb().onReplyAudio?.(0);
     f.cb().onTtsStart();
     f.cb().onTtsEnd(false);
     expect(f.sent).toHaveLength(1);

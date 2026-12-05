@@ -681,7 +681,7 @@ describe('voiceController', () => {
     expect(sendSpy).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'audio.heartbeat' }));
     lastCallbacks?.onState?.('transcribing', 'sess-1');
     lastCallbacks?.onTranscriptFinal('hello', true);
-    lastCallbacks?.onReplyAudio?.();
+    lastCallbacks?.onReplyAudio?.(0);
     lastCallbacks?.onTtsEnd(false);
     endSpy.mockClear();
     endVoiceCall();
