@@ -304,6 +304,8 @@ export interface CallCosting {
   backend: 'local' | 'cascade' | 'gemini' | 'openai' | 'elevenlabs' | 'direct';
   /** A Local call: its text to speech. */
   tts?: CascadeSpeech;
+  /** A Local call: its dollars by part, for the call's line. */
+  parts?: CascadeParts;
   model: string;
   tokens: EngineTokens | null;
   /** A Local call whose text model ran on Claude subscriptions: its tokens are subscription usage, not dollars. */
@@ -368,15 +370,29 @@ export function costDirectCall(args: {
  * `engine.model` is the text model; the speech to text is priced by its own model.
  */
 function cascadeUsd(engine: EngineCosting): number | null {
-  // A subscription's tokens are used up, not paid for: the call's dollars are its speech alone.
-  const llm = engine.subscription
+  const { voiceIn, model, voiceOut } = cascadeParts(engine);
+  return voiceIn === null || model === null || voiceOut === null
+    ? null
+    : voiceIn + model + voiceOut;
+}
+
+/** A Local call's dollars by part; `null` where that part's price is unknown. */
+export interface CascadeParts {
+  voiceIn: number | null;
+  model: number | null;
+  voiceOut: number | null;
+}
+
+function cascadeParts(engine: EngineCosting): CascadeParts {
+  // A subscription's tokens are used up, not paid for.
+  const model = engine.subscription
     ? 0
     : engine.tokens
       ? engineCostUsd(engine.model, engine.tokens)
       : 0;
-  const stt = engine.stt ? sttCostUsd(engine.stt, engine.sttModel ?? '') : 0;
-  const tts = engine.tts ? cascadeSpeechUsd(engine.tts) : 0;
-  return llm === null || stt === null || tts === null ? null : llm + stt + tts;
+  const voiceIn = engine.stt ? sttCostUsd(engine.stt, engine.sttModel ?? '') : 0;
+  const voiceOut = engine.tts ? cascadeSpeechUsd(engine.tts) : 0;
+  return { voiceIn, model, voiceOut };
 }
 
 export function costCall(args: {
@@ -412,6 +428,7 @@ export function costCall(args: {
     ...(engine.subscription ? { subscription: true as const } : {}),
     stt: engine.stt,
     ...(engine.tts !== undefined ? { tts: engine.tts } : {}),
+    ...(engine.backend === 'cascade' ? { parts: cascadeParts(engine) } : {}),
     ...(engine.agentSeconds !== undefined ? { agentSeconds: engine.agentSeconds } : {}),
     ...(engine.conversationIds !== undefined ? { conversationIds: engine.conversationIds } : {}),
     engineUsd,
@@ -477,14 +494,23 @@ export function stillRunning(owed: number): string | null {
  * The one quiet line a session leaves in its chat when it ends (spec/07 § Call
  * lines): that it ended, how long it was, what it cost, and what it still owes.
  */
+/** Where a Local call's dollars went: "voice in $0.003, model $0.01, voice out $0.34". */
+function partsText(p: CascadeParts, subscription: boolean): string {
+  const usd = (v: number | null): string => (v === null ? 'unknown' : formatUsd(v));
+  return [
+    `voice in ${usd(p.voiceIn)}`,
+    subscription ? 'model on subscription' : `model ${usd(p.model)}`,
+    `voice out ${usd(p.voiceOut)}`,
+  ].join(', ');
+}
+
 export function callSummaryLine(c: CallCosting, owed = 0): string {
   const parts = [`Call ended · ${formatDuration(c.endedAt - c.startedAt)}`, engineName(c)];
   if (c.backend === 'elevenlabs') {
     parts.push(...realChargeParts(c.real));
   } else {
     const usd = c.engineUsd !== null ? formatUsd(c.engineUsd) : 'cost unknown';
-    // On a subscription the model is not billed: the dollars are the speech alone.
-    parts.push(c.subscription ? `speech ${usd}` : usd);
+    parts.push(c.parts ? `${usd} (${partsText(c.parts, c.subscription === true)})` : usd);
   }
   if (c.tokens) {
     const tin = c.tokens.textIn + c.tokens.audioIn + c.tokens.imageIn + c.tokens.cachedIn;
