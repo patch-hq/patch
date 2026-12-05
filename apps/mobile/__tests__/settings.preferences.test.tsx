@@ -1248,7 +1248,7 @@ describe('Dictation page: one engine per device', () => {
     seedSettings({ devices: DEVICES });
     const r = renderRN(<DictationPage />);
     expect(textOf(findHost(r.root, byTestId('dictation-device-phone-1')))).toMatch(
-      /This device.*Android speech/,
+      /This device.*Built-in speech/,
     );
     expect(
       findHost(r.root, byTestId('dictation-device-phone-1-device')).props.accessibilityState

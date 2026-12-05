@@ -5,6 +5,7 @@
 // then what was just said. The transcript is the other view. Pure view of the
 // host's MeetingState; every control goes through lib/meetingControl.
 
+import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import { formatDay } from '../lib/formatDateTime.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -104,18 +105,8 @@ function speedOf(meeting: MeetingState): string {
   return hit ? hit[0] : getMeetingSpeed();
 }
 
-const MEETING_ENGINE_OPTIONS: readonly MeetingEngine[] = [
-  'local',
-  'elevenlabs',
-  'deepgram',
-  'assemblyai',
-];
-const MEETING_ENGINE_LABELS: Record<MeetingEngine, string> = {
-  local: 'On this computer',
-  elevenlabs: 'ElevenLabs',
-  deepgram: 'Deepgram',
-  assemblyai: 'AssemblyAI',
-};
+const MEETING_ENGINE_OPTIONS = pickerIds<MeetingEngine>(pickerProviders('meeting'));
+const MEETING_ENGINE_LABELS = pickerLabels<MeetingEngine>(pickerProviders('meeting'));
 
 type PromptKey = 'now' | 'notes' | 'actions';
 

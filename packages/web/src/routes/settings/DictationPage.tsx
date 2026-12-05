@@ -11,7 +11,6 @@ import {
   SPEECH_TO_TEXT_LABEL,
   SpeechToTextEngine,
   backendSetupLine,
-  dictationEnginesFor,
   splitByUse,
   tidyApplies,
   type AudioSurfaceKind,
@@ -27,6 +26,7 @@ import { chordFromEvent, chordGlyphs } from '../../lib/dictateChord.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';
 import { Toggle } from '../../components/Toggle.js';
+import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import { patchShared } from './sharedWrite.js';
 import { useDevices, type LinkedDevice } from './DevicesPage.js';
 import { Disclosure, Group, Note, Pills, Row, SettingsPage } from './ui.js';
@@ -47,15 +47,7 @@ export function DictationPage(): JSX.Element {
   );
 }
 
-const DICTATION_LABELS: Record<DictationEngine, string> = {
-  local: 'Parakeet on this computer',
-  device: 'Built-in speech',
-  deepgram: 'Deepgram',
-  elevenlabs: 'ElevenLabs Scribe',
-  groq: 'Groq',
-  host: 'Parakeet on host',
-  whisper: 'Whisper on host',
-};
+const DICTATION_LABELS = pickerLabels<DictationEngine>(pickerProviders('dictation'));
 
 /** Devices that dictate: phones, desktop apps and browsers. */
 const DICTATING_KINDS = new Set(['mobile', 'desktop', 'web']);
@@ -118,7 +110,7 @@ function DictateWithGroup(): JSX.Element {
       >
         <Pills
           label={`${d.label} dictation`}
-          options={dictationEnginesFor(kind)}
+          options={pickerIds<DictationEngine>(pickerProviders('dictation', { surfaceKind: kind }))}
           labels={DICTATION_LABELS}
           value={engine}
           disabled={!loaded}
