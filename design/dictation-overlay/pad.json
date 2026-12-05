@@ -1,0 +1,5 @@
+{ "screens": [
+ {"id":"toast","name":"Started notification","path":"toast.html"},
+ {"id":"short","name":"Overlay, short","path":"overlay-short.html"},
+ {"id":"long","name":"Overlay, long text","path":"overlay-long.html"},
+ {"id":"pad","name":"In a Pad: straight into input","path":"pad.html"} ] }

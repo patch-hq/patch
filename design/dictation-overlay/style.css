@@ -1,0 +1,28 @@
+:root { --paper:#f2f0ea; --raised:#fff; --ink:#1b1813; --ink2:#423b32; --ink3:#645c50; --faint:#8a8175;
+  --divider:#ddd6c6; --line-soft:#e8e2d4; --leaf:#46802f; --accent-tint:#e7f0dd; --red:#b4462f; }
+*{box-sizing:border-box;margin:0}
+html,body{width:1280px;height:800px}
+body{font:15px/22px Inter,system-ui,sans-serif;color:var(--ink);background:#c9c4b8;position:relative;overflow:hidden}
+.win{position:absolute;inset:40px 90px;background:var(--paper);border-radius:12px;box-shadow:0 20px 60px #0004;overflow:hidden;display:flex;flex-direction:column}
+.bar{height:36px;background:var(--raised);border-bottom:1px solid var(--line-soft);display:flex;align-items:center;gap:8px;padding:0 14px}
+.bar i{width:12px;height:12px;border-radius:50%;background:#d6d0c2}
+.bar b{font-weight:500;color:var(--ink3);margin-left:12px;font-size:13px}
+.body{flex:1;padding:36px 56px;color:var(--ink2)}
+.body h1{font:500 26px/32px Fraunces,Georgia,serif;color:var(--ink);margin-bottom:14px}
+.body p{max-width:620px;margin-bottom:10px}
+.toast{position:absolute;top:18px;right:22px;display:flex;align-items:center;gap:10px;background:var(--raised);
+  border:1px solid var(--line-soft);border-radius:12px;padding:10px 16px;box-shadow:0 6px 24px #0002;font-weight:500}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--red);animation:p 1.2s ease-out infinite}
+@keyframes p{50%{opacity:.35}}
+.ov{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:560px;background:var(--raised);
+  border:1px solid var(--line-soft);border-radius:16px;box-shadow:0 10px 36px #0003;padding:14px 18px}
+.ov .hd{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin-bottom:8px}
+.ov .tx{max-height:176px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;font-size:17px;line-height:26px}
+.ov .tx .live{color:var(--ink3);font-style:italic}
+.ov .ft{margin-top:10px;display:flex;gap:16px;color:var(--faint);font-size:13px}
+kbd{font:inherit;background:var(--paper);border:1px solid var(--divider);border-radius:5px;padding:0 6px}
+.pad{display:flex;flex-direction:column;gap:10px;max-width:640px}
+.card{background:var(--raised);border:1px solid var(--line-soft);border-radius:14px;padding:14px 16px}
+.card .l{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin-bottom:6px}
+.field{background:var(--paper);border:1px solid var(--leaf);border-radius:12px;padding:10px 14px;min-height:44px;color:var(--ink)}
+.field .live{color:var(--ink3);font-style:italic}
