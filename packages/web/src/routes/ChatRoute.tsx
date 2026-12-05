@@ -41,6 +41,7 @@ import {
   todoCardItems,
   type TodoCardItem,
   parseBackgroundTaskNotice,
+  parseGoalAppeal,
   parseGoalOutcome,
   taskNotificationSummary,
   labelForRun,
@@ -48,6 +49,7 @@ import {
   type AttachmentRef,
   type BackgroundTaskNotice,
   type ChatBranch,
+  type GoalAppealNotice,
   type GoalOutcomeNotice,
   type SystemContextItem,
 } from '@patch/wire';
@@ -64,9 +66,11 @@ import {
   backRecord,
   parseAgentReturn,
   parseAskHuman,
+  parseCallReply,
   parseChatSend,
   sendToCall,
   type AgentReturn,
+  type CallReply,
   type ChatSend,
 } from '@patch/wire';
 import { AgentMessageCard, useChatName } from '../components/AgentMessageCard.js';
@@ -3100,6 +3104,8 @@ const TimelineEntry = memo(function TimelineEntry({
     }
     // spec/07 § Call cost — the one quiet line a finished call leaves.
     if ((entry.content ?? '').startsWith('[call] ')) {
+      const reply = parseCallReply((entry.content ?? '').slice('[call] '.length));
+      if (reply) return <CallReplyCard reply={reply} />;
       return (
         <div className="call-summary-line" data-testid="call-summary">
           {(entry.content ?? '').slice('[call] '.length)}
@@ -3113,6 +3119,8 @@ const TimelineEntry = memo(function TimelineEntry({
     // none to tag — see `goalTrigger` below for the `not_met` case, which IS one).
     const goalOutcome = parseGoalOutcome(entry.content ?? '');
     if (goalOutcome) return <GoalOutcomeLine outcome={goalOutcome} />;
+    const goalAppeal = parseGoalAppeal(entry.content ?? '');
+    if (goalAppeal) return <GoalAppealLine appeal={goalAppeal} />;
   }
   // spec/14 § Background task completions — the same completion, but arriving
   // still wrapped in its raw block because the host only lifts it on the live
@@ -3547,6 +3555,8 @@ function MessageEntry({
   // for as long as an agent was talking). Called here, above every conditional
   // return below, because it is a hook.
   const renderedText = useStreamingMarkdownText(text, entry.streaming === true);
+  // A voice reply's words not yet said (still to be spoken, or never, after a cut).
+  const unspoken = entry.voice && entry.unspoken ? entry.unspoken : undefined;
   // G2-d2: a message whose ENTIRE content was a control marker (e.g. the
   // user typed exactly `[[permission]]`) strips to empty. Rendering it would
   // produce a confusing blank labelled bubble with a role header and no body.
@@ -3593,7 +3603,14 @@ function MessageEntry({
   // A voice note appears LIVE (the user, patch/todo.md): its bubble renders the
   // instant the user finishes speaking, before any transcript exists — so an
   // empty-content `transcribing` entry must NOT be dropped by the empty guard.
-  if (text.length === 0 && !entry.streaming && !hasAttachments && !entry.transcribing) return <></>;
+  if (
+    text.length === 0 &&
+    !entry.streaming &&
+    !hasAttachments &&
+    !entry.transcribing &&
+    unspoken === undefined
+  )
+    return <></>;
   // spec/04 § Branching — only a SETTLED user turn is editable. A turn still
   // carrying a `localId` is the optimistic echo of something in flight: it has
   // no place in the transcript yet, so the host has no fork point for it and
@@ -3691,12 +3708,12 @@ function MessageEntry({
             allowEmpty: isQueuedEdit,
           }}
         />
-      ) : text.length > 0 || entry.streaming ? (
+      ) : text.length > 0 || entry.streaming || unspoken !== undefined ? (
         <>
           <div className={entry.voice ? 'msg-voice-row' : 'msg-content-row'}>
             {entry.voice ? <CallMark /> : null}
             <div
-              className={`content md${collapsed ? ' clamped' : ''}${isQueuedEdit ? ' queued-editable' : ''}`}
+              className={`content md${collapsed ? ' clamped' : ''}${isQueuedEdit ? ' queued-editable' : ''}${unspoken !== undefined ? ' has-unspoken' : ''}`}
               data-testid="msg-content"
               // spec/04 ## Message queueing § Edit — clicking a queued message's
               // text opens it for editing in place.
@@ -3714,12 +3731,19 @@ function MessageEntry({
                   }
                 : {})}
             >
-              <MessageMarkdown
-                role={entry.role}
-                chatId={chatId}
-                content={renderedText}
-                streaming={entry.streaming === true}
-              />
+              {text.length > 0 ? (
+                <MessageMarkdown
+                  role={entry.role}
+                  chatId={chatId}
+                  content={renderedText}
+                  streaming={entry.streaming === true}
+                />
+              ) : null}
+              {unspoken !== undefined ? (
+                <span className="msg-unspoken" data-testid="msg-unspoken">
+                  {unspoken}
+                </span>
+              ) : null}
               {entry.streaming ? <span className="stream-caret" aria-hidden="true" /> : null}
             </div>
           </div>
@@ -6860,6 +6884,41 @@ function SentToCard({
   );
 }
 
+// spec/07 § Send to chat — another chat's answer to what a call sent it.
+function CallReplyCard({ reply }: { reply: CallReply }): JSX.Element {
+  return reply.chatId === null ? (
+    <CallReplyCardBody reply={reply} name={reply.title} />
+  ) : (
+    <CallReplyNamed reply={reply} chatId={reply.chatId} />
+  );
+}
+
+function CallReplyNamed({ reply, chatId }: { reply: CallReply; chatId: string }): JSX.Element {
+  const name = useChatName(chatId, reply.title);
+  return <CallReplyCardBody reply={reply} name={name} chatId={chatId} />;
+}
+
+function CallReplyCardBody({
+  reply,
+  name,
+  chatId,
+}: {
+  reply: CallReply;
+  name: string;
+  chatId?: string;
+}): JSX.Element {
+  return (
+    <AgentMessageCard
+      direction="from"
+      name={name}
+      {...(chatId ? { chatId } : {})}
+      text={reply.text}
+      {...(reply.failed ? { status: 'Failed' } : {})}
+      testid="call-reply"
+    />
+  );
+}
+
 // Another chat's `patch_send_to` that landed here, tagged with its sender.
 function FromChatCard({ send }: { send: ChatSend }): JSX.Element {
   const name = useChatName(send.chatId, send.title);
@@ -6916,6 +6975,25 @@ function GoalOutcomeLine({ outcome }: { outcome: GoalOutcomeNotice }): JSX.Eleme
       variant="trigger"
       summary={label}
       detail={<code>{outcome.reason}</code>}
+    />
+  );
+}
+
+// The agent disputing a goal ruling, and the judge's answer: quiet rows that
+// expand to the argument or the judge's reason.
+function GoalAppealLine({ appeal }: { appeal: GoalAppealNotice }): JSX.Element {
+  const label =
+    appeal.result === 'appealed'
+      ? 'Goal ruling appealed'
+      : appeal.result === 'accepted'
+        ? 'Appeal accepted'
+        : 'Appeal rejected';
+  return (
+    <ToolDisclosure
+      testid="goal-appeal"
+      variant="trigger"
+      summary={label}
+      detail={<code>{appeal.reason}</code>}
     />
   );
 }

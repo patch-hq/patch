@@ -12,6 +12,7 @@ import { api } from '../api/rest.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { problemText } from '../routes/settings/sharedWrite.js';
 import { SignInTrouble } from './SignInTrouble.js';
+import { noteSignInStarted } from '../lib/signInConfirm.js';
 
 type Phase =
   | { kind: 'idle' }
@@ -82,6 +83,7 @@ export function ClaudeSignIn({
       // A new window is the person's own browser (desktop link policy), where
       // they are already signed in to claude.ai if they ever have been.
       window.open(url, '_blank', 'noopener');
+      noteSignInStarted();
       setCode('');
       setPhase({ kind: 'waiting', signInId, url, mode });
     } catch (e) {

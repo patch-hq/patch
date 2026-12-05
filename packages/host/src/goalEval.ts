@@ -1,30 +1,34 @@
 // AI goal evaluator (spec/04 § Goals).
 //
-// After a turn settles on a chat with an active goal, a cheap one-shot query
-// reads the visible transcript so far against the goal's condition and
-// returns a verdict: `not_met` (another turn follows, guided by the reason),
-// `refused` (the agent declined; another turn follows, until it has declined
-// too often), `blocked` (the agent says it cannot go on without the user; it
-// shares the refused streak, so the goal stops pushing after the same limit), `met` (the goal clears, the normal done notification rings), or
-// `waiting` (an outside party, not the user, has to act and a watch is running: the goal is held without bothering the user), `impossible` (the goal clears, the chat needs the user). Modelled on
-// `statusGen.ts`/`titleGen.ts`'s one-shot shape. One model judges every chat,
-// whichever provider the chat itself runs on: the judge reads a transcript, so
-// it has nothing to do with the chat's model, and it is chosen in Settings →
-// Goals.
+// After a turn settles on a chat with an active goal, a one-shot query judges
+// the goal's condition against the chat and ANSWERS BY CALLING A TOOL,
+// `give_verdict`, whose schema holds the verdicts and what each means:
+// `not_met` (another turn follows, guided by the reason), `refused` (the agent
+// declined; another turn follows, until it has declined too often), `blocked`
+// (it cannot go on without the user), `waiting` (an outside party has to act
+// and a watch is running), `met` (the goal clears) or `impossible` (the goal
+// clears, the chat needs the user). The definitions live here in code, so no
+// edit to Settings can remove them; Settings → Goals adds optional guidance on
+// top. The judge always checks before it rules: it is handed the usual context
+// and may read the chat's full history file and the chat's folder. The agent
+// can appeal a ruling (`appeal`); the judge answers it specifically.
 //
-// NO FALLBACK: any failure — no credential, SDK error, timeout, unparseable
-// reply — resolves to null and the host leaves the goal exactly as it was,
+// One model judges every chat, whichever provider the chat itself runs on: the
+// judge reads a transcript, so it has nothing to do with the chat's model, and
+// it is chosen in Settings → Goals.
+//
+// NO FALLBACK: any failure — no credential, SDK error, timeout, no verdict
+// given — resolves to null and the host leaves the goal exactly as it was,
 // logged; the next turn's settle tries again.
 
 import {
-  DEFAULT_GOAL_EVAL_PROMPT,
   DEFAULT_GOAL_MODEL,
   DEFAULT_GOAL_STRINGENCY,
   isEndpointModel,
   tailCodePoints,
 } from '@patch/wire';
 import type { GoalStringency } from '@patch/wire';
-import { sdkCredential, type SdkBackend } from './sdkBackend.js';
+import { sdkCredential, type AnswerTool, type SdkBackend } from './sdkBackend.js';
 import type { OAuthCheckResult } from './chatRunner.js';
 import type { Logger } from 'pino';
 import { cutAt } from './textClean.js';
@@ -32,11 +36,11 @@ import { cutAt } from './textClean.js';
 /** The judge model until Settings names another. */
 export const GOAL_EVAL_MODEL = DEFAULT_GOAL_MODEL;
 
-/** Abort a hung evaluator call so it never leaks a warm SDK query. */
-const GOAL_EVAL_TIMEOUT_MS = 20_000;
+/** Abort a hung evaluator call so it never leaks a warm SDK query. The judge reads files over several steps, so it gets minutes. */
+const GOAL_EVAL_TIMEOUT_MS = 180_000;
 
-/** Level 3 reads files over several tool steps, so it gets longer. */
-const GOAL_EVAL_INVESTIGATE_TIMEOUT_MS = 180_000;
+/** The in-process tool server the verdict tool is offered through. */
+const JUDGE_SERVER = 'goaljudge';
 
 /** Hard cap on the returned reason — a safety bound only; the chat shows the whole reason. */
 const MAX_REASON_LEN = 2000;
@@ -83,16 +87,34 @@ export interface GoalEvalInput {
    */
   reviewImpossible?: { reason: string };
   /**
-   * The agent's claim that it is blocked on the user (`patch_goal_needs_you`):
-   * the rendered items with their evidence. The reply is `blocked` only when
-   * every item is really the user's and nothing else is left to do.
+   * The agent disputes the latest ruling (`patch_goal_appeal`). The judge
+   * checks the evidence itself and rules again; the host compares the ruling
+   * with the verdict the agent argued for.
    */
-  needsYouClaim?: { items: string };
+  appeal?: GoalAppeal;
+  /** A text file holding the chat's whole record (messages, tool calls and results, loaded skills) for the judge to read. */
+  historyFile?: string;
+}
+
+export type AppealVerdict = 'met' | 'blocked' | 'waiting' | 'impossible';
+
+export interface GoalAppeal {
+  /** The verdict the agent says is right. */
+  verdict: AppealVerdict;
+  argument: string;
+  evidence: ReadonlyArray<{
+    kind: 'skill_step' | 'user_message' | 'file' | 'tool_result';
+    /** Where to look: the skill and step, the message, the file path, the tool call. */
+    where: string;
+    quote?: string | undefined;
+  }>;
+  /** The ruling being disputed, when there is one. */
+  previous: { verdict: string; reason: string } | null;
 }
 
 export interface GoalJudgeSettings {
-  /** The judge's instructions (Settings → Goals). */
-  prompt: string;
+  /** Optional extra guidance (Settings → Goals), added on top of the fixed instructions. Empty adds nothing. */
+  guidance: string;
   /** The model that judges every chat, whichever provider the chat runs on. */
   model: string;
   /** How far the judge trusts the agent (Settings → Goals); absent means the default. */
@@ -108,69 +130,152 @@ export interface MakeGoalEvaluatorOptions {
   logger?: Logger;
 }
 
-/**
- * Coerce a raw model reply into `{ verdict, reason }`, or null when nothing
- * usable remains. The model is asked for a JSON object (same fenced-code
- * tolerance as `hookCheck.ts`'s `parseHookOutcome`).
- */
-export function parseGoalVerdict(raw: string): GoalEvalResult | null {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  const unfenced = trimmed.replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```$/, '');
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(unfenced);
-  } catch {
-    return null;
+/** What each verdict means. This is the judge's schema, so a settings edit cannot remove it. */
+export const VERDICT_DEFINITIONS: Record<GoalVerdict, string> = {
+  met: 'The goal is satisfied by what has actually happened, not by what the agent says it would do.',
+  not_met:
+    'Keep going. Give a short, actionable reason the agent should act on next. If it asked permission ' +
+    'or offered options for work the goal already covers, say to go ahead and which way, without asking again.',
+  refused:
+    'The agent has said it will not do what the goal needs (it declines, objects, or sidesteps the ' +
+    'work), as opposed to asking or being unable. Name what it declined.',
+  blocked:
+    'The agent cannot go any further without something only the user can give or do (a decision, a ' +
+    'credential, access, a physical action), or has reached a point where a skill or standing rule ' +
+    'says to stop and confirm with the user. Name exactly what it needs. Not the same as asking ' +
+    'permission for work the goal already covers: that is not_met.',
+  waiting:
+    'The agent is waiting on someone or something outside the chat (a company, a service, a reply to an ' +
+    'email), not on the user, and a background task, delegated agent or wake listed as running is ' +
+    'watching for it. Name who it is waiting on.',
+  impossible:
+    'The goal cannot be satisfied by anyone; say why. Not the same as the agent being unwilling.',
+};
+
+const ALL_VERDICTS = Object.keys(VERDICT_DEFINITIONS) as GoalVerdict[];
+
+/** The tool the judge answers through. `verdicts` narrows the enum for a second-opinion call. */
+export function verdictTool(
+  opts: { verdicts?: readonly GoalVerdict[]; checkIn?: boolean } = {},
+): AnswerTool {
+  const verdicts = opts.verdicts ?? ALL_VERDICTS;
+  const properties: Record<string, unknown> = {
+    verdict: {
+      type: 'string',
+      enum: [...verdicts],
+      description: verdicts.map((v) => `"${v}": ${VERDICT_DEFINITIONS[v]}`).join('\n'),
+    },
+    reason: {
+      type: 'string',
+      description:
+        'Why, in one or two sentences, addressed to the agent: for not_met what to do next, for blocked ' +
+        'exactly what the user must supply, for waiting who it waits on.',
+    },
+  };
+  const required = ['verdict', 'reason'];
+  if (opts.checkIn) {
+    properties['onTrack'] = {
+      type: 'string',
+      enum: ['on_track', 'off_track'],
+      description:
+        '"on_track" when the work is making real progress towards the goal, "off_track" when it has drifted, is going in circles or is stuck.',
+    };
+    properties['onTrackReason'] = { type: 'string', description: 'Why it is on or off track.' };
+    required.push('onTrack', 'onTrackReason');
   }
-  if (typeof parsed !== 'object' || parsed === null) return null;
-  const obj = parsed as Record<string, unknown>;
+  return {
+    server: JUDGE_SERVER,
+    name: 'give_verdict',
+    description:
+      'Give your ruling on the goal. Call this exactly once, after you have checked, and only then.',
+    inputSchema: { properties, required, additionalProperties: false },
+  };
+}
+
+function clean(text: string): string {
+  const flat = text.trim().replace(/\s+/g, ' ');
+  return flat.length > MAX_REASON_LEN ? `${cutAt(flat, MAX_REASON_LEN - 1).trimEnd()}…` : flat;
+}
+
+/**
+ * Coerce the arguments of a `give_verdict` call into `{ verdict, reason }`, or
+ * null when nothing usable remains (a verdict not in the schema, no reason).
+ */
+export function parseGoalVerdict(args: unknown): GoalEvalResult | null {
+  if (typeof args !== 'object' || args === null) return null;
+  const obj = args as Record<string, unknown>;
   const verdict = obj['verdict'];
-  if (
-    verdict !== 'met' &&
-    verdict !== 'not_met' &&
-    verdict !== 'refused' &&
-    verdict !== 'blocked' &&
-    verdict !== 'waiting' &&
-    verdict !== 'impossible'
-  )
-    return null;
+  if (typeof verdict !== 'string' || !(ALL_VERDICTS as string[]).includes(verdict)) return null;
   const rawReason = obj['reason'];
   if (typeof rawReason !== 'string' || rawReason.trim() === '') return null;
-  let reason = rawReason.trim().replace(/\s+/g, ' ');
-  if (reason.length > MAX_REASON_LEN) reason = `${cutAt(reason, MAX_REASON_LEN - 1).trimEnd()}…`;
+  const reason = clean(rawReason);
   const onTrack = obj['onTrack'];
-  if (onTrack === undefined) return { verdict, reason };
+  if (onTrack === undefined) return { verdict: verdict as GoalVerdict, reason };
   if (onTrack !== 'on_track' && onTrack !== 'off_track') return null;
   const rawOnTrackReason = obj['onTrackReason'];
   if (typeof rawOnTrackReason !== 'string' || rawOnTrackReason.trim() === '') return null;
-  let onTrackReason = rawOnTrackReason.trim().replace(/\s+/g, ' ');
-  if (onTrackReason.length > MAX_REASON_LEN)
-    onTrackReason = `${cutAt(onTrackReason, MAX_REASON_LEN - 1).trimEnd()}…`;
-  return { verdict, reason, onTrack, onTrackReason };
+  return {
+    verdict: verdict as GoalVerdict,
+    reason,
+    onTrack,
+    onTrackReason: clean(rawOnTrackReason),
+  };
 }
 
-/** What the judge is told about how far to trust the agent, per stringency level. */
+/** What the judge is told about how far to go, per stringency level. */
 function stringencySection(level: GoalStringency): string[] {
-  if (level === 1)
-    return [
-      "TRUST: take the agent's latest message at its word. It says what is done and what is not; judge the goal from that statement and the scope above.",
-      '',
-    ];
   if (level === 3)
     return [
-      "TRUST: none. Do not accept the agent's word, or the conversation's, that anything is done. " +
-        'You have read-only tools in the working folder (Read, Grep, Glob). Open every file, ' +
-        'path and resource the goal depends on or the agent mentions, and check in detail that it ' +
-        'exists and does what the goal needs. Judge "met" only for what you have verified yourself; ' +
-        'anything you could not check is not_met, and the reason says what to show.',
+      'DEPTH: maximum. Open every file, path and resource the goal depends on or the agent mentions, ' +
+        'and check in detail that it exists and does what the goal needs. Judge "met" only for what ' +
+        'you have verified yourself; anything you could not check is not_met, and the reason says what to show.',
       '',
     ];
   return [];
 }
 
+/**
+ * The fixed core of the judge's instructions. Lives in code, not in Settings, so
+ * a saved edit can never drop it; Settings → Goals only adds guidance after it.
+ */
+export const JUDGE_CORE = `You are judging whether a stated GOAL has been met by an ongoing agent chat.
+You observe the chat; you cannot act on it, only judge it. You answer ONLY by calling the
+give_verdict tool, once, after you have checked.
+
+The goal is a standing instruction: the user wants it pushed along until it is actually done, and
+has already said yes to doing it. So a turn that ends by asking whether to go ahead, offering
+options, or waiting for confirmation of something the goal already asks for has NOT finished the work.
+
+CHECK BEFORE YOU RULE, at every depth. What you are handed first is a summary. You have read-only
+tools (Read, Grep, Glob): read the chat's history file (it holds every message, tool call and tool
+result, including any skill that was loaded) and the files in the working folder whenever what you
+are about to rule depends on them. Do not rule from the agent's own words alone.
+
+PRECEDENCE when instructions pull against each other:
+1. An explicit instruction in the goal text itself (for example "don't stop for confirmations") wins.
+2. Otherwise a checkpoint in a skill the agent is following (a step that says to stop and confirm
+   with the user, wait for approval, or show something before going on) holds. An agent that has
+   reached such a checkpoint is blocked, not not_met: rule blocked and name the checkpoint. Telling
+   it to go ahead past that step is wrong.
+3. Only after those does the goal's general push to keep going apply.
+Standing rules the user gave mid-chat ("plan first", "ask before X") are checkpoints of the same kind.`;
+
+function guidanceSection(guidance: string): string[] {
+  const g = guidance.trim();
+  return g === '' ? [] : ['EXTRA GUIDANCE FROM THE USER (follows the rules above):', g, ''];
+}
+
+function historySection(input: GoalEvalInput): string[] {
+  return input.historyFile
+    ? [
+        `HISTORY FILE: ${input.historyFile} holds this chat's whole record, oldest first. Read it (Read, Grep) when you need more than the summaries below.`,
+        '',
+      ]
+    : [];
+}
+
 export const IMPOSSIBLE_REVIEW_PROMPT = `A previous judge ruled a stated GOAL impossible and gave a reason. Check that reason.
-Decide exactly one of:
+Rule exactly one of:
 - "blocked" — the only thing stopping the goal is something the user must do or supply
   (a decision, a credential, access, a physical action, a change to their own
   settings or hours) or a point in time that will pass. The goal is achievable once
@@ -184,6 +289,7 @@ function buildReviewPrompt(input: GoalEvalInput, reason: string): string {
   return [
     IMPOSSIBLE_REVIEW_PROMPT,
     '',
+    ...historySection(input),
     `GOAL: ${input.condition}`,
     '',
     `REASON GIVEN FOR "impossible": ${reason}`,
@@ -196,52 +302,47 @@ function buildReviewPrompt(input: GoalEvalInput, reason: string): string {
     '',
     'CONVERSATION SO FAR (oldest first):',
     input.transcript,
-    '',
-    'Reply with ONLY a JSON object of the shape {"verdict":"blocked"|"impossible","reason":"..."}. ' +
-      'For "blocked" the reason says what the user needs to do or supply, as an instruction. No prose outside the JSON.',
   ].join('\n');
 }
 
-/**
- * Standing rules the user gave mid-chat bind the agent and outrank the goal's
- * push to carry on. Kept here, not in the editable default prompt, so a saved
- * custom prompt cannot lose it.
- */
-export const STANDING_RULES_SECTION = [
-  "STANDING RULES: the user's messages below may set rules that hold for the rest of the chat " +
-    '("plan first", "propose before building", "ask before X", "don\'t do Y without me"). Treat each as ' +
-    'pinned to the goal. A decision a rule reserves for the user is theirs: the agent doing it ' +
-    'itself is a breach, and telling it to "decide for itself" is wrong. When the agent has done ' +
-    'everything short of such a decision, judge blocked and name the decision; never not_met.',
-  '',
-];
+/** The agent's dispute of a ruling, for the judge to answer specifically. */
+export const APPEAL_PROMPT = `The agent disputes the latest ruling on its goal. It says the right verdict is the one named
+below and gives an argument and evidence. Answer the appeal, not the goal in general:
+- Check each piece of evidence yourself. A skill step, a user message or a tool result is only
+  evidence if it really is in the history file (quote it back if so); a file is only evidence if you
+  have read it. Evidence you cannot find counts for nothing.
+- Apply the PRECEDENCE rules. A skill checkpoint it points to holds unless the goal text itself says
+  otherwise.
+- If the argument and evidence hold, give the verdict the agent argued for. If not, give the verdict
+  you think is right. Either way the reason must respond to the argument and name the evidence you
+  checked and what you found, because the agent reads it as your reply.`;
 
-export const NEEDS_YOU_CLAIM_PROMPT = `The agent says its GOAL is not met and it is blocked on the user, and lists
-what only the user can supply. You only check the claim; you do not judge the goal.
-Answer "blocked" only if ALL hold:
-- every item is a decision the user really reserved for themselves (a standing rule or an
-  explicit message says so, and the evidence checks out against the conversation) or a
-  physical or personal action only the user can do;
-- nothing the agent or another agent could do is left, and no delegated agent, watch or
-  wake is still running (see BACKGROUND TASKS);
-- the items are what stops the goal, not a preference or a way to avoid work.
-Otherwise answer "not_met" and say which item fails and what the agent should do instead.`;
-
-function buildNeedsYouPrompt(input: GoalEvalInput, claim: { items: string }): string {
+function buildAppealPrompt(input: GoalEvalInput, appeal: GoalAppeal, guidance: string): string {
+  const evidence = appeal.evidence
+    .map((e, i) => `${i + 1}. [${e.kind}] ${e.where}${e.quote ? `\n   Quote: ${e.quote}` : ''}`)
+    .join('\n');
   return [
-    NEEDS_YOU_CLAIM_PROMPT,
+    JUDGE_CORE,
     '',
+    ...guidanceSection(guidance),
+    APPEAL_PROMPT,
+    '',
+    ...historySection(input),
     `GOAL: ${input.condition}`,
     '',
-    ...STANDING_RULES_SECTION,
-    'WHAT THE USER ASKED FOR AND SAID (oldest first):',
-    input.userScope,
+    appeal.previous
+      ? `THE RULING BEING APPEALED: ${appeal.previous.verdict} — ${appeal.previous.reason}`
+      : 'There is no earlier ruling on record.',
+    `THE VERDICT THE AGENT SAYS IS RIGHT: ${appeal.verdict}`,
+    `ITS ARGUMENT: ${appeal.argument}`,
+    'ITS EVIDENCE:',
+    evidence,
     '',
     'BACKGROUND TASKS (verified by the host, not the agent):',
     input.background,
     '',
-    "ITEMS THE AGENT SAYS ARE THE USER'S:",
-    claim.items,
+    'WHAT THE USER ASKED FOR AND SAID (oldest first):',
+    input.userScope,
     '',
     "THE AGENT'S LATEST MESSAGE:",
     input.agentStatement,
@@ -249,19 +350,19 @@ function buildNeedsYouPrompt(input: GoalEvalInput, claim: { items: string }): st
     ...(input.recentTools ? ['RECENT TOOL ACTIVITY:', input.recentTools, ''] : []),
     'CONVERSATION SO FAR (oldest first):',
     input.transcript,
-    '',
-    'Reply with ONLY a JSON object of the shape {"verdict":"blocked"|"not_met","reason":"..."}. No prose outside the JSON.',
   ].join('\n');
 }
 
-function buildPrompt(input: GoalEvalInput, instructions: string, level: GoalStringency): string {
+function buildPrompt(input: GoalEvalInput, guidance: string, level: GoalStringency): string {
   if (input.reviewImpossible) return buildReviewPrompt(input, input.reviewImpossible.reason);
-  if (input.needsYouClaim) return buildNeedsYouPrompt(input, input.needsYouClaim);
+  if (input.appeal) return buildAppealPrompt(input, input.appeal, guidance);
   return [
-    instructions.trim(),
+    JUDGE_CORE,
     '',
+    ...guidanceSection(guidance),
     `Turns evaluated against this goal so far (including this one): ${input.turnsEvaluated}.`,
     '',
+    ...historySection(input),
     `GOAL: ${input.condition}`,
     '',
     'BACKGROUND TASKS (verified by the host, not the agent):',
@@ -270,7 +371,6 @@ function buildPrompt(input: GoalEvalInput, instructions: string, level: GoalStri
       'when one is listed above as running or pending. If none is, the wait is invalid: judge not_met and tell ' +
       "the agent to check the finished task's output and carry on.",
     '',
-    ...STANDING_RULES_SECTION,
     'WHAT THE USER ASKED FOR (this, and only this, is the scope of the work; it is complete even if the conversation below is cut short):',
     input.userScope,
     '',
@@ -286,7 +386,7 @@ function buildPrompt(input: GoalEvalInput, instructions: string, level: GoalStri
     "Judge from the whole record: the conversation, the tool activity and the agent's latest message. " +
       'Never say no work has been done when any of them shows work; say what is done and name only what remains. ' +
       'If everything left waits on an outside party (an approval, a reply, a delivery) and the agent has said so, ' +
-      'that is a valid pause: judge blocked and name what is awaited, rather than not_met, and never tell the agent to repeat an outward-facing action already taken.',
+      'that is a valid pause: judge waiting or blocked and name what is awaited, rather than not_met, and never tell the agent to repeat an outward-facing action already taken.',
     '',
     ...stringencySection(level),
     ...(level === 1 || !input.recentTools
@@ -299,17 +399,10 @@ function buildPrompt(input: GoalEvalInput, instructions: string, level: GoalStri
     ...(level === 1 ? [] : ['CONVERSATION SO FAR (oldest first):', input.transcript, '']),
     ...(input.checkIn
       ? [
-          'This is also a CHECK-IN. Besides the verdict, say whether the work is on track to meet ' +
-            'the goal: "on_track" when it is making real progress towards it, "off_track" when it ' +
-            'has drifted, is going in circles or is stuck. Give the reason in "onTrackReason".',
+          'This is also a CHECK-IN. Besides the verdict, say whether the work is on track to meet the goal (onTrack and onTrackReason).',
           '',
         ]
       : []),
-    'Reply with ONLY a JSON object of the shape ' +
-      (input.checkIn
-        ? '{"verdict":"met"|"not_met"|"refused"|"blocked"|"waiting"|"impossible","reason":"...","onTrack":"on_track"|"off_track","onTrackReason":"..."}'
-        : '{"verdict":"met"|"not_met"|"refused"|"blocked"|"waiting"|"impossible","reason":"..."}') +
-      '. No prose outside the JSON.',
   ].join('\n');
 }
 
@@ -323,12 +416,8 @@ export function makeGoalEvaluator(
   opts: MakeGoalEvaluatorOptions,
 ): (input: GoalEvalInput) => Promise<GoalEvalResult | null> {
   return async function evaluateGoal(input: GoalEvalInput): Promise<GoalEvalResult | null> {
-    const judge = opts.settings?.() ?? {
-      prompt: DEFAULT_GOAL_EVAL_PROMPT,
-      model: GOAL_EVAL_MODEL,
-    };
+    const judge = opts.settings?.() ?? { guidance: '', model: GOAL_EVAL_MODEL };
     const level = judge.stringency ?? DEFAULT_GOAL_STRINGENCY;
-    const timeoutMs = level === 3 ? GOAL_EVAL_INVESTIGATE_TIMEOUT_MS : GOAL_EVAL_TIMEOUT_MS;
     const model = isEndpointModel(input.chatModel) ? input.chatModel! : judge.model;
     const auth = await opts.resolveOAuth(model);
     if (!auth.ok) {
@@ -339,13 +428,19 @@ export function makeGoalEvaluator(
       return null;
     }
     const abortController = new AbortController();
-    const timer = setTimeout(() => abortController.abort(), timeoutMs);
+    const timer = setTimeout(() => abortController.abort(), GOAL_EVAL_TIMEOUT_MS);
+    const tool = verdictTool({
+      ...(input.reviewImpossible ? { verdicts: ['blocked', 'impossible'] as GoalVerdict[] } : {}),
+      ...(input.checkIn && !input.reviewImpossible && !input.appeal ? { checkIn: true } : {}),
+    });
+    const toolName = `mcp__${tool.server}__${tool.name}`;
     try {
-      let finalText = '';
-      let deltaText = '';
+      let given: GoalEvalResult | null = null;
+      let gaveOne = false;
       for await (const env of opts.sdkBackend.run({
-        prompt: buildPrompt(input, judge.prompt, level),
-        inferenceProfile: level === 3 ? 'investigator' : 'classifier',
+        prompt: buildPrompt(input, judge.guidance, level),
+        inferenceProfile: 'investigator',
+        answerTool: tool,
         cwd: input.folder,
         resumeSessionId: undefined,
         abortController,
@@ -353,19 +448,25 @@ export function makeGoalEvaluator(
         model,
         permissionMode: 'bypassPermissions',
       })) {
-        if (env.type === 'assistant' && env.content) finalText += env.content;
-        else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-        else if (env.type === 'error') {
+        if (env.type === 'tool_use' && env.tool?.name === toolName && !gaveOne) {
+          gaveOne = true;
+          given = parseGoalVerdict(env.tool?.args);
+        } else if (env.type === 'error') {
           throw new Error(env.errorMessage ?? 'goal eval: SDK error envelope');
         }
       }
-      return parseGoalVerdict(finalText !== '' ? finalText : deltaText);
-      // No catch here for the same reason `titleGen`/`statusGen` have none: a
-      // failure belongs to the outer catch below, which never guesses at what
-      // a spent account vs. a real error means — it just returns null either way.
+      if (!gaveOne) {
+        opts.logger?.warn({ chatId: input.chatId }, 'goal eval: the judge ended without a verdict');
+      } else if (given === null) {
+        opts.logger?.warn({ chatId: input.chatId }, 'goal eval: the verdict call was not usable');
+      }
+      return given;
     } catch (err) {
       if (abortController.signal.aborted) {
-        opts.logger?.warn({ chatId: input.chatId }, `goal eval: no answer within ${timeoutMs}ms`);
+        opts.logger?.warn(
+          { chatId: input.chatId },
+          `goal eval: no answer within ${GOAL_EVAL_TIMEOUT_MS}ms`,
+        );
         return null;
       }
       opts.logger?.warn({ chatId: input.chatId, err: (err as Error).message }, 'goal eval failed');

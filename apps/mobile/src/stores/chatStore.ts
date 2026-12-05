@@ -134,6 +134,12 @@ export interface ChatEventEntry {
    * to the bubble instead of the raw bracket text (spec/15 § Chat detail).
    */
   voice?: boolean;
+  /**
+   * A voice reply's words not yet said: still to be spoken as the call plays
+   * it, or never spoken after the user cut in. `content` is what was heard;
+   * this follows it, in muted ink (spec/15 § Chat detail). Display only.
+   */
+  unspoken?: string;
   /** An assistant message still arriving, built from live `chat.message_delta` chunks ahead of its final `chat.message`. */
   streaming?: boolean;
   /**
@@ -144,6 +150,15 @@ export interface ChatEventEntry {
   voiceHandoff?: boolean;
   /** spec/04 § Send back — the row a side thread posted into this track (`ChatMessageEvent.branchSendBack`). */
   branchSendBack?: { fromBranchId: string; fromBranchName: string | null };
+  /**
+   * A user-role turn Patch itself started, not a person (spec/09 § Whose turn
+   * it was): a watch update, self-wake, todo advance, job fire, hook block or
+   * goal resubmit. Mirrors the wire flags; drawn as a quiet row, never a bubble.
+   */
+  origin?: 'machine';
+  jobTrigger?: boolean;
+  hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
+  goalTrigger?: { reason: string };
   /**
    * Idempotency key of an OUTGOING user turn (spec/03). Set on the optimistic
    * echo so the delivery state machine (below) can key its flags to it.
@@ -1395,7 +1410,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 // A typed message keeps what was typed; a reply, and words spoken
                 // in a call, are as last written.
                 ...(event.role === 'assistant' || (voice && !handoff) ? { content: text } : {}),
-                ...(voice ? { voice: true } : {}),
+                ...(voice ? { voice: true, unspoken: event.unspoken } : {}),
                 ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
               };
               break;
@@ -1469,9 +1484,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? { attachments: event.attachments }
               : {}),
             ...(voice ? { voice: true } : {}),
+            ...(voice && event.unspoken ? { unspoken: event.unspoken } : {}),
             ...(handoff ? { voiceHandoff: true } : {}),
             ...(event.accountSwitch ? { accountSwitch: true } : {}),
             ...(event.branchSendBack ? { branchSendBack: event.branchSendBack } : {}),
+            ...(event.origin === 'machine' ? { origin: 'machine' as const } : {}),
+            ...(event.jobTrigger ? { jobTrigger: true } : {}),
+            ...(event.hookTrigger ? { hookTrigger: event.hookTrigger } : {}),
+            ...(event.goalTrigger ? { goalTrigger: event.goalTrigger } : {}),
             ...(event.systemContext && event.systemContext.length > 0
               ? { systemContext: event.systemContext }
               : {}),

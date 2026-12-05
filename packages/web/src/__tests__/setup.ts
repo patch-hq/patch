@@ -35,6 +35,40 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   } as unknown as typeof ResizeObserver;
 }
 
+// jsdom ships no IntersectionObserver and does no layout. The stub behaves as
+// a real one does at the start — reports every observed element as on screen —
+// and lets a test move one: `intersect(el, false)` is "scrolled out of view".
+type IoCallback = (entries: Partial<IntersectionObserverEntry>[]) => void;
+const observed = new Map<Element, Set<IoCallback>>();
+class FakeIntersectionObserver {
+  constructor(private readonly cb: IoCallback) {}
+  observe(el: Element): void {
+    const set = observed.get(el) ?? new Set();
+    set.add(this.cb);
+    observed.set(el, set);
+    queueMicrotask(() => {
+      if (observed.get(el)?.has(this.cb)) this.cb([{ target: el, isIntersecting: true }]);
+    });
+  }
+  unobserve(el: Element): void {
+    observed.get(el)?.delete(this.cb);
+  }
+  disconnect(): void {
+    for (const set of observed.values()) set.delete(this.cb);
+  }
+  takeRecords(): [] {
+    return [];
+  }
+}
+if (typeof globalThis.IntersectionObserver === 'undefined') {
+  globalThis.IntersectionObserver =
+    FakeIntersectionObserver as unknown as typeof IntersectionObserver;
+}
+/** Test helper: report `el` as on screen (true) or scrolled out of view (false). */
+export function intersect(el: Element, isIntersecting: boolean): void {
+  for (const cb of observed.get(el) ?? []) cb([{ target: el, isIntersecting }]);
+}
+
 // jsdom ships no `Element.scrollIntoView` either. The sidebar calls it to bring
 // a just-expanded section (or a just-saved draft) into its scrolling band. Same
 // deal as ResizeObserver: it is layout behaviour, asserted against a real

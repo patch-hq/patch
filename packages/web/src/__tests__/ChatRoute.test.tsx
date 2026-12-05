@@ -865,6 +865,43 @@ describe('ChatRoute regression', () => {
       expect(screen.getByTestId('other-chat-page')).toBeInTheDocument();
     });
 
+    it('draws another chat\'s answer to a call as a formatted "From" card that opens it', () => {
+      seedChat('c-agents', [
+        {
+          seq: 1,
+          kind: 'message',
+          role: 'system',
+          content: '[call] [reply from Angle grinder; chat c-grinder] **Wear** goggles.',
+          at: 0,
+        },
+        {
+          seq: 2,
+          kind: 'message',
+          role: 'system',
+          content: '[call] [failed from Garden; chat c-garden] The turn failed.',
+          at: 1,
+        },
+        {
+          seq: 3,
+          kind: 'message',
+          role: 'system',
+          content: '[call] <- "Old line": Plain **bold**.',
+          at: 2,
+        },
+      ]);
+      renderWithChatPage('c-agents');
+      const cards = screen.getAllByTestId('call-reply');
+      expect(cards).toHaveLength(3);
+      expect(cards[0]!.getAttribute('data-chat-id')).toBe('c-grinder');
+      expect(cards[0]!.textContent).toContain('Angle grinder');
+      expect(cards[0]!.querySelector('strong')?.textContent).toBe('Wear');
+      expect(cards[0]!.textContent).not.toContain('**');
+      expect(cards[1]!.textContent).toContain('Failed');
+      expect(cards[2]!.textContent).toContain('Old line');
+      expect(cards[2]!.getAttribute('data-chat-id')).toBeNull();
+      expect(screen.queryByTestId('call-summary')).not.toBeInTheDocument();
+    });
+
     it('draws a side thread\'s send-back as a "From" card', () => {
       seedChat('c-agents', [
         {
@@ -4356,6 +4393,33 @@ describe('ChatRoute regression', () => {
       expect(screen.getByTestId('goal-outcome-detail').textContent).toContain(
         'All tests pass and the release is tagged',
       );
+    });
+
+    it('renders an appeal and the judge answer as quiet system rows', () => {
+      seedChat('c-goal-appeal', [
+        {
+          seq: 0,
+          kind: 'message',
+          role: 'system',
+          content: '[goal appeal: appealed]\nThe agent argues for "blocked": step 3 says confirm',
+          at: 0,
+        },
+        {
+          seq: 1,
+          kind: 'message',
+          role: 'system',
+          content: '[goal appeal: rejected]\nStep 3 is not in the history',
+          at: 1,
+        },
+      ]);
+      renderChat('c-goal-appeal');
+      const labels = screen.getAllByTestId('goal-appeal-summary').map((n) => n.textContent);
+      expect(labels).toEqual([
+        expect.stringContaining('Goal ruling appealed'),
+        expect.stringContaining('Appeal rejected'),
+      ]);
+      fireEvent.click(screen.getAllByTestId('goal-appeal-summary')[1]!);
+      expect(screen.getByTestId('goal-appeal-detail').textContent).toContain('not in the history');
     });
 
     describe('voice hand-off rows (spec/14 § Main chat panel — Hand-off rows)', () => {

@@ -12,7 +12,7 @@ test.describe('Settings → Goals → Stringency', () => {
     const select = page.getByTestId('goal-stringency');
     await expect(select).toHaveValue('2');
     expect(await select.locator('option').allTextContents()).toEqual([
-      "1 · Trusts the agent's last reply",
+      "1 · Starts from the agent's last reply",
       '2 · Reads the recent chat',
       '3 · Checks every resource',
     ]);

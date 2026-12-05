@@ -52,6 +52,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
@@ -184,6 +185,9 @@ import {
 import { assistantContextTokens, resultContextWindow } from './contextUsage.js';
 import {
   clip,
+  type GoalAppeal,
+  type GoalEvalInput,
+  type GoalEvalResult,
   renderAgentStatement,
   renderGoalTranscript,
   renderToolActivity,
@@ -637,32 +641,7 @@ export interface HostOptions {
    * null (failure) nothing changes — the next settle tries again. Optional so
    * existing host tests never touch the SDK for a goal.
    */
-  evaluateGoal?: (input: {
-    chatId: string;
-    condition: string;
-    transcript: string;
-    turnsEvaluated: number;
-    folder: string;
-    /** Host-verified background-task state, so the judge can test a "waiting" claim. */
-    background: string;
-    /** The user's own requests, kept whole when the transcript is cut. */
-    userScope: string;
-    /** The agent's latest message, where it states blockers. */
-    agentStatement: string;
-    recentTools?: string;
-    /** Also report whether the goal is on track (spec/04 § Goals — check-in). */
-    checkIn?: boolean;
-    /** The chat's own model: a chat on a model endpoint is judged on it. */
-    chatModel?: string;
-    /** Second opinion on an "impossible" verdict (spec/04 § Goals — impossible). */
-    reviewImpossible?: { reason: string };
-    needsYouClaim?: { items: string };
-  }) => Promise<{
-    verdict: 'met' | 'not_met' | 'refused' | 'blocked' | 'waiting' | 'impossible';
-    reason: string;
-    onTrack?: 'on_track' | 'off_track';
-    onTrackReason?: string;
-  } | null>;
+  evaluateGoal?: (input: GoalEvalInput) => Promise<GoalEvalResult | null>;
   /**
    * How long to wait before re-checking a goal deferred on running
    * `patch_watch` tasks (`GOAL_WATCH_POLL_MS`'s default). Overridable so tests
@@ -716,6 +695,12 @@ export interface HostOptions {
    * that hasn't heard from the server yet doesn't truncate aggressively.
    */
   managerContextWindow?: number;
+  /**
+   * spec/07 § Direct calls — the note folded into a spoken turn on a chat that a
+   * device is on a direct call to (its reply is read aloud), or undefined when no
+   * direct call is open on that chat.
+   */
+  directCallNote?: (chatId: string) => string | undefined;
   /**
    * Every open chat on the account, one line each (spec/06 § Open chats), for the
    * front of a Manager session's first turn. Rejects when the server cannot be asked.
@@ -5355,6 +5340,7 @@ export class Daemon {
       ...(state.model ? { chatModel: state.model } : {}),
       background: this.describeBackgroundForGoal(chatId),
       recentTools: this.goalToolSummary(chatId),
+      historyFile: this.writeGoalHistory(chatId),
       userScope: renderUserScope(state.lastMessages),
       agentStatement:
         `The agent is asking to end the goal as "${claimed}" and says: ${claim}\n` +
@@ -5387,17 +5373,17 @@ export class Daemon {
   }
 
   /**
-   * The agent says its goal is blocked on the user and lists what only they can
-   * supply. The judge validates the claim and nothing more: each item must be a
-   * decision the user reserved or a physical action only they can do, and no
-   * work an agent could do (or agent still running) may be left. Accepted, the
-   * goal is held as Needs you exactly like a `blocked` verdict; otherwise it
-   * stays running and the judge's reason goes back to the agent. NO FALLBACK:
-   * a judge that cannot answer refuses the claim.
+   * The agent disputes the latest goal ruling (`patch_goal_appeal`): the verdict
+   * it thinks is right, its argument and its evidence. The judge checks the
+   * evidence itself and rules again, and its reply goes back to the agent. When
+   * it agrees, that verdict is applied exactly as if it had come at a turn's
+   * settle; when it does not, the goal carries on and the agent has the reason.
+   * Appeals may repeat without limit. NO FALLBACK: a judge that cannot answer
+   * leaves the ruling as it was.
    */
-  async claimGoalNeedsYou(
+  async appealGoalRuling(
     chatId: string,
-    items: ReadonlyArray<{ kind: 'decision' | 'action'; what: string; evidence: string }>,
+    appeal: Omit<GoalAppeal, 'previous'>,
   ): Promise<{ accepted: boolean; verdict?: string; reason: string }> {
     const state = this.chatState.get(chatId);
     if (!state) throw new ChatNotFoundError(chatId);
@@ -5408,9 +5394,8 @@ export class Daemon {
       return { accepted: false, reason: 'No goal judge is configured, so nothing was checked.' };
     }
     const turnsEvaluated = (state.goalProgress?.turnsEvaluated ?? 0) + 1;
-    const listed = items
-      .map((it, i) => `${i + 1}. [${it.kind}] ${it.what}\n   Evidence: ${it.evidence}`)
-      .join('\n');
+    const previous = this.lastGoalRuling.get(chatId) ?? null;
+    this.emitGoalAppealRow(chatId, 'appeal', appeal.argument, appeal.verdict);
     const result = await evaluator({
       chatId,
       condition,
@@ -5420,29 +5405,87 @@ export class Daemon {
       ...(state.model ? { chatModel: state.model } : {}),
       background: this.describeBackgroundForGoal(chatId),
       recentTools: this.goalToolSummary(chatId),
+      historyFile: this.writeGoalHistory(chatId),
       userScope: renderUserScope(state.lastMessages),
       agentStatement: renderAgentStatement(state.lastMessages),
-      needsYouClaim: { items: listed },
+      appeal: { ...appeal, previous },
     });
     if (result === null) {
       return {
         accepted: false,
-        reason: 'The goal judge gave no answer, so nothing was moved to Needs you. Try again.',
+        reason: 'The goal judge gave no answer, so the ruling stands. Try the appeal again.',
       };
     }
-    if (result.verdict !== 'blocked') {
+    const accepted = result.verdict === appeal.verdict;
+    this.emitGoalAppealRow(chatId, accepted ? 'accepted' : 'rejected', result.reason);
+    if (!accepted) {
       return {
         accepted: false,
         verdict: result.verdict,
-        reason: `Not accepted as Needs you, carry on: ${result.reason}`,
+        reason: `Appeal rejected (the judge rules ${result.verdict}): ${result.reason}`,
       };
     }
-    // The user sees the agent's own list; the judge only vouched for it.
-    const shown = items
-      .map((it) => `${it.kind === 'decision' ? 'Decide' : 'Do'}: ${it.what}`)
-      .join(' · ');
-    this.settleGoalEvaluation(chatId, condition, turnsEvaluated, { ...result, reason: shown });
-    return { accepted: true, verdict: 'blocked', reason: shown };
+    this.settleGoalEvaluation(chatId, condition, turnsEvaluated, result);
+    return { accepted: true, verdict: result.verdict, reason: result.reason };
+  }
+
+  /** The latest ruling on each chat's goal, so an appeal can name what it disputes. */
+  private readonly lastGoalRuling = new Map<string, { verdict: string; reason: string }>();
+
+  /** A quiet row in the chat for an appeal and the judge's answer to it. */
+  private emitGoalAppealRow(
+    chatId: string,
+    kind: 'appeal' | 'accepted' | 'rejected',
+    text: string,
+    argued?: string,
+  ): void {
+    const seq = this.bumpSeq(chatId);
+    this.emit({
+      type: 'chat.message',
+      chatId,
+      role: 'system',
+      content:
+        kind === 'appeal'
+          ? `[goal appeal: appealed]\nThe agent argues for "${argued}": ${text}`
+          : `[goal appeal: ${kind}]\n${text}`,
+      seq,
+      createdAt: this.opts.now(),
+    });
+  }
+
+  /**
+   * The chat's whole record as one text file for the goal judge to read: every
+   * message, tool call and tool result in order (a loaded skill's content is
+   * among them). Rewritten before each judgement. Returns its path.
+   */
+  private writeGoalHistory(chatId: string): string | undefined {
+    const meta = this.opts.metaStore.read(chatId);
+    if (!meta) return undefined;
+    try {
+      const branchId = meta.activeBranchId ?? this.branchIdFor(chatId);
+      const lines: string[] = [];
+      for (const { event } of readTrack(this.chatLog, chatId, meta, branchId, -1)) {
+        const e = event as unknown as Record<string, unknown>;
+        const seq = String(e['seq'] ?? '');
+        if (e['type'] === 'chat.message') {
+          lines.push(`[${seq}] ${String(e['role'])}: ${String(e['content'] ?? '')}`);
+        } else if (e['type'] === 'chat.tool_call') {
+          lines.push(`[${seq}] TOOL CALL ${String(e['tool'])}: ${clip(textOf(e['args']), 3000)}`);
+        } else if (e['type'] === 'chat.tool_result') {
+          lines.push(
+            `[${seq}] TOOL RESULT ${String(e['tool'])}${e['isError'] === true ? ' (error)' : ''}: ${clip(textOf(e['result']), 12000)}`,
+          );
+        }
+      }
+      const dir = join(tmpdir(), 'patch-goal-judge');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `${chatId.replace(/[^A-Za-z0-9_-]/g, '_')}.txt`);
+      writeFileSync(file, lines.join('\n\n'), 'utf8');
+      return file;
+    } catch (err) {
+      this.opts.logger.warn({ chatId, err }, 'goal judge: could not write the history file');
+      return undefined;
+    }
   }
 
   /**
@@ -7646,6 +7689,15 @@ export class Daemon {
     if (req.voicePrefix?.startsWith('[voice hand-off')) {
       if (head !== null) head = VOICE_HANDOFF_REMINDER + head;
       else rewrittenWhole = VOICE_HANDOFF_REMINDER + rewrittenWhole;
+    } else if (req.voicePrefix?.startsWith('[voice')) {
+      // spec/07 § Direct calls — a turn spoken on a direct call is answered aloud
+      // by the device; without this the agent answers at chat length.
+      const callNote = this.opts.directCallNote?.(req.chatId);
+      if (callNote !== undefined) {
+        const block = noteBlock('Direct call', callNote);
+        if (head !== null) head = block + head;
+        else rewrittenWhole = block + rewrittenWhole;
+      }
     }
 
     // spec/14 § Document editor — comments both ways: a user comment or
@@ -8875,6 +8927,8 @@ export class Daemon {
     chatId: string;
     role: 'user' | 'assistant';
     content: string;
+    /** The words of a reply that follow `content` and were never said; display only. */
+    unspoken?: string;
     /** When it was said; now when absent. A later update keeps this time. */
     createdAt?: number;
     /** False for a line the agent is about to be given itself (a hand-off), so it is not also owed as a note. */
@@ -8887,6 +8941,7 @@ export class Daemon {
       chatId: req.chatId,
       role: req.role,
       content: req.content,
+      ...(req.unspoken ? { unspoken: req.unspoken } : {}),
       seq,
       createdAt: req.createdAt ?? this.opts.now(),
     });
@@ -8910,6 +8965,7 @@ export class Daemon {
     role: 'user' | 'assistant';
     seq: number;
     content: string;
+    unspoken?: string;
     createdAt: number;
   }): void {
     if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
@@ -8918,6 +8974,7 @@ export class Daemon {
       chatId: req.chatId,
       role: req.role,
       content: req.content,
+      ...(req.unspoken ? { unspoken: req.unspoken } : {}),
       seq: req.seq,
       createdAt: req.createdAt,
     });
@@ -9198,7 +9255,11 @@ export class Daemon {
     }
     this.pendingVoiceExchanges.delete(chatId);
     this.voiceNoteSeqs.set(chatId, new Set(owed.map((m) => m.seq)));
-    const lines = owed.map((m) => `${m.role === 'user' ? 'User' : 'Voice'}: ${m.text}`);
+    // A reply still waiting to be spoken has said nothing yet.
+    const lines = owed
+      .filter((m) => m.text.trim() !== '')
+      .map((m) => `${m.role === 'user' ? 'User' : 'Voice'}: ${m.text}`);
+    if (lines.length === 0) return '';
     return noteBlock(
       'Voice conversation',
       'The user talked to this chat by voice since your last turn. A fast voice model answered ' +
@@ -12124,6 +12185,7 @@ export class Daemon {
     const chatModel = state.model;
     const background = this.describeBackgroundForGoal(chatId);
     const recentTools = this.goalToolSummary(chatId);
+    const historyFile = this.writeGoalHistory(chatId);
     // spec/04 § Goals — check-in: on its cadence the same call also says whether
     // the work is on track.
     const checkInEvery = state.goalCheckInEvery;
@@ -12143,6 +12205,7 @@ export class Daemon {
           folder,
           background,
           recentTools,
+          historyFile,
           userScope,
           agentStatement,
           ...(checkIn ? { checkIn: true } : {}),
@@ -12156,6 +12219,7 @@ export class Daemon {
               folder,
               background,
               recentTools,
+              historyFile,
               userScope,
               agentStatement,
               ...(chatModel ? { chatModel } : {}),
@@ -12194,6 +12258,7 @@ export class Daemon {
       userScope: string;
       agentStatement: string;
       recentTools?: string;
+      historyFile?: string;
       chatModel?: string;
     },
   ): Promise<R | null> {
@@ -12348,6 +12413,7 @@ export class Daemon {
       return;
     }
     this.goalEvalFailures.delete(chatId);
+    this.lastGoalRuling.set(chatId, { verdict: result.verdict, reason: result.reason });
     const now = this.opts.now();
     const progress = state.goalProgress;
     state.goalProgress = {

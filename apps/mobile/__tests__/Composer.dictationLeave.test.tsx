@@ -1,0 +1,243 @@
+// A dictation belongs to the app, not to the composer that started it (spec/07
+// § Dictation into the composer — When the input is off screen): leaving the
+// chat does not end it, its words land in the input they started in, and a
+// chat created from the new-chat screen takes them over.
+
+import React from 'react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { actAsync, byLabel, findHost, renderRN } from './testUtils/render';
+import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore } from '../src/stores/chatStore';
+import { useUiStore } from '../src/stores/uiStore';
+import { seedDictation } from './testUtils/settingsFixtures';
+import { __clearAllMmkv } from './stubs/mmkv';
+import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
+import type * as dictationModule from '../src/lib/dictation';
+
+vi.mock('../src/api/rest', () => ({
+  api: { skills: vi.fn().mockResolvedValue({ skills: [] }), uploadAttachment: vi.fn() },
+}));
+
+import { Composer } from '../src/components/Composer';
+import { getComposerDraft, useComposerDraftStore } from '../src/lib/composerDraft';
+import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
+import {
+  adoptNewChatDictation,
+  useDictationSessionStore,
+} from '../src/stores/dictationSessionStore';
+
+interface Fake {
+  onPartial: (t: string) => void;
+  onError: (m: string) => void;
+  finish: ReturnType<typeof vi.fn>;
+}
+
+function fakeFactory(outcome: DictationOutcome): {
+  factory: typeof dictationModule.startDictation;
+  fakes: Fake[];
+} {
+  const fakes: Fake[] = [];
+  const factory = vi.fn(
+    (
+      _chat: string,
+      onPartial: (t: string) => void,
+      onError: (m: string) => void,
+    ): DictationHandle => {
+      const finish = vi.fn(async (_send: boolean) => outcome);
+      fakes.push({ onPartial, onError, finish });
+      return { finish };
+    },
+  ) as unknown as typeof dictationModule.startDictation;
+  return { factory, fakes };
+}
+
+const session = () => useDictationSessionStore.getState().session;
+const startDictating = (r: ReturnType<typeof renderRN>) =>
+  actAsync(() => {
+    findHost(r.root, byLabel('Dictate into message')).props['onPress']();
+  });
+
+beforeEach(() => {
+  seedDictation('whisper');
+  __clearAllMmkv();
+  useComposerDraftStore.getState()._reset();
+  useDictationSessionStore.getState()._reset();
+  useNewChatDraftStore.setState({ drafts: {}, order: [] });
+  usePresenceStore.setState({
+    connection: 'connected',
+    daemon: 'online',
+    accountId: null,
+    surfaceId: null,
+  });
+  useChatStore.getState()._reset();
+  useUiStore.setState({ errors: [] });
+});
+
+describe('Composer — a dictation outlives the screen it started on', () => {
+  it('publishes the dictation, and leaving does not end it or hide its words', async () => {
+    const { factory, fakes } = fakeFactory({ kind: 'text', text: 'hello there' });
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(r);
+    expect(session()?.target).toMatchObject({ key: 'c1', draft: false });
+    expect(session()?.targetVisible).toBe(true);
+
+    await actAsync(() => r.unmount());
+    expect(fakes[0]!.finish).not.toHaveBeenCalled();
+    expect(session()?.targetVisible).toBe(false);
+
+    fakes[0]!.onPartial('hello there');
+    expect(session()?.partial).toBe('hello there');
+  });
+
+  it('Keep after leaving lands the words in the chat draft they started in', async () => {
+    useComposerDraftStore.getState().setDraft('c1', 'typed before');
+    const { factory } = fakeFactory({ kind: 'text', text: 'hello there' });
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(r);
+    await actAsync(() => r.unmount());
+    await actAsync(async () => {
+      session()!.controls.stop();
+    });
+    expect(getComposerDraft('c1')).toBe('typed before hello there');
+    expect(session()).toBeNull();
+  });
+
+  it('words heard live are kept when the read fails after leaving', async () => {
+    const { factory, fakes } = fakeFactory({ kind: 'text', text: '' });
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(r);
+    await actAsync(() => {
+      fakes[0]!.onPartial('half a thought');
+    });
+    await actAsync(() => r.unmount());
+    await actAsync(() => {
+      fakes[0]!.onError('the recogniser died');
+    });
+    expect(getComposerDraft('c1')).toBe('half a thought');
+    expect(session()).toBeNull();
+  });
+
+  it('a failed read keeps the recording for Try again, which lands the words', async () => {
+    const { factory } = fakeFactory({ kind: 'failed', uri: 'file:///clip.wav', reason: 'timeout' });
+    const transcribe = vi
+      .spyOn(await import('../src/lib/dictation'), 'transcribeClip')
+      .mockResolvedValue('second try');
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(r);
+    await actAsync(() => r.unmount());
+    await actAsync(async () => {
+      session()!.controls.stop();
+    });
+    expect(session()?.phase).toBe('error');
+    expect(session()?.controls.retry).toBeDefined();
+    await actAsync(async () => {
+      session()!.controls.retry!();
+    });
+    expect(transcribe).toHaveBeenCalledWith('file:///clip.wav');
+    expect(getComposerDraft('c1')).toBe('second try');
+    expect(session()).toBeNull();
+  });
+
+  it('Discard after leaving throws it away without landing anything', async () => {
+    const { factory, fakes } = fakeFactory({ kind: 'text', text: 'ignored' });
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(r);
+    await actAsync(() => r.unmount());
+    await actAsync(async () => {
+      session()!.controls.cancel();
+    });
+    expect(fakes[0]!.finish).toHaveBeenCalledWith(false);
+    expect(getComposerDraft('c1')).toBe('');
+    expect(session()).toBeNull();
+  });
+
+  it('coming back to the chat, words land in the new composer after what was typed since', async () => {
+    const { factory } = fakeFactory({ kind: 'text', text: 'late words' });
+    const first = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(first);
+    await actAsync(() => first.unmount());
+    useComposerDraftStore.getState().setDraft('c1', 'typed after');
+    const back = renderRN(<Composer chatId="c1" folder="work" />);
+    await actAsync(async () => {
+      session()!.controls.stop();
+    });
+    expect(getComposerDraft('c1')).toBe('typed after late words');
+    await actAsync(() => back.unmount());
+  });
+});
+
+describe('Composer — dictation started on the new-chat screen', () => {
+  let draftId = '';
+  const seedDraft = () => {
+    draftId = useNewChatDraftStore.getState().create('work');
+  };
+
+  it('with no chat created, the words stay in the unsent new-chat draft', async () => {
+    seedDraft();
+    useNewChatDraftStore.getState().update(draftId, { text: 'start' });
+    const { factory } = fakeFactory({ kind: 'text', text: 'and more' });
+    const r = renderRN(
+      <Composer
+        chatId={draftId}
+        folder="work"
+        sendTarget={async () => null}
+        dictationFactory={factory}
+      />,
+    );
+    await startDictating(r);
+    expect(session()?.target).toMatchObject({ key: draftId, draft: true });
+    await actAsync(() => r.unmount());
+    await actAsync(async () => {
+      session()!.controls.stop();
+    });
+    expect(useNewChatDraftStore.getState().get(draftId)?.text).toBe('start and more');
+  });
+
+  it('a blank draft being dictated into is not collected when the screen is left', async () => {
+    seedDraft();
+    const { factory } = fakeFactory({ kind: 'text', text: 'x' });
+    const r = renderRN(
+      <Composer
+        chatId={draftId}
+        folder="work"
+        sendTarget={async () => null}
+        dictationFactory={factory}
+      />,
+    );
+    await startDictating(r);
+    await actAsync(() => r.unmount());
+    useNewChatDraftStore.getState().pruneBlank();
+    expect(useNewChatDraftStore.getState().get(draftId)).toBeDefined();
+  });
+
+  it('if a chat is created from it, the words go to that chat’s input', async () => {
+    seedDraft();
+    const { factory } = fakeFactory({ kind: 'text', text: 'for the new chat' });
+    const r = renderRN(
+      <Composer
+        chatId={draftId}
+        folder="work"
+        sendTarget={async () => null}
+        dictationFactory={factory}
+      />,
+    );
+    await startDictating(r);
+    await actAsync(() => r.unmount());
+    adoptNewChatDictation(draftId, 'chat-9', 'Brand new');
+    expect(session()?.target).toEqual({ key: 'chat-9', draft: false, label: 'Brand new' });
+    expect(session()?.targetVisible).toBe(false);
+    await actAsync(async () => {
+      session()!.controls.stop();
+    });
+    expect(getComposerDraft('chat-9')).toBe('for the new chat');
+    expect(useNewChatDraftStore.getState().get(draftId)?.text ?? '').toBe('');
+  });
+
+  it('adopting leaves a dictation into some other input alone', () => {
+    useDictationSessionStore
+      .getState()
+      .begin({ key: 'c1', draft: false, label: 'Other' }, { stop() {}, cancel() {} });
+    adoptNewChatDictation(draftId, 'chat-9', 'Brand new');
+    expect(session()?.target.key).toBe('c1');
+  });
+});

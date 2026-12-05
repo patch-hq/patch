@@ -385,13 +385,18 @@ describe('telling a Local voice agent from a hosted one', () => {
 describe('the Claude subscription group of the Thinking model picker', () => {
   const chosen = { provider: 'openai' as const, id: 'gpt-6-luna' };
 
-  test('lists the table’s two Claude models under its own heading, with no key or catalog read', () => {
+  test('lists the table’s Claude models under its own heading, with no key or catalog read', () => {
     const { groups } = localModelGroups([], {}, chosen, true);
     const g = groups.find((x) => x.provider === 'claude-subscription')!;
     expect(g.label).toBe('Claude (subscription)');
     expect(g.keyed).toBe(true);
     expect(g.note).toBe('Slower to start');
-    expect(g.recommended.map((m) => m.id)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+    expect(g.recommended.map((m) => m.id)).toEqual([
+      'claude-haiku-5-5',
+      'claude-sonnet-5-5',
+      'claude-opus-5-5',
+      'claude-fable-5-2',
+    ]);
   });
 
   test('is a setup row to AI accounts when the account holds no Claude sign-in', () => {

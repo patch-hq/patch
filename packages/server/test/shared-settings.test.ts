@@ -392,6 +392,46 @@ describe('SharedSettingsService', () => {
     expect(sent.map((s) => s.event.type)).toEqual(['settings.snapshot']);
   });
 
+  it('still snapshots every host when one ChatGPT account holds malformed authJson, and says so', async () => {
+    service.handleHostEvent({
+      type: 'settings.account_signed_in',
+      hostId: 'd1',
+      requestId: 'r',
+      account: { id: 'bad', label: 'Broken', kind: 'chatgpt', authJson: 'not json' },
+    });
+    service.handleHostEvent({
+      type: 'settings.account_signed_in',
+      hostId: 'd1',
+      requestId: 'r2',
+      account: {
+        id: 'good',
+        label: 'Fine',
+        kind: 'chatgpt',
+        authJson: JSON.stringify({ tokens: { access_token: 'a', refresh_token: 'r' } }),
+      },
+    });
+    online = ['d1'];
+    service.hostOnline('d1');
+    await new Promise((r) => setTimeout(r, 10));
+    sent = [];
+    service.hostOnline('d1');
+    const snap = snapshots('d1');
+    expect(snap).toHaveLength(1);
+    expect(snap[0]!.event.secrets.codex.map((a) => a.id)).toEqual(['good']);
+    expect(service.changedEvent().problem).toContain('Broken');
+  });
+
+  it('refuses to import a ChatGPT account whose authJson is not JSON', () => {
+    service.mergeImport('d1', {
+      settings: {},
+      secrets: {
+        ...EMPTY_SHARED_SECRETS,
+        codex: [{ id: 'bad', label: 'Broken', kind: 'chatgpt', authJson: 'not json' }],
+      },
+    });
+    expect(service.accountIds('codex')).toEqual([]);
+  });
+
   it('takes host-held settings from the FIRST host imported only', () => {
     service.mergeImport('d1', {
       settings: { permissionModeDefault: 'plan', questionExpirySeconds: 60, defaultModel: 'x' },
@@ -806,6 +846,23 @@ describe('SharedSettingsService', () => {
       'claudeSettings',
     );
     expect(() => reloaded.update({ claudeSettings: {} } as never)).toThrow();
+  });
+
+  it('drops a saved goal judge prompt (an old full copy of the default) and starts with no guidance', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        sweepEnabled: false,
+        goalEvalPrompt: 'You are judging... (old 4-verdict copy)',
+      }),
+    );
+    const reloaded = make();
+    expect(reloaded.current()).not.toHaveProperty('goalEvalPrompt');
+    expect(reloaded.current().goalGuidance).toBe('');
+    reloaded.update({ sweepEnabled: true });
+    expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).not.toHaveProperty(
+      'goalEvalPrompt',
+    );
   });
 
   it('an already-imported host is sent the snapshot and asked for nothing: it holds no provider key', async () => {
@@ -1229,26 +1286,27 @@ describe('shared settings routes', () => {
     }
   });
 
-  it('PATCH /api/settings sets the goal judge prompt, model and refusal limit, and refuses bad values', async () => {
+  it('PATCH /api/settings sets the goal judge guidance, model and refusal limit, and refuses bad values', async () => {
     const { built, auth } = await boot();
     try {
       const patch = (payload: object) =>
         built.app.inject({ method: 'PATCH', url: '/api/settings', headers: auth, payload });
       const res = await patch({
-        goalEvalPrompt: 'Judge harshly.',
+        goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
         goalRefusalLimit: 5,
         goalStringency: 3,
       });
       expect(res.statusCode).toBe(200);
       expect(res.json().preferences).toMatchObject({
-        goalEvalPrompt: 'Judge harshly.',
+        goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
         goalRefusalLimit: 5,
         goalStringency: 3,
       });
       expect((await patch({ goalStringency: 4 })).statusCode).toBe(400);
-      expect((await patch({ goalEvalPrompt: '' })).statusCode).toBe(400);
+      expect((await patch({ goalGuidance: '' })).statusCode).toBe(200);
+      expect((await patch({ goalEvalPrompt: 'old' })).statusCode).toBe(400);
       expect((await patch({ goalRefusalLimit: 0 })).statusCode).toBe(400);
       expect((await patch({ goalModel: '' })).statusCode).toBe(400);
       const after = await built.app.inject({ method: 'GET', url: '/api/settings', headers: auth });

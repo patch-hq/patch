@@ -35,6 +35,7 @@ import {
   DEFAULT_VOICE_RELAY_CHAT_REPLY,
   DEFAULT_VOICE_RELAY_FAILURE,
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  DEFAULT_VOICE_DIRECT_CALL_REPLY,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
 } from './voice-relay.js';
 import { DEFAULT_LINK_SUMMARY_PROMPT } from './link-summary-prompt.js';
@@ -54,7 +55,6 @@ import {
   DEFAULT_MEETING_NOW_PROMPT,
 } from './meeting-prompts.js';
 import {
-  DEFAULT_GOAL_EVAL_PROMPT,
   DEFAULT_GOAL_MODEL,
   DEFAULT_GOAL_REFUSAL_LIMIT,
   DEFAULT_GOAL_STRINGENCY,
@@ -950,6 +950,16 @@ export const ChatMessageEvent = z
      * (a trigger, a replay of an older transcript).
      */
     localId: z.string().min(1).optional(),
+    /**
+     * Present ONLY on a voice agent's reply that is still being spoken or was
+     * cut off (spec/07 § Barge-in): the words of the reply that were never
+     * said. `content` is exactly what was heard; this is what follows it, for a
+     * surface to show greyed. It is for display only and is never part of the
+     * record the agent, search or the voice's own history read. Absent once a
+     * reply has been spoken in full. Additive/optional: a surface that does not
+     * know it shows `content` alone.
+     */
+    unspoken: z.string().min(1).optional(),
     /**
      * Present ONLY on the `system` message marking a context compression
      * (spec/02 § Context compression). Additive/optional for the same reason as
@@ -2951,8 +2961,8 @@ export const SharedSettings = z
     /** The least number of seconds between live research passes: each one is a model plus web search. */
     meetingResearchSeconds: z.number().int().min(15).max(900),
     // ---- goals (spec/04 § Goals), applied on every host ----
-    /** The goal judge's instructions; "Reset to default" writes `DEFAULT_GOAL_EVAL_PROMPT` back. */
-    goalEvalPrompt: z.string().min(1),
+    /** Optional extra guidance added to the goal judge's fixed instructions. Empty by default. */
+    goalGuidance: z.string(),
     /** The check-in a running background task sends its agent; "Back to default" writes `DEFAULT_WATCH_CHECK_IN_PROMPT` back. */
     watchCheckInPrompt: z.string().min(1),
     /** Minutes between check-ins for a background task that has not set its own. */
@@ -2961,7 +2971,7 @@ export const SharedSettings = z
     goalModel: z.string().min(1),
     /** Consecutive refusals after which a goal stops pushing the agent. */
     goalRefusalLimit: z.number().int().positive(),
-    /** How far the judge trusts the agent: 1 its last message, 2 the recent chat, 3 nothing (it checks the resources). */
+    /** How far the judge looks: 1 starts from the last message, 2 from the recent chat, 3 checks every resource. It verifies before ruling at every level. */
     goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     /**
      * The account's IANA time zone (spec/01 § Settings): what every time an
@@ -3008,6 +3018,8 @@ export const SharedSettings = z
     voiceInstructions: z.string().min(1),
     /** How the voice relays a hand-off's answer (spec/07 § Pushes). */
     voiceRelayHandoffAnswer: z.string().min(1),
+    /** What the chat's agent is told on each turn spoken on a direct call (spec/07 § Direct calls). */
+    voiceDirectCallReply: z.string().min(1),
     /** How the voice relays another chat's reply to a message the call sent it. */
     voiceRelayChatReply: z.string().min(1),
     /** How the voice relays a message the chat's agent sent unprompted, ending its turn. */
@@ -3246,7 +3258,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   meetingAnalyseSeconds: DEFAULT_MEETING_SETTINGS.analyseSeconds,
   meetingResearchModel: DEFAULT_MEETING_MODEL,
   meetingResearchSeconds: DEFAULT_MEETING_RESEARCH_SECONDS,
-  goalEvalPrompt: DEFAULT_GOAL_EVAL_PROMPT,
+  goalGuidance: '',
   watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT,
   watchCheckInMinutes: DEFAULT_WATCH_CHECK_IN_MINUTES,
   goalModel: DEFAULT_GOAL_MODEL,
@@ -3282,6 +3294,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   managerVoicePrompt: DEFAULT_MANAGER_VOICE_PROMPT,
   voiceInstructions: DEFAULT_VOICE_INSTRUCTIONS,
   voiceRelayHandoffAnswer: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  voiceDirectCallReply: DEFAULT_VOICE_DIRECT_CALL_REPLY,
   voiceRelayChatReply: DEFAULT_VOICE_RELAY_CHAT_REPLY,
   voiceRelayUnprompted: DEFAULT_VOICE_RELAY_UNPROMPTED,
   voiceRelayFailure: DEFAULT_VOICE_RELAY_FAILURE,

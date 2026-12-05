@@ -155,9 +155,20 @@ export function words(s: string): string[] {
     .filter((w) => w.length > 0);
 }
 
-/** The chats a call may name: not the Manager itself, nothing deleted (hidden, snoozed and archived ones are named too). */
+/** The chats a call lists: not the Manager itself, nothing deleted (hidden, snoozed and archived ones are listed too). */
 export function nameableChats(all: ChatEntry[]): ChatEntry[] {
   return all.filter((c) => c.chatId !== MANAGER_CHAT_ID && c.status !== 'deleted');
+}
+
+/**
+ * The chats a call may name or search for by words: the listed ones, and the
+ * Manager by name, so a call can move to it or send it a message, except from
+ * a call already on it.
+ */
+export function namedChats(all: ChatEntry[], callerChatId?: string): ChatEntry[] {
+  const manager =
+    callerChatId === MANAGER_CHAT_ID ? undefined : all.find((c) => c.chatId === MANAGER_CHAT_ID);
+  return manager ? [manager, ...nameableChats(all)] : nameableChats(all);
 }
 
 /** Of several chats a name fits, the one that is active, when only one is. */
@@ -172,8 +183,8 @@ function onlyCurrent(matches: ChatEntry[]): ChatEntry | undefined {
  * the words must pick out one chat. A name that fits none or several is a
  * {@link ChatLookupError} naming the choices, for the voice to ask about.
  */
-export function resolveChat(listing: ChatEntry[], chat: string): ChatEntry {
-  const all = nameableChats(listing);
+export function resolveChat(listing: ChatEntry[], chat: string, callerChatId?: string): ChatEntry {
+  const all = namedChats(listing, callerChatId);
   const wanted = chat.trim();
   if (wanted === '') throw new ChatLookupError('Say which chat.');
   const byId = all.find((c) => c.chatId === wanted);
@@ -373,7 +384,7 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
   const rosterCache = new Map<string, { at: number; entries: ChatEntry[] }>();
 
   const resolve = async (chat: string, callerChatId: string): Promise<ChatEntry> =>
-    resolveChat(await deps.listChats(callerChatId), chat);
+    resolveChat(await deps.listChats(callerChatId), chat, callerChatId);
 
   return {
     resolve,
@@ -409,7 +420,7 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
           : `${list}\nAlso ${shelfCounts(others)} open chats: call ${FIND_CHATS_TOOL_NAME} with scope all, or ${LIST_OPEN_CHATS_TOOL_NAME} to page them.`;
       }
       const terms = words(query);
-      const scored = nameableChats(await deps.listChats(callerChatId))
+      const scored = namedChats(await deps.listChats(callerChatId), callerChatId)
         .map((c) => {
           const hay = words(`${displayName(c)} ${projectOf(c)}`);
           const inProject = words(projectOf(c));
@@ -434,8 +445,9 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       const shown = scored.filter((x) => wantedShelf(x.c));
       const others = scored.map((x) => x.c).filter((c) => !wantedShelf(c));
       if (shown.length === 0) {
+        // Hidden, snoozed and archived chats are named only when asked for.
         const verb = others.length === 1 ? 'one does' : 'ones do';
-        return `No active chats match; ${shelfCounts(others)} ${verb}:\n${chatListText(rank(scored), now())}`;
+        return `No active chats match "${query}"; ${shelfCounts(others)} ${verb}: call ${FIND_CHATS_TOOL_NAME} with scope all to list them.`;
       }
       return chatListText(
         rank(shown),

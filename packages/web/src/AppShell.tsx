@@ -34,6 +34,7 @@ import { ConnectionDiagnosticsGate } from './components/ConnectionDiagnostics.js
 import { IncomingCallBanner } from './components/IncomingCallBanner.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { VoiceBar } from './components/VoiceBar.js';
+import { DictationPopup } from './components/DictationPopup.js';
 import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { VoicePermissionBanner } from './components/VoicePermissionBanner.js';
 import { ShortcutCheatSheet } from './components/ShortcutCheatSheet.js';
@@ -729,6 +730,8 @@ export function AppShell(): JSX.Element {
           what the open line is doing in either mode (spec/07 § Session
           modes). */}
       <VoiceBar />
+      {/* A dictation whose input is off screen: Natter-style pill, spec/07. */}
+      <DictationPopup />
       <div className={`three-col ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
         {sidebarCollapsed || zen ? null : sidebarMini ? <MiniSidebar /> : <Sidebar />}
         <SidebarBackdrop />

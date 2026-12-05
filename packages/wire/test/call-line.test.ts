@@ -342,6 +342,35 @@ describe('heartbeats', () => {
     expect(surface.hungUp).toEqual([]);
   });
 
+  test('reply audio is contact, and silence is only counted once the speech received has played', () => {
+    live();
+    line.heartbeat(1, hb(0));
+    // Heartbeats go quiet while eight seconds of a reply arrive at once.
+    line.replyAudio(1, 8_000);
+    clock.advance(8_000 + HEARTBEAT_LOST_AFTER_MS - 1);
+    expect(surface.contacts).toEqual([]);
+    clock.advance(1);
+    expect(surface.contacts).toEqual([false]);
+  });
+
+  test('a heartbeat while speech is still playing does not shorten the wait', () => {
+    live();
+    line.replyAudio(1, 6_000);
+    clock.advance(1_000);
+    line.heartbeat(1, hb(0));
+    clock.advance(5_000 + HEARTBEAT_LOST_AFTER_MS - 1);
+    expect(surface.contacts).toEqual([]);
+  });
+
+  test('speech the user talked over no longer holds lost contact off', () => {
+    live();
+    line.replyAudio(1, 10_000);
+    clock.advance(500);
+    line.replyStopped();
+    clock.advance(HEARTBEAT_LOST_AFTER_MS);
+    expect(surface.contacts).toEqual([false]);
+  });
+
   test('before the acknowledgement the ack timeout judges the attempt, not the heartbeat', () => {
     line.start();
     line.heartbeat(1, hb(0));

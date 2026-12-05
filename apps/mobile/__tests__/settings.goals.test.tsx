@@ -5,7 +5,6 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { DEFAULT_GOAL_EVAL_PROMPT } from '@patch/wire';
 import { LayerEditor } from '../src/components/settings/AgentBehaviorSection';
 import { GoalsPage } from '../src/components/settings/GoalsSection';
 import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
@@ -118,7 +117,7 @@ describe('Settings → Goals', () => {
 
   it('says whether the judge prompt is the built-in one, and opens its editor', async () => {
     const r = mount(<GoalsPage />);
-    expect(textOf(get(r, 'goal-judge-summary'))).toBe('Built-in default');
+    expect(textOf(get(r, 'goal-judge-summary'))).toBe('None');
     await actAsync(() => get(r, 'goal-judge-edit').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
       pathname: '/settings/layer',
@@ -128,24 +127,24 @@ describe('Settings → Goals', () => {
 
   it('shows the first line of a prompt that has been edited', async () => {
     seedSettings({
-      preferences: { ...settingsFixture().preferences, goalEvalPrompt: 'Judge harshly.\nAlways.' },
+      preferences: { ...settingsFixture().preferences, goalGuidance: 'Judge harshly.\nAlways.' },
     });
     const r = mount(<GoalsPage />);
     expect(textOf(get(r, 'goal-judge-summary'))).toBe('Judge harshly.');
   });
 });
 
-describe('the goal judge prompt editor', () => {
-  it('starts from the saved prompt, saves an edit and returns', async () => {
+describe('the goal judge guidance editor', () => {
+  it('starts empty, saves guidance and returns', async () => {
     const r = mount(<LayerEditor layer="goal-judge" />);
-    expect(get(r, 'layer-editor-text').props.value).toBe(DEFAULT_GOAL_EVAL_PROMPT);
+    expect(get(r, 'layer-editor-text').props.value).toBe('');
     expect(get(r, 'layer-editor-save').props.disabled).toBe(true);
     await actAsync(() => get(r, 'layer-editor-text').props.onChangeText('Judge harshly.'));
     await actAsync(async () => {
       get(r, 'layer-editor-save').props.onPress();
       await flush();
     });
-    expect(api.setPreferences).toHaveBeenCalledWith({ goalEvalPrompt: 'Judge harshly.' });
+    expect(api.setPreferences).toHaveBeenCalledWith({ goalGuidance: 'Judge harshly.' });
     expect(routerMock.back).toHaveBeenCalled();
   });
 
@@ -154,13 +153,13 @@ describe('the goal judge prompt editor', () => {
     expect(get(r1, 'layer-editor-reset').props.disabled).toBe(true);
 
     seedSettings({
-      preferences: { ...settingsFixture().preferences, goalEvalPrompt: 'Mine.' },
+      preferences: { ...settingsFixture().preferences, goalGuidance: 'Mine.' },
     });
     const r2 = mount(<LayerEditor layer="goal-judge" />);
     await actAsync(async () => {
       get(r2, 'layer-editor-reset').props.onPress();
       await flush();
     });
-    expect(api.setPreferences).toHaveBeenCalledWith({ goalEvalPrompt: DEFAULT_GOAL_EVAL_PROMPT });
+    expect(api.setPreferences).toHaveBeenCalledWith({ goalGuidance: '' });
   });
 });
