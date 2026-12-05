@@ -20,6 +20,8 @@ import {
   RESTART_WINDOW_MS,
   decodeCompat,
   parseHostWasOfflineLine,
+  providerDescriptor,
+  providerForBackendId,
   restartingVersion,
   type WireEvent,
   providerDescriptor,
