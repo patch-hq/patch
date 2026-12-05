@@ -113,13 +113,19 @@ describe('new-chat screen', () => {
     });
 
   it('with no chat created, the words stay in the unsent new-chat draft', async () => {
-    const onValueChange = vi.fn();
-    const ui = render(newChat(onValueChange));
+    const draftId = useDraftStore.getState().create('/work');
+    const ui = render(
+      composer({
+        chatId: 'new',
+        newChatDraftId: draftId,
+        resolveChatId: async () => 'chat9',
+      }),
+    );
     await dictate();
-    expect(session()?.target).toMatchObject({ kind: 'composer', id: 'new', draftId: 'dr1' });
+    expect(session()?.target).toMatchObject({ kind: 'composer', id: 'new', draftId });
     ui.unmount();
     act(() => session()!.controls.stop());
-    await waitFor(() => expect(onValueChange).toHaveBeenCalledWith('spoken words'));
+    await waitFor(() => expect(useDraftStore.getState().get(draftId)?.text).toBe('spoken words'));
     expect(useComposerDraftStore.getState().get('chat9')).toBe('');
   });
 
@@ -238,5 +244,21 @@ describe('clicking the pop-up', () => {
     openDictationTarget({ kind: 'pad', id: 'care', label: 'Care' }, navigate);
     expect(open).toHaveBeenCalledWith({ kind: 'page', page: 'pad', padId: 'care' });
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('words with nowhere to go are never silent', () => {
+  it('a new-chat draft that was deleted mid-dictation reports the words in the error', async () => {
+    const draftId = useDraftStore.getState().create('/work');
+    const ui = render(
+      composer({ chatId: 'new', newChatDraftId: draftId, resolveChatId: async () => 'chat9' }),
+    );
+    await dictate();
+    ui.unmount();
+    useDraftStore.getState().remove(draftId);
+    act(() => session()!.controls.stop());
+    await waitFor(() =>
+      expect(useUiStore.getState().errors.some((e) => /spoken words/.test(e.message))).toBe(true),
+    );
   });
 });

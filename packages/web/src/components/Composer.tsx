@@ -102,6 +102,7 @@ import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.j
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
+import { useDraftStore } from '../stores/draftStore.js';
 import {
   useComposerAttachmentStore,
   waitForAttachmentUpload,
@@ -1345,23 +1346,48 @@ export const Composer = forwardRef(function Composer(
     sessionTokenRef.current = null;
     if (token !== null) useDictationSessionStore.getState().end(token);
   }
-  /** Words that landed after this composer was gone: into the draft they started in. */
+  /**
+   * Words that landed after this composer was gone: straight into the draft they
+   * started in, written to its store here rather than through the page's
+   * `onValueChange` (which belongs to a component that no longer exists). If
+   * there is nowhere to put them the failure is loud and carries the words.
+   */
   function landWithoutComposer(words: string): void {
     const target = useDictationSessionStore.getState().session?.target;
+    const append = (cur: string): string =>
+      cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words;
+    const lost = (why: string): void =>
+      pushError(`voice: dictated words could not be kept (${why}): "${words}"`);
+    if (edit) {
+      lost('the message editor was closed');
+      return;
+    }
     if (target && target.draftId === undefined && target.id !== chatId) {
       // A chat was created from this new-chat screen while it was dictating
       // (adoptNewChatDictation): the words go to that chat's input.
       const created = target.id;
       landLateWords(created, words, () => {
         const drafts = useComposerDraftStore.getState();
-        const cur = drafts.get(created);
-        drafts.setDraft(created, cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words);
+        drafts.setDraft(created, append(drafts.get(created)));
       });
       return;
     }
-    const cur = valueRef.current;
-    const merged = cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words;
-    landLateWords(dictationKey, words, () => onValueChangeRef.current?.(merged));
+    if (newChatDraftId !== undefined) {
+      landLateWords(dictationKey, words, () => {
+        const draft = useDraftStore.getState().get(newChatDraftId);
+        if (!draft) {
+          lost('the new-chat draft is gone');
+          return;
+        }
+        useDraftStore.getState().update(newChatDraftId, { text: append(draft.text) });
+      });
+      return;
+    }
+    landLateWords(dictationKey, words, () => {
+      const drafts = useComposerDraftStore.getState();
+      const cur = drafts.get(chatId);
+      drafts.setDraft(chatId, append(cur.trim().length > 0 ? cur : valueRef.current));
+    });
   }
   // The mic marker (and any words heard so far) stays drawn through
   // 'transcribing' until the authoritative transcript replaces it, rather than
