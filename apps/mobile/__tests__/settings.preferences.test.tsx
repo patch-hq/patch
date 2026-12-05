@@ -124,6 +124,13 @@ async function pick(r: ReturnType<typeof renderRN>, picker: string, id: string):
   });
 }
 
+/** Open the Thinking model dropdown; its options are `provider/id`. */
+async function openModels(r: ReturnType<typeof renderRN>): Promise<void> {
+  await actAsync(() => findHost(r.root, byTestId('voice-local-model-picker')).props.onPress());
+}
+const modelOption = (r: ReturnType<typeof renderRN>, option: string) =>
+  queryHost(r.root, byTestId(`voice-local-model-picker-option-${option}`));
+
 describe('settings store', () => {
   it('load() keeps the response; a failure lands in `error`, never a stand-in', async () => {
     await useSettingsStore.getState().load();
@@ -322,22 +329,16 @@ describe('Voice calls: the voice agent', () => {
       },
     }));
     const r = renderRN(<VoicePage />);
-    expect(
-      queryHost(r.root, byTestId('voice-local-model-anthropic-claude-haiku-5-5')),
-    ).not.toBeNull();
-    expect(queryHost(r.root, byTestId('voice-local-model-groq-openai/gpt-oss-20b'))).not.toBeNull();
+    await openModels(r);
+    expect(modelOption(r, 'anthropic/claude-haiku-5-5')).not.toBeNull();
+    expect(modelOption(r, 'groq/openai/gpt-oss-20b')).not.toBeNull();
     // No Gemini key on the account: no Gemini model to pick, a row to add the key instead.
-    expect(
-      queryHost(r.root, byTestId('voice-local-model-gemini-gemini-3.5-flash-lite')),
-    ).toBeNull();
+    expect(modelOption(r, 'gemini/gemini-3.5-flash-lite')).toBeNull();
     expect(textOf(findHost(r.root, byTestId('voice-local-model-gemini-addkey')))).toBe(
       'Add a Gemini key in Connected services',
     );
     expect(queryHost(r.root, byTestId('voice-local-model-anthropic-addkey'))).toBeNull();
-    await actAsync(async () => {
-      findHost(r.root, byTestId('voice-local-model-anthropic-claude-haiku-5-5')).props.onPress();
-      await flush();
-    });
+    await pick(r, 'voice-local-model-picker', 'anthropic/claude-haiku-5-5');
     expect(api.setPreferences).toHaveBeenLastCalledWith({
       voiceAgent: {
         ...DEFAULT_VOICE_AGENT,
@@ -366,11 +367,10 @@ describe('Voice calls: the voice agent', () => {
       },
     }));
     const r = renderRN(<VoicePage />);
-    // The chosen OpenAI model stays selected, with a row to add its key.
-    expect(
-      findHost(r.root, byTestId('voice-local-model-openai-gpt-6-luna')).props.accessibilityState
-        .selected,
-    ).toBe(true);
+    // The chosen OpenAI model stays shown as the choice, with a row to add its key.
+    expect(textOf(findHost(r.root, byTestId('voice-local-model-picker')))).toBe(
+      'GPT-6 Luna (unavailable)',
+    );
     expect(textOf(findHost(r.root, byTestId('voice-local-model-openai-addkey')))).toBe(
       'Add an OpenAI key in Connected services',
     );
@@ -401,11 +401,12 @@ describe('Voice calls: the voice agent', () => {
     expect(textOf(findHost(r.root, byTestId('voice-local-model-status')))).toBe(
       "Could not read Anthropic's models: laptop: Anthropic model list failed: HTTP 401",
     );
-    expect(queryHost(r.root, byTestId('voice-local-model-openai-gpt-6-luna'))).not.toBeNull();
-    expect(queryHost(r.root, byTestId('voice-local-model-anthropic-claude-haiku-5-5'))).toBeNull();
+    await openModels(r);
+    expect(modelOption(r, 'openai/gpt-6-luna')).not.toBeNull();
+    expect(modelOption(r, 'anthropic/claude-haiku-5-5')).toBeNull();
   });
 
-  it('Local folds a provider to its recommended models and expands with Show all', async () => {
+  it('Local lists a provider’s recommended models and then the rest of its list, in one dropdown', async () => {
     setAccountKeys({ openai: true });
     reportHost('home', {
       hostName: 'laptop',
@@ -433,13 +434,9 @@ describe('Voice calls: the voice agent', () => {
       },
     }));
     const r = renderRN(<VoicePage />);
-    expect(queryHost(r.root, byTestId('voice-local-model-openai-gpt-4o'))).toBeNull();
-    expect(textOf(findHost(r.root, byTestId('voice-local-model-openai-all')))).toBe('Show all 2');
-    await actAsync(async () => {
-      findHost(r.root, byTestId('voice-local-model-openai-all')).props.onPress();
-      await flush();
-    });
-    expect(queryHost(r.root, byTestId('voice-local-model-openai-gpt-4o'))).not.toBeNull();
+    await openModels(r);
+    expect(modelOption(r, 'openai/gpt-6-luna')).not.toBeNull();
+    expect(modelOption(r, 'openai/gpt-4o')).not.toBeNull();
   });
 
   it('lists the models a host read, shows the default voice in use and lets another be picked', async () => {
