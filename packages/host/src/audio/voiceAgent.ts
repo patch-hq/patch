@@ -82,9 +82,9 @@ export const FIND_CHATS_DESCRIPTION =
   "Find the user's chats by a few words of a name or folder. Answers at once, grouped under " +
   'headings: active chats first, then snoozed, hidden and archived, each line saying which it is, ' +
   'whether the chat is working and when it was last active. The default scope is active chats ' +
-  'only; when none match but snoozed, hidden or archived ones do, the answer says so. Use scope ' +
-  'all to include snoozed, hidden and archived chats; a message to an archived chat brings it ' +
-  'back. An empty query lists the open chats, active ones first. Never read an id aloud.';
+  'only; when none match but snoozed, hidden or archived ones do, the answer counts them. Use scope ' +
+  'all only when the user wants a snoozed, hidden or archived chat; a message to an archived chat ' +
+  'brings it back. The Manager chat is found by its name. An empty query lists the open chats, active ones first. Never read an id aloud.';
 
 export const LIST_OPEN_CHATS_DESCRIPTION =
   'List the open chats (not archived), active ones first, then snoozed and hidden ones, each ' +
