@@ -22,6 +22,8 @@ import {
   parseHostWasOfflineLine,
   restartingVersion,
   type WireEvent,
+  providerDescriptor,
+  providerForBackendId,
 } from '@patch/wire';
 import { loadCredential, decodeSurfaceClaims } from '../lib/credential.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -1112,7 +1114,7 @@ export class PatchWs {
       ) {
         getDesktopBridge()?.notify?.({
           title: 'Signed in',
-          body: `${event.backendId === 'codex' ? 'ChatGPT' : 'Claude'} is connected.`,
+          body: `${providerDescriptor(providerForBackendId(event.backendId)).label} is connected.`,
           kind: 'sign-in',
         });
       }
