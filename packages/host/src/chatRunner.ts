@@ -70,7 +70,6 @@ import {
   heldMessageExpiredText,
   DEFAULT_LIMIT_BEHAVIOUR,
   DEFAULT_AUTO_JOBS,
-  isOutboxEvent,
   isAnthropicApiKey,
   type LimitBehaviour,
   type ReminderEvery,
@@ -138,9 +137,10 @@ import {
   type SdkEnvelope,
   type SdkRunOptions,
 } from './sdkBackend.js';
-import { eventIdentity, identityHash, persistedUserContent, type SessionProbe } from './history.js';
+import { persistedUserContent, type SessionProbe } from './history.js';
 import { extractNotes, noteBlock, type NoteItem } from './notes.js';
 import { randomUUID } from 'node:crypto';
+import { ChatEvents, nativeDedupeKey, stoppedByField } from './chat/events.js';
 import { PendingWork } from './chat/pendingWork.js';
 import { KeyedTimers } from './chat/keyedTimers.js';
 import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
@@ -205,7 +205,6 @@ import {
   DEFAULT_QUESTION_EXPIRED_PROMPT,
   QUESTION_EXPIRY_SECONDS_MIN,
   QUESTION_EXPIRY_SECONDS_MAX,
-  LOGGED_EVENT_TYPES,
   SPECIAL_THREAD_IDS,
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
@@ -1125,11 +1124,6 @@ async function* refusedRun(refusal: {
   );
 }
 
-/** `stoppedBy` on a turn-end record, when it has one. */
-function stoppedByField(by: StoppedBy | undefined): { stoppedBy?: StoppedBy } {
-  return by === undefined ? {} : { stoppedBy: by };
-}
-
 function sameQueue(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((g, i) => g === b[i]);
 }
@@ -1175,19 +1169,6 @@ function rawUuid(raw: unknown): string | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const uuid = (raw as Record<string, unknown>)['uuid'];
   return typeof uuid === 'string' ? uuid : undefined;
-}
-
-/** A wire event the history log stores whole (spec/04 § History). */
-function isLoggedEvent(ev: WireEvent): ev is LoggedEvent {
-  return LOGGED_EVENT_TYPES.has(ev.type as LoggedEvent['type']);
-}
-
-/** The event as history keeps it: routing to one surface is not part of it. */
-function stripSurfaceId(ev: LoggedEvent): LoggedEvent {
-  if (!('forSurfaceId' in ev)) return ev;
-  const { forSurfaceId: _drop, ...rest } = ev;
-  void _drop;
-  return rest as LoggedEvent;
 }
 
 function attachmentLine(kind: AttachmentKind, path: string, name: string): string {
@@ -2405,14 +2386,7 @@ export class Daemon {
   private readonly sessionStoreRoot: string | undefined;
   /** The chats' own history log and seq authority (spec/04 § History). */
   readonly chatLog: ChatLog;
-  /** Active branch per chat, as records are stamped with it. Dropped when the track changes. */
-  private readonly branchIds = new Map<string, string>();
-  /** The branch each running turn started on. */
-  private readonly turnBranches = new Map<string, string>();
-  /** The native id of the harness message being handled, while `handleEnvelope` runs. */
-  private readonly envelopeRefs = new Map<string, NativeRef>();
-  /** A running turn whose history append failed — it ends `history_write_failed`. */
-  private readonly historyFailures = new Map<string, HistoryWriteError>();
+  private readonly events: ChatEvents;
   /** Usage the harness reported for the running turn, for its `turn.end`. */
   private readonly turnUsage = new Map<string, Record<string, unknown>>();
   /** The fork each running turn opened, so its new session is recorded as one. */
@@ -2505,6 +2479,24 @@ export class Daemon {
         logger: options.logger,
         now: this.opts.now,
       });
+    this.events = new ChatEvents({
+      chatLog: this.chatLog,
+      chatState: this.chatState,
+      metaStore: options.metaStore,
+      logger: options.logger,
+      now: () => this.opts.now(),
+      send: (event) => this.opts.emit(event),
+      turnRunning: (chatId) => this.turnControl.isRunning(chatId),
+      failTurn: (chatId) => this.turnControl.end(chatId, { cause: 'failed' }),
+      onSubagentActivity: (chatId) => this.delegateLastActivity.set(chatId, this.opts.now()),
+      beforeLog: (event) => this.recordPermissionEcho(event),
+      afterSend: (event, { skipHistory, subagent }) => {
+        if (!skipHistory) this.trackToolRun(event);
+        if (subagent) return;
+        this.trackHookToolTally(event);
+        this.trackRunningBash(event);
+      },
+    });
     // spec/01 § Chat record — a turn's start and end reach the server's record
     // the moment the log writes them, including the end a restart writes for a
     // turn its process left open.
@@ -2560,7 +2552,7 @@ export class Daemon {
       });
     this.browserHandoff_ = new BrowserHandoff({
       browser: this.browser,
-      emit: (e) => this.emit(e),
+      emit: (e) => this.events.emit(e),
       logger: options.logger.child({ component: 'browser-handoff' }),
       blockers: this.turnControl,
       onWaitingChange: (chatId) => {
@@ -3221,6 +3213,21 @@ export class Daemon {
   }
 
   /**
+   * The chat's state, loading it from disk when it is not in memory. A chat
+   * loaded this way resumes its session on the next query.
+   */
+  private ensureLoaded(chatId: string): ChatState | undefined {
+    const loaded = this.chatState.get(chatId);
+    if (loaded) return loaded;
+    const meta = this.opts.metaStore.read(chatId);
+    if (!meta) return undefined;
+    this.chatState.hydrate([meta]);
+    this.hydratedFromDisk.add(chatId);
+    this.stampMissingPermissionMode(chatId);
+    return this.chatState.get(chatId);
+  }
+
+  /**
    * Give a chat restored from disk a mode of its own if it was persisted before
    * chats carried one (spec/02 § Permission mode). It adopts the host default in
    * force at the moment it is first loaded, and that is WRITTEN to its meta — a
@@ -3499,7 +3506,7 @@ export class Daemon {
     }
     // Say so in the chat: a record was lost, and the reader should know.
     for (const r of repaired) {
-      this.emit({
+      this.events.emit({
         type: 'chat.message',
         chatId: r.chatId,
         role: 'system',
@@ -3507,7 +3514,7 @@ export class Daemon {
           'The end of this chat’s history was cut short by an unclean shutdown; ' +
           `an incomplete last record (${r.droppedBytes} bytes) was dropped.`,
         error: true,
-        seq: this.bumpSeq(r.chatId),
+        seq: this.events.nextSeq(r.chatId),
         createdAt: this.opts.now(),
       });
     }
@@ -3605,12 +3612,12 @@ export class Daemon {
 
   /** One line in the chat's record, from Patch and not the agent. */
   private recordNotice(chatId: string, content: string): void {
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     });
   }
@@ -3629,7 +3636,7 @@ export class Daemon {
       this.chatLog,
       chatId,
       meta,
-      meta.activeBranchId ?? this.branchIdFor(chatId),
+      meta.activeBranchId ?? this.events.branchIdFor(chatId),
       anchorSeq - 1,
     );
     let received = false;
@@ -3738,7 +3745,7 @@ export class Daemon {
       durableTurns: this.opts.durableTurns,
       metaStore: this.opts.metaStore,
       now: () => this.opts.now(),
-      emit: (e) => this.emit(e),
+      emit: (e) => this.events.emit(e),
       restoreCreditPark: (chatId, turn) => this.restoreCreditHold(chatId, turn),
       reattachOwedTurn: (chatId, turn, localId) =>
         this.refuseVisibly(
@@ -3935,15 +3942,9 @@ export class Daemon {
    * knows the turn came from its own timer, not the user.
    */
   private async deliverWake(chatId: string, message: string): Promise<void> {
-    if (!this.chatState.get(chatId)) {
-      const meta = this.opts.metaStore.read(chatId);
-      if (!meta) {
-        this.opts.logger.warn({ chatId }, 'wake: chat gone, dropping');
-        return;
-      }
-      this.chatState.hydrate([meta]);
-      this.hydratedFromDisk.add(chatId);
-      this.stampMissingPermissionMode(chatId);
+    if (!this.ensureLoaded(chatId)) {
+      this.opts.logger.warn({ chatId }, 'wake: chat gone, dropping');
+      return;
     }
     // The wake file is already cleared by the time we get here (one-shot), so
     // this emit is what takes the bar down as the woken turn lands.
@@ -4055,7 +4056,7 @@ export class Daemon {
   /** The chat's browser, as its surfaces show it beside Watch and Stop (`patch.browser_view.status`). */
   private emitBrowserStatus(chatId: string): void {
     const st = this.browser.statusForChat(chatId);
-    this.emit({
+    this.events.emit({
       type: 'patch.browser_view.status',
       chatId,
       active: st.active,
@@ -4361,15 +4362,9 @@ export class Daemon {
    * memory; drops silently if the chat was deleted.
    */
   private async deliverWatch(chatId: string, message: string): Promise<void> {
-    if (!this.chatState.get(chatId)) {
-      const meta = this.opts.metaStore.read(chatId);
-      if (!meta) {
-        this.opts.logger.warn({ chatId }, 'watch: chat gone, dropping completion');
-        return;
-      }
-      this.chatState.hydrate([meta]);
-      this.hydratedFromDisk.add(chatId);
-      this.stampMissingPermissionMode(chatId);
+    if (!this.ensureLoaded(chatId)) {
+      this.opts.logger.warn({ chatId }, 'watch: chat gone, dropping completion');
+      return;
     }
     // A chat the user hid to wait for this event comes back when it happens,
     // whether or not the agent remembers to say so (spec/04 § Hidden).
@@ -4575,7 +4570,7 @@ export class Daemon {
       // at all (`model` stays `undefined` above rather than the resolved block).
       ...(model !== undefined ? { model } : {}),
     };
-    this.emit(spawned);
+    this.events.emit(spawned);
     // Emit initial chat.state so surfaces have full sidebar info immediately.
     this.emitState(chatId);
 
@@ -4940,7 +4935,7 @@ export class Daemon {
     for (const w of waiters ?? []) {
       w({ status: 'stopped', reply: 'The user spun this agent off into its own chat.' });
     }
-    this.emit({
+    this.events.emit({
       type: 'chat.spawned',
       chatId: id,
       hostId: this.opts.hostId,
@@ -5115,18 +5110,12 @@ export class Daemon {
    *  disk like `deliverWatch`/`deliverWake` do, dropping silently if the
    *  parent chat is gone. */
   private deliverToParent(parentChatId: string, message: string): void {
-    if (!this.chatState.get(parentChatId)) {
-      const meta = this.opts.metaStore.read(parentChatId);
-      if (!meta) {
-        this.opts.logger.warn(
-          { parentChatId },
-          'patch_delegate: parent chat gone, dropping delivery',
-        );
-        return;
-      }
-      this.chatState.hydrate([meta]);
-      this.hydratedFromDisk.add(parentChatId);
-      this.stampMissingPermissionMode(parentChatId);
+    if (!this.ensureLoaded(parentChatId)) {
+      this.opts.logger.warn(
+        { parentChatId },
+        'patch_delegate: parent chat gone, dropping delivery',
+      );
+      return;
     }
     void this.sendInput({
       chatId: parentChatId,
@@ -5193,9 +5182,9 @@ export class Daemon {
       ...(outOfCredit ? { outOfCredit } : {}),
       ...(userPaused ? { paused: true } : {}),
       ...(spunOffChatId !== undefined ? { spunOffChatId } : {}),
-      seq: this.bumpSeq(parentChatId),
+      seq: this.events.nextSeq(parentChatId),
     };
-    this.emit(ev);
+    this.events.emit(ev);
   }
 
   /**
@@ -5205,17 +5194,8 @@ export class Daemon {
    * (per spec/04 ## Resume).
    */
   async resumeChat(chatId: string): Promise<ChatState> {
-    let state = this.chatState.get(chatId);
-    if (!state) {
-      const meta = this.opts.metaStore.read(chatId);
-      if (!meta) throw new ChatNotFoundError(chatId);
-      this.chatState.hydrate([meta]);
-      // Lazy-hydrated from disk: its next query is a RESUME (F1).
-      this.hydratedFromDisk.add(chatId);
-      this.stampMissingPermissionMode(chatId);
-      state = this.chatState.get(chatId);
-      if (!state) throw new ChatNotFoundError(chatId);
-    }
+    const state = this.ensureLoaded(chatId);
+    if (!state) throw new ChatNotFoundError(chatId);
     // Opening/resuming an archived chat must NOT un-archive it (patch/todo.md:
     // "Archive should remove it from the home screen"). Merely viewing a chat
     // is not a signal to bring it back onto the home screen — it stays archived
@@ -5412,8 +5392,8 @@ export class Daemon {
     text: string,
     argued?: string,
   ): void {
-    const seq = this.bumpSeq(chatId);
-    this.emit({
+    const seq = this.events.nextSeq(chatId);
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
@@ -5435,7 +5415,7 @@ export class Daemon {
     const meta = this.opts.metaStore.read(chatId);
     if (!meta) return undefined;
     try {
-      const branchId = meta.activeBranchId ?? this.branchIdFor(chatId);
+      const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
       const lines: string[] = [];
       for (const { event } of readTrack(this.chatLog, chatId, meta, branchId, -1)) {
         const e = event as unknown as Record<string, unknown>;
@@ -5831,12 +5811,12 @@ export class Daemon {
   private announceArchiveStopped(chatId: string): void {
     const stopped = this.opts.metaStore.read(chatId)?.archiveStopped;
     if (!stopped || stopped.length === 0) return;
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: `Chat was archived · stopped: ${stopped.join(', ')}. No results will arrive from these.`,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     });
   }
@@ -5881,7 +5861,12 @@ export class Daemon {
       const key = this.branchKey(chatId, b.branchId);
       const queued = this.sideBranchQueues.get(key)?.splice(0) ?? [];
       for (const item of queued) {
-        this.emit({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'cancelled' });
+        this.events.emit({
+          type: 'chat.dequeued',
+          chatId,
+          localId: item.localId,
+          reason: 'cancelled',
+        });
       }
       this.stopBranch(chatId, b.branchId, 'other');
     }
@@ -5996,21 +5981,21 @@ export class Daemon {
   ): Promise<void> {
     this.continueFrom(chatId, handover.nextSeq);
     const at = this.opts.now();
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: `Home moved · ${handover.fromHostName} to ${handover.toHostName}`,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: at,
     });
     if (handover.folderReset !== undefined) {
-      this.emit({
+      this.events.emit({
         type: 'chat.message',
         chatId,
         role: 'system',
         content: `Folder back to the default · ${handover.folderReset} is on ${handover.fromHostName}`,
-        seq: this.bumpSeq(chatId),
+        seq: this.events.nextSeq(chatId),
         createdAt: at,
       });
     }
@@ -6109,13 +6094,13 @@ export class Daemon {
     // A chat restored from disk is otherwise held to resuming; with nothing to
     // resume its next turn is a first turn.
     this.hydratedFromDisk.delete(chatId);
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: `The model's memory of this chat ends here: ${why}. The next message starts a new session.`,
       sessionGone: true,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     });
   }
@@ -6137,12 +6122,12 @@ export class Daemon {
     if (this.sessionMessages(chatId, meta) < window) return '';
     const handoff = this.recordHandoff(chatId, carriedMessages(window));
     this.retireSession(chatId, handoff.carried);
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: `New session · the last ${carriedWords(handoff.carried)} carried over`,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     });
     this.opts.logger.info(
@@ -6172,7 +6157,7 @@ export class Daemon {
   ): Array<{ seq: number; role: 'user' | 'assistant'; content: string }> {
     const meta = this.opts.metaStore.read(chatId);
     if (!meta) return [];
-    const branchId = meta.activeBranchId ?? this.branchIdFor(chatId);
+    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
     return readTrack(this.chatLog, chatId, meta, branchId, -1).flatMap(({ event }) =>
       event.type === 'chat.message' &&
       (event.role === 'user' || event.role === 'assistant') &&
@@ -6264,12 +6249,12 @@ export class Daemon {
       return;
     }
     if (opts.carry === false) {
-      this.emit({
+      this.events.emit({
         type: 'chat.message',
         chatId,
         role: 'system',
         content: 'Cleared · new session',
-        seq: this.bumpSeq(chatId),
+        seq: this.events.nextSeq(chatId),
         createdAt: this.opts.now(),
       });
       this.retireSession(chatId);
@@ -6285,12 +6270,12 @@ export class Daemon {
     );
     // Boundary marker, same arrangement a compaction boundary uses — a system
     // chat.message, so it shows with the rest of the chat.
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: `Session rotated · the last ${carriedWords(handoff.carried)} carried over`,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     });
     this.retireSession(chatId, handoff.carried);
@@ -6317,7 +6302,7 @@ export class Daemon {
     if (chat.hostId === this.opts.hostId) {
       const meta = this.opts.metaStore.read(chat.chatId);
       if (!meta || !this.chatState.has(chat.chatId)) throw new ChatNotFoundError(chat.chatId);
-      const branchId = meta.activeBranchId ?? this.branchIdFor(chat.chatId);
+      const branchId = meta.activeBranchId ?? this.events.branchIdFor(chat.chatId);
       const track = readTrack(this.chatLog, chat.chatId, meta, branchId, -1);
       for (let i = track.length - 1; i >= 0; i--) {
         const event = track[i]!.event;
@@ -6409,12 +6394,12 @@ export class Daemon {
       const message = (err as Error).message;
       this.opts.logger.error({ runId: req.runId, err: message }, 'manager-finished: not delivered');
       // The server sends these chats again; the thread says why they are late.
-      this.emit({
+      this.events.emit({
         type: 'chat.message',
         chatId: SPECIAL_THREAD_IDS.manager,
         role: 'system',
         content: `Finished chats not delivered: ${message}`,
-        seq: this.bumpSeq(SPECIAL_THREAD_IDS.manager),
+        seq: this.events.nextSeq(SPECIAL_THREAD_IDS.manager),
         createdAt: this.opts.now(),
       });
       return { ...result(0, message), recorded: true };
@@ -7036,7 +7021,7 @@ export class Daemon {
     // been told (spec/04 § Snooze — until done). Sent after the state frame so
     // the server no longer sees the chat as snoozed.
     if (notifyWhy !== undefined) {
-      this.emit({
+      this.events.emit({
         type: 'notify',
         chatId,
         message: `${state.name ?? 'A snoozed chat'} is back: ${notifyWhy}`,
@@ -7113,7 +7098,8 @@ export class Daemon {
     const fromSeq = req.fromSeq ?? 0;
     const meta = this.opts.metaStore.read(req.chatId);
     if (!meta) throw new ChatNotFoundError(req.chatId);
-    const targetBranchId = req.branchId ?? meta.activeBranchId ?? this.branchIdFor(req.chatId);
+    const targetBranchId =
+      req.branchId ?? meta.activeBranchId ?? this.events.branchIdFor(req.chatId);
     const all = readTrack(
       this.chatLog,
       req.chatId,
@@ -7204,14 +7190,14 @@ export class Daemon {
     // A message for another branch runs on that branch's own pump.
     if (req.branchId !== undefined) {
       const meta = this.opts.metaStore.read(chatId);
-      if (req.branchId !== (meta?.activeBranchId ?? this.branchIdFor(chatId))) return false;
+      if (req.branchId !== (meta?.activeBranchId ?? this.events.branchIdFor(chatId))) return false;
     }
     // spec/02 § Questions are not approvals — a message sent while the agent's own
     // question is on screen IS the answer, and one sent while a browser hand-off
     // is open cancels the hand-off: cancel what the turn is parked on rather than
     // park behind it. Only a person's message does that: a wake, a job, a hook or
     // a goal resubmit says nothing about it.
-    const target = this.branchIdFor(chatId);
+    const target = this.events.branchIdFor(chatId);
     const activeBranchId = this.opts.metaStore.read(chatId)?.activeBranchId ?? target;
     const cancelled =
       req.origin !== 'machine' &&
@@ -7362,7 +7348,7 @@ export class Daemon {
     // keeps running through the single pump below, unchanged.
     if (req.branchId !== undefined) {
       const meta = this.opts.metaStore.read(req.chatId);
-      const activeBranchId = meta?.activeBranchId ?? this.branchIdFor(req.chatId);
+      const activeBranchId = meta?.activeBranchId ?? this.events.branchIdFor(req.chatId);
       if (req.branchId !== activeBranchId) {
         if (!meta?.branches?.some((b) => b.branchId === req.branchId)) {
           throw new Error(`sendInput: chat ${req.chatId} has no branch ${req.branchId}`);
@@ -7392,7 +7378,7 @@ export class Daemon {
       // (in the log or in what it owes) is a REDELIVERY: the surface's retry, a
       // reconnect flush, the server's re-send after a restart. Re-emit the ack so
       // the sender retires it, and never run it again.
-      this.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
+      this.events.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
       this.noteInputAccepted(req.chatId, req.localId);
       this.opts.logger.info(
         { chatId: req.chatId, localId: req.localId },
@@ -7432,7 +7418,7 @@ export class Daemon {
     // it idle between the acknowledgement and the turn starting.
     if (!this.pumping.has(req.chatId)) this.owed.accept(req.chatId);
     this.emitFacts(req.chatId);
-    this.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
+    this.events.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
     this.noteInputAccepted(req.chatId, req.localId);
 
     // patch/todo.md — "the status update for a chat is out of date as soon as
@@ -7583,7 +7569,7 @@ export class Daemon {
     // already returned via `sendToBranch`, above, which folds the same way).
     const sendBackReminder = this.consumeBranchSendBacks(
       req.chatId,
-      this.opts.metaStore.read(req.chatId)?.activeBranchId ?? this.branchIdFor(req.chatId),
+      this.opts.metaStore.read(req.chatId)?.activeBranchId ?? this.events.branchIdFor(req.chatId),
     );
     if (sendBackReminder !== '') {
       if (head !== null) head = sendBackReminder + head;
@@ -7919,16 +7905,22 @@ export class Daemon {
           chatId,
           role: 'user',
           content,
-          seq: this.bumpSeq(chatId),
+          seq: this.events.nextSeq(chatId),
           createdAt: this.opts.now(),
           localId,
           midTurn: true,
         },
       ]);
-      this.emit(hydrated as ChatMessageEvent);
+      this.events.emit(hydrated as ChatMessageEvent);
     }
     if (!drawn) {
-      this.emit({ type: 'chat.dequeued', chatId, localId, reason: 'running', delivered: true });
+      this.events.emit({
+        type: 'chat.dequeued',
+        chatId,
+        localId,
+        reason: 'running',
+        delivered: true,
+      });
     }
     if (req.origin !== 'machine') {
       this.drainHadUserTurn.add(chatId);
@@ -8260,7 +8252,7 @@ export class Daemon {
       { chatId, ...loop },
       'agent repeated the same failing tool call; stopping',
     );
-    this.emit({
+    this.events.emit({
       type: 'notify',
       chatId,
       message: `Stopped: the agent ran the same failing ${loop.tool} call ${loop.count} times (${loop.summary})`,
@@ -8388,7 +8380,7 @@ export class Daemon {
       seq: pending.seq,
       createdAt: ts,
     };
-    this.emit(ev);
+    this.events.emit(ev);
   }
 
   /**
@@ -8422,7 +8414,7 @@ export class Daemon {
       cause: end.cause,
       ...(end.stoppedBy !== undefined ? { stoppedBy: end.stoppedBy } : {}),
     };
-    this.emit(stopped);
+    this.events.emit(stopped);
   }
 
   // ---- Branching: a chat is a graph, not a line (spec/04 § Branching) -------
@@ -8482,7 +8474,7 @@ export class Daemon {
   }
 
   private emitBranches(chatId: string): void {
-    this.emit(this.branchesEvent(chatId));
+    this.events.emit(this.branchesEvent(chatId));
   }
 
   /**
@@ -8532,7 +8524,7 @@ export class Daemon {
     const state = this.chatState.get(req.chatId);
     if (!state) throw new ChatNotFoundError(req.chatId);
     if (!modelHasCapability(state.model, 'editAtMessage')) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId: req.chatId,
         error: {
@@ -8545,7 +8537,7 @@ export class Daemon {
       return;
     }
     if (req.message.trim().length === 0 && (req.attachments ?? []).length === 0) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId: req.chatId,
         error: {
@@ -8561,7 +8553,7 @@ export class Daemon {
 
     const point = req.forkPoint;
     if (!point) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId: req.chatId,
         error: {
@@ -8590,7 +8582,7 @@ export class Daemon {
       activeBranchId: branch.branchId,
       updatedAt: this.opts.now(),
     }));
-    this.branchIds.delete(req.chatId);
+    this.events.forgetBranch(req.chatId);
     this.emitBranches(req.chatId);
 
     // `state.sessionId` is still the PARENT's: that is exactly what the
@@ -8640,7 +8632,7 @@ export class Daemon {
     if (!state) throw new ChatNotFoundError(req.chatId);
 
     if (!modelHasCapability(state.model, 'branchAtTurn')) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId: req.chatId,
         error: {
@@ -8657,7 +8649,7 @@ export class Daemon {
     const fromBranchId = req.branchId ?? graph.activeBranchId;
     const fromBranch = graph.branches.find((b) => b.branchId === fromBranchId);
     if (!fromBranch) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId: req.chatId,
         error: { code: 'branch_not_found', message: `no branch ${fromBranchId}` },
@@ -8668,7 +8660,7 @@ export class Daemon {
 
     const point = req.forkPoint;
     if (!point) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId: req.chatId,
         error: {
@@ -8727,7 +8719,7 @@ export class Daemon {
     const graph = this.ensureBranches(chatId);
     const target = graph.branches.find((b) => b.branchId === branchId);
     if (!target || target.sessionId === undefined || target.sessionId.length === 0) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId,
         error: {
@@ -8744,7 +8736,7 @@ export class Daemon {
     // A running turn belongs to the CURRENT track; switching underneath it would
     // land its output on the wrong branch. Stop it first, explicitly.
     if (this.turnControl.isRunning(chatId)) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId,
         error: {
@@ -8762,7 +8754,7 @@ export class Daemon {
       sessionId: target.sessionId,
       updatedAt: this.opts.now(),
     }));
-    this.branchIds.delete(chatId);
+    this.events.forgetBranch(chatId);
     this.emitBranches(chatId);
     this.emitState(chatId);
   }
@@ -8849,8 +8841,8 @@ export class Daemon {
     owed?: boolean;
   }): number {
     if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
-    const seq = this.bumpSeq(req.chatId);
-    this.emit({
+    const seq = this.events.nextSeq(req.chatId);
+    this.events.emit({
       type: 'chat.message',
       chatId: req.chatId,
       role: req.role,
@@ -8883,7 +8875,7 @@ export class Daemon {
     createdAt: number;
   }): void {
     if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId: req.chatId,
       role: req.role,
@@ -8909,12 +8901,12 @@ export class Daemon {
   /** A quiet `[call]` line in the chat: the call summary, or a hand-off marker. */
   recordCallNote(chatId: string, line: string): void {
     if (!this.chatState.has(chatId)) throw new ChatNotFoundError(chatId);
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: `[call] ${line}`,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     });
   }
@@ -8926,7 +8918,7 @@ export class Daemon {
    */
   deliverVoiceResult(result: { chatId: string; message: string; deviceId?: string }): void {
     if (!this.chatState.has(result.chatId)) throw new ChatNotFoundError(result.chatId);
-    this.emit({ type: 'voice.result', ...result });
+    this.events.emit({ type: 'voice.result', ...result });
   }
 
   /**
@@ -8936,7 +8928,11 @@ export class Daemon {
    */
   recordVoiceHandoff(handoff: Omit<ChatVoiceHandoffEvent, 'type' | 'seq' | 'branchId'>): void {
     if (!this.chatState.has(handoff.chatId)) throw new ChatNotFoundError(handoff.chatId);
-    this.emit({ type: 'chat.voice_handoff', ...handoff, seq: this.bumpSeq(handoff.chatId) });
+    this.events.emit({
+      type: 'chat.voice_handoff',
+      ...handoff,
+      seq: this.events.nextSeq(handoff.chatId),
+    });
   }
 
   /**
@@ -8952,14 +8948,14 @@ export class Daemon {
     startedAt: number;
   }): void {
     if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
-    this.emit({
+    this.events.emit({
       type: 'chat.tool_call',
       chatId: req.chatId,
       tool: req.tool,
       args: req.args,
       callId: req.callId,
       startedAt: req.startedAt,
-      seq: this.bumpSeq(req.chatId),
+      seq: this.events.nextSeq(req.chatId),
     });
   }
 
@@ -8971,14 +8967,14 @@ export class Daemon {
     isError: boolean;
   }): void {
     if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
-    this.emit({
+    this.events.emit({
       type: 'chat.tool_result',
       chatId: req.chatId,
       tool: req.tool,
       callId: req.callId,
       result: req.result,
       ...(req.isError ? { isError: true } : {}),
-      seq: this.bumpSeq(req.chatId),
+      seq: this.events.nextSeq(req.chatId),
     });
   }
 
@@ -9006,7 +9002,7 @@ export class Daemon {
     if (!state) throw new ChatNotFoundError(chatId);
     const meta = this.opts.metaStore.read(chatId);
     if (!meta) throw new ChatNotFoundError(chatId);
-    const branchId = meta.activeBranchId ?? this.branchIdFor(chatId);
+    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
     const all = readTrack(this.chatLog, chatId, meta, branchId, -1).map(
       (e) => e.event as WireEvent,
     );
@@ -9053,7 +9049,7 @@ export class Daemon {
     if (!state) throw new ChatNotFoundError(chatId);
     const meta = this.opts.metaStore.read(chatId);
     if (!meta) throw new ChatNotFoundError(chatId);
-    const branchId = meta.activeBranchId ?? this.branchIdFor(chatId);
+    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
     // Read only the tail of the log: a window of the latest seqs, widened until it
     // holds `recent` messages or reaches the start of the chat.
     const high = this.chatLog.recordedHighWater(chatId);
@@ -9103,7 +9099,7 @@ export class Daemon {
   lastAgentMessage(chatId: string): { text: string; at: number } | null {
     const meta = this.opts.metaStore.read(chatId);
     if (!meta || !this.chatState.has(chatId)) throw new ChatNotFoundError(chatId);
-    const branchId = meta.activeBranchId ?? this.branchIdFor(chatId);
+    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
     const all = readTrack(this.chatLog, chatId, meta, branchId, -1);
     for (let i = all.length - 1; i >= 0; i--) {
       const e = all[i]!.event as WireEvent;
@@ -9139,7 +9135,7 @@ export class Daemon {
       ),
     ];
     if (terms.length === 0) return 'Give a few key words to look for.';
-    const branchId = meta.activeBranchId ?? this.branchIdFor(chatId);
+    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
     const hits: Array<{ seq: number; role: string; text: string; score: number }> = [];
     for (const rec of readTrack(this.chatLog, chatId, meta, branchId, -1)) {
       const e = rec.event as WireEvent;
@@ -9230,13 +9226,13 @@ export class Daemon {
     if (!branch) {
       throw new Error(`sendToBranch: chat ${req.chatId} has no branch ${req.branchId}`);
     }
-    this.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
+    this.events.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
     const key = this.branchKey(req.chatId, req.branchId);
     if (this.sideBranchRunning.has(key)) {
       const queue = this.sideBranchQueues.get(key) ?? [];
       queue.push({ message: req.message, localId: req.localId });
       this.sideBranchQueues.set(key, queue);
-      this.emit({
+      this.events.emit({
         type: 'chat.queued',
         chatId: req.chatId,
         localId: req.localId,
@@ -9268,7 +9264,12 @@ export class Daemon {
       for (;;) {
         const next = this.sideBranchQueues.get(key)?.shift();
         if (!next) break;
-        this.emit({ type: 'chat.dequeued', chatId, localId: next.localId, reason: 'running' });
+        this.events.emit({
+          type: 'chat.dequeued',
+          chatId,
+          localId: next.localId,
+          reason: 'running',
+        });
         await this.runBranchQuery(chatId, branchId, next.message, next.localId);
       }
     } finally {
@@ -9333,7 +9334,7 @@ export class Daemon {
     const model = this.chatState.get(chatId)?.model ?? this.opts.metaStore.read(chatId)?.model;
     if (modelHasCapability(model, capability)) return false;
     const refused = new CapabilityUnsupportedError(chatId, capability);
-    this.emit({
+    this.events.emit({
       type: 'chat.error',
       chatId,
       error: { code: refused.code, message: refused.message },
@@ -9392,7 +9393,7 @@ export class Daemon {
     }
     if (!oauth.ok) {
       this.turnControl.abandon(chatId, branchId);
-      this.emit({
+      this.events.emit({
         type: 'host.unauthenticated',
         hostId: this.opts.hostId,
         backendId: harnessTraitsForModel(state.model).backendId,
@@ -9407,7 +9408,7 @@ export class Daemon {
     const composedPrompt = reminder + prompt;
     const userContent = persistedUserContent(composedPrompt) ?? '';
     this.emitNotes(chatId, extractNotes(composedPrompt));
-    const userSeq = this.bumpSeq(chatId);
+    const userSeq = this.events.nextSeq(chatId);
     const userEvent: ChatMessageEvent = {
       type: 'chat.message',
       chatId,
@@ -9554,7 +9555,7 @@ export class Daemon {
     }
     this.emitState(chatId);
     try {
-      this.mirrorSeqToMeta(chatId);
+      this.events.mirrorSeq(chatId);
     } catch (err) {
       this.opts.logger.error(
         { chatId, branchId, err },
@@ -9618,7 +9619,7 @@ export class Daemon {
             tool: env.tool.name,
             args: env.tool.args,
             callId: env.tool.callId,
-            seq: this.bumpSeq(chatId),
+            seq: this.events.nextSeq(chatId),
             startedAt: Date.now(),
           });
         }
@@ -9632,7 +9633,7 @@ export class Daemon {
             callId: env.toolResult.callId,
             result: env.toolResult.result,
             ...(env.toolResult.isError !== undefined ? { isError: env.toolResult.isError } : {}),
-            seq: this.bumpSeq(chatId),
+            seq: this.events.nextSeq(chatId),
           });
         }
         break;
@@ -9642,7 +9643,7 @@ export class Daemon {
         if (env.content) {
           if (env.type === 'assistant')
             this.sideBranchLastAssistantText.set(lastTextKey, env.content);
-          const seq = this.bumpSeq(chatId);
+          const seq = this.events.nextSeq(chatId);
           const msgEvent: ChatMessageEvent = {
             type: 'chat.message',
             chatId,
@@ -9714,7 +9715,7 @@ export class Daemon {
     const meta = this.opts.metaStore.read(chatId);
     const branch = meta?.branches?.find((b) => b.branchId === branchId);
     if (!branch) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'branch_not_found', message: `chat ${chatId} has no branch ${branchId}` },
@@ -9746,10 +9747,10 @@ export class Daemon {
         chatId,
         label: note.label,
         text: note.text,
-        seq: this.bumpSeq(chatId),
+        seq: this.events.nextSeq(chatId),
         createdAt: this.opts.now(),
       };
-      this.emit(ev);
+      this.events.emit(ev);
     }
   }
 
@@ -9904,7 +9905,7 @@ export class Daemon {
     owed.push({ fromBranchId: branchId, fromBranchName, summary, at: this.opts.now() });
     this.pendingBranchSendBacks.set(parentKey, owed);
 
-    const seq = this.bumpSeq(chatId);
+    const seq = this.events.nextSeq(chatId);
     const row: ChatMessageEvent = {
       type: 'chat.message',
       chatId,
@@ -9927,7 +9928,7 @@ export class Daemon {
     // live view. A parent that is itself a side branch gets the row on its
     // own track's next replay, same as the rest of its content (§ Parallel
     // branches, above).
-    if (parentBranchId === (meta?.activeBranchId ?? parentBranchId)) this.emit(row);
+    if (parentBranchId === (meta?.activeBranchId ?? parentBranchId)) this.events.emit(row);
     return { ok: true };
   }
 
@@ -10271,7 +10272,7 @@ export class Daemon {
     // continue (spec/02 § Provider adapters): say so, never run it elsewhere.
     const retired = retiredModelNotice(state.model);
     if (retired) {
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'model_retired', message: retired.message },
@@ -10353,7 +10354,7 @@ export class Daemon {
     if (fork) this.forkWaiting.delete(chatId);
     if (!fork) {
       const activeBranch = this.opts.metaStore.read(chatId)?.activeBranchId;
-      const writingTo = this.branchIdFor(chatId);
+      const writingTo = this.events.branchIdFor(chatId);
       const forkQueued = this.forkWaiting.has(chatId);
       const meta = this.opts.metaStore.read(chatId);
       const activeEntry = meta?.branches?.find((b) => b.branchId === activeBranch);
@@ -10574,7 +10575,7 @@ export class Daemon {
       this.turnControl.abandon(chatId);
       this.opts.logger.warn({ chatId, reason: oauth.reason }, 'runQuery refused');
       const refusal = { code: oauth.code, message: oauth.reason };
-      this.emit({ type: 'chat.error', chatId, error: refusal, seq: OUT_OF_BAND_SEQ });
+      this.events.emit({ type: 'chat.error', chatId, error: refusal, seq: OUT_OF_BAND_SEQ });
       this.recordRefusedTurn(chatId, refusal);
       this.refused.set(chatId, refusal);
       this.chatState.setActivity(chatId, 'idle');
@@ -10583,7 +10584,7 @@ export class Daemon {
     }
     if (!oauth.ok) {
       this.turnControl.abandon(chatId);
-      this.emit({
+      this.events.emit({
         type: 'host.unauthenticated',
         hostId: this.opts.hostId,
         backendId: harnessTraitsForModel(state.model).backendId,
@@ -10598,7 +10599,7 @@ export class Daemon {
       // itself simply vanished: the message sat there with no reply and no
       // reason, which reads as the app being broken rather than as a credential
       // that needs renewing. A refused turn is an outcome, not a non-event.
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId,
         error: {
@@ -10775,25 +10776,25 @@ export class Daemon {
     // (a stop, an interruption) overrides it when the turn settles.
     let naturalEnd: 'completed' | 'failed' | 'cut-off' = 'failed';
     let turnError: { code: ChatErrorCode; message: string } | undefined;
-    this.branchIds.delete(chatId);
+    this.events.forgetBranch(chatId);
     // This turn opens a new track (fork/side thread): it is that track's OWN
     // inaugural turn, so it belongs to `activeBranchId` directly — `forkChat`/
     // `sideChat` already made it active — never to `branchIdFor`'s
     // session-matching fallback, which would find the PARENT's branch instead
     // (the new branch has no session of its own yet; the parent's still does,
     // since this turn resumes the parent's session under the hood).
-    this.turnBranches.set(
+    this.events.pinTurnBranch(
       chatId,
       fork
         ? (this.opts.metaStore.read(chatId)?.activeBranchId ?? `${chatId}-b0`)
-        : this.branchIdFor(chatId),
+        : this.events.branchIdFor(chatId),
     );
     if (fork) this.runningForks.set(chatId, fork);
     this.chatLog.beginTurn(chatId, turnId);
     this.turnControl.bindTurn(chatId, turnId);
     try {
       if (carriedTurn === undefined)
-        this.logRecord(chatId, {
+        this.events.record(chatId, {
           k: 'turn.start',
           harness: this.harnessOf(chatId),
           model: state.model ?? null,
@@ -10856,7 +10857,7 @@ export class Daemon {
         chatId,
         role: 'user',
         content: userContent,
-        seq: this.bumpSeq(chatId),
+        seq: this.events.nextSeq(chatId),
         createdAt: this.opts.now(),
         // Echo the surface's id so it reconciles its optimistic bubble with
         // this persisted copy instead of rendering the turn twice.
@@ -10883,15 +10884,15 @@ export class Daemon {
       userMessageSeq = raw.seq;
       const [hydrated] = this.hydrateReplayAttachments(chatId, [raw]);
       // The message is recorded under the id the provider will keep it under.
-      if (turnIds) this.envelopeRefs.set(chatId, turnIds.ref);
+      if (turnIds) this.events.setEnvelopeRef(chatId, turnIds.ref);
       try {
-        this.emit(hydrated as ChatMessageEvent);
+        this.events.emit(hydrated as ChatMessageEvent);
       } catch (err) {
         if (!(err instanceof HistoryWriteError)) throw err;
         this.abandonTurnOnHistoryFailure(chatId, err);
         return false;
       } finally {
-        if (turnIds) this.envelopeRefs.delete(chatId);
+        if (turnIds) this.events.clearEnvelopeRef(chatId);
       }
       if (retryOfSeq === undefined) {
         // FIRST attempt: the turn now HAS a bubble, so from here on it can be
@@ -11061,14 +11062,14 @@ export class Daemon {
               { chatId, localId: waiting.localId, err: message },
               'a message pulled from the server queue could not be taken',
             );
-            this.emit({
+            this.events.emit({
               type: 'chat.error',
               chatId,
               error: {
                 code: 'sdk_error',
                 message: `A queued message was not delivered: ${message}`,
               },
-              seq: this.bumpSeq(chatId),
+              seq: this.events.nextSeq(chatId),
               rejectedLocalId: waiting.localId,
             });
           }
@@ -11254,7 +11255,8 @@ export class Daemon {
         // before the stop below: a failed append aborts the turn itself, and
         // that abort is not the user's.
         const historyFailure =
-          this.historyFailures.get(chatId) ?? (err instanceof HistoryWriteError ? err : undefined);
+          this.events.historyFailure(chatId) ??
+          (err instanceof HistoryWriteError ? err : undefined);
         if (historyFailure) {
           turnError = { code: 'history_write_failed', message: historyFailure.message };
           this.reportHistoryFailure(chatId, historyFailure, userMessageSeq);
@@ -11509,11 +11511,11 @@ export class Daemon {
             // empty with only the banner to say why (18 Nov 2026). A short
             // wait stays quiet — the transcript's pause bubble covers it.
             if (resumeAt === undefined || resumeAt - now > LONG_CREDIT_WAIT_MS) {
-              this.emit({
+              this.events.emit({
                 type: 'chat.error',
                 chatId,
                 error: { code: 'sdk_error', message: reportedMsg },
-                seq: this.bumpSeq(chatId),
+                seq: this.events.nextSeq(chatId),
                 ...(userMessageSeq !== undefined ? { causeSeq: userMessageSeq } : {}),
               });
             }
@@ -11577,14 +11579,14 @@ export class Daemon {
         // stop — the fix is a mode change, a CLI update, or a model change, all
         // of which are a person's decision.
         if (err instanceof PermissionModeDowngradedError) {
-          const seq = this.bumpSeq(chatId);
+          const seq = this.events.nextSeq(chatId);
           const detail = {
             code: 'permission_mode_downgraded' as const,
             message: errMsg,
             at: this.opts.now(),
           };
           turnError = { code: detail.code, message: errMsg };
-          this.emit({
+          this.events.emit({
             type: 'chat.error',
             chatId,
             error: { code: detail.code, message: errMsg },
@@ -11718,7 +11720,7 @@ export class Daemon {
           this.scheduleSdkRetry(chatId, prompt, errMsg, turnAnchorSeq);
         }
         turnError = { code, message: reportedMsg };
-        const seq = this.bumpSeq(chatId);
+        const seq = this.events.nextSeq(chatId);
         const errorEvent: ChatErrorEvent = {
           type: 'chat.error',
           chatId,
@@ -11757,7 +11759,7 @@ export class Daemon {
         this.emitState(chatId);
         // After the state frame, so the server never sees a failure it has not
         // yet been told is being retried.
-        this.emit(errorEvent);
+        this.events.emit(errorEvent);
         this.opts.logger.error({ chatId, err, code }, 'SDK run errored');
         // Everything above reports the failure; this retries it. A turn should
         // only die for a reason someone chose - the user stopped it, the
@@ -12478,8 +12480,8 @@ export class Daemon {
       lastGoal: state.lastGoal,
       updatedAt: now,
     }));
-    const seq = this.bumpSeq(chatId);
-    this.emit({
+    const seq = this.events.nextSeq(chatId);
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
@@ -12543,7 +12545,7 @@ export class Daemon {
     this.hookToolTally.delete(chatId);
     const checkId = randomUUID();
     state.pendingAgentResponseCheckId = checkId;
-    this.emit({
+    this.events.emit({
       type: 'hook.agent_response_check_request',
       hostId: this.opts.hostId,
       chatId,
@@ -12672,11 +12674,11 @@ export class Daemon {
       );
       return;
     }
-    this.emit({
+    this.events.emit({
       type: 'chat.error',
       chatId,
       error: { code: 'held_message_expired', message: heldMessageExpiredText(hostName, text) },
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
     });
   }
 
@@ -12686,13 +12688,13 @@ export class Daemon {
       this.opts.logger.warn({ chatId }, 'host offline span for a chat this host does not have');
       return;
     }
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: '',
       hostOffline: { hostName, from, to },
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     });
   }
@@ -12713,17 +12715,17 @@ export class Daemon {
   ): void {
     const traits = harnessTraitsForModel(this.chatState.get(chatId)?.model);
     const rejection = traits.credentialRejection!;
-    this.emit({
+    this.events.emit({
       type: 'host.unauthenticated',
       hostId: this.opts.hostId,
       backendId: traits.backendId,
       reason: rejection.reason(rawMessage),
     });
-    this.emit({
+    this.events.emit({
       type: 'chat.error',
       chatId,
       error: { code: rejection.code, message: rejection.message(this.opts.hostId) },
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       ...(userMessageSeq !== undefined ? { causeSeq: userMessageSeq } : {}),
     });
     this.opts.logger.error(
@@ -12763,7 +12765,7 @@ export class Daemon {
     // envelope produces (`logEmitted`), and only for as long as it is handled.
     const sessionForRef = env.sessionId ?? this.chatState.get(chatId)?.sessionId;
     if (env.nativeId !== undefined && sessionForRef) {
-      this.envelopeRefs.set(chatId, {
+      this.events.setEnvelopeRef(chatId, {
         harness: this.harnessOf(chatId),
         sessionId: sessionForRef,
         id: env.nativeId,
@@ -12772,7 +12774,7 @@ export class Daemon {
     try {
       this.handleEnvelopeInner(chatId, env, userMessageSeq);
     } finally {
-      this.envelopeRefs.delete(chatId);
+      this.events.clearEnvelopeRef(chatId);
     }
     this.noteContext(chatId, env);
   }
@@ -12871,12 +12873,12 @@ export class Daemon {
     );
     // Not pushed onto chat state: that list is the conversation as the agent
     // had it, and this line is not part of it.
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: text,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
       synthetic: true,
     });
@@ -12891,7 +12893,7 @@ export class Daemon {
         // (/clear, /compact).
         const fork = this.runningForks.get(chatId);
         const previous = cur.sessionId;
-        this.logRecord(
+        this.events.record(
           chatId,
           {
             k: 'session',
@@ -12984,8 +12986,8 @@ export class Daemon {
 
     // The model's thinking goes to the history log only; nothing renders it.
     if (env.thinking !== undefined) {
-      const ref = this.envelopeRefs.get(chatId);
-      this.logRecord(
+      const ref = this.events.envelopeRef(chatId);
+      this.events.record(
         chatId,
         { k: 'thinking', text: env.thinking },
         ref !== undefined ? { nativeRef: ref } : {},
@@ -13004,11 +13006,11 @@ export class Daemon {
         if (!env.content || env.content.length === 0) return;
         let pending = this.pendingDelta.get(chatId);
         if (!pending) {
-          pending = { seq: this.bumpSeq(chatId), text: '' };
+          pending = { seq: this.events.nextSeq(chatId), text: '' };
           this.pendingDelta.set(chatId, pending);
           // The reply's record lands only when it finalises; hold its seq in
           // the history log now, so a restart mid-stream never reuses it.
-          this.logRecord(chatId, { k: 'seq.reserve' }, { seq: pending.seq });
+          this.events.record(chatId, { k: 'seq.reserve' }, { seq: pending.seq });
         }
         pending.text += env.content;
         const ev: ChatMessageDeltaEvent = {
@@ -13017,7 +13019,7 @@ export class Daemon {
           messageSeq: pending.seq,
           delta: env.content,
         };
-        this.emit(ev);
+        this.events.emit(ev);
         return;
       }
       case 'assistant':
@@ -13060,7 +13062,7 @@ export class Daemon {
         // durable `chat.message` would land after the deltas at a higher seq
         // and the surface would render the reply twice.
         const pending = env.type === 'assistant' ? this.pendingDelta.get(chatId) : undefined;
-        const seq = pending ? pending.seq : this.bumpSeq(chatId);
+        const seq = pending ? pending.seq : this.events.nextSeq(chatId);
         if (pending) this.pendingDelta.delete(chatId);
         const role = env.type === 'system' ? 'system' : env.type;
         const ts = this.opts.now();
@@ -13076,12 +13078,12 @@ export class Daemon {
           ...(env.compaction ? { compaction: env.compaction } : {}),
         };
         this.chatState.pushMessage(chatId, { role, content: env.content, seq, ts });
-        this.emit(ev);
+        this.events.emit(ev);
         return;
       }
       case 'tool_use': {
         if (!env.tool) return;
-        const seq = this.bumpSeq(chatId);
+        const seq = this.events.nextSeq(chatId);
         const ev: ChatToolCallEvent = {
           type: 'chat.tool_call',
           chatId,
@@ -13091,7 +13093,7 @@ export class Daemon {
           seq,
           startedAt: Date.now(),
         };
-        this.emit(ev);
+        this.events.emit(ev);
         this.goalToolArgs.set(`${chatId}:${env.tool.callId}`, clip(textOf(env.tool.args), 160));
         const inFlight = this.toolsInFlight.get(chatId) ?? new Map<string, number>();
         inFlight.set(env.tool.callId, this.opts.now());
@@ -13160,9 +13162,9 @@ export class Daemon {
         const changedPath = this.pendingEditToolCalls.get(pendingKey);
         this.pendingEditToolCalls.delete(pendingKey);
         if (changedPath !== undefined && !env.toolResult.isError) {
-          this.emit({ type: 'patch.file_changed', chatId, path: changedPath });
+          this.events.emit({ type: 'patch.file_changed', chatId, path: changedPath });
         }
-        const seq = this.bumpSeq(chatId);
+        const seq = this.events.nextSeq(chatId);
         const ev: ChatToolResultEvent = {
           type: 'chat.tool_result',
           chatId,
@@ -13182,7 +13184,7 @@ export class Daemon {
           ...(env.toolResult.isError !== undefined ? { isError: env.toolResult.isError } : {}),
           seq,
         };
-        this.emit(ev);
+        this.events.emit(ev);
         const loop = this.repeatFailures.onToolResult(
           chatId,
           env.toolResult.callId,
@@ -13251,7 +13253,7 @@ export class Daemon {
           this.emitCredentialRejected(chatId, message, userMessageSeq);
           return;
         }
-        const seq = this.bumpSeq(chatId);
+        const seq = this.events.nextSeq(chatId);
         const ev: ChatErrorEvent = {
           type: 'chat.error',
           chatId,
@@ -13261,7 +13263,7 @@ export class Daemon {
           // (spec/12) instead of a standalone error row.
           ...(userMessageSeq !== undefined ? { causeSeq: userMessageSeq } : {}),
         };
-        this.emit(ev);
+        this.events.emit(ev);
         return;
       }
       case 'permission':
@@ -13297,7 +13299,7 @@ export class Daemon {
         // (chatStore.ts upserts on `providerType`) — the host just emits
         // every occurrence, live, exactly like every other wire event.
         if (!env.providerContext) return;
-        const seq = this.bumpSeq(chatId);
+        const seq = this.events.nextSeq(chatId);
         const ev: ChatProviderContextEvent = {
           type: 'chat.provider_context',
           chatId,
@@ -13306,7 +13308,7 @@ export class Daemon {
           text: env.providerContext.text,
           seq,
         };
-        this.emit(ev);
+        this.events.emit(ev);
         return;
       }
     }
@@ -13332,10 +13334,10 @@ export class Daemon {
     branchId?: string,
   ): void {
     if (env.permission) {
-      const resolvedBranchId = branchId ?? this.branchIdFor(chatId);
+      const resolvedBranchId = branchId ?? this.events.branchIdFor(chatId);
       const isActiveBranch =
         resolvedBranchId === (this.opts.metaStore.read(chatId)?.activeBranchId ?? resolvedBranchId);
-      const seq = this.bumpSeq(chatId);
+      const seq = this.events.nextSeq(chatId);
       // Group 20: when the tool is a file edit, compute proposedDiff +
       // remember the absolute file path so the file browser can mark it
       // dirty. NO FALLBACK: if args are malformed the request still
@@ -13393,7 +13395,7 @@ export class Daemon {
       // permission card while it is pending. Keyed like
       // `pendingPermissions` so resolution clears both.
       this.holdPermission(ev);
-      this.emit(ev);
+      this.events.emit(ev);
       // spec/04 § Branching — a side branch's own question does not flip the
       // ACTIVE branch's activity (it may still be running fine); it only
       // raises the chat's AGGREGATE status (`aggregateActivity`, read by
@@ -13440,13 +13442,13 @@ export class Daemon {
     const mirrored: ChatPermissionRequestEvent = {
       ...ev,
       chatId: parentChatId,
-      seq: this.bumpSeq(parentChatId),
+      seq: this.events.nextSeq(parentChatId),
       request: {
         ...ev.request,
         description: `(from subagent "${subagent.label}") ${ev.request.description ?? ev.request.tool}`,
       },
     };
-    this.emit(mirrored);
+    this.events.emit(mirrored);
     this.chatState.setActivity(parentChatId, 'awaiting-permission');
     this.unarchiveForPermission(parentChatId);
     this.emitState(parentChatId);
@@ -13472,7 +13474,7 @@ export class Daemon {
       approve,
       decision,
     };
-    this.emit(ev);
+    this.events.emit(ev);
     const parentRunning = this.turnControl.isRunning(parentChatId);
     this.chatState.setActivity(parentChatId, parentRunning ? 'running' : 'idle');
     this.emitState(parentChatId);
@@ -13810,12 +13812,12 @@ export class Daemon {
       }, windowMs);
     // A pending request must never hold the process open on its own.
     gate.expiry?.unref?.();
-    this.emit({
+    this.events.emit({
       type: 'chat.permission_expiry_update',
       chatId,
       requestId: ev.requestId,
       expiry,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
     });
   }
 
@@ -14064,11 +14066,11 @@ export class Daemon {
             { chatId: pendingChatId, requestId: ev.requestId, tool: pendingEv.request.tool },
             `permission_response rejected: ${editError.message}`,
           );
-          this.emit({
+          this.events.emit({
             type: 'chat.error',
             chatId: pendingChatId,
             error: { code: 'invalid_frame', message: editError.message },
-            seq: this.bumpSeq(pendingChatId),
+            seq: this.events.nextSeq(pendingChatId),
           });
         }
         // spec/07 ## Permission prompts during voice: echo the resolution to
@@ -14083,7 +14085,7 @@ export class Daemon {
         // resolution (a second tab, a reconnect, the voice path itself) has no
         // way to show what was actually picked (spec/14 § Main chat panel —
         // Question prompts).
-        this.emit({
+        this.events.emit({
           type: 'chat.permission_response',
           chatId: pendingChatId,
           requestId: ev.requestId,
@@ -14122,9 +14124,9 @@ export class Daemon {
       // was a redelivery, otherwise report that nothing took the answer.
       const settled = this.settledPermissionEchoes.get(ev.requestId);
       if (settled) {
-        this.emit(settled);
+        this.events.emit(settled);
       } else if (ev.chatId) {
-        this.emit({
+        this.events.emit({
           type: 'chat.permission_response',
           chatId: ev.chatId,
           requestId: ev.requestId,
@@ -14171,7 +14173,7 @@ export class Daemon {
       // trigger, which emits the request with no real tool execution behind
       // it), so nothing else will ever produce a transcript entry for the
       // user's edit. Emit one as a paper-trail record of what was approved.
-      const seq = this.bumpSeq(pending.chatId);
+      const seq = this.events.nextSeq(pending.chatId);
       const callEv: ChatToolCallEvent = {
         type: 'chat.tool_call',
         chatId: pending.chatId,
@@ -14180,7 +14182,7 @@ export class Daemon {
         callId: `edited-${pending.requestId}`,
         seq,
       };
-      this.emit(callEv);
+      this.events.emit(callEv);
     }
     // Clear after handling — finished.
     this.pendingPermissions.delete(key);
@@ -14198,7 +14200,7 @@ export class Daemon {
     // spec/07: echo the resolution to surfaces (see the pendingPermissionEvents
     // branch above) so a spoken yes/no — or any non-initiating surface — sees
     // the inline card settle to approved/denied, not just the activity change.
-    this.emit({
+    this.events.emit({
       type: 'chat.permission_response',
       chatId: pending.chatId,
       requestId: ev.requestId,
@@ -14229,7 +14231,7 @@ export class Daemon {
     by: PermissionDecisionBy | undefined,
     editedInput: Record<string, unknown> | undefined,
   ): void {
-    this.logRecord(
+    this.events.record(
       chatId,
       {
         k: 'permission.decision',
@@ -14272,7 +14274,7 @@ export class Daemon {
       return undefined;
     }
     const requestId = `diag-perm-${this.opts.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const seq = this.bumpSeq(chatId);
+    const seq = this.events.nextSeq(chatId);
     const ev: ChatPermissionRequestEvent = {
       type: 'chat.permission_request',
       chatId,
@@ -14281,7 +14283,7 @@ export class Daemon {
       seq,
     };
     this.holdPermission(ev);
-    this.emit(ev);
+    this.events.emit(ev);
     this.chatState.setActivity(chatId, 'awaiting-permission');
     this.emitState(chatId);
     return requestId;
@@ -14509,7 +14511,7 @@ export class Daemon {
       const rel = this.relativeToChatFolder(state.chatId, absPath);
       if (rel === null) continue;
       this.invalidateFileListCaches(realpathSync(pathResolve(state.folder)));
-      this.emit({ type: 'patch.file_changed', chatId: state.chatId, path: rel });
+      this.events.emit({ type: 'patch.file_changed', chatId: state.chatId, path: rel });
     }
   }
 
@@ -14517,7 +14519,7 @@ export class Daemon {
     const state = this.chatState.get(chatId);
     if (!state) {
       // No bumpSeq path for an unknown chat — emit an out-of-band chat.error.
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'chat_not_found', message: `chat not found: ${chatId}` },
@@ -14533,8 +14535,8 @@ export class Daemon {
     // rather than silently rebasing it onto the chat folder (which would write
     // to the wrong nested location). NO FALLBACK.
     if (relPath.startsWith('/')) {
-      const seq = this.bumpSeq(chatId);
-      this.emit({
+      const seq = this.events.nextSeq(chatId);
+      this.events.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'file_write_rejected', message: 'path must be relative to the chat folder' },
@@ -14546,8 +14548,8 @@ export class Daemon {
     const rel = relPath;
     const target = pathResolve(join(root, rel));
     if ((target !== root && !target.startsWith(root + sep)) || escapesViaSymlink(root, target)) {
-      const seq = this.bumpSeq(chatId);
-      this.emit({
+      const seq = this.events.nextSeq(chatId);
+      this.events.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'file_write_rejected', message: 'path escapes chat folder' },
@@ -14607,7 +14609,7 @@ export class Daemon {
       // spec/14 § File browser — live updates: every surface watching this
       // chat (not just the one that made the edit) needs to know its cached
       // copy of `rel` just went stale.
-      this.emit({ type: 'patch.file_changed', chatId, path: rel });
+      this.events.emit({ type: 'patch.file_changed', chatId, path: rel });
       // spec/14 § Document editor — history: every REAL content change is a
       // version, whoever made it. A save back to exactly what it was is not
       // one — same "nothing actually changed" rule `consumeDocumentDiffs`
@@ -14616,10 +14618,10 @@ export class Daemon {
         this.recordDocVersion(target, content, 'user');
       }
     } catch (err) {
-      const seq = this.bumpSeq(chatId);
+      const seq = this.events.nextSeq(chatId);
       /* v8 ignore next -- defensive only: every throw in the try block above comes from node:fs, which always throws a proper Error (NodeJS.ErrnoException); the non-Error branch is unreachable in practice. */
       const message = err instanceof Error ? err.message : String(err);
-      this.emit({
+      this.events.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'file_write_rejected', message },
@@ -14671,7 +14673,7 @@ export class Daemon {
       // `patch.file_changed`, and additionally the file-content query when the
       // path matches — see `ws.ts`'s dispatch + `EditorRail.tsx`'s
       // `BrowsePanel` invalidation effect).
-      this.emit({ type: 'patch.file_changed', chatId: args.chatId, path: landed });
+      this.events.emit({ type: 'patch.file_changed', chatId: args.chatId, path: landed });
       return { ok: true, path: landed };
     } catch (err) {
       const rejection = asFileOpRejection(err);
@@ -15041,7 +15043,7 @@ export class Daemon {
       const relOut = `${stem}.docx`;
       this.writeBinaryFileSync(join(baseDir, basename(relOut)), result.buffer);
       this.invalidateFileListCaches(root);
-      this.emit({ type: 'patch.file_changed', chatId, path: relOut });
+      this.events.emit({ type: 'patch.file_changed', chatId, path: relOut });
       return {
         ok: true,
         value: {
@@ -15069,7 +15071,7 @@ export class Daemon {
     const relOut = `${stem}.pdf`;
     this.writeBinaryFileSync(join(baseDir, basename(relOut)), buffer);
     this.invalidateFileListCaches(root);
-    this.emit({ type: 'patch.file_changed', chatId, path: relOut });
+    this.events.emit({ type: 'patch.file_changed', chatId, path: relOut });
     return {
       ok: true,
       value: { path: relOut, mimeType: 'application/pdf', buffer, warnings: [] },
@@ -15167,14 +15169,14 @@ export class Daemon {
    */
   private failPreflight(chatId: string, code: ChatErrorCode, message: string): void {
     this.recordRefusedTurn(chatId, { code, message });
-    const seq = this.bumpSeq(chatId);
+    const seq = this.events.nextSeq(chatId);
     const errorEvent: ChatErrorEvent = {
       type: 'chat.error',
       chatId,
       error: { code, message },
       seq,
     };
-    this.emit(errorEvent);
+    this.events.emit(errorEvent);
     this.chatState.setLastError(chatId, { code, message, at: this.opts.now() });
     this.chatState.setActivity(chatId, 'errored');
     const cur = this.chatState.get(chatId);
@@ -15199,8 +15201,8 @@ export class Daemon {
     chatId: string,
     a: { artifactId: string; title: string; url: string; path: string },
   ): number {
-    const seq = this.bumpSeq(chatId);
-    this.emit({
+    const seq = this.events.nextSeq(chatId);
+    this.events.emit({
       type: 'chat.artifact',
       chatId,
       artifactId: a.artifactId,
@@ -15213,27 +15215,10 @@ export class Daemon {
     return seq;
   }
 
-  /**
-   * Allocate a monotonic, persisted seq for a control-path `chat.error` that
-   * the host emits OUTSIDE a running SDK query (F4 — the catch-all in
-   * index.ts). When the chat is known, route through the normal bumpSeq path
-   * so the seq is monotonic and persisted (never collides with a real stream
-   * event at seq 0). When no chat context exists, returns OUT_OF_BAND_SEQ
-   * (-1) — a clearly non-stream marker a surface must not treat as a replayable
-   * event.
-   */
   allocErrorSeq(chatId: string): number {
-    if (this.chatState.has(chatId)) {
-      const seq = this.bumpSeq(chatId);
-      // The caller sends this error itself rather than through `emit`, so
-      // nothing else will ever put its seq in the history log.
-      this.chatLog.reserve(chatId, seq, this.branchIdFor(chatId));
-      return seq;
-    }
-    return OUT_OF_BAND_SEQ;
+    return this.events.allocErrorSeq(chatId);
   }
 
-  /** Bump nextSeq for a chat, persist meta atomically, return the previous seq. */
   /**
    * Say, in the chat, that the permission mode was degraded to fit the model.
    *
@@ -15268,10 +15253,10 @@ export class Daemon {
           : `Permission mode '${from}' is not available on ${model ?? 'this model'}, ` +
             `so this chat is running on '${to}'. Move it to a model that supports ` +
             `'${from}', or choose a mode deliberately.`,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     };
-    this.emit(ev);
+    this.events.emit(ev);
   }
 
   /**
@@ -15289,97 +15274,14 @@ export class Daemon {
       content:
         `The host could not stop the processes this chat's last turn started ` +
         `(${message}). They may still be running on this host.`,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     };
-    this.emit(ev);
+    this.events.emit(ev);
   }
 
-  private bumpSeq(chatId: string): number {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new Error(`bumpSeq: unknown chatId ${chatId}`);
-    // The history log is the seq authority (spec/02 § Sequence durability):
-    // every seq it hands out is recorded in the log, so a restart resumes
-    // above it. meta.json mirrors `nextSeq` when a turn settles
-    // (`mirrorSeqToMeta`), not on every emit.
-    const seq = this.chatLog.allocate(chatId, state.nextSeq, this.branchIdFor(chatId));
-    state.nextSeq = seq + 1;
-    state.lastUpdated = this.opts.now();
-    return seq;
-  }
-
-  /**
-   * Mirror the chat's seq position and last-updated time into meta.json. Done
-   * when a turn settles and on shutdown — the log already holds every seq, so
-   * this only keeps the meta the sidebar and hydrate read current.
-   *
-   * `sessionId` is NOT mirrored here — it is written immediately, at the
-   * point it actually changes (`handleEnvelopeInner`), which is the only
-   * correct value to persist. Re-asserting it from in-memory state on a delay
-   * would clobber a legitimate out-of-band clear (an orphaned-session reset, a
-   * hand edit) with a stale value the moment the next turn settles or the
-   * process exits.
-   */
-  private mirrorSeqToMeta(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state || !this.opts.metaStore.read(chatId)) return;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      nextSeq: state.nextSeq,
-      updatedAt: state.lastUpdated,
-    }));
-    this.chatState.noteMirrored(chatId);
-  }
-
-  /**
-   * Make the history log durable and release it (shutdown). Also mirrors every
-   * chat's seq into its meta, since seqs handed out outside a turn are not
-   * mirrored anywhere else.
-   */
   flushHistory(): void {
-    // Only chats that moved since meta.json last held them. Rewriting all of a
-    // host's loaded chats (6,400 on one) is synchronous disk work that froze
-    // the event loop for 10-49 s, so the shutdown deadline could not even fire.
-    for (const state of this.chatState.list()) {
-      if (!this.chatState.needsMirror(state.chatId)) continue;
-      try {
-        this.mirrorSeqToMeta(state.chatId);
-      } catch (err) {
-        this.opts.logger.error(
-          { chatId: state.chatId, err },
-          'shutdown: could not mirror seq to meta',
-        );
-      }
-    }
-    this.chatLog.closeAll();
-  }
-
-  /** The branch history records for this chat are stamped with — its active track. */
-  private branchIdFor(chatId: string): string {
-    // A running turn keeps the track it started on, even if a fork queued
-    // behind it has already made another track active.
-    const turnBranch = this.turnBranches.get(chatId);
-    if (turnBranch !== undefined) return turnBranch;
-    const cached = this.branchIds.get(chatId);
-    if (cached !== undefined) return cached;
-    const meta = this.opts.metaStore.read(chatId);
-    const currentSessionId = this.chatState.get(chatId)?.sessionId;
-    // A turn about to start resumes `sessionId` — the true resume
-    // target, and (spec/04 § Branching) it changes only once a fork's OWN
-    // turn actually completes. `activeBranchId` changes the moment `forkChat`
-    // is CALLED, which can be well before a fork carried through the queue
-    // (or a message queued ahead of it) actually runs — so it is the wrong
-    // signal for "which track is this turn on": match the branch whose
-    // session is the one actually being resumed instead. A branch with no
-    // session yet (the fork itself, on its own first turn) has nothing to
-    // match, so it falls through to `activeBranchId`, which by then IS its
-    // branch (`forkChat`'s creation already made it active).
-    const bySession = currentSessionId
-      ? meta?.branches?.find((b) => b.sessionId === currentSessionId)?.branchId
-      : undefined;
-    const branchId = bySession ?? meta?.activeBranchId ?? `${chatId}-b0`;
-    this.branchIds.set(chatId, branchId);
-    return branchId;
+    this.events.flush();
   }
 
   private harnessOf(chatId: string): HarnessId {
@@ -15442,13 +15344,13 @@ export class Daemon {
     const turnId = randomUUID();
     try {
       this.chatLog.beginTurn(chatId, turnId);
-      this.logRecord(chatId, {
+      this.events.record(chatId, {
         k: 'turn.start',
         harness: this.harnessOf(chatId),
         model: state.model ?? null,
         origin: state.turnOrigin ?? 'user',
       });
-      this.logRecord(chatId, { k: 'turn.end', outcome: 'failed', error }, { sync: true });
+      this.events.record(chatId, { k: 'turn.end', outcome: 'failed', error }, { sync: true });
     } catch (err) {
       this.opts.logger.error(
         { chatId, err: (err as Error).message },
@@ -15459,24 +15361,6 @@ export class Daemon {
     }
   }
 
-  private logRecord(
-    chatId: string,
-    body: Parameters<ChatLog['append']>[1],
-    o: { seq?: number; sync?: boolean; nativeRef?: NativeRef; dedupeKey?: string } = {},
-  ): boolean {
-    try {
-      return this.chatLog.append(chatId, body, { branchId: this.branchIdFor(chatId), ...o });
-    } catch (err) {
-      if (err instanceof HistoryWriteError) this.noteHistoryFailure(chatId, err);
-      throw err;
-    }
-  }
-
-  /**
-   * End the running turn in the history log: its outcome, the error it ended
-   * on, and the usage the harness reported. Never throws — the turn is already
-   * over, and a log that cannot take this record has already failed it loudly.
-   */
   private closeTurnInHistory(
     chatId: string,
     outcome: TurnOutcome,
@@ -15484,37 +15368,16 @@ export class Daemon {
     stoppedBy?: StoppedBy,
   ): void {
     this.closeToolRun(chatId);
-    this.historyFailures.delete(chatId);
     this.runningForks.delete(chatId);
     const usage = this.turnUsage.get(chatId);
     this.turnUsage.delete(chatId);
-    try {
-      this.chatLog.append(
-        chatId,
-        {
-          k: 'turn.end',
-          outcome,
-          ...stoppedByField(stoppedBy),
-          ...(error !== undefined ? { error } : {}),
-          ...(usage !== undefined ? { usage } : {}),
-        },
-        { branchId: this.branchIdFor(chatId), sync: true },
-      );
-    } catch (err) {
-      this.opts.logger.error(
-        { chatId, outcome, err: (err as Error).message },
-        'history log: could not record the end of a turn',
-      );
-    }
-    this.chatLog.endTurn(chatId);
-    this.turnBranches.delete(chatId);
-    // And the chat's state once more, after the end: the last frame of a turn
-    // (its closing words, whether it was stopped) is read against the status
-    // the end gave it, never against a turn the server still holds open.
+    this.events.closeTurn(chatId, outcome, error, usage, stoppedBy);
+    // The chat's state once more, after the end: the last frame of a turn is read
+    // against the status the end gave it, never against a turn still held open.
     this.emitState(chatId);
     this.opts.onTurnEnd?.(chatId, this.runningOnAccount.get(chatId));
     try {
-      this.mirrorSeqToMeta(chatId);
+      this.events.mirrorSeq(chatId);
     } catch (err) {
       this.opts.logger.error({ chatId, err }, 'could not mirror seq to meta after a turn');
     }
@@ -15544,7 +15407,7 @@ export class Daemon {
   ): void {
     const message = `This chat's history could not be saved, so the turn was stopped. ${err.message}`;
     const at = this.opts.now();
-    this.emit(
+    this.events.emit(
       {
         type: 'chat.error',
         chatId,
@@ -15568,69 +15431,6 @@ export class Daemon {
     this.chatState.setActivity(chatId, 'errored');
     this.emitState(chatId);
     this.opts.logger.error({ chatId, err: err.message }, 'turn failed: history_write_failed');
-  }
-
-  private noteHistoryFailure(chatId: string, err: HistoryWriteError): void {
-    this.opts.logger.error({ chatId, err: err.message }, 'history log append failed');
-    if (this.turnControl.isRunning(chatId) && !this.historyFailures.has(chatId)) {
-      this.historyFailures.set(chatId, err);
-      this.turnControl.end(chatId, { cause: 'failed' });
-    }
-  }
-
-  /**
-   * Put a chat-scoped event with a seq into the history log BEFORE anyone sees
-   * it (spec/04 § History). Durable events are stored whole; a permission
-   * request as its own record; any other seq'd event (an error) only reserves
-   * its seq. Returns false when the event is a harness re-send of one this turn
-   * already logged, in which case it is not shown either.
-   */
-  private logEmitted(
-    chatId: string,
-    event: WireEvent,
-    seq: number,
-  ): false | { nativeRef?: NativeRef; branchId?: string } {
-    if (isLoggedEvent(event)) {
-      // A tool-run summary is Patch's own and lands whenever the model answers,
-      // often in a later turn — it belongs to no harness message, so it takes
-      // no native ref (and no dedupe key derived from one).
-      const ref =
-        event.type === 'chat.tool_run_summary' ? undefined : this.envelopeRefs.get(chatId);
-      const logged = this.logRecord(
-        chatId,
-        { k: 'event', event: stripSurfaceId(event) },
-        {
-          seq,
-          // A person's message is the one thing that cannot be regenerated.
-          sync: event.type === 'chat.message' && event.role === 'user',
-          ...(ref !== undefined ? { nativeRef: ref, dedupeKey: nativeDedupeKey(ref, event) } : {}),
-        },
-      );
-      if (!logged) return false;
-      // The track it was logged on, so the server's record can lay out each
-      // branch's history itself (spec/04 § Branching).
-      const branchId = this.branchIdFor(chatId);
-      return ref !== undefined ? { nativeRef: ref, branchId } : { branchId };
-    }
-    if (event.type === 'chat.permission_request') {
-      this.logRecord(
-        chatId,
-        {
-          k: 'permission.request',
-          requestId: event.requestId,
-          tool: event.request.tool,
-          args: event.request.args,
-          ...(event.request.description !== undefined
-            ? { description: event.request.description }
-            : {}),
-          ...(event.expiry !== undefined ? { expiresAt: event.expiry.at } : {}),
-        },
-        { seq },
-      );
-      return {};
-    }
-    this.logRecord(chatId, { k: 'seq.reserve' }, { seq });
-    return {};
   }
 
   /**
@@ -15728,83 +15528,13 @@ export class Daemon {
     }
   }
 
-  /**
-   * Central emit wrapper. Records chat-scoped stream events into the per-chat
-   * recent-events ring (backing patch_peek) before fanning out via the
-   * injected emit. Every event the
-   * host emits goes through here.
-   */
-  private emit(event: WireEvent, o: { skipHistory?: boolean } = {}): void {
-    if (event.type === 'chat.permission_response' && event.chatId) {
-      this.settledPermissionEchoes.delete(event.requestId);
-      this.settledPermissionEchoes.set(event.requestId, event);
-      if (this.settledPermissionEchoes.size > SETTLED_ECHO_CAP) {
-        this.settledPermissionEchoes.delete(this.settledPermissionEchoes.keys().next().value!);
-      }
+  private recordPermissionEcho(event: WireEvent): void {
+    if (event.type !== 'chat.permission_response' || !event.chatId) return;
+    this.settledPermissionEchoes.delete(event.requestId);
+    this.settledPermissionEchoes.set(event.requestId, event);
+    if (this.settledPermissionEchoes.size > SETTLED_ECHO_CAP) {
+      this.settledPermissionEchoes.delete(this.settledPermissionEchoes.keys().next().value!);
     }
-    const chatId = (event as { chatId?: unknown }).chatId;
-    const seq = (event as { seq?: unknown }).seq;
-    // The provider's own id for what was logged, and its track, for the server's record.
-    let nativeRef: NativeRef | undefined;
-    let branchId: string | undefined;
-    if (
-      !o.skipHistory &&
-      typeof chatId === 'string' &&
-      chatId.length > 0 &&
-      typeof seq === 'number' &&
-      seq >= 0 &&
-      this.chatState.has(chatId)
-    ) {
-      const logged = this.logEmitted(chatId, event, seq);
-      if (!logged) {
-        this.opts.logger.info(
-          { chatId, seq, type: event.type },
-          'history: dropped a harness re-send of an event this turn already logged',
-        );
-        return;
-      }
-      nativeRef = logged.nativeRef;
-      branchId = logged.branchId;
-    }
-    // spec/02 § Native subagent dispatch — a `patch_delegate` subagent is
-    // invisible to the user: the local bookkeeping above (seq index, history
-    // below) still runs, for `maybeSettleDelegate` to read back. Its entries
-    // reach the server's record only wrapped with their parent
-    // (`host.delegate_entry`), which keeps them against the subagent for the
-    // parent's read-only transcript and never broadcasts them. Nothing else
-    // about it is sent: the server only ever creates a sidebar row from
-    // `chat.spawned` (chat-registry.ts), so a subagent that never sends one is
-    // unreachable from every surface built on top of it — sidebar, search,
-    // notifications, badges — with nothing to filter at each of them.
-    const subagent = typeof chatId === 'string' ? this.chatState.get(chatId)?.subagent : undefined;
-    if (subagent) {
-      this.delegateLastActivity.set(chatId as string, this.opts.now());
-      if (isOutboxEvent(event)) {
-        this.opts.emit({
-          type: 'host.delegate_entry',
-          parentChatId: subagent.parentChatId,
-          event: {
-            ...event,
-            ...(nativeRef !== undefined ? { nativeRef } : {}),
-            ...(branchId !== undefined ? { branchId } : {}),
-          },
-        } as WireEvent);
-      }
-      if (!o.skipHistory) this.trackToolRun(event);
-      return;
-    }
-    this.opts.emit(
-      nativeRef !== undefined || branchId !== undefined
-        ? ({
-            ...event,
-            ...(nativeRef !== undefined ? { nativeRef } : {}),
-            ...(branchId !== undefined ? { branchId } : {}),
-          } as WireEvent)
-        : event,
-    );
-    if (!o.skipHistory) this.trackToolRun(event);
-    this.trackHookToolTally(event);
-    this.trackRunningBash(event);
   }
 
   /**
@@ -15914,7 +15644,7 @@ export class Daemon {
       run.narrating = false;
       if (run.closed || !this.chatState.has(chatId)) return;
       try {
-        this.emit({
+        this.events.emit({
           type: 'chat.tool_run_summary',
           chatId,
           callIds,
@@ -15922,7 +15652,7 @@ export class Daemon {
           ...('summary' in result
             ? { summary: result.summary }
             : { summary: null, error: result.error }),
-          seq: this.bumpSeq(chatId),
+          seq: this.events.nextSeq(chatId),
         });
       } catch (err) {
         this.opts.logger.error({ chatId, err }, 'tool run narration: could not stamp it');
@@ -15958,14 +15688,14 @@ export class Daemon {
     const stamp = (result: { summary: string } | { error: string }): void => {
       if (!this.chatState.has(chatId)) return;
       try {
-        this.emit({
+        this.events.emit({
           type: 'chat.tool_run_summary',
           chatId,
           callIds,
           ...('summary' in result
             ? { summary: result.summary }
             : { summary: null, error: result.error }),
-          seq: this.bumpSeq(chatId),
+          seq: this.events.nextSeq(chatId),
         });
       } catch (err) {
         this.opts.logger.error({ chatId, err }, 'tool run summary: could not stamp it');
@@ -16149,12 +15879,12 @@ export class Daemon {
     if (wanted === undefined || !state || state.folder === wanted) return;
     this.wantedManagerFolder = undefined;
     const say = (content: string): void => {
-      this.emit({
+      this.events.emit({
         type: 'chat.message',
         chatId,
         role: 'system',
         content,
-        seq: this.bumpSeq(chatId),
+        seq: this.events.nextSeq(chatId),
         createdAt: this.opts.now(),
       });
     };
@@ -16251,12 +15981,12 @@ export class Daemon {
     opts: { automatic?: boolean } = {},
   ): void {
     const automatic = opts.automatic === true;
-    this.logRecord(chatId, {
+    this.events.record(chatId, {
       k: 'permission.mode',
       mode,
       ...(automatic ? { automatic: true as const } : {}),
     });
-    const seq = this.bumpSeq(chatId);
+    const seq = this.events.nextSeq(chatId);
     const at = this.opts.now();
     this.opts.metaStore.update(chatId, (m) => ({
       ...m,
@@ -16266,7 +15996,7 @@ export class Daemon {
       ],
       updatedAt: at,
     }));
-    this.emit(this.permissionModeMarkEvent(chatId, mode, seq, automatic));
+    this.events.emit(this.permissionModeMarkEvent(chatId, mode, seq, automatic));
   }
 
   /**
@@ -16288,12 +16018,12 @@ export class Daemon {
     if (this.opts.accountSpent?.(model, toId)?.spent) return;
     const from = this.opts.accountLabel?.(model, fromId) ?? fromId;
     const to = this.opts.accountLabel?.(model, toId) ?? toId;
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: `Switched from ${from} to ${to} — ${from} is out of credit`,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       accountSwitch: { from, to, ...(reason.until !== undefined ? { until: reason.until } : {}) },
     });
     this.emitState(chatId);
@@ -16495,7 +16225,7 @@ export class Daemon {
     if (!ev) return;
     // The facts first: whoever reads the chat's status on its state frame finds it current.
     this.emitFacts(chatId);
-    this.emit(ev);
+    this.events.emit(ev);
   }
 
   /**
@@ -16595,12 +16325,12 @@ export class Daemon {
     if (!meta || meta.managerPromptNoted === true) return;
     this.opts.metaStore.update(chatId, (m) => ({ ...m, managerPromptNoted: true }));
     const provider = providerDescriptor(providerForModel(model)).label;
-    this.emit({
+    this.events.emit({
       type: 'chat.message',
       chatId,
       role: 'system',
       content: `Manager prompt not applied · ${provider} takes no system prompt`,
-      seq: this.bumpSeq(chatId),
+      seq: this.events.nextSeq(chatId),
       createdAt: this.opts.now(),
     });
   }
@@ -17026,11 +16756,6 @@ export function makePreviewSnippet(prompt: string): string | null {
   }
   const MAX = 120;
   return cleaned.length > MAX ? `${cutAt(cleaned, MAX - 1)}…` : cleaned;
-}
-
-/** What names one harness message's event in the log, so a re-send of it is recognised. */
-function nativeDedupeKey(ref: NativeRef, event: WireEvent): string {
-  return `${ref.harness}:${ref.id}:${identityHash(eventIdentity(event) ?? event.type)}`;
 }
 
 /** The MCP server's arguments plus the tools this chat's provider keeps natively. */

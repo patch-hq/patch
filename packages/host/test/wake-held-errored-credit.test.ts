@@ -49,11 +49,10 @@ describe('wake into a chat errored on credit', () => {
     // The errored-only shape: failed on credit, with no park or timer left
     // (a park lost to a restart, or retries spent).
     const internals = daemon as unknown as {
-      rateLimitTimers: Map<string, ReturnType<typeof setTimeout>>;
+      rateLimitTimers: { clear(chatId: string): void };
       owed: { unpark(chatId: string): boolean };
     };
-    for (const t of internals.rateLimitTimers.values()) clearTimeout(t);
-    internals.rateLimitTimers.clear();
+    internals.rateLimitTimers.clear(chatId);
     internals.owed.unpark(chatId);
     const before = runs.n;
     expect(before).toBeGreaterThan(0);
