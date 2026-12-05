@@ -144,6 +144,15 @@ export interface ChatEventEntry {
   /** spec/04 § Send back — the row a side thread posted into this track (`ChatMessageEvent.branchSendBack`). */
   branchSendBack?: { fromBranchId: string; fromBranchName: string | null };
   /**
+   * A user-role turn Patch itself started, not a person (spec/09 § Whose turn
+   * it was): a watch update, self-wake, todo advance, job fire, hook block or
+   * goal resubmit. Mirrors the wire flags; drawn as a quiet row, never a bubble.
+   */
+  origin?: 'machine';
+  jobTrigger?: boolean;
+  hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
+  goalTrigger?: { reason: string };
+  /**
    * Idempotency key of an OUTGOING user turn (spec/03). Set on the optimistic
    * echo so the delivery state machine (below) can key its flags to it.
    */
@@ -1457,6 +1466,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...(handoff ? { voiceHandoff: true } : {}),
             ...(event.accountSwitch ? { accountSwitch: true } : {}),
             ...(event.branchSendBack ? { branchSendBack: event.branchSendBack } : {}),
+            ...(event.origin === 'machine' ? { origin: 'machine' as const } : {}),
+            ...(event.jobTrigger ? { jobTrigger: true } : {}),
+            ...(event.hookTrigger ? { hookTrigger: event.hookTrigger } : {}),
+            ...(event.goalTrigger ? { goalTrigger: event.goalTrigger } : {}),
             ...(event.systemContext && event.systemContext.length > 0
               ? { systemContext: event.systemContext }
               : {}),
