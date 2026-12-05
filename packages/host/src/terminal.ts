@@ -57,6 +57,7 @@
 
 import { spawn, execFile } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -111,6 +112,9 @@ type TerminalRequest = Extract<
 type EndReason = Extract<WireEvent, { type: 'patch.terminal.exit' }>['reason'];
 
 type SessionKind = 'pty' | 'pipe';
+
+/** How long adopting a restarted host's runner keeps retrying the connect. */
+const ADOPT_WAIT_MS = 2_000;
 
 /** What a session keeps on disk, `<runDir>/<random name>/meta.json`. */
 interface RunnerMeta {
@@ -660,7 +664,15 @@ export class TerminalSessions {
       });
       this.sessions.set(meta.sessionId, session);
       try {
-        const link = await RunnerLink.attach(dir, meta.offset, this.linkHandlers(session), 0);
+        // A runner that is alive but busy (host under load) can refuse the first
+        // connect, so wait a moment — unless the shell already ended (exit.json),
+        // when there is no listener to wait for.
+        const link = await RunnerLink.attach(
+          dir,
+          meta.offset,
+          this.linkHandlers(session),
+          existsSync(join(dir, 'exit.json')) ? 0 : ADOPT_WAIT_MS,
+        );
         this.connected(session, link);
         adopted++;
       } catch {
