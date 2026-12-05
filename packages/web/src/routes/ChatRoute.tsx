@@ -2372,10 +2372,15 @@ export function ChatRoute({
   const endMarks: TurnEndMark[] = [...(turnEnds ?? [])];
   if (
     lastEnd &&
-    turnEndLine(lastEnd.cause) !== null &&
+    turnEndLine(lastEnd) !== null &&
     !endMarks.some((m) => m.turnId === lastEnd.turnId)
   ) {
-    endMarks.push({ turnId: lastEnd.turnId, cause: lastEnd.cause, anchor: null });
+    endMarks.push({
+      turnId: lastEnd.turnId,
+      cause: lastEnd.cause,
+      ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
+      anchor: null,
+    });
   }
   const stopMarkerAt = new Map<number, TurnEndMark[]>();
   for (const m of endMarks) {
@@ -2402,7 +2407,7 @@ export function ChatRoute({
             key={`stop-${m.turnId}`}
             mark={m}
             onContinueTurn={
-              lastEnd?.turnId === m.turnId && turnEndOffersContinue(m.cause) && !isRunning(row)
+              lastEnd?.turnId === m.turnId && turnEndOffersContinue(m) && !isRunning(row)
                 ? handleContinueTurn
                 : undefined
             }
@@ -4178,7 +4183,7 @@ function TurnStopMarker({
   mark: TurnEndMark;
   onContinueTurn: (() => void) | undefined;
 }): JSX.Element {
-  const line = turnEndLine(mark.cause);
+  const line = turnEndLine(mark);
   // Stopped: Continue nudges with a fresh turn rather than resubmitting text
   // the agent already has in context.
   return (

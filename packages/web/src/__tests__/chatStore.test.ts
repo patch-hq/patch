@@ -2594,6 +2594,28 @@ describe('chatStore — noteHistoryTurnEnds (a reloaded chat)', () => {
   });
 });
 
+describe('chatStore — a stop by something other than the user', () => {
+  it('is noted for neither a reloaded page nor a live chat.stopped, and a user stop keeps its stoppedBy', () => {
+    useChatStore.getState()._reset?.();
+    const s = useChatStore.getState();
+    s.noteHistoryTurnEnds('oc1', [
+      { turnId: 't1', cause: 'stopped', stoppedBy: 'other', seq: 1 },
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', seq: 2 },
+    ]);
+    s.applyEvent({
+      type: 'chat.stopped',
+      chatId: 'oc1',
+      reason: 'user-stop',
+      turnId: 't3',
+      cause: 'stopped',
+      stoppedBy: 'other',
+    });
+    expect(useChatStore.getState().turnEnds['oc1']).toEqual([
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', anchor: { seq: 2 } },
+    ]);
+  });
+});
+
 describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();

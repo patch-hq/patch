@@ -44,7 +44,7 @@ export function turnBoundaryOf(
       seq: record.seq,
       at: record.at,
       outcome: rec.outcome,
-      ...(rec.by !== undefined ? { by: rec.by } : {}),
+      ...(rec.stoppedBy !== undefined ? { stoppedBy: rec.stoppedBy } : {}),
       ...(rec.error !== undefined ? { error: rec.error } : {}),
       branchId: record.branchId,
     };

@@ -74,6 +74,7 @@ function seedChat(
       lastEnd?: {
         turnId: string;
         cause: 'completed' | 'stopped' | 'interrupted' | 'failed' | 'cut-off';
+        stoppedBy?: 'user' | 'other';
       };
       waitingOn?: 'permission' | 'question' | 'handoff';
     };
@@ -2646,6 +2647,29 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('turn-stopped-continue')).toHaveTextContent('Continue');
     expect(screen.queryByTestId('turn-failed')).not.toBeInTheDocument();
     expect(screen.queryByTestId('delivery-failed')).not.toBeInTheDocument();
+  });
+
+  it("a stop by something other than the user draws no line and no Continue; an old host's stop with no stoppedBy reads as the user's", () => {
+    seedChat('c-stop-other', [{ seq: 1, kind: 'message', role: 'user', content: 'x', at: 0 }], {
+      chatStatus: {
+        state: 'idle',
+        since: 0,
+        lastEnd: { turnId: 't1', cause: 'stopped', stoppedBy: 'other' },
+      },
+    });
+    renderChat('c-stop-other');
+    expect(screen.queryByTestId('turn-stopped')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('turn-stopped-continue')).not.toBeInTheDocument();
+    cleanup();
+    seedChat('c-stop-user', [{ seq: 1, kind: 'message', role: 'user', content: 'x', at: 0 }], {
+      chatStatus: {
+        state: 'idle',
+        since: 0,
+        lastEnd: { turnId: 't1', cause: 'stopped', stoppedBy: 'user' },
+      },
+    });
+    renderChat('c-stop-user');
+    expect(screen.getByTestId('turn-stopped')).toHaveTextContent('Stopped');
   });
 
   it('an interrupted end draws no label at all', () => {

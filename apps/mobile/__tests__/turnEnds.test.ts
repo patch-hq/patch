@@ -30,6 +30,27 @@ describe('noteHistoryTurnEnds (a reloaded chat)', () => {
   });
 });
 
+describe('a stop by something other than the user', () => {
+  it('draws nothing, from a reloaded page or a live chat.stopped; a user stop keeps its stoppedBy', () => {
+    const s = useChatStore.getState();
+    s.noteHistoryTurnEnds('c1', [
+      { turnId: 't1', cause: 'stopped', stoppedBy: 'other', seq: 1 },
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', seq: 2 },
+    ]);
+    s.applyEvent({
+      type: 'chat.stopped',
+      chatId: 'c1',
+      reason: 'user-stop',
+      turnId: 't3',
+      cause: 'stopped',
+      stoppedBy: 'other',
+    });
+    expect(ends()).toEqual([
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', anchor: { seq: 2 } },
+    ]);
+  });
+});
+
 describe('chat.stopped', () => {
   it('notes the stop by its turn and settles the streaming reply', () => {
     useChatStore.getState().applyEvent({

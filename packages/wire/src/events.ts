@@ -218,9 +218,16 @@ const recordBranchField = { branchId: z.string().min(1).optional() };
 
 /** How a turn ended, as the host's log records it. */
 export const TurnOutcome = z.enum(['completed', 'stopped', 'failed', 'interrupted']);
-/** Why a turn ended, as the host stated it. `stopped` is only the user's own Stop button; `interrupted` is every other way a person-or-agent ended it (a newer message, a manager/agent/CLI stop, an archive), and draws no line; `cut-off` is the machine going down. */
+/** Why a turn ended, as the host stated it. `interrupted` is a newer message cutting it off; `cut-off` is the machine going down. */
 export const TurnEndCause = z.enum(['completed', 'stopped', 'interrupted', 'failed', 'cut-off']);
 export type TurnEndCause = z.infer<typeof TurnEndCause>;
+/**
+ * Who a `stopped` end belongs to: `user` pressed Stop; `other` is a manager, agent, CLI, loop-guard
+ * or archive stop. Carried beside the cause wherever an end travels, and only on a stop. Absent on a
+ * stop from an older host, which only the user could state: read it as `user`.
+ */
+export const StoppedBy = z.enum(['user', 'other']);
+export type StoppedBy = z.infer<typeof StoppedBy>;
 export type TurnOutcome = z.infer<typeof TurnOutcome>;
 
 /**
@@ -1767,7 +1774,7 @@ export const ChatStatusInfo = z
      * ended, or from a host that states none.
      */
     lastEnd: z
-      .object({ turnId: z.string().min(1), cause: TurnEndCause })
+      .object({ turnId: z.string().min(1), cause: TurnEndCause, stoppedBy: StoppedBy.optional() })
       .strict()
       .optional(),
     /**
@@ -1817,7 +1824,7 @@ export const HostChatFacts = z
     ),
     /** How the last turn ended: the cause the host stated. Absent from a host that does not state one; null before any turn ended. */
     lastEnd: z
-      .object({ turnId: z.string().min(1), cause: TurnEndCause })
+      .object({ turnId: z.string().min(1), cause: TurnEndCause, stoppedBy: StoppedBy.optional() })
       .strict()
       .nullable()
       .optional(),
@@ -2270,6 +2277,8 @@ export const ChatStoppedEvent = z
     /** The turn that ended and why; absent from a host that does not state them. */
     turnId: z.string().min(1).optional(),
     cause: TurnEndCause.optional(),
+    /** With `cause: 'stopped'`: who stopped it. */
+    stoppedBy: StoppedBy.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -8521,8 +8530,8 @@ export const ChatTurnEndedEvent = z
     seq: z.number().int().min(-1),
     at: z.number().int().nonnegative(),
     outcome: TurnOutcome,
-    /** On a `stopped` outcome that was not the user's Stop button: surfaces draw no "Stopped" for it. */
-    by: z.literal('other').optional(),
+    /** On a `stopped` outcome: who ended it (a newer message counts as `other`). */
+    stoppedBy: StoppedBy.optional(),
     error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
     branchId: z.string().min(1).optional(),
   })
@@ -11511,6 +11520,7 @@ export const ChatHistoryEvent = z
           .object({
             turnId: z.string().min(1),
             cause: z.enum(['stopped', 'interrupted']),
+            stoppedBy: StoppedBy.optional(),
             seq: z.number().int().nonnegative(),
           })
           .strict(),

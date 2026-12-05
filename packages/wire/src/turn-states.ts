@@ -4,7 +4,13 @@
 // `chat.queued.delivery`, `chat.queue_refused`); web and phone read it through
 // these pure helpers and guess nothing.
 
-import type { ChatStatusInfo, LimitNext, QueueDelivery, TurnEndCause } from './events.js';
+import type {
+  ChatStatusInfo,
+  LimitNext,
+  QueueDelivery,
+  StoppedBy,
+  TurnEndCause,
+} from './events.js';
 
 type StatusLike = Pick<
   ChatStatusInfo,
@@ -165,21 +171,34 @@ export function queueRefusedText(
 
 // ------------------------------------------------------------- how a turn ended
 
+/** How a turn ended, as an end travels: the cause and, on a stop, who stopped it. */
+export interface TurnEndLike {
+  cause?: TurnEndCause | undefined;
+  stoppedBy?: StoppedBy | undefined;
+}
+
+/**
+ * Whether the end is a stop the user pressed. A `stopped` end with no `stoppedBy`
+ * comes from an older host, which only the user could state (compat).
+ */
+export function endedByUserStop(end: TurnEndLike | null | undefined): boolean {
+  return end?.cause === 'stopped' && end.stoppedBy !== 'other';
+}
+
 /**
  * The line under a turn the user ended with the Stop button, or null. Nothing
  * else says anything: a completed turn needs none, a failure draws its own
  * error, a cut-off (the machine going down) keeps the host's own record line
- * with its Continue, and an `interrupted` turn (a newer message, or an agent,
- * the CLI or an archive ending it) stays where it stopped with no label.
+ * with its Continue, and an `interrupted` turn or a stop by something other
+ * than the user (an agent, the CLI, an archive) stays where it stopped with no label.
  */
-export function turnEndLine(cause: TurnEndCause | undefined): string | null {
-  if (cause === 'stopped') return 'Stopped';
-  return null;
+export function turnEndLine(end: TurnEndLike | null | undefined): string | null {
+  return endedByUserStop(end) ? 'Stopped' : null;
 }
 
-/** Whether Continue belongs on the line for `cause`: only a stop the user pressed. */
-export function turnEndOffersContinue(cause: TurnEndCause | undefined): boolean {
-  return cause === 'stopped';
+/** Whether Continue belongs on the line for `end`: only a stop the user pressed. */
+export function turnEndOffersContinue(end: TurnEndLike | null | undefined): boolean {
+  return endedByUserStop(end);
 }
 
 // ------------------------------------------------------------------- controls
@@ -228,14 +247,14 @@ export function sendLabel(
 
 /**
  * The goal is on hold because the person stopped the chat: the last turn ended
- * `stopped` and none has run since. `legacyPausedByStop` is the goal's own flag,
+ * in the user's stop and none has run since. `legacyPausedByStop` is the goal's own flag,
  * read ONLY for a host too old to state `lastEnd` (compat, not a fallback).
  */
 export function goalPausedByStop(
   status: Pick<StatusLike, 'state' | 'lastEnd'> | null | undefined,
   legacyPausedByStop?: boolean,
 ): boolean {
-  if (status?.lastEnd) return status.lastEnd.cause === 'stopped' && status.state !== 'running';
+  if (status?.lastEnd) return endedByUserStop(status.lastEnd) && status.state !== 'running';
   return legacyPausedByStop === true;
 }
 

@@ -21,6 +21,7 @@ import type { WireTestClient } from '@patch/wire/test-client';
 import type { BrowserManager } from '../../../host/src/browser.js';
 import { buildControl } from '../../../host/src/control.js';
 import { MemoryJobsStore } from '../../../host/src/jobs-interface.js';
+import { turnEndLine, turnEndOffersContinue, goalPausedByStop } from '@patch/wire';
 import { startHarness, until, record, type E2EHarness } from './harness.js';
 
 const LOCAL_KEY = 'handoff-test-local-key';
@@ -56,9 +57,17 @@ interface Ctx {
   client: WireTestClient;
   events: WireEvent[];
   chatId: string;
+  /** The host's control socket. */
+  sock: string;
   /** The agent's patch_browser_handoff call: resolves with the HTTP status when the host answers. */
   handoff: { answered: Promise<number>; hangUp(): void };
   stateOf(): string | undefined;
+  /** The `lastEnd` the server's status states for the chat, as the latest `chat.state` carries it. */
+  lastEnd(): { cause: string; stoppedBy?: string } | undefined;
+  /** What a surface reloading the chat is told about how turns ended (the history page's `turnEnds`). */
+  reloadedTurnEnds(): Promise<Array<{ cause: string; stoppedBy?: string }>>;
+  /** The `stoppedBy` on each `turn.end` record in the host's log. */
+  loggedStoppedBy(): Array<string | undefined>;
   statusRun(): string[];
   turnEnds(): string[];
 }
@@ -84,6 +93,7 @@ async function setup(opts: { goal?: string; noHandoff?: boolean } = {}): Promise
     'chat.queued',
     'chat.dequeued',
     'chat.stopped',
+    'chat.history',
     'chat.queue_refused',
     'chat.error',
     'patch.browser_handoff.state',
@@ -169,8 +179,44 @@ async function setup(opts: { goal?: string; noHandoff?: boolean } = {}): Promise
     client,
     events,
     chatId,
+    sock,
     handoff: { answered, hangUp: () => req.destroy() },
     stateOf,
+    lastEnd: () => {
+      for (let i = events.length - 1; i >= 0; i--) {
+        const e = events[i] as { type: string; chatId?: string; chatStatus?: { lastEnd?: never } };
+        if (e.type === 'chat.state' && e.chatId === chatId && e.chatStatus?.lastEnd) {
+          return e.chatStatus.lastEnd;
+        }
+      }
+      return undefined;
+    },
+    reloadedTurnEnds: async () => {
+      const requestId = `r-${Date.now()}`;
+      client.send({ type: 'chat.history_request', requestId, chatId, limit: 50 } as WireEvent);
+      await until(
+        () =>
+          events.some(
+            (e) =>
+              e.type === 'chat.history' &&
+              (e as never as { requestId?: string }).requestId === requestId,
+          ),
+        3000,
+        'the history page',
+      );
+      const page = events.find(
+        (e) =>
+          e.type === 'chat.history' &&
+          (e as never as { requestId?: string }).requestId === requestId,
+      ) as unknown as { turnEnds?: Array<{ cause: string; stoppedBy?: string }> };
+      return page.turnEnds ?? [];
+    },
+    loggedStoppedBy: () =>
+      harness.daemon.chatLog
+        .read(chatId)
+        .map((r) => (r as unknown as { rec: { k: string; stoppedBy?: string } }).rec)
+        .filter((rec) => rec.k === 'turn.end')
+        .map((rec) => rec.stoppedBy),
     statusRun: () =>
       events
         .filter((e) => e.type === 'chat.state' && (e as { chatId?: string }).chatId === chatId)
@@ -192,6 +238,31 @@ const handoffOpen = (c: Ctx): boolean =>
   ).browserHandoff_.isWaiting(c.chatId);
 
 const SETTLE = 4000;
+
+/** A call to the host's control socket, as the CLI or an agent's MCP child makes it. */
+function postControl(c: Ctx, path: string, body: unknown): Promise<number> {
+  const payload = JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const r = request(
+      {
+        socketPath: c.sock,
+        method: 'POST',
+        path,
+        headers: {
+          authorization: `Bearer ${LOCAL_KEY}`,
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(payload),
+        },
+      },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode ?? 0));
+      },
+    );
+    r.on('error', reject);
+    r.end(payload);
+  });
+}
 
 const stoppedCauses = (c: Ctx): Array<string | undefined> =>
   c.events.filter((e) => e.type === 'chat.stopped').map((e) => (e as { cause?: string }).cause);
@@ -245,6 +316,38 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
     expect(c.turnEnds()[0], 'log outcome').toMatch(/^(stopped|interrupted)$/);
     expect(c.h.daemon.chatState.get(c.chatId)?.goalProgress?.pausedByStop).toBe(true);
     expect(stoppedCauses(c), "the user's Stop button is the one stopped turn").toEqual(['stopped']);
+    // One representation everywhere: cause stopped, by the user.
+    expect(c.lastEnd()).toMatchObject({ cause: 'stopped', stoppedBy: 'user' });
+    expect(turnEndLine(c.lastEnd())).toBe('Stopped');
+    expect(turnEndOffersContinue(c.lastEnd())).toBe(true);
+    expect(c.loggedStoppedBy()[0]).toBe('user');
+    const ends = await c.reloadedTurnEnds();
+    expect(ends).toHaveLength(1);
+    expect(ends[0]).toMatchObject({ cause: 'stopped', stoppedBy: 'user' });
+    expect(turnEndLine(ends[0])).toBe('Stopped');
+  });
+
+  it("B2: a stop that is not the user's (the control route) ends the turn and settles the hand-off, but draws no Stopped and leaves the goal live", async () => {
+    const c = await setup({ goal: 'Get signed in' });
+    const status = await postControl(c, '/stop-chat', { chatId: c.chatId });
+    expect(status).toBe(200);
+
+    await until(() => !handoffOpen(c), SETTLE, 'the hand-off to be settled by the stop');
+    await until(() => c.stateOf() === 'idle', SETTLE, 'the chat to go idle');
+    expect(c.turnEnds()[0], 'log outcome').toBe('stopped');
+    // Said once, as what it is: a stop, by something other than the user.
+    expect(stoppedCauses(c)).toEqual(['stopped']);
+    expect(c.events.find((e) => e.type === 'chat.stopped')).toMatchObject({ stoppedBy: 'other' });
+    expect(c.lastEnd()).toMatchObject({ cause: 'stopped', stoppedBy: 'other' });
+    expect(turnEndLine(c.lastEnd())).toBeNull();
+    expect(turnEndOffersContinue(c.lastEnd())).toBe(false);
+    expect(goalPausedByStop({ state: 'idle', lastEnd: c.lastEnd() as never })).toBe(false);
+    expect(c.h.daemon.chatState.get(c.chatId)?.goalProgress?.pausedByStop).toBeFalsy();
+    // After a reload the log says the same.
+    expect(c.loggedStoppedBy()[0]).toBe('other');
+    const ends = await c.reloadedTurnEnds();
+    expect(ends.map((e) => turnEndLine(e))).toEqual(ends.map(() => null));
+    expect(ends.every((e) => e.stoppedBy === 'other')).toBe(true);
   });
 
   it('C: stop with a message queued — the hand-off is settled and the message runs afterwards', async () => {
