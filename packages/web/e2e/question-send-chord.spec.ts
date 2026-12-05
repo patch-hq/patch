@@ -153,7 +153,7 @@ test.describe('the Send answer button names the chord that sends', () => {
               __uiStore: { getState(): { errors: Array<{ message: string }> } };
             }
           ).__uiStore;
-          return ui.getState().errors.filter((e) => e.message === 'not connected').length;
+          return ui.getState().errors.filter((e) => e.message === 'Not connected').length;
         }),
       )
       .toBe(1);
