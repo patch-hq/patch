@@ -7,7 +7,12 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { type LocalModelChoice, type LocalModelGroup } from '@patch/wire/audio';
+import {
+  localModelLabel,
+  type LocalModelChoice,
+  type LocalModelGroup,
+  type LocalModelProvider,
+} from '@patch/wire/audio';
 import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
 
@@ -31,24 +36,34 @@ export function ThinkingModelPicker({
   const colors = useTheme();
   const router = useRouter();
   const models = groups.flatMap((g) =>
-    [...g.recommended, ...g.rest].map((m) => ({
-      m,
-      group: g.note === null ? g.label : `${g.label} · ${g.note}`,
-    })),
+    // A provider without its key or sign-in offers nothing to pick; only the stored choice stays.
+    [...g.recommended, ...g.rest]
+      .filter((m) => g.keyed || optionId(m) === optionId(chosen))
+      .map((m) => ({
+        m,
+        group: g.note === null ? g.label : `${g.label} · ${g.note}`,
+      })),
   );
   const byOption = new Map(models.map(({ m }) => [optionId(m), m]));
-  const current = byOption.get(optionId(chosen));
+  const current = groups
+    .flatMap((g) => [...g.recommended, ...g.rest])
+    .find((m) => optionId(m) === optionId(chosen));
   const unkeyed = groups.filter((g) => !g.keyed);
   return (
     <View testID="voice-local-model" style={{ gap: space.sm }}>
       <OptionPicker
         testID="voice-local-model-picker"
         selectedId={optionId(chosen)}
-        selectedLabel={current ? labelOf(current) : chosen.id}
+        selectedLabel={
+          current
+            ? labelOf(current)
+            : localModelLabel(chosen.provider as LocalModelProvider, chosen.id)
+        }
         options={models.map(({ m, group }) => ({ id: optionId(m), label: labelOf(m), group }))}
         disabled={disabled}
         onSelect={(id) => onSelect(byOption.get(id)!)}
         emptyText="No models: add a provider key in Connected services"
+        searchPlaceholder="Search models"
       />
       {unkeyed.map((g) => (
         <Pressable

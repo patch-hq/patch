@@ -1131,6 +1131,10 @@ async function startHost(
   let managerVoicePrompt: string = DEFAULT_SHARED_SETTINGS.managerVoicePrompt;
   /** spec/07 § Voice instructions — `host.settings` → `voiceInstructions`. */
   let voiceInstructions: string = DEFAULT_SHARED_SETTINGS.voiceInstructions;
+  /** spec/07 § Direct calls — `host.settings` → `voiceDirectCallReply`. */
+  let voiceDirectCallReply: string = DEFAULT_SHARED_SETTINGS.voiceDirectCallReply;
+  /** Chats a device is on a direct call to, from `patch.voice.direct_call_start` / `_end`. */
+  const directCallChats = new Map<string, number>();
   /** spec/07 § Video on a call and § Spend guards — `host.settings` → `videoSharpness`, `callCostWarnUsd`, `callCostAutoStop`, `callCostAutoStopUsd`. */
   let videoSharpness: VideoSharpness = DEFAULT_SHARED_SETTINGS.videoSharpness;
   /** spec/07 § Keeping voice and text as one conversation — `host.settings` → `voiceStartMessages`. */
@@ -2702,6 +2706,10 @@ async function startHost(
       voiceInstructions = shared.voiceInstructions;
       logger.info('voice instructions changed');
     }
+    if (shared.voiceDirectCallReply !== voiceDirectCallReply) {
+      voiceDirectCallReply = shared.voiceDirectCallReply;
+      logger.info('direct call reply note changed');
+    }
     videoSharpness = shared.videoSharpness;
     voiceStartMessages = shared.voiceStartMessages;
     callCostLimits = {
@@ -3916,12 +3924,16 @@ async function startHost(
       }
       if (event.type === 'patch.voice.direct_call_start') {
         // spec/07 § Call lines — a direct call opened on its device.
+        directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
         chatVoice.directCallStarted({ chatId: event.chatId });
         return;
       }
       if (event.type === 'patch.voice.direct_call_end') {
         // spec/07 § Call cost — a direct call ended on its device: price what its
         // cloud engines were sent, keep it, and leave its line in the chat.
+        const open = (directCallChats.get(event.chatId) ?? 0) - 1;
+        if (open > 0) directCallChats.set(event.chatId, open);
+        else directCallChats.delete(event.chatId);
         chatVoice.directCallEnded(
           costDirectCall({
             sessionId: event.callId,
@@ -6060,6 +6072,7 @@ async function startHost(
     checkAgentResponseHooks: true,
     // spec/06 § Bounded context — persisted global preference.
     managerContextWindow,
+    directCallNote: (chatId) => (directCallChats.has(chatId) ? voiceDirectCallReply : undefined),
     openChatsRoster: () => chatLookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: reportUsage,
     onTurnEnd: (_chatId, accountId) => {

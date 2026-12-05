@@ -609,7 +609,6 @@ function LocalAgentRows(): JSX.Element {
               ))
         }
         testid="voice-local-model-row"
-        className="stack set-row-choices"
       >
         <ThinkingModelPicker
           groups={groups}

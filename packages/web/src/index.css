@@ -12438,6 +12438,53 @@ main.empty-state p {
   white-space: nowrap;
 }
 /* PopupSelect lists: the options are plain rows, so the list shrink-wraps them. */
+/* Settings → Voice calls: the Thinking model dropdown (spec/14 § Voice). */
+.thinking-model {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.thinking-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.thinking-model-owner,
+.thinking-model-caret {
+  color: var(--ink-3);
+}
+.thinking-model-list.model-popup {
+  left: auto;
+  width: 340px;
+  overflow-y: auto;
+}
+.thinking-model-search {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 16px);
+  margin: 4px 8px 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-min);
+}
+.thinking-model-empty {
+  padding: 6px 10px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
 .popup-select-list {
   min-width: 160px;
   display: flex;

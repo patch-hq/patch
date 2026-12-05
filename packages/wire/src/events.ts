@@ -35,6 +35,7 @@ import {
   DEFAULT_VOICE_RELAY_CHAT_REPLY,
   DEFAULT_VOICE_RELAY_FAILURE,
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  DEFAULT_VOICE_DIRECT_CALL_REPLY,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
 } from './voice-relay.js';
 import { DEFAULT_LINK_SUMMARY_PROMPT } from './link-summary-prompt.js';
@@ -2999,6 +3000,8 @@ export const SharedSettings = z
     voiceInstructions: z.string().min(1),
     /** How the voice relays a hand-off's answer (spec/07 § Pushes). */
     voiceRelayHandoffAnswer: z.string().min(1),
+    /** What the chat's agent is told on each turn spoken on a direct call (spec/07 § Direct calls). */
+    voiceDirectCallReply: z.string().min(1),
     /** How the voice relays another chat's reply to a message the call sent it. */
     voiceRelayChatReply: z.string().min(1),
     /** How the voice relays a message the chat's agent sent unprompted, ending its turn. */
@@ -3273,6 +3276,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   managerVoicePrompt: DEFAULT_MANAGER_VOICE_PROMPT,
   voiceInstructions: DEFAULT_VOICE_INSTRUCTIONS,
   voiceRelayHandoffAnswer: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  voiceDirectCallReply: DEFAULT_VOICE_DIRECT_CALL_REPLY,
   voiceRelayChatReply: DEFAULT_VOICE_RELAY_CHAT_REPLY,
   voiceRelayUnprompted: DEFAULT_VOICE_RELAY_UNPROMPTED,
   voiceRelayFailure: DEFAULT_VOICE_RELAY_FAILURE,

@@ -756,7 +756,10 @@ export function CallSection(): React.ReactElement {
                 />
               </>
             ) : (
-              <DirectCallRows devices={data.devices} preferences={data.preferences} />
+              <>
+                <DirectCallRows devices={data.devices} preferences={data.preferences} />
+                <TextPromptLink layer="voice-direct-call-reply" preferences={data.preferences} />
+              </>
             )}
             <Row title="Pause when quiet for" testID="pause-when-quiet-row" stack>
               <Chips

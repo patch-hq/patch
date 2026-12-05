@@ -716,6 +716,12 @@ export interface HostOptions {
    */
   managerContextWindow?: number;
   /**
+   * spec/07 § Direct calls — the note folded into a spoken turn on a chat that a
+   * device is on a direct call to (its reply is read aloud), or undefined when no
+   * direct call is open on that chat.
+   */
+  directCallNote?: (chatId: string) => string | undefined;
+  /**
    * Every open chat on the account, one line each (spec/06 § Open chats), for the
    * front of a Manager session's first turn. Rejects when the server cannot be asked.
    */
@@ -7633,6 +7639,15 @@ export class Daemon {
     if (req.voicePrefix?.startsWith('[voice hand-off')) {
       if (head !== null) head = VOICE_HANDOFF_REMINDER + head;
       else rewrittenWhole = VOICE_HANDOFF_REMINDER + rewrittenWhole;
+    } else if (req.voicePrefix?.startsWith('[voice')) {
+      // spec/07 § Direct calls — a turn spoken on a direct call is answered aloud
+      // by the device; without this the agent answers at chat length.
+      const callNote = this.opts.directCallNote?.(req.chatId);
+      if (callNote !== undefined) {
+        const block = noteBlock('Direct call', callNote);
+        if (head !== null) head = block + head;
+        else rewrittenWhole = block + rewrittenWhole;
+      }
     }
 
     // spec/14 § Document editor — comments both ways: a user comment or
