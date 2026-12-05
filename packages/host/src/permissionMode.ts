@@ -3,8 +3,14 @@
 // arrangement compaction.ts has for a compression boundary).
 
 import type { Logger } from 'pino';
-import { HARNESS_PERMISSION_MODES, type ChatMessageEvent, type PermissionMode } from '@patch/wire';
-import { harnessModesInclude, harnessOfModel } from './harnesses.js';
+import {
+  HARNESS_PERMISSION_MODES,
+  isAnthropicApiKey,
+  resolvePermissionModeForModel,
+  type ChatMessageEvent,
+  type PermissionMode,
+} from '@patch/wire';
+import { harnessModesInclude, harnessOfModel, harnessTraitsForModel } from './harnesses.js';
 import type { ChatEvents } from './chat/events.js';
 import type { ChatState, ChatStateMap, SdkPermissionMode } from './chatState.js';
 import type { MetaStore } from './meta.js';
@@ -110,6 +116,30 @@ export class ChatPermissionMode {
     if (!s || s.permissionMode === mode) return;
     this.apply(chatId, mode);
     this.mark(chatId, mode, true);
+  }
+
+  /**
+   * The mode a turn runs under: the chat's own, resolved against what its MODEL can do. Claude Code
+   * does not refuse an unsupported `auto`: it substitutes `default` and says nothing, so an
+   * unattended chat quietly starts asking a human to approve every tool call. Resolving it here makes
+   * the degrade patch's own decision, announced once in the chat. `auto` is also a classifier billed
+   * per call, so it is not run on an API-key account on its own.
+   */
+  forTurn(chatId: string, model: string | undefined, accessToken: string): SdkPermissionMode {
+    const configured = this.of(chatId);
+    const byModel =
+      model !== undefined && harnessTraitsForModel(model).resolvesPermissionModeByModel;
+    const resolved = byModel
+      ? resolvePermissionModeForModel(configured, model)
+      : { mode: configured };
+    if (byModel && resolved.mode === 'auto' && isAnthropicApiKey(accessToken)) {
+      this.announceDegrade(chatId, 'auto', 'default', model, 'apiKey');
+      return 'default';
+    }
+    if ('degradedFrom' in resolved && resolved.degradedFrom !== undefined) {
+      this.announceDegrade(chatId, resolved.degradedFrom, resolved.mode, model);
+    }
+    return resolved.mode;
   }
 
   /** Say once per (chat, model, from, to) that the mode was degraded to fit the model. */

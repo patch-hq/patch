@@ -45,8 +45,19 @@ async function setup(mode: 'auto' | 'default') {
     state.get(chatId)!.turnOrigin = o;
   };
   setOrigin('machine');
-  const unattended = (daemon as unknown as { unattendedTurns: Set<string> }).unattendedTurns;
-  const goalTurns = (daemon as unknown as { goalTurns: Set<string> }).goalTurns;
+  const unattended = {
+    add: (id: string) =>
+      daemon.turnOrigins.begin(id, { chatId: id, message: '', jobTrigger: true }),
+  };
+  const goalTurns = {
+    add: (id: string) =>
+      daemon.turnOrigins.begin(id, {
+        chatId: id,
+        message: '',
+        origin: 'machine',
+        goalTrigger: { reason: 'goal' },
+      }),
+  };
   const chatStates = state as unknown as Map<string, { hidden?: boolean }>;
   return { chatId, events, gate, setOrigin, unattended, goalTurns, chatStates };
 }

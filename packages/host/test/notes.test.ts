@@ -12,7 +12,7 @@ import {
   buildTodoEditNote,
   buildTodoFireNote,
 } from '../src/todos.js';
-import { VOICE_HANDOFF_REMINDER } from '../src/chatRunner.js';
+import { VOICE_HANDOFF_REMINDER } from '../src/chat/prompt.js';
 
 describe('noteBlock / splitLeadingNotes', () => {
   it('round-trips a label and body, leaving the message', () => {
