@@ -295,7 +295,7 @@ export default function Jobs(): React.ReactElement {
           // leftmost thing in the row, so it lines up with the job cards below.
           paddingHorizontal: space.lg,
           paddingBottom: space.sm,
-          backgroundColor: colors.paperRaised,
+          backgroundColor: colors.paper,
           borderBottomWidth: 1,
           borderColor: colors.lineSoft,
         }}

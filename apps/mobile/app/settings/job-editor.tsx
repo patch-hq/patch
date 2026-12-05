@@ -558,10 +558,10 @@ export default function JobEditor(): React.ReactElement {
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          paddingTop: space.sm,
+          paddingTop: space.xs,
           paddingHorizontal: space.md,
           paddingBottom: space.sm,
-          backgroundColor: colors.paperRaised,
+          backgroundColor: colors.paper,
           borderBottomWidth: 1,
           borderColor: colors.lineSoft,
         }}

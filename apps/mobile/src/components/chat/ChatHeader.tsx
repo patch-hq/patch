@@ -35,10 +35,11 @@ export function ChatHeader({
           flexDirection: 'row',
           alignItems: 'center',
           // The root SafeAreaView already clears the status bar (spec/15 § Safe area); more padding counts the inset twice.
-          paddingTop: space.sm,
+          // Paper, not paperRaised: the status-bar strip above is paper, so a white bar here splits the top into two bands.
+          paddingTop: space.xs,
           paddingHorizontal: space.md,
           paddingBottom: space.sm,
-          backgroundColor: colors.paperRaised,
+          backgroundColor: colors.paper,
           borderBottomWidth: 1,
           borderColor: colors.lineSoft,
         }}
