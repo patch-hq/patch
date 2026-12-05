@@ -26,7 +26,7 @@
 // bug (a background completion nobody outside the tree can observe) rather
 // than fix it.
 
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import {
   closeSync,
   statSync,
@@ -44,6 +44,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { DetachedProcesses } from './detachedProcess.js';
 import { DEFAULT_WATCH_CHECK_IN_PROMPT } from '@patch/wire';
 
 /** A background task, persisted at `<chatDir>/watch/<taskId>.json`. */
@@ -132,14 +133,6 @@ const WATCH_DIR = 'watch';
 /** Metadata tag on the delivered turn — data not directive, like wake.ts's `[wake]`. */
 export const WATCH_PREFIX = '[watch]';
 const DEFAULT_POLL_MS = 3_000;
-/**
- * Runs the command, then records its real exit code in a sidecar file. If the
- * whole group is killed (host restart, reboot) the wrapper dies with it and no
- * sidecar appears — that absence is how a killed watch is told apart from one
- * that finished while the host was down. After a reboot it is re-run unless the
- * watch opted out; after a plain host restart it is not.
- */
-const WRAPPER = 'sh -c "$1"; c=$?; echo $c > "$2.tmp" && mv "$2.tmp" "$2"; exit $c';
 export const DEFAULT_CHECK_IN_MS = 60 * 60 * 1000;
 export const DEFAULT_CHECK_IN_PROMPT = DEFAULT_WATCH_CHECK_IN_PROMPT;
 
@@ -236,52 +229,10 @@ function formatDuration(ms: number): string {
   return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m` : `${m}m`;
 }
 
-export function defaultIsAlive(pid: number): boolean {
-  try {
-    // Signal 0: no-op, but throws ESRCH if the pid is gone (or EPERM for a
-    // pid that exists but isn't ours — same-user watched processes never hit
-    // that branch, so "throws" reliably means "gone" here).
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Start time of a pid as `ps` prints it; undefined when there is no such process. */
-export function defaultProcessStart(pid: number): string | undefined {
-  try {
-    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
-      encoding: 'utf8',
-      env: { ...process.env, LC_ALL: 'C' },
-    }).trim();
-    return out === '' ? undefined : out;
-  } catch {
-    return undefined;
-  }
-}
-
-/** When the machine booted (epoch ms), or undefined if the OS will not say. */
-export function defaultBootTime(): number | undefined {
-  try {
-    if (process.platform === 'linux') {
-      const m = /^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'));
-      return m ? Number(m[1]) * 1000 : undefined;
-    }
-    const out = execFileSync('sysctl', ['-n', 'kern.boottime'], { encoding: 'utf8' });
-    const m = /sec = (\d+)/.exec(out);
-    return m ? Number(m[1]) * 1000 : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export class WatchScheduler {
   private readonly liveHandles = new Map<string, ChildProcess>();
   private readonly spawnFn: typeof spawn;
-  private readonly isAliveFn: (pid: number) => boolean;
-  private readonly processStartFn: (pid: number) => string | undefined;
-  private readonly bootTimeFn: () => number | undefined;
+  private readonly detached: DetachedProcesses;
   private readonly generateTaskId: () => string;
   private readonly setIntervalFn: (cb: () => void, ms: number) => ReturnType<typeof setInterval>;
   private readonly clearIntervalFn: (t: ReturnType<typeof setInterval>) => void;
@@ -297,9 +248,12 @@ export class WatchScheduler {
 
   constructor(private readonly deps: WatchSchedulerDeps) {
     this.spawnFn = deps.spawnFn ?? spawn;
-    this.isAliveFn = deps.isAlive ?? defaultIsAlive;
-    this.processStartFn = deps.processStart ?? defaultProcessStart;
-    this.bootTimeFn = deps.bootTime ?? defaultBootTime;
+    this.detached = new DetachedProcesses({
+      ...(deps.isAlive ? { isAlive: deps.isAlive } : {}),
+      ...(deps.processStart ? { processStart: deps.processStart } : {}),
+      ...(deps.bootTime ? { bootTime: deps.bootTime } : {}),
+      spawn: this.spawnFn,
+    });
     this.generateTaskId = deps.generateTaskId ?? (() => randomUUID());
     this.setIntervalFn = deps.setIntervalFn ?? ((cb, ms) => setInterval(cb, ms));
     this.clearIntervalFn = deps.clearIntervalFn ?? ((t) => clearInterval(t));
@@ -380,7 +334,7 @@ export class WatchScheduler {
       rmSync(outputFile, { force: true });
       throw err;
     }
-    const pidStart = this.processStartFn(child.pid!);
+    const pidStart = this.detached.startOf(child.pid!);
     const rec: WatchRecord = {
       chatId: opts.chatId,
       taskId,
@@ -415,12 +369,10 @@ export class WatchScheduler {
     const fd = openSync(outputFile, 'a');
     let child: ChildProcess;
     try {
-      child = this.spawnFn('/bin/sh', ['-c', WRAPPER, 'sh', command, exitFile], {
+      child = this.detached.launch({
+        argv: ['sh', '-c', command],
+        exitFile,
         cwd,
-        // Own process group, exactly like terminal.ts's shell sessions: lets
-        // us signal the whole job tree later without ever aiming a signal at
-        // the host itself.
-        detached: true,
         stdio: ['ignore', fd, fd],
       });
     } finally {
@@ -586,7 +538,7 @@ export class WatchScheduler {
       return;
     }
     // Re-attached after a restart: no handle, just the bare pid.
-    if (!this.isOurProcess(rec)) {
+    if (!this.detached.isOurs(rec)) {
       await this.settleOrphan(rec);
     }
   }
@@ -597,28 +549,8 @@ export class WatchScheduler {
     return fresh !== null && fresh.status === 'running' ? fresh : null;
   }
 
-  /**
-   * SIGKILL a task's process group, but only while the pid is still the task's.
-   * A finished task releases its pid and the OS may hand it to an unrelated
-   * group (CI saw the test runner itself SIGKILLed, exit 137), so never signal
-   * a pid whose child has exited or that no longer matches the recorded start.
-   */
   private killGroup(rec: WatchRecord): void {
-    const handle = this.liveHandles.get(rec.taskId);
-    if (handle ? handle.exitCode !== null || handle.signalCode !== null : !this.isOurProcess(rec))
-      return;
-    try {
-      process.kill(-rec.pid, 'SIGKILL');
-    } catch {
-      // Group already gone — nothing to signal.
-    }
-  }
-
-  /** Alive AND the same process: after a reboot a saved pid can belong to something unrelated. */
-  private isOurProcess(rec: WatchRecord): boolean {
-    if (!this.isAliveFn(rec.pid)) return false;
-    if (rec.pidStart === undefined) return true;
-    return this.processStartFn(rec.pid) === rec.pidStart;
+    this.detached.killGroup(rec, this.liveHandles.get(rec.taskId));
   }
 
   /**
@@ -630,21 +562,18 @@ export class WatchScheduler {
    */
   private async settleOrphan(rec: WatchRecord): Promise<void> {
     if (rec.exitFile === undefined) return this.complete(rec, null, null);
-    if (existsSync(rec.exitFile)) {
-      const code = Number.parseInt(readFileSync(rec.exitFile, 'utf8').trim(), 10);
-      return this.complete(rec, Number.isNaN(code) ? null : code, null);
-    }
-    const boot = this.bootTimeFn();
     // Against the latest (re)start, not the first: `startedAt` stays put across
     // a re-run (the timeout counts from it), so every later death of a re-run
-    // watch read as another reboot and was re-run again.
-    const rebooted = boot !== undefined && boot > (rec.rerunAt ?? rec.startedAt);
-    if (rebooted && rec.rerunOnReboot !== false) return this.rerunAfterReboot(rec);
-    const cause = rebooted
-      ? process.platform === 'darwin'
-        ? 'the Mac rebooted'
-        : 'the machine rebooted'
-      : 'the host restarted';
+    // watch would otherwise read as another reboot and be re-run again.
+    const gone = this.detached.stateOf({
+      ...rec,
+      exitFile: rec.exitFile,
+      startedAt: rec.rerunAt ?? rec.startedAt,
+    });
+    if (gone.state === 'exited') return this.complete(rec, gone.code, null);
+    if (gone.state === 'running') return;
+    if (gone.rebooted && rec.rerunOnReboot !== false) return this.rerunAfterReboot(rec);
+    const cause = DetachedProcesses.cause(gone.rebooted);
     this.writeRecord({
       ...rec,
       status: 'failed',
@@ -699,7 +628,7 @@ export class WatchScheduler {
       );
       return;
     }
-    const pidStart = this.processStartFn(child.pid!);
+    const pidStart = this.detached.startOf(child.pid!);
     const { pidStart: _old, ...rest } = rec;
     this.writeRecord({
       ...rest,
