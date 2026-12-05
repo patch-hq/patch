@@ -144,13 +144,6 @@ export interface ChatState {
    */
   goalRefusalStreak: number;
   /**
-   * Set while goal evaluation is being skipped because the chat has running
-   * `patch_watch` tasks (spec/04 § Goals — "Evaluation waits while the chat
-   * has running patch_watch tasks... and runs after they finish"); a poll
-   * timer re-checks and clears this once they do. In-memory only.
-   */
-  goalEvalAwaitingWatches: boolean;
-  /**
    * The chat's reminder (patch/todo.md — Reminders). A configurable reminder to
    * do / not do something, shown at the top of the chat as a banner. `null` when
    * no reminder is set. Mirrored to meta.json so it survives a restart.
@@ -431,7 +424,6 @@ export function chatStateFromMeta(meta: ChatMeta): ChatState {
       : null,
     lastGoal: meta.lastGoal ?? null,
     goalRefusalStreak: 0,
-    goalEvalAwaitingWatches: false,
     reminder: meta.reminder ?? null,
     reminderEvery: meta.reminderEvery ?? null,
     reminderTurnsSince: 0,

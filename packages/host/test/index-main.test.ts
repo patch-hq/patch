@@ -720,7 +720,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       expect(spawnRes.statusCode).toBe(200);
       const { chatId } = spawnRes.json() as { chatId: string };
-      await boot.ready.daemon.setHidden(chatId, true);
+      await boot.ready.daemon.lifecycle.setHidden(chatId, true);
 
       boot.fakeServer.authNow();
       // folders.list is sent after the whole chat replay, so by then the LAST

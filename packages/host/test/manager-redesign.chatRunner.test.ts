@@ -408,7 +408,7 @@ describe('finished chats', () => {
     n = 0;
     const t = setup();
     const manager = await t.daemon.spawnChat({ folder: t.folder });
-    await t.daemon.setDisabled(manager, true);
+    await t.daemon.lifecycle.setDisabled(manager, true);
     const calls = t.sdk.calls?.length;
     const result = await t.daemon.deliverFinishedChats({
       runId: 'r3',

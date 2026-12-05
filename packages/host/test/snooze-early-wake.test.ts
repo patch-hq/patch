@@ -52,7 +52,7 @@ describe('a snooze never ends before its wake time', () => {
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setSnoozed(chatId, T0 + 10 * MIN);
+    await daemon.snooze.set(chatId, T0 + 10 * MIN);
     // The timer's clock reaches 10 min but the wall clock is 1ms short.
     clock = T0 + 10 * MIN - 1;
     await vi.advanceTimersByTimeAsync(10 * MIN);
@@ -70,7 +70,7 @@ describe('a snooze never ends before its wake time', () => {
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setSnoozed(chatId, T0 + 45_000);
+    await daemon.snooze.set(chatId, T0 + 45_000);
     clock = T0 + 45_000 - 1;
     await vi.advanceTimersByTimeAsync(30_000); // one sweep tick, timer not yet due
     expect(metaStore.read(chatId)?.snoozedUntil).toBe(T0 + 45_000);
@@ -85,8 +85,8 @@ describe('a snooze never ends before its wake time', () => {
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setSnoozed(chatId, T0 + 5 * MIN);
-    await daemon.setSnoozed(chatId, T0 + 60 * MIN);
+    await daemon.snooze.set(chatId, T0 + 5 * MIN);
+    await daemon.snooze.set(chatId, T0 + 60 * MIN);
     clock = T0 + 5 * MIN;
     await vi.advanceTimersByTimeAsync(5 * MIN + 31_000);
     expect(metaStore.read(chatId)?.snoozedUntil).toBe(T0 + 60 * MIN);
@@ -99,7 +99,7 @@ describe('a snooze never ends before its wake time', () => {
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setSnoozed(chatId, T0 + 10 * MIN);
+    await daemon.snooze.set(chatId, T0 + 10 * MIN);
     clock = T0 - 2 * 3_600_000; // NTP / manual correction
     await vi.advanceTimersByTimeAsync(10 * MIN + 31_000);
     expect(metaStore.read(chatId)?.snoozedUntil).toBe(T0 + 10 * MIN);
@@ -115,7 +115,7 @@ describe('a snooze never ends before its wake time', () => {
     const { daemon, folder, metaStore } = setup(() => clock);
     const chatId = await daemon.spawnChat({ folder });
     const until = T0 + 40 * DAY;
-    await daemon.setSnoozed(chatId, until);
+    await daemon.snooze.set(chatId, until);
     for (const days of [10, 24.9, 39.9]) {
       clock = T0 + days * DAY;
       await vi.advanceTimersByTimeAsync(0);
@@ -136,10 +136,7 @@ describe('a snooze never ends before its wake time', () => {
     // Needs running work to be accepted; seed it via meta so the sweep sees the sentinel.
     daemon.chatState.get(chatId)!.snoozedUntil = SNOOZE_UNTIL_COMPLETE;
     metaStore.update(chatId, (m) => ({ ...m, snoozedUntil: SNOOZE_UNTIL_COMPLETE }));
-    (daemon as unknown as { armSnoozeTimer(c: string, u: number): void }).armSnoozeTimer(
-      chatId,
-      SNOOZE_UNTIL_COMPLETE,
-    );
+    daemon.snooze.rearm(chatId);
     clock = T0 + 400 * DAY;
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -152,8 +149,8 @@ describe('a snooze never ends before its wake time', () => {
     const first = setup(() => clock);
     const edge = await first.daemon.spawnChat({ folder: first.folder });
     const later = await first.daemon.spawnChat({ folder: first.folder });
-    await first.daemon.setSnoozed(edge, T0 + MIN);
-    await first.daemon.setSnoozed(later, T0 + MIN + 1);
+    await first.daemon.snooze.set(edge, T0 + MIN);
+    await first.daemon.snooze.set(later, T0 + MIN + 1);
     first.daemon.shutdown();
 
     clock = T0 + MIN;

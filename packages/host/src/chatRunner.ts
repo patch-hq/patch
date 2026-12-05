@@ -30,17 +30,11 @@ import { mcpHttpHeaders, type SecretLookup } from './mcpClient.js';
 //
 // Per spec/02-host.md and spec/04-chats-and-folders.md.
 
-import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
 import {
-  MAX_SNOOZE_RECORDS,
-  SNOOZE_UNTIL_COMPLETE,
-  backSetToClear,
-  deriveSnoozeOutcome,
-  openSnoozeRecord,
   providerDescriptor,
   providerForModel,
   retiredModelNotice,
@@ -51,10 +45,8 @@ import {
   DEFAULT_AUTO_JOBS,
   isAnthropicApiKey,
   type LimitBehaviour,
-  type ReminderEvery,
 } from '@patch/wire';
 import type {
-  SnoozeRecord,
   WireEvent,
   AttachmentRef,
   ChatActivity,
@@ -70,9 +62,7 @@ import type {
   ChatSpawnedEvent,
   ChatStoppedEvent,
   ChatBranchesEvent,
-  HookAgentResponseOutcomeEvent,
   AutoJobSettings,
-  TodoItem,
   TurnOrigin,
   RateLimitWindow,
   HarnessId,
@@ -105,12 +95,18 @@ import {
   chatStateFromMeta,
   type ChatState,
   type ChatMessageSnapshot,
-  type HookAdviceNote,
   type ChatLastError,
   type SdkPermissionMode,
 } from './chatState.js';
 import { ChatEvents, nativeDedupeKey, stoppedByField } from './chat/events.js';
 import { ChatPermissions } from './chat/permissions.js';
+import type { ChatHostCore } from './chat/hostCore.js';
+import { ChatLifecycle } from './chat/lifecycle.js';
+import { ChatSnooze } from './chat/snooze.js';
+import { GoalJudgeInput } from './chat/goalJudgeInput.js';
+import { GoalRunner } from './chat/goalRunner.js';
+import { ChatTodos } from './chat/todos.js';
+import { AgentResponseHooks, buildHookAdviceBlock } from './chat/agentResponseHooks.js';
 import { PendingWork } from './chat/pendingWork.js';
 import { KeyedTimers } from './chat/keyedTimers.js';
 import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
@@ -144,32 +140,13 @@ import {
   buildPeriodicReminder,
   buildHiddenNote,
   buildTodoEditNote,
-  buildTodoFireNote,
-  markTodoStarted,
-  carryTodoAttachments,
-  parseTodoWriteArgs,
-  selectNextTodo,
-  TODO_PREFIX,
-  keepCompletedHistory,
 } from './todos.js';
 import { assistantContextTokens, resultContextWindow } from './contextUsage.js';
-import {
-  clip,
-  type GoalAppeal,
-  type GoalEvalInput,
-  type GoalEvalResult,
-  renderAgentStatement,
-  renderGoalTranscript,
-  renderToolActivity,
-  renderUserScope,
-  textOf,
-  type ToolActivityEntry,
-} from './goalEval.js';
+import { type GoalEvalInput, type GoalEvalResult } from './goalEval.js';
 import {
   isReservedSpecialThread,
   resolvePermissionModeForModel,
   closestPermissionModeForModel,
-  DEFAULT_GOAL_REFUSAL_LIMIT,
   SPECIAL_THREAD_IDS,
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
@@ -984,20 +961,6 @@ export function finishedLine(
 }
 
 /**
- * spec/04 § Goals — check-in. A goal set without a check-in cadence gets this
- * one; passing `checkInEvery: null` opts out. Time-based, because a chat held
- * up by a long-running watcher takes no turns, so a turn count never trips.
- */
-export const DEFAULT_GOAL_CHECK_IN: ReminderEvery = { unit: 'minutes', n: 120 };
-
-/** What surrounds a goal (spec/04 § Goals): the goals after it and its two cadences. */
-export interface GoalPlan {
-  then?: string[];
-  remindEvery?: ReminderEvery | null;
-  checkInEvery?: ReminderEvery | null;
-}
-
-/**
  * The run of a turn refused before it started because every account it may use
  * is already known to have no credit (spec/10 § Limits), a Bedrock cap among
  * them (§ Spending caps): it asks no model and fails as a limit the provider
@@ -1022,14 +985,6 @@ async function* refusedRun(refusal: {
           ...(refusal.resetsAt !== undefined ? { resetsAt: refusal.resetsAt } : {}),
         },
   );
-}
-
-function sameQueue(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((g, i) => g === b[i]);
-}
-
-function sameEvery(a: ReminderEvery | null, b: ReminderEvery | null): boolean {
-  return a === b || (a !== null && b !== null && a.unit === b.unit && a.n === b.n);
 }
 
 /**
@@ -1108,14 +1063,6 @@ import { RepeatFailureGuard, type RepeatTrip } from './repeatFailureGuard.js';
  */
 export const HISTORY_PAGE_HARD_CAP = 200;
 
-/** How often the wall-clock sweep checks for lapsed snoozes. */
-const SNOOZE_SWEEP_MS = 30_000;
-/** "Until done" (spec/04 § Snooze): how long a stranded goal waits before the chat comes back. */
-const SNOOZE_STRANDED_GRACE_MS = 2 * 60_000;
-/** "Until done": the longest a snooze held by a goal lasts, so a watch that never fires cannot hold a chat for ever. */
-const SNOOZE_UNTIL_DONE_LIMIT_MS = 24 * 60 * 60_000;
-/** How often a limit that was held off (waiting on an outside party) looks again. */
-const SNOOZE_LIMIT_RECHECK_MS = 60 * 60_000;
 /** How often unsettled subagents are checked for a dead session. */
 const DELEGATE_ORPHAN_SWEEP_MS = 60_000;
 /** A subagent idle this long with only a watch/wake pending is reported to its parent as quiet. */
@@ -1381,79 +1328,6 @@ interface TurnStartGuard {
   held: boolean;
 }
 
-/**
- * spec/20-hooks.md § On the agent's response — loop guard. After this many
- * CONSECUTIVE `block` resubmits on one chat with no genuine turn in between,
- * the host stops resubmitting and surfaces the chat instead, so a hook
- * cannot loop forever. Declared in code, not configurable — the point is a
- * hard ceiling a hook cannot talk its way past.
- */
-const HOOK_BLOCK_LOOP_LIMIT = 3;
-
-/**
- * Visible prefix on a `block`-resubmit turn (spec/20-hooks.md § On the
- * agent's response — "the row is visible and is what the agent receives, no
- * invisible injection"). Same idea as `TODO_PREFIX`'s `[todo]` marker: the
- * marker and the hook's own analysis/suggestion ARE the message, verbatim,
- * not a hidden wrapper around different visible text.
- */
-const HOOK_BLOCK_PREFIX = '[hook: blocked]';
-
-/**
- * One or more deferred `agent_response` hook notes — `advise` outcomes,
- * failed/timed-out hooks, or both — formatted as a note prepended to whichever
- * turn carries them (spec/20-hooks.md § On the agent's response — "passed to
- * the agent with its next turn"). Labelled "Hook advice", or "Hook failed" when
- * any failed, and recorded as its own `chat.note` entry like every other note,
- * so the row is exactly what the agent received. A failed hook is never
- * resubmitted (there is nothing to redo), but still draws this same visible
- * note rather than failing silently.
- */
-function buildHookAdviceBlock(notes: HookAdviceNote[]): string {
-  const lines = notes.map((n) => {
-    if (n.failed) return `"${n.hookName}" failed to run: ${n.analysis}`;
-    const suggestion = n.suggestion !== undefined ? `\nSuggestion: ${n.suggestion}` : '';
-    return `"${n.hookName}": ${n.analysis}${suggestion}`;
-  });
-  const intro = notes.some((n) => n.failed)
-    ? 'One or more agent_response hooks could not be run on your last reply (never resubmitted — nothing to redo):'
-    : 'One or more agent_response hooks advised on your last reply (they did not block it):';
-  return noteBlock(
-    notes.some((n) => n.failed) ? 'Hook failed' : 'Hook advice',
-    `${intro}\n\n${lines.join('\n\n')}`,
-  );
-}
-
-/** The message a `block` resubmit sends — the hook's own analysis, verbatim. */
-function buildHookBlockMessage(
-  results: Array<{ hookName: string; analysis?: string; suggestion?: string }>,
-): string {
-  const lines = results.map((r) => {
-    const suggestion = r.suggestion !== undefined ? `\nSuggestion: ${r.suggestion}` : '';
-    return `"${r.hookName}": ${r.analysis ?? '(no analysis given)'}${suggestion}`;
-  });
-  return `${HOOK_BLOCK_PREFIX}\n${lines.join('\n\n')}`;
-}
-
-/**
- * spec/04 § Goals — how long to wait before re-checking whether a chat's
- * `patch_watch` tasks have finished, once evaluation has deferred to them.
- */
-const GOAL_WATCH_POLL_MS = 15_000;
-
-/** Visible prefix on a goal's `not_met` resubmit (mirrors `HOOK_BLOCK_PREFIX`). */
-const GOAL_NOT_MET_PREFIX = '[goal: not met]';
-
-/** The message a goal's `not_met` resubmit sends — the evaluator's own reason, verbatim. */
-function buildGoalNotMetMessage(condition: string, reason: string): string {
-  return `${GOAL_NOT_MET_PREFIX}\nGoal: ${condition}\n\n${reason}`;
-}
-
-/** Visible marker row for a goal that has just resolved (spec/04 § Goals). */
-function buildGoalOutcomeMessage(outcome: 'met' | 'impossible', reason: string): string {
-  return `[goal: ${outcome}]\n${reason}`;
-}
-
 /** spec/14 § Tool runs — a chat's open run of groupable calls, and its live narration state. */
 interface ToolRunState {
   calls: Array<{
@@ -1483,14 +1357,6 @@ export class Daemon {
    * the abort, the stated cause, and every approval, question and hand-off.
    */
   private readonly turnControl = new TurnControl();
-  /**
-   * A declared `question` ("needs you") is NOT cleared by the user sending a
-   * message: the message may be a side remark. It is cleared when the turn that
-   * message started settles WITHOUT re-declaring. chatId -> the declared
-   * question pending when the user wrote (compared by identity, so a
-   * re-declare is never mistaken for it).
-   */
-  private readonly questionPendingAtUserTurn = new Map<string, object>();
   /** The Manager prompt (`managerPrompt`); unset until the first settings snapshot. */
   private managerPrompt: string | undefined;
   /** A Manager folder waiting for the Manager to be idle (`setManagerFolder`). */
@@ -1514,12 +1380,6 @@ export class Daemon {
   private readonly drainHadUserTurn = new Set<string>();
   /** Callers waiting for an input to be accepted (`submitInput`), by chat and localId. */
   private readonly inputAcceptWaiters = new Map<string, () => void>();
-  /**
-   * spec/04 § Goals — deadlock guard. A goal keeps going until the evaluator judges
-   * it met or impossible; the one thing that stops it earlier is the agent
-   * declining this many times IN A ROW. Settings → Goals.
-   */
-  private goalRefusalLimit = DEFAULT_GOAL_REFUSAL_LIMIT;
   /**
    * The turn currently being run by the pump, keyed by chatId: what
    * `persistPendingTurn` writes to meta.json while it runs.
@@ -1646,25 +1506,6 @@ export class Daemon {
    * prose it sits in, which is what its summary is written from.
    */
   private readonly toolRuns = new Map<string, ToolRunState>();
-  /**
-   * spec/20-hooks.md § On the agent's response — a deterministic (no model
-   * call) per-chat tally of the CURRENT turn's tool calls by tool name,
-   * always tracked (unlike `toolRuns` above, which only runs when
-   * `summarizeToolRun` is configured) since an `agent_response` hook's
-   * `toolCallsSummary` must not depend on that optional feature. Read and
-   * cleared by `maybeCheckAgentResponseHooks` at turn settle.
-   */
-  private readonly hookToolTally = new Map<string, Map<string, number>>();
-  /**
-   * spec/04 § Goals — armed while evaluation is deferred on a chat with
-   * running `patch_watch` tasks, so it can re-check once they finish instead
-   * of leaving the goal silently un-evaluated until the next real turn.
-   */
-  /** Chats whose current goal-evaluation deferral has already been logged. */
-  private readonly goalDeferLogged = new Set<string>();
-  private readonly goalWatchPollTimers = new KeyedTimers();
-  /** Timed holds (spec/04 § Goals — blocked): wakes a goal held until a stated time. */
-  private readonly goalHoldTimers = new KeyedTimers();
   /** OAuth gate run before every query. See HostOptions.resolveOAuth. */
   private readonly resolveOAuth: NonNullable<HostOptions['resolveOAuth']>;
   /**
@@ -1742,7 +1583,7 @@ export class Daemon {
       afterSend: (event, { skipHistory, subagent }) => {
         if (!skipHistory) this.trackToolRun(event);
         if (subagent) return;
-        this.trackHookToolTally(event);
+        if (event.type === 'chat.tool_call') this.agentHooks.noteToolCall(event.chatId, event.tool);
         this.trackRunningBash(event);
       },
     });
@@ -1764,8 +1605,8 @@ export class Daemon {
       emitState: (chatId) => this.emitState(chatId),
       mode: (chatId) => this.permissionMode.of(chatId),
       attended: (chatId) => this.isAttended(chatId),
-      surfaceForPrompt: (chatId) => this.surfaceForPrompt(chatId),
-      promptEnded: (chatId) => this.promptEnded(chatId),
+      surfaceForPrompt: (chatId) => this.lifecycle.surfaceForPrompt(chatId),
+      promptEnded: (chatId) => this.lifecycle.promptEnded(chatId),
     });
     this.permissionMode = new ChatPermissionMode(
       {
@@ -1892,6 +1733,87 @@ export class Daemon {
       logger: options.logger,
       now: () => this.opts.now(),
     });
+    const core: ChatHostCore = {
+      chatState: this.chatState,
+      metaStore: options.metaStore,
+      events: this.events,
+      logger: options.logger,
+      now: () => this.opts.now(),
+      emitState: (chatId) => this.emitState(chatId),
+    };
+    const sendInput = (req: SendInputOptions) => this.sendInput(req);
+    this.goalJudge = new GoalJudgeInput({
+      ...core,
+      chatLog: this.chatLog,
+      watch: this.watch,
+      wake: this.wake,
+    });
+    this.snooze = new ChatSnooze({
+      ...core,
+      chatLog: this.chatLog,
+      pending: this.pending,
+      owed: this.owed,
+      strandedGraceMs: options.snoozeStrandedGraceMs,
+      untilDoneLimitMs: options.snoozeUntilDoneLimitMs,
+      aggregateActivity: (chatId) => this.aggregateActivity(chatId),
+      draftGoal: options.draftGoal,
+      setGoal: (chatId, goal) => this.goals.setGoal(chatId, goal),
+    });
+    // What stops with an archived or deleted chat, once its turn has: the stop is what settles a
+    // turn that might otherwise arm a timer, so the order here is the order that matters.
+    this.lifecycle = new ChatLifecycle({
+      ...core,
+      snooze: this.snooze,
+      watch: this.watch,
+      wake: this.wake,
+      browser: this.browser,
+      stoppers: [
+        (chatId) => this.wake.cancel(chatId),
+        // `watch.stop` posts no completion, so killing a task cannot start the chat again.
+        (chatId) =>
+          this.watch
+            .list(chatId)
+            .filter((rec) => rec.status === 'running')
+            .forEach((rec) => this.watch.stop(chatId, rec.taskId)),
+        (chatId) => this.clearRetryState(chatId),
+        (chatId) => this.goals.stop(chatId),
+        (chatId) => {
+          this.owed.unpark(chatId);
+          this.persistPendingTurn(chatId);
+        },
+        (chatId) => this.stopSideBranches(chatId),
+      ],
+      changeChat: (chatId, change, o) => this.changeChat(chatId, change, o),
+      stopChat: (chatId, by) => this.stopChat(chatId, by),
+      sendInput,
+      askResolved: (chatId) => this.goals.releaseUserHold(chatId),
+    });
+    this.goals = new GoalRunner({
+      ...core,
+      pending: this.pending,
+      judge: this.goalJudge,
+      lifecycle: this.lifecycle,
+      snooze: this.snooze,
+      turnControl: this.turnControl,
+      owed: this.owed,
+      permissions: this.permissions,
+      evaluateGoal: options.evaluateGoal,
+      watchPollMs: options.goalWatchPollMs,
+      changeChat: (chatId, change, o) => this.changeChat(chatId, change, o),
+      isRunning: (chatId) => this.stateEvent.isRunning(chatId),
+      sendInput,
+    });
+    this.todos = new ChatTodos({
+      ...core,
+      autoAdvance: options.autoAdvanceTodos === true,
+      sendInput,
+    });
+    this.agentHooks = new AgentResponseHooks({
+      ...core,
+      lifecycle: this.lifecycle,
+      hostId: options.hostId,
+      sendInput,
+    });
     // Seed the mutable harness config from the initial opts (Task 3).
     if (options.harnessConfig) {
       this.harnessConfig = { ...options.harnessConfig };
@@ -1913,43 +1835,26 @@ export class Daemon {
     activity: (chatId) => this.aggregateActivity(chatId),
     hasGoal: (chatId) => (this.chatState.get(chatId)?.goal ?? null) !== null,
     busy: (chatId) => this.pumping.has(chatId),
-    goalWorkArmed: (chatId) =>
-      this.goalEvalsInFlight.has(chatId) ||
-      this.goalWatchPollTimers.has(chatId) ||
-      this.goalHoldTimers.has(chatId),
+    goalWorkArmed: (chatId) => this.goals.workArmed(chatId),
   });
 
+  readonly snooze: ChatSnooze;
+  readonly lifecycle: ChatLifecycle;
+  readonly goals: GoalRunner;
+  readonly todos: ChatTodos;
+  readonly agentHooks: AgentResponseHooks;
+  readonly goalJudge: GoalJudgeInput;
   readonly browser: BrowserService;
   readonly attachments: ChatAttachments;
   readonly files: ChatFiles;
   readonly docs: DocEditor;
 
   /**
-   * Chats a permission prompt took out of Hidden (spec/04 § Hidden). If the
-   * prompt then expires unanswered nobody saw it, so the chat goes back; any
-   * person's involvement (an answer, a message, hiding or showing it) drops it.
-   */
-  private readonly rehideOnExpiry = new Set<string>();
-  /** Per-chat snooze-expiry timers (spec/04 § Snooze). Re-armed on hydrate. */
-  private readonly snoozeTimers = new KeyedTimers();
-  /** "Until done" time limit, per chat (spec/04 § Snooze). */
-  private readonly snoozeLimitTimers = new KeyedTimers();
-  /** Fires when a goal-held snooze has had nothing that could wake the chat for the grace period. */
-  private readonly snoozeStrandedTimers = new KeyedTimers();
-  /** Chats whose goal is being judged right now. */
-  private readonly goalEvalsInFlight = new Set<string>();
-  /**
    * Wall-clock backstop for snooze expiry. setTimeout counts monotonic time,
    * which pauses while the host sleeps, so a snooze armed over a
    * weekend fires hours or days late. This sweep compares `now()` instead.
    */
-  private readonly sweeps = new KeyedTimers<
-    'snooze' | 'liveTrim' | 'delegateOrphan' | 'delegateActivity'
-  >();
-  /** Activity last seen for each snoozed chat, to spot a turn finishing or failing. */
-  private readonly snoozeLastActivity = new Map<string, ChatActivity>();
-  /** Snoozed chats that were already waiting on a person when the snooze began. */
-  private readonly snoozeWaitingAtStart = new Set<string>();
+  private readonly sweeps = new KeyedTimers<'liveTrim' | 'delegateOrphan' | 'delegateActivity'>();
   /** Subagent chatId → host epoch ms of the last event it produced. */
   private readonly delegateLastActivity = new Map<string, number>();
   /** Subagent chatId → the last-activity value most recently sent to surfaces. */
@@ -1962,9 +1867,6 @@ export class Daemon {
   private readonly delegateIdleNoticed = new Set<string>();
   /** chatId → callId → start time of tool calls that have not returned yet. */
   private readonly toolsInFlight = new Map<string, Map<string, number>>();
-  /** The goal judge's view of tool work: args by callId while in flight, then the latest finished calls per chat. */
-  private readonly goalToolArgs = new Map<string, unknown>();
-  private readonly goalToolActivity = new Map<string, ToolActivityEntry[]>();
   /** Spots an agent re-running the same failing tool call (repeatFailureGuard.ts). */
   private readonly repeatFailures = new RepeatFailureGuard();
 
@@ -2447,9 +2349,7 @@ export class Daemon {
     void this.opts.sharedMcp?.close().catch((err: unknown) => {
       this.opts.logger.error({ err }, 'shutdown: shared MCP pool close failed');
     });
-    this.snoozeTimers.dispose();
-    this.snoozeLimitTimers.dispose();
-    this.snoozeStrandedTimers.dispose();
+    this.snooze.dispose();
     this.sweeps.dispose();
     this.rateLimitTimers.dispose();
     this.sdkRetryTimers.dispose();
@@ -2465,8 +2365,7 @@ export class Daemon {
     // Disarm goal-evaluation watch-deferral polls (spec/04 § Goals). The goal
     // itself is persisted, so a restart just stops polling until this chat's
     // next real turn re-evaluates it.
-    this.goalWatchPollTimers.dispose();
-    this.goalHoldTimers.dispose();
+    this.goals.dispose();
     // Stop the resident watch poll. Persisted watch records (and any process
     // they still name) are untouched — a fresh host re-attaches on hydrate.
     this.watch.dispose();
@@ -2797,21 +2696,8 @@ export class Daemon {
         updatedAt: meta.updatedAt,
       }));
     }
-    // spec/04 § Snooze: re-arm live snoozes; a snooze that lapsed while the
-    // host was down clears now, so the chat is simply back in the list.
-    for (const m of metas) {
-      const state = this.chatState.get(m.chatId);
-      if (!state || state.snoozedUntil === null) continue;
-      // An until-complete snooze is left exactly as it was: a restart is not a
-      // reason to bring a chat back. It ends the normal way, when its work does.
-      if (state.snoozedUntil === SNOOZE_UNTIL_COMPLETE) {
-        this.armSnoozeLimit(m.chatId);
-        continue;
-      }
-      if (state.snoozedUntil <= this.opts.now()) {
-        this.lapseSnooze(m.chatId);
-      } else this.armSnoozeTimer(m.chatId, state.snoozedUntil);
-    }
+    // A snooze that lapsed while the host was down clears now; an until-complete one is left as it was.
+    for (const m of metas) this.snooze.rearm(m.chatId);
   }
 
   /** Release work after the server has retired chats taken over while offline. */
@@ -2843,27 +2729,8 @@ export class Daemon {
     const ownedIds = owned.map((m) => m.chatId);
     this.wake.loadAll(ownedIds);
     this.watch.loadAll(ownedIds);
-    this.resumeDeferredGoalEvaluations(owned);
+    this.goals.resumeDeferred(owned.map((m) => m.chatId));
     this.ensureDelegateOrphanSweep();
-  }
-
-  /**
-   * spec/04 § Goals — a goal's evaluation deferred on a running `patch_watch`
-   * is re-checked by an in-memory poll timer (`armGoalWatchPoll`), which a
-   * restart loses. The watch itself re-attaches, but with the turn long since
-   * settled nothing would ever call `maybeEvaluateGoal` again, leaving the goal
-   * "Working" with no checks until a human spoke. Re-arm the poll for every
-   * active-goal chat still waiting on background work. A chat with a turn owed
-   * again needs nothing: that turn settles into `maybeEvaluateGoal` itself.
-   */
-  private resumeDeferredGoalEvaluations(metas: ChatMeta[]): void {
-    for (const m of metas) {
-      const state = this.chatState.get(m.chatId);
-      if (!state || state.goal === null || state.status !== 'active') continue;
-      if (this.owed.isOwed(m.chatId)) continue;
-      if (!this.pending.awaitingOutside(m.chatId)) continue;
-      this.armGoalWatchPoll(m.chatId);
-    }
   }
 
   /** The chat's last turn was cut off with its machine: the inline line says where it stopped (spec/12 § Continue). */
@@ -3299,7 +3166,7 @@ export class Daemon {
       this.chatState.get(chatId)?.hidden &&
       this.opts.metaStore.read(chatId)?.hiddenByUser === true
     ) {
-      await this.setHidden(chatId, false);
+      await this.lifecycle.setHidden(chatId, false);
     }
     await this.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
   }
@@ -3429,7 +3296,6 @@ export class Daemon {
       goalProgress: null,
       lastGoal: meta.lastGoal ?? null,
       goalRefusalStreak: 0,
-      goalEvalAwaitingWatches: false,
       reminder: meta.reminder ?? null,
       reminderEvery: null,
       reminderTurnsSince: 0,
@@ -4126,16 +3992,6 @@ export class Daemon {
     return state;
   }
 
-  /** Pin/unpin a chat. Persists + emits chat.state. */
-  async setPinned(chatId: string, pinned: boolean): Promise<void> {
-    this.changeChat(chatId, (state, now) => {
-      if (state.pinned === pinned) return null;
-      state.pinned = pinned;
-      state.pinnedAt = pinned ? now : null;
-      return { pinned, pinnedAt: pinned ? now : null };
-    });
-  }
-
   /**
    * `change` edits the state and returns the meta fields to persist, or null when
    * nothing changed; surfaces get the stored state either way. `touch: false`: not
@@ -4162,654 +4018,6 @@ export class Daemon {
     return patch !== null;
   }
 
-  /**
-   * Set (or clear, with `null`) a chat's goal (spec/04 § Goals — `/goal`).
-   * Persists to meta.json + emits chat.state so every surface shows the goal at
-   * the top of the chat. Idempotent re-emit when unchanged (surfaces converge).
-   *
-   * Setting a NEW goal (re-setting one chat can only ever have one — spec/04 §
-   * Goals: "a new one replaces the old") starts its progress counters fresh;
-   * clearing drops them. Neither touches `lastGoal` — that is written only
-   * when a goal resolves met/impossible (`settleGoal` below), not on every
-   * set/clear, so an in-progress goal abandoned by a new `/goal` or a bare
-   * clear leaves the chat header showing whatever last actually FINISHED.
-   */
-  async setGoal(chatId: string, goal: string | null, plan: GoalPlan = {}): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    const then = goal === null ? [] : (plan.then ?? []);
-    const remindEvery = goal === null ? null : (plan.remindEvery ?? null);
-    const checkInEvery =
-      goal === null
-        ? null
-        : plan.checkInEvery === undefined
-          ? DEFAULT_GOAL_CHECK_IN
-          : plan.checkInEvery;
-    if (
-      state.goal === goal &&
-      sameQueue(state.goalQueue, then) &&
-      sameEvery(state.goalReminderEvery, remindEvery) &&
-      sameEvery(state.goalCheckInEvery, checkInEvery)
-    ) {
-      this.emitState(chatId);
-      return;
-    }
-    this.armGoal(chatId, goal, { then, remindEvery, checkInEvery });
-  }
-
-  /**
-   * The agent asks to end its OWN goal as `met` or `impossible`. It is never
-   * taken on trust: the goal judge is asked the same question with the claim
-   * in front of it, and the goal only ends when the judge reaches the same
-   * verdict. Otherwise the goal stays set and the judge's reason comes back to
-   * the agent. NO FALLBACK: a judge that cannot answer refuses the claim.
-   */
-  async claimGoalOutcome(
-    chatId: string,
-    claimed: 'met' | 'impossible',
-    claim: string,
-  ): Promise<{ accepted: boolean; verdict?: string; reason: string }> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    const condition = state.goal;
-    if (condition === null) return { accepted: false, reason: 'This chat has no goal set.' };
-    const evaluator = this.opts.evaluateGoal;
-    if (!evaluator) {
-      return {
-        accepted: false,
-        reason: 'No goal judge is configured, so the goal cannot be ended.',
-      };
-    }
-    const turnsEvaluated = (state.goalProgress?.turnsEvaluated ?? 0) + 1;
-    const claimBase = {
-      condition,
-      transcript: renderGoalTranscript(state.lastMessages),
-      turnsEvaluated,
-      folder: state.folder,
-      ...(state.model ? { chatModel: state.model } : {}),
-      background: this.describeBackgroundForGoal(chatId),
-      recentTools: this.goalToolSummary(chatId),
-      historyFile: this.writeGoalHistory(chatId),
-      userScope: renderUserScope(state.lastMessages),
-      agentStatement:
-        `The agent is asking to end the goal as "${claimed}" and says: ${claim}\n` +
-        'The transcript may not yet include its latest tool calls. Judge the claim yourself: ' +
-        `answer "${claimed}" only if it is really true, otherwise answer not_met.\n\n` +
-        renderAgentStatement(state.lastMessages),
-    };
-    const first = await evaluator({ chatId, ...claimBase });
-    const result = first ? await this.reviewImpossibleVerdict(chatId, first, claimBase) : null;
-    if (result === null) {
-      return {
-        accepted: false,
-        reason: 'The goal judge gave no answer, so the goal was not ended. Try again.',
-      };
-    }
-    if (claimed === 'impossible' && result.verdict === 'blocked') {
-      // Not ended: the goal waits for the user, who is shown what they need to do.
-      this.settleGoalEvaluation(chatId, condition, turnsEvaluated, result);
-      return {
-        accepted: false,
-        verdict: 'blocked',
-        reason: `The goal is not impossible, it is waiting on the user: ${result.reason}`,
-      };
-    }
-    if (result.verdict !== claimed) {
-      return { accepted: false, verdict: result.verdict, reason: result.reason };
-    }
-    this.settleGoalEvaluation(chatId, condition, turnsEvaluated, result);
-    return { accepted: true, verdict: result.verdict, reason: result.reason };
-  }
-
-  /**
-   * The agent disputes the latest goal ruling (`patch_goal_appeal`): the verdict
-   * it thinks is right, its argument and its evidence. The judge checks the
-   * evidence itself and rules again, and its reply goes back to the agent. When
-   * it agrees, that verdict is applied exactly as if it had come at a turn's
-   * settle; when it does not, the goal carries on and the agent has the reason.
-   * Appeals may repeat without limit. NO FALLBACK: a judge that cannot answer
-   * leaves the ruling as it was.
-   */
-  async appealGoalRuling(
-    chatId: string,
-    appeal: Omit<GoalAppeal, 'previous'>,
-  ): Promise<{ accepted: boolean; verdict?: string; reason: string }> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    const condition = state.goal;
-    if (condition === null) return { accepted: false, reason: 'This chat has no goal set.' };
-    const evaluator = this.opts.evaluateGoal;
-    if (!evaluator) {
-      return { accepted: false, reason: 'No goal judge is configured, so nothing was checked.' };
-    }
-    const turnsEvaluated = (state.goalProgress?.turnsEvaluated ?? 0) + 1;
-    const previous = this.lastGoalRuling.get(chatId) ?? null;
-    this.emitGoalAppealRow(chatId, 'appeal', appeal.argument, appeal.verdict);
-    const result = await evaluator({
-      chatId,
-      condition,
-      transcript: renderGoalTranscript(state.lastMessages),
-      turnsEvaluated,
-      folder: state.folder,
-      ...(state.model ? { chatModel: state.model } : {}),
-      background: this.describeBackgroundForGoal(chatId),
-      recentTools: this.goalToolSummary(chatId),
-      historyFile: this.writeGoalHistory(chatId),
-      userScope: renderUserScope(state.lastMessages),
-      agentStatement: renderAgentStatement(state.lastMessages),
-      appeal: { ...appeal, previous },
-    });
-    if (result === null) {
-      return {
-        accepted: false,
-        reason: 'The goal judge gave no answer, so the ruling stands. Try the appeal again.',
-      };
-    }
-    const accepted = result.verdict === appeal.verdict;
-    this.emitGoalAppealRow(chatId, accepted ? 'accepted' : 'rejected', result.reason);
-    if (!accepted) {
-      return {
-        accepted: false,
-        verdict: result.verdict,
-        reason: `Appeal rejected (the judge rules ${result.verdict}): ${result.reason}`,
-      };
-    }
-    this.settleGoalEvaluation(chatId, condition, turnsEvaluated, result);
-    return { accepted: true, verdict: result.verdict, reason: result.reason };
-  }
-
-  /** The latest ruling on each chat's goal, so an appeal can name what it disputes. */
-  private readonly lastGoalRuling = new Map<string, { verdict: string; reason: string }>();
-
-  /** A quiet row in the chat for an appeal and the judge's answer to it. */
-  private emitGoalAppealRow(
-    chatId: string,
-    kind: 'appeal' | 'accepted' | 'rejected',
-    text: string,
-    argued?: string,
-  ): void {
-    this.events.notice(
-      chatId,
-      kind === 'appeal'
-        ? `[goal appeal: appealed]\nThe agent argues for "${argued}": ${text}`
-        : `[goal appeal: ${kind}]\n${text}`,
-    );
-  }
-
-  /**
-   * The chat's whole record as one text file for the goal judge to read: every
-   * message, tool call and tool result in order (a loaded skill's content is
-   * among them). Rewritten before each judgement. Returns its path.
-   */
-  private writeGoalHistory(chatId: string): string | undefined {
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta) return undefined;
-    try {
-      const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
-      const lines: string[] = [];
-      for (const { event } of readTrack(this.chatLog, chatId, meta, branchId, -1)) {
-        const e = event as unknown as Record<string, unknown>;
-        const seq = String(e['seq'] ?? '');
-        if (e['type'] === 'chat.message') {
-          lines.push(`[${seq}] ${String(e['role'])}: ${String(e['content'] ?? '')}`);
-        } else if (e['type'] === 'chat.tool_call') {
-          lines.push(`[${seq}] TOOL CALL ${String(e['tool'])}: ${clip(textOf(e['args']), 3000)}`);
-        } else if (e['type'] === 'chat.tool_result') {
-          lines.push(
-            `[${seq}] TOOL RESULT ${String(e['tool'])}${e['isError'] === true ? ' (error)' : ''}: ${clip(textOf(e['result']), 12000)}`,
-          );
-        }
-      }
-      const dir = join(tmpdir(), 'patch-goal-judge');
-      mkdirSync(dir, { recursive: true });
-      const file = join(dir, `${chatId.replace(/[^A-Za-z0-9_-]/g, '_')}.txt`);
-      writeFileSync(file, lines.join('\n\n'), 'utf8');
-      return file;
-    } catch (err) {
-      this.opts.logger.warn({ chatId, err }, 'goal judge: could not write the history file');
-      return undefined;
-    }
-  }
-
-  /**
-   * Put `goal` (and the plan around it) in force: fresh counters, the agent
-   * told on its next turn, persisted. Shared by `setGoal` and the sequence
-   * advancing to its next goal (spec/04 § Goals — sequence).
-   */
-  private armGoal(chatId: string, goal: string | null, plan: Required<GoalPlan>): void {
-    this.changeChat(chatId, (state, now) => {
-      state.goal = goal;
-      state.goalQueue = plan.then;
-      state.goalReminderEvery = plan.remindEvery;
-      state.goalCheckInEvery = plan.checkInEvery;
-      state.goalReminderTurnsSince = 0;
-      state.goalReminderLastAt = now;
-      state.goalCheckInTurnsSince = 0;
-      state.goalCheckInLastAt = now;
-      state.goalProgress =
-        goal === null
-          ? null
-          : {
-              startedAt: now,
-              turnsEvaluated: 0,
-              tokensSpent: 0,
-              lastVerdict: null,
-              lastReason: null,
-            };
-      state.goalRefusalStreak = 0;
-      state.goalEvalAwaitingWatches = false;
-      // spec/04 § Goals — the agent is told on its next turn.
-      state.goalNotice = { goal };
-      return {
-        goal,
-        goalQueue: plan.then,
-        goalReminderEvery: plan.remindEvery,
-        goalCheckInEvery: plan.checkInEvery,
-        goalReminderLastAt: now,
-        goalCheckInLastAt: now,
-      };
-    });
-  }
-
-  /**
-   * Adopt a surface's rewrite of the chat's task list (spec/02 § Task list).
-   * The list is taken wholesale — the surface sends the whole list, not a delta
-   * — and drives the auto-advance from here on. The agent's own TodoWrite state
-   * cannot be written from outside its session, so the edit is flagged and its
-   * next turn carries a note telling it to adopt the new list;
-   * without that its next TodoWrite would silently overwrite the user's edit.
-   */
-  setTodos(chatId: string, todos: TodoItem[]): void {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    state.todos = todos;
-    state.todosEditedBySurface = true;
-    this.persistTodos(chatId, todos);
-    // The user's list supersedes whatever the host last fired: clearing the
-    // marker lets the auto-advance fire the new head item even when its text
-    // matches the item that was already fired once.
-    state.lastFiredTodo = null;
-    state.lastUpdated = this.opts.now();
-    this.emitState(chatId);
-  }
-
-  /**
-   * Rename a chat (spec/04 § Name). Persists to meta.json + emits chat.state so
-   * every surface relabels. A `null` — or a name that is only whitespace —
-   * clears it and the surface falls back to the folder-derived label. Special
-   * threads keep their fixed names and are refused. A set name is never
-   * overwritten by the summariser, which only runs while the name is null.
-   */
-  async setName(chatId: string, name: string | null): Promise<void> {
-    if (!this.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
-    if (isReservedSpecialThread(chatId)) {
-      throw new Error(`setName: ${chatId} is a special thread and cannot be renamed`);
-    }
-    const trimmed = name === null || name.trim() === '' ? null : name.trim();
-    this.changeChat(chatId, (state) => {
-      if (state.name === trimmed) return null;
-      state.name = trimmed;
-      return { name: trimmed };
-    });
-  }
-
-  /**
-   * Set (or clear, with `null`) a chat's reminder (patch/todo.md — Reminders).
-   * Persists to meta.json + emits chat.state so every surface shows the reminder
-   * at the top of the chat. Idempotent re-emit when unchanged (surfaces converge).
-   */
-  async setReminder(
-    chatId: string,
-    reminder: string | null,
-    every: ReminderEvery | null = null,
-  ): Promise<void> {
-    // A cleared reminder has no cadence; a cadence with no text is a caller bug.
-    const cadence = reminder === null ? null : every;
-    this.changeChat(chatId, (state, now) => {
-      if (state.reminder === reminder && sameEvery(state.reminderEvery, cadence)) return null;
-      state.reminder = reminder;
-      state.reminderEvery = cadence;
-      state.reminderTurnsSince = 0;
-      state.reminderLastAt = now;
-      return { reminder, reminderEvery: cadence };
-    });
-  }
-
-  /** Archive/unarchive a chat. Persists + emits chat.state. */
-  /**
-   * The agent declaring what this chat is to the user (spec/04 § Current
-   * status) — `question` when it is blocked on them, `report` when it simply
-   * wants to be seen.
-   *
-   * Three things happen together because they are one idea: the status is
-   * recorded (persisted, so a deploy's restart cannot lose it), the chat comes
-   * out of Archived, and surfaces are told. A hidden job with something to say
-   * had no way to become merely VISIBLE before this — every route out of hiding
-   * was welded to an interruption (a permission block, a question, a
-   * notification), so its only options were silence or a push.
-   *
-   * It fires NO notification. Reaching the user is `patch_notify`'s job and is
-   * independent in both directions: a chat may notify all day and stay hidden,
-   * and it may come into the list without making a sound.
-   *
-   * One-way, like the un-archive it performs. Nothing re-hides the chat and
-   * nothing downgrades the status except a user turn — see `sendInput`.
-   */
-  async declareStatus(
-    chatId: string,
-    kind: 'question' | 'report',
-    text: string,
-    opts: { keepSnoozed?: boolean } = {},
-  ): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    // A goal chat's snooze ends only on met, impossible or needing the user. A
-    // progress note (check-in, judge trouble) must not move it or un-hide it.
-    const quiet = opts.keepSnoozed === true && state.snoozedUntil !== null;
-    const at = this.opts.now();
-    const declared = { kind, text, at };
-    state.declaredStatus = declared;
-    state.statusKind = kind;
-    state.statusSummary = text;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      declaredStatus: declared,
-      ...(quiet ? {} : { updatedAt: at }),
-    }));
-    if (quiet) {
-      this.emitState(chatId);
-      return;
-    }
-    // Announcing itself is what takes a chat out of hiding (spec/04 § Hidden).
-    // `setArchived`/`setHidden` emit the state themselves, so only the case
-    // where neither applies has to.
-    const moved = state.status === 'archived' || state.hidden;
-    if (state.status === 'archived') await this.setArchived(chatId, false);
-    if (state.hidden) await this.setHidden(chatId, false);
-    if (!moved) this.emitState(chatId);
-    // A question or report is the chat having something to show: it ends an
-    // until-complete snooze now, whatever work is left.
-    if (this.chatState.get(chatId)?.snoozedUntil === SNOOZE_UNTIL_COMPLETE) {
-      this.wakeFromSnooze(chatId);
-    }
-  }
-
-  /**
-   * spec/04 § Current status — the action a `patch_ask_human` asked for has
-   * happened. Clears the ask (the "waiting on you" mark, and the goal hold) and
-   * puts the chat back into the snooze the ask had woken it from, when that
-   * snooze is still running.
-   *
-   * `user`: the person pressed Done, so the agent is told with a short user turn
-   * "The user says they have done this: <task>…" (which also resumes a goal waiting on them), or with
-   * `rejected` "Rejected: <task>" — they will not do it, and the agent carries on
-   * without it. `agent`: the
-   * agent saw it had happened itself and is already running, so nothing is sent.
-   * Throws when nothing is outstanding (NO FALLBACK: a stale Done says so).
-   */
-  async resolveAsk(chatId: string, by: 'user' | 'agent', rejected = false): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    if (!this.isAskingQuestion(state) || state.declaredStatus === null) {
-      throw new Error(`resolveAsk: ${chatId} is not waiting on an action`);
-    }
-    const task = state.declaredStatus.text;
-    const restore = this.snoozeToRestore(chatId);
-    // The goal hold lifts now even when the Done turn has to queue behind a
-    // running one.
-    this.goalHoldTimers.clear(chatId);
-    if (state.goalProgress?.waitingOnUser) {
-      state.goalProgress = { ...state.goalProgress, waitingOnUser: false };
-    }
-    // Done / Reject is an explicit answer, so the ask clears now — unlike a
-    // free-text message, which may be a side remark and only clears it once its
-    // turn settles.
-    state.declaredStatus = null;
-    state.statusKind = null;
-    state.statusSummary = null;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      declaredStatus: null,
-      updatedAt: this.opts.now(),
-    }));
-    this.emitState(chatId);
-    if (by === 'user') {
-      await this.sendInput({
-        chatId,
-        message: rejected
-          ? `Rejected: ${task}`
-          : `The user says they have done this: ${task}. Check it has taken effect, then continue.`,
-        localId: randomUUID(),
-        // Patch wrote this line about the person's Done press; they did not type it.
-        origin: 'machine',
-      });
-    }
-    if (restore === null) return;
-    // An until-complete snooze only makes sense while there is work to wait for.
-    if (restore.until === SNOOZE_UNTIL_COMPLETE && !this.pending.hasWorkToComplete(chatId)) return;
-    await this.setSnoozed(chatId, restore.until, {
-      setId: restore.setId,
-      ...(restore.waitForSet ? { waitForSet: true } : {}),
-    });
-  }
-
-  /**
-   * A question or permission that woke a snoozed chat has been dealt with (a
-   * turn is running and nothing is waiting on the person): the chat goes back
-   * into the snooze it was woken from, so it leaves the list again by itself.
-   */
-  private resumeSnoozeAfterAnswer(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state || this.isAskingQuestion(state)) return;
-    if (this.aggregateActivity(chatId) === 'awaiting-permission') return;
-    const restore = this.snoozeToRestore(chatId);
-    if (restore === null) return;
-    if (restore.until === SNOOZE_UNTIL_COMPLETE && !this.pending.hasWorkToComplete(chatId)) return;
-    void this.setSnoozed(chatId, restore.until, {
-      setId: restore.setId,
-      ...(restore.waitForSet ? { waitForSet: true } : {}),
-    }).catch((err: unknown) =>
-      this.events.backgroundFailure(chatId, 'could not return the chat to its snooze', err),
-    );
-  }
-
-  /** The snooze a `patch_ask_human` ended, if it is still worth going back to. */
-  private snoozeToRestore(
-    chatId: string,
-  ): { until: number; setId: string; waitForSet: boolean } | null {
-    const state = this.chatState.get(chatId);
-    if (!state || state.snoozedUntil !== null) return null;
-    const last = state.snoozeRecords[state.snoozeRecords.length - 1];
-    if (!last || last.endedAt === null || last.outcome.kind !== 'waiting') return null;
-    if (last.until !== SNOOZE_UNTIL_COMPLETE && last.until <= this.opts.now()) return null;
-    return { until: last.until, setId: last.setId, waitForSet: last.waitForSet === true };
-  }
-
-  /**
-   * spec/04 § Goals — blocked. The agent itself says it needs the user
-   * (`patch_ask_human`): an armed goal is held exactly as if the judge had said
-   * `blocked`. With `resumeAt` (epoch ms) the hold also lifts when that time
-   * passes and the agent is sent back to work. No-op without an armed goal.
-   */
-  holdGoalForUser(chatId: string, resumeAt?: number): void {
-    const state = this.chatState.get(chatId);
-    if (!state || state.goal === null || !state.goalProgress) return;
-    state.goalProgress = { ...state.goalProgress, waitingOnUser: true, waitingOnOthers: false };
-    this.goalHoldTimers.clear(chatId);
-    if (resumeAt !== undefined) {
-      this.goalHoldTimers.set(chatId, resumeAt - this.opts.now(), () => {
-        const s = this.chatState.get(chatId);
-        if (!s || s.goal === null || !s.goalProgress?.waitingOnUser) return;
-        s.goalProgress = { ...s.goalProgress, waitingOnUser: false };
-        this.emitState(chatId);
-        if (this.stateEvent.isRunning(chatId)) return;
-        const reason = 'The time you were waiting for has passed. Carry on.';
-        void this.sendInput({
-          chatId,
-          message: buildGoalNotMetMessage(s.goal, reason),
-          localId: randomUUID(),
-          origin: 'machine',
-          goalTrigger: { reason },
-        }).catch((err: unknown) =>
-          this.events.backgroundFailure(chatId, 'goal timed hold: resume failed to send', err),
-        );
-      });
-    }
-    this.emitState(chatId);
-  }
-
-  async setArchived(chatId: string, archived: boolean): Promise<void> {
-    if (!this.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
-    // Special threads hold fixed sidebar slots and have no "off the home
-    // screen" state to hold — that concept is `setDisabled` for them instead
-    // (spec/06 § Disabled). Mirrors the existing setName/setSnoozed guards.
-    if (archived && isReservedSpecialThread(chatId)) {
-      throw new Error(`setArchived: ${chatId} is a special thread and cannot be archived`);
-    }
-    // Archiving is an interaction with the chat's snooze set.
-    if (archived) this.clearSnoozeBack(chatId);
-    const desired = archived ? 'archived' : 'active';
-    const changed = this.changeChat(
-      chatId,
-      (state, now) => {
-        if (state.status === desired) return null;
-        state.status = desired;
-        state.archivedAt = archived ? now : null;
-        return { status: desired, archivedAt: archived ? now : null };
-      },
-      { emit: false },
-    );
-    if (!changed) return;
-    // Status first, so anything racing the stop already sees a chat that is
-    // archived; the stop's own settling frames then carry it too.
-    if (archived) {
-      // Archiving kills these silently; recorded so the chat is told on restore.
-      const stopped = this.describeWorkToStop(chatId);
-      this.opts.metaStore.update(chatId, (m) => ({
-        ...m,
-        archiveStopped: stopped.length > 0 ? stopped : undefined,
-      }));
-    } else {
-      this.announceArchiveStopped(chatId);
-    }
-    if (archived) await this.stopAllWork(chatId);
-    if (archived) this.browser.closeForChat(chatId);
-    this.emitState(chatId);
-  }
-
-  /** One line per background task, wake or subagent that archiving is about to kill. */
-  private describeWorkToStop(chatId: string): string[] {
-    const lines: string[] = [];
-    for (const rec of this.watch.list(chatId)) {
-      if (rec.status === 'running') lines.push(`background task "${rec.description}"`);
-    }
-    if (this.wake.peek(chatId) !== null) lines.push('scheduled wake');
-    for (const m of this.opts.metaStore.list()) {
-      if (m.subagent?.parentChatId === chatId && m.subagent.outcome === undefined) {
-        lines.push(`subagent "${m.subagent.label}"`);
-      }
-    }
-    return lines;
-  }
-
-  /** On restore: put in the log what archiving stopped, so nobody waits on it. */
-  private announceArchiveStopped(chatId: string): void {
-    const stopped = this.opts.metaStore.read(chatId)?.archiveStopped;
-    if (!stopped || stopped.length === 0) return;
-    this.events.notice(
-      chatId,
-      `Chat was archived · stopped: ${stopped.join(', ')}. No results will arrive from these.`,
-    );
-  }
-
-  /**
-   * Archived means stopped (spec/04 § Lifecycle): end everything the chat has
-   * in motion, so that nothing it set going can fire later and start it again.
-   *
-   * The timers go after the stop, because the stop is what settles any turn that
-   * might otherwise arm one.
-   */
-  private async stopAllWork(chatId: string): Promise<void> {
-    await this.stopChat(chatId, 'other');
-    this.wake.cancel(chatId);
-    // `watch.stop` never delivers a completion (watch.ts), so killing a task
-    // does not post a message that would start the chat again.
-    for (const rec of this.watch.list(chatId)) {
-      if (rec.status === 'running') this.watch.stop(chatId, rec.taskId);
-    }
-    // A turn parked on a usage limit or a retry backoff is still owed, and its
-    // timer would re-send it — which, being a message, would un-archive.
-    this.rateLimitTimers.clear(chatId);
-    this.sdkRetryTimers.clear(chatId);
-    this.sdkRetryCount.delete(chatId);
-    // Backoff and failover memory belong to the work just stopped: left behind,
-    // the chat's next overload would start at the 60s cap, and an account that
-    // was bounced would still be marked as tried.
-    this.overloadRetryCount.delete(chatId);
-    this.failoverTriedAccounts.delete(chatId);
-    this.anyAccountChats.delete(chatId);
-    this.goalWatchPollTimers.clear(chatId);
-    this.goalHoldTimers.clear(chatId);
-    this.goalDeferLogged.delete(chatId);
-    this.owed.unpark(chatId);
-    this.persistPendingTurn(chatId);
-    // spec/04 § Branching — "Archiving/stopping the chat stops all its
-    // branches": every OTHER branch's own independent pump too, queue and all.
-    const meta = this.opts.metaStore.read(chatId);
-    const activeBranchId = meta?.activeBranchId;
-    for (const b of meta?.branches ?? []) {
-      if (b.branchId === activeBranchId) continue;
-      const key = this.branchKey(chatId, b.branchId);
-      const queued = this.sideBranchQueues.get(key)?.splice(0) ?? [];
-      for (const item of queued) {
-        this.events.emit({
-          type: 'chat.dequeued',
-          chatId,
-          localId: item.localId,
-          reason: 'cancelled',
-        });
-      }
-      this.stopBranch(chatId, b.branchId, 'other');
-    }
-  }
-
-  /**
-   * Hide / show a chat (spec/04 § Hidden): running, but out of the active list.
-   * `false` is the Hidden section's Show. Refused for special threads, which
-   * hold fixed sidebar slots, and for a chat that is not active — an archived
-   * chat is stopped, and hidden is a state of running (NO FALLBACK: the caller
-   * is told, not quietly given something else).
-   */
-  async setHidden(chatId: string, hidden: boolean, opts: { byUser?: boolean } = {}): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    if (hidden && isReservedSpecialThread(chatId)) {
-      throw new Error(`setHidden: ${chatId} is a special thread and cannot be hidden`);
-    }
-    if (hidden && state.status !== 'active') {
-      throw new Error(
-        `setHidden: only an active chat can be hidden (${chatId} is ${state.status})`,
-      );
-    }
-    this.rehideOnExpiry.delete(chatId);
-    // Like snooze, a section move is not activity.
-    this.changeChat(
-      chatId,
-      () => {
-        if (state.hidden === hidden) return null;
-        state.hidden = hidden;
-        this.bumpForSectionMove(state);
-        // spec/04 § Hidden — the agent is told on its next turn. Undoing a change
-        // the agent was never told about cancels it instead of announcing a no-op.
-        const notice = hidden ? 'hidden' : 'shown';
-        state.hiddenNotice =
-          state.hiddenNotice !== null && state.hiddenNotice !== notice ? null : notice;
-        return { hidden, hiddenByUser: hidden && opts.byUser === true ? true : undefined };
-      },
-      { touch: false },
-    );
-  }
-
   /** True while a `patch_delegate` subagent of `parentChatId` has not yet finished. */
   private hasRunningDelegates(parentChatId: string): boolean {
     return this.countRunningDelegates(parentChatId) > 0;
@@ -4828,27 +4036,6 @@ export class Daemon {
       if (s.subagent?.parentChatId === parentChatId && s.subagent.outcome === undefined) n++;
     }
     return n;
-  }
-
-  /**
-   * Turn a special thread on/off (spec/06 § Disabled) — the real "off" switch
-   * special threads use instead of archive (which `setArchived` refuses for
-   * them). Disabling Manager stops finished chats being sent to it (the
-   * server's collector and `deliverFinishedChats` check this flag); disabling Speakers stops
-   * its own ingress handlers from delivering a turn. The chat itself is
-   * untouched otherwise — still openable, still in its fixed sidebar slot,
-   * just greyed out with its composer inactive.
-   */
-  async setDisabled(chatId: string, disabled: boolean): Promise<void> {
-    if (!this.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
-    if (!isReservedSpecialThread(chatId)) {
-      throw new Error(`setDisabled: ${chatId} is not a special thread`);
-    }
-    this.changeChat(chatId, (state) => {
-      if (state.disabled === disabled) return null;
-      state.disabled = disabled;
-      return { disabled };
-    });
   }
 
   /**
@@ -5270,377 +4457,6 @@ export class Daemon {
   }
 
   /**
-   * Snooze / unsnooze a chat (spec/04 § Snooze). `snoozedUntil` is an ABSOLUTE
-   * ms epoch (the surface resolves its preset — a relative delta would drift in
-   * flight); `null` unsnoozes. Persists to meta.json, arms the wake timer, and
-   * emits `chat.state`. Orthogonal to `status`: the chat stays `active` and keeps
-   * running — only where it is listed changes.
-   *
-   * NO FALLBACK: a timestamp already in the past throws rather than being
-   * silently rounded up to "now", and special threads (fixed sidebar slots)
-   * cannot be snoozed.
-   */
-  async setSnoozed(
-    chatId: string,
-    snoozedUntil: number | null,
-    opts: { setId?: string; byAgent?: boolean; waitForSet?: boolean } = {},
-  ): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    if (isReservedSpecialThread(chatId)) {
-      throw new Error(`setSnoozed: ${chatId} is a special thread and cannot be snoozed`);
-    }
-    const now = this.opts.now();
-    if (snoozedUntil !== null && snoozedUntil <= now) {
-      throw new Error(`setSnoozed: snoozedUntil ${snoozedUntil} is in the past (now ${now})`);
-    }
-    if (opts.waitForSet === true && (snoozedUntil !== SNOOZE_UNTIL_COMPLETE || !opts.setId)) {
-      throw new Error('setSnoozed: waitForSet needs an until-complete snooze with a setId');
-    }
-    if (snoozedUntil === SNOOZE_UNTIL_COMPLETE) {
-      // Nothing running means nothing to wait for (NO FALLBACK: say so). A
-      // project snooze waits on the set, so an idle chat may join one that
-      // already has a chat with work in it.
-      const joinsBusySet =
-        opts.waitForSet === true && this.waitingSetMembers(opts.setId!).some((id) => id !== chatId);
-      if (!this.pending.hasWorkToComplete(chatId) && !joinsBusySet) {
-        throw new Error(`setSnoozed: ${chatId} has no running work to snooze until complete`);
-      }
-      // "Until done" is held by a goal: one is written from the conversation
-      // when the chat has none, so there is something to judge the chat against.
-      if (state.goal === null && opts.waitForSet !== true && state.snoozedUntil !== snoozedUntil) {
-        await this.draftSnoozeGoal(chatId);
-      }
-    }
-    if (state.snoozedUntil === snoozedUntil) {
-      this.emitState(chatId);
-      return;
-    }
-    const open = openSnoozeRecord(state.snoozeRecords);
-    if (snoozedUntil !== null) {
-      if (open) {
-        this.replaceLastSnoozeRecord(chatId, { ...open, until: snoozedUntil });
-      } else {
-        // Snoozing again is an interaction: a set that came back stops saying so.
-        this.clearSnoozeBack(chatId);
-        const record: SnoozeRecord = {
-          setId: opts.setId ?? `set-${chatId}-${now}`,
-          startedAt: now,
-          startSeq: this.chatLog.recordedHighWater(chatId),
-          until: snoozedUntil,
-          endedAt: null,
-          outcome: { kind: 'none' },
-          ...(opts.waitForSet === true ? { waitForSet: true } : {}),
-          backCleared: false,
-        };
-        state.snoozeRecords = [...state.snoozeRecords, record].slice(-MAX_SNOOZE_RECORDS);
-        this.snoozeLastActivity.set(chatId, this.aggregateActivity(chatId));
-        if (
-          this.aggregateActivity(chatId) === 'awaiting-permission' ||
-          this.isAskingQuestion(state)
-        ) {
-          this.snoozeWaitingAtStart.add(chatId);
-        }
-      }
-    } else if (open) {
-      // Unsnoozed by a person: they are interacting, so nothing is left to say.
-      // An agent's patch_send_to ends it too, but that is the chat coming back.
-      this.finishSnoozeRecord(chatId, now, opts.byAgent !== true);
-    }
-    state.snoozedUntil = snoozedUntil;
-    // Not activity (spec/04 § Snooze): the chat returns to the list where it left.
-    this.bumpForSectionMove(state);
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      snoozedUntil,
-      snoozeRecords: state.snoozeRecords,
-      updatedAt: m.updatedAt,
-    }));
-    this.armSnoozeTimer(chatId, snoozedUntil);
-    this.emitState(chatId);
-  }
-
-  /**
-   * Hide / snooze change what a surface shows, so `lastUpdated` must move: it is
-   * how a phone tells this state from a stale roster. Strictly increasing, so
-   * two changes in the same millisecond still order.
-   */
-  private bumpForSectionMove(state: { lastUpdated: number }): void {
-    state.lastUpdated = Math.max(this.opts.now(), state.lastUpdated + 1);
-  }
-
-  /**
-   * "Until complete" (spec/04 § Snooze): the snooze ends when the chat's work
-   * does — no turn running, no goal left to judge and no delegated agent still
-   * running — or sooner if it stops
-   * for a person (a permission, a question, an error), since nothing more will
-   * happen without them.
-   */
-  private wakeIfSnoozeComplete(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state || state.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
-    const activity = this.aggregateActivity(chatId);
-    // An errored turn the retry ladder is about to run again is not waiting on
-    // a person: only an error the ladder has given up on is.
-    // A chat already waiting on a person when it was snoozed (a goal parked on
-    // something in the world) would otherwise wake the moment it is snoozed.
-    // Only a stop that begins after the snooze counts.
-    const waiting = activity === 'awaiting-permission' || this.isAskingQuestion(state);
-    if (!waiting) this.snoozeWaitingAtStart.delete(chatId);
-    const needsPerson =
-      (waiting && !this.snoozeWaitingAtStart.has(chatId)) ||
-      (activity === 'errored' && !this.owed.retrying(chatId));
-    if (needsPerson) {
-      this.wakeFromSnooze(
-        chatId,
-        activity === 'errored'
-          ? 'it hit an error'
-          : activity === 'awaiting-permission'
-            ? 'it is waiting for your permission'
-            : 'it needs you',
-      );
-      return;
-    }
-    const open = openSnoozeRecord(state.snoozeRecords);
-    if (open?.waitForSet !== true) this.watchForStrandedSnooze(chatId);
-    if (open?.waitForSet === true) {
-      // A project snooze: the whole set comes back together, once none of it has work.
-      const members = this.waitingSetMembers(open.setId);
-      if (members.some((id) => this.pending.hasWorkToComplete(id))) return;
-      for (const id of members) this.wakeFromSnooze(id);
-      return;
-    }
-    if (this.pending.hasWorkToComplete(chatId)) return;
-    this.wakeFromSnooze(chatId);
-  }
-
-  /** Arm (or cancel) the grace timer that ends a stranded goal-held snooze. */
-  private watchForStrandedSnooze(chatId: string): void {
-    if (this.chatState.get(chatId)?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
-    const stranded = this.pending.isStranded(chatId);
-    if (!stranded) {
-      this.snoozeStrandedTimers.clear(chatId);
-      return;
-    }
-    if (this.snoozeStrandedTimers.has(chatId)) return;
-    this.snoozeStrandedTimers.set(
-      chatId,
-      this.opts.snoozeStrandedGraceMs ?? SNOOZE_STRANDED_GRACE_MS,
-      () => {
-        const cur = this.chatState.get(chatId);
-        if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || !this.pending.isStranded(chatId)) return;
-        this.opts.logger.warn({ chatId }, 'snooze until done: nothing left to wake the chat');
-        this.wakeFromSnooze(chatId, 'nothing is left running and the goal is not met');
-      },
-    );
-  }
-
-  /** The time limit on an "until done" snooze, counted from when the snooze began. */
-  private armSnoozeLimit(chatId: string, recheckInMs?: number): void {
-    this.clearSnoozeLimit(chatId);
-    const state = this.chatState.get(chatId);
-    const open = state ? openSnoozeRecord(state.snoozeRecords) : null;
-    if (!open) return;
-    const limit = this.opts.snoozeUntilDoneLimitMs ?? SNOOZE_UNTIL_DONE_LIMIT_MS;
-    const delay = recheckInMs ?? Math.max(0, open.startedAt + limit - this.opts.now());
-    this.snoozeLimitTimers.set(chatId, delay, () => {
-      const cur = this.chatState.get(chatId);
-      if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
-      if (recheckInMs === undefined && this.opts.now() < open.startedAt + limit) {
-        return this.armSnoozeLimit(chatId);
-      }
-      // Waiting on an outside party is not the agent running out of time: a
-      // running watch, wake or delegate (or the judge saying so) holds on.
-      if (cur.goalProgress?.waitingOnOthers === true || this.pending.awaitingOutside(chatId)) {
-        this.armSnoozeLimit(chatId, SNOOZE_LIMIT_RECHECK_MS);
-        return;
-      }
-      this.opts.logger.warn({ chatId }, 'snooze until done: time limit reached');
-      this.wakeFromSnooze(chatId, 'it ran out of time before the goal was met');
-    });
-  }
-
-  private clearSnoozeLimit(chatId: string): void {
-    this.snoozeLimitTimers.clear(chatId);
-    this.snoozeStrandedTimers.clear(chatId);
-  }
-
-  /** Write a goal for a chat snoozed until done that has none, and set it (no turn is sent). */
-  private async draftSnoozeGoal(chatId: string): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    const draft = this.opts.draftGoal;
-    // Optional so host tests never touch the SDK; the real host always sets it.
-    if (!draft) return;
-    const goal = await draft({
-      chatId,
-      transcript: renderGoalTranscript(state.lastMessages),
-      folder: state.folder,
-      ...(state.model ? { chatModel: state.model } : {}),
-    });
-    if (goal === null) {
-      throw new Error('setSnoozed: could not draft a goal from this chat, so it was not snoozed');
-    }
-    await this.setGoal(chatId, goal);
-  }
-
-  /** Chats snoozed until complete as part of one project snooze (same set id). */
-  private waitingSetMembers(setId: string): string[] {
-    return this.chatState
-      .list()
-      .filter((c) => {
-        if (c.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return false;
-        const open = openSnoozeRecord(c.snoozeRecords);
-        return open?.waitForSet === true && open.setId === setId;
-      })
-      .map((c) => c.chatId);
-  }
-
-  private persistSnoozeRecords(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      snoozeRecords: state.snoozeRecords,
-      updatedAt: m.updatedAt,
-    }));
-  }
-
-  private replaceLastSnoozeRecord(chatId: string, next: SnoozeRecord): void {
-    const state = this.chatState.get(chatId);
-    if (!state || state.snoozeRecords.length === 0) return;
-    state.snoozeRecords = [...state.snoozeRecords.slice(0, -1), next];
-    this.persistSnoozeRecords(chatId);
-  }
-
-  /** Close the open snooze record: fix the outcome from where the chat is now. */
-  private finishSnoozeRecord(chatId: string, endedAt: number, cleared: boolean): void {
-    const state = this.chatState.get(chatId);
-    const open = state ? openSnoozeRecord(state.snoozeRecords) : null;
-    if (!state || !open) return;
-    this.snoozeLastActivity.delete(chatId);
-    this.snoozeWaitingAtStart.delete(chatId);
-    this.replaceLastSnoozeRecord(chatId, {
-      ...open,
-      endedAt,
-      backCleared: cleared,
-      outcome: deriveSnoozeOutcome({
-        activity: this.aggregateActivity(chatId),
-        askingQuestion: this.isAskingQuestion(state),
-        finishedAt: open.finishedAt,
-        erroredAt: open.erroredAt,
-        error: open.error,
-        waitingSince: open.waitingSince,
-        now: endedAt,
-      }),
-    });
-  }
-
-  /** Settled turn after a user message: drop the question unless the agent re-declared it. */
-  private clearAnsweredQuestion(chatId: string): void {
-    const pending = this.questionPendingAtUserTurn.get(chatId);
-    if (pending === undefined) return;
-    this.questionPendingAtUserTurn.delete(chatId);
-    const state = this.chatState.get(chatId);
-    if (!state || state.declaredStatus !== pending) return;
-    state.declaredStatus = null;
-    state.statusSummary = null;
-    state.statusKind = null;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      declaredStatus: null,
-      updatedAt: this.opts.now(),
-    }));
-    // The question that woke a snoozed chat is now dealt with.
-    this.resumeSnoozeAfterAnswer(chatId);
-  }
-
-  private isAskingQuestion(s: ChatState): boolean {
-    return s.declaredStatus !== null && s.statusKind === 'question';
-  }
-
-  /**
-   * While a chat is snoozed, note what happens to it — a turn finishing, an
-   * error, waiting on a person — so the Back state can say so. Called on every
-   * state emit; only touches the record when something changed.
-   */
-  private trackSnoozeOutcome(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    const open = state ? openSnoozeRecord(state.snoozeRecords) : null;
-    if (!state || !open) {
-      this.snoozeLastActivity.delete(chatId);
-      return;
-    }
-    const now = this.opts.now();
-    const prev = this.snoozeLastActivity.get(chatId);
-    const activity = this.aggregateActivity(chatId);
-    this.snoozeLastActivity.set(chatId, activity);
-    const next: SnoozeRecord = { ...open };
-    if (prev === 'running' && activity === 'idle') next.finishedAt = now;
-    if (activity === 'errored' && prev !== 'errored') next.erroredAt = now;
-    if (activity === 'errored' && state.lastError) {
-      next.error = { code: state.lastError.code, message: state.lastError.message };
-    }
-    const waiting = activity === 'awaiting-permission' || this.isAskingQuestion(state);
-    if (waiting && next.waitingSince === undefined) next.waitingSince = now;
-    if (!waiting && next.waitingSince !== undefined) delete next.waitingSince;
-    if (
-      next.finishedAt !== open.finishedAt ||
-      next.erroredAt !== open.erroredAt ||
-      next.error?.message !== open.error?.message ||
-      next.waitingSince !== open.waitingSince
-    ) {
-      this.replaceLastSnoozeRecord(chatId, next);
-    }
-  }
-
-  /**
-   * The first interaction with any chat of a set that came back clears the
-   * Back state of the whole set (spec/04 § Snooze → Back). Emits each chat.
-   */
-  clearSnoozeBack(chatId: string): void {
-    const ids = backSetToClear(
-      this.chatState.list().map((c) => ({ chatId: c.chatId, snoozeRecords: c.snoozeRecords })),
-      chatId,
-    );
-    for (const id of ids) {
-      const state = this.chatState.get(id);
-      const last = state?.snoozeRecords[state.snoozeRecords.length - 1];
-      if (!state || !last) continue;
-      this.replaceLastSnoozeRecord(id, { ...last, backCleared: true });
-      this.emitState(id);
-    }
-  }
-
-  /**
-   * (Re-)arm the in-process timer that ends a snooze. Fires once at
-   * `snoozedUntil`, clearing the field + re-emitting `chat.state` so an open
-   * surface pops the chat back into the active list with no reload. `null`
-   * disarms. setTimeout's ~24.8-day ceiling is handled by re-arming in chunks,
-   * so "next week" (and anything longer a custom snooze can name) is safe.
-   */
-  private armSnoozeTimer(chatId: string, snoozedUntil: number | null): void {
-    this.snoozeTimers.clear(chatId);
-    if (snoozedUntil === null) {
-      this.clearSnoozeLimit(chatId);
-      return;
-    }
-    if (snoozedUntil === SNOOZE_UNTIL_COMPLETE) {
-      // Not a wall-clock wake: the goal ends it, or the limit below.
-      this.armSnoozeLimit(chatId);
-      return;
-    }
-    this.clearSnoozeLimit(chatId);
-    this.ensureSnoozeSweep();
-    const delay = Math.max(0, snoozedUntil - this.opts.now());
-    this.snoozeTimers.set(chatId, delay, () => {
-      // Timers count monotonic time: one can fire ahead of the wall clock.
-      if (this.opts.now() < snoozedUntil) return this.armSnoozeTimer(chatId, snoozedUntil);
-      this.wakeFromSnooze(chatId);
-    });
-  }
-
-  /**
    * A subagent normally reports to its parent from the end of its own turn
    * (`maybeSettleDelegate`). If its session dies without that hook running, the
    * parent would wait for ever. A subagent with no turn running or queued, not
@@ -5755,113 +4571,6 @@ export class Daemon {
         for (const id of seen) this.delegateOrphanSeen.add(id);
       },
     );
-  }
-
-  private ensureSnoozeSweep(): void {
-    this.sweeps.every('snooze', SNOOZE_SWEEP_MS, () => {
-      let live = false;
-      for (const chatId of [...this.snoozeTimers.keys()]) {
-        const state = this.chatState.get(chatId);
-        if (!state || state.snoozedUntil === null) continue;
-        if (state.snoozedUntil <= this.opts.now()) {
-          this.snoozeTimers.clear(chatId);
-          this.lapseSnooze(chatId);
-        } else {
-          live = true;
-        }
-      }
-      if (!live) this.sweeps.clear('snooze');
-    });
-  }
-
-  /**
-   * A timed snooze reached its time. A chat whose goal is still being pursued
-   * does not come back on the clock: the snooze carries on as "until done" and
-   * ends the normal way (`wakeIfSnoozeComplete`) when the goal is met, is
-   * impossible, or needs the user. A goal waiting on the user ends it now.
-   */
-  private lapseSnooze(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state || state.snoozedUntil === null) return;
-    const holdsForGoal =
-      state.snoozedUntil !== SNOOZE_UNTIL_COMPLETE &&
-      (state.goal ?? null) !== null &&
-      state.goalProgress?.waitingOnUser !== true &&
-      !this.isAskingQuestion(state);
-    if (!holdsForGoal) {
-      this.wakeFromSnooze(chatId);
-      return;
-    }
-    const open = openSnoozeRecord(state.snoozeRecords);
-    if (open) this.replaceLastSnoozeRecord(chatId, { ...open, until: SNOOZE_UNTIL_COMPLETE });
-    state.snoozedUntil = SNOOZE_UNTIL_COMPLETE;
-    this.bumpForSectionMove(state);
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      snoozedUntil: SNOOZE_UNTIL_COMPLETE,
-      snoozeRecords: state.snoozeRecords,
-      updatedAt: m.updatedAt,
-    }));
-    this.armSnoozeTimer(chatId, SNOOZE_UNTIL_COMPLETE);
-    this.armSnoozeLimit(chatId);
-    this.opts.logger.info({ chatId }, 'snooze time reached with a goal armed: held until done');
-    this.emitState(chatId);
-  }
-
-  /** End a snooze: clear the field in memory + on disk and re-emit chat.state. */
-  private wakeFromSnooze(chatId: string, notifyWhy?: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state || state.snoozedUntil === null) return;
-    this.clearSnoozeLimit(chatId);
-    const endedAt = Math.min(this.opts.now(), state.snoozedUntil);
-    state.snoozedUntil = null;
-    this.finishSnoozeRecord(chatId, endedAt, false);
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      snoozedUntil: null,
-      snoozeRecords: state.snoozeRecords,
-      updatedAt: m.updatedAt,
-    }));
-    this.opts.logger.info({ chatId }, 'snooze elapsed: chat returned to the active list');
-    this.emitState(chatId);
-    // Coming back from a goal-held snooze for a reason the user has not already
-    // been told (spec/04 § Snooze — until done). Sent after the state frame so
-    // the server no longer sees the chat as snoozed.
-    if (notifyWhy !== undefined) {
-      this.events.emit({
-        type: 'notify',
-        chatId,
-        message: `${state.name ?? 'A snoozed chat'} is back: ${notifyWhy}`,
-      });
-    }
-  }
-
-  /**
-   * Soft-delete / restore a chat (spec/04 § Lifecycle). `deleted: true` flips
-   * status to `deleted` (it leaves the active list into the surface's _Deleted_
-   * section); `deleted: false` restores it to `active`. Recoverable — the
-   * on-disk transcript is untouched. Persists + emits chat.state.
-   */
-  async setDeleted(chatId: string, deleted: boolean): Promise<void> {
-    const desired = deleted ? 'deleted' : 'active';
-    const changed = this.changeChat(
-      chatId,
-      (state) => {
-        if (state.status === desired) return null;
-        state.status = desired;
-        // A soft-delete leaves the active list; a restore returns it fresh to
-        // active. Either way it is not archived, so clear archivedAt.
-        state.archivedAt = null;
-        return { status: desired, archivedAt: null };
-      },
-      { emit: false },
-    );
-    if (!changed) return;
-    // Deleted means stopped, as archived does: status first, then end whatever
-    // the chat has in motion so nothing it set going can fire into it later.
-    if (deleted) await this.stopAllWork(chatId);
-    if (deleted) this.browser.closeForChat(chatId);
-    this.emitState(chatId);
   }
 
   /**
@@ -6095,7 +4804,7 @@ export class Daemon {
     ) {
       const lead = parseLeadingGoal(req.message);
       if (lead !== null) {
-        await this.setGoal(req.chatId, lead.goal);
+        await this.goals.setGoal(req.chatId, lead.goal);
         if (lead.message === '') return;
         req.message = lead.message;
       }
@@ -6123,7 +4832,7 @@ export class Daemon {
     // `setArchived`/`setHidden` emit the state themselves, so this doesn't
     // need its own emit.
     if (state.status === 'archived') {
-      await this.setArchived(req.chatId, false);
+      await this.lifecycle.setArchived(req.chatId, false);
     }
     // The agent is told too, once: its own context never contains the log line.
     const archiveStopped = this.opts.metaStore.read(req.chatId)?.archiveStopped;
@@ -6131,16 +4840,16 @@ export class Daemon {
       this.opts.metaStore.update(req.chatId, (m) => ({ ...m, archiveStopped: undefined }));
       req.message = `[Patch: this chat was archived, which stopped: ${archiveStopped.join(', ')}. No results will arrive from these; restart them if still needed.]\n\n${req.message}`;
     }
-    if (req.fromUser === true) this.rehideOnExpiry.delete(req.chatId);
+    if (req.fromUser === true) this.lifecycle.userSpoke(req.chatId);
     if ((req.fromAgent === true || req.fromUser === true) && state.hidden) {
-      await this.setHidden(req.chatId, false);
+      await this.lifecycle.setHidden(req.chatId, false);
     }
     // A person writing to a chat that came back is the first interaction with
     // its set; an agent's patch_send_to into a snoozed chat ends the snooze —
     // unless the chat has a goal: it stays away until the goal is done.
-    if (req.fromUser === true) this.clearSnoozeBack(req.chatId);
+    if (req.fromUser === true) this.snooze.clearBack(req.chatId);
     if (req.fromAgent === true && state.snoozedUntil !== null && (state.goal ?? null) === null) {
-      await this.setSnoozed(req.chatId, null, { byAgent: true });
+      await this.snooze.set(req.chatId, null, { byAgent: true });
     }
 
     // spec/04 § Branching — `chat.input` can address a specific branch. Only
@@ -6236,20 +4945,7 @@ export class Daemon {
     // `patch_send_to` — is the chat carrying on by itself, and letting that
     // clear the mark is how "I need you to plug the drive in" would disappear
     // overnight without anybody reading it.
-    if (
-      req.origin !== 'machine' &&
-      state.declaredStatus !== null &&
-      state.declaredStatus.kind === 'question'
-    ) {
-      this.questionPendingAtUserTurn.set(req.chatId, state.declaredStatus);
-    } else if (req.origin !== 'machine' && state.declaredStatus !== null) {
-      state.declaredStatus = null;
-      this.opts.metaStore.update(req.chatId, (m) => ({
-        ...m,
-        declaredStatus: null,
-        updatedAt: this.opts.now(),
-      }));
-    }
+    if (req.origin !== 'machine') this.lifecycle.userTurnAccepted(req.chatId, state);
     // spec/09 § What the message says — the previous turn's closing text goes
     // stale the instant a new message is accepted, exactly as the generated
     // summary below does. Cleared at ACCEPT time and not only when the next turn
@@ -7066,34 +5762,6 @@ export class Daemon {
   }
 
   /**
-   * spec/04 § Goals — a user stop holds the goal until the next turn starts,
-   * whether or not a turn was running: a stop landing while the judge is
-   * thinking, or while a watch poll is armed, must not be followed by a
-   * `[goal: not met]` resubmit that restarts the chat.
-   */
-  private pauseGoalForStop(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state || state.goal === null || !state.goalProgress) return;
-    this.projectGoalHold(chatId);
-    if (this.goalWatchPollTimers.has(chatId)) {
-      this.goalWatchPollTimers.clear(chatId);
-      state.goalEvalAwaitingWatches = false;
-    }
-  }
-
-  /**
-   * `goalProgress.pausedByStop` is the wire's view of one fact the turn
-   * control holds: a bare stop is holding the goal. Written only here, from it.
-   */
-  private projectGoalHold(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state?.goalProgress) return;
-    const held = this.turnControl.holdsGoal(chatId);
-    if ((state.goalProgress.pausedByStop ?? false) === held) return;
-    state.goalProgress = { ...state.goalProgress, pausedByStop: held };
-  }
-
-  /**
    * End the chat's running turn, by `by` (every caller names one): `user` (the
    * surface's Stop button) and `other` (a manager, agent, CLI, loop-guard stop or
    * an archive) end it `stopped`, with `stoppedBy` saying which; only the user's
@@ -7115,7 +5783,7 @@ export class Daemon {
     if (by === 'user') {
       // A bare stop holds the goal whether or not a turn is running: one
       // landing while the judge is thinking must not be followed by a resubmit.
-      this.pauseGoalForStop(chatId);
+      this.goals.pauseForStop(chatId);
     }
     if (!ended) {
       // Idle already. Say so again: the server may still believe this chat is
@@ -7134,6 +5802,34 @@ export class Daemon {
     await delegatesStopped;
     // Backstop: if no queue drain got there first, announce it here.
     this.announceStopped(chatId);
+  }
+
+  /** A turn parked on a limit or a retry backoff is still owed, and its timer would re-send it, un-archiving the chat. */
+  private clearRetryState(chatId: string): void {
+    this.rateLimitTimers.clear(chatId);
+    this.sdkRetryTimers.clear(chatId);
+    this.sdkRetryCount.delete(chatId);
+    this.overloadRetryCount.delete(chatId);
+    this.failoverTriedAccounts.delete(chatId);
+    this.anyAccountChats.delete(chatId);
+  }
+
+  /** Stopping a chat stops all its branches: every other branch's own pump, queue and all. */
+  private stopSideBranches(chatId: string): void {
+    const meta = this.opts.metaStore.read(chatId);
+    for (const b of meta?.branches ?? []) {
+      if (b.branchId === meta?.activeBranchId) continue;
+      const queued = this.sideBranchQueues.get(this.branchKey(chatId, b.branchId))?.splice(0) ?? [];
+      for (const item of queued) {
+        this.events.emit({
+          type: 'chat.dequeued',
+          chatId,
+          localId: item.localId,
+          reason: 'cancelled',
+        });
+      }
+      this.stopBranch(chatId, b.branchId, 'other');
+    }
   }
 
   /**
@@ -8357,7 +7053,7 @@ export class Daemon {
       );
     }
     this.movingOut.add(chatId);
-    await this.stopAllWork(chatId);
+    await this.lifecycle.stopAllWork(chatId);
     return this.retireMovedChat(chatId);
   }
 
@@ -9020,34 +7716,9 @@ export class Daemon {
 
     this.owed.clearInterrupted(chatId);
     this.chatState.setActivity(chatId, 'running');
-    // A turn is starting, so a goal held by an earlier stop is live again.
-    if (
-      state.goalProgress?.pausedByStop ||
-      state.goalProgress?.waitingOnUser ||
-      state.goalProgress?.waitingOnOthers
-    ) {
-      // The goal's "waiting on you" question is answered once the goal runs
-      // again, so the declared question it raised must not outlive the hold.
-      if (state.goalProgress.waitingOnUser && state.declaredStatus?.kind === 'question') {
-        state.declaredStatus = null;
-        state.statusKind = null;
-        state.statusSummary = null;
-        this.opts.metaStore.update(chatId, (m) => ({
-          ...m,
-          declaredStatus: null,
-          updatedAt: m.updatedAt,
-        }));
-      }
-      state.goalProgress = {
-        ...state.goalProgress,
-        waitingOnUser: false,
-        waitingOnOthers: false,
-      };
-      this.projectGoalHold(chatId);
-    }
-    this.goalHoldTimers.clear(chatId);
+    this.goals.turnStarted(chatId);
     this.emitState(chatId);
-    this.resumeSnoozeAfterAnswer(chatId);
+    this.snooze.resumeAfterAnswer(chatId);
 
     // Record the turn as in-flight BEFORE the SDK is asked to run it. Everything
     // above this line is a preflight that either ran to completion or refused
@@ -9550,7 +8221,7 @@ export class Daemon {
         // user sent anything into it they are waiting on it, whatever the last
         // turn happened to be (spec/09 § Whose turn it was).
         this.settleTurnOrigin(chatId);
-        this.clearAnsweredQuestion(chatId);
+        this.lifecycle.clearAnsweredQuestion(chatId);
         // spec/09 § What the message says — stamp the turn's own closing words
         // onto the state BEFORE the settling frame goes out, so the frame the
         // server's doorbell fires on already carries them. This is the whole
@@ -9573,17 +8244,17 @@ export class Daemon {
         // first, and the todo the host would pick now is chosen from a list
         // those turns are about to rewrite. Nothing is lost — the item is
         // re-selected from fresh state when the last queued turn settles.
-        this.maybeAdvanceTodos(chatId);
+        this.todos.advance(chatId);
         // spec/20-hooks.md § On the agent's response — fire the check for
         // EVERY turn, Claude and Codex alike (this is not an extra model call of its own unless the hook
         // itself is a `prompt` one, and that is the user's own hook config,
         // not this host's choice to make on a model's behalf).
-        this.maybeCheckAgentResponseHooks(chatId);
+        if (this.opts.checkAgentResponseHooks) this.agentHooks.check(chatId);
         // spec/04 § Goals — judge the chat's active goal (if any) against the
         // turn that just settled. Claude and Codex alike, like the hook check
         // above, since this is the host's own choice to spend a model call,
         // not something the user configured.
-        this.maybeEvaluateGoal(chatId);
+        this.goals.evaluate(chatId);
         return true;
       } catch (err) {
         // spec/04 § History — the chat's history could not be written. Checked
@@ -9703,7 +8374,7 @@ export class Daemon {
                 })
                 ?.catch((err: unknown) => {
                   // The re-run never started: nothing is pending, so a snooze may end.
-                  this.wakeIfSnoozeComplete(chatId);
+                  this.snooze.wakeIfComplete(chatId);
                   this.opts.logger.error(
                     { chatId, err },
                     'account failover re-run failed to start',
@@ -10271,714 +8942,6 @@ export class Daemon {
       reply && reply.seq > assistantSeqBeforeTurn ? toTurnSummary(reply.content) : null;
   }
 
-  /** Write the task list to meta.json so it survives a host restart. */
-  private persistTodos(chatId: string, todos: TodoItem[]): void {
-    this.opts.metaStore.update(chatId, (m) => ({ ...m, todos }));
-  }
-
-  /**
-   * patch/todo.md § "todo list". Mirror a native TodoWrite tool call's list onto
-   * chat state and re-emit chat.state so surfaces show what the agent is working
-   * through. NO FALLBACK: if the args aren't the TodoWrite shape the existing
-   * list is left untouched (a warning is logged), never overwritten with junk.
-   */
-  private mirrorTodoWrite(chatId: string, args: unknown): void {
-    if (isReservedSpecialThread(chatId)) return;
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-    const todos = parseTodoWriteArgs(args);
-    if (todos === null) {
-      this.opts.logger.warn({ chatId }, 'TodoWrite args unrecognised; leaving todo list unchanged');
-      return;
-    }
-    state.todos = keepCompletedHistory(carryTodoAttachments(todos, state.todos), state.todos);
-    this.persistTodos(chatId, state.todos);
-    state.lastUpdated = this.opts.now();
-    this.emitState(chatId);
-  }
-
-  /**
-   * patch/todo.md § "todo list". Called when a turn settles idle: if the agent's
-   * todo list still has a pending item, fire the next one back into the chat as a
-   * fresh `[todo]`-prefixed turn so the agent works its list one focused turn at
-   * a time. The `lastFiredTodo` guard (see `selectNextTodo`) stops it re-firing a
-   * head item the agent left incomplete — that would nag it in a loop and
-   * steamroll the user; that item is marked in progress instead, so the list
-   * stops claiming a turn was never spent on it. Fire-and-forget (starts a new
-   * turn), like the self-wake delivery.
-   */
-  private maybeAdvanceTodos(chatId: string): void {
-    if (!this.opts.autoAdvanceTodos) return;
-    if (isReservedSpecialThread(chatId)) return;
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-    const decision = selectNextTodo(state.todos, state.lastFiredTodo);
-    if (decision.action === 'clear') {
-      state.lastFiredTodo = null;
-      return;
-    }
-    if (decision.action === 'stalled') {
-      // A whole turn ran on this item and it came back incomplete. Not re-fired
-      // (see above) and NEVER auto-completed — but it has demonstrably been
-      // started, so leaving it reading `pending` on every surface is a lie.
-      // Promote it to in progress; the agent's own next TodoWrite still wins.
-      const started = markTodoStarted(state.todos, decision);
-      if (started === null) return;
-      state.todos = started;
-      this.persistTodos(chatId, started);
-      state.lastUpdated = this.opts.now();
-      this.emitState(chatId);
-      this.opts.logger.info(
-        { chatId, todo: decision.text },
-        'todo turn settled without completing its item; marked in progress, not re-fired',
-      );
-      return;
-    }
-    state.lastFiredTodo = { text: decision.text, occurrence: decision.occurrence };
-    void (async () => {
-      try {
-        await this.sendInput({
-          chatId,
-          // The bare `[todo] x` line never told the agent that x is one of its
-          // own TodoWrite items, so it had no cue to close the item out when the
-          // turn finished. The reminder is stripped from the persisted turn, so
-          // surfaces still show only `[todo] x`.
-          message: buildTodoFireNote(decision.text) + `${TODO_PREFIX}${decision.text}`,
-          localId: randomUUID(),
-          ...(decision.attachments ? { attachments: decision.attachments } : {}),
-          // spec/09 § Whose turn it was — the host is advancing the list on
-          // the agent's behalf. One request from the user became many turns;
-          // notifying per item would notify per item rather than per request.
-          origin: 'machine',
-        });
-      } catch (err) {
-        this.opts.logger.warn({ chatId, err }, 'todo auto-advance failed to fire next item');
-      }
-    })();
-  }
-
-  /**
-   * spec/04 § Goals. Called at every turn settle on a chat with an active
-   * goal. Skips (and arms a poll to retry) while `patch_watch` tasks are still
-   * running — "Evaluation waits... and runs after they finish". Otherwise asks
-   * the evaluator. Fire-and-forget like `maybeCheckAgentResponseHooks`.
-   */
-  private maybeEvaluateGoal(chatId: string): void {
-    const evaluator = this.opts.evaluateGoal;
-    if (!evaluator) return;
-    if (isReservedSpecialThread(chatId)) return;
-    const state = this.chatState.get(chatId);
-    if (!state || state.goal === null) return;
-    if (state.goalProgress?.pausedByStop) return;
-    if (state.status !== 'active') {
-      this.opts.logger.warn(
-        { chatId, status: state.status },
-        'goal evaluation skipped: chat is not active',
-      );
-      return;
-    }
-
-    // A running delegate is work this chat is waiting on, exactly like a watch:
-    // judging the goal now would call an idle parent done while it is in flight.
-    // Every deferral is logged at warn level once per episode (not per 15 s
-    // poll) with its reason; the poll re-checks until the blocker clears.
-    const { watches, delegates, oneShotWake: wakes } = this.pending.describe(chatId);
-    const pendingPermission = this.permissions.hasPending(chatId);
-    // A time check-in that has come due is not held back by running watches or
-    // delegates: a watcher that never ends must not stop the goal being checked
-    // for ever. A pending permission still defers — the user is the blocker.
-    const checkInEveryNow = state.goalCheckInEvery;
-    const checkInDue =
-      checkInEveryNow !== null &&
-      checkInEveryNow.unit === 'minutes' &&
-      this.opts.now() - state.goalCheckInLastAt >= checkInEveryNow.n * 60_000;
-    if ((watches > 0 || delegates || wakes) && checkInDue && !pendingPermission) {
-      this.opts.logger.warn(
-        { chatId, runningWatches: watches, runningDelegates: delegates, pendingWake: wakes },
-        'goal check-in due: evaluating despite background work',
-      );
-    } else if (watches > 0 || delegates || wakes || pendingPermission) {
-      if (!this.goalDeferLogged.has(chatId)) {
-        this.goalDeferLogged.add(chatId);
-        this.opts.logger.warn(
-          {
-            chatId,
-            runningWatches: watches,
-            runningDelegates: delegates,
-            pendingWake: wakes,
-            pendingPermission,
-          },
-          'goal evaluation deferred: waiting on ' +
-            [
-              watches > 0 ? 'a running patch_watch task' : null,
-              delegates ? 'a running delegated agent' : null,
-              wakes ? 'a scheduled wake' : null,
-              pendingPermission ? 'a pending permission request' : null,
-            ]
-              .filter(Boolean)
-              .join(' and ') +
-            '; re-checking until it clears',
-        );
-      }
-      this.armGoalWatchPoll(chatId);
-      return;
-    }
-    if (this.goalDeferLogged.delete(chatId)) {
-      this.opts.logger.warn({ chatId }, 'goal evaluation unblocked; evaluating now');
-    }
-
-    const condition = state.goal;
-    const transcript = renderGoalTranscript(state.lastMessages);
-    const userScope = renderUserScope(state.lastMessages);
-    const agentStatement = renderAgentStatement(state.lastMessages);
-    const turnsEvaluated = (state.goalProgress?.turnsEvaluated ?? 0) + 1;
-    const folder = state.folder;
-    const chatModel = state.model;
-    const background = this.describeBackgroundForGoal(chatId);
-    const recentTools = this.goalToolSummary(chatId);
-    const historyFile = this.writeGoalHistory(chatId);
-    // spec/04 § Goals — check-in: on its cadence the same call also says whether
-    // the work is on track.
-    const checkInEvery = state.goalCheckInEvery;
-    const checkIn =
-      checkInEvery !== null &&
-      (checkInEvery.unit === 'turns'
-        ? state.goalCheckInTurnsSince + 1 >= checkInEvery.n
-        : this.opts.now() - state.goalCheckInLastAt >= checkInEvery.n * 60_000);
-    this.goalEvalsInFlight.add(chatId);
-    void (async () => {
-      try {
-        const result = await evaluator({
-          chatId,
-          condition,
-          transcript,
-          turnsEvaluated,
-          folder,
-          background,
-          recentTools,
-          historyFile,
-          userScope,
-          agentStatement,
-          ...(checkIn ? { checkIn: true } : {}),
-          ...(chatModel ? { chatModel } : {}),
-        });
-        const reviewed = result
-          ? await this.reviewImpossibleVerdict(chatId, result, {
-              condition,
-              transcript,
-              turnsEvaluated,
-              folder,
-              background,
-              recentTools,
-              historyFile,
-              userScope,
-              agentStatement,
-              ...(chatModel ? { chatModel } : {}),
-            })
-          : null;
-        this.settleGoalEvaluation(chatId, condition, turnsEvaluated, reviewed);
-      } catch (err) {
-        this.opts.logger.warn({ chatId, err }, 'goal evaluation failed');
-        this.noteGoalEvalFailure(chatId, err instanceof Error ? err.message : String(err));
-      } finally {
-        this.goalEvalsInFlight.delete(chatId);
-        // A verdict that left the goal open and queued nothing leaves the chat stranded.
-        this.watchForStrandedSnooze(chatId);
-      }
-    })();
-  }
-
-  /**
-   * spec/04 § Goals — impossible. An "impossible" verdict is checked a second
-   * time before it can end a goal: when the only obstacle is something the user
-   * must do or supply, it becomes `blocked` (the goal waits for them). Returns
-   * the result to act on, or null when the review gave no answer (NO FALLBACK:
-   * the goal is not ended on an unreviewed "impossible").
-   */
-  private async reviewImpossibleVerdict<
-    R extends { verdict: string; reason: string; onTrack?: unknown; onTrackReason?: unknown },
-  >(
-    chatId: string,
-    result: R,
-    base: {
-      condition: string;
-      transcript: string;
-      turnsEvaluated: number;
-      folder: string;
-      background: string;
-      userScope: string;
-      agentStatement: string;
-      recentTools?: string;
-      historyFile?: string;
-      chatModel?: string;
-    },
-  ): Promise<R | null> {
-    if (result.verdict !== 'impossible') return result;
-    const evaluator = this.opts.evaluateGoal;
-    if (!evaluator) return result;
-    const review = await evaluator({
-      chatId,
-      ...base,
-      ...(base.chatModel ? { chatModel: base.chatModel } : {}),
-      reviewImpossible: { reason: result.reason },
-    });
-    if (review === null) return null;
-    if (review.verdict === 'blocked')
-      return { ...result, verdict: 'blocked', reason: review.reason };
-    return result;
-  }
-
-  /** Consecutive goal-judge failures per chat; reset by any real verdict. */
-  private readonly goalEvalFailures = new Map<string, number>();
-
-  /**
-   * A judge that cannot answer must not leave the goal silently unchecked: the
-   * chat could stop with the goal unmet and nobody would know. Tell the user
-   * once the judge has failed twice running (NO FALLBACK — the goal stays set).
-   */
-  private noteGoalEvalFailure(chatId: string, why: string): void {
-    const n = (this.goalEvalFailures.get(chatId) ?? 0) + 1;
-    this.goalEvalFailures.set(chatId, n);
-    if (n !== 2) return;
-    void this.declareStatus(
-      chatId,
-      'report',
-      `Goal is not being checked: the goal judge failed ${n} turns running (${why}). The chat may stop without meeting its goal.`,
-      { keepSnoozed: true },
-    ).catch((err: unknown) =>
-      this.events.backgroundFailure(chatId, 'goal judge failure: declareStatus failed', err),
-    );
-  }
-
-  /**
-   * What the host actually knows about this chat's background work, for the
-   * goal judge. Evaluation only gets here when nothing is running, so this is
-   * what lets the judge reject an agent's claim that it is "waiting on" a
-   * monitor or background task that has in fact already finished or died.
-   */
-  private describeBackgroundForGoal(chatId: string): string {
-    const recs = this.watch.list(chatId);
-    const running = recs.filter((r) => r.status === 'running');
-    const delegates = this.chatState
-      .list()
-      .filter((c) => c.subagent?.parentChatId === chatId && c.subagent.outcome === undefined);
-    const wake = this.wake.peek(chatId);
-    const lines: string[] = [];
-    for (const r of running) lines.push(`- RUNNING watch: ${r.description}`);
-    for (const d of delegates)
-      lines.push(`- RUNNING delegated agent: ${d.subagent?.label ?? d.chatId}`);
-    if (wake !== null) {
-      lines.push(
-        `- PENDING ${wake.every !== undefined ? 'recurring wake (loop)' : 'wake'} due ${spokenTime(wake.fireAt, Date.now(), accountTimeZone())}: ${wake.message.slice(0, 120)}`,
-      );
-    }
-    const ended = recs
-      .filter((r) => r.status !== 'running')
-      .slice(0, 5)
-      .map(
-        (r) =>
-          `- ended watch: ${r.description}: ${r.status} (exit ${r.exitCode ?? 'unknown'}${r.signal ? `, signal ${r.signal}` : ''})`,
-      );
-    if (lines.length === 0 && ended.length === 0) {
-      return 'No background tasks or monitors are running or have run.';
-    }
-    const head =
-      lines.length > 0
-        ? `Running or pending now:\n${lines.join('\n')}`
-        : 'Nothing is running or pending now.';
-    return ended.length > 0 ? `${head}\nRecently ended:\n${ended.join('\n')}` : head;
-  }
-
-  private recordGoalToolActivity(
-    chatId: string,
-    r: { name: string; callId: string; result: unknown; isError?: boolean },
-  ): void {
-    const key = `${chatId}:${r.callId}`;
-    const args = this.goalToolArgs.get(key);
-    this.goalToolArgs.delete(key);
-    const list = this.goalToolActivity.get(chatId) ?? [];
-    list.push({
-      name: r.name,
-      args: args ?? '',
-      result: clip(textOf(r.result), 400),
-      isError: r.isError === true,
-    });
-    if (list.length > 15) list.splice(0, list.length - 15);
-    this.goalToolActivity.set(chatId, list);
-  }
-
-  private goalToolSummary(chatId: string): string {
-    return renderToolActivity(this.goalToolActivity.get(chatId) ?? []);
-  }
-
-  /** Re-check `maybeEvaluateGoal` once this chat's `patch_watch` tasks finish. */
-  private armGoalWatchPoll(chatId: string): void {
-    if (this.goalWatchPollTimers.has(chatId)) return;
-    const state = this.chatState.get(chatId);
-    if (state) state.goalEvalAwaitingWatches = true;
-    this.goalWatchPollTimers.set(chatId, this.opts.goalWatchPollMs ?? GOAL_WATCH_POLL_MS, () => {
-      const cur = this.chatState.get(chatId);
-      if (!cur || cur.goal === null) return;
-      cur.goalEvalAwaitingWatches = false;
-      this.maybeEvaluateGoal(chatId);
-    });
-  }
-
-  /**
-   * Act on the evaluator's answer (spec/04 § Goals). `null` (a failure) is
-   * NO FALLBACK — the goal is left exactly as it was, logged, and the next
-   * settle tries again. A stale answer (the goal changed/cleared while the
-   * model call was in flight) is dropped.
-   */
-  private settleGoalEvaluation(
-    chatId: string,
-    condition: string,
-    turnsEvaluated: number,
-    result: {
-      verdict: 'met' | 'not_met' | 'refused' | 'blocked' | 'waiting' | 'impossible';
-      reason: string;
-      onTrack?: 'on_track' | 'off_track';
-      onTrackReason?: string;
-    } | null,
-  ): void {
-    const state = this.chatState.get(chatId);
-    if (!state || state.goal !== condition) return;
-    // The chat was archived or deleted while the judge was thinking: a
-    // continuation turn now would be a host message, which un-archives it.
-    if (state.status !== 'active') {
-      this.opts.logger.warn(
-        { chatId, status: state.status },
-        'goal verdict dropped: chat not active (goal stays set but nothing re-checks until the chat is active and a turn settles)',
-      );
-      return;
-    }
-    // The user stopped the chat while the judge was thinking: drop the verdict
-    // so no resubmit restarts it. Judged again once a turn starts and settles.
-    if (state.goalProgress?.pausedByStop) return;
-    if (result === null) {
-      this.opts.logger.warn({ chatId }, 'goal evaluation produced nothing; trying again next turn');
-      this.noteGoalEvalFailure(chatId, 'the judge gave no answer');
-      return;
-    }
-    this.goalEvalFailures.delete(chatId);
-    this.lastGoalRuling.set(chatId, { verdict: result.verdict, reason: result.reason });
-    const now = this.opts.now();
-    const progress = state.goalProgress;
-    state.goalProgress = {
-      startedAt: progress?.startedAt ?? now,
-      turnsEvaluated,
-      tokensSpent: progress?.tokensSpent ?? 0,
-      lastVerdict:
-        result.verdict === 'not_met' ||
-        result.verdict === 'refused' ||
-        result.verdict === 'blocked' ||
-        result.verdict === 'waiting'
-          ? 'not_met'
-          : null,
-      lastReason: result.reason,
-      ...(progress?.lastCheckIn !== undefined ? { lastCheckIn: progress.lastCheckIn } : {}),
-    };
-    if (state.goalCheckInEvery !== null) state.goalCheckInTurnsSince += 1;
-    if (result.onTrack !== undefined && result.onTrackReason !== undefined) {
-      state.goalCheckInTurnsSince = 0;
-      state.goalCheckInLastAt = now;
-      this.opts.metaStore.update(chatId, (m) => ({ ...m, goalCheckInLastAt: now }));
-      state.goalProgress.lastCheckIn = {
-        at: now,
-        status: result.onTrack,
-        reason: result.onTrackReason,
-      };
-      if (result.onTrack === 'off_track' && result.verdict !== 'met') {
-        void this.declareStatus(
-          chatId,
-          'report',
-          `Goal check-in: off track. ${result.onTrackReason}`,
-          { keepSnoozed: true },
-        ).catch((err: unknown) =>
-          this.events.backgroundFailure(chatId, 'goal check-in: declareStatus failed', err),
-        );
-      }
-    }
-
-    if (result.verdict === 'waiting') {
-      // The agent is waiting on an outside party, not the user. Hold the goal
-      // with no question, no notification and no nudge: it is judged again when
-      // the next turn settles. If nothing is left that could wake the chat, the
-      // stranded check says so.
-      state.goalRefusalStreak = 0;
-      state.goalProgress = { ...state.goalProgress, waitingOnOthers: true, waitingOnUser: false };
-      this.emitState(chatId);
-      return;
-    }
-
-    if (result.verdict === 'blocked') {
-      // spec/04 § Goals — the agent needs something only the user can give. Hold
-      // the goal (no resubmit: nothing the agent can do), put the chat in front of
-      // the user as a question, and carry on when their next turn starts.
-      state.goalRefusalStreak = 0;
-      // Waiting on something outside (a watch, an agent, a wake it set itself) is
-      // not waiting on the user: that will wake the chat on its own, and there is
-      // nothing for the user to do, so no "needs you" is raised.
-      if (this.pending.awaitingOutside(chatId)) {
-        this.emitState(chatId);
-        return;
-      }
-      state.goalProgress = { ...state.goalProgress, waitingOnUser: true };
-      this.emitState(chatId);
-      void this.declareStatus(chatId, 'question', `Goal waiting on you: ${result.reason}`).catch(
-        (err: unknown) =>
-          this.events.backgroundFailure(chatId, 'goal waiting on user: declareStatus failed', err),
-      );
-      return;
-    }
-
-    if (result.verdict === 'refused') {
-      state.goalRefusalStreak += 1;
-      if (state.goalRefusalStreak >= this.goalRefusalLimit) {
-        // Deadlock: the agent keeps declining. Stop pushing, keep the goal, and
-        // put the chat in front of the user.
-        state.goalRefusalStreak = 0;
-        this.emitState(chatId);
-        void this.declareStatus(
-          chatId,
-          'report',
-          `Goal deadlocked: the agent declined ${this.goalRefusalLimit} times running. ${result.reason}`,
-        ).catch((err: unknown) =>
-          this.events.backgroundFailure(chatId, 'goal deadlock guard: declareStatus failed', err),
-        );
-        // Needs the user: the one case besides met/impossible that ends a goal chat's snooze.
-        this.wakeFromSnooze(chatId);
-        this.opts.logger.warn(
-          { chatId, limit: this.goalRefusalLimit },
-          'goal deadlock guard tripped; chat surfaced instead of pushed',
-        );
-        return;
-      }
-    } else if (result.verdict === 'not_met') {
-      state.goalRefusalStreak = 0;
-    }
-
-    if (result.verdict === 'not_met' || result.verdict === 'refused') {
-      this.emitState(chatId);
-      // A turn is already running, so the agent is not stopping; the goal is
-      // re-evaluated when that turn settles. Nudging now would only queue noise.
-      if (this.stateEvent.isRunning(chatId)) return;
-      void this.sendInput({
-        chatId,
-        message: buildGoalNotMetMessage(condition, result.reason),
-        localId: randomUUID(),
-        // spec/09 § Whose turn it was — the host continuing the goal on its
-        // own behalf, not the user. spec/04 § Hidden — `fromUser` omitted, so
-        // a hidden/job chat stays hidden.
-        origin: 'machine',
-        goalTrigger: { reason: result.reason },
-      }).catch((err: unknown) =>
-        this.events.backgroundFailure(chatId, 'goal not-met resubmit failed to send', err),
-      );
-      return;
-    }
-
-    // met / impossible — the goal is finished. Clear it, record it for the
-    // chat header, and append a quiet transcript marker (no new agent turn).
-    const startedAt = state.goalProgress.startedAt;
-    const tokens = state.goalProgress.tokensSpent;
-    // spec/04 § Goals — sequence: `met` starts the next queued goal, with the
-    // same cadences; `impossible` stops the sequence (the rest are not started).
-    const upcoming = result.verdict === 'met' ? state.goalQueue : [];
-    const unstarted = result.verdict === 'met' ? 0 : state.goalQueue.length;
-    const carried = { remindEvery: state.goalReminderEvery, checkInEvery: state.goalCheckInEvery };
-    state.goal = null;
-    state.goalQueue = [];
-    state.goalReminderEvery = null;
-    state.goalCheckInEvery = null;
-    state.goalProgress = null;
-    state.goalRefusalStreak = 0;
-    state.lastGoal = {
-      condition,
-      startedAt,
-      endedAt: now,
-      turns: turnsEvaluated,
-      tokens,
-      outcome: result.verdict,
-      reason: result.reason,
-    };
-    state.lastUpdated = now;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      goal: null,
-      goalQueue: [],
-      goalReminderEvery: null,
-      goalCheckInEvery: null,
-      lastGoal: state.lastGoal,
-      updatedAt: now,
-    }));
-    const seq = this.events.nextSeq(chatId);
-    this.events.emit({
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content: buildGoalOutcomeMessage(result.verdict, result.reason),
-      seq,
-      createdAt: now,
-    });
-    // With a goal queued the next one is armed below and emits then: emitting
-    // here would show the chat with no goal for a moment, and an
-    // until-complete snooze would wake between goals of the sequence.
-    if (upcoming.length === 0) this.emitState(chatId);
-    if (result.verdict === 'impossible') {
-      const tail =
-        unstarted > 0
-          ? ` The ${unstarted} goal${unstarted === 1 ? '' : 's'} queued after it ${unstarted === 1 ? 'was' : 'were'} not started.`
-          : '';
-      void this.declareStatus(chatId, 'report', `Goal impossible: ${result.reason}${tail}`).catch(
-        (err: unknown) =>
-          this.events.backgroundFailure(chatId, 'goal impossible: declareStatus failed', err),
-      );
-    }
-    // 'met' with nothing queued needs nothing further — the ordinary
-    // turn-complete path already rings the normal done notification for a turn
-    // that was not resubmitted.
-    const [next, ...rest] = upcoming;
-    if (next !== undefined) {
-      this.armGoal(chatId, next, { then: rest, ...carried });
-      if (this.stateEvent.isRunning(chatId)) return;
-      void this.sendInput({
-        chatId,
-        message: next,
-        localId: randomUUID(),
-        origin: 'machine',
-        goalTrigger: { reason: 'Previous goal met. Starting the next goal in the sequence.' },
-      }).catch((err: unknown) =>
-        this.events.backgroundFailure(chatId, 'goal sequence: next goal failed to send', err),
-      );
-    }
-  }
-
-  /**
-   * spec/20-hooks.md § On the agent's response. Called at every turn settle
-   * (gated on `opts.checkAgentResponseHooks`). Resets the loop-guard counter
-   * unless this very settle was itself a `block` resubmit the host fired a
-   * moment ago, then asks the server which `agent_response` hooks match —
-   * `handleHookAgentResponseOutcome` (below) acts on the answer once it
-   * lands. Fire-and-forget: the server round-trip never delays the surface,
-   * since the turn it is judging has already settled.
-   */
-  private maybeCheckAgentResponseHooks(chatId: string): void {
-    if (!this.opts.checkAgentResponseHooks) return;
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-    const wasResubmit = state.turnWasHookResubmit;
-    state.turnWasHookResubmit = false;
-    if (!wasResubmit) state.consecutiveHookBlocks = 0;
-
-    const reply = [...state.lastMessages].reverse().find((m) => m.role === 'assistant')?.content;
-    const tally = this.hookToolTally.get(chatId);
-    this.hookToolTally.delete(chatId);
-    const checkId = randomUUID();
-    state.pendingAgentResponseCheckId = checkId;
-    this.events.emit({
-      type: 'hook.agent_response_check_request',
-      hostId: this.opts.hostId,
-      chatId,
-      checkId,
-      folder: state.folder,
-      specialThread: isReservedSpecialThread(chatId),
-      reply: reply ?? '',
-      toolCallsSummary: Daemon.describeHookToolTally(tally),
-    });
-  }
-
-  /**
-   * spec/20-hooks.md § On the agent's response. The server's answer to the
-   * `hook.agent_response_check_request` above: every matching hook's own
-   * result, unaggregated — the host (not the server) decides what each
-   * means for the chat. A `block` wins over an `advise` in the same batch,
-   * matching the user-message card's own stacking rule (spec/20-hooks.md §
-   * On the user's message).
-   */
-  handleHookAgentResponseOutcome(event: HookAgentResponseOutcomeEvent): void {
-    const state = this.chatState.get(event.chatId);
-    if (!state) return;
-    // A slow round-trip answering a check a NEWER settle has already
-    // superseded — the newer check's own outcome is what gets acted on.
-    if (state.pendingAgentResponseCheckId !== event.checkId) return;
-    state.pendingAgentResponseCheckId = null;
-
-    // A failed/timed-out hook is never resubmitted (unlike a `block`, there
-    // is nothing to redo) but must not be silent either — deferred onto the
-    // chat's next turn exactly like an `advise`, so it still draws a visible
-    // disclosure (labelled "Hook failed" — `history.ts`'s
-    // `labelSystemReminder`) without forcing anything.
-    for (const r of event.results) {
-      if (r.status === 'ok') continue;
-      this.opts.logger.warn(
-        { chatId: event.chatId, hookId: r.hookId, hookName: r.hookName, error: r.error },
-        'agent_response hook failed or timed out — not resubmitted',
-      );
-      state.pendingHookAdvice.push({
-        hookId: r.hookId,
-        hookName: r.hookName,
-        analysis: r.error ?? 'failed with no reason given',
-        failed: true,
-      });
-    }
-
-    const blocking = event.results.filter((r) => r.status === 'ok' && r.decision === 'block');
-    if (blocking.length === 0) {
-      // No block this cycle — an `advise` defers onto the chat's next turn
-      // rather than forcing one now (spec/20-hooks.md § On the agent's
-      // response: "without forcing a redo").
-      const advising = event.results.filter((r) => r.status === 'ok' && r.decision === 'advise');
-      for (const a of advising) {
-        state.pendingHookAdvice.push({
-          hookId: a.hookId,
-          hookName: a.hookName,
-          analysis: a.analysis ?? '',
-          ...(a.suggestion !== undefined ? { suggestion: a.suggestion } : {}),
-        });
-      }
-      return;
-    }
-
-    if (state.consecutiveHookBlocks >= HOOK_BLOCK_LOOP_LIMIT) {
-      const summary = blocking
-        .map((b) => `"${b.hookName}": ${b.analysis ?? ''}`)
-        .join(' · ')
-        .slice(0, 300);
-      state.consecutiveHookBlocks = 0;
-      // `declareStatus` (spec/04 § Current status) is the one place a
-      // `report` is persisted, un-hides/un-archives the chat, and emits —
-      // the same "needs attention" claim the agent's own `patch_surface`
-      // makes, just made by the host on a hook's behalf this time.
-      void this.declareStatus(event.chatId, 'report', summary).catch((err: unknown) =>
-        this.events.backgroundFailure(event.chatId, 'hook loop guard: declareStatus failed', err),
-      );
-      this.opts.logger.warn(
-        { chatId: event.chatId, limit: HOOK_BLOCK_LOOP_LIMIT },
-        'agent_response hook block loop guard tripped; chat surfaced instead of resubmitted',
-      );
-      return;
-    }
-
-    state.consecutiveHookBlocks += 1;
-    state.turnWasHookResubmit = true;
-    void this.sendInput({
-      chatId: event.chatId,
-      message: buildHookBlockMessage(blocking),
-      localId: randomUUID(),
-      // spec/09 § Whose turn it was — the host redoing this on the hook's
-      // behalf, not the user. spec/04 § Hidden — `fromUser` omitted, so a
-      // hidden chat stays hidden (spec/20-hooks.md: "a block resubmits the
-      // same way" for a hidden/job chat).
-      origin: 'machine',
-      // spec/14 § Agent-response hooks — same quiet furniture treatment as a
-      // job trigger turn, not a user bubble.
-      hookTrigger: { hooks: blocking.map((b) => ({ hookId: b.hookId, hookName: b.hookName })) },
-    }).catch((err: unknown) =>
-      this.events.backgroundFailure(event.chatId, 'hook block resubmit failed to send', err),
-    );
-  }
-
   /**
    * The API refused this host's Claude credential (spec/10-auth.md § Backend
    * credentials). Reported exactly like a credential that was missing at the
@@ -11406,19 +9369,13 @@ export class Daemon {
           startedAt: Date.now(),
         };
         this.events.emit(ev);
-        this.goalToolArgs.set(`${chatId}:${env.tool.callId}`, clip(textOf(env.tool.args), 160));
+        this.goalJudge.noteToolCall(chatId, env.tool.callId, env.tool.args);
         const inFlight = this.toolsInFlight.get(chatId) ?? new Map<string, number>();
         inFlight.set(env.tool.callId, this.opts.now());
         this.repeatFailures.onToolUse(chatId, env.tool.callId, env.tool.name, env.tool.args);
         this.toolsInFlight.set(chatId, inFlight);
         this.hostFacts.emit(chatId);
-        // patch/todo.md § "todo list": mirror the agent's native TodoWrite list
-        // onto chat state so surfaces can show it and the turn-settle
-        // auto-advance can pick up the next pending item. Gated on the manager
-        // being enabled, so default host behaviour is untouched.
-        if (this.opts.autoAdvanceTodos && env.tool.name === 'TodoWrite') {
-          this.mirrorTodoWrite(chatId, env.tool.args);
-        }
+        this.todos.mirrorWrite(chatId, env.tool.name, env.tool.args);
         // spec/02 § Permission mode — the agent's own `EnterPlanMode` tool is a
         // real, immediate SDK mode transition, not something that waits on
         // approval the way `ExitPlanMode` below does. Left unrecorded, the
@@ -11456,7 +9413,7 @@ export class Daemon {
         // Edit/Write/NotebookEdit never touched disk.
         this.toolsInFlight.get(chatId)?.delete(env.toolResult.callId);
         this.hostFacts.emit(chatId);
-        this.recordGoalToolActivity(chatId, env.toolResult);
+        this.goalJudge.noteToolResult(chatId, env.toolResult);
         this.files.noteEditToolResult(
           chatId,
           env.toolResult.name,
@@ -11579,46 +9536,11 @@ export class Daemon {
     }
   }
 
-  /** A chat that needs the user comes into the list, one-way (spec/04 § Lifecycle, § Current status). */
-  unarchiveForNotify(chatId: string): void {
-    if (this.chatState.get(chatId)?.status !== 'archived') return;
-    void this.setArchived(chatId, false).catch((err: unknown) =>
-      this.events.backgroundFailure(chatId, 'failed to unarchive a chat that needs the user', err),
-    );
-  }
-
   /** Someone is at the other end of the chat who can answer a card: a person's turn, or a goal follow-up in a chat they can see. */
   private isAttended(chatId: string): boolean {
     const cs = this.chatState.get(chatId);
     const goalWatched = this.goalTurns.has(chatId) && cs?.hidden !== true;
     return (cs?.turnOrigin !== 'machine' || goalWatched) && !this.unattendedTurns.has(chatId);
-  }
-
-  /** A request is about to wait on the user: out of Archived and Hidden, and back to Hidden if it runs out unseen. */
-  private surfaceForPrompt(chatId: string): void {
-    this.unarchiveForNotify(chatId);
-    if (!this.chatState.get(chatId)?.hidden) return;
-    void this.setHidden(chatId, false).catch((err: unknown) =>
-      this.events.backgroundFailure(
-        chatId,
-        'failed to unhide a chat that is awaiting permission',
-        err,
-      ),
-    );
-    this.rehideOnExpiry.add(chatId);
-  }
-
-  /** The prompt that took the chat out of Hidden was answered or ran out, and nothing else is waiting. */
-  private promptEnded(chatId: string): void {
-    if (!this.rehideOnExpiry.has(chatId)) return;
-    const state = this.chatState.get(chatId);
-    if (!state || state.hidden || state.status !== 'active') {
-      this.rehideOnExpiry.delete(chatId);
-      return;
-    }
-    void this.setHidden(chatId, true).catch((err: unknown) =>
-      this.events.backgroundFailure(chatId, 'failed to re-hide a chat whose prompt expired', err),
-    );
   }
 
   /** Chats whose running turn was fired by a job/hook/goal and has had no person's message since. */
@@ -11951,34 +9873,6 @@ export class Daemon {
   }
 
   /**
-   * spec/20-hooks.md § On the agent's response — always-on tool-call tally,
-   * independent of `summarizeToolRun`. Counts by tool name; read and cleared
-   * by `maybeCheckAgentResponseHooks` at turn settle.
-   */
-  private trackHookToolTally(event: WireEvent): void {
-    if (event.type !== 'chat.tool_call') return;
-    let tally = this.hookToolTally.get(event.chatId);
-    if (!tally) {
-      tally = new Map();
-      this.hookToolTally.set(event.chatId, tally);
-    }
-    tally.set(event.tool, (tally.get(event.tool) ?? 0) + 1);
-  }
-
-  /**
-   * "Ran 2 commands, read 1 file" — a cheap, deterministic rendering of a
-   * tool tally for a hook's own context (spec/20-hooks.md § On the agent's
-   * response). Not the nicer web copy (`toolSummary.ts`'s `toolRunNarrative`)
-   * — that is user-facing prose this is not; a hook author reads this
-   * verbatim in their own script/prompt, so the exact words don't carry the
-   * weight a transcript label would.
-   */
-  private static describeHookToolTally(tally: Map<string, number> | undefined): string {
-    if (!tally || tally.size === 0) return 'No tool calls';
-    return [...tally].map(([tool, n]) => `${tool} ×${n}`).join(', ');
-  }
-
-  /**
    * spec/14 § Tool runs — follow the live stream's tool runs. A groupable call
    * joins the open run; anything a surface would draw as its own row between
    * two calls (a message, an edit, a Monitor, a view_file, a permission card,
@@ -12189,11 +10083,6 @@ export class Daemon {
   /** This host's id, for callers that emit frames on the host's behalf. */
   get hostId(): string {
     return this.opts.hostId;
-  }
-
-  /** Settings → Goals: how many refusals in a row end a goal's pushing. */
-  setGoalRefusalLimit(limit: number): void {
-    this.goalRefusalLimit = limit;
   }
 
   /**
@@ -12453,8 +10342,7 @@ export class Daemon {
 
   private emitState(chatId: string): void {
     if (!this.stopping) {
-      this.trackSnoozeOutcome(chatId);
-      this.wakeIfSnoozeComplete(chatId);
+      this.snooze.observe(chatId);
     }
     this.stateEvent.observe(chatId);
     const ev = this.stateEvent.build(chatId);

@@ -49,7 +49,7 @@ describe('Host setReminder (patch/todo.md — Reminders)', () => {
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
 
-    await daemon.setReminder(chatId, 'Do not touch the prod database');
+    await daemon.lifecycle.setReminder(chatId, 'Do not touch the prod database');
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv).toBeDefined();
@@ -62,10 +62,10 @@ describe('Host setReminder (patch/todo.md — Reminders)', () => {
   it('clears the reminder when set to null', async () => {
     const { daemon, folder, events, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setReminder(chatId, 'do the thing');
+    await daemon.lifecycle.setReminder(chatId, 'do the thing');
     events.length = 0;
 
-    await daemon.setReminder(chatId, null);
+    await daemon.lifecycle.setReminder(chatId, null);
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv && 'reminder' in stateEv && stateEv.reminder).toBe(null);
@@ -75,7 +75,7 @@ describe('Host setReminder (patch/todo.md — Reminders)', () => {
   it('survives a fresh state hydrate from disk (persisted, not in-memory only)', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setReminder(chatId, 'persisted reminder');
+    await daemon.lifecycle.setReminder(chatId, 'persisted reminder');
 
     const events: WireEvent[] = [];
     const host2 = new Daemon({
@@ -97,6 +97,6 @@ describe('Host setReminder (patch/todo.md — Reminders)', () => {
 
   it('throws ChatNotFoundError for an unknown chat', async () => {
     const { daemon } = setup();
-    await expect(daemon.setReminder('nope', 'x')).rejects.toThrow(ChatNotFoundError);
+    await expect(daemon.lifecycle.setReminder('nope', 'x')).rejects.toThrow(ChatNotFoundError);
   });
 });

@@ -129,7 +129,6 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
         goalProgress: null,
         lastGoal: meta.lastGoal ?? null,
         goalRefusalStreak: 0,
-        goalEvalAwaitingWatches: false,
         reminder: meta.reminder ?? null,
         reminderEvery: null,
         reminderTurnsSince: 0,

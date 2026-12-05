@@ -70,7 +70,7 @@ describe('goal sequence', () => {
     const { daemon, folder, events, metaStore } = setup(evaluateGoal);
     const chatId = await daemon.spawnChat({ folder });
     await tick();
-    await daemon.setGoal(chatId, 'First', { then: ['Second', 'Third'] });
+    await daemon.goals.setGoal(chatId, 'First', { then: ['Second', 'Third'] });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await vi.waitFor(
       () => {
@@ -99,7 +99,7 @@ describe('goal sequence', () => {
   it('shows the queue on chat.state while the first goal runs', async () => {
     const { daemon, folder, events } = setup(async () => null);
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setGoal(chatId, 'First', { then: ['Second'] });
+    await daemon.goals.setGoal(chatId, 'First', { then: ['Second'] });
     const last = [...events].reverse().find((e) => e.type === 'chat.state');
     expect(last).toMatchObject({ goal: 'First', goalQueue: ['Second'] });
   });
@@ -110,7 +110,7 @@ describe('goal sequence', () => {
     const { daemon, folder } = setup(evaluateGoal);
     const chatId = await daemon.spawnChat({ folder });
     await tick();
-    await daemon.setGoal(chatId, 'First', {
+    await daemon.goals.setGoal(chatId, 'First', {
       then: ['Second'],
       remindEvery: { unit: 'turns', n: 3 },
       checkInEvery: { unit: 'minutes', n: 10 },
@@ -130,7 +130,7 @@ describe('goal sequence', () => {
     const { daemon, folder } = setup(evaluateGoal);
     const chatId = await daemon.spawnChat({ folder });
     await tick();
-    await daemon.setGoal(chatId, 'First', { then: ['Second', 'Third'] });
+    await daemon.goals.setGoal(chatId, 'First', { then: ['Second', 'Third'] });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await vi.waitFor(
       () => expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('No such repo'),
@@ -146,19 +146,19 @@ describe('goal sequence', () => {
   it('a new plain goal, or a clear, drops the queue and cadences', async () => {
     const { daemon, folder } = setup(async () => null);
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setGoal(chatId, 'First', {
+    await daemon.goals.setGoal(chatId, 'First', {
       then: ['Second'],
       remindEvery: { unit: 'turns', n: 2 },
       checkInEvery: { unit: 'turns', n: 2 },
     });
-    await daemon.setGoal(chatId, 'Replacement');
+    await daemon.goals.setGoal(chatId, 'Replacement');
     let state = daemon.chatState.get(chatId);
     expect(state?.goalQueue).toEqual([]);
     expect(state?.goalReminderEvery).toBeNull();
     expect(state?.goalCheckInEvery).toEqual({ unit: 'minutes', n: 120 });
 
-    await daemon.setGoal(chatId, 'Again', { then: ['Next'] });
-    await daemon.setGoal(chatId, null);
+    await daemon.goals.setGoal(chatId, 'Again', { then: ['Next'] });
+    await daemon.goals.setGoal(chatId, null);
     state = daemon.chatState.get(chatId);
     expect(state?.goal).toBeNull();
     expect(state?.goalQueue).toEqual([]);
@@ -173,7 +173,7 @@ describe('goal reminders', () => {
     const { daemon, folder, prompts } = setup(evaluateGoal);
     const chatId = await daemon.spawnChat({ folder });
     await tick();
-    await daemon.setGoal(chatId, 'Ship it', { remindEvery: { unit: 'turns', n: 2 } });
+    await daemon.goals.setGoal(chatId, 'Ship it', { remindEvery: { unit: 'turns', n: 2 } });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await vi.waitFor(() => expect(prompts.length).toBeGreaterThanOrEqual(4));
 
@@ -191,7 +191,7 @@ describe('goal reminders', () => {
     const { daemon, folder, prompts } = setup(evaluateGoal);
     const chatId = await daemon.spawnChat({ folder });
     await tick();
-    await daemon.setGoal(chatId, 'Ship it');
+    await daemon.goals.setGoal(chatId, 'Ship it');
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await vi.waitFor(() => expect(evals).toBeGreaterThanOrEqual(4), { timeout: 10_000 });
     expect(prompts.some((p) => p.includes("Reminder: this chat's goal"))).toBe(false);
@@ -216,7 +216,7 @@ describe('goal check-in', () => {
     const { daemon, folder } = setup(evaluateGoal);
     const chatId = await daemon.spawnChat({ folder });
     await tick();
-    await daemon.setGoal(chatId, 'Ship it', { checkInEvery: { unit: 'turns', n: 2 } });
+    await daemon.goals.setGoal(chatId, 'Ship it', { checkInEvery: { unit: 'turns', n: 2 } });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await vi.waitFor(() => expect(asked.length).toBeGreaterThanOrEqual(4), { timeout: 10_000 });
     await vi.waitFor(
@@ -242,7 +242,7 @@ describe('goal check-in', () => {
     const { daemon, folder } = setup(evaluateGoal);
     const chatId = await daemon.spawnChat({ folder });
     await tick();
-    await daemon.setGoal(chatId, 'Ship it', { checkInEvery: { unit: 'turns', n: 1 } });
+    await daemon.goals.setGoal(chatId, 'Ship it', { checkInEvery: { unit: 'turns', n: 1 } });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await vi.waitFor(
       () =>

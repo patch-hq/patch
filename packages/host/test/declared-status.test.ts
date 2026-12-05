@@ -42,14 +42,14 @@ async function setup() {
   const events: WireEvent[] = [];
   const daemon = makeHost(home, events);
   const chatId = await daemon.spawnChat({ folder });
-  await daemon.setArchived(chatId, true);
+  await daemon.lifecycle.setArchived(chatId, true);
   return { home, folder, daemon, chatId, events };
 }
 
 describe('a declared status survives what would erase a generated one', () => {
   it('survives a host restart — every deploy performs one', async () => {
     const { home, daemon, chatId } = await setup();
-    await daemon.declareStatus(chatId, 'question', 'plug the drive in');
+    await daemon.lifecycle.declareStatus(chatId, 'question', 'plug the drive in');
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
 
     // A second host over the same home is exactly what a deploy leaves behind.
@@ -64,7 +64,7 @@ describe('a declared status survives what would erase a generated one', () => {
 
   it('is NOT cleared by a machine turn — the chat carrying on is not somebody reading it', async () => {
     const { daemon, chatId } = await setup();
-    await daemon.declareStatus(chatId, 'question', 'sign the form');
+    await daemon.lifecycle.declareStatus(chatId, 'question', 'sign the form');
     await daemon.sendInput({
       chatId,
       message: '[wake] checking again',
@@ -78,7 +78,11 @@ describe('a declared status survives what would erase a generated one', () => {
 
   it('IS cleared by a user turn — that is the one thing that means they saw it', async () => {
     const { daemon, chatId } = await setup();
-    await daemon.declareStatus(chatId, 'report', 'the backup has been failing since Tuesday');
+    await daemon.lifecycle.declareStatus(
+      chatId,
+      'report',
+      'the backup has been failing since Tuesday',
+    );
     await daemon.sendInput({ chatId, message: 'ok, looking', localId: 'u1' });
     const state = daemon.chatState.get(chatId);
     expect(state?.declaredStatus).toBeNull();
@@ -87,7 +91,7 @@ describe('a declared status survives what would erase a generated one', () => {
 
   it('a question is cleared when the turn a user message started settles, not at accept time', async () => {
     const { daemon, chatId } = await setup();
-    await daemon.declareStatus(chatId, 'question', 'sign the form');
+    await daemon.lifecycle.declareStatus(chatId, 'question', 'sign the form');
     await daemon.sendInput({ chatId, message: 'side remark', localId: 'u2' });
     expect(daemon.chatState.get(chatId)?.declaredStatus).toBeNull();
   });
@@ -95,7 +99,7 @@ describe('a declared status survives what would erase a generated one', () => {
   it('a report on an already-active chat still lands, without an un-archive', async () => {
     const { daemon, folder } = await setup();
     const activeChat = await daemon.spawnChat({ folder });
-    await daemon.declareStatus(activeChat, 'report', 'found three duplicates');
+    await daemon.lifecycle.declareStatus(activeChat, 'report', 'found three duplicates');
     const state = daemon.chatState.get(activeChat);
     expect(state?.status).toBe('active');
     expect(state?.statusKind).toBe('report');

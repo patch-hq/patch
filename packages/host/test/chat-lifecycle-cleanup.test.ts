@@ -62,13 +62,13 @@ describe('a goal verdict that arrives after archiving', () => {
     });
     const chatId = await daemon.spawnChat({ folder });
     await tick();
-    await daemon.setGoal(chatId, 'goal x');
+    await daemon.goals.setGoal(chatId, 'goal x');
     void daemon.sendInput({ chatId, message: 'hi', localId: 'u1', fromUser: true });
     await tick(80); // the turn has settled; the evaluator is in flight
     expect(turns).toBe(1);
 
     // Archiving waits for the pump, which is waiting on the evaluator.
-    const archiving = daemon.setArchived(chatId, true);
+    const archiving = daemon.lifecycle.setArchived(chatId, true);
     await tick(20);
     release({ verdict: 'not_met', reason: 'nope' });
     await archiving;
@@ -104,7 +104,7 @@ describe('soft-deleting a chat', () => {
     await tick();
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
 
-    await daemon.setDeleted(chatId, true);
+    await daemon.lifecycle.setDeleted(chatId, true);
     await tick(60);
 
     expect(daemon.chatState.get(chatId)?.status).toBe('deleted');

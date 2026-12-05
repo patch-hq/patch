@@ -1,4 +1,11 @@
-import type { ProviderCapability } from '@patch/wire';
+import { isReservedSpecialThread, type ProviderCapability } from '@patch/wire';
+
+/** Special threads hold fixed sidebar slots, so the lifecycle moves that need an ordinary chat refuse them. */
+export function assertOrdinaryThread(chatId: string, verb: string, past: string): void {
+  if (isReservedSpecialThread(chatId)) {
+    throw new Error(`${verb}: ${chatId} is a special thread and cannot be ${past}`);
+  }
+}
 
 export class ChatNotFoundError extends Error {
   constructor(chatId: string) {

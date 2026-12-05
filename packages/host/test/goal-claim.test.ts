@@ -27,14 +27,14 @@ async function setup(answer: Verdict, judge?: (input: unknown) => Verdict) {
     evaluateGoal: (async (input: unknown) => (judge ? judge(input) : answer)) as never,
   });
   const chatId = await daemon.spawnChat({ folder });
-  await daemon.setGoal(chatId, 'Ship it');
+  await daemon.goals.setGoal(chatId, 'Ship it');
   return { daemon, chatId };
 }
 
 describe('claimGoalOutcome', () => {
   it('ends the goal only when the judge reaches the claimed verdict', async () => {
     const { daemon, chatId } = await setup({ verdict: 'met', reason: 'shipped' });
-    const out = await daemon.claimGoalOutcome(chatId, 'met', 'it is shipped');
+    const out = await daemon.goals.claimOutcome(chatId, 'met', 'it is shipped');
     expect(out.accepted).toBe(true);
     expect(daemon.chatState.get(chatId)?.goal).toBeNull();
     expect(daemon.chatState.get(chatId)?.lastGoal).toMatchObject({ outcome: 'met' });
@@ -42,14 +42,14 @@ describe('claimGoalOutcome', () => {
 
   it('keeps the goal and returns the judge reason when the judge disagrees', async () => {
     const { daemon, chatId } = await setup({ verdict: 'not_met', reason: 'nothing was shipped' });
-    const out = await daemon.claimGoalOutcome(chatId, 'met', 'done');
+    const out = await daemon.goals.claimOutcome(chatId, 'met', 'done');
     expect(out).toMatchObject({ accepted: false, reason: 'nothing was shipped' });
     expect(daemon.chatState.get(chatId)?.goal).toBe('Ship it');
   });
 
   it('keeps the goal when the judge gives no answer', async () => {
     const { daemon, chatId } = await setup(null);
-    const out = await daemon.claimGoalOutcome(chatId, 'impossible', 'blocked');
+    const out = await daemon.goals.claimOutcome(chatId, 'impossible', 'blocked');
     expect(out.accepted).toBe(false);
     expect(daemon.chatState.get(chatId)?.goal).toBe('Ship it');
   });
@@ -64,7 +64,7 @@ describe('appealGoalRuling', () => {
 
   it('moves the goal to the appealed verdict when the judge accepts', async () => {
     const { daemon, chatId } = await setup({ verdict: 'blocked' as never, reason: 'Step 3 holds' });
-    const out = await daemon.appealGoalRuling(chatId, appeal);
+    const out = await daemon.goals.appealRuling(chatId, appeal);
     expect(out).toMatchObject({ accepted: true, verdict: 'blocked', reason: 'Step 3 holds' });
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Ship it');
@@ -73,7 +73,7 @@ describe('appealGoalRuling', () => {
 
   it('sends the judge reply back and leaves the goal running when it rejects', async () => {
     const { daemon, chatId } = await setup({ verdict: 'not_met', reason: 'no such step exists' });
-    const out = await daemon.appealGoalRuling(chatId, appeal);
+    const out = await daemon.goals.appealRuling(chatId, appeal);
     expect(out.accepted).toBe(false);
     expect(out.reason).toContain('no such step exists');
     expect(daemon.chatState.get(chatId)?.goalProgress?.waitingOnUser).not.toBe(true);
@@ -85,13 +85,13 @@ describe('appealGoalRuling', () => {
       seen.push(input);
       return { verdict: 'not_met', reason: 'still no' };
     });
-    await daemon.appealGoalRuling(chatId, appeal);
-    await daemon.appealGoalRuling(chatId, appeal);
+    await daemon.goals.appealRuling(chatId, appeal);
+    await daemon.goals.appealRuling(chatId, appeal);
     expect(seen).toHaveLength(2);
   });
 
   it('refuses when the judge gives no answer', async () => {
     const { daemon, chatId } = await setup(null);
-    expect((await daemon.appealGoalRuling(chatId, appeal)).accepted).toBe(false);
+    expect((await daemon.goals.appealRuling(chatId, appeal)).accepted).toBe(false);
   });
 });

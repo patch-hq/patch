@@ -1470,7 +1470,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       }
       const archived = req.body?.archived ?? true;
       try {
-        await opts.daemon.setArchived(state.chatId, archived);
+        await opts.daemon.lifecycle.setArchived(state.chatId, archived);
       } catch (err) {
         if (err instanceof ChatNotFoundError) {
           return reply.code(404).send({ error: 'not found' });
@@ -1527,7 +1527,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       if (!state) return reply.code(404).send({ error: 'not found' });
       const disabled = req.body?.disabled ?? true;
       try {
-        await opts.daemon.setDisabled(state.chatId, disabled);
+        await opts.daemon.lifecycle.setDisabled(state.chatId, disabled);
       } catch (err) {
         if (err instanceof ChatNotFoundError) {
           return reply.code(404).send({ error: 'not found' });
@@ -1557,7 +1557,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       const state = opts.daemon.chatState.resolve(req.params.id);
       if (!state) return reply.code(404).send({ error: 'not found' });
       try {
-        await opts.daemon.setSnoozed(state.chatId, snoozedUntil);
+        await opts.daemon.snooze.set(state.chatId, snoozedUntil);
       } catch (err) {
         if (err instanceof ChatNotFoundError) {
           return reply.code(404).send({ error: 'not found' });
@@ -2239,7 +2239,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       // A goal is set on a chat here only; elsewhere it is refused below.
       if (goal !== undefined) {
         if (isForeignSpecialThread(chatId)) throw new ChatNotFoundError(chatId);
-        await opts.daemon!.setGoal(chatId, goal);
+        await opts.daemon!.goals.setGoal(chatId, goal);
       }
       // Read before the send: delivering un-archives the target, and the sender
       // is told it was archived (spec/04 § Lifecycle).
@@ -2594,7 +2594,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     const { chatId, goal, then, remindEvery, checkInEvery } = parsed.data;
     const tool = 'patch_goal_set';
     try {
-      await opts.daemon!.setGoal(chatId, goal, {
+      await opts.daemon!.goals.setGoal(chatId, goal, {
         ...(then !== undefined ? { then } : {}),
         ...(remindEvery !== undefined ? { remindEvery } : {}),
         ...(checkInEvery !== undefined ? { checkInEvery } : {}),
@@ -2621,7 +2621,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
     const { chatId, verdict, reason } = parsed.data;
     try {
-      const out = await opts.daemon!.claimGoalOutcome(chatId, verdict, reason);
+      const out = await opts.daemon!.goals.claimOutcome(chatId, verdict, reason);
       toolLog({
         tool: 'patch_goal_clear',
         callerChatId: chatId,
@@ -2656,7 +2656,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     const { chatId, verdict, argument, evidence } = parsed.data;
     const tool = 'patch_goal_appeal';
     try {
-      const out = await opts.daemon!.appealGoalRuling(chatId, { verdict, argument, evidence });
+      const out = await opts.daemon!.goals.appealRuling(chatId, { verdict, argument, evidence });
       toolLog({ tool, callerChatId: chatId, durationMs: Date.now() - start, ok: true });
       return { ok: out.accepted, ...out };
     } catch (err) {
@@ -3218,7 +3218,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       const chatId = await opts.daemon!.spawnChat(spawnReq);
       if (goal !== undefined) {
         try {
-          await opts.daemon!.setGoal(chatId, goal);
+          await opts.daemon!.goals.setGoal(chatId, goal);
         } catch (err) {
           toolLog({
             tool: 'patch_spawn',
@@ -4155,11 +4155,11 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
     // A notification takes its chat out of Archived only (spec/04 § Current
     // status). It never unhides: Hidden is the user's call.
-    opts.daemon!.unarchiveForNotify(callerChatId);
+    opts.daemon!.lifecycle.unarchiveForNotify(callerChatId);
     // An urgent notification is the agent saying the user must see this now, so
     // it ends the snooze (spec/04 § Snooze); every other level leaves it be.
     if (priority === 'urgent' && isSnoozedNow(opts.daemon!.chatState.get(callerChatId))) {
-      await opts.daemon!.setSnoozed(callerChatId, null, { byAgent: true });
+      await opts.daemon!.snooze.set(callerChatId, null, { byAgent: true });
     }
     if (opts.emitWire) {
       const event: WireEvent = {
@@ -4261,9 +4261,9 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     // a notification that had already gone. Miss the push and the chat read as
     // idle like every other — the one chat in a month that genuinely needed a
     // person, indistinguishable from the ones that merely finished.
-    await opts.daemon!.declareStatus(callerChatId, 'question', task);
+    await opts.daemon!.lifecycle.declareStatus(callerChatId, 'question', task);
     // An armed goal waits too, rather than being judged impossible meanwhile.
-    opts.daemon!.holdGoalForUser(callerChatId, resumeAt);
+    opts.daemon!.goals.holdForUser(callerChatId, resumeAt);
     if (opts.emitWire) {
       const event: WireEvent = {
         type: 'notify',
@@ -4300,7 +4300,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       } satisfies ErrorEnvelope);
     }
     try {
-      await opts.daemon!.resolveAsk(callerChatId, 'agent');
+      await opts.daemon!.lifecycle.resolveAsk(callerChatId, 'agent');
     } catch (e) {
       return reply
         .code(409)
@@ -4344,7 +4344,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       } satisfies ErrorEnvelope);
     }
     const state = opts.daemon!.chatState.get(callerChatId);
-    await opts.daemon!.declareStatus(callerChatId, 'report', summary);
+    await opts.daemon!.lifecycle.declareStatus(callerChatId, 'report', summary);
     if (opts.emitWire) {
       const event: WireEvent = {
         type: 'notify',

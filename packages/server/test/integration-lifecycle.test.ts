@@ -74,10 +74,10 @@ class WiredHostLink implements HostLink {
           await this.daemon.resumeChat(event.chatId);
           return;
         case 'chat.pin_request':
-          await this.daemon.setPinned(event.chatId, event.pinned);
+          await this.daemon.lifecycle.setPinned(event.chatId, event.pinned);
           return;
         case 'chat.archive_request':
-          await this.daemon.setArchived(event.chatId, event.archived);
+          await this.daemon.lifecycle.setArchived(event.chatId, event.archived);
           return;
         default:
         // ignored

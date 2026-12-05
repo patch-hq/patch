@@ -41,7 +41,7 @@ describe('the agent is told its chat was hidden or shown', () => {
   it('prefixes the next turn with a hidden-mode reminder, once', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setHidden(chatId, true);
+    await daemon.lifecycle.setHidden(chatId, true);
     await daemon.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
     await tick();
     expect(prompts[0]).toContain('[Note: ');
@@ -55,10 +55,10 @@ describe('the agent is told its chat was hidden or shown', () => {
   it('tells it when the chat is shown again', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setHidden(chatId, true);
+    await daemon.lifecycle.setHidden(chatId, true);
     await daemon.sendInput({ chatId, message: 'one', localId: 'L1', origin: 'machine' });
     await tick();
-    await daemon.setHidden(chatId, false);
+    await daemon.lifecycle.setHidden(chatId, false);
     await daemon.sendInput({ chatId, message: 'two', localId: 'L2', origin: 'machine' });
     await tick();
     expect(prompts[1]).toMatch(/no longer in hidden mode/i);
@@ -68,8 +68,8 @@ describe('the agent is told its chat was hidden or shown', () => {
   it('says nothing when hide and show cancel out before the agent next turn', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setHidden(chatId, true);
-    await daemon.setHidden(chatId, false);
+    await daemon.lifecycle.setHidden(chatId, true);
+    await daemon.lifecycle.setHidden(chatId, false);
     await daemon.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
     await tick();
     expect(prompts[0]).not.toContain('hidden mode');
@@ -78,7 +78,7 @@ describe('the agent is told its chat was hidden or shown', () => {
   it('says nothing when hidden is re-set to what it already was', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setHidden(chatId, false);
+    await daemon.lifecycle.setHidden(chatId, false);
     await daemon.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
     await tick();
     expect(prompts[0]).not.toContain('hidden mode');

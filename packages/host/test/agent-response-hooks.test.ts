@@ -122,7 +122,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     const req = lastCheckRequest(events);
-    daemon.handleHookAgentResponseOutcome(
+    daemon.agentHooks.handleOutcome(
       outcome(req!, [
         {
           hookId: 'h1',
@@ -163,7 +163,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     await tick(60);
     const req = lastCheckRequest(events);
     const promptCountBefore = prompts.length;
-    daemon.handleHookAgentResponseOutcome(
+    daemon.agentHooks.handleOutcome(
       outcome(req!, [
         {
           hookId: 'h1',
@@ -218,7 +218,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     await tick(60);
     const req = lastCheckRequest(events);
     const promptCountBefore = prompts.length;
-    daemon.handleHookAgentResponseOutcome(
+    daemon.agentHooks.handleOutcome(
       outcome(req!, [
         {
           hookId: 'h1',
@@ -260,7 +260,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     await tick(60);
     const promptCountBefore = prompts.length;
 
-    daemon.handleHookAgentResponseOutcome(
+    daemon.agentHooks.handleOutcome(
       outcome(staleReq, [
         {
           hookId: 'h1',
@@ -297,7 +297,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
 
     for (let i = 1; i <= 3; i++) {
       const req = lastCheckRequest(events)!;
-      daemon.handleHookAgentResponseOutcome(outcome(req, block(`attempt ${i}`)));
+      daemon.agentHooks.handleOutcome(outcome(req, block(`attempt ${i}`)));
       await tick(60);
     }
     // Three blocks resubmitted (the original turn + 3 resubmits = 4 prompts).
@@ -305,7 +305,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
 
     const fourthReq = lastCheckRequest(events)!;
     const promptCountBefore = prompts.length;
-    daemon.handleHookAgentResponseOutcome(outcome(fourthReq, block('attempt 4')));
+    daemon.agentHooks.handleOutcome(outcome(fourthReq, block('attempt 4')));
     await tick(60);
     // No 4th resubmit.
     expect(prompts.length).toBe(promptCountBefore);
@@ -327,7 +327,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     const req = lastCheckRequest(events);
-    daemon.handleHookAgentResponseOutcome(
+    daemon.agentHooks.handleOutcome(
       outcome(req!, [
         {
           hookId: 'h1',
@@ -367,7 +367,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     ];
     for (let i = 1; i <= 4; i++) {
       const req = lastCheckRequest(events)!;
-      daemon.handleHookAgentResponseOutcome(outcome(req, block(`attempt ${i}`)));
+      daemon.agentHooks.handleOutcome(outcome(req, block(`attempt ${i}`)));
       await tick(60);
     }
     expect(prompts.filter((p) => p.includes('[hook: blocked]')).length).toBe(3);
@@ -401,7 +401,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
 
     for (let i = 1; i <= 3; i++) {
       const req = lastCheckRequest(events)!;
-      daemon.handleHookAgentResponseOutcome(outcome(req, block(`attempt ${i}`)));
+      daemon.agentHooks.handleOutcome(outcome(req, block(`attempt ${i}`)));
       await tick(60);
     }
     expect(prompts.filter((p) => p.includes('[hook: blocked]')).length).toBe(3);
@@ -411,7 +411,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     await tick(60);
 
     const req = lastCheckRequest(events)!;
-    daemon.handleHookAgentResponseOutcome(outcome(req, block('attempt after reset')));
+    daemon.agentHooks.handleOutcome(outcome(req, block('attempt after reset')));
     await tick(60);
     // Allowed to resubmit again — the guard did not stay tripped.
     expect(prompts.filter((p) => p.includes('[hook: blocked]')).length).toBe(4);

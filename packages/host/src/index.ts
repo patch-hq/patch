@@ -2774,7 +2774,7 @@ async function startHost(
       goalModel = shared.goalModel;
       goalRefusalLimit = shared.goalRefusalLimit;
       goalStringency = shared.goalStringency;
-      daemon.setGoalRefusalLimit(goalRefusalLimit);
+      daemon.goals.setRefusalLimit(goalRefusalLimit);
       hostStateStore.update({ goalGuidance, goalModel, goalRefusalLimit, goalStringency });
       logger.info({ goalModel, goalRefusalLimit, goalStringency }, 'goal settings changed');
     }
@@ -4970,7 +4970,7 @@ async function startHost(
     screens: requestScreens,
     archiveChat: async (chatId) => {
       if (daemon.chatState.has(chatId)) {
-        await daemon.setArchived(chatId, true);
+        await daemon.lifecycle.setArchived(chatId, true);
         return;
       }
       // Another host's chat: the server knows the owner and forwards.
@@ -6304,7 +6304,7 @@ async function startHost(
         permissionMode: parent.permissionMode,
       });
     },
-    nameChat: (chatId, title) => daemon.setName(chatId, title),
+    nameChat: (chatId, title) => daemon.lifecycle.setName(chatId, title),
     logger: logger.child({ component: 'meeting' }),
   });
   // Apply persisted auto-resume setting before hydrate so any in-flight chats
@@ -6316,7 +6316,7 @@ async function startHost(
     seconds: questionExpirySeconds,
     expiredPrompt: questionExpiredPrompt,
   });
-  daemon.setGoalRefusalLimit(goalRefusalLimit);
+  daemon.goals.setRefusalLimit(goalRefusalLimit);
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   applyHarnessConfig();
   void refreshMcpTools();
@@ -9010,7 +9010,7 @@ export async function handleServerEvent(
         // action can set the new chat's goal at creation, before its first
         // turn runs.
         if (event.goal !== undefined) {
-          await daemon.setGoal(spawnedChatId, event.goal).catch((err: unknown) => {
+          await daemon.goals.setGoal(spawnedChatId, event.goal).catch((err: unknown) => {
             logger.warn({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: setGoal failed');
           });
         }
@@ -9043,7 +9043,7 @@ export async function handleServerEvent(
         // spec/20-hooks.md § On the agent's response — the server's answer
         // to this host's own `hook.agent_response_check_request`; the host
         // decides what each result means (resubmit, defer, log).
-        daemon.handleHookAgentResponseOutcome(event);
+        daemon.agentHooks.handleOutcome(event);
         return;
       }
       case 'chat.stop_request': {
@@ -9242,15 +9242,15 @@ export async function handleServerEvent(
         return;
       }
       case 'chat.pin_request': {
-        await daemon.setPinned(event.chatId, event.pinned);
+        await daemon.lifecycle.setPinned(event.chatId, event.pinned);
         return;
       }
       case 'chat.archive_request': {
-        await daemon.setArchived(event.chatId, event.archived);
+        await daemon.lifecycle.setArchived(event.chatId, event.archived);
         return;
       }
       case 'chat.disable_request': {
-        await daemon.setDisabled(event.chatId, event.disabled);
+        await daemon.lifecycle.setDisabled(event.chatId, event.disabled);
         return;
       }
       case 'chat.rotate_request': {
@@ -9277,7 +9277,7 @@ export async function handleServerEvent(
       }
       case 'chat.snooze_request': {
         // spec/04 § Snooze — absolute wake time, or null to unsnooze.
-        await daemon.setSnoozed(event.chatId, event.snoozedUntil, {
+        await daemon.snooze.set(event.chatId, event.snoozedUntil, {
           ...(event.setId !== undefined ? { setId: event.setId } : {}),
           ...(event.waitForSet === true ? { waitForSet: true } : {}),
         });
@@ -9285,25 +9285,25 @@ export async function handleServerEvent(
       }
       case 'chat.snooze_back_clear_request': {
         // spec/04 § Snooze → Back — the user opened a chat that came back.
-        daemon.clearSnoozeBack(event.chatId);
+        daemon.snooze.clearBack(event.chatId);
         return;
       }
       case 'chat.ask_done_request': {
         // spec/04 § Current status — the user did what `patch_ask_human` asked.
-        await daemon.resolveAsk(event.chatId, 'user', event.rejected === true);
+        await daemon.lifecycle.resolveAsk(event.chatId, 'user', event.rejected === true);
         return;
       }
       case 'chat.hide_request': {
         // spec/04 § Hidden — `false` is the Hidden section's Show.
-        await daemon.setHidden(event.chatId, event.hidden, { byUser: true });
+        await daemon.lifecycle.setHidden(event.chatId, event.hidden, { byUser: true });
         return;
       }
       case 'chat.delete_request': {
-        await daemon.setDeleted(event.chatId, event.deleted);
+        await daemon.lifecycle.setDeleted(event.chatId, event.deleted);
         return;
       }
       case 'chat.goal_request': {
-        await daemon.setGoal(event.chatId, event.goal, {
+        await daemon.goals.setGoal(event.chatId, event.goal, {
           ...(event.then !== undefined ? { then: event.then } : {}),
           ...(event.remindEvery !== undefined ? { remindEvery: event.remindEvery } : {}),
           ...(event.checkInEvery !== undefined ? { checkInEvery: event.checkInEvery } : {}),
@@ -9312,16 +9312,16 @@ export async function handleServerEvent(
       }
       case 'chat.todos_request': {
         // spec/02 § Task list — a surface rewrote the list; adopt it wholesale.
-        daemon.setTodos(event.chatId, event.todos);
+        daemon.todos.set(event.chatId, event.todos);
         return;
       }
       case 'chat.rename_request': {
         // spec/04 § Name — a user-chosen name, or null to go back to derived.
-        await daemon.setName(event.chatId, event.name);
+        await daemon.lifecycle.setName(event.chatId, event.name);
         return;
       }
       case 'chat.reminder_request': {
-        await daemon.setReminder(event.chatId, event.reminder, event.every ?? null);
+        await daemon.lifecycle.setReminder(event.chatId, event.reminder, event.every ?? null);
         return;
       }
       case 'chat.loop_request': {

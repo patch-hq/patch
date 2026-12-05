@@ -124,7 +124,7 @@ describe('UDS /internal/notify', () => {
   it('tells a snoozed caller chat it is snoozed, and still delivers', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setSnoozed(chatId, Date.now() + 3_600_000);
+    await daemon.snooze.set(chatId, Date.now() + 3_600_000);
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
@@ -149,7 +149,7 @@ describe('UDS /internal/notify', () => {
   it('an urgent notify ends the snooze, and says the chat is no longer snoozed', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.setSnoozed(chatId, Date.now() + 3_600_000);
+    await daemon.snooze.set(chatId, Date.now() + 3_600_000);
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,

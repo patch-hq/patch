@@ -49,7 +49,7 @@ async function setup() {
   // A hidden job's chat: spawned straight into Archived because its runs are
   // ordinarily noise.
   const chatId = await daemon.spawnChat({ folder });
-  await daemon.setArchived(chatId, true);
+  await daemon.lifecycle.setArchived(chatId, true);
   const app = await buildControl({
     daemon,
     jobs,
@@ -74,7 +74,7 @@ describe('a chat that reaches for the user leaves Archived', () => {
       const state = daemon.chatState.get(chatId);
       expect(state?.status).toBe('active');
       expect(state?.declaredStatus).toBeNull();
-      await daemon.setArchived(chatId, true);
+      await daemon.lifecycle.setArchived(chatId, true);
       expect(daemon.chatState.get(chatId)?.status).toBe('archived');
     } finally {
       await app.close();
@@ -84,8 +84,8 @@ describe('a chat that reaches for the user leaves Archived', () => {
   it('patch_notify leaves a hidden chat hidden', async () => {
     const { daemon, app, chatId } = await setup();
     try {
-      await daemon.setArchived(chatId, false);
-      await daemon.setHidden(chatId, true);
+      await daemon.lifecycle.setArchived(chatId, false);
+      await daemon.lifecycle.setHidden(chatId, true);
       expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
       const res = await app.inject({
         method: 'POST',

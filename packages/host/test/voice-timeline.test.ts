@@ -293,7 +293,7 @@ describe('looking back in a chat (spec/07 § Keeping voice and text as one conve
 
   it("hands a call the chat's goal, open to-dos and status alongside its history", async () => {
     const { daemon, chatId } = await chatWith([['user', 'fix the voice call']]);
-    daemon.setTodos(chatId, [
+    daemon.todos.set(chatId, [
       { text: 'write tests', status: 'completed' },
       { text: 'deploy it', status: 'pending' },
     ]);

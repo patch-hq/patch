@@ -62,7 +62,7 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
     const chatId = await daemon.spawnChat({ folder });
     events.length = 0;
 
-    daemon.setTodos(chatId, LIST);
+    daemon.todos.set(chatId, LIST);
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv).toBeDefined();
@@ -72,10 +72,10 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
   it('emits an empty list when the user deletes every task', async () => {
     const { daemon, folder, events } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.setTodos(chatId, LIST);
+    daemon.todos.set(chatId, LIST);
     events.length = 0;
 
-    daemon.setTodos(chatId, []);
+    daemon.todos.set(chatId, []);
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv && 'todos' in stateEv && stateEv.todos).toEqual([]);
@@ -84,7 +84,7 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
   it("prefixes the chat's next turn with a note naming the edited list", async () => {
     const { daemon, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.setTodos(chatId, LIST);
+    daemon.todos.set(chatId, LIST);
 
     await daemon.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
@@ -101,7 +101,7 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
   it('records the note as its own chat.note entry ahead of the user message (spec/04 § Notes to the agent)', async () => {
     const { daemon, folder, events } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.setTodos(chatId, LIST);
+    daemon.todos.set(chatId, LIST);
     events.length = 0;
 
     await daemon.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
@@ -126,7 +126,7 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
   it('sends that reminder once, not on every later turn', async () => {
     const { daemon, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.setTodos(chatId, LIST);
+    daemon.todos.set(chatId, LIST);
 
     await daemon.sendInput({ chatId, message: 'first', localId: randomUUID() });
     await daemon.sendInput({ chatId, message: 'second', localId: randomUUID() });
@@ -147,7 +147,7 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
 
   it('throws ChatNotFoundError for an unknown chat', () => {
     const { daemon } = setup();
-    expect(() => daemon.setTodos('nope', LIST)).toThrow(ChatNotFoundError);
+    expect(() => daemon.todos.set('nope', LIST)).toThrow(ChatNotFoundError);
   });
 });
 
@@ -173,7 +173,7 @@ describe('Task list survives a host restart', () => {
   it('persists a surface-edited list to meta and rehydrates it', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.setTodos(chatId, LIST);
+    daemon.todos.set(chatId, LIST);
     const meta = metaStore.read(chatId);
     expect(meta?.todos).toEqual(LIST);
     expect(chatStateFromMeta(meta!).todos).toEqual(LIST);
@@ -182,8 +182,8 @@ describe('Task list survives a host restart', () => {
   it('persists a list the user empties', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.setTodos(chatId, LIST);
-    daemon.setTodos(chatId, []);
+    daemon.todos.set(chatId, LIST);
+    daemon.todos.set(chatId, []);
     expect(metaStore.read(chatId)?.todos).toEqual([]);
   });
 });

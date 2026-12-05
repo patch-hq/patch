@@ -1927,14 +1927,14 @@ describe('Host ChatRunner', () => {
     it('setPinned re-emits without persist churn when already in the desired state', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      await expect(daemon.setPinned(chatId, false)).resolves.toBeUndefined();
+      await expect(daemon.lifecycle.setPinned(chatId, false)).resolves.toBeUndefined();
       expect(daemon.chatState.get(chatId)?.pinned).toBe(false);
     });
 
     it('setArchived re-emits without persist churn when already in the desired state', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      await expect(daemon.setArchived(chatId, false)).resolves.toBeUndefined();
+      await expect(daemon.lifecycle.setArchived(chatId, false)).resolves.toBeUndefined();
       expect(daemon.chatState.get(chatId)?.status).toBe('active');
     });
   });
@@ -1955,30 +1955,32 @@ describe('Host ChatRunner', () => {
       const { daemon, folder } = setupWithManager();
       const chatId = await daemon.spawnChat({ folder });
       expect(chatId).toBe(SPECIAL_THREAD_IDS.manager);
-      await expect(daemon.setArchived(chatId, true)).rejects.toThrow(/special thread/i);
+      await expect(daemon.lifecycle.setArchived(chatId, true)).rejects.toThrow(/special thread/i);
       expect(daemon.chatState.get(chatId)?.status).toBe('active');
     });
 
     it('unarchiving a special thread is a no-op, not refused (nothing to undo elsewhere)', async () => {
       const { daemon, folder } = setupWithManager();
       const chatId = await daemon.spawnChat({ folder });
-      await expect(daemon.setArchived(chatId, false)).resolves.toBeUndefined();
+      await expect(daemon.lifecycle.setArchived(chatId, false)).resolves.toBeUndefined();
     });
 
     it('setDisabled turns a special thread on/off', async () => {
       const { daemon, folder } = setupWithManager();
       const chatId = await daemon.spawnChat({ folder });
       expect(daemon.chatState.get(chatId)?.disabled).toBe(false);
-      await daemon.setDisabled(chatId, true);
+      await daemon.lifecycle.setDisabled(chatId, true);
       expect(daemon.chatState.get(chatId)?.disabled).toBe(true);
-      await daemon.setDisabled(chatId, false);
+      await daemon.lifecycle.setDisabled(chatId, false);
       expect(daemon.chatState.get(chatId)?.disabled).toBe(false);
     });
 
     it('refuses setDisabled on an ordinary (non-special) chat', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      await expect(daemon.setDisabled(chatId, true)).rejects.toThrow(/not a special thread/i);
+      await expect(daemon.lifecycle.setDisabled(chatId, true)).rejects.toThrow(
+        /not a special thread/i,
+      );
     });
   });
 
@@ -2217,10 +2219,10 @@ describe('Host ChatRunner', () => {
       const e = await daemon.spawnChat({ folder });
       clock += 10;
 
-      await daemon.setArchived(b, true);
-      await daemon.setPinned(a, true);
+      await daemon.lifecycle.setArchived(b, true);
+      await daemon.lifecycle.setPinned(a, true);
       clock += 10;
-      await daemon.setPinned(c, true);
+      await daemon.lifecycle.setPinned(c, true);
 
       const onlyArchived = daemon.listWithFilter({ archived: 'only' });
       expect(onlyArchived.map((s) => s.chatId)).toEqual([b]);
@@ -3551,9 +3553,9 @@ describe('Host ChatRunner', () => {
     it('unpinning sets pinnedAt back to null', async () => {
       const { daemon, folder, metaStore } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      await daemon.setPinned(chatId, true);
+      await daemon.lifecycle.setPinned(chatId, true);
       expect(daemon.chatState.get(chatId)?.pinnedAt).not.toBeNull();
-      await daemon.setPinned(chatId, false);
+      await daemon.lifecycle.setPinned(chatId, false);
       expect(daemon.chatState.get(chatId)?.pinnedAt).toBeNull();
       expect(metaStore.read(chatId)?.pinnedAt ?? null).toBeNull();
     });
@@ -3561,9 +3563,9 @@ describe('Host ChatRunner', () => {
     it('unarchiving sets archivedAt back to null', async () => {
       const { daemon, folder, metaStore } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      await daemon.setArchived(chatId, true);
+      await daemon.lifecycle.setArchived(chatId, true);
       expect(daemon.chatState.get(chatId)?.archivedAt).not.toBeNull();
-      await daemon.setArchived(chatId, false);
+      await daemon.lifecycle.setArchived(chatId, false);
       expect(daemon.chatState.get(chatId)?.archivedAt).toBeNull();
       expect(metaStore.read(chatId)?.archivedAt ?? null).toBeNull();
     });
