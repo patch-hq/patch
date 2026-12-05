@@ -529,7 +529,7 @@ describe('Host ChatRunner', () => {
     const chatId = await daemon.spawnChat({ folder });
     // sendInput resolves only when the SDK iterator finishes — race a stop.
     const inputP = daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await inputP;
     const stopped = events.find((e) => e.type === 'chat.stopped');
     expect(stopped).toBeDefined();
@@ -564,7 +564,7 @@ describe('Host ChatRunner', () => {
     const inputP = daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 50));
     const t0 = Date.now();
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await inputP;
     expect(Date.now() - t0).toBeLessThan(1000);
     expect(events.some((e) => e.type === 'chat.stopped')).toBe(true);
@@ -613,7 +613,7 @@ describe('Host ChatRunner', () => {
     // Let the query reach 'running' before aborting.
     await new Promise((r) => setTimeout(r, 20));
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await inputP;
 
     // Clean stop: chat.stopped emitted, NO chat.error, activity back to idle.
@@ -660,7 +660,7 @@ describe('Host ChatRunner', () => {
     const chatId = await daemon.spawnChat({ folder });
     const inputP = daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await inputP;
 
     const deltas = events.filter((e) => e.type === 'chat.message_delta') as unknown as Array<{
@@ -2286,7 +2286,7 @@ describe('Host ChatRunner', () => {
     it('stopChat on an idle chat (no in-flight query) is a no-op', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      await expect(daemon.stopChat(chatId)).resolves.toBeUndefined();
+      await expect(daemon.stopChat(chatId, 'user')).resolves.toBeUndefined();
     });
 
     it('list() returns the chat_state list', async () => {
@@ -2411,7 +2411,7 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawnChat({ folder });
       const p = daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
       await new Promise((r) => setTimeout(r, 10));
-      await daemon.stopChat(chatId);
+      await daemon.stopChat(chatId, 'user');
       resolveGate();
       await p;
       expect(daemon.chatState.get(chatId)?.activity).toBe('idle');

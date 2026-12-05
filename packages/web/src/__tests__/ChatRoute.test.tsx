@@ -790,7 +790,10 @@ describe('ChatRoute regression', () => {
     });
 
     it('names a chat the roster leaves out by asking the server', async () => {
-      vi.mocked(api.getChat).mockResolvedValueOnce({ chatId: 'c-arch', name: 'Old archived chat' } as never);
+      vi.mocked(api.getChat).mockResolvedValueOnce({
+        chatId: 'c-arch',
+        name: 'Old archived chat',
+      } as never);
       seedChat('c-agents', [
         {
           seq: 1,
@@ -2227,7 +2230,18 @@ describe('ChatRoute regression', () => {
       );
       renderChat('c-up-still', wsMock(send));
       const up = screen.getByTestId('queued-promote');
-      expect(up).toHaveTextContent('Send now');
+      expect(up).toHaveAttribute('aria-label', 'Send now');
+      expect(up).toHaveAttribute('title', 'Send now');
+      expect(screen.getByTestId('queued-edit')).toHaveAttribute('aria-label', 'Edit');
+      // Order on the line: ↑ Send now, ✎ Edit, × Remove.
+      expect(
+        screen.getByTestId('queued-tools').querySelectorAll('button[data-testid^="queued-"]'),
+      ).toHaveLength(3);
+      expect(
+        [...screen.getByTestId('queued-tools').querySelectorAll('button')].map((b) =>
+          b.getAttribute('data-testid'),
+        ),
+      ).toEqual(['queued-promote', 'queued-edit', 'queued-remove']);
       expect(screen.getByTestId('queued-remove')).toHaveAttribute('aria-label', 'Remove');
       fireEvent.click(up);
       expect(send).toHaveBeenCalledWith({
@@ -2307,7 +2321,7 @@ describe('ChatRoute regression', () => {
     ]);
   });
 
-  it('says what a held message waits on, and offers Send now and Remove on a stuck one', () => {
+  it('says what a held message waits on, and reads a stuck one like any waiting message (no Not sent)', () => {
     seedChat('c-queue-held', [
       {
         seq: 1,
@@ -2333,8 +2347,8 @@ describe('ChatRoute regression', () => {
     renderChat('c-queue-held', wsMock(vi.fn()));
     const chips = screen.getAllByTestId('queued-badge');
     expect(chips[0]).toHaveTextContent('Waiting for your approval');
-    expect(chips[1]).toHaveTextContent('Not sent yet · waiting 4 min');
-    expect(chips[1]).toHaveAttribute('data-tone', 'stuck');
+    expect(chips[1]).not.toHaveTextContent(/not sent/i);
+    expect(chips[1]).toHaveAttribute('data-tone', 'normal');
     expect(screen.getAllByTestId('queued-remove')).toHaveLength(2);
   });
 
@@ -2596,7 +2610,7 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('delivery-failed')).not.toBeInTheDocument();
   });
 
-  it('an interrupted end shows a muted line with no action', () => {
+  it('an interrupted end draws no label at all', () => {
     seedChat(
       'c-turn-interrupted',
       [{ seq: 1, kind: 'message', role: 'user', content: 'rename the config module', at: 0 }],
@@ -2605,10 +2619,10 @@ describe('ChatRoute regression', () => {
       },
     );
     renderChat('c-turn-interrupted');
-    const line = screen.getByTestId('turn-interrupted');
-    expect(line).toHaveTextContent('Interrupted by your next message.');
+    expect(screen.queryByTestId('turn-interrupted')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('turn-stopped')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Interrupted by/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('turn-stopped-continue')).not.toBeInTheDocument();
-    expect(line.querySelector('button')).toBeNull();
   });
 
   it('a completed or failed end draws no line of its own', () => {

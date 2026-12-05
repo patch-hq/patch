@@ -397,19 +397,34 @@ describe('ServerQueue', () => {
     expect(q.hasWaiting('c1')).toBe(false);
   });
 
-  test('send now stops the running turn without reordering the queue', () => {
+  test('send now stops the running turn and sends that message and the ones above it, in order', () => {
     const q = make();
     hostFrame(q, state('running'));
     q.enqueue('srf-1', input('L1'));
     q.enqueue('srf-1', input('L2'));
+    q.enqueue('srf-1', input('L3'));
     expect(q.promote('c1', 'L2', 'srf-9')).toBe(true);
     expect(sent.at(-1)).toMatchObject({
       surfaceId: 'srf-9',
       event: { type: 'chat.promote_request', chatId: 'c1', localId: 'L2' },
     });
     hostFrame(q, state('idle'));
-    expect(sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
-    expect(sent.at(-1)?.event).toMatchObject({ localId: 'L1' });
+    const handed = sent.filter((s) => s.event.type === 'chat.input').map((s) => s.event);
+    expect(handed).toMatchObject([{ localId: 'L1' }, { localId: 'L2' }]);
+    // L3 is still waiting here, not handed over.
+    expect(q.hasWaiting('c1')).toBe(true);
+  });
+
+  test('send now on the first message sends only it; the later ones stay queued', () => {
+    const q = make();
+    hostFrame(q, state('idle'));
+    hostFrame(q, state('running'));
+    q.enqueue('srf-1', input('L1'));
+    q.enqueue('srf-1', input('L2'));
+    expect(q.promote('c1', 'L1', 'srf-9')).toBe(true);
+    hostFrame(q, state('idle'));
+    const handed = sent.filter((s) => s.event.type === 'chat.input').map((s) => s.event);
+    expect(handed).toMatchObject([{ localId: 'L1' }]);
   });
 
   const bounced = (localId: string, over: Partial<ChatInputEvent> = {}): WireEvent =>

@@ -90,8 +90,8 @@ export interface QueueChip {
   text: string;
   /** Hover / screen-reader detail. */
   title: string;
-  /** `stuck` offers Send now and Remove with the warning look; `held` is quiet. */
-  tone: 'normal' | 'held' | 'stuck';
+  /** `held` is quiet. */
+  tone: 'normal' | 'held';
 }
 
 const HELD_TEXT = {
@@ -114,14 +114,9 @@ export function queueChip(args: {
   const { position, delivery, pause } = args;
   const now = args.now ?? Date.now();
   const place = position > 1 ? `${ordinal(position)} · ` : '';
-  if (delivery?.when === 'stuck') {
-    const min = Math.max(1, Math.round((now - delivery.since) / 60_000));
-    return {
-      text: `Not sent yet · waiting ${min} min`,
-      title: 'This message has not gone in. It is being sent again; send it now or remove it.',
-      tone: 'stuck',
-    };
-  }
+  // `delivery.when: 'stuck'` is the server's own business: it sends the message again
+  // itself, and only a re-send that fails is said (an error toast). The chip reads as
+  // any other waiting message.
   if (delivery?.when === 'held') {
     const text = HELD_TEXT[delivery.reason ?? 'host_away'];
     return { text, title: text, tone: 'held' };
@@ -163,6 +158,7 @@ export function queueChip(args: {
 }
 
 export const QUEUE_PROMOTE_LABEL = 'Send now';
+export const QUEUE_EDIT_LABEL = 'Edit';
 export const QUEUE_REMOVE_LABEL = 'Remove';
 
 /** The error toast for a queue control the server refused. */
@@ -182,17 +178,18 @@ export function queueRefusedText(
 // ------------------------------------------------------------- how a turn ended
 
 /**
- * The line under a turn that ended by a person's act, or null: a completed turn
- * needs none, a failure draws its own error, and a cut-off (the machine going
- * down) keeps the host's own record line with its Continue.
+ * The line under a turn the user ended with the Stop button, or null. Nothing
+ * else says anything: a completed turn needs none, a failure draws its own
+ * error, a cut-off (the machine going down) keeps the host's own record line
+ * with its Continue, and an `interrupted` turn (a newer message, or an agent,
+ * the CLI or an archive ending it) stays where it stopped with no label.
  */
 export function turnEndLine(cause: TurnEndCause | undefined): string | null {
   if (cause === 'stopped') return 'You stopped this.';
-  if (cause === 'interrupted') return 'Interrupted by your next message.';
   return null;
 }
 
-/** Whether Continue belongs on the line for `cause`: a stop can be carried on; an interruption already was. */
+/** Whether Continue belongs on the line for `cause`: only a stop the user pressed. */
 export function turnEndOffersContinue(cause: TurnEndCause | undefined): boolean {
   return cause === 'stopped';
 }

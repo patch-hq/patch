@@ -91,14 +91,17 @@ describe('queued messages on the chat screen', () => {
     expect(badges).toEqual(['Queued', '2nd in queue']);
   });
 
-  it('says what a held message waits on, and a stuck one offers Send now and Remove', () => {
+  it('says what a held message waits on; a stuck one reads like any waiting one, with Send now, Edit and Remove', () => {
     queue('A', 'held', { when: 'held', reason: 'approval', since: 0 });
     queue('B', 'stuck', { when: 'stuck', since: Date.now() - 3 * 60_000 });
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children)).toEqual([
       'Waiting for your approval',
-      'Not sent yet · waiting 3 min',
+      '2nd in queue',
     ]);
+    expect(
+      findAllHost(r.root, byTestId('queued-edit')).map((b) => b.props.accessibilityLabel),
+    ).toEqual(['Edit', 'Edit']);
     expect(
       findAllHost(r.root, byTestId('queued-promote')).map((b) => b.props.accessibilityLabel),
     ).toEqual(['Send now', 'Send now']);

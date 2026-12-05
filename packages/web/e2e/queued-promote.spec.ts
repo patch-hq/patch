@@ -27,10 +27,15 @@ test.describe('queued message promote (↑)', () => {
     const remove = await second.getByTestId('queued-remove').boundingBox();
     if (!up || !remove) throw new Error('missing queued control boxes');
     expect(up.x).toBeLessThan(remove.x);
-    // Named in text, and a real, clickable target, not a 0-sized sliver.
-    await expect(promote).toHaveText('Send now');
-    expect(up.width).toBeGreaterThanOrEqual(48);
+    // Named by its tooltip, and a real, clickable target, not a 0-sized sliver.
+    await expect(promote).toHaveAttribute('aria-label', 'Send now');
+    expect(up.width).toBeGreaterThanOrEqual(20);
     expect(up.height).toBeGreaterThanOrEqual(16);
+    // ↑, ✎, × in that order.
+    const edit = await second.getByTestId('queued-edit').boundingBox();
+    if (!edit) throw new Error('missing queued edit box');
+    expect(up.x).toBeLessThan(edit.x);
+    expect(edit.x).toBeLessThan(remove.x);
   });
 
   // spec/04 ## Message queueing — the chip says WHEN the turn goes in. Position

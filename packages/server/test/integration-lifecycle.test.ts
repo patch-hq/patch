@@ -67,7 +67,7 @@ class WiredHostLink implements HostLink {
           });
           return;
         case 'chat.stop_request':
-          await this.daemon.stopChat(event.chatId);
+          await this.daemon.stopChat(event.chatId, 'user');
           return;
         case 'chat.resume_request':
           await this.daemon.resumeChat(event.chatId);

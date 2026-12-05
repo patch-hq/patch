@@ -18,6 +18,14 @@ export type BlockerKind = 'permission' | 'question' | 'handoff';
 /** The causes a caller can state to end a running turn: the rest are only ever how the run itself closed. */
 export type StatedCause = 'stopped' | 'interrupted' | 'failed';
 
+/**
+ * Who ends a turn. Only `user` (the surface user's own Stop button) is a stop the
+ * surfaces say so about; `message` (a newer message cuts the turn off) and `other`
+ * (a manager, agent, CLI or loop-guard stop, an archive) end it just the same but
+ * state `interrupted`, which no surface draws a line for.
+ */
+export type StopActor = 'user' | 'message' | 'other';
+
 /** Why a blocker is let go. */
 export type ReleaseCause = 'stopped' | 'interrupted' | 'failed' | 'ended' | 'message' | 'gone';
 
@@ -41,6 +49,11 @@ export function outcomeOfEnd(cause: TurnEndCause): TurnOutcome {
     case 'cut-off':
       return 'interrupted';
   }
+}
+
+/** `'other'` on the log record of a turn a person's Stop button did not end (a newer message, an agent, the CLI). */
+export function endedBy(cause: TurnEndCause): 'other' | undefined {
+  return cause === 'interrupted' ? 'other' : undefined;
 }
 
 export interface Blocker {

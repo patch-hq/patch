@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Phone, X } from 'lucide-react-native';
+import { ArrowUp, Clock, Pencil, Phone, X } from 'lucide-react-native';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { Composer } from '../../Composer';
@@ -20,6 +20,7 @@ import {
 } from '../../../lib/sendQueue';
 import {
   type CreditPause,
+  QUEUE_EDIT_LABEL,
   QUEUE_PROMOTE_LABEL,
   QUEUE_REMOVE_LABEL,
   WAITING_BUBBLE_TEXT,
@@ -190,7 +191,7 @@ export function MessageBubble({
             testID="queued-badge"
             accessibilityLabel={`${chip.text}. ${chip.title}`}
             style={{
-              color: chip.tone === 'stuck' ? colors.red : colors.ink3,
+              color: colors.ink3,
               fontSize: textMin,
             }}
           >
@@ -204,7 +205,18 @@ export function MessageBubble({
               onPress={() => promoteMessage(chatId, entry.localId!)}
               hitSlop={10}
             >
-              <Text style={{ color: colors.ink2, fontSize: textMin }}>{QUEUE_PROMOTE_LABEL}</Text>
+              <ArrowUp size={16} color={colors.ink2} />
+            </Pressable>
+          ) : null}
+          {entry.localId && onQueuedDraft && queuedDraft === undefined ? (
+            <Pressable
+              testID="queued-edit"
+              accessibilityRole="button"
+              accessibilityLabel={QUEUE_EDIT_LABEL}
+              onPress={() => onQueuedDraft(entry.localId!, entry.content ?? '')}
+              hitSlop={10}
+            >
+              <Pencil size={16} color={colors.ink2} />
             </Pressable>
           ) : null}
           {entry.localId ? (

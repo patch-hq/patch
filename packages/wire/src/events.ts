@@ -218,7 +218,7 @@ const recordBranchField = { branchId: z.string().min(1).optional() };
 
 /** How a turn ended, as the host's log records it. */
 export const TurnOutcome = z.enum(['completed', 'stopped', 'failed', 'interrupted']);
-/** Why a turn ended, as the host stated it. `interrupted` is a newer message cutting it off; `cut-off` is the machine going down. */
+/** Why a turn ended, as the host stated it. `stopped` is only the user's own Stop button; `interrupted` is every other way a person-or-agent ended it (a newer message, a manager/agent/CLI stop, an archive), and draws no line; `cut-off` is the machine going down. */
 export const TurnEndCause = z.enum(['completed', 'stopped', 'interrupted', 'failed', 'cut-off']);
 export type TurnEndCause = z.infer<typeof TurnEndCause>;
 export type TurnOutcome = z.infer<typeof TurnOutcome>;
@@ -8521,6 +8521,8 @@ export const ChatTurnEndedEvent = z
     seq: z.number().int().min(-1),
     at: z.number().int().nonnegative(),
     outcome: TurnOutcome,
+    /** On a `stopped` outcome that was not the user's Stop button: surfaces draw no "Stopped" for it. */
+    by: z.literal('other').optional(),
     error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
     branchId: z.string().min(1).optional(),
   })

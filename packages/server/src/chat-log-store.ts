@@ -681,6 +681,8 @@ export class ChatLogStore {
       const end = t.ended;
       if (end === undefined) continue;
       if (end.outcome !== 'stopped' && end.outcome !== 'interrupted') continue;
+      // Only the user's own Stop is drawn; a turn a message or an agent cut off is not.
+      if (end.by === 'other') continue;
       if (end.seq < lo || end.seq > hi) continue;
       if (!inTrack(end.seq, this.entryBranches.get(chatId)?.get(end.seq))) continue;
       out.push({ turnId: t.turnId, cause: end.outcome, seq: end.seq });

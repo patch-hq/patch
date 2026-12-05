@@ -82,7 +82,7 @@ describe('spec/04 § Branching — editing a stopped turn Claude never persisted
     ctl.stall = true;
     const running = daemon.sendInput({ chatId, message: 'second, stopped', localId: 'l2' });
     await new Promise((r) => setTimeout(r, 20));
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await running;
     ctl.stall = false;
 
@@ -115,7 +115,7 @@ describe('spec/04 § Branching — editing a stopped turn Claude never persisted
     ] as const) {
       const running = daemon.sendInput({ chatId, message: m, localId: id });
       await new Promise((r) => setTimeout(r, 20));
-      await daemon.stopChat(chatId);
+      await daemon.stopChat(chatId, 'user');
       await running;
     }
     ctl.stall = false;

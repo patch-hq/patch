@@ -839,12 +839,6 @@ export interface ChatEventEntry {
   midTurn?: boolean;
   midTurnStep?: number;
   /**
-   * The user pressed send now on this message while it was queued, which
-   * interrupted the running turn (spec/04 § Message queueing § Promote). Shown
-   * as `interrupted` in the message's hover strip.
-   */
-  sentNow?: boolean;
-  /**
    * spec/15 § Composer → Attachments — the files an outgoing turn was sent
    * with, as the LOCAL copies the user picked (`url` is the object URL of an
    * image). The bubble draws its attachments from these, so the turn is on

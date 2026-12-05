@@ -96,7 +96,7 @@ describe('the wake gate', () => {
     void daemon.spawnChat({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(30_000);
     const chatId = states(events).at(-1)!.chatId;
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await vi.advanceTimersByTimeAsync(1_000);
     expect(states(events).at(-1)?.waitingForWakeSince).toBeNull();
     awake.v = true;
