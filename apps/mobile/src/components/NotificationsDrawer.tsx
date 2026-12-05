@@ -106,7 +106,7 @@ function DrawerBody(): React.ReactElement {
             <ScrollView contentContainerStyle={{ gap: space.sm }}>
               {items.map((n) => {
                 const unreadRow = n.readAt === null;
-                const chat = chats[n.chatId];
+                const chat = n.chatId !== undefined ? chats[n.chatId] : undefined;
                 return (
                   <Pressable
                     key={n.id}
@@ -116,7 +116,11 @@ function DrawerBody(): React.ReactElement {
                     onPress={() => {
                       if (unreadRow) void markRead({ ids: [n.id] });
                       close();
-                      router.push(`/chats/${n.chatId}`);
+                      if (n.hostId !== undefined) {
+                        router.push({ pathname: '/hosts/[hostId]', params: { hostId: n.hostId } });
+                      } else if (n.chatId !== undefined) {
+                        router.push(`/chats/${n.chatId}`);
+                      }
                     }}
                     style={{
                       padding: space.md,

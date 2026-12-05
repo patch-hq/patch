@@ -1272,6 +1272,7 @@ export class PatchWs {
           showBrowserNotification({
             body: stripMarkdown(event.message),
             chatId: event.chatId,
+            ...(event.hostId ? { hostId: event.hostId } : {}),
             ...(event.kind ? { kind: event.kind } : {}),
             ...(event.priority ? { priority: event.priority } : {}),
           });
@@ -1286,6 +1287,7 @@ export class PatchWs {
         // so `**x**` etc. don't show as literal syntax.
         body: stripMarkdown(event.message),
         chatId: event.chatId,
+        ...(event.hostId ? { hostId: event.hostId } : {}),
         // spec/09 § Reaching the user — the rung decides the toast's sound.
         ...(event.priority ? { priority: event.priority } : {}),
         // spec/09 § Batch check-in — `kind: 'batch'` tells the shell's click

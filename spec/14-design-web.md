@@ -1322,6 +1322,8 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
 
 #### Hosts & devices
 
+A host whose update is stuck (`02-host.md` § A stuck update is said out loud) is said in two places no one has to go looking for. A strip under the top of every screen, one per stuck host and not dismissible, reads `<host> can’t update to <latest>: still on <version>, held by a call that has not ended` (or `install failed: <error>`) with a View link that opens that host in Settings → Hosts; and that host's row carries the same sentence after its platform line, in the warning colour. It goes by itself the moment the host reports it is no longer stuck, and is not shown for a host that is offline (its last report is stale; the notification already said it, `09-notifications.md` § A host's update is stuck). Settings → Hosts reads `?host=<id>` and selects that host, which is where the notification, the bell entry and View all land.
+
 - Hosts — one row per host (`02-host.md` § Host identity). Each row
   shows the host name (editable inline), online/offline with last heartbeat,
   platform, host version with an Update control when one is available, and the

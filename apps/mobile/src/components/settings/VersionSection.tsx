@@ -15,7 +15,7 @@
 import React from 'react';
 import * as Updates from 'expo-updates';
 import { useUpdates } from 'expo-updates';
-import type { VersionReport } from '@patch/wire';
+import { describeUpdateStuck, type VersionReport } from '@patch/wire';
 import { api } from '../../api/rest';
 import { getLastCheckedAt, runUpdateCheck, type UpdateCheckResult } from '../../lib/updateCheck';
 import { installApk, useApkInstallStore } from '../../lib/apkInstall';
@@ -66,6 +66,8 @@ export function useUpdatesBehind(): boolean {
 
 function hostStatus(h: HostPresence): string {
   if (!h.online) return 'Offline';
+  if (h.host?.updateStuck)
+    return describeUpdateStuck(h.host.hostName, h.host.hostVersion, h.host.updateStuck);
   if (h.host?.updateRefused) return h.host.updateRefused;
   if (h.host?.updateWaitingForCalls) return 'Update waits for the call to end';
   if (h.host?.updatePending) return 'Update on its way';

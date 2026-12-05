@@ -344,6 +344,7 @@ export class NotificationRouter {
     if (event.callId) data['callId'] = event.callId;
     if (event.autoAnswer === true) data['autoAnswer'] = 'true';
     if (event.deepLink) data['deepLink'] = event.deepLink;
+    if (event.hostId) data['hostId'] = event.hostId;
     // spec/09 § Notification actions — Expo/FCM data values are strings
     // only, so the whole object travels as one JSON string the phone parses
     // back out (apps/mobile/src/lib/notificationActions.ts). `categoryId` is

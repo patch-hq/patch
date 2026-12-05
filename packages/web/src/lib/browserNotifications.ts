@@ -5,11 +5,14 @@
 // the grant lives in Settings → Notifications and a denied or ungranted state
 // is reported there, not papered over here.
 
+import { hostSettingsPath } from './hostPath.js';
+
 export type BrowserNotificationState = 'unsupported' | 'default' | 'granted' | 'denied';
 
 export interface BrowserNotifyPayload {
   body: string;
   chatId: string;
+  hostId?: string;
   kind?: string;
   priority?: 'silent' | 'normal' | 'urgent';
 }
@@ -43,7 +46,7 @@ function openTarget(payload: BrowserNotifyPayload): void {
   // every module that raises a notification.
   if (payload.kind === 'batch') void import('./batchNotifier.js').then((m) => m.showBatch());
   else if (payload.kind === 'sign-in') openPath('/settings/usage');
-  else if (payload.kind === 'host-health') openPath('/settings/hosts');
+  else if (payload.kind === 'host-health') openPath(hostSettingsPath(payload.hostId));
   else if (CHAT_KINDS.has(payload.kind) && payload.chatId) {
     openPath(`/chats/${encodeURIComponent(payload.chatId)}`);
   }

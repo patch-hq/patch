@@ -9,6 +9,7 @@
 
 import { AccountRefusal, AccountState } from './accountState.js';
 import { z } from 'zod';
+import { HostUpdateStuck } from './host-update-stuck.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
@@ -4036,6 +4037,12 @@ export const HostInfoEvent = z
     updateRefused: z.string().optional(),
     /** An update is ready and waits for the last open voice call to end; it installs the moment that call does. */
     updateWaitingForCalls: z.boolean().optional(),
+    /**
+     * The update has been held or failing for long enough that the user is told
+     * (spec/02 § A stuck update is said out loud). Absent while it is merely
+     * waiting, and once the host is on the new build.
+     */
+    updateStuck: HostUpdateStuck.optional(),
     /** Applies to NEW chats on this host (spec/02 § Permission mode). */
     permissionModeDefault: PermissionMode,
     /** How many of this host's chats carry a per-chat override. */
@@ -11215,6 +11222,8 @@ export const NotifyEvent = z
      * for a device on the `urgent` level and strips it before any surface sees it.
      */
     needsYou: z.boolean().optional(),
+    /** `kind: 'host-health'`: the host the notification is about; a tap opens it in Settings → Hosts. */
+    hostId: z.string().min(1).optional(),
   })
   .strict();
 export type NotifyEvent = z.infer<typeof NotifyEvent>;

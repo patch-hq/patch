@@ -33,6 +33,7 @@ import { ChatRowItem, useSettledPreview } from '../../src/components/ChatRow';
 import { BatchView } from '../../src/components/BatchView';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { AppUpdateBanner } from '../../src/components/AppUpdateBanner';
+import { HostUpdateStuckBanner } from '../../src/components/HostUpdateStuckBanner';
 import { EmptyState } from '../../src/components/EmptyState';
 import { EMPTY_STATES } from '../../src/lib/emptyStates';
 import { needsAttention, sortAttentionQueue } from '../../src/lib/attentionQueue';
@@ -1031,6 +1032,7 @@ export default function ChatsScreen(): React.ReactElement {
       <SidebarViewMenu />
       <OfflineBanner />
       <AppUpdateBanner />
+      <HostUpdateStuckBanner />
       {batchMode ? (
         <BatchView />
       ) : serverQuery !== null ? (

@@ -545,6 +545,40 @@ describe('NotificationRouter — push channel', () => {
     );
   });
 
+  // spec/09 § A host's update is stuck — the tap opens that host.
+  it('carries the host a host-health push is about, in the push data', async () => {
+    const { dir, registry } = makeRegistryDir();
+    registry.registerPushToken({
+      surfaceId: 'srf-1',
+      accountId: ACCOUNT.publicKey,
+      token: 'tok-1',
+      registeredAt: 1,
+    });
+    const push = fakePush();
+    const router = new NotificationRouter({
+      logger: silent,
+      registry,
+      presence: new PresenceTracker(),
+      wsHub: makeFakeWsHub() as never,
+      dataDir: dir,
+      pushBackend: push.backend,
+      nowMs: () => 1_700_000_000_000,
+    });
+    await router.route(
+      {
+        type: 'notify',
+        chatId: 'host-health',
+        kind: 'host-health',
+        hostId: 'mac',
+        channel: 'push',
+        message: 'Mac can’t update',
+      },
+      { suppressOn: 'none' },
+    );
+    const payload = push.sent[0]?.payload as { data?: Record<string, string> };
+    expect(payload.data).toMatchObject({ kind: 'host-health', hostId: 'mac' });
+  });
+
   it('omits deepLink from the push data payload when not given', async () => {
     const { dir, registry } = makeRegistryDir();
     const presence = new PresenceTracker();

@@ -14,7 +14,12 @@
 
 import type { ElevenLabsTtsModel } from './audio/elevenlabs.js';
 import { platform, arch } from 'node:os';
-import { CLAUDE_BACKEND_ID, type HostTtsVoices, type TtsBackendId } from '@patch/wire';
+import {
+  CLAUDE_BACKEND_ID,
+  type HostTtsVoices,
+  type HostUpdateStuck,
+  type TtsBackendId,
+} from '@patch/wire';
 import type {
   AutoJobSettings,
   AutoJobUsageRow,
@@ -52,6 +57,8 @@ export interface HostDescriptionInput {
   updateRefused?: string | undefined;
   /** An update is ready and waits for the last open voice call to end. */
   updateWaitingForCalls?: boolean | undefined;
+  /** The update has been held or failing long enough to tell the user. */
+  updateStuck?: HostUpdateStuck | undefined;
   permissionModeDefault: SdkPermissionMode;
   permissionOverrides: number;
   /**
@@ -170,6 +177,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.updatePending ? { updatePending: true } : {}),
     ...(input.updateRefused ? { updateRefused: input.updateRefused } : {}),
     ...(input.updateWaitingForCalls ? { updateWaitingForCalls: true } : {}),
+    ...(input.updateStuck ? { updateStuck: input.updateStuck } : {}),
     permissionModeDefault: input.permissionModeDefault,
     permissionOverrides: input.permissionOverrides,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),

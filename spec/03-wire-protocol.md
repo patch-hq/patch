@@ -505,9 +505,9 @@ The server owns not-yet-spawned new chats directly, reusing composer drafts' plu
 
 ### Notifications (host → server → delivery)
 
-| Type     | Payload                                                                                                                                                |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `notify` | `{chatId, channel, message, priority?, deviceId?, deepLink?}` — channel ∈ push/desktop/speakers. `deepLink` per `09-notifications.md` § `patch_notify` |
+| Type     | Payload                                                                                                                                                                                                                                                                          |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notify` | `{chatId, channel, message, priority?, deviceId?, deepLink?, hostId?}` — channel ∈ push/desktop/speakers. `deepLink` per `09-notifications.md` § `patch_notify`. `hostId` on `kind: 'host-health'` names the host a tap opens (`09-notifications.md` § A host's update is stuck) |
 
 ### Job-trigger events
 
