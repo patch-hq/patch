@@ -105,7 +105,7 @@ describe('C2-8 patch_stop stops a RUNNING query', () => {
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
 
     // Stop the running query — must abort the window and settle to idle.
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await turn;
 
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');

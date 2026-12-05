@@ -99,16 +99,20 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     // away would clear the toast with the route change, leaving a Settings page
     // and no explanation, so a choice to make in Settings is an action on it.
     if (resolved.settings) {
-      useUiStore.getState().pushNotice(`Cannot call direct: ${resolved.reason}`, {
-        label: 'Voice settings',
-        run: () => {
-          useUiStore.getState().requestSettingsPage('voice');
-          useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
+      useUiStore.getState().pushNotice(
+        'Can’t call direct',
+        {
+          label: 'Voice settings',
+          run: () => {
+            useUiStore.getState().requestSettingsPage('voice');
+            useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
+          },
         },
-      });
+        resolved.reason,
+      );
       return;
     }
-    useUiStore.getState().pushError(`Cannot call direct: ${resolved.reason}`);
+    useUiStore.getState().pushError('Can’t call direct', undefined, resolved.reason);
     return;
   }
   voice.endNote();

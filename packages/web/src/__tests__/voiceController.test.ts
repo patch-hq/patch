@@ -337,7 +337,7 @@ describe('voiceController', () => {
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl.some((e) => e.transcribing === true)).toBe(false);
     expect(tl.some((e) => e.role === 'user')).toBe(false);
-    expect(useUiStore.getState().errors[0]?.message).toBe('Voice note failed. Try again.');
+    expect(useUiStore.getState().errors[0]?.message).toBe('Voice note failed');
   });
 
   it('sendVoiceNote does NOT echo an empty/whitespace-only returned transcript', async () => {
@@ -356,7 +356,7 @@ describe('voiceController', () => {
     await startVoiceNote('c1', 'ptt');
     await sendVoiceNote();
     expect(useVoiceStore.getState().note).toBeNull();
-    expect(useUiStore.getState().errors[0]?.message).toBe('Voice note failed. Try again.');
+    expect(useUiStore.getState().errors[0]?.message).toBe('Voice note failed');
   });
 
   it('a failed recorder start surfaces a toast and clears the note', async () => {
@@ -366,7 +366,7 @@ describe('voiceController', () => {
     });
     await startVoiceNote('c1', 'ptt');
     expect(useVoiceStore.getState().note).toBeNull();
-    expect(useUiStore.getState().errors[0]?.message).toBe('Voice note failed. Try again.');
+    expect(useUiStore.getState().errors[0]?.message).toBe('Voice note failed');
   });
 
   it('sendVoiceNote with nothing recorded (released before the mic started) surfaces a toast', async () => {

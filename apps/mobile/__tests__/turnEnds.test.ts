@@ -26,9 +26,27 @@ describe('noteHistoryTurnEnds (a reloaded chat)', () => {
       { turnId: 't3', cause: 'completed', seq: 2 },
     ]);
     s.noteHistoryTurnEnds('c1', [{ turnId: 't1', cause: 'stopped', seq: 1 }]);
+    expect(ends()).toEqual([{ turnId: 't1', cause: 'stopped', anchor: { seq: 1 } }]);
+  });
+});
+
+describe('a stop by something other than the user', () => {
+  it('draws nothing, from a reloaded page or a live chat.stopped; a user stop keeps its stoppedBy', () => {
+    const s = useChatStore.getState();
+    s.noteHistoryTurnEnds('c1', [
+      { turnId: 't1', cause: 'stopped', stoppedBy: 'other', seq: 1 },
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', seq: 2 },
+    ]);
+    s.applyEvent({
+      type: 'chat.stopped',
+      chatId: 'c1',
+      reason: 'user-stop',
+      turnId: 't3',
+      cause: 'stopped',
+      stoppedBy: 'other',
+    });
     expect(ends()).toEqual([
-      { turnId: 't1', cause: 'stopped', anchor: { seq: 1 } },
-      { turnId: 't2', cause: 'interrupted', anchor: { seq: 2 } },
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', anchor: { seq: 2 } },
     ]);
   });
 });
@@ -57,7 +75,7 @@ describe('chat.stopped', () => {
       s.applyEvent({
         type: 'chat.state',
         chatId: 'c1',
-        chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'interrupted' } },
+        chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'stopped' } },
         permissionMode: 'default',
         lastUpdated,
       } as never);
@@ -66,12 +84,12 @@ describe('chat.stopped', () => {
     s.applyEvent({
       type: 'chat.stopped',
       chatId: 'c1',
-      reason: 'interrupted',
+      reason: 'user-stop',
       turnId: 't1',
-      cause: 'interrupted',
+      cause: 'stopped',
     });
     expect(ends()).toHaveLength(1);
-    expect(ends()[0]?.cause).toBe('interrupted');
+    expect(ends()[0]?.cause).toBe('stopped');
   });
 
   it('draws no line for a completed or failed end', () => {
@@ -98,20 +116,31 @@ describe('insertTurnEnds', () => {
       placed.map((r) =>
         r.kind === 'turnEnd' ? r.text : r.kind === 'entry' ? r.entry.seq : r.kind,
       ),
-    ).toEqual([1, 2, 'You stopped this.', 3]);
+    ).toEqual([1, 2, 'Stopped', 3]);
   });
 
-  it('says an interruption in its own words, and closes the transcript when it has no place', () => {
-    const placed = insertTurnEnds(rows(), [{ turnId: 't2', cause: 'interrupted', anchor: null }]);
-    expect(placed[placed.length - 1]).toMatchObject({
-      kind: 'turnEnd',
-      text: 'Interrupted by your next message.',
-    });
+  it('draws nothing for an interruption', () => {
+    expect(insertTurnEnds(rows(), [{ turnId: 't2', cause: 'interrupted', anchor: null }])).toEqual(
+      rows(),
+    );
   });
 
   it('adds nothing for a cause with no line of its own', () => {
     expect(insertTurnEnds(rows(), [{ turnId: 't3', cause: 'cut-off', anchor: null }])).toEqual(
       rows(),
     );
+  });
+});
+
+describe('chat.stopped by something other than the Stop button', () => {
+  it('is not noted: an interrupted turn has no line', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.stopped',
+      chatId: 'c1',
+      reason: 'interrupted',
+      turnId: 't1',
+      cause: 'interrupted',
+    });
+    expect(ends()).toEqual([]);
   });
 });

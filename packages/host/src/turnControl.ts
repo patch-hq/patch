@@ -4,19 +4,45 @@
 // A turn can be held by things that are not the model: an approval, the agent's
 // own question, a browser hand-off the user has to finish. Each registers here
 // as a blocker with the way to release it. A turn ends for a stated cause —
-// the user stopped it, a newer message interrupted it, it failed, it was cut
+// it was stopped (by the user or by something else), a newer message interrupted it, it failed, it was cut
 // off, it completed — and that cause, never the way the stream happened to
 // close, is what the log, the goal and `chat.stopped` report. Ending a turn
 // releases what it was parked on, in this one place.
 
-import type { TurnEndCause, TurnOutcome } from '@patch/wire';
+import type { StoppedBy, TurnEndCause, TurnOutcome } from '@patch/wire';
 
-export type { TurnEndCause };
+export type { StoppedBy, TurnEndCause };
 
 export type BlockerKind = 'permission' | 'question' | 'handoff';
 
-/** The causes a caller can state to end a running turn: the rest are only ever how the run itself closed. */
-export type StatedCause = 'stopped' | 'interrupted' | 'failed';
+/**
+ * The end a caller states for a running turn: a stop (with who stopped it), a newer
+ * message cutting it off, or a failure. The rest of `TurnEndCause` is only ever how
+ * the run itself closed.
+ */
+export type StatedEnd =
+  | { cause: 'stopped'; stoppedBy: StoppedBy }
+  | { cause: 'interrupted' }
+  | { cause: 'failed' };
+
+/**
+ * Who asks to end a turn; every caller of a stop names one, there is no default.
+ * `user` is the surface user's Stop button, `other` a manager, agent, CLI, loop-guard
+ * stop or an archive (both end it as `stopped`, differing in `stoppedBy`), and
+ * `message` a newer message cutting it off (`interrupted`).
+ */
+export type StopActor = 'user' | 'other' | 'message';
+
+export function statedEndOf(by: StopActor): StatedEnd {
+  switch (by) {
+    case 'user':
+      return { cause: 'stopped', stoppedBy: 'user' };
+    case 'other':
+      return { cause: 'stopped', stoppedBy: 'other' };
+    case 'message':
+      return { cause: 'interrupted' };
+  }
+}
 
 /** Why a blocker is let go. */
 export type ReleaseCause = 'stopped' | 'interrupted' | 'failed' | 'ended' | 'message' | 'gone';
@@ -43,6 +69,17 @@ export function outcomeOfEnd(cause: TurnEndCause): TurnOutcome {
   }
 }
 
+/**
+ * `stoppedBy` on the log record and `chat.turn_ended` of an end that outcome `stopped`
+ * covers: the log's outcome has no word for a newer message's interruption, so that
+ * reads as a stop by `other`, which draws nothing. Absent for every other end.
+ */
+export function loggedStoppedBy(end: TurnEnd): StoppedBy | undefined {
+  if (end.cause === 'stopped') return end.stoppedBy ?? 'user';
+  if (end.cause === 'interrupted') return 'other';
+  return undefined;
+}
+
 export interface Blocker {
   id: string;
   kind: BlockerKind;
@@ -65,6 +102,8 @@ export interface Blocker {
 export interface TurnEnd {
   turnId: string | undefined;
   cause: TurnEndCause;
+  /** Only with cause `stopped`. */
+  stoppedBy?: StoppedBy;
 }
 
 interface Running {
@@ -72,7 +111,7 @@ interface Running {
   branchId?: string;
   abort: AbortController;
   turnId?: string;
-  stated?: StatedCause;
+  stated?: StatedEnd;
 }
 
 function turnKey(chatId: string, branchId?: string): string {
@@ -82,6 +121,13 @@ function turnKey(chatId: string, branchId?: string): string {
 /** Blockers of one track: the main track's carry no branch id. */
 function ownedBy(branchId: string | undefined): (b: Blocker) => boolean {
   return (b) => b.branchId === branchId;
+}
+
+/** Whether a newly stated end replaces the one already stated for the turn. */
+function outranks(next: StatedEnd, held: StatedEnd): boolean {
+  if (next.cause !== 'stopped') return false;
+  if (held.cause === 'interrupted') return true;
+  return held.cause === 'stopped' && held.stoppedBy === 'other' && next.stoppedBy === 'user';
 }
 
 export class TurnControl {
@@ -135,7 +181,7 @@ export class TurnControl {
   }
 
   /** The cause stated for the running turn, if one has been. */
-  stated(chatId: string, branchId?: string): StatedCause | undefined {
+  stated(chatId: string, branchId?: string): StatedEnd | undefined {
     return this.running.get(turnKey(chatId, branchId))?.stated;
   }
 
@@ -156,30 +202,35 @@ export class TurnControl {
 
   /**
    * State why the running turn ends and end it: every blocker is released (the
-   * user stopped the turn, so what it was parked on goes with it), then the
-   * turn is aborted. A stop is remembered even with no turn running, so it
-   * still holds the goal. The first cause stated wins, except that a stop
-   * outranks an interruption. Returns the turn that was running, if any.
+   * turn was ended, so what it was parked on goes with it), then the turn is
+   * aborted. A stop by the user is remembered even with no turn running, so it
+   * still holds the goal; a stop by anything else does not. The first end stated
+   * wins, except that a stop outranks an interruption and the user's stop
+   * outranks another's. Returns the turn that was running, if any.
    *
    * Ending a side branch's turn touches only that branch: its blockers, its
    * abort. The goal hold, the announcement and the user-ended mark belong to
    * the main track, which carries the chat's goal and its `chat.stopped`.
    */
-  end(chatId: string, cause: StatedCause, branchId?: string): TurnEnd | undefined {
+  end(chatId: string, stated: StatedEnd, branchId?: string): TurnEnd | undefined {
     const side = branchId !== undefined;
-    if (cause === 'stopped' && !side) this.stopHeld.add(chatId);
+    if (stated.cause === 'stopped' && stated.stoppedBy === 'user' && !side) {
+      this.stopHeld.add(chatId);
+    }
     const turn = this.running.get(turnKey(chatId, branchId));
     if (!turn) return undefined;
-    if (turn.stated === undefined || (cause === 'stopped' && turn.stated === 'interrupted')) {
-      turn.stated = cause;
-    }
-    if (cause !== 'failed' && !side) this.userEnded.add(chatId);
-    const stated = turn.stated;
-    const end: TurnEnd = { turnId: turn.turnId, cause: stated };
-    if (stated !== 'failed' && !side) this.announce.set(chatId, end);
+    if (turn.stated === undefined || outranks(stated, turn.stated)) turn.stated = stated;
+    if (stated.cause !== 'failed' && !side) this.userEnded.add(chatId);
+    const now = turn.stated;
+    const end: TurnEnd = {
+      turnId: turn.turnId,
+      cause: now.cause,
+      ...(now.cause === 'stopped' ? { stoppedBy: now.stoppedBy } : {}),
+    };
+    if (now.cause !== 'failed' && !side) this.announce.set(chatId, end);
     // Released before the abort, so the abort is what the settling run reports
     // rather than a tool call resuming past it.
-    this.releaseWhere(chatId, ownedBy(branchId), stated);
+    this.releaseWhere(chatId, ownedBy(branchId), now.cause);
     turn.abort.abort();
     return end;
   }
@@ -196,8 +247,12 @@ export class TurnControl {
   ): TurnEnd {
     const key = turnKey(chatId, branchId);
     const turn = this.running.get(key);
-    const cause: TurnEndCause = turn?.stated ?? natural;
-    const end: TurnEnd = { turnId: turn?.turnId, cause };
+    const stated = turn?.stated;
+    const end: TurnEnd = {
+      turnId: turn?.turnId,
+      cause: stated?.cause ?? natural,
+      ...(stated?.cause === 'stopped' ? { stoppedBy: stated.stoppedBy } : {}),
+    };
     const own = ownedBy(branchId);
     this.releaseWhere(chatId, (b) => own(b) && b.outlivesTurn !== true, 'ended');
     this.running.delete(key);

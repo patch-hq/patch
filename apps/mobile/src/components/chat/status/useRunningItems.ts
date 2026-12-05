@@ -219,8 +219,8 @@ export function useStrayItems(chatId: string): StatusItem[] {
 }
 
 /**
- * The agent's browser. While it needs the user it is an aware line that opens the browser; otherwise
- * a running row whose detail is the live card (BrowserLiveCard, also the sign-in form).
+ * The agent's browser. While it needs the user the transcript's sign-in card speaks for it and there is no
+ * row; otherwise a running row whose detail is the live card (BrowserLiveCard, also the sign-in form).
  */
 export function useBrowserItem(chatId: string): StatusItem | null {
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
@@ -234,18 +234,8 @@ export function useBrowserItem(chatId: string): StatusItem | null {
 
   const tabId = viewedTab(handoff, frame, status);
   const state = driveState(handoff, status, tabId);
-  if (state === 'needs' && handoff) {
-    return {
-      id: 'browser-needs',
-      tier: 'aware',
-      tone: 'waiting',
-      icon: Globe,
-      summary: `Browser needs you · ${handoff.reason}`,
-      actions: [{ id: 'open', label: 'Open', onPress: () => setView(chatId, 'open') }],
-      onPress: () => setView(chatId, 'open'),
-      testID: 'browser-status',
-    };
-  }
+  // The sign-in card in the transcript is the prompt while it needs the user; a status line would say it twice.
+  if (state === 'needs') return null;
   const site = siteOf(status?.tabs.find((t) => t.tabId === tabId)?.url ?? frame?.url ?? '');
   const since = status?.since;
   return {

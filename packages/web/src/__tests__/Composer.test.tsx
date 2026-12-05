@@ -2677,9 +2677,7 @@ describe('Composer', () => {
       await waitFor(() => expect(preview.opened()).toBe(1));
       fireEvent.click(screen.getByTestId('send-btn'));
       await waitFor(() =>
-        expect(useUiStore.getState().errors.at(-1)?.message).toBe(
-          'Voice transcription failed. Try again.',
-        ),
+        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Voice transcription failed'),
       );
       expect(onSend).not.toHaveBeenCalled();
       expect(input().value).toBe('typed first');
@@ -2778,9 +2776,7 @@ describe('Composer', () => {
       await waitFor(() => expect(rec.stop).not.toHaveBeenCalled());
       fireEvent.mouseDown(mic);
       await waitFor(() =>
-        expect(useUiStore.getState().errors.at(-1)?.message).toBe(
-          'Voice transcription failed. Try again.',
-        ),
+        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Voice transcription failed'),
       );
       expect(input().value).toBe('');
     });

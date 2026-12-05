@@ -694,7 +694,7 @@ describe('goal paused by a user stop', () => {
     expect(daemon.chatState.get(chatId)?.goalProgress?.pausedByStop).toBeFalsy();
     const inputP = daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick();
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await inputP;
     await tick();
 
@@ -725,7 +725,7 @@ describe('goal paused by a user stop', () => {
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(80);
     // The turn is over and the judge is still thinking: the user presses Stop.
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     expect(daemon.chatState.get(chatId)?.goalProgress?.pausedByStop).toBe(true);
     releaseVerdict({ verdict: 'not_met', reason: 'Tests are still red' });
     await tick(80);
@@ -754,7 +754,7 @@ describe('goal paused by a user stop', () => {
     await daemon.setGoal(chatId, 'Get the test suite green');
     const p = daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick();
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await p;
     expect(daemon.chatState.get(chatId)?.goalProgress?.pausedByStop).toBe(true);
     await daemon.sendInput({ chatId, message: 'carry on', localId: 'u2' });

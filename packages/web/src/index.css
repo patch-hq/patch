@@ -4228,67 +4228,83 @@ button.nav-row {
 .msg-user.queued .content.queued-editable {
   cursor: text;
 }
-.queued-tools {
-  display: flex;
+/* A queued message: the bubble with its controls on the same line, to its left.
+   The controls are always there but quiet; no status text (spec/14 § Running-turn
+   controls). */
+.msg-user.queued:not(.queued-editing) {
+  flex-direction: row;
+  justify-content: flex-end;
   align-items: center;
-  gap: 8px;
-  margin-top: 4px;
+  gap: 6px;
 }
-.queued-badge {
-  font-size: var(--text-min);
-  /* ink-2, not ink-3: the whole queued message is dimmed (.msg.queued), and
-     ink-3 under that dim left the label at 2.7:1. */
-  color: var(--ink-2);
-  background: var(--bg-soft);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 1px 6px;
-}
-.queued-badge[data-tone='stuck'] {
-  color: var(--danger);
-  background: var(--danger-tint);
-  border-color: var(--danger);
+.msg-user.queued:not(.queued-editing) .msg-content-row {
+  min-width: 0;
+  max-width: calc(100% - 100px);
 }
 .queued-tools {
-  flex-wrap: wrap;
-}
-/* Send now — jump the queue and interrupt the running turn. Always visible and
-   named in text: a queued message's most useful control must not depend on
-   discovering hover or decoding an arrow. spec/14 § Running-turn controls. */
-.queued-promote {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: 24px;
-  padding: 0 8px;
-  font-size: var(--text-min);
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--ink-2);
-  border-radius: 4px;
-  cursor: pointer;
-  opacity: 1;
+  order: -1;
+  flex: none;
+  margin: 0;
 }
-.queued-promote:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-
-.queued-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
+.queued-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--ink-faint);
-  border-radius: 4px;
+  opacity: 0.55;
   cursor: pointer;
+  transition:
+    opacity 0.12s,
+    background 0.12s,
+    color 0.12s;
 }
-.queued-remove:hover {
+.queued-icon:hover,
+.queued-icon:focus-visible,
+.queued-tools:hover .queued-icon,
+.queued-tools:focus-within .queued-icon {
+  opacity: 1;
+  color: var(--ink-2);
+}
+.queued-icon:hover,
+.queued-icon:focus-visible {
   background: var(--bg-soft);
   color: var(--ink);
+}
+.queued-promote:hover,
+.queued-promote:focus-visible {
+  color: var(--accent-strong);
+}
+.queued-remove:hover,
+.queued-remove:focus-visible {
+  color: var(--danger);
+}
+.queued-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* No hover on touch: the controls stay legible and get bigger hit targets. */
+@media (hover: none), (max-width: 760px) {
+  .queued-icon {
+    opacity: 0.8;
+    width: 36px;
+    height: 36px;
+  }
+}
+/* Hovering or focusing ↑: the messages Send now would send are outlined, the ones
+   that would stay queued fade. */
+.msg-user.queued.scope-send .content {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.msg-user.queued.scope-stay {
+  opacity: 0.45;
 }
 
 /* spec/04 § Branching + spec/14 § Main chat panel — edit a user turn (forks a
@@ -4523,17 +4539,14 @@ button.nav-row {
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-/* A turn stopped by the user (spec/14 § Running-turn controls). Same shape as
-   the failed line — status text plus a button — but muted: the user asked for
-   the stop, so the danger colour would read as something having gone wrong.
-   `.interrupted` (promoted away, no button) is just the text, muted the same
-   way. */
-.delivery-status.stopped,
 .delivery-status.interrupted {
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--ink-3);
+}
+.turn-stop-marker {
+  padding: 4px 0;
 }
 .delivery-retry {
   border: 1px solid currentColor;
@@ -8445,42 +8458,102 @@ button.view-file-download {
   cursor: pointer;
 }
 
-.error-toasts {
+/* Toasts (spec/14 § Toasts): bottom right above the composer, a card on the
+   elevated surface, the level in the icon colour. Full width at the top on a phone. */
+.toasts {
   position: fixed;
-  top: 16px;
-  right: 16px;
+  right: 24px;
+  bottom: 150px;
+  z-index: 2000;
+  width: min(380px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 2000;
+  pointer-events: none;
 }
-.error-toast {
-  background: var(--diff-del);
-  border: 1px solid var(--voice);
-  border-radius: var(--radius);
-  padding: 10px 14px;
+.toast {
+  pointer-events: auto;
   display: flex;
-  gap: 10px;
   align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 8px 8px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
   color: var(--ink);
-  box-shadow: var(--shadow);
+  line-height: 1.35;
 }
-.error-toast.toast-info {
-  background: var(--bg-panel);
-  border-color: var(--ink-3);
+.toast .t-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
 }
-.error-toast .toast-body {
+.toast-error .t-icon {
+  color: var(--danger);
+}
+.toast-ok .t-icon {
+  color: var(--accent);
+}
+.toast .t-body {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 0;
 }
-.error-toast button {
+.toast .t-title {
+  font-weight: 600;
+}
+.toast .t-detail {
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast .t-act {
+  flex: none;
+  border: 0;
   background: transparent;
-  border: 1px solid var(--ink-3);
-  border-radius: var(--radius-sm);
-  padding: 4px 10px;
+  color: var(--accent-strong);
+  font: inherit;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
   cursor: pointer;
+}
+.toast .t-act:hover {
+  background: var(--bg-soft);
+}
+.toast .t-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+.toast .t-x:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.toast:not(:has(.t-x)) {
+  padding-right: 14px;
+}
+@media (max-width: 760px) {
+  .toasts {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: auto;
+    top: 12px;
+  }
 }
 
 /* The original code/message kept under a humanised sentence (`lib/errorCopy.ts`),
@@ -17442,33 +17515,6 @@ select.permission-mode.is-pending {
   cursor: default;
 }
 
-/* Confirmation toast */
-.error-toast.toast-snooze {
-  min-width: 380px;
-  padding: 12px 14px 12px 16px;
-  gap: 12px;
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--bg-elevated);
-}
-.error-toast.toast-snooze .toast-body {
-  flex: 1;
-  gap: 1px;
-}
-.error-toast.toast-snooze b {
-  font-weight: 600;
-}
-.error-toast.toast-snooze .toast-body > span {
-  font-size: var(--text-min);
-  opacity: 0.75;
-}
-.error-toast.toast-snooze button {
-  border: 0;
-  color: var(--bg-elevated);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 
 /* Snoozed chats folded into their project (spec/04 § Snooze) */
 .snooze-away {
@@ -18950,8 +18996,108 @@ a.drop-target,
   }
 }
 /* Stopped / interrupted marker sits in the transcript flow, between entries. */
-.turn-stop-marker {
-  padding: 4px 0;
+.turn-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 6px;
+  font-size: var(--text-min);
+  line-height: 1.4;
+}
+.turn-divider .lbl {
+  color: var(--ink-2);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.turn-divider .rule {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.turn-divider-act {
+  border: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 8px;
+  margin-right: -8px;
+  border-radius: 6px;
+}
+.turn-divider-act:hover,
+.turn-divider-act:focus-visible {
+  background: var(--bg-soft);
+}
+
+/* Sign-in card in the transcript for a browser hand-off (spec/14 § Browser). */
+.signin-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-self: stretch;
+  max-width: 560px;
+  margin: 4px 0 8px;
+  padding: 12px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.signin-card .favicon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  background: var(--permission-tint);
+  color: var(--permission);
+}
+.signin-card .si-body {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.signin-card .si-site {
+  font-weight: 600;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.signin-card .si-why {
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.signin-card .si-acts {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.si-btn {
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.si-btn:hover {
+  background: var(--bg-soft);
+}
+.si-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.si-btn.primary:hover {
+  background: var(--accent-strong);
 }
 
 /* ---- Welcome: setup after the desktop app's first run (spec/05) ---- */

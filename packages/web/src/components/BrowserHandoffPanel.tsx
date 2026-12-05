@@ -120,6 +120,8 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
     );
   }
   if (view === 'large' && paneShowing) return null;
+  // While it needs the user, the sign-in card in the transcript is the prompt; the bar would say it twice.
+  if (state === 'needs') return null;
 
   return (
     <div className={`browser-bar is-${state}`} data-testid="browser-watch-bar">
@@ -128,18 +130,10 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
         type="button"
         className="browser-bar-what"
         data-testid="browser-status"
-        onClick={() => (state === 'needs' ? openBrowserLarge(chatId) : setView(chatId, 'mini'))}
+        onClick={() => setView(chatId, 'mini')}
       >
-        {state === 'needs' && handoff ? (
-          <>
-            <b>Needs you</b> · {handoff.reason}
-          </>
-        ) : (
-          <>
-            <b>{state === 'user' ? 'You’re using the browser' : 'Using browser'}</b>
-            {summary ? <> · {summary}</> : null}
-          </>
-        )}
+        <b>{state === 'user' ? 'You’re using the browser' : 'Using browser'}</b>
+        {summary ? <> · {summary}</> : null}
       </button>
       {site ? <span className="browser-bar-site">{site}</span> : null}
       {elapsed ? (
@@ -148,27 +142,16 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
         </span>
       ) : null}
       <span className="browser-bar-sep" aria-hidden />
-      {state === 'needs' ? (
-        <button
-          type="button"
-          className="bv-pill is-dark"
-          data-testid="browser-open"
-          onClick={() => openBrowserLarge(chatId)}
-        >
-          Open
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="bv-icon"
-          aria-label="Watch"
-          title="Watch"
-          data-testid="browser-watch"
-          onClick={() => setView(chatId, 'mini')}
-        >
-          <Eye size={16} aria-hidden />
-        </button>
-      )}
+      <button
+        type="button"
+        className="bv-icon"
+        aria-label="Watch"
+        title="Watch"
+        data-testid="browser-watch"
+        onClick={() => setView(chatId, 'mini')}
+      >
+        <Eye size={16} aria-hidden />
+      </button>
       <button
         type="button"
         className="bv-icon"

@@ -21,7 +21,7 @@ test.describe('stopped turn status', () => {
     await expect(page.getByTestId('msg').first().getByTestId('turn-stopped')).toHaveCount(0);
 
     const status = page.getByTestId('turn-stopped');
-    await expect(status).toContainText('You stopped this.');
+    await expect(status).toContainText('Stopped');
     await expect(status).not.toContainText('cancelled');
 
     const continueBtn = page.getByTestId('turn-stopped-continue');
@@ -32,17 +32,21 @@ test.describe('stopped turn status', () => {
     // Below the partial reply it cut off, and a real target rather than a sliver.
     expect(box.y).toBeGreaterThan(reply.y + reply.height - 1);
     expect(box.width).toBeGreaterThanOrEqual(60);
+    // The divider reads Stopped, a rule, then Continue on the right.
+    const rule = await status.locator('.rule').boundingBox();
+    if (!rule) throw new Error('missing divider rule');
+    expect(rule.x + rule.width).toBeLessThanOrEqual(box.x + 1);
     expect(box.height).toBeGreaterThanOrEqual(16);
   });
 
   test('reads muted, not in the danger colour a failed turn uses', async ({ page }) => {
     await page.goto(STOPPED);
     const status = page.getByTestId('turn-stopped');
-    const colour = await status.evaluate((el) => getComputedStyle(el).color);
+    const colour = await status.locator('.lbl').evaluate((el) => getComputedStyle(el).color);
     const muted = await page
       .getByTestId('msg-content')
       .first()
-      .evaluate((el) => getComputedStyle(el).getPropertyValue('--ink-3').trim());
+      .evaluate((el) => getComputedStyle(el).getPropertyValue('--ink-2').trim());
     expect(muted).not.toBe('');
     // The token resolves to an rgb() string on the element; compare channels.
     const toRgb = async (value: string): Promise<string> =>
@@ -67,16 +71,11 @@ test.describe('stopped turn status', () => {
 });
 
 test.describe('interrupted turn status', () => {
-  test('the interrupted status sits at the cut-off point with no action', async ({ page }) => {
+  test('an interrupted turn draws no label: the reply stays where it stopped', async ({ page }) => {
     await page.goto(INTERRUPTED);
-    await expect(page.getByTestId('msg').first().getByTestId('turn-interrupted')).toHaveCount(0);
-
-    const status = page.getByTestId('turn-interrupted');
-    await expect(status).toHaveText('Interrupted by your next message.');
-    await expect(status).not.toContainText('cancelled');
-
-    // No retry, no Continue — the agent already saw it via the promoted turn.
+    await expect(page.getByTestId('msg').first()).toBeVisible();
+    await expect(page.getByTestId('turn-interrupted')).toHaveCount(0);
+    await expect(page.getByTestId('chat-stream').getByText(/interrupted/i)).toHaveCount(0);
     await expect(page.getByTestId('turn-stopped-continue')).toHaveCount(0);
-    await expect(status.locator('button')).toHaveCount(0);
   });
 });

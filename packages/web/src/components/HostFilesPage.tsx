@@ -439,7 +439,7 @@ function HostBrowsePanel({
 }: {
   visible: boolean;
   onError: (msg: string) => void;
-  onNotice: (msg: string) => void;
+  onNotice: (title: string, detail?: string) => void;
   ws: PatchWs | null;
 }): JSX.Element {
   const hostBrowse = useUiStore((s) => s.hostBrowse);
@@ -554,7 +554,7 @@ function HostBrowsePanel({
         version: res.version,
       });
       setHostBrowse({ version: res.version });
-      onNotice(`Saved ${target.path}`);
+      onNotice('Saved', target.path);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setConflictOpen(true);
@@ -843,7 +843,7 @@ export function HostFilesPage({ ws }: { ws: PatchWs | null }): JSX.Element {
       <HostBrowsePanel
         visible
         onError={(msg) => pushError(`files: ${msg}`)}
-        onNotice={(msg) => pushNotice(msg)}
+        onNotice={(title, detail) => pushNotice(title, undefined, detail)}
         ws={ws}
       />
     </Suspense>

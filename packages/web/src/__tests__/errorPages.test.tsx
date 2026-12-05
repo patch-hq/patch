@@ -55,6 +55,6 @@ describe('AppErrorBoundary', () => {
 
 describe('failed', () => {
   it('writes a capitalised sentence with no raw message in it', () => {
-    expect(failed('archive')).toBe('Archive failed. Try again.');
+    expect(failed('archive')).toBe('Archive failed');
   });
 });

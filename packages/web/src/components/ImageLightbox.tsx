@@ -85,7 +85,7 @@ export function ImageLightbox({
 
   const copy = (): void => {
     copyImageToClipboard(url).then(
-      () => useUiStore.getState().pushNotice('Image copied'),
+      () => useUiStore.getState().pushOk('Copied'),
       (err: Error) => useUiStore.getState().pushError('copy failed', undefined, err.message),
     );
   };

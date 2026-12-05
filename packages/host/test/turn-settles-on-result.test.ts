@@ -49,6 +49,6 @@ describe('a finished reply settles the chat', () => {
     const start = Date.now();
     while (!idle() && Date.now() - start < 2000) await new Promise((r) => setTimeout(r, 10));
     expect(idle()).toBe(true);
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
   });
 });

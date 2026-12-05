@@ -21,7 +21,7 @@ export function useDevices(): {
 } {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const pushNotice = useUiStore((s) => s.pushNotice);
+  const pushOk = useUiStore((s) => s.pushOk);
   const { data: settings } = useQuery({
     queryKey: ['settings'],
     queryFn: () => api.settings(),
@@ -30,7 +30,7 @@ export function useDevices(): {
   const revokeMut = useMutation({
     mutationFn: (id: string) => api.revoke(id),
     onSuccess: () => {
-      pushNotice('Device removed.');
+      pushOk('Device removed');
       qc.invalidateQueries({ queryKey: ['settings'] });
     },
     onError: (e) => pushError(failed('revoke'), undefined, (e as Error).message),

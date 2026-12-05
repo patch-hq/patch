@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { ContinuationDivider } from '../ContinuationDivider';
 import { EarlierFooter } from './timeline/EarlierFooter';
 import { EmptyChatArt } from '../EmptyChatArt';
+import { HandoffSignInCard } from './timeline/HandoffSignInCard';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { SnoozeDivider } from '../SnoozeDivider';
 import { TimelineItem } from './timeline/TimelineItem';
@@ -15,6 +16,7 @@ import { TranscriptScroll } from './useTranscriptScroll';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
+import { useBrowserHandoffStore } from '../../stores/browserHandoffStore';
 import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
 import { sendMessage } from '../../lib/sendQueue';
 
@@ -61,6 +63,7 @@ export function Transcript({
   } = scroll;
   // Continue sits on the newest end only, and not while a turn is running (as on web).
   const lastEndId = row?.chatStatus?.lastEnd?.turnId;
+  const handoffOpen = useBrowserHandoffStore((s) => s.handoffs[chatId] !== undefined);
   const onContinue = React.useCallback(() => {
     sendMessage(chatId, CONTINUE_TEXT, []);
   }, [chatId]);
@@ -70,24 +73,36 @@ export function Transcript({
     ({ item }: { item: TimelineRow }): React.ReactElement => {
       if (item.kind === 'snooze') return <SnoozeDivider record={item.record} />;
       if (item.kind === 'turnEnd') {
-        const canContinue =
-          !working && item.turnId === lastEndId && turnEndOffersContinue(item.cause);
+        const canContinue = !working && item.turnId === lastEndId && turnEndOffersContinue(item);
         return (
           <View
+            testID="turn-end-divider"
+            accessibilityRole="none"
             style={{
               flexDirection: 'row',
-              gap: space.sm,
+              gap: space.md,
               alignItems: 'center',
               marginVertical: space.sm,
               paddingHorizontal: space.lg,
             }}
           >
-            <Text testID="turn-end" style={{ color: colors.ink3, fontSize: textMin }}>
+            <Text
+              testID="turn-end"
+              style={{ color: colors.ink2, fontFamily: fonts.bodyMedium, fontSize: 14 }}
+            >
               {item.text}
             </Text>
+            <View style={{ flex: 1, height: 1, backgroundColor: colors.divider }} />
             {canContinue ? (
-              <Pressable testID="turn-end-continue" accessibilityRole="button" onPress={onContinue}>
-                <Text style={{ color: colors.ink, textDecorationLine: 'underline' }}>Continue</Text>
+              <Pressable
+                testID="turn-end-continue"
+                accessibilityRole="button"
+                onPress={onContinue}
+                hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+              >
+                <Text style={{ color: colors.leaf, fontFamily: fonts.bodyMedium, fontSize: 14 }}>
+                  Continue
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -123,8 +138,9 @@ export function Transcript({
       working,
       lastEndId,
       onContinue,
-      colors.ink,
-      colors.ink3,
+      colors.ink2,
+      colors.divider,
+      colors.leaf,
     ],
   );
   return (
@@ -187,9 +203,10 @@ export function Transcript({
         }
         // On an inverted list the header slot is the bottom of the screen: the typing indicator follows the NEWEST message.
         ListHeaderComponent={
-          working || queuedEntries.length > 0 || row?.continuedIn !== undefined ? (
+          working || handoffOpen || queuedEntries.length > 0 || row?.continuedIn !== undefined ? (
             <View>
               <ContinuationDivider chatId={chatId} edge="end" />
+              <HandoffSignInCard chatId={chatId} />
               {working ? <WorkingIndicator /> : null}
               {queuedEntries.map((entry, i) => (
                 <TimelineItem

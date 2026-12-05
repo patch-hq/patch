@@ -104,7 +104,7 @@ export async function speakInterrupt(
         onBargeIn: () => {},
         onLevel: () => {},
         onError: (m) => {
-          useUiStore.getState().pushNotice(m);
+          useUiStore.getState().pushNotice('Voice stopped', undefined, m);
           me.finish(`error: ${m}`);
         },
         onClose: (reason) => {
@@ -128,6 +128,6 @@ export async function speakInterrupt(
     if (active === me) active = null;
     log.mark('closed', `could not open: ${(err as Error).message}`);
     console.warn('[speak]', callId, log.summary());
-    useUiStore.getState().pushNotice((err as Error).message);
+    useUiStore.getState().pushNotice('Voice stopped', undefined, (err as Error).message);
   }
 }

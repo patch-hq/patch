@@ -4599,7 +4599,7 @@ async function startHost(
           return;
         }
         daemon
-          .stopChat(event.targetChatId)
+          .stopChat(event.targetChatId, 'other')
           .then(() => answer())
           .catch((err: unknown) =>
             answer({
@@ -9037,8 +9037,8 @@ export async function handleServerEvent(
         // which ends every branch's turn. Only where the provider declares
         // interrupt (spec/02 § Provider adapters).
         if (daemon.refuseUnlessCapable(event.chatId, 'interrupt')) return;
-        if (event.branchId !== undefined) daemon.stopBranch(event.chatId, event.branchId);
-        else await daemon.stopAllBranches(event.chatId);
+        if (event.branchId !== undefined) daemon.stopBranch(event.chatId, event.branchId, 'user');
+        else await daemon.stopAllBranches(event.chatId, 'user');
         return;
       }
       case 'chat.continue_request': {

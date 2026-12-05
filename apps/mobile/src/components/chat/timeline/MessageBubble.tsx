@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Phone, X } from 'lucide-react-native';
+import { ArrowUp, Clock, Pencil, Phone, X } from 'lucide-react-native';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { Composer } from '../../Composer';
@@ -20,6 +20,7 @@ import {
 } from '../../../lib/sendQueue';
 import {
   type CreditPause,
+  QUEUE_EDIT_LABEL,
   QUEUE_PROMOTE_LABEL,
   QUEUE_REMOVE_LABEL,
   WAITING_BUBBLE_TEXT,
@@ -30,6 +31,14 @@ import {
 } from '@patch/wire';
 import { promoteMessage, unqueueMessage } from '../../../lib/queuedActions';
 import { fonts, radii, space, textMin, useTheme } from '../../../lib/theme';
+
+/** A queued message's control: a 38×44 touch target. */
+const QUEUED_TOOL = {
+  width: 38,
+  height: 44,
+  alignItems: 'center',
+  justifyContent: 'center',
+} as const;
 
 export function MessageBubble({
   chatId,
@@ -67,6 +76,53 @@ export function MessageBubble({
     [pauseKey],
   );
   const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
+  // spec/04 ## Message queueing — a parked turn's controls sit on the bubble's line, to its left: promote
+  // (↑: send this and every message above it now), edit and remove (×). No status text; the group's accessible
+  // label says when it goes in (spec/15 § Chat detail).
+  const queuedTools =
+    entry.queued && queuePos !== undefined ? (
+      <View
+        testID="queued-tools"
+        accessible
+        accessibilityLabel={chip.text}
+        accessibilityHint={chip.title}
+        style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0 }}
+      >
+        {entry.localId && modelHasCapability(chatModel, 'interrupt') ? (
+          <Pressable
+            testID="queued-promote"
+            accessibilityRole="button"
+            accessibilityLabel={QUEUE_PROMOTE_LABEL}
+            onPress={() => promoteMessage(chatId, entry.localId!)}
+            style={QUEUED_TOOL}
+          >
+            <ArrowUp size={18} color={colors.ink3} />
+          </Pressable>
+        ) : null}
+        {entry.localId && onQueuedDraft && queuedDraft === undefined ? (
+          <Pressable
+            testID="queued-edit"
+            accessibilityRole="button"
+            accessibilityLabel={QUEUE_EDIT_LABEL}
+            onPress={() => onQueuedDraft(entry.localId!, entry.content ?? '')}
+            style={QUEUED_TOOL}
+          >
+            <Pencil size={17} color={colors.ink3} />
+          </Pressable>
+        ) : null}
+        {entry.localId ? (
+          <Pressable
+            testID="queued-remove"
+            accessibilityRole="button"
+            accessibilityLabel={QUEUE_REMOVE_LABEL}
+            onPress={() => unqueueMessage(chatId, entry.localId!)}
+            style={QUEUED_TOOL}
+          >
+            <X size={18} color={colors.ink3} />
+          </Pressable>
+        ) : null}
+      </View>
+    ) : null;
   const role = entry.role ?? 'assistant';
   // spec/15 § Chat detail — only the user's turn is a bubble; the assistant's reply is plain text at full width.
   const isUser = role === 'user';
@@ -84,6 +140,7 @@ export function MessageBubble({
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+        {queuedTools}
         {/* Said in a call: the phone mark beside the message (spec/15 § Chat detail). */}
         {entry.voice && !isUser ? <CallMark /> : null}
         <MessageLongPress
@@ -125,7 +182,7 @@ export function MessageBubble({
             backgroundColor: isUser ? colors.accentTint : undefined,
             borderWidth: isUser ? 1 : 0,
             borderColor: isUser ? colors.accentSoft : undefined,
-            ...(isUser && entry.deliveryPending && !entry.queued && !hostOnline
+            ...(isUser && ((entry.deliveryPending && !entry.queued && !hostOnline) || entry.queued)
               ? { borderStyle: 'dashed' as const }
               : {}),
             paddingHorizontal: isUser ? space.lg : 0,
@@ -134,8 +191,9 @@ export function MessageBubble({
             borderBottomRightRadius: isUser ? space.xs : 0,
             flexShrink: 1,
             flexGrow: isUser ? 0 : 1,
-            opacity:
-              entry.deliveryPending && !entry.queued && !hostOnline
+            opacity: entry.queued
+              ? 0.85
+              : entry.deliveryPending && !entry.queued && !hostOnline
                 ? 0.62
                 : entry.deliveryPending || entry.upload
                   ? 0.72
@@ -184,53 +242,6 @@ export function MessageBubble({
         {entry.voice && isUser ? <CallMark /> : null}
       </View>
       {entry.localId === undefined ? <SideThreadMarkers chatId={chatId} seq={entry.seq} /> : null}
-      {/* spec/04 ## Message queueing — when a parked turn goes in, with promote (↑: stop the running turn so
-            the queue drains now) and remove (×). */}
-      {entry.queued && queuePos !== undefined ? (
-        <View
-          testID="queued-tools"
-          style={{
-            alignSelf: 'flex-end',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: space.md,
-            marginTop: 2,
-          }}
-        >
-          <Text
-            testID="queued-badge"
-            accessibilityLabel={`${chip.text}. ${chip.title}`}
-            style={{
-              color: chip.tone === 'stuck' ? colors.red : colors.ink3,
-              fontSize: textMin,
-            }}
-          >
-            {chip.text}
-          </Text>
-          {entry.localId && modelHasCapability(chatModel, 'interrupt') ? (
-            <Pressable
-              testID="queued-promote"
-              accessibilityRole="button"
-              accessibilityLabel={QUEUE_PROMOTE_LABEL}
-              onPress={() => promoteMessage(chatId, entry.localId!)}
-              hitSlop={10}
-            >
-              <Text style={{ color: colors.ink2, fontSize: textMin }}>{QUEUE_PROMOTE_LABEL}</Text>
-            </Pressable>
-          ) : null}
-          {entry.localId ? (
-            <Pressable
-              testID="queued-remove"
-              accessibilityRole="button"
-              accessibilityLabel={QUEUE_REMOVE_LABEL}
-              onPress={() => unqueueMessage(chatId, entry.localId!)}
-              hitSlop={10}
-            >
-              <X size={16} color={colors.ink3} />
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
       {/* spec/12 § Guaranteed input delivery — an outgoing turn's state: upload progress, then a retry for a
             failed delivery or the pending line. Never a silent spinner. */}
       {entry.upload && entry.localId ? (

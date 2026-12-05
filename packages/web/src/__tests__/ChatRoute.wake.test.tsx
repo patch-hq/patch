@@ -283,6 +283,9 @@ describe('ChatRoute — pending self-wake bar', () => {
       },
     }));
     renderChat();
-    expect(screen.getByTestId('queued-badge')).toHaveTextContent('Paused · out of credit');
+    expect(screen.getByTestId('queued-tools')).toHaveAttribute(
+      'aria-label',
+      'Paused · out of credit',
+    );
   });
 });

@@ -153,6 +153,7 @@ import { BackgroundTaskBar } from '../components/BackgroundTaskBar.js';
 import { StrayProcessBar } from '../components/StrayProcessBar.js';
 import { StatusPill, StatusRow } from '../components/StatusRow.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
+import { SignInCard } from '../components/SignInCard.js';
 import { ArtifactBar } from '../components/ArtifactBar.js';
 import type {
   ChatEventEntry,
@@ -175,6 +176,7 @@ import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { stripControlTokens } from '../lib/controlTokens.js';
 import {
+  QUEUE_EDIT_LABEL,
   QUEUE_PROMOTE_LABEL,
   QUEUE_REMOVE_LABEL,
   creditPause,
@@ -213,6 +215,7 @@ import {
   Mic,
   LoaderCircle,
   Pencil,
+  ArrowUp,
   SquarePen,
   Phone,
   Clock,
@@ -530,7 +533,6 @@ export function ChatRoute({
   const setActiveChat = useChatStore((s) => s.setActiveChat);
   const setGoal = useChatStore((s) => s.setGoal);
   const setReminder = useChatStore((s) => s.setReminder);
-  const patchLocalMessage = useChatStore((s) => s.patchLocalMessage);
   const clearTimeline = useChatStore((s) => s.clearTimeline);
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).
@@ -1576,23 +1578,24 @@ export function ChatRoute({
     [ws, chatId, pushError],
   );
 
+  // The queued message whose ↑ is hovered or focused: it and every one above it
+  // are what Send now would send, the rest would stay (spec/14 § Running-turn controls).
+  const [promoteHover, setPromoteHover] = useState<string | null>(null);
+
   const handlePromote = useCallback(
     (localId: string): void => {
       // spec/04 ## Message queueing § Promote: interrupt the running turn so
-      // the queue starts draining now instead of waiting for it to finish
-      // naturally. This never reorders the queue — turns already queued above
-      // this one are already scheduled to run sooner and get pushed along
-      // with it, not shoved behind it.
+      // this message and every queued message above it go in now. Messages
+      // below it stay queued, in order; nothing is reordered.
       if (ws) {
         try {
           ws.send({ type: 'chat.promote_request', chatId, localId });
-          patchLocalMessage(chatId, localId, { sentNow: true });
         } catch (err) {
           pushError(failed('promote'), undefined, (err as Error).message);
         }
       }
     },
-    [ws, chatId, pushError, patchLocalMessage],
+    [ws, chatId, pushError],
   );
 
   // spec/04 ## Message queueing § Edit — the queued message whose editor is
@@ -2373,10 +2376,15 @@ export function ChatRoute({
   const endMarks: TurnEndMark[] = [...(turnEnds ?? [])];
   if (
     lastEnd &&
-    turnEndLine(lastEnd.cause) !== null &&
+    turnEndLine(lastEnd) !== null &&
     !endMarks.some((m) => m.turnId === lastEnd.turnId)
   ) {
-    endMarks.push({ turnId: lastEnd.turnId, cause: lastEnd.cause, anchor: null });
+    endMarks.push({
+      turnId: lastEnd.turnId,
+      cause: lastEnd.cause,
+      ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
+      anchor: null,
+    });
   }
   const stopMarkerAt = new Map<number, TurnEndMark[]>();
   for (const m of endMarks) {
@@ -2403,7 +2411,7 @@ export function ChatRoute({
             key={`stop-${m.turnId}`}
             mark={m}
             onContinueTurn={
-              lastEnd?.turnId === m.turnId && turnEndOffersContinue(m.cause) && !isRunning(row)
+              lastEnd?.turnId === m.turnId && turnEndOffersContinue(m) && !isRunning(row)
                 ? handleContinueTurn
                 : undefined
             }
@@ -2413,6 +2421,13 @@ export function ChatRoute({
     });
     return found;
   };
+
+  // Place of the hovered ↑ within the queued block; null when none is hovered.
+  const promoteHoverIdx =
+    promoteHover === null
+      ? -1
+      : timeline.findIndex((e, idx) => idx >= queuedFrom && e.localId === promoteHover);
+  const promoteHoverPos = promoteHoverIdx < 0 ? null : promoteHoverIdx - queuedFrom + 1;
 
   // A page chosen before a newer attempt arrived is dropped, so the new run shows.
   const attemptSel = liveAttemptSelection(timeline, attemptSelRaw);
@@ -2601,6 +2616,10 @@ export function ChatRoute({
           // (which is the timeline tail from `queuedFrom`), so the chip renumbers
           // the moment a promote or remove reorders it.
           queuePos={entry.queued ? i - queuedFrom + 1 : undefined}
+          {...(entry.queued && promoteHoverPos !== null
+            ? { queueScope: i - queuedFrom + 1 <= promoteHoverPos ? 'send' : 'stay' }
+            : {})}
+          onPromoteHover={setPromoteHover}
           hostOnline={hostOnline}
           onPermission={handlePermission}
           onApproveAll={handleApproveAllPending}
@@ -2740,6 +2759,7 @@ export function ChatRoute({
                     {renderEntries(Math.min(windowStart, queuedFrom), queuedFrom)}
                   </>
                 )}
+                <SignInCard chatId={chatId} />
                 {showThinking ? (
                   <div
                     className="msg msg-assistant thinking"
@@ -2950,6 +2970,8 @@ const TimelineEntry = memo(function TimelineEntry({
   isJobTrigger,
   handoff,
   queuePos,
+  queueScope,
+  onPromoteHover,
   hostOnline,
   onPermission,
   onApproveAll,
@@ -2987,6 +3009,9 @@ const TimelineEntry = memo(function TimelineEntry({
   handoff?: VoiceHandoffView | undefined;
   /** 1-based place in the queued block; set only on a queued entry. */
   queuePos?: number;
+  /** While a ↑ is hovered: `send` = goes with it, `stay` = stays queued. */
+  queueScope?: 'send' | 'stay';
+  onPromoteHover?(localId: string | null): void;
   hostOnline?: boolean;
   onPermission(
     requestId: string,
@@ -3181,6 +3206,8 @@ const TimelineEntry = memo(function TimelineEntry({
         entry={entry}
         chatId={chatId}
         {...(queuePos !== undefined ? { queuePos } : {})}
+        {...(queueScope ? { queueScope } : {})}
+        {...(onPromoteHover ? { onPromoteHover } : {})}
         {...(hostOnline !== undefined ? { hostOnline } : {})}
         {...(onUnqueue ? { onUnqueue } : {})}
         {...(onPromote ? { onPromote } : {})}
@@ -3409,6 +3436,8 @@ function MessageEntry({
   entry,
   chatId,
   queuePos,
+  queueScope,
+  onPromoteHover,
   hostOnline,
   onUnqueue,
   onPromote,
@@ -3431,6 +3460,8 @@ function MessageEntry({
   chatId: string;
   /** 1-based place in the queued block; set only on a queued entry. */
   queuePos?: number;
+  queueScope?: 'send' | 'stay';
+  onPromoteHover?(localId: string | null): void;
   hostOnline?: boolean;
   onUnqueue?(localId: string): void;
   onPromote?(localId: string): void;
@@ -3621,7 +3652,7 @@ function MessageEntry({
   const readKey = `${chatId}:${entry.seq}`;
   return (
     <div
-      className={`msg msg-${entry.role}${entry.streaming ? ' streaming' : ''}${entry.queued ? ' queued' : ''}${entry.deliveryPending || entry.upload ? ' sending' : ''}${entry.deliveryFailed || entry.turnFailed ? ' delivery-failed' : ''}${entry.transcribing ? ' transcribing' : ''}${entry.voice ? ' voice' : ''}${isLongUserMessage ? ' collapsible' : ''}${collapsed ? ' collapsed' : ''}${editable && draft === null ? ' has-edit' : ''}${editAnchor ? ' msg-edit-anchor' : ''}`}
+      className={`msg msg-${entry.role}${entry.streaming ? ' streaming' : ''}${entry.queued ? ' queued' : ''}${entry.queued && queueScope ? ` scope-${queueScope}` : ''}${entry.queued && draft !== null ? ' queued-editing' : ''}${entry.deliveryPending || entry.upload ? ' sending' : ''}${entry.deliveryFailed || entry.turnFailed ? ' delivery-failed' : ''}${entry.transcribing ? ' transcribing' : ''}${entry.voice ? ' voice' : ''}${isLongUserMessage ? ' collapsible' : ''}${collapsed ? ' collapsed' : ''}${editable && draft === null ? ' has-edit' : ''}${editAnchor ? ' msg-edit-anchor' : ''}`}
       {...(settledTurn
         ? {
             onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => {
@@ -3638,6 +3669,8 @@ function MessageEntry({
       data-message-at={entry.messageAt}
       data-streaming={entry.streaming ? 'true' : undefined}
       data-queued={entry.queued ? 'true' : undefined}
+      data-paused={entry.queued && pause ? 'true' : undefined}
+      data-queue-scope={entry.queued ? queueScope : undefined}
       data-delivery-pending={entry.deliveryPending ? 'true' : undefined}
       data-waiting={entry.deliveryPending && !entry.queued && !hostOnline ? 'true' : undefined}
       data-delivery-failed={entry.deliveryFailed ? 'true' : undefined}
@@ -3832,7 +3865,7 @@ function MessageEntry({
         <MessageAttachments chatId={chatId} attachments={entry.attachments} />
       ) : null}
       {/* spec/04 ## Message queueing: a parked turn shows a chip saying when it
-          goes in (Queued / 2nd in queue, titled with the event that releases
+          goes in (Queued, titled with the event that releases
           it), a promote (↑) affordance that interrupts the running turn so
           the queue starts draining now (it does not reorder the queue), and a
           remove (×) that cancels it. The ↑ is always visible (spec/14 §
@@ -3841,32 +3874,46 @@ function MessageEntry({
           thing on a queued message that interrupts: sending never does, and
           nothing interrupts on a timer (spec/04 § Message queueing). */}
       {entry.queued ? (
-        <div className="queued-tools" data-testid="queued-tools">
-          <span
-            className="queued-badge"
-            data-testid="queued-badge"
-            title={chip.title}
-            data-paused={pause ? 'true' : undefined}
-            data-tone={chip.tone}
-          >
-            {chip.text}
-          </span>
+        <div
+          className="queued-tools"
+          data-testid="queued-tools"
+          data-tone={chip.tone}
+          role="group"
+          aria-label={chip.text}
+          title={chip.title}
+        >
           {entry.localId && onPromote ? (
             <button
               type="button"
-              className="queued-promote"
+              className="queued-icon queued-promote"
               data-testid="queued-promote"
               aria-label={QUEUE_PROMOTE_LABEL}
               title={QUEUE_PROMOTE_LABEL}
               onClick={() => onPromote(entry.localId!)}
+              onMouseEnter={() => onPromoteHover?.(entry.localId!)}
+              onMouseLeave={() => onPromoteHover?.(null)}
+              onFocus={() => onPromoteHover?.(entry.localId!)}
+              onBlur={() => onPromoteHover?.(null)}
             >
-              {QUEUE_PROMOTE_LABEL}
+              <ArrowUp size={16} aria-hidden="true" />
+            </button>
+          ) : null}
+          {isQueuedEdit && draft === null ? (
+            <button
+              type="button"
+              className="queued-icon queued-edit"
+              data-testid="queued-edit"
+              aria-label={QUEUE_EDIT_LABEL}
+              title={QUEUE_EDIT_LABEL}
+              onClick={() => setDraft(entry.content ?? '')}
+            >
+              <Pencil size={15} aria-hidden="true" />
             </button>
           ) : null}
           {entry.localId && onUnqueue ? (
             <button
               type="button"
-              className="queued-remove"
+              className="queued-icon queued-remove"
               data-testid="queued-remove"
               aria-label={QUEUE_REMOVE_LABEL}
               title={QUEUE_REMOVE_LABEL}
@@ -3979,8 +4026,7 @@ function MessageEntry({
       canRetry ||
       entry.messageAt !== undefined ||
       attemptCount > 1 ||
-      entry.midTurn === true ||
-      entry.sentNow === true ? (
+      entry.midTurn === true ? (
         <div className="msg-meta" data-testid="msg-meta">
           {canSideThread || canCopy || canRead || canRetry ? (
             <span className="msg-tools" data-testid="msg-tools">
@@ -4014,9 +4060,6 @@ function MessageEntry({
           ) : null}
           {entry.messageAt !== undefined ? (
             <span data-testid="msg-time">{formatMessageTime(entry.messageAt)}</span>
-          ) : null}
-          {entry.sentNow === true ? (
-            <span data-testid="msg-meta-interrupted">interrupted</span>
           ) : null}
           {entry.midTurn === true ? (
             <span data-testid="msg-meta-position">{midTurnPositionLabel(entry.midTurnStep)}</span>
@@ -4164,24 +4207,17 @@ function TurnStopMarker({
   mark: TurnEndMark;
   onContinueTurn: (() => void) | undefined;
 }): JSX.Element {
-  const line = turnEndLine(mark.cause);
-  // Interrupted: the next message already carried on; nothing to continue.
-  if (mark.cause === 'interrupted') {
-    return (
-      <div className="delivery-status interrupted turn-stop-marker" data-testid="turn-interrupted">
-        <span>{line}</span>
-      </div>
-    );
-  }
+  const line = turnEndLine(mark);
   // Stopped: Continue nudges with a fresh turn rather than resubmitting text
   // the agent already has in context.
   return (
-    <div className="delivery-status stopped turn-stop-marker" data-testid="turn-stopped">
-      <span>{line}</span>
+    <div className="turn-divider" data-testid="turn-stopped" role="separator">
+      <span className="lbl">{line}</span>
+      <span className="rule" />
       {onContinueTurn ? (
         <button
           type="button"
-          className="delivery-retry"
+          className="turn-divider-act"
           data-testid="turn-stopped-continue"
           onClick={() => onContinueTurn()}
         >
@@ -4204,7 +4240,7 @@ function CopyImageButton({ url, className }: { url: string; className: string })
       onClick={(e) => {
         e.stopPropagation();
         copyImageToClipboard(url).then(
-          () => useUiStore.getState().pushNotice('Image copied'),
+          () => useUiStore.getState().pushOk('Copied'),
           (err: Error) => useUiStore.getState().pushError('copy failed', undefined, err.message),
         );
       }}

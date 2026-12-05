@@ -14,24 +14,17 @@ describe('uiStore toasts', () => {
     vi.useRealTimers();
   });
 
-  it('auto-dismisses an error toast after the TTL', () => {
+  it('an error toast has no timer: it stays until dismissed', () => {
     useUiStore.getState().pushError('revoke failed: invalid body');
-    expect(useUiStore.getState().errors).toHaveLength(1);
     expect(useUiStore.getState().errors[0]!.level).toBe('error');
-    // Still present a few seconds in.
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(10 * 60_000);
     expect(useUiStore.getState().errors).toHaveLength(1);
-    // Gone after the TTL elapses.
-    vi.advanceTimersByTime(4000);
-    expect(useUiStore.getState().errors).toHaveLength(0);
   });
 
-  it('pushNotice surfaces an auto-dismissing info toast', () => {
-    useUiStore.getState().pushNotice('Device removed.');
-    expect(useUiStore.getState().errors).toHaveLength(1);
-    expect(useUiStore.getState().errors[0]!.level).toBe('info');
-    vi.advanceTimersByTime(7000);
-    expect(useUiStore.getState().errors).toHaveLength(0);
+  it('pushNotice adds an info toast and pushOk an ok toast', () => {
+    useUiStore.getState().pushNotice('Already sent');
+    useUiStore.getState().pushOk('Device removed');
+    expect(useUiStore.getState().errors.map((e) => e.level)).toEqual(['info', 'ok']);
   });
 
   it('clearToasts removes every toast immediately (navigation clear)', () => {
@@ -356,24 +349,8 @@ describe('uiStore error toast dedupe + dismiss', () => {
 
   it('pushError dedupes an identical pending error instead of stacking a duplicate', () => {
     useUiStore.getState().pushError('same message');
-    expect(useUiStore.getState().errors).toHaveLength(1);
-    vi.advanceTimersByTime(4000);
-    // Push the same message again — should dedupe (no second toast added), and
-    // schedule an additional (idempotent) removal rather than throwing.
     useUiStore.getState().pushError('same message');
     expect(useUiStore.getState().errors).toHaveLength(1);
-    vi.advanceTimersByTime(10000);
-    expect(useUiStore.getState().errors).toHaveLength(0);
-  });
-
-  it("a repeated error restarts the toast's auto-dismiss clock", () => {
-    useUiStore.getState().pushError('boom');
-    vi.advanceTimersByTime(5000);
-    useUiStore.getState().pushError('boom');
-    vi.advanceTimersByTime(1500); // 6.5s after the first push, 1.5s after the repeat
-    expect(useUiStore.getState().errors).toHaveLength(1);
-    vi.advanceTimersByTime(5000);
-    expect(useUiStore.getState().errors).toHaveLength(0);
   });
 
   it('dismissError removes a specific toast by id', () => {

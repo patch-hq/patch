@@ -18,18 +18,10 @@ const since = NOW - 5 * 60_000;
 
 describe('queueChip', () => {
   it('says when a message goes in, by the server delivery', () => {
-    expect(queueChip({ position: 1, delivery: { when: 'tool', since } }).text).toBe(
-      'Goes in after this step',
-    );
-    expect(queueChip({ position: 2, delivery: { when: 'tool', since } }).text).toBe(
-      '2nd · after this step',
-    );
-    expect(queueChip({ position: 1, delivery: { when: 'turn', since } }).text).toBe(
-      'Runs after this turn',
-    );
-    expect(queueChip({ position: 3, delivery: { when: 'turn', since } }).text).toBe(
-      '3rd · after this turn',
-    );
+    expect(queueChip({ position: 1, delivery: { when: 'tool', since } }).text).toBe('Queued');
+    expect(queueChip({ position: 2, delivery: { when: 'tool', since } }).text).toBe('Queued');
+    expect(queueChip({ position: 1, delivery: { when: 'turn', since } }).text).toBe('Queued');
+    expect(queueChip({ position: 3, delivery: { when: 'turn', since } }).text).toBe('Queued');
   });
 
   it('names what a held message waits on', () => {
@@ -41,13 +33,13 @@ describe('queueChip', () => {
     expect(held('approval').tone).toBe('held');
   });
 
-  it('reports a stuck message with how long it has waited', () => {
+  it('a stuck message reads like any waiting one: the server re-sends it, nothing is said', () => {
     const c = queueChip({ position: 1, delivery: { when: 'stuck', since }, now: NOW });
-    expect(c.text).toBe('Not sent yet · waiting 5 min');
-    expect(c.tone).toBe('stuck');
+    expect(c.text).toBe('Queued');
+    expect(c.tone).toBe('normal');
     expect(
-      queueChip({ position: 1, delivery: { when: 'stuck', since: NOW - 1000 }, now: NOW }).text,
-    ).toBe('Not sent yet · waiting 1 min');
+      queueChip({ position: 2, delivery: { when: 'stuck', since: NOW - 1000 }, now: NOW }).text,
+    ).toBe('Queued');
   });
 
   it('a hold outranks a pause, a pause outranks the delivery', () => {
@@ -60,12 +52,10 @@ describe('queueChip', () => {
     ).toBe('Paused · session limit');
   });
 
-  it('carries only the place from a server that states no delivery', () => {
-    expect(queueChip({ position: 1 }).text).toBe('Queued');
-    expect(queueChip({ position: 2 }).text).toBe('2nd in queue');
-    expect(queueChip({ position: 11 }).text).toBe('11th in queue');
-    expect(queueChip({ position: 22 }).text).toBe('22nd in queue');
-    expect(queueChip({ position: 113 }).text).toBe('113th in queue');
+  it('reads Queued whatever the place, from a server that states no delivery', () => {
+    for (const position of [1, 2, 11, 22, 113]) {
+      expect(queueChip({ position }).text).toBe('Queued');
+    }
   });
 });
 
@@ -95,16 +85,36 @@ describe('creditPause', () => {
 });
 
 describe('turnEndLine', () => {
-  it('speaks only for a turn a person ended', () => {
-    expect(turnEndLine('stopped')).toBe('You stopped this.');
-    expect(turnEndLine('interrupted')).toBe('Interrupted by your next message.');
-    for (const c of ['completed', 'failed', 'cut-off', undefined] as const) {
-      expect(turnEndLine(c)).toBeNull();
+  it('speaks for a stop by the user and nothing else', () => {
+    expect(turnEndLine({ cause: 'stopped', stoppedBy: 'user' })).toBe('Stopped');
+    expect(turnEndLine({ cause: 'stopped', stoppedBy: 'other' })).toBeNull();
+    expect(turnEndLine({ cause: 'interrupted' })).toBeNull();
+    for (const cause of ['completed', 'failed', 'cut-off'] as const) {
+      expect(turnEndLine({ cause })).toBeNull();
     }
+    expect(turnEndLine(undefined)).toBeNull();
+    expect(turnEndLine({})).toBeNull();
   });
-  it('offers Continue only after a stop', () => {
-    expect(turnEndOffersContinue('stopped')).toBe(true);
-    expect(turnEndOffersContinue('interrupted')).toBe(false);
+  it('reads a stop with no stoppedBy as the user (an older host)', () => {
+    expect(turnEndLine({ cause: 'stopped' })).toBe('Stopped');
+    expect(turnEndOffersContinue({ cause: 'stopped' })).toBe(true);
+  });
+  it('offers Continue only after a stop by the user', () => {
+    expect(turnEndOffersContinue({ cause: 'stopped', stoppedBy: 'user' })).toBe(true);
+    expect(turnEndOffersContinue({ cause: 'stopped', stoppedBy: 'other' })).toBe(false);
+    expect(turnEndOffersContinue({ cause: 'interrupted' })).toBe(false);
+    expect(turnEndOffersContinue({ cause: 'cut-off' })).toBe(false);
+  });
+  it('holds the goal only for the stop of the user', () => {
+    const idle = (lastEnd: {
+      turnId: string;
+      cause: 'stopped' | 'interrupted';
+      stoppedBy?: 'user' | 'other';
+    }) => goalPausedByStop({ state: 'idle', lastEnd });
+    expect(idle({ turnId: 't', cause: 'stopped', stoppedBy: 'user' })).toBe(true);
+    expect(idle({ turnId: 't', cause: 'stopped' })).toBe(true);
+    expect(idle({ turnId: 't', cause: 'stopped', stoppedBy: 'other' })).toBe(false);
+    expect(idle({ turnId: 't', cause: 'interrupted' })).toBe(false);
   });
 });
 
@@ -151,7 +161,7 @@ describe('sendLabel', () => {
       waitingOn: 'handoff',
       messageEffect: 'cancels',
     } as const;
-    expect(sendLabel(s, true)).toBe('Send and end hand-off');
+    expect(sendLabel(s, true)).toBe('Send and end sign-in');
     expect(sendLabel(s, false)).toBeNull();
     expect(
       sendLabel(

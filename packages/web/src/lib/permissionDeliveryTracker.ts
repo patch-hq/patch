@@ -58,8 +58,8 @@ export const PERMISSION_DELIVERY_RETRY_MS = 5_000;
  */
 export const PERMISSION_DELIVERY_WARN_AFTER_MS = 20_000;
 
-export const UNDELIVERED_MESSAGE = 'Your answer hasn’t reached the agent yet — still retrying.';
-export const DELIVERED_MESSAGE = 'Your answer reached the agent.';
+export const UNDELIVERED_MESSAGE = 'Answer not delivered';
+export const DELIVERED_MESSAGE = 'Answer delivered';
 
 interface PendingResponse {
   requestId: string;
@@ -273,7 +273,7 @@ export class PermissionDeliveryTracker {
     // Only if we raised the alarm: having been told the answer was stuck, the
     // user is owed the other half of that story. A response that was never
     // in doubt says nothing, as before.
-    if (entry.warned) useUiStore.getState().pushNotice(DELIVERED_MESSAGE);
+    if (entry.warned) useUiStore.getState().pushOk(DELIVERED_MESSAGE);
   }
 
   /** The link just came back — redeliver every still-pending response now. */

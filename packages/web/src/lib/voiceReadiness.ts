@@ -48,10 +48,11 @@ export function inviteSetup(gap: VoiceGap, feature?: VoiceFeature, hostId?: stri
   useUiStore
     .getState()
     .pushNotice(
-      gap.message,
+      'Voice needs setup',
       fix === null
         ? undefined
         : { label: 'Set up', run: () => appNavigate(`/settings/${fix.page}`) },
+      gap.message,
     );
 }
 

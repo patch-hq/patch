@@ -4,7 +4,13 @@
 // `chat.queued.delivery`, `chat.queue_refused`); web and phone read it through
 // these pure helpers and guess nothing.
 
-import type { ChatStatusInfo, LimitNext, QueueDelivery, TurnEndCause } from './events.js';
+import type {
+  ChatStatusInfo,
+  LimitNext,
+  QueueDelivery,
+  StoppedBy,
+  TurnEndCause,
+} from './events.js';
 
 type StatusLike = Pick<
   ChatStatusInfo,
@@ -12,17 +18,6 @@ type StatusLike = Pick<
 >;
 
 // ---------------------------------------------------------------- queue chips
-
-function ordinal(n: number): string {
-  // 11/12/13 take "th" despite ending 1/2/3 — and so do 111/112/113.
-  const teen = n % 100;
-  if (teen >= 11 && teen <= 13) return `${n}th`;
-  const last = n % 10;
-  if (last === 1) return `${n}st`;
-  if (last === 2) return `${n}nd`;
-  if (last === 3) return `${n}rd`;
-  return `${n}th`;
-}
 
 /** `10:40`, or `17 Dec 10:40` when not today. */
 export function formatResumeTime(at: number, now: number = Date.now()): string {
@@ -90,8 +85,8 @@ export interface QueueChip {
   text: string;
   /** Hover / screen-reader detail. */
   title: string;
-  /** `stuck` offers Send now and Remove with the warning look; `held` is quiet. */
-  tone: 'normal' | 'held' | 'stuck';
+  /** `held` is quiet. */
+  tone: 'normal' | 'held';
 }
 
 const HELD_TEXT = {
@@ -102,8 +97,8 @@ const HELD_TEXT = {
 
 /**
  * The chip on a waiting message: when the server will put it in. `position` is
- * the 1-based place in the queued block as drawn. `delivery` is the server's
- * statement; an older server sends none, and the chip then carries the place alone.
+ * the 1-based place in the queued block as drawn (order is shown by position, not
+ * words). `delivery` is the server's statement; a message that is simply waiting is `Queued`.
  */
 export function queueChip(args: {
   position: number;
@@ -111,17 +106,11 @@ export function queueChip(args: {
   pause?: CreditPause | null | undefined;
   now?: number;
 }): QueueChip {
-  const { position, delivery, pause } = args;
+  const { delivery, pause } = args;
   const now = args.now ?? Date.now();
-  const place = position > 1 ? `${ordinal(position)} · ` : '';
-  if (delivery?.when === 'stuck') {
-    const min = Math.max(1, Math.round((now - delivery.since) / 60_000));
-    return {
-      text: `Not sent yet · waiting ${min} min`,
-      title: 'This message has not gone in. It is being sent again; send it now or remove it.',
-      tone: 'stuck',
-    };
-  }
+  // `delivery.when: 'stuck'` is the server's own business: it sends the message again
+  // itself, and only a re-send that fails is said (an error toast). The chip reads as
+  // any other waiting message.
   if (delivery?.when === 'held') {
     const text = HELD_TEXT[delivery.reason ?? 'host_away'];
     return { text, title: text, tone: 'held' };
@@ -142,27 +131,28 @@ export function queueChip(args: {
   }
   if (delivery?.when === 'tool') {
     return {
-      text: position > 1 ? `${place}after this step` : 'Goes in after this step',
+      text: 'Queued',
       title: 'Goes in when the agent finishes its current tool call',
       tone: 'normal',
     };
   }
   if (delivery?.when === 'turn') {
     return {
-      text: position > 1 ? `${place}after this turn` : 'Runs after this turn',
+      text: 'Queued',
       title: 'Runs as its own turn once the current one ends',
       tone: 'normal',
     };
   }
   // Older server: no delivery statement, so only the place is known.
   return {
-    text: position > 1 ? `${ordinal(position)} in queue` : 'Queued',
+    text: 'Queued',
     title: 'Waiting to be sent',
     tone: 'normal',
   };
 }
 
 export const QUEUE_PROMOTE_LABEL = 'Send now';
+export const QUEUE_EDIT_LABEL = 'Edit';
 export const QUEUE_REMOVE_LABEL = 'Remove';
 
 /** The error toast for a queue control the server refused. */
@@ -181,20 +171,34 @@ export function queueRefusedText(
 
 // ------------------------------------------------------------- how a turn ended
 
-/**
- * The line under a turn that ended by a person's act, or null: a completed turn
- * needs none, a failure draws its own error, and a cut-off (the machine going
- * down) keeps the host's own record line with its Continue.
- */
-export function turnEndLine(cause: TurnEndCause | undefined): string | null {
-  if (cause === 'stopped') return 'You stopped this.';
-  if (cause === 'interrupted') return 'Interrupted by your next message.';
-  return null;
+/** How a turn ended, as an end travels: the cause and, on a stop, who stopped it. */
+export interface TurnEndLike {
+  cause?: TurnEndCause | undefined;
+  stoppedBy?: StoppedBy | undefined;
 }
 
-/** Whether Continue belongs on the line for `cause`: a stop can be carried on; an interruption already was. */
-export function turnEndOffersContinue(cause: TurnEndCause | undefined): boolean {
-  return cause === 'stopped';
+/**
+ * Whether the end is a stop the user pressed. A `stopped` end with no `stoppedBy`
+ * comes from an older host, which only the user could state (compat).
+ */
+export function endedByUserStop(end: TurnEndLike | null | undefined): boolean {
+  return end?.cause === 'stopped' && end.stoppedBy !== 'other';
+}
+
+/**
+ * The line under a turn the user ended with the Stop button, or null. Nothing
+ * else says anything: a completed turn needs none, a failure draws its own
+ * error, a cut-off (the machine going down) keeps the host's own record line
+ * with its Continue, and an `interrupted` turn or a stop by something other
+ * than the user (an agent, the CLI, an archive) stays where it stopped with no label.
+ */
+export function turnEndLine(end: TurnEndLike | null | undefined): string | null {
+  return endedByUserStop(end) ? 'Stopped' : null;
+}
+
+/** Whether Continue belongs on the line for `end`: only a stop the user pressed. */
+export function turnEndOffersContinue(end: TurnEndLike | null | undefined): boolean {
+  return endedByUserStop(end);
 }
 
 // ------------------------------------------------------------------- controls
@@ -236,21 +240,21 @@ export function sendLabel(
 ): string | null {
   if (!hasText) return null;
   if (status?.state === 'waiting_for_user' && status.messageEffect === 'cancels') {
-    return 'Send and end hand-off';
+    return 'Send and end sign-in';
   }
   return null;
 }
 
 /**
  * The goal is on hold because the person stopped the chat: the last turn ended
- * `stopped` and none has run since. `legacyPausedByStop` is the goal's own flag,
+ * in the user's stop and none has run since. `legacyPausedByStop` is the goal's own flag,
  * read ONLY for a host too old to state `lastEnd` (compat, not a fallback).
  */
 export function goalPausedByStop(
   status: Pick<StatusLike, 'state' | 'lastEnd'> | null | undefined,
   legacyPausedByStop?: boolean,
 ): boolean {
-  if (status?.lastEnd) return status.lastEnd.cause === 'stopped' && status.state !== 'running';
+  if (status?.lastEnd) return endedByUserStop(status.lastEnd) && status.state !== 'running';
   return legacyPausedByStop === true;
 }
 

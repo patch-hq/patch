@@ -110,6 +110,7 @@ import type {
   NativeRef,
   AdoptedChat,
   PermissionDecisionBy,
+  StoppedBy,
   TurnOutcome,
   TurnLimit,
   HostChatFacts,
@@ -1132,6 +1133,11 @@ async function* refusedRun(refusal: {
   );
 }
 
+/** `stoppedBy` on a turn-end record, when it has one. */
+function stoppedByField(by: StoppedBy | undefined): { stoppedBy?: StoppedBy } {
+  return by === undefined ? {} : { stoppedBy: by };
+}
+
 function sameQueue(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((g, i) => g === b[i]);
 }
@@ -1343,7 +1349,14 @@ import {
 import { cutAt } from './textClean.js';
 import { endAfterResult } from './endAfterResult.js';
 import { untilAborted } from './untilAborted.js';
-import { TurnControl, outcomeOfEnd, type ReleaseCause } from './turnControl.js';
+import {
+  TurnControl,
+  loggedStoppedBy,
+  outcomeOfEnd,
+  statedEndOf,
+  type ReleaseCause,
+  type StopActor,
+} from './turnControl.js';
 import { withLimitStall } from './limitStall.js';
 import { RepeatFailureGuard, type RepeatTrip } from './repeatFailureGuard.js';
 
@@ -4865,7 +4878,7 @@ export class Daemon {
     if (!meta?.subagent || meta.subagent.parentChatId !== parentChatId) return false;
     if (meta.subagent.outcome !== undefined) return false;
     if (!this.chatState.has(id)) this.chatState.hydrate([meta]);
-    await this.stopChat(id);
+    await this.stopChat(id, 'other');
     this.finishDelegate(id, 'stopped');
     return true;
   }
@@ -4901,7 +4914,7 @@ export class Daemon {
     if (!meta?.subagent || meta.subagent.outcome !== undefined) return false;
     if (this.chatState.get(id)?.subagent?.userPaused) return true;
     this.setDelegatePaused(id, true);
-    await this.stopChat(id);
+    await this.stopChat(id, 'other');
     this.emitDelegateUpdate(parentChatId, id, meta.subagent.label, 'running');
     return true;
   }
@@ -4985,7 +4998,7 @@ export class Daemon {
     await Promise.all(
       delegates.map(async (meta) => {
         if (!this.chatState.has(meta.chatId)) this.chatState.hydrate([meta]);
-        await this.stopChat(meta.chatId);
+        await this.stopChat(meta.chatId, 'other');
         this.finishDelegate(meta.chatId, 'stopped');
       }),
     );
@@ -5873,7 +5886,7 @@ export class Daemon {
    * might otherwise arm one.
    */
   private async stopAllWork(chatId: string): Promise<void> {
-    await this.stopChat(chatId);
+    await this.stopChat(chatId, 'other');
     this.wake.cancel(chatId);
     // `watch.stop` never delivers a completion (watch.ts), so killing a task
     // does not post a message that would start the chat again.
@@ -5913,7 +5926,7 @@ export class Daemon {
       for (const item of queued) {
         this.emit({ type: 'chat.dequeued', chatId, localId: item.localId, reason: 'cancelled' });
       }
-      this.stopBranch(chatId, b.branchId);
+      this.stopBranch(chatId, b.branchId, 'other');
     }
   }
 
@@ -7356,7 +7369,7 @@ export class Daemon {
     if (sentBack !== false) {
       // A turn parked on a question was not working: the message that replaced the
       // question must not wait for the agent to finish its reply to the refusal.
-      if (sentBack === 'and-stop') await this.stopChat(req.chatId, 'interrupted');
+      if (sentBack === 'and-stop') await this.stopChat(req.chatId, 'message');
       return;
     }
 
@@ -8316,7 +8329,7 @@ export class Daemon {
    */
   async promoteInput(chatId: string): Promise<void> {
     if (this.refuseUnlessCapable(chatId, 'interrupt')) return;
-    await this.stopChat(chatId, 'interrupted');
+    await this.stopChat(chatId, 'message');
   }
 
   /**
@@ -8335,7 +8348,7 @@ export class Daemon {
       message: `Stopped: the agent ran the same failing ${loop.tool} call ${loop.count} times (${loop.summary})`,
       priority: 'urgent',
     });
-    void this.stopChat(chatId).catch((err: unknown) => {
+    void this.stopChat(chatId, 'other').catch((err: unknown) => {
       this.opts.logger.error({ err, chatId }, 'stopping a repeating chat failed');
     });
   }
@@ -8371,12 +8384,14 @@ export class Daemon {
   }
 
   /**
-   * End the chat's running turn for a stated cause: `stopped` (the user's Stop;
-   * holds the goal) or `interrupted` (a newer message cuts it off; the goal
-   * stays live). The turn control releases whatever the turn was parked on and
+   * End the chat's running turn, by `by` (every caller names one): `user` (the
+   * surface's Stop button) and `other` (a manager, agent, CLI, loop-guard stop or
+   * an archive) end it `stopped`, with `stoppedBy` saying which; only the user's
+   * holds the goal. `message` (a newer message cutting it off) ends it
+   * `interrupted`. The turn control releases whatever the turn was parked on and
    * aborts it (spec/04 § Stopping).
    */
-  async stopChat(chatId: string, cause: 'stopped' | 'interrupted' = 'stopped'): Promise<void> {
+  async stopChat(chatId: string, by: StopActor): Promise<void> {
     // spec/06 § Cross-chat tools — "archiving or stopping the parent stops
     // its subagents". Unconditional, before the early return below: a parent
     // that is itself idle (nothing of its OWN to abort) can still have a
@@ -8386,8 +8401,8 @@ export class Daemon {
     const delegatesStopped = this.stopDelegatesOf(chatId);
     // Stated BEFORE the abort it makes, so whichever settling frame the aborted
     // run produces already carries it (spec/09 § A turn the user stopped).
-    const ended = this.turnControl.end(chatId, cause);
-    if (cause === 'stopped') {
+    const ended = this.turnControl.end(chatId, statedEndOf(by));
+    if (by === 'user') {
       // A bare stop holds the goal whether or not a turn is running: one
       // landing while the judge is thinking must not be followed by a resubmit.
       this.pauseGoalForStop(chatId);
@@ -8491,6 +8506,7 @@ export class Daemon {
       reason: end.cause === 'interrupted' ? 'interrupted' : 'user-stop',
       ...(end.turnId !== undefined ? { turnId: end.turnId } : {}),
       cause: end.cause,
+      ...(end.stoppedBy !== undefined ? { stoppedBy: end.stoppedBy } : {}),
     };
     this.emit(stopped);
   }
@@ -9414,8 +9430,8 @@ export class Daemon {
   }
 
   /** Stop a specific branch's running turn, or no-op if it has none. */
-  stopBranch(chatId: string, branchId: string): void {
-    this.turnControl.end(chatId, 'stopped', branchId);
+  stopBranch(chatId: string, branchId: string, by: StopActor): void {
+    this.turnControl.end(chatId, statedEndOf(by), branchId);
   }
 
   /**
@@ -9423,15 +9439,15 @@ export class Daemon {
    * the chat stops all its branches"). The active branch goes through the
    * ordinary `stopChat`; every other branch through `stopBranch`.
    */
-  async stopAllBranches(chatId: string): Promise<void> {
+  async stopAllBranches(chatId: string, by: StopActor): Promise<void> {
     // Side branches are aborted first: `stopChat` waits for the active turn to
     // wind down, and a side turn must not keep running meanwhile (or for ever,
     // if that wait throws).
     const meta = this.opts.metaStore.read(chatId);
     for (const b of meta?.branches ?? []) {
-      if (b.branchId !== meta?.activeBranchId) this.stopBranch(chatId, b.branchId);
+      if (b.branchId !== meta?.activeBranchId) this.stopBranch(chatId, b.branchId, by);
     }
-    await this.stopChat(chatId);
+    await this.stopChat(chatId, by);
   }
 
   /**
@@ -9611,7 +9627,11 @@ export class Daemon {
     try {
       this.chatLog.append(
         chatId,
-        { k: 'turn.end', outcome: outcomeOfEnd(end.cause) },
+        {
+          k: 'turn.end',
+          outcome: outcomeOfEnd(end.cause),
+          ...stoppedByField(loggedStoppedBy(end)),
+        },
         { branchId, sync: true },
         turnId,
       );
@@ -10275,7 +10295,12 @@ export class Daemon {
       const message = `The turn could not be started: ${reason}`;
       this.failPreflight(chatId, 'sdk_error', message);
       if (turnOpen) {
-        this.closeTurnInHistory(chatId, outcomeOfEnd(end.cause), { code: 'sdk_error', message });
+        this.closeTurnInHistory(
+          chatId,
+          outcomeOfEnd(end.cause),
+          { code: 'sdk_error', message },
+          loggedStoppedBy(end),
+        );
       }
       this.maybeSettleDelegate(chatId);
       // Still thrown: the pump ends here and settles whatever was queued behind
@@ -11863,7 +11888,7 @@ export class Daemon {
         // log with nothing owing it, read as Interrupted.
         this.runningTurn.delete(chatId);
         const end = this.turnControl.settle(chatId, naturalEnd);
-        this.closeTurnInHistory(chatId, outcomeOfEnd(end.cause), turnError);
+        this.closeTurnInHistory(chatId, outcomeOfEnd(end.cause), turnError, loggedStoppedBy(end));
         this.persistPendingTurn(chatId);
         if (this.opts.durableTurns) removeFinishedTurn(this.opts.durableTurns, chatId, localId);
         // However it ended, the line need not wait on it any longer; a refusal
@@ -15546,6 +15571,7 @@ export class Daemon {
     chatId: string,
     outcome: TurnOutcome,
     error: { code: ChatErrorCode; message: string } | undefined,
+    stoppedBy?: StoppedBy,
   ): void {
     this.closeToolRun(chatId);
     this.historyFailures.delete(chatId);
@@ -15558,6 +15584,7 @@ export class Daemon {
         {
           k: 'turn.end',
           outcome,
+          ...stoppedByField(stoppedBy),
           ...(error !== undefined ? { error } : {}),
           ...(usage !== undefined ? { usage } : {}),
         },
@@ -15637,7 +15664,7 @@ export class Daemon {
     this.opts.logger.error({ chatId, err: err.message }, 'history log append failed');
     if (this.turnControl.isRunning(chatId) && !this.historyFailures.has(chatId)) {
       this.historyFailures.set(chatId, err);
-      this.turnControl.end(chatId, 'failed');
+      this.turnControl.end(chatId, { cause: 'failed' });
     }
   }
 
@@ -16583,7 +16610,13 @@ export class Daemon {
       turns: this.chatLog.openTurns(chatId),
       requests,
       lastEnd:
-        lastEnd?.turnId !== undefined ? { turnId: lastEnd.turnId, cause: lastEnd.cause } : null,
+        lastEnd?.turnId !== undefined
+          ? {
+              turnId: lastEnd.turnId,
+              cause: lastEnd.cause,
+              ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
+            }
+          : null,
       pending: this.owed.isSending(chatId) ? 1 : 0,
       owed: park
         ? {

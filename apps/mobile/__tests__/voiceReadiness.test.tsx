@@ -53,9 +53,10 @@ describe('voice readiness on the phone', () => {
     seed(DEFAULT_VOICE_CONFIG);
     expect(ensureVoiceReady({ feature: 'spoken-alert' })).toBe(false);
     const [toast] = useUiStore.getState().errors;
-    expect(toast?.message).toBe('Spoken alerts need a speech voice on the Mac.');
-    expect(toast?.invitation?.action?.label).toBe('Set up');
-    toast?.invitation?.action?.run();
+    expect(toast?.message).toBe('Voice needs setup');
+    expect(toast?.detail).toBe('Spoken alerts need a speech voice on the Mac.');
+    expect(toast?.action?.label).toBe('Set up');
+    toast?.action?.run();
     expect(push).toHaveBeenCalledWith('/settings/hosts');
   });
 
@@ -78,7 +79,8 @@ describe('voice readiness on the phone', () => {
       chats: { ...s.chats, c1: { ...(s.chats['c1'] ?? {}), hostId: 'mac' } as never },
     }));
     expect(ensureVoiceReady({ feature: 'call', surface: 'call' }, 'mac')).toBe(false);
-    expect(useUiStore.getState().errors[0]?.message).toMatch(
+    expect(useUiStore.getState().errors[0]?.message).toBe('Voice needs setup');
+    expect(useUiStore.getState().errors[0]?.detail).toMatch(
       /^Calls need an? (Gemini|OpenAI) key\.$/,
     );
   });
@@ -96,7 +98,7 @@ describe('voice readiness on the phone', () => {
       chats: { ...s.chats, c1: { ...(s.chats['c1'] ?? {}), hostId: 'mac' } as never },
     }));
     expect(ensureDictationReady('c1')).toBe(false);
-    expect(useUiStore.getState().errors[0]?.message).toBe('Dictation needs a Deepgram key.');
+    expect(useUiStore.getState().errors[0]?.detail).toBe('Dictation needs a Deepgram key.');
   });
 
   it('nothing known yet is not a gap', () => {

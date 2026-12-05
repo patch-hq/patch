@@ -47,9 +47,8 @@ export function sendFileEditorEvent(ws: PatchWs | null, chatId: string, ev: File
       // reconnect (spec/12 § Host-offline UX), so say that, not "Saved".
       const hostId = useChatStore.getState().chats[chatId]?.hostId ?? '';
       const online = usePresenceStore.getState().hosts[hostId]?.online ?? true;
-      pushNotice(
-        online ? `Saved ${ev.path}` : `Host offline — ${ev.path} will save when it reconnects`,
-      );
+      if (online) useUiStore.getState().pushOk('Saved', ev.path);
+      else pushNotice('Will save when the host is back', undefined, ev.path);
     }
   } catch (e) {
     pushError(failed('send'), undefined, (e as Error).message);

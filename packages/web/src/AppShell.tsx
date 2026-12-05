@@ -278,10 +278,10 @@ export function AppShell(): JSX.Element {
       .catch((e: Error) => pushError(`failed to load settings: ${e.message}`));
   }, [pushError]);
 
-  // Clear transient toasts on route change so a stale error does not persist
-  // across navigations until manually dismissed. Toasts also auto-expire on a timer (uiStore) as a backstop.
+  // Info and ok toasts do not follow the person to another view; an error stays
+  // until it is dismissed (spec/14 § Toasts).
   useEffect(() => {
-    useUiStore.getState().clearToasts();
+    useUiStore.getState().clearTransientToasts();
     // Zen is one open chat: landing anywhere else (a notification, a link)
     // leaves it rather than stranding a page with no navigation.
     if (!/^\/chats\/(?!new$)[^/]+$/.test(location.pathname)) {
@@ -613,7 +613,7 @@ export function AppShell(): JSX.Element {
       onCaptureScreen: () => {
         const ui = useUiStore.getState();
         captureScreenForAgents(location.pathname)
-          .then(() => ui.pushNotice('Screen captured for agents'))
+          .then(() => ui.pushOk('Screen captured'))
           .catch((err: unknown) =>
             ui.pushError('Could not capture this screen', undefined, (err as Error).message),
           );

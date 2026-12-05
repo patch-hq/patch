@@ -121,6 +121,9 @@ for (const [name, viewport] of [
       await expect(card).toBeInViewport({ ratio: 1 });
       await expect(page.getByTestId('browser-mini-line')).toHaveText('Sign in to Example');
       await expect(page.getByTestId('browser-drive-chip')).toHaveText('Needs you');
+      // The sign-in card in the transcript is the prompt; the bar does not repeat it.
+      await expect(page.getByTestId('signin-card')).toBeVisible();
+      await expect(page.getByTestId('browser-watch-bar')).toHaveCount(0);
       await expect.poll(() => drawn(page, 'browser-handoff-preview')).toBe(true);
       const box = (await card.boundingBox())!;
       // Small: under half the window, so the chat stays usable behind it. On a phone the card

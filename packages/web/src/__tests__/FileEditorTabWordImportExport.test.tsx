@@ -148,7 +148,7 @@ describe('FilesPage — Word import (opening a .docx)', () => {
     render(withQuery(<FileEditorTab chatId="c1" path="report.md" tabId="t1" focused ws={null} />));
 
     await waitFor(() =>
-      expect(useUiStore.getState().errors.some((e) => e.message.includes('Tracked changes'))).toBe(
+      expect(useUiStore.getState().errors.some((e) => e.detail?.includes('Tracked changes'))).toBe(
         true,
       ),
     );

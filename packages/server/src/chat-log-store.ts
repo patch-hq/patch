@@ -56,6 +56,7 @@ import {
   type BranchEntry,
   type ForkPoint,
   type NativeRef,
+  type StoppedBy,
   type TrackBranch,
   type WireEvent,
 } from '@patch/wire';
@@ -616,7 +617,12 @@ export class ChatLogStore {
     entries: WireEvent[];
     more: boolean;
     through: number;
-    turnEnds: Array<{ turnId: string; cause: 'stopped' | 'interrupted'; seq: number }>;
+    turnEnds: Array<{
+      turnId: string;
+      cause: 'stopped' | 'interrupted';
+      stoppedBy?: StoppedBy;
+      seq: number;
+    }>;
   } {
     const all = this.entries(chatId, -1, at.track);
     const through = this.highWater(chatId);
@@ -668,7 +674,12 @@ export class ChatLogStore {
     chatId: string,
     entries: WireEvent[],
     track?: TrackAsk,
-  ): Array<{ turnId: string; cause: 'stopped' | 'interrupted'; seq: number }> {
+  ): Array<{
+    turnId: string;
+    cause: 'stopped' | 'interrupted';
+    stoppedBy?: StoppedBy;
+    seq: number;
+  }> {
     const seqs = entries
       .map((e) => (e as { seq?: unknown }).seq)
       .filter((n): n is number => typeof n === 'number');
@@ -676,14 +687,24 @@ export class ChatLogStore {
     const lo = Math.min(...seqs);
     const hi = Math.max(...seqs);
     const inTrack = this.trackTest(track);
-    const out: Array<{ turnId: string; cause: 'stopped' | 'interrupted'; seq: number }> = [];
+    const out: Array<{
+      turnId: string;
+      cause: 'stopped' | 'interrupted';
+      stoppedBy?: StoppedBy;
+      seq: number;
+    }> = [];
     for (const t of this.turns(chatId)) {
       const end = t.ended;
       if (end === undefined) continue;
       if (end.outcome !== 'stopped' && end.outcome !== 'interrupted') continue;
       if (end.seq < lo || end.seq > hi) continue;
       if (!inTrack(end.seq, this.entryBranches.get(chatId)?.get(end.seq))) continue;
-      out.push({ turnId: t.turnId, cause: end.outcome, seq: end.seq });
+      out.push({
+        turnId: t.turnId,
+        cause: end.outcome,
+        ...(end.stoppedBy !== undefined ? { stoppedBy: end.stoppedBy } : {}),
+        seq: end.seq,
+      });
     }
     return out;
   }
