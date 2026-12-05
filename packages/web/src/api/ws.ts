@@ -20,11 +20,11 @@ import {
   RESTART_WINDOW_MS,
   decodeCompat,
   parseHostWasOfflineLine,
-  restartingVersion,
-  type WireEvent,
   errorCopy,
   providerDescriptor,
   providerForBackendId,
+  restartingVersion,
+  type WireEvent,
 } from '@patch/wire';
 import { loadCredential, decodeSurfaceClaims } from '../lib/credential.js';
 import { useChatStore } from '../stores/chatStore.js';

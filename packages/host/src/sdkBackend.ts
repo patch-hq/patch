@@ -376,8 +376,12 @@ export interface VoiceTurnBackend {
 
 /** One round of a voice call's text model run through Claude Code. */
 export interface VoiceTurnOptions {
-  /** The conversation so far, as the one prompt this round answers. */
-  prompt: string;
+  /**
+   * The conversation so far, as the one user message this round answers, one
+   * content block per part: a round that starts with the last round's parts
+   * is read back from the prompt cache.
+   */
+  parts: string[];
   systemPrompt: string;
   model: string;
   effort: EffortLevel;
@@ -2939,7 +2943,7 @@ async function* realVoiceTurn(opts: VoiceTurnOptions): AsyncGenerator<VoiceTurnE
   const { ListToolsRequestSchema, CallToolRequestSchema } =
     await import('@modelcontextprotocol/sdk/types.js');
   const runOpts: SdkRunOptions = {
-    prompt: opts.prompt,
+    prompt: opts.parts.join('\n'),
     inferenceProfile: 'classifier',
     cwd: opts.cwd,
     abortController: opts.abortController,
@@ -2966,8 +2970,18 @@ async function* realVoiceTurn(opts: VoiceTurnOptions): AsyncGenerator<VoiceTurnE
   const onAbort = (): void => stop.abort();
   if (opts.abortController.signal.aborted) stop.abort();
   else opts.abortController.signal.addEventListener('abort', onAbort, { once: true });
+  const message: SDKUserMessage = {
+    type: 'user',
+    message: {
+      role: 'user',
+      content: opts.parts.map((text) => ({ type: 'text' as const, text })),
+    },
+    parent_tool_use_id: null,
+  };
   const q = query({
-    prompt: opts.prompt,
+    prompt: (async function* () {
+      yield message;
+    })(),
     options: {
       cwd: opts.cwd,
       abortController: stop,

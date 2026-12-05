@@ -28,8 +28,17 @@ export interface ClaudeSubscriptionModelOptions {
   cwd: string;
 }
 
-/** The conversation as the one prompt a round answers: Claude Code takes a prompt, not a message list. */
-export function conversationPrompt(messages: ChatMessage[]): { system: string; prompt: string } {
+/** What every round is told after the call's own instructions: kept in the system prompt so it never moves. */
+export const REPLY_AS_YOU =
+  'Below is the conversation so far, one part per line. Reply as "You", to the latest message. Say only your next words, with no "You:" label.';
+
+/**
+ * The conversation as the one user message a round answers (Claude Code takes
+ * a prompt, not a message list), one part per line. Each round's parts start
+ * with the last round's, unchanged, so the provider's prompt cache reads them
+ * back rather than reading the whole conversation again.
+ */
+export function conversationPrompt(messages: ChatMessage[]): { system: string; parts: string[] } {
   const system: string[] = [];
   const lines: string[] = [];
   for (const m of messages) {
@@ -44,14 +53,8 @@ export function conversationPrompt(messages: ChatMessage[]): { system: string; p
     }
   }
   return {
-    system: system.join('\n\n'),
-    prompt: [
-      'The conversation so far:',
-      '',
-      ...lines,
-      '',
-      'Reply as "You", to the latest message. Say only your next words, with no "You:" label.',
-    ].join('\n'),
+    system: [...system, REPLY_AS_YOU].join('\n\n'),
+    parts: lines.length > 0 ? lines : ['(The call has just started.)'],
   };
 }
 
@@ -92,7 +95,7 @@ const NO_ACCOUNT =
 export function claudeSubscriptionModel(opts: ClaudeSubscriptionModelOptions): CascadeModel {
   return {
     async *stream(req) {
-      const { system, prompt } = conversationPrompt(req.messages);
+      const { system, parts } = conversationPrompt(req.messages);
       const relay = new Relay<ModelEvent>();
       let spoke = false;
       const run = opts
@@ -104,7 +107,7 @@ export function claudeSubscriptionModel(opts: ClaudeSubscriptionModelOptions): C
             req.signal.addEventListener('abort', onAbort, { once: true });
             try {
               for await (const ev of opts.backend.voiceTurn({
-                prompt,
+                parts,
                 systemPrompt: system,
                 model: opts.model,
                 effort: 'low',
