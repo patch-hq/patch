@@ -132,7 +132,7 @@ describe('e2e document editor over the real server↔host path', () => {
     // No surface-facing "suggest" op exists — only the agent's MCP tool
     // creates one. Exercise accept_all against a suggestion seeded directly
     // through the host, the same shape `patch_doc_suggest` lands.
-    const suggested = h.daemon.suggestDoc(chatId, 'notes.md', 'one', 'ONE');
+    const suggested = h.daemon.docs.suggest(chatId, 'notes.md', 'one', 'ONE');
     expect(suggested.ok).toBe(true);
 
     const accepted = await docAction(h, jwt, chatId, 'notes.md', { op: 'accept_all' });
@@ -145,8 +145,8 @@ describe('e2e document editor over the real server↔host path', () => {
     const jwt = await h.mintSurface('doc-5');
     writeFileSync(join(h.folder, 'notes.md'), 'ignored\n');
     const chatId = await spawnChat(h, jwt, h.folder);
-    h.daemon.writeFile(chatId, 'notes.md', 'v1\n');
-    h.daemon.writeFile(chatId, 'notes.md', 'v2\n');
+    h.daemon.files.write(chatId, 'notes.md', 'v1\n');
+    h.daemon.files.write(chatId, 'notes.md', 'v2\n');
 
     const before = await getDoc(h, jwt, chatId, 'notes.md');
     const v1Id = (before.json() as { versions: Array<{ id: string }> }).versions[0]!.id;

@@ -53,7 +53,7 @@ describe('file browser — create', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    const out = daemon.fileOp({ chatId, op: 'create', path: 'notes.md' });
+    const out = daemon.files.fileOp({ chatId, op: 'create', path: 'notes.md' });
 
     expect(out).toEqual({ ok: true, path: 'notes.md' });
     expect(readFileSync(join(folder, 'notes.md'), 'utf8')).toBe('');
@@ -64,7 +64,7 @@ describe('file browser — create', () => {
     const chatId = await daemon.spawnChat({ folder });
     mkdirSync(join(folder, 'src'));
 
-    expect(daemon.fileOp({ chatId, op: 'create', path: 'src/a.ts' })).toEqual({
+    expect(daemon.files.fileOp({ chatId, op: 'create', path: 'src/a.ts' })).toEqual({
       ok: true,
       path: 'src/a.ts',
     });
@@ -75,7 +75,7 @@ describe('file browser — create', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'a.ts'), 'KEEP ME');
 
-    const out = daemon.fileOp({ chatId, op: 'create', path: 'a.ts' });
+    const out = daemon.files.fileOp({ chatId, op: 'create', path: 'a.ts' });
 
     expect(out.ok).toBe(false);
     expect(out).toMatchObject({ code: 'exists' });
@@ -86,7 +86,7 @@ describe('file browser — create', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    const out = daemon.fileOp({ chatId, op: 'create', path: 'scr/a.ts' });
+    const out = daemon.files.fileOp({ chatId, op: 'create', path: 'scr/a.ts' });
 
     expect(out).toMatchObject({ ok: false, code: 'not_found' });
     expect(existsSync(join(folder, 'scr'))).toBe(false);
@@ -96,12 +96,12 @@ describe('file browser — create', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    expect(daemon.fileOp({ chatId, op: 'create_dir', path: 'src' })).toEqual({
+    expect(daemon.files.fileOp({ chatId, op: 'create_dir', path: 'src' })).toEqual({
       ok: true,
       path: 'src',
     });
     expect(existsSync(join(folder, 'src'))).toBe(true);
-    expect(daemon.fileOp({ chatId, op: 'create_dir', path: 'a/b/c' })).toMatchObject({
+    expect(daemon.files.fileOp({ chatId, op: 'create_dir', path: 'a/b/c' })).toMatchObject({
       ok: false,
       code: 'not_found',
     });
@@ -113,7 +113,7 @@ describe('file browser — create', () => {
     const chatId = await daemon.spawnChat({ folder });
     mkdirSync(join(folder, 'src'));
 
-    expect(daemon.fileOp({ chatId, op: 'create_dir', path: 'src' })).toMatchObject({
+    expect(daemon.files.fileOp({ chatId, op: 'create_dir', path: 'src' })).toMatchObject({
       ok: false,
       code: 'exists',
     });
@@ -126,7 +126,7 @@ describe('file browser — delete', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'a.ts'), 'x');
 
-    expect(daemon.fileOp({ chatId, op: 'delete', path: 'a.ts' })).toEqual({
+    expect(daemon.files.fileOp({ chatId, op: 'delete', path: 'a.ts' })).toEqual({
       ok: true,
       path: 'a.ts',
     });
@@ -138,7 +138,9 @@ describe('file browser — delete', () => {
     const chatId = await daemon.spawnChat({ folder });
     mkdirSync(join(folder, 'empty'));
 
-    expect(daemon.fileOp({ chatId, op: 'delete', path: 'empty' })).toMatchObject({ ok: true });
+    expect(daemon.files.fileOp({ chatId, op: 'delete', path: 'empty' })).toMatchObject({
+      ok: true,
+    });
     expect(existsSync(join(folder, 'empty'))).toBe(false);
   });
 
@@ -148,7 +150,7 @@ describe('file browser — delete', () => {
     mkdirSync(join(folder, 'src'));
     writeFileSync(join(folder, 'src', 'a.ts'), 'IMPORTANT');
 
-    const out = daemon.fileOp({ chatId, op: 'delete', path: 'src' });
+    const out = daemon.files.fileOp({ chatId, op: 'delete', path: 'src' });
 
     expect(out).toMatchObject({ ok: false, code: 'not_empty' });
     expect(readFileSync(join(folder, 'src', 'a.ts'), 'utf8')).toBe('IMPORTANT');
@@ -158,7 +160,7 @@ describe('file browser — delete', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    expect(daemon.fileOp({ chatId, op: 'delete', path: 'gone.ts' })).toMatchObject({
+    expect(daemon.files.fileOp({ chatId, op: 'delete', path: 'gone.ts' })).toMatchObject({
       ok: false,
       code: 'not_found',
     });
@@ -171,7 +173,7 @@ describe('file browser — rename', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
-    expect(daemon.fileOp({ chatId, op: 'rename', path: 'a.ts', to: 'b.ts' })).toEqual({
+    expect(daemon.files.fileOp({ chatId, op: 'rename', path: 'a.ts', to: 'b.ts' })).toEqual({
       ok: true,
       path: 'b.ts',
     });
@@ -185,7 +187,9 @@ describe('file browser — rename', () => {
     mkdirSync(join(folder, 'src'));
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
-    expect(daemon.fileOp({ chatId, op: 'rename', path: 'a.ts', to: 'src/a.ts' })).toMatchObject({
+    expect(
+      daemon.files.fileOp({ chatId, op: 'rename', path: 'a.ts', to: 'src/a.ts' }),
+    ).toMatchObject({
       ok: true,
       path: 'src/a.ts',
     });
@@ -198,7 +202,7 @@ describe('file browser — rename', () => {
     mkdirSync(join(folder, 'old'));
     writeFileSync(join(folder, 'old', 'a.ts'), 'BYTES');
 
-    expect(daemon.fileOp({ chatId, op: 'rename', path: 'old', to: 'new' })).toMatchObject({
+    expect(daemon.files.fileOp({ chatId, op: 'rename', path: 'old', to: 'new' })).toMatchObject({
       ok: true,
     });
     expect(readFileSync(join(folder, 'new', 'a.ts'), 'utf8')).toBe('BYTES');
@@ -210,7 +214,7 @@ describe('file browser — rename', () => {
     writeFileSync(join(folder, 'a.ts'), 'SOURCE');
     writeFileSync(join(folder, 'b.ts'), 'DESTINATION');
 
-    const out = daemon.fileOp({ chatId, op: 'rename', path: 'a.ts', to: 'b.ts' });
+    const out = daemon.files.fileOp({ chatId, op: 'rename', path: 'a.ts', to: 'b.ts' });
 
     expect(out).toMatchObject({ ok: false, code: 'exists' });
     expect(readFileSync(join(folder, 'a.ts'), 'utf8')).toBe('SOURCE');
@@ -222,7 +226,9 @@ describe('file browser — rename', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
-    expect(daemon.fileOp({ chatId, op: 'rename', path: 'a.ts', to: 'scr/a.ts' })).toMatchObject({
+    expect(
+      daemon.files.fileOp({ chatId, op: 'rename', path: 'a.ts', to: 'scr/a.ts' }),
+    ).toMatchObject({
       ok: false,
       code: 'not_found',
     });
@@ -234,7 +240,7 @@ describe('file browser — rename', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
-    expect(daemon.fileOp({ chatId, op: 'rename', path: 'a.ts' })).toMatchObject({
+    expect(daemon.files.fileOp({ chatId, op: 'rename', path: 'a.ts' })).toMatchObject({
       ok: false,
       code: 'missing_target',
     });
@@ -249,7 +255,7 @@ describe('file browser — the escape guard', () => {
     writeFileSync(outside, 'OUTSIDE');
 
     for (const op of ['create', 'create_dir', 'delete'] as const) {
-      expect(daemon.fileOp({ chatId, op, path: '../patch-fop-outside.txt' })).toMatchObject({
+      expect(daemon.files.fileOp({ chatId, op, path: '../patch-fop-outside.txt' })).toMatchObject({
         ok: false,
         code: 'path_escape',
       });
@@ -261,7 +267,7 @@ describe('file browser — the escape guard', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    expect(daemon.fileOp({ chatId, op: 'delete', path: '/etc/hosts' })).toMatchObject({
+    expect(daemon.files.fileOp({ chatId, op: 'delete', path: '/etc/hosts' })).toMatchObject({
       ok: false,
       code: 'path_escape',
     });
@@ -273,7 +279,7 @@ describe('file browser — the escape guard', () => {
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
     expect(
-      daemon.fileOp({ chatId, op: 'rename', path: 'a.ts', to: '../escaped.ts' }),
+      daemon.files.fileOp({ chatId, op: 'rename', path: 'a.ts', to: '../escaped.ts' }),
     ).toMatchObject({ ok: false, code: 'path_escape' });
     expect(readFileSync(join(folder, 'a.ts'), 'utf8')).toBe('BYTES');
   });
@@ -282,7 +288,7 @@ describe('file browser — the escape guard', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    expect(daemon.fileOp({ chatId, op: 'delete', path: '.' })).toMatchObject({
+    expect(daemon.files.fileOp({ chatId, op: 'delete', path: '.' })).toMatchObject({
       ok: false,
       code: 'path_escape',
     });
@@ -295,7 +301,7 @@ describe('file browser — the escape guard', () => {
     writeFileSync(join(outsideDir, 'secret.txt'), 'SECRET');
     symlinkSync(outsideDir, join(folder, 'link'));
 
-    const out = daemon.fileOp({ chatId, op: 'delete', path: 'link/secret.txt' });
+    const out = daemon.files.fileOp({ chatId, op: 'delete', path: 'link/secret.txt' });
 
     expect(out).toMatchObject({ ok: false, code: 'path_escape' });
     expect(readFileSync(join(outsideDir, 'secret.txt'), 'utf8')).toBe('SECRET');
@@ -304,7 +310,7 @@ describe('file browser — the escape guard', () => {
   it('refuses an unknown chat', () => {
     const { daemon } = setup();
 
-    expect(daemon.fileOp({ chatId: 'nope', op: 'delete', path: 'a.ts' })).toMatchObject({
+    expect(daemon.files.fileOp({ chatId: 'nope', op: 'delete', path: 'a.ts' })).toMatchObject({
       ok: false,
       code: 'chat_not_found',
     });
@@ -384,7 +390,7 @@ describe('patch.file_changed broadcast', () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.fileOp({ chatId, op: 'create', path: 'notes.md' });
+    daemon.files.fileOp({ chatId, op: 'create', path: 'notes.md' });
 
     expect(fileChanged(events)).toEqual([{ type: 'patch.file_changed', chatId, path: 'notes.md' }]);
   });
@@ -394,7 +400,7 @@ describe('patch.file_changed broadcast', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'old.ts'), 'x');
 
-    daemon.fileOp({ chatId, op: 'rename', path: 'old.ts', to: 'new.ts' });
+    daemon.files.fileOp({ chatId, op: 'rename', path: 'old.ts', to: 'new.ts' });
 
     expect(fileChanged(events)).toEqual([{ type: 'patch.file_changed', chatId, path: 'new.ts' }]);
   });
@@ -405,7 +411,7 @@ describe('patch.file_changed broadcast', () => {
     mkdirSync(join(folder, 'src'));
     writeFileSync(join(folder, 'src', 'a.ts'), 'IMPORTANT');
 
-    daemon.fileOp({ chatId, op: 'delete', path: 'src' });
+    daemon.files.fileOp({ chatId, op: 'delete', path: 'src' });
 
     expect(fileChanged(events)).toEqual([]);
   });

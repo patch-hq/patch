@@ -74,7 +74,7 @@ describe('G3 file.write — host enforcement', () => {
     symlinkSync(outside, join(folder, 'link'));
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.writeFile(chatId, 'link/pwned.txt', 'x');
+    daemon.files.write(chatId, 'link/pwned.txt', 'x');
 
     expect(existsSync(join(outside, 'pwned.txt'))).toBe(false);
     expect(errors(events).map((e) => e.error.code)).toContain('file_write_rejected');
@@ -86,7 +86,7 @@ describe('G3 file.write — host enforcement', () => {
     symlinkSync(join(outside, 'new.txt'), join(folder, 'dangling.txt'));
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.writeFile(chatId, 'dangling.txt', 'x');
+    daemon.files.write(chatId, 'dangling.txt', 'x');
 
     expect(existsSync(join(outside, 'new.txt'))).toBe(false);
     expect(errors(events).map((e) => e.error.code)).toContain('file_write_rejected');
@@ -98,7 +98,7 @@ describe('G3 file.write — host enforcement', () => {
     // chat is idle after spawn
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
 
-    daemon.writeFile(chatId, 'notes.txt', 'hello from editor');
+    daemon.files.write(chatId, 'notes.txt', 'hello from editor');
 
     const onDisk = readFileSync(join(folder, 'notes.txt'), 'utf8');
     expect(onDisk).toBe('hello from editor');
@@ -111,7 +111,7 @@ describe('G3 file.write — host enforcement', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'a.ts'), 'export const a = 1;\n');
 
-    daemon.writeFile(chatId, 'a.ts', 'export const a = 2;\n');
+    daemon.files.write(chatId, 'a.ts', 'export const a = 2;\n');
 
     expect(readFileSync(join(folder, 'a.ts'), 'utf8')).toBe('export const a = 2;\n');
   });
@@ -122,7 +122,7 @@ describe('G3 file.write — host enforcement', () => {
     writeFileSync(join(folder, 'a.ts'), 'ORIGINAL\n');
     daemon.chatState.setActivity(chatId, 'running');
 
-    daemon.writeFile(chatId, 'a.ts', 'TWEAKED\n');
+    daemon.files.write(chatId, 'a.ts', 'TWEAKED\n');
 
     expect(readFileSync(join(folder, 'a.ts'), 'utf8')).toBe('TWEAKED\n');
     expect(errors(events)).toHaveLength(0);
@@ -133,7 +133,7 @@ describe('G3 file.write — host enforcement', () => {
     const chatId = await daemon.spawnChat({ folder });
     daemon.chatState.setActivity(chatId, 'awaiting-permission');
 
-    daemon.writeFile(chatId, 'x.txt', 'saved anyway');
+    daemon.files.write(chatId, 'x.txt', 'saved anyway');
 
     expect(readFileSync(join(folder, 'x.txt'), 'utf8')).toBe('saved anyway');
     expect(errors(events)).toHaveLength(0);
@@ -145,7 +145,7 @@ describe('G3 file.write — host enforcement', () => {
 
     for (const activity of ['idle', 'running', 'awaiting-permission', 'errored'] as const) {
       daemon.chatState.setActivity(chatId, activity);
-      daemon.writeFile(chatId, 'r.txt', `written while ${activity}`);
+      daemon.files.write(chatId, 'r.txt', `written while ${activity}`);
       expect(readFileSync(join(folder, 'r.txt'), 'utf8')).toBe(`written while ${activity}`);
     }
     expect(errors(events)).toHaveLength(0);
@@ -161,7 +161,7 @@ describe('G3 file.write — host enforcement', () => {
     // landing mid-write would see a prefix. The rename-based commit means the
     // path only ever resolves to the whole old file or the whole new one.
     const big = 'x'.repeat(200_000);
-    daemon.writeFile(chatId, 'big.txt', big);
+    daemon.files.write(chatId, 'big.txt', big);
 
     expect(readFileSync(join(folder, 'big.txt'), 'utf8')).toBe(big);
     // The temp file used for the atomic rename is not left behind.
@@ -177,7 +177,7 @@ describe('G3 file.write — host enforcement', () => {
     // to a WRONG nested path (e.g. <folder>/private/tmp/.../sample.txt) and
     // never touching the intended file. The fix: reject absolute paths loudly.
     const abs = join(folder, 'sample.txt');
-    daemon.writeFile(chatId, abs, 'EDITED\n');
+    daemon.files.write(chatId, abs, 'EDITED\n');
 
     // No file written at the intended absolute path (the write was rejected,
     // not silently committed elsewhere).
@@ -193,7 +193,7 @@ describe('G3 file.write — host enforcement', () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.writeFile(chatId, '../escape.txt', 'pwned');
+    daemon.files.write(chatId, '../escape.txt', 'pwned');
 
     expect(existsSync(join(folder, '..', 'escape.txt'))).toBe(false);
     expect(errors(events).at(-1)?.error.code).toBe('file_write_rejected');
@@ -201,7 +201,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('emits chat.error for an unknown chat id', () => {
     const { daemon, events } = setup();
-    daemon.writeFile('does-not-exist', 'x.txt', 'y');
+    daemon.files.write('does-not-exist', 'x.txt', 'y');
     expect(errors(events).at(-1)?.error.code).toBe('chat_not_found');
   });
 
@@ -212,7 +212,7 @@ describe('G3 file.write — host enforcement', () => {
     // (ENOTDIR: can't create a directory where a file already exists).
     writeFileSync(join(folder, 'blocker'), 'im-a-file');
 
-    daemon.writeFile(chatId, 'blocker/nested/target.txt', 'content');
+    daemon.files.write(chatId, 'blocker/nested/target.txt', 'content');
 
     const errs = errors(events);
     expect(errs.at(-1)?.error.code).toBe('file_write_rejected');
@@ -227,7 +227,7 @@ describe('G3 file.write — host enforcement', () => {
       const { daemon, events, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
 
-      daemon.writeFile(chatId, 'notes.txt', 'hello');
+      daemon.files.write(chatId, 'notes.txt', 'hello');
 
       expect(fileChanged(events)).toEqual([
         { type: 'patch.file_changed', chatId, path: 'notes.txt' },
@@ -239,9 +239,9 @@ describe('G3 file.write — host enforcement', () => {
       const chatId = await daemon.spawnChat({ folder });
       writeFileSync(join(folder, 'blocker'), 'im-a-file');
 
-      daemon.writeFile('does-not-exist', 'x.txt', 'y');
-      daemon.writeFile(chatId, '../escape.txt', 'pwned');
-      daemon.writeFile(chatId, 'blocker/nested/target.txt', 'content');
+      daemon.files.write('does-not-exist', 'x.txt', 'y');
+      daemon.files.write(chatId, '../escape.txt', 'pwned');
+      daemon.files.write(chatId, 'blocker/nested/target.txt', 'content');
 
       expect(fileChanged(events)).toEqual([]);
     });

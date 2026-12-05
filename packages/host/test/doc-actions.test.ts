@@ -61,7 +61,7 @@ describe('document editor — modes (spec/14 § Document editor)', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Notes\n');
 
-    const view = daemon.getDocView(chatId, 'notes.md');
+    const view = daemon.docs.view(chatId, 'notes.md');
     expect(view).toEqual({ ok: true, value: expect.objectContaining({ mode: 'change' }) });
   });
 
@@ -70,29 +70,29 @@ describe('document editor — modes (spec/14 § Document editor)', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Notes\n');
 
-    const set = daemon.setDocMode(chatId, 'notes.md', 'propose');
+    const set = daemon.docs.setMode(chatId, 'notes.md', 'propose');
     expect(set.ok && set.value.mode).toBe('propose');
-    const read = daemon.getDocView(chatId, 'notes.md');
+    const read = daemon.docs.view(chatId, 'notes.md');
     expect(read.ok && read.value.mode).toBe('propose');
   });
 
   it('refuses a doc action against an unknown chat', async () => {
     const { daemon } = setup();
-    const result = daemon.getDocView('no-such-chat', 'notes.md');
+    const result = daemon.docs.view('no-such-chat', 'notes.md');
     expect(result).toEqual({ ok: false, code: 'chat_not_found', message: expect.any(String) });
   });
 
   it('refuses a doc action against a file that does not exist', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    const result = daemon.getDocView(chatId, 'missing.md');
+    const result = daemon.docs.view(chatId, 'missing.md');
     expect(result).toEqual({ ok: false, code: 'not_found', message: expect.any(String) });
   });
 
   it('refuses a doc action whose path escapes the chat folder', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    const result = daemon.getDocView(chatId, '../outside.md');
+    const result = daemon.docs.view(chatId, '../outside.md');
     expect(result.ok).toBe(false);
     expect(result.ok || result.code).toBe('path_escape');
   });
@@ -104,7 +104,7 @@ describe('document editor — suggestions (spec/14 § Document editor — Propos
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
 
-    const result = daemon.suggestDoc(chatId, 'notes.md', 'world', 'there');
+    const result = daemon.docs.suggest(chatId, 'notes.md', 'world', 'there');
     expect(result.ok).toBe(false);
     expect(result.ok || result.message).toContain('change mode');
   });
@@ -113,14 +113,14 @@ describe('document editor — suggestions (spec/14 § Document editor — Propos
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
-    daemon.setDocMode(chatId, 'notes.md', 'propose');
+    daemon.docs.setMode(chatId, 'notes.md', 'propose');
 
-    const result = daemon.suggestDoc(chatId, 'notes.md', 'world', 'there');
+    const result = daemon.docs.suggest(chatId, 'notes.md', 'world', 'there');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value).toMatchObject({ find: 'world', replace: 'there', status: 'pending' });
 
-    const view = daemon.getDocView(chatId, 'notes.md');
+    const view = daemon.docs.view(chatId, 'notes.md');
     expect(view.ok && view.value.suggestions).toHaveLength(1);
     // The document is untouched — a suggestion is tracked, not applied.
     expect(readFileSync(join(folder, 'notes.md'), 'utf8')).toBe('Hello world.\n');
@@ -130,9 +130,9 @@ describe('document editor — suggestions (spec/14 § Document editor — Propos
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'one one one\n');
-    daemon.setDocMode(chatId, 'notes.md', 'propose');
+    daemon.docs.setMode(chatId, 'notes.md', 'propose');
 
-    const result = daemon.suggestDoc(chatId, 'notes.md', 'one', 'ONE');
+    const result = daemon.docs.suggest(chatId, 'notes.md', 'one', 'ONE');
     expect(result.ok).toBe(false);
     expect(result.ok || result.code).toBe('conflict');
   });
@@ -141,11 +141,11 @@ describe('document editor — suggestions (spec/14 § Document editor — Propos
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
-    daemon.setDocMode(chatId, 'notes.md', 'propose');
-    const created = daemon.suggestDoc(chatId, 'notes.md', 'world', 'there');
+    daemon.docs.setMode(chatId, 'notes.md', 'propose');
+    const created = daemon.docs.suggest(chatId, 'notes.md', 'world', 'there');
     if (!created.ok) throw new Error('setup failed');
 
-    const accepted = daemon.acceptDocSuggestion(chatId, 'notes.md', created.value.id);
+    const accepted = daemon.docs.acceptSuggestion(chatId, 'notes.md', created.value.id);
     expect(accepted.ok).toBe(true);
     expect(readFileSync(join(folder, 'notes.md'), 'utf8')).toBe('Hello there.\n');
     if (!accepted.ok) return;
@@ -158,11 +158,11 @@ describe('document editor — suggestions (spec/14 § Document editor — Propos
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
-    daemon.setDocMode(chatId, 'notes.md', 'propose');
-    const created = daemon.suggestDoc(chatId, 'notes.md', 'world', 'there');
+    daemon.docs.setMode(chatId, 'notes.md', 'propose');
+    const created = daemon.docs.suggest(chatId, 'notes.md', 'world', 'there');
     if (!created.ok) throw new Error('setup failed');
 
-    const rejected = daemon.rejectDocSuggestion(chatId, 'notes.md', created.value.id);
+    const rejected = daemon.docs.rejectSuggestion(chatId, 'notes.md', created.value.id);
     expect(rejected.ok).toBe(true);
     if (!rejected.ok) return;
     expect(rejected.value.suggestions[0]).toMatchObject({ status: 'rejected' });
@@ -173,12 +173,12 @@ describe('document editor — suggestions (spec/14 § Document editor — Propos
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
-    daemon.setDocMode(chatId, 'notes.md', 'propose');
-    const created = daemon.suggestDoc(chatId, 'notes.md', 'world', 'there');
+    daemon.docs.setMode(chatId, 'notes.md', 'propose');
+    const created = daemon.docs.suggest(chatId, 'notes.md', 'world', 'there');
     if (!created.ok) throw new Error('setup failed');
-    daemon.rejectDocSuggestion(chatId, 'notes.md', created.value.id);
+    daemon.docs.rejectSuggestion(chatId, 'notes.md', created.value.id);
 
-    const result = daemon.acceptDocSuggestion(chatId, 'notes.md', created.value.id);
+    const result = daemon.docs.acceptSuggestion(chatId, 'notes.md', created.value.id);
     expect(result.ok).toBe(false);
     expect(result.ok || result.code).toBe('conflict');
   });
@@ -187,11 +187,11 @@ describe('document editor — suggestions (spec/14 § Document editor — Propos
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'one two three\n');
-    daemon.setDocMode(chatId, 'notes.md', 'propose');
-    daemon.suggestDoc(chatId, 'notes.md', 'one', 'ONE');
-    daemon.suggestDoc(chatId, 'notes.md', 'three', 'THREE');
+    daemon.docs.setMode(chatId, 'notes.md', 'propose');
+    daemon.docs.suggest(chatId, 'notes.md', 'one', 'ONE');
+    daemon.docs.suggest(chatId, 'notes.md', 'three', 'THREE');
 
-    const result = daemon.acceptAllDocSuggestions(chatId, 'notes.md');
+    const result = daemon.docs.acceptAllSuggestions(chatId, 'notes.md');
     expect(result.ok).toBe(true);
     expect(readFileSync(join(folder, 'notes.md'), 'utf8')).toBe('ONE two THREE\n');
     if (!result.ok) return;
@@ -202,15 +202,15 @@ describe('document editor — suggestions (spec/14 § Document editor — Propos
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'one two\n');
-    daemon.setDocMode(chatId, 'notes.md', 'propose');
-    const stale = daemon.suggestDoc(chatId, 'notes.md', 'one', 'ONE');
+    daemon.docs.setMode(chatId, 'notes.md', 'propose');
+    const stale = daemon.docs.suggest(chatId, 'notes.md', 'one', 'ONE');
     if (!stale.ok) throw new Error('setup failed');
     // The document moves out from under the suggestion before accept-all runs.
-    daemon.setDocMode(chatId, 'notes.md', 'change');
-    daemon.writeFile(chatId, 'notes.md', 'completely different text\n');
-    daemon.setDocMode(chatId, 'notes.md', 'propose');
+    daemon.docs.setMode(chatId, 'notes.md', 'change');
+    daemon.files.write(chatId, 'notes.md', 'completely different text\n');
+    daemon.docs.setMode(chatId, 'notes.md', 'propose');
 
-    const result = daemon.acceptAllDocSuggestions(chatId, 'notes.md');
+    const result = daemon.docs.acceptAllSuggestions(chatId, 'notes.md');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.suggestions.find((s) => s.id === stale.value.id)?.status).toBe('pending');
@@ -221,11 +221,11 @@ describe('document editor — suggestions (spec/14 § Document editor — Propos
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'one two\n');
-    daemon.setDocMode(chatId, 'notes.md', 'propose');
-    daemon.suggestDoc(chatId, 'notes.md', 'one', 'ONE');
-    daemon.suggestDoc(chatId, 'notes.md', 'two', 'TWO');
+    daemon.docs.setMode(chatId, 'notes.md', 'propose');
+    daemon.docs.suggest(chatId, 'notes.md', 'one', 'ONE');
+    daemon.docs.suggest(chatId, 'notes.md', 'two', 'TWO');
 
-    const result = daemon.rejectAllDocSuggestions(chatId, 'notes.md');
+    const result = daemon.docs.rejectAllSuggestions(chatId, 'notes.md');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.suggestions.every((s) => s.status === 'rejected')).toBe(true);
@@ -239,7 +239,7 @@ describe('document editor — comments both ways (spec/14 § Document editor)', 
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
 
-    const created = daemon.addDocComment(chatId, 'notes.md', 'Hello', 'is this the right tone?');
+    const created = daemon.docs.addComment(chatId, 'notes.md', 'Hello', 'is this the right tone?');
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const threadId = created.value.threads[0]!.id;
@@ -263,7 +263,7 @@ describe('document editor — comments both ways (spec/14 § Document editor)', 
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
 
-    daemon.agentDocComment(chatId, 'notes.md', 'Hello', 'noting this is a placeholder');
+    daemon.docs.agentComment(chatId, 'notes.md', 'Hello', 'noting this is a placeholder');
     await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
     expect(capturedPrompts.at(-1)).toBe('go');
   });
@@ -272,12 +272,12 @@ describe('document editor — comments both ways (spec/14 § Document editor)', 
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
-    const created = daemon.addDocComment(chatId, 'notes.md', 'Hello', 'question?');
+    const created = daemon.docs.addComment(chatId, 'notes.md', 'Hello', 'question?');
     if (!created.ok) throw new Error('setup failed');
     const threadId = created.value.threads[0]!.id;
 
-    daemon.agentDocReply(chatId, 'notes.md', threadId, 'answer.');
-    const view = daemon.getDocView(chatId, 'notes.md');
+    daemon.docs.agentReply(chatId, 'notes.md', threadId, 'answer.');
+    const view = daemon.docs.view(chatId, 'notes.md');
     expect(view.ok).toBe(true);
     if (!view.ok) return;
     expect(view.value.threads).toHaveLength(1);
@@ -292,7 +292,7 @@ describe('document editor — comments both ways (spec/14 § Document editor)', 
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
 
-    const result = daemon.replyDocComment(chatId, 'notes.md', 'no-such-thread', 'hi');
+    const result = daemon.docs.replyComment(chatId, 'notes.md', 'no-such-thread', 'hi');
     expect(result.ok).toBe(false);
     expect(result.ok || result.code).toBe('not_found');
   });
@@ -301,14 +301,14 @@ describe('document editor — comments both ways (spec/14 § Document editor)', 
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
-    const created = daemon.addDocComment(chatId, 'notes.md', 'Hello', 'q?');
+    const created = daemon.docs.addComment(chatId, 'notes.md', 'Hello', 'q?');
     if (!created.ok) throw new Error('setup failed');
     const threadId = created.value.threads[0]!.id;
 
-    const resolved = daemon.resolveDocThread(chatId, 'notes.md', threadId, true);
+    const resolved = daemon.docs.resolveThread(chatId, 'notes.md', threadId, true);
     expect(resolved.ok && resolved.value.threads[0]!.resolved).toBe(true);
 
-    const reopened = daemon.resolveDocThread(chatId, 'notes.md', threadId, false);
+    const reopened = daemon.docs.resolveThread(chatId, 'notes.md', threadId, false);
     expect(reopened.ok && reopened.value.threads[0]!.resolved).toBe(false);
   });
 });
@@ -319,10 +319,10 @@ describe('document editor — history (spec/14 § Document editor)', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'v1\n');
 
-    daemon.writeFile(chatId, 'notes.md', 'v2\n');
-    daemon.writeFile(chatId, 'notes.md', 'v3\n');
+    daemon.files.write(chatId, 'notes.md', 'v2\n');
+    daemon.files.write(chatId, 'notes.md', 'v3\n');
 
-    const view = daemon.getDocView(chatId, 'notes.md');
+    const view = daemon.docs.view(chatId, 'notes.md');
     expect(view.ok).toBe(true);
     if (!view.ok) return;
     expect(view.value.versions.map((v) => [v.content, v.savedBy])).toEqual([
@@ -336,22 +336,22 @@ describe('document editor — history (spec/14 § Document editor)', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'same\n');
 
-    daemon.writeFile(chatId, 'notes.md', 'same\n');
+    daemon.files.write(chatId, 'notes.md', 'same\n');
 
-    const view = daemon.getDocView(chatId, 'notes.md');
+    const view = daemon.docs.view(chatId, 'notes.md');
     expect(view.ok && view.value.versions).toHaveLength(0);
   });
 
   it('restoring an earlier version writes it back and records a version stamped restoredFrom', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    daemon.writeFile(chatId, 'notes.md', 'v1\n');
-    daemon.writeFile(chatId, 'notes.md', 'v2\n');
-    const before = daemon.getDocView(chatId, 'notes.md');
+    daemon.files.write(chatId, 'notes.md', 'v1\n');
+    daemon.files.write(chatId, 'notes.md', 'v2\n');
+    const before = daemon.docs.view(chatId, 'notes.md');
     if (!before.ok) throw new Error('setup failed');
     const v1Id = before.value.versions[0]!.id;
 
-    const restored = daemon.restoreDocVersion(chatId, 'notes.md', v1Id);
+    const restored = daemon.docs.restoreVersion(chatId, 'notes.md', v1Id);
     expect(restored.ok).toBe(true);
     expect(readFileSync(join(folder, 'notes.md'), 'utf8')).toBe('v1\n');
     if (!restored.ok) return;
@@ -365,7 +365,7 @@ describe('document editor — history (spec/14 § Document editor)', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'v1\n');
 
-    const result = daemon.restoreDocVersion(chatId, 'notes.md', 'no-such-version');
+    const result = daemon.docs.restoreVersion(chatId, 'notes.md', 'no-such-version');
     expect(result.ok).toBe(false);
     expect(result.ok || result.code).toBe('not_found');
   });

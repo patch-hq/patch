@@ -923,7 +923,7 @@ describe('src/index.ts main() — full host boot', () => {
       //     this file omit it, covering the FALSE side of that spread).
       //     Stored on disk first — sendInput resolves the ref against the
       //     real manifest and throws for one that was never stored. ---
-      boot.ready.daemon.storeAttachment({
+      boot.ready.daemon.attachments.store({
         chatId: 'chat-main-1',
         id: 'att-live-1',
         name: 'note.txt',
@@ -4282,7 +4282,7 @@ describe('handleAttachmentStore', () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
     const chatId = await daemon.spawnChat({ folder });
-    vi.spyOn(daemon, 'storeAttachment').mockImplementation(() => {
+    vi.spyOn(daemon.attachments, 'store').mockImplementation(() => {
       throw new Error('disk full');
     });
     const { sender, sent } = captureSender();
@@ -4328,7 +4328,7 @@ describe('handleAttachmentDelete', () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
     const chatId = await daemon.spawnChat({ folder });
-    const stored = daemon.storeAttachment({
+    const stored = daemon.attachments.store({
       chatId,
       id: 'att-1',
       name: 'x.txt',
@@ -4358,7 +4358,7 @@ describe('handleAttachmentDelete', () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
     const chatId = await daemon.spawnChat({ folder });
-    vi.spyOn(daemon, 'deleteAttachment').mockImplementation(() => {
+    vi.spyOn(daemon.attachments, 'remove').mockImplementation(() => {
       throw new Error('disk full');
     });
     const { sender, sent } = captureSender();

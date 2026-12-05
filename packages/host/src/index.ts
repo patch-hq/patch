@@ -66,10 +66,10 @@ import {
   Daemon,
   chatInputToSendOptions,
   FolderNotFoundError,
-  AttachmentChatNotFoundError,
   type OAuthCheckResult,
 } from './chatRunner.js';
 import { NoModelCatalogueError, ChatNotFoundError } from './chat/errors.js';
+import { AttachmentChatNotFoundError } from './chatAttachments.js';
 import { ChatMoveError } from './chatMove.js';
 import { expandHome } from './expandHome.js';
 import { gitDirtyPaths } from './git-dirty.js';
@@ -3842,7 +3842,7 @@ async function startHost(
         // spec/03 § Host files — the phone's Files screen: read / list / write
         // by absolute path on this host, with no chat in between.
         void handleHostFilesRequest(event, sender, logger, selfHostId, {
-          onWritten: (absPath) => daemon.noteHostFileWritten(absPath),
+          onWritten: (absPath) => daemon.files.noteHostFileWritten(absPath),
         });
         return;
       }
@@ -8079,7 +8079,7 @@ export function handleAttachmentStore(
     return;
   }
   try {
-    const { path } = daemon.storeAttachment({
+    const { path } = daemon.attachments.store({
       chatId: event.chatId,
       id: event.id,
       name: event.name,
@@ -8118,7 +8118,7 @@ export function handleAttachmentDelete(
   logger: Logger,
 ): void {
   try {
-    daemon.deleteAttachment({ chatId: event.chatId, id: event.id, name: event.name });
+    daemon.attachments.remove({ chatId: event.chatId, id: event.id, name: event.name });
     sender({ type: 'patch.attachment.delete_response', requestId: event.requestId, ok: true });
   } catch (err) {
     const code = err instanceof AttachmentChatNotFoundError ? 'chat_not_found' : 'internal';
@@ -8599,7 +8599,7 @@ export function handleFileOpRequest(
   daemon: Daemon,
   sender: (e: WireEvent) => void,
 ): void {
-  const outcome = daemon.fileOp({
+  const outcome = daemon.files.fileOp({
     chatId: event.chatId,
     op: event.op,
     path: event.path,
@@ -8628,7 +8628,7 @@ export function handleDocRequest(
   daemon: Daemon,
   sender: (e: WireEvent) => void,
 ): void {
-  const outcome = daemon.getDocView(event.chatId, event.path);
+  const outcome = daemon.docs.view(event.chatId, event.path);
   sender(
     outcome.ok
       ? { type: 'patch.doc.response', requestId: event.requestId, ok: true, view: outcome.value }
@@ -8655,22 +8655,22 @@ export function handleDocActionRequest(
   const { chatId, path, action } = event;
   const outcome =
     action.op === 'set_mode'
-      ? daemon.setDocMode(chatId, path, action.mode)
+      ? daemon.docs.setMode(chatId, path, action.mode)
       : action.op === 'accept_suggestion'
-        ? daemon.acceptDocSuggestion(chatId, path, action.id)
+        ? daemon.docs.acceptSuggestion(chatId, path, action.id)
         : action.op === 'reject_suggestion'
-          ? daemon.rejectDocSuggestion(chatId, path, action.id)
+          ? daemon.docs.rejectSuggestion(chatId, path, action.id)
           : action.op === 'accept_all'
-            ? daemon.acceptAllDocSuggestions(chatId, path)
+            ? daemon.docs.acceptAllSuggestions(chatId, path)
             : action.op === 'reject_all'
-              ? daemon.rejectAllDocSuggestions(chatId, path)
+              ? daemon.docs.rejectAllSuggestions(chatId, path)
               : action.op === 'add_comment'
-                ? daemon.addDocComment(chatId, path, action.anchor, action.text)
+                ? daemon.docs.addComment(chatId, path, action.anchor, action.text)
                 : action.op === 'reply_comment'
-                  ? daemon.replyDocComment(chatId, path, action.threadId, action.text)
+                  ? daemon.docs.replyComment(chatId, path, action.threadId, action.text)
                   : action.op === 'resolve_comment'
-                    ? daemon.resolveDocThread(chatId, path, action.threadId, action.resolved)
-                    : daemon.restoreDocVersion(chatId, path, action.versionId);
+                    ? daemon.docs.resolveThread(chatId, path, action.threadId, action.resolved)
+                    : daemon.docs.restoreVersion(chatId, path, action.versionId);
   sender(
     outcome.ok
       ? {
@@ -8694,7 +8694,7 @@ export async function handleDocConvertRequest(
   daemon: Daemon,
   sender: (e: WireEvent) => void,
 ): Promise<void> {
-  const outcome = await daemon.convertDocx(event.chatId, event.path);
+  const outcome = await daemon.docs.convertDocx(event.chatId, event.path);
   sender(
     outcome.ok
       ? {
@@ -8720,7 +8720,7 @@ export async function handleDocExportRequest(
   daemon: Daemon,
   sender: (e: WireEvent) => void,
 ): Promise<void> {
-  const outcome = await daemon.exportDoc(event.chatId, event.path, event.format);
+  const outcome = await daemon.docs.exportDoc(event.chatId, event.path, event.format);
   sender(
     outcome.ok
       ? {
@@ -9397,7 +9397,7 @@ export async function handleServerEvent(
         // whatever the chat is doing; writeFile rejects with a chat.error only
         // when the path escapes the chat folder, and commits atomically
         // otherwise. See spec/14-design-web.md § Editor.
-        daemon.writeFile(event.chatId, event.path, event.content);
+        daemon.files.write(event.chatId, event.path, event.content);
         return;
       }
       default:

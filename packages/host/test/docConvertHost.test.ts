@@ -79,7 +79,7 @@ describe('Daemon.convertDocx', () => {
     const docxBytes = await simpleFixtureDocx();
     writeFileSync(join(folder, 'report.docx'), docxBytes);
 
-    const result = await daemon.convertDocx(chatId, 'report.docx');
+    const result = await daemon.docs.convertDocx(chatId, 'report.docx');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.mdPath).toBe('report.md');
@@ -99,7 +99,7 @@ describe('Daemon.convertDocx', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'report.docx'), await simpleFixtureDocx());
-    await daemon.convertDocx(chatId, 'report.docx');
+    await daemon.docs.convertDocx(chatId, 'report.docx');
 
     const sidecar = readSidecar(join(folder, 'report.md'));
     expect(sidecar.sourceDocx).toEqual({
@@ -113,13 +113,13 @@ describe('Daemon.convertDocx', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'report.docx'), await simpleFixtureDocx());
-    await daemon.convertDocx(chatId, 'report.docx');
+    await daemon.docs.convertDocx(chatId, 'report.docx');
 
     // An edit made to the .md since the first conversion — must survive a
     // second convert of the SAME, unchanged .docx.
     writeFileSync(join(folder, 'report.md'), '# Meeting Notes (edited by hand)\n');
 
-    const second = await daemon.convertDocx(chatId, 'report.docx');
+    const second = await daemon.docs.convertDocx(chatId, 'report.docx');
     expect(second).toEqual({
       ok: true,
       value: { mdPath: 'report.md', warnings: [], reused: true },
@@ -134,12 +134,12 @@ describe('Daemon.convertDocx', () => {
     const chatId = await daemon.spawnChat({ folder });
     const docxPath = join(folder, 'report.docx');
     writeFileSync(docxPath, await simpleFixtureDocx());
-    await daemon.convertDocx(chatId, 'report.docx');
+    await daemon.docs.convertDocx(chatId, 'report.docx');
     // A real edit through the host's own write path — see below why a raw
     // `writeFileSync` wouldn't do: history only versions changes that went
     // through `writeFile` (an out-of-band write is invisible to it either
     // way, same as a `.git` checkout touching the file would be).
-    daemon.writeFile(chatId, 'report.md', '# hand-edited\n');
+    daemon.files.write(chatId, 'report.md', '# hand-edited\n');
 
     // Re-save the .docx from "Word" — new content, new mtime.
     const newer = new Document({
@@ -157,7 +157,7 @@ describe('Daemon.convertDocx', () => {
     writeFileSync(docxPath, Buffer.from(await Packer.toBuffer(newer)));
     utimesSync(docxPath, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
 
-    const second = await daemon.convertDocx(chatId, 'report.docx');
+    const second = await daemon.docs.convertDocx(chatId, 'report.docx');
     expect(second.ok).toBe(true);
     if (!second.ok) return;
     expect(second.value.reused).toBe(false);
@@ -171,13 +171,13 @@ describe('Daemon.convertDocx', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Notes\n');
-    const result = await daemon.convertDocx(chatId, 'notes.md');
+    const result = await daemon.docs.convertDocx(chatId, 'notes.md');
     expect(result).toEqual({ ok: false, code: 'invalid', message: expect.any(String) });
   });
 
   it('refuses an unknown chat', async () => {
     const { daemon } = setup();
-    const result = await daemon.convertDocx('no-such-chat', 'report.docx');
+    const result = await daemon.docs.convertDocx('no-such-chat', 'report.docx');
     expect(result).toEqual({ ok: false, code: 'chat_not_found', message: expect.any(String) });
   });
 });
@@ -188,7 +188,7 @@ describe('Daemon.exportDoc', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Notes\n\nSome **bold** text.\n');
 
-    const result = await daemon.exportDoc(chatId, 'notes.md', 'docx');
+    const result = await daemon.docs.exportDoc(chatId, 'notes.md', 'docx');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.path).toBe('notes.docx');
@@ -208,7 +208,7 @@ describe('Daemon.exportDoc', () => {
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Notes\n');
 
-    const result = await daemon.exportDoc(chatId, 'notes.md', 'md');
+    const result = await daemon.docs.exportDoc(chatId, 'notes.md', 'md');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.path).toBe('notes.md');
@@ -219,14 +219,14 @@ describe('Daemon.exportDoc', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'report.docx'), await simpleFixtureDocx());
-    const result = await daemon.exportDoc(chatId, 'report.docx', 'docx');
+    const result = await daemon.docs.exportDoc(chatId, 'report.docx', 'docx');
     expect(result).toEqual({ ok: false, code: 'invalid', message: expect.any(String) });
   });
 
   it('refuses a missing file', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    const result = await daemon.exportDoc(chatId, 'missing.md', 'docx');
+    const result = await daemon.docs.exportDoc(chatId, 'missing.md', 'docx');
     expect(result).toEqual({ ok: false, code: 'not_found', message: expect.any(String) });
   });
 });

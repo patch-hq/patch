@@ -45,7 +45,7 @@ describe('composer attachments — host', () => {
     const { daemon, sdk, folder, home } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    const stored = daemon.storeAttachment({
+    const stored = daemon.attachments.store({
       chatId,
       id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
       name: 'shot.png',
@@ -100,7 +100,7 @@ describe('composer attachments — host', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.storeAttachment({
+    daemon.attachments.store({
       chatId,
       id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
       name: 'shot.png',
@@ -137,7 +137,7 @@ describe('composer attachments — host', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.storeAttachment({
+    daemon.attachments.store({
       chatId,
       id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
       name: 'photo (1).jpg',
@@ -174,7 +174,7 @@ describe('composer attachments — host', () => {
     const { daemon, folder, home } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.storeAttachment({
+    daemon.attachments.store({
       chatId,
       id: '01ABC',
       name: 'photo (1).jpg',
@@ -207,7 +207,7 @@ describe('composer attachments — host', () => {
     const { daemon, folder, home } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.storeAttachment({
+    daemon.attachments.store({
       chatId,
       id: '01ABCDEFG',
       name: 'photo.jpg',
@@ -247,7 +247,7 @@ describe('composer attachments — host', () => {
     const { daemon, folder, home } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.storeAttachment({
+    daemon.attachments.store({
       chatId,
       id: '01XYZ',
       name: 'note.pdf',
@@ -278,7 +278,7 @@ describe('composer attachments — host', () => {
   it('rejects storeAttachment for an unknown chat', () => {
     const { daemon } = setup();
     expect(() =>
-      daemon.storeAttachment({
+      daemon.attachments.store({
         chatId: 'nope',
         id: 'x',
         name: 'a.png',
@@ -295,7 +295,7 @@ describe('composer attachments — host', () => {
     it('removes the stored file and its manifest entry', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      const stored = daemon.storeAttachment({
+      const stored = daemon.attachments.store({
         chatId,
         id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
         name: 'shot.png',
@@ -309,7 +309,7 @@ describe('composer attachments — host', () => {
         JSON.parse(readFileSync(manifestPath, 'utf8'))['01ARZ3NDEKTSV4RRFFQ69G5FAV'],
       ).toBeDefined();
 
-      daemon.deleteAttachment({
+      daemon.attachments.remove({
         chatId,
         id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
         name: 'shot.png',
@@ -323,7 +323,7 @@ describe('composer attachments — host', () => {
     it('a re-sent attachment survives an unrelated id being deleted', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      daemon.storeAttachment({
+      daemon.attachments.store({
         chatId,
         id: 'keep-me',
         name: 'keep.png',
@@ -331,7 +331,7 @@ describe('composer attachments — host', () => {
         kind: 'image',
         bytes: Buffer.from([1]),
       });
-      const doomed = daemon.storeAttachment({
+      const doomed = daemon.attachments.store({
         chatId,
         id: 'remove-me',
         name: 'remove.png',
@@ -339,7 +339,7 @@ describe('composer attachments — host', () => {
         kind: 'image',
         bytes: Buffer.from([2]),
       });
-      daemon.deleteAttachment({ chatId, id: 'remove-me', name: 'remove.png' });
+      daemon.attachments.remove({ chatId, id: 'remove-me', name: 'remove.png' });
       expect(existsSync(doomed.path)).toBe(false);
       const manifestPath = join(dirname(doomed.path), 'manifest.json');
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
@@ -351,13 +351,13 @@ describe('composer attachments — host', () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
       expect(() =>
-        daemon.deleteAttachment({ chatId, id: 'never-existed', name: 'ghost.png' }),
+        daemon.attachments.remove({ chatId, id: 'never-existed', name: 'ghost.png' }),
       ).not.toThrow();
     });
 
     it('rejects deleteAttachment for an unknown chat', () => {
       const { daemon } = setup();
-      expect(() => daemon.deleteAttachment({ chatId: 'nope', id: 'x', name: 'a.png' })).toThrow(
+      expect(() => daemon.attachments.remove({ chatId: 'nope', id: 'x', name: 'a.png' })).toThrow(
         /chat not found/,
       );
     });

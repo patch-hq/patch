@@ -13,9 +13,9 @@ import {
   OUT_OF_BAND_SEQ,
   makePreviewSnippet,
   chatInputToSendOptions,
-  attachmentFileName,
   type HostOptions,
 } from '../src/chatRunner.js';
+import { attachmentFileName } from '../src/chatAttachments.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import { createMockSdkBackend, TurnFailedError, type SdkBackend } from '../src/sdkBackend.js';
 import { createClaudeSessionProbe, encodeFolder } from '../src/history.js';
@@ -3766,7 +3766,7 @@ describe('Host ChatRunner', () => {
         return 'Titled';
       });
       const chatId = await daemon.spawnChat({ folder });
-      daemon.storeAttachment({
+      daemon.attachments.store({
         chatId,
         id: '01TITLE',
         name: 'shot.png',

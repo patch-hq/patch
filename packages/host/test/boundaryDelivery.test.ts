@@ -134,7 +134,7 @@ describe('delivery at a tool boundary (spec/04)', () => {
     const b = boundaryBackend();
     const { daemon, events, folder } = setup(b.backend);
     const chatId = await daemon.spawnChat({ folder });
-    daemon.storeAttachment({
+    daemon.attachments.store({
       chatId,
       id: 'att1',
       name: 'shot.png',

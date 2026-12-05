@@ -2370,7 +2370,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path, find, replace } = parsed.data;
-    const result = opts.daemon!.suggestDoc(chatId, path, find, replace);
+    const result = opts.daemon!.docs.suggest(chatId, path, find, replace);
     toolLog({
       tool: 'patch_doc_suggest',
       callerChatId: chatId,
@@ -2394,7 +2394,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path, anchor, text } = parsed.data;
-    const result = opts.daemon!.agentDocComment(chatId, path, anchor, text);
+    const result = opts.daemon!.docs.agentComment(chatId, path, anchor, text);
     toolLog({
       tool: 'patch_doc_comment',
       callerChatId: chatId,
@@ -2418,7 +2418,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path, threadId, text } = parsed.data;
-    const result = opts.daemon!.agentDocReply(chatId, path, threadId, text);
+    const result = opts.daemon!.docs.agentReply(chatId, path, threadId, text);
     toolLog({
       tool: 'patch_doc_reply',
       callerChatId: chatId,
@@ -2444,7 +2444,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path } = parsed.data;
-    const result = await opts.daemon!.convertDocx(chatId, path);
+    const result = await opts.daemon!.docs.convertDocx(chatId, path);
     toolLog({
       tool: 'patch_doc_convert',
       callerChatId: chatId,
@@ -2468,7 +2468,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path, format } = parsed.data;
-    const result = await opts.daemon!.exportDoc(chatId, path, format);
+    const result = await opts.daemon!.docs.exportDoc(chatId, path, format);
     toolLog({
       tool: 'patch_doc_export',
       callerChatId: chatId,
