@@ -97,6 +97,18 @@ as a child of the host: each turn under a detached runner, each terminal session
 and each script job's command (`08-triggers-and-jobs.md` § Action — `script`). The host
 reattaches to each on start.
 
+An uncaught exception ends the host, and the service manager starts another:
+because the work runs as its own processes, a crash is a restart like any other.
+Writes to a dead child are answered where each stream is opened, so a dead child
+is reported once by its exit, never as a host crash.
+
+A script job's command and a `patch_watch` command share one detached-process
+module: the wrapper that records the exit code in a sidecar, the pid with the
+OS start time of that pid, the check that a recorded pid is still the same
+process (a pid reused after a reboot is not adopted), killing the whole group,
+and telling a command that finished from one that was lost, and whether the
+machine rebooted since.
+
 A turn's runner owns the provider process's stdio and keeps everything said to
 and by it on disk, under `<patchHome>/turns/<chatId>/`. On start the host reads
 those directories against the chats' owed turns. A turn whose runner is still up,
@@ -641,7 +653,8 @@ which is the normal thing to do when none of the options is the answer. A new
 message on a chat with an outstanding question cancels the question — a real
 deny, so the tool does not run — and the message then runs as the next turn.
 Without that the message is accepted, queued, and goes nowhere: the turn is
-suspended on the question, and the queue only drains once that turn ends. The
+suspended on the question, and the queue only drains once that turn ends. A
+message sent while a browser hand-off is open cancels the hand-off the same way. The
 agent is told that the question was superseded rather than refused, and that the
 next user turn is the answer, so it reads the reply instead of apologising for
 having asked. Only questions: an ordinary tool approval is a turn paused on
@@ -685,6 +698,14 @@ the truth instead, through the deny message the host hands `canUseTool`: that
 nobody answered, that this was NOT a refusal, and that it must not assume any of
 the options. Otherwise an expiry reads to the agent exactly like the user
 rejecting the question, which is the same class of bug as an empty answer.
+
+### Turn control
+
+One host module owns how a running turn ends and what it is parked on. An approval, the agent's own question and a blocking browser hand-off each register with it as something the turn is waiting for, with the way to release it; the chat's open requests (`host.chat_facts`) are exactly that registry, each stating its `kind` and whether a person's message settles it (`answers` a question, `cancels` a hand-off).
+
+A turn ends for a cause the host states, not one it infers from how the stream closed: `stopped` (the user's Stop), `interrupted` (a newer message cut it off — a promote, or a message that cancelled what the turn was parked on), `failed`, `cut-off` (the machine went down) or `completed`. That cause is the outcome the history log records (an interruption is logged as `stopped`), what `chat.stopped` names, and what decides the goal: a stop holds it, an interruption does not. The agent's SDK closes cleanly when aborted, so the way the stream ended says nothing about why the turn ended.
+
+Ending a turn is one sequence: the cause is stated, every request it was parked on is released (a stop is not selective, so a question goes too), the run is aborted, and the end is recorded. A turn that ends on its own releases only what is over with it — a hand-off, which is the agent's tool call; an approval or question left open stays, and the chat waits on the person (`12-error-and-offline.md`), with a question keeping its own lifetime (above). A person's message releases only what a message settles, and only on the branch it was sent to. A side branch's turn (`04-chats-and-folders.md` § Parallel branches) is held and ended the same way, keyed by chat and branch: stopping it ends only that branch's turn and releases only what that branch is parked on, and leaves the main track, its goal and its `chat.stopped` alone; stopping or archiving the chat ends every branch.
 
 ## Optional components (large models)
 
@@ -1000,6 +1021,8 @@ timeoutSeconds? })` blocks the tool call. The host emits
   invalid input (400).
 - Out of the model's reach. Frames, the address with its query, and the
   user's input travel host ↔ surfaces as wire events, never as tool results.
+  A hand-off ends as `cancelled` when the turn ends, when a person's message
+  arrives, or when the agent's tool call goes away (its connection closes).
   While a hand-off is open every other `patch_browser_*` tool refuses that tab
   (`tab_in_handoff`, 409), and `patch_browser_tabs` shows it with no title and
   no query. What the call returns is `{ ok, outcome, url, callbackStatus? }`
@@ -1103,6 +1126,17 @@ has a key for, and the one thing a person does is add the key.
   same sentence the host refuses with.
 - Set takes a value of at least 16 characters with no whitespace (a pasted
   value is trimmed); anything else is refused as `invalid_value`.
+- An Anthropic key created outside any workspace belongs to the whole
+  organisation, and Anthropic refuses its requests (HTTP 400) unless each names
+  a workspace. The check reports this as `needsWorkspace`, and Settings then
+  asks for the workspace (`PUT /api/providers/keys/anthropic/workspace`,
+  `wrkspc_…`, or null to clear). Anthropic lets such a key list its
+  organisation's workspaces, so the check reads them (`workspaces`, archived
+  ones left out) and Settings offers them by name; when the list cannot be read
+  it shows why (`workspacesError`) and asks for the ID instead. Until a
+  workspace is chosen, Voice settings say to choose one rather than showing
+  Anthropic's refusal. The ID is shared with the key and sent as
+  `anthropic-workspace-id` on every Anthropic request; revoking the key clears it.
 - Patch never asks a person to set an environment variable, and an agent relaying a refusal never does either. Every message that reaches a surface names the key ("no Deepgram key is set") and Settings → Connected services as where to add it. `test/no-env-var-prompts.test.ts` fails on any credential variable name in a message.
 - A missing key never stops a host. Voice refuses the surface's sessions
   (`voice_key_missing`), and a transcription on a missing Groq key fails naming

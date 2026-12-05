@@ -2,6 +2,9 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { readBuildInfo, buildInfoDefines } from './build-info';
 
+// Tests that format times assert UTC; forked workers inherit this.
+process.env.TZ = 'UTC';
+
 export default defineConfig({
   plugins: [react()],
   // Same `__PATCH_*__` literals the real build injects, so src/lib/buildInfo.ts

@@ -9,6 +9,7 @@
 // optimistic, reverting + surfacing a toast on failure (NO FALLBACK).
 
 import { useEffect, useState, type JSX } from 'react';
+import { GOAL_PAUSED_BY_STOP_TEXT, goalPausedByStop } from '@patch/wire';
 import { CircleCheck, CircleX, Pause, Target, X } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -95,7 +96,10 @@ export function GoalBanner({
   const archived = row.status === 'archived';
   const waiting = !archived && progress?.waitingOnUser === true;
   const waitingOthers = !archived && !waiting && progress?.waitingOnOthers === true;
-  const paused = archived || progress?.pausedByStop === true || waiting;
+  // Stopped by the person: the server's `lastEnd` says so. The goal's own
+  // `pausedByStop` is read only for a host too old to state `lastEnd`.
+  const stopped = goalPausedByStop(row.chatStatus, progress?.pausedByStop);
+  const paused = archived || stopped || waiting;
   const meta = progress
     ? `${formatElapsed(now - progress.startedAt)} · ${progress.turnsEvaluated} check${progress.turnsEvaluated === 1 ? '' : 's'}${(row.goalQueue ?? []).length > 0 ? ` · ${(row.goalQueue ?? []).length} to follow` : ''}`
     : null;
@@ -127,7 +131,7 @@ export function GoalBanner({
               ? 'This chat is archived. Unarchive it to resume.'
               : waiting
                 ? `Needs you: ${progress?.lastReason ?? 'the agent is blocked'}.`
-                : 'You stopped the chat. Send a message to resume.'}
+                : GOAL_PAUSED_BY_STOP_TEXT}
           </div>
         )}
         {expanded && (queue.length > 0 || remind !== null || checkInEvery !== null) && (

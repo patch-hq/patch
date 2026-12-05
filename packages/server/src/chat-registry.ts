@@ -947,6 +947,11 @@ export class ChatRegistry {
     this.awayOf = awayOf;
   }
 
+  /** Whether the host is away right now (restarting or offline), as HostAway states it. */
+  isHostAway(hostId: string): boolean {
+    return this.awayOf(hostId) !== null;
+  }
+
   /**
    * A host's snapshot: each chat named takes its facts whole and the host is
    * speaking for it again. With `complete` the host named every chat it holds

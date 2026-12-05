@@ -2,7 +2,11 @@
 // Claude Code round per model round, through the host's account gate.
 
 import { describe, expect, it } from 'vitest';
-import { claudeSubscriptionModel, conversationPrompt } from '../src/audio/cascade-claude.js';
+import {
+  REPLY_AS_YOU,
+  claudeSubscriptionModel,
+  conversationPrompt,
+} from '../src/audio/cascade-claude.js';
 import {
   CascadeModelError,
   type ChatMessage,
@@ -29,7 +33,7 @@ const tokens = { input: 120, cacheRead: 30, cacheWrite: 10, output: 8 };
 
 describe('conversationPrompt', () => {
   it('keeps the system text apart and writes tool calls and results into the transcript', () => {
-    const { system, prompt } = conversationPrompt([
+    const { system, parts } = conversationPrompt([
       { role: 'system', content: 'Be brief.' },
       { role: 'user', content: 'what is on' },
       {
@@ -45,11 +49,28 @@ describe('conversationPrompt', () => {
       },
       { role: 'tool', tool_call_id: 't1', content: 'nothing' },
     ]);
-    expect(system).toBe('Be brief.');
-    expect(prompt).toContain('User: what is on');
-    expect(prompt).toContain('You: Checking.');
-    expect(prompt).toContain('You called agenda (t1) with {"day":"today"}');
-    expect(prompt).toContain('Tool result (t1): nothing');
+    expect(system).toBe(`Be brief.\n\n${REPLY_AS_YOU}`);
+    expect(parts).toEqual([
+      'User: what is on',
+      'You: Checking.',
+      'You called agenda (t1) with {"day":"today"}',
+      'Tool result (t1): nothing',
+    ]);
+  });
+
+  it("starts each round with the last round's parts, unchanged, so the cache reads them back", () => {
+    const first = [
+      { role: 'system' as const, content: 'Be brief.' },
+      { role: 'user' as const, content: 'hi' },
+    ];
+    const a = conversationPrompt(first);
+    const b = conversationPrompt([
+      ...first,
+      { role: 'assistant' as const, content: 'Hello.' },
+      { role: 'user' as const, content: 'what now' },
+    ]);
+    expect(b.system).toBe(a.system);
+    expect(b.parts.slice(0, a.parts.length)).toEqual(a.parts);
   });
 });
 

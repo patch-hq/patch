@@ -2300,7 +2300,7 @@ describe('src/index.ts main() — full host boot', () => {
         version: 41,
         settings: {
           ...DEFAULT_SHARED_SETTINGS,
-          goalEvalPrompt: 'Judge harshly.',
+          goalGuidance: 'Judge harshly.',
           goalModel: 'claude-sonnet-5',
           goalRefusalLimit: 5,
         },
@@ -2310,7 +2310,7 @@ describe('src/index.ts main() — full host boot', () => {
         JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
       await waitFor(() => hostJson()['goalRefusalLimit'] === 5);
       expect(hostJson()).toMatchObject({
-        goalEvalPrompt: 'Judge harshly.',
+        goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
         goalRefusalLimit: 5,
       });

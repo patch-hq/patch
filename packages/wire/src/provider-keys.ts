@@ -87,6 +87,25 @@ export function providerKeyInfo(id: ProviderKeyId): ProviderKeyInfo {
 export const PROVIDER_KEY_MIN_LENGTH = 16;
 
 /**
+ * An Anthropic workspace id, as the Claude Console shows it. An Anthropic key
+ * created outside any workspace belongs to the whole organisation, and the API
+ * refuses its requests (HTTP 400) unless each one names the workspace to use.
+ */
+export const ANTHROPIC_WORKSPACE_ID = /^wrkspc_[A-Za-z0-9_-]+$/;
+
+/** The headers every Anthropic API-key request carries. */
+export function anthropicKeyHeaders(
+  key: string,
+  workspaceId?: string | undefined,
+): Record<string, string> {
+  return {
+    'x-api-key': key,
+    'anthropic-version': '2023-06-01',
+    ...(workspaceId ? { 'anthropic-workspace-id': workspaceId } : {}),
+  };
+}
+
+/**
  * Which keys the account holds, from the summary every surface already has
  * (`SharedSecretsSummary.providerKeys`). The one place a surface asks whether a
  * voice feature's key exists; hosts hold the same keys from the snapshot.
@@ -112,6 +131,17 @@ export const ProviderKeyCheck = z
     /** What a working key could not do. */
     missing: z.array(z.string().min(1)).optional(),
     message: z.string().min(1).optional(),
+    /**
+     * The key is real but belongs to a whole Anthropic organisation, so it
+     * works only once a workspace id is set for it.
+     */
+    needsWorkspace: z.literal(true).optional(),
+    /** Anthropic, organisation-level key: the organisation's workspaces, to choose one from. */
+    workspaces: z
+      .array(z.object({ id: z.string().min(1), name: z.string().min(1) }).strict())
+      .optional(),
+    /** Why the organisation's workspaces could not be listed, in the provider's words. */
+    workspacesError: z.string().min(1).optional(),
     checkedAt: z.string().min(1),
   })
   .strict();

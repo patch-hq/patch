@@ -9,9 +9,10 @@
 // piece of text on its own (`synthesize`: an alert, read-aloud) is one HTTP
 // request whose body streams the audio.
 //
-// The model is the one chosen in Settings; with none, Flash v2.5 (ElevenLabs'
-// lowest-latency model) for a conversation and the full model for an
-// announcement.
+// Two models are chosen in Settings: the one calls speak with (it must open on
+// the live stream) and the one for everything said outside a call (any model
+// ElevenLabs lists). With none chosen, Flash v2.5 (ElevenLabs' lowest-latency
+// model) for a conversation and the full model for an announcement.
 //
 // NO FALLBACK: no key, no voice, a refused request (bad key, quota spent) or a
 // stream that dies part-way all throw, with the provider's own words. Nothing
@@ -62,8 +63,10 @@ export interface ElevenLabsVoice {
 
 export interface CreateElevenLabsOptions {
   apiKey: KeySource;
-  /** The model chosen in Settings, read per request; absent keeps the per-purpose defaults. */
+  /** The model calls speak with, chosen in Settings and read per request; absent: the live default. */
   getModel?: () => ElevenLabsTtsModel | undefined;
+  /** The model for speech outside a call, chosen in Settings and read per request; absent: the full default. */
+  getSpeechModel?: () => ElevenLabsTtsModel | undefined;
   logger: Logger;
   /** Called once per accepted request, with what it will bill. */
   onUsage?: (usage: SpeechUsage) => void;
@@ -133,12 +136,11 @@ export class ElevenLabsBackend implements TtsBackend {
     this.now = opts.now ?? Date.now;
   }
 
-  /** The model for `purpose`: the one chosen in Settings, else the per-purpose default. */
+  /** The model for `purpose`: the one chosen in Settings for it, else its default. */
   private model(opts?: SynthOptions): ElevenLabsTtsModel {
-    return (
-      this.opts.getModel?.() ??
-      (opts?.purpose === 'announce' ? ELEVENLABS_ANNOUNCE_MODEL : ELEVENLABS_LIVE_MODEL)
-    );
+    return opts?.purpose === 'announce'
+      ? (this.opts.getSpeechModel?.() ?? ELEVENLABS_ANNOUNCE_MODEL)
+      : (this.opts.getModel?.() ?? ELEVENLABS_LIVE_MODEL);
   }
 
   private static voice(voice: string | undefined): string {

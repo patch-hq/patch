@@ -1,0 +1,34 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Before \u00b7 the incident",
+   "path": "index.html"
+  },
+  {
+   "id": "queued",
+   "name": "Running, two messages queued",
+   "path": "queued.html"
+  },
+  {
+   "id": "stopped",
+   "name": "Stopped by you, goal paused",
+   "path": "stopped.html"
+  },
+  {
+   "id": "interrupted",
+   "name": "Interrupted by your next message",
+   "path": "interrupted.html"
+  },
+  {
+   "id": "handoff",
+   "name": "Waiting on a browser sign-in, message typed",
+   "path": "handoff.html"
+  },
+  {
+   "id": "stuck",
+   "name": "Not sent yet, with a refused control",
+   "path": "stuck.html"
+  }
+ ]
+}

@@ -443,10 +443,10 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
     const manager = this.deps.manager !== undefined;
     return this.call.tools({
       provider: 'openai',
-      // A Manager call has its own tools and no agent behind it; `never` has no agent either.
-      handoff: manager ? 'never' : this.effectiveHandoff(),
+      // A Manager call is an ordinary call with the Manager's extra tools on top.
+      handoff: this.effectiveHandoff(),
       lookBack: history,
-      switchChat: !manager && history,
+      switchChat: history,
       ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
     });
   }

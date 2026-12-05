@@ -143,3 +143,21 @@ describe('call sounds', () => {
     );
   });
 });
+
+describe('call sound lengths', () => {
+  it('CUE_MS matches each bundled file, so the route is not released under a sound', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { CUE_MS } = await import('../src/lib/callSounds');
+    for (const [cue, ms] of Object.entries(CUE_MS)) {
+      const wav = readFileSync(
+        join(__dirname, '..', 'assets', 'sounds', `call_${cue.replace(/-/g, '_')}.wav`),
+      );
+      const byteRate = wav.readUInt32LE(28);
+      let off = 12;
+      while (wav.toString('ascii', off, off + 4) !== 'data') off += 8 + wav.readUInt32LE(off + 4);
+      const lengthMs = (wav.readUInt32LE(off + 4) / byteRate) * 1000;
+      expect(Math.abs(lengthMs - ms), cue).toBeLessThan(10);
+    }
+  });
+});

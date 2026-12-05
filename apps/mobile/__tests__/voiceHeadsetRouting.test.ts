@@ -27,6 +27,13 @@ describe('VoiceAudioService headset routing', () => {
     expect(kt).toContain('startBluetoothSco');
     expect(kt).toContain('stopBluetoothSco');
   });
+  it('on release always stops SCO and returns the mode to normal, never to a communication mode', () => {
+    const release = kt.slice(kt.indexOf('private fun releaseHeadsetRoute'));
+    expect(release).toMatch(
+      /clearCommunicationDevice\(\)[\s\S]*stopBluetoothSco\(\)[\s\S]*manager\.mode = normalModeOrNormal/,
+    );
+    expect(kt).toMatch(/previousMode = normalModeOrNormal\(manager\.mode\)/);
+  });
   it('reports a missing headset route loudly only when one is present but refused', () => {
     expect(kt).toMatch(/setCommunicationDevice\(.*\)[\s\S]*Log\.(w|e)/);
   });

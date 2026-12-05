@@ -1,9 +1,8 @@
 // The mobile limit bar says what happens next for a paused chat, and offers
 // Continue only where the user is the one who has to act (decision 25).
 import { describe, expect, it } from 'vitest';
-import type { LimitNext } from '@patch/wire';
+import { creditPause, type LimitNext } from '@patch/wire';
 import { limitText as limitBarText } from '../src/components/chat/status/useAwareItems';
-import { creditPause } from '../src/lib/queueLabel';
 
 const paused = (next: LimitNext, creditReturned?: boolean) => ({
   chatStatus: {

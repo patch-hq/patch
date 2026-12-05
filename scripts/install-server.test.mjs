@@ -74,20 +74,30 @@ test('an IP that is not an IPv4 address is refused, not turned into a hostname',
   assert.match(r.stderr, /not an IPv4 address/);
 });
 
-test('without root it says how to run it, and installs nothing', { skip: process.getuid?.() === 0 }, () => {
+// The installer refuses any OS but Linux before it looks at anything else, so the
+// cases below that reach past that check can only run on Linux (CI, the box).
+const NOT_LINUX = process.platform !== 'linux' && 'install-server.sh only runs on Linux';
+
+test('off Linux it says so, and installs nothing', { skip: process.platform === 'linux' && 'Linux runs the real installer' }, () => {
+  const r = run(['--user-mode', '--release-url', 'file:///nowhere']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /installs onto Linux/);
+});
+
+test('without root it says how to run it, and installs nothing', { skip: NOT_LINUX || process.getuid?.() === 0 }, () => {
   const r = run(['--release-url', 'file:///nowhere']);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /needs root/);
   assert.match(r.stderr, /--user-mode/);
 });
 
-test('--user-mode is for a normal user only', { skip: process.getuid?.() !== 0 }, () => {
+test('--user-mode is for a normal user only', { skip: NOT_LINUX || process.getuid?.() !== 0 }, () => {
   const r = run(['--user-mode']);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /as root, leave it off/);
 });
 
-test('a download that does not match its checksum is not installed', () => {
+test('a download that does not match its checksum is not installed', { skip: NOT_LINUX }, () => {
   const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
   const url = fakeTarball(root, { corrupt: true });
   const home = join(root, 'home');
@@ -99,13 +109,13 @@ test('a download that does not match its checksum is not installed', () => {
   assert.ok(!existsSync(join(home, 'current')));
 });
 
-test('an unsupported CPU is named, not guessed at', () => {
+test('an unsupported CPU is named, not guessed at', { skip: NOT_LINUX }, () => {
   const r = run(['--user-mode', '--release-url', 'file:///nowhere'], { PATCH_INSTALL_UNAME_M: 'riscv64' });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no Node build for/);
 });
 
-test('--user-mode --no-service lays the release out and says how to start it', () => {
+test('--user-mode --no-service lays the release out and says how to start it', { skip: NOT_LINUX }, () => {
   const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
   const url = fakeTarball(root);
   const home = join(root, 'home');

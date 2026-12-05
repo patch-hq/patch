@@ -612,7 +612,12 @@ export class ChatLogStore {
   page(
     chatId: string,
     at: { after?: number; before?: number; limit: number; track?: TrackAsk },
-  ): { entries: WireEvent[]; more: boolean; through: number } {
+  ): {
+    entries: WireEvent[];
+    more: boolean;
+    through: number;
+    turnEnds: Array<{ turnId: string; cause: 'stopped' | 'interrupted'; seq: number }>;
+  } {
     const all = this.entries(chatId, -1, at.track);
     const through = this.highWater(chatId);
     const seqOf = (e: WireEvent, i: number): number => {
@@ -627,9 +632,14 @@ export class ChatLogStore {
     };
     if (at.after !== undefined) {
       const from = all.findIndex((e, i) => seqOf(e, i) > at.after!);
-      if (from === -1) return { entries: [], more: false, through };
+      if (from === -1) return { entries: [], more: false, through, turnEnds: [] };
       const entries = all.slice(from, from + at.limit);
-      return { entries, more: from + at.limit < all.length, through };
+      return {
+        entries,
+        more: from + at.limit < all.length,
+        through,
+        turnEnds: this.turnEndsIn(chatId, entries, at.track),
+      };
     }
     let end = all.length;
     if (at.before !== undefined) {
@@ -639,7 +649,43 @@ export class ChatLogStore {
     let start = Math.max(0, end - at.limit);
     // Never split a question from its answer.
     while (start > 0 && (all[start] as { seq?: unknown }).seq === undefined) start -= 1;
-    return { entries: all.slice(start, end), more: start > 0, through };
+    const entries = all.slice(start, end);
+    return {
+      entries,
+      more: start > 0,
+      through,
+      turnEnds: this.turnEndsIn(chatId, entries, at.track),
+    };
+  }
+
+  /**
+   * The turns a person ended (stopped, or cut off by their next message) whose
+   * end falls inside the seq span of `entries`, so a surface draws each at the
+   * entry it followed. Turns ending outside the span come with the page that
+   * holds that entry.
+   */
+  private turnEndsIn(
+    chatId: string,
+    entries: WireEvent[],
+    track?: TrackAsk,
+  ): Array<{ turnId: string; cause: 'stopped' | 'interrupted'; seq: number }> {
+    const seqs = entries
+      .map((e) => (e as { seq?: unknown }).seq)
+      .filter((n): n is number => typeof n === 'number');
+    if (seqs.length === 0) return [];
+    const lo = Math.min(...seqs);
+    const hi = Math.max(...seqs);
+    const inTrack = this.trackTest(track);
+    const out: Array<{ turnId: string; cause: 'stopped' | 'interrupted'; seq: number }> = [];
+    for (const t of this.turns(chatId)) {
+      const end = t.ended;
+      if (end === undefined) continue;
+      if (end.outcome !== 'stopped' && end.outcome !== 'interrupted') continue;
+      if (end.seq < lo || end.seq > hi) continue;
+      if (!inTrack(end.seq, this.entryBranches.get(chatId)?.get(end.seq))) continue;
+      out.push({ turnId: t.turnId, cause: end.outcome, seq: end.seq });
+    }
+    return out;
   }
 
   /** Every request on the chat still waiting for an answer. */

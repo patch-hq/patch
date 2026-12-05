@@ -352,7 +352,8 @@ export function installHostApp(bundled: string, installed: string): void {
   if (!existsSync(exe(bundled))) {
     throw new Error(`the macOS artifact carries no signed host app at ${bundled}`);
   }
-  if (existsSync(exe(installed)) && sameRuntimeBinary(exe(installed), exe(bundled))) return;
+  if (existsSync(exe(installed)) && sameRuntimeBinary(exe(installed), exe(bundled), 'darwin'))
+    return;
   const tmp = `${installed}.new-${process.pid}`;
   const old = `${installed}.old-${process.pid}`;
   rmSync(tmp, { recursive: true, force: true });
@@ -471,8 +472,12 @@ export interface InstallResult {
  * asked again. The code directory hash covers the code, entitlements and
  * identifier but not the signature, so equal hashes mean nothing to replace.
  */
-export function sameRuntimeBinary(installed: string, bundled: string): boolean {
-  if (process.platform === 'darwin') {
+export function sameRuntimeBinary(
+  installed: string,
+  bundled: string,
+  platform: NodeJS.Platform,
+): boolean {
+  if (platform === 'darwin') {
     return cdHash(installed) === cdHash(bundled);
   }
   return readFileSync(installed).equals(readFileSync(bundled));
@@ -607,7 +612,7 @@ async function runInstallerCore(ctx: InstallerContext): Promise<InstallResult> {
   if (ctx.platform === 'darwin') {
     installHostApp(join(installDir, 'Patch Host.app'), join(runtimeDir, 'Patch Host.app'));
   } else if (existsSync(bundledNode)) {
-    const same = existsSync(stableNode) && sameRuntimeBinary(stableNode, bundledNode);
+    const same = existsSync(stableNode) && sameRuntimeBinary(stableNode, bundledNode, ctx.platform);
     if (!same) {
       const tmp = `${stableNode}.new-${process.pid}`;
       copyFileSync(bundledNode, tmp);

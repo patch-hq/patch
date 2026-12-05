@@ -131,8 +131,24 @@ export interface SdkEnvelope {
   raw?: unknown;
 }
 
+/**
+ * One tool offered to a one-shot inference through an in-process tool server,
+ * for a caller that wants a structured answer rather than text to parse (the
+ * goal judge's `give_verdict`). Never run: the call is the answer, and arrives
+ * as a `tool_use` envelope named `mcp__<server>__<name>`.
+ */
+export interface AnswerTool {
+  server: string;
+  name: string;
+  description: string;
+  /** JSON Schema of the arguments (an object schema). */
+  inputSchema: Record<string, unknown>;
+}
+
 export interface SdkRunOptions {
   prompt: string;
+  /** One-shot path only: the structured answer tool (see `AnswerTool`). */
+  answerTool?: AnswerTool | undefined;
   /**
    * A tool-less, stateless inference rather than a coding-agent turn. This is
    * for titles, labels and small structured classifications: the real backend
@@ -360,8 +376,12 @@ export interface VoiceTurnBackend {
 
 /** One round of a voice call's text model run through Claude Code. */
 export interface VoiceTurnOptions {
-  /** The conversation so far, as the one prompt this round answers. */
-  prompt: string;
+  /**
+   * The conversation so far, as the one user message this round answers, one
+   * content block per part: a round that starts with the last round's parts
+   * is read back from the prompt cache.
+   */
+  parts: string[];
   systemPrompt: string;
   model: string;
   effort: EffortLevel;
@@ -2344,6 +2364,36 @@ export function skillsMissingFromInit(msg: unknown, cwd: string): string[] {
     .filter((n) => !listed.includes(n));
 }
 
+/**
+ * The in-process tool server for `AnswerTool`, as SDK options. Listed and
+ * allowed, never acted on: the handler only acknowledges, since the call itself
+ * is what the caller reads.
+ */
+export async function answerToolOptions(tool: AnswerTool | undefined): Promise<Partial<Options>> {
+  if (tool === undefined) return {};
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+  const { ListToolsRequestSchema, CallToolRequestSchema } =
+    await import('@modelcontextprotocol/sdk/types.js');
+  const server = new McpServer({ name: tool.server, version: '1.0.0' });
+  server.server.registerCapabilities({ tools: {} });
+  server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: [
+      {
+        name: tool.name,
+        description: tool.description,
+        inputSchema: { type: 'object' as const, ...tool.inputSchema },
+      },
+    ],
+  }));
+  server.server.setRequestHandler(CallToolRequestSchema, () => ({
+    content: [{ type: 'text' as const, text: 'Recorded. Your answer is complete; stop now.' }],
+  }));
+  return {
+    allowedTools: [`mcp__${tool.server}__${tool.name}`],
+    mcpServers: { [tool.server]: { type: 'sdk', name: tool.server, instance: server } },
+  };
+}
+
 async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   const { query } = await loadSdk();
   const { env, mcpServers } = buildSdkEnv(opts);
@@ -2399,6 +2449,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       settings,
       ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
       ...inferenceProfileOptions(opts),
+      ...(await answerToolOptions(opts.answerTool)),
     },
   });
   live.query = q;
@@ -2892,7 +2943,7 @@ async function* realVoiceTurn(opts: VoiceTurnOptions): AsyncGenerator<VoiceTurnE
   const { ListToolsRequestSchema, CallToolRequestSchema } =
     await import('@modelcontextprotocol/sdk/types.js');
   const runOpts: SdkRunOptions = {
-    prompt: opts.prompt,
+    prompt: opts.parts.join('\n'),
     inferenceProfile: 'classifier',
     cwd: opts.cwd,
     abortController: opts.abortController,
@@ -2919,8 +2970,18 @@ async function* realVoiceTurn(opts: VoiceTurnOptions): AsyncGenerator<VoiceTurnE
   const onAbort = (): void => stop.abort();
   if (opts.abortController.signal.aborted) stop.abort();
   else opts.abortController.signal.addEventListener('abort', onAbort, { once: true });
+  const message: SDKUserMessage = {
+    type: 'user',
+    message: {
+      role: 'user',
+      content: opts.parts.map((text) => ({ type: 'text' as const, text })),
+    },
+    parent_tool_use_id: null,
+  };
   const q = query({
-    prompt: opts.prompt,
+    prompt: (async function* () {
+      yield message;
+    })(),
     options: {
       cwd: opts.cwd,
       abortController: stop,

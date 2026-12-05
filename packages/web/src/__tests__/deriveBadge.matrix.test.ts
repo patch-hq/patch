@@ -37,7 +37,6 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     jobId: null,
     model: null,
     permissionMode: 'auto',
-    awaitingPermission: false,
     ...over,
   } as ChatRow;
 }

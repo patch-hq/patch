@@ -30,13 +30,6 @@ export interface Recording {
  */
 export async function startRecording(): Promise<Recording> {
   if (!(await ensurePermission('microphone'))) throw new Error('mic permission denied');
-  await Audio.setAudioModeAsync({
-    allowsRecordingIOS: true,
-    playsInSilentModeIOS: true,
-    staysActiveInBackground: false,
-    shouldDuckAndroid: true,
-    playThroughEarpieceAndroid: false,
-  });
   const rec = new Audio.Recording();
   await rec.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
   await rec.startAsync();

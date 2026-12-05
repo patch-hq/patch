@@ -1,0 +1,286 @@
+// Regression: a running turn blocked on patch_browser_handoff, and what the user
+// does to it (promote, stop, send a message, the agent's tool call dying).
+//
+// REAL server + REAL host (the Daemon, its chat log, the control socket's
+// /internal/browser/handoff route) over real WebSockets; the SDK is the mock
+// and the browser is a stub, because a real hand-off needs a real Chromium,
+// which a Mac opens on the user's own screen (describeRealBrowser skips it
+// there). The stub is only the tab; the hand-off state machine is the real one.
+//
+// The agent's tool call is the real HTTP request to the host's control socket,
+// exactly as the MCP child makes it; "the MCP connection closes" is that request
+// being torn down.
+
+import { describe, it, expect, afterEach } from 'vitest';
+import { request } from 'node:http';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { WireEvent } from '@patch/wire';
+import type { WireTestClient } from '@patch/wire/test-client';
+import type { BrowserManager } from '../../../host/src/browser.js';
+import { buildControl } from '../../../host/src/control.js';
+import { MemoryJobsStore } from '../../../host/src/jobs-interface.js';
+import { startHarness, until, record, type E2EHarness } from './harness.js';
+
+const LOCAL_KEY = 'handoff-test-local-key';
+const TAB = 'tab-1';
+const FIRST = 'work that opens a hand-off';
+const SECOND = 'actually, do this instead';
+
+/** Just enough tab for the hand-off: it is held, redacted and released. */
+function stubBrowser(): BrowserManager {
+  const handed = new Set<string>();
+  const noop = () => undefined;
+  return {
+    requireTab: noop,
+    beginHandoff: (t: string) => void handed.add(t),
+    endHandoff: (t: string) => void handed.delete(t),
+    isHandedOff: (t: string) => handed.has(t),
+    redactedUrl: () => 'http://example.invalid/',
+    ownerOf: () => undefined,
+    driverOf: () => 'agent',
+    setDriver: noop,
+    latestTabOwnedBy: () => undefined,
+    detectForm: async () => undefined,
+    screencast: async () => undefined,
+    setViewerViewport: noop,
+    viewerOf: () => undefined,
+    closeOwnedByChat: async () => undefined,
+    dispose: async () => undefined,
+  } as unknown as BrowserManager;
+}
+
+interface Ctx {
+  h: E2EHarness;
+  client: WireTestClient;
+  events: WireEvent[];
+  chatId: string;
+  /** The agent's patch_browser_handoff call: resolves with the HTTP status when the host answers. */
+  handoff: { answered: Promise<number>; hangUp(): void };
+  stateOf(): string | undefined;
+  statusRun(): string[];
+  turnEnds(): string[];
+}
+
+let h: E2EHarness | undefined;
+let closers: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const c of closers.reverse()) await c();
+  closers = [];
+  if (h) await h.close();
+  h = undefined;
+});
+
+async function setup(opts: { goal?: string; noHandoff?: boolean } = {}): Promise<Ctx> {
+  h = await startHarness({ turnDelayMs: 20_000, browser: stubBrowser() });
+  const harness = h;
+  const jwt = await harness.mintSurface('srf-h');
+  const client = await harness.connectSurface('srf-h-b');
+  closers.push(() => client.close());
+  const events = record(client, [
+    'chat.state',
+    'chat.message',
+    'chat.queued',
+    'chat.dequeued',
+    'chat.stopped',
+    'chat.error',
+    'patch.browser_handoff.state',
+  ]);
+  const res = await harness.built.app.inject({
+    method: 'POST',
+    url: '/api/chats',
+    headers: { authorization: `Bearer ${jwt}` },
+    payload: { hostId: harness.hostId, folder: harness.folder },
+  });
+  expect(res.statusCode).toBe(202);
+  const chatId = (res.json() as { chatId: string }).chatId;
+  client.send({ type: 'chat.focus_change', chatId });
+  await until(() => harness.daemon.chatState.has(chatId), 3000, 'chat on the host');
+  if (opts.goal) await harness.daemon.setGoal(chatId, opts.goal);
+
+  // The control socket the MCP child talks to, in front of the real Daemon.
+  const sock = join(mkdtempSync(join(tmpdir(), 'ph-')), 'c.sock');
+  const app = await buildControl({
+    localKey: LOCAL_KEY,
+    daemon: harness.daemon,
+    jobs: new MemoryJobsStore(),
+  } as never);
+  await app.listen({ path: sock });
+  closers.push(() => app.close());
+
+  client.sendInput({ chatId, message: FIRST, localId: 'L1' });
+  await until(
+    () => harness.sdk.lastOptions()?.prompt?.toString().includes(FIRST) === true,
+    5000,
+    'the first turn to reach the provider',
+  );
+  await until(
+    () => stateOf() === 'running',
+    5000,
+    'the chat to read running before the hand-off opens',
+  );
+
+  function stateOf(): string | undefined {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i] as { type: string; chatId?: string; chatStatus?: { state?: string } };
+      if (e.type === 'chat.state' && e.chatId === chatId) return e.chatStatus?.state;
+    }
+    return undefined;
+  }
+
+  let req = undefined as unknown as ReturnType<typeof request>;
+  const answered = new Promise<number>((resolve, reject) => {
+    if (opts.noHandoff) return resolve(0);
+    const body = JSON.stringify({ chatId, tabId: TAB, reason: 'Sign in for me' });
+    req = request(
+      {
+        socketPath: sock,
+        method: 'POST',
+        path: '/internal/browser/handoff',
+        headers: {
+          authorization: `Bearer ${LOCAL_KEY}`,
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(body),
+        },
+      },
+      (r) => {
+        r.resume();
+        r.on('end', () => resolve(r.statusCode ?? 0));
+      },
+    );
+    req.on('error', (e) => reject(e));
+    req.end(body);
+  });
+  answered.catch(() => undefined);
+  closers.push(() => req?.destroy());
+  if (!opts.noHandoff) {
+    await until(
+      () => events.some((e) => e.type === 'patch.browser_handoff.state'),
+      5000,
+      'the hand-off to open',
+    );
+    await until(() => stateOf() === 'waiting_for_user', 5000, 'the chat to read waiting_for_user');
+  }
+
+  return {
+    h: harness,
+    client,
+    events,
+    chatId,
+    handoff: { answered, hangUp: () => req.destroy() },
+    stateOf,
+    statusRun: () =>
+      events
+        .filter((e) => e.type === 'chat.state' && (e as { chatId?: string }).chatId === chatId)
+        .map((e) => (e as { chatStatus?: { state?: string } }).chatStatus?.state ?? '?')
+        .filter((s, i, all) => i === 0 || all[i - 1] !== s),
+    turnEnds: () =>
+      harness.daemon.chatLog
+        .read(chatId)
+        .map((r) => (r as unknown as { rec: { k: string; outcome?: string } }).rec)
+        .filter((rec) => rec.k === 'turn.end')
+        .map((rec) => String(rec.outcome)),
+  };
+}
+
+const handoffOpen = (c: Ctx): boolean =>
+  // the host's own answer to "is this chat parked on a hand-off"
+  (
+    c.h.daemon as unknown as { browserHandoff_: { isWaiting(id: string): boolean } }
+  ).browserHandoff_.isWaiting(c.chatId);
+
+const SETTLE = 4000;
+
+describe('e2e: a running turn blocked on patch_browser_handoff', () => {
+  it('control: with no hand-off, promote runs the queued message (the harness is sound)', async () => {
+    const c = await setup({ noHandoff: true });
+    c.client.sendInput({ chatId: c.chatId, message: SECOND, localId: 'L2' });
+    await until(() => c.events.some((e) => e.type === 'chat.queued'), 3000, 'message queued');
+    c.client.send({ type: 'chat.promote_request', chatId: c.chatId, localId: 'L2' } as WireEvent);
+    await until(
+      () => c.h.sdk.lastOptions()?.prompt?.toString().includes(SECOND) === true,
+      SETTLE,
+      'the promoted message to run',
+    );
+  });
+
+  it('A: promote — the chat leaves waiting_for_user, the message runs, the turn ends interrupted, the goal stays live, the hand-off is cancelled', async () => {
+    const c = await setup({ goal: 'Get signed in' });
+    c.client.sendInput({ chatId: c.chatId, message: SECOND, localId: 'L2' });
+    await until(
+      () => c.events.some((e) => e.type === 'chat.queued'),
+      3000,
+      'the message to be queued behind the turn',
+    );
+    c.client.send({ type: 'chat.promote_request', chatId: c.chatId, localId: 'L2' } as WireEvent);
+
+    await until(
+      () => c.h.sdk.lastOptions()?.prompt?.toString().includes(SECOND) === true,
+      SETTLE,
+      'the promoted message to run as the next turn (it is held behind the hand-off)',
+    );
+    expect(handoffOpen(c), 'the hand-off is settled').toBe(false);
+    await until(() => c.stateOf() !== 'waiting_for_user', SETTLE, 'chat leaves waiting_for_user');
+    expect(c.turnEnds()[0], 'the interrupted turn is logged as stopped/interrupted').toMatch(
+      /^(stopped|interrupted)$/,
+    );
+    expect(
+      c.h.daemon.chatState.get(c.chatId)?.goalProgress?.pausedByStop,
+      'a promote does not pause the goal',
+    ).toBeFalsy();
+  });
+
+  it('B: bare stop — the hand-off is settled, the chat goes idle, the log says stopped, the goal is paused', async () => {
+    const c = await setup({ goal: 'Get signed in' });
+    c.client.send({ type: 'chat.stop_request', chatId: c.chatId } as WireEvent);
+
+    await until(() => !handoffOpen(c), SETTLE, 'the hand-off to be settled by the stop');
+    await until(() => c.stateOf() === 'idle', SETTLE, 'the chat to go idle');
+    expect(c.turnEnds()[0], 'log outcome').toMatch(/^(stopped|interrupted)$/);
+    expect(c.h.daemon.chatState.get(c.chatId)?.goalProgress?.pausedByStop).toBe(true);
+  });
+
+  it('C: stop with a message queued — the hand-off is settled and the message runs afterwards', async () => {
+    const c = await setup();
+    c.client.sendInput({ chatId: c.chatId, message: SECOND, localId: 'L2' });
+    await until(() => c.events.some((e) => e.type === 'chat.queued'), 3000, 'message queued');
+    c.client.send({ type: 'chat.stop_request', chatId: c.chatId } as WireEvent);
+
+    await until(
+      () => c.h.sdk.lastOptions()?.prompt?.toString().includes(SECOND) === true,
+      SETTLE,
+      'the queued message to run after the stop (it is held behind the hand-off)',
+    );
+    expect(handoffOpen(c), 'the hand-off is settled').toBe(false);
+    expect(c.turnEnds()[0], 'log outcome of the stopped turn').toMatch(/^(stopped|interrupted)$/);
+  });
+
+  it('D: a message sent while the hand-off is open cancels it and goes in, like a question', async () => {
+    const c = await setup();
+    c.client.sendInput({ chatId: c.chatId, message: SECOND, localId: 'L2' });
+
+    await until(
+      () => !handoffOpen(c),
+      SETTLE,
+      'the message to cancel the hand-off instead of waiting behind it',
+    );
+    await until(
+      () => c.h.sdk.lastOptions()?.prompt?.toString().includes(SECOND) === true,
+      SETTLE,
+      'the message to reach the provider',
+    );
+  });
+
+  it('E: the agent’s tool call is killed (MCP connection closes) — the hand-off is settled', async () => {
+    const c = await setup();
+    c.handoff.hangUp();
+
+    await until(
+      () => !handoffOpen(c),
+      SETTLE,
+      'the hand-off to be settled when its tool call is gone',
+    );
+    await until(() => c.stateOf() !== 'waiting_for_user', SETTLE, 'chat leaves waiting_for_user');
+  });
+});

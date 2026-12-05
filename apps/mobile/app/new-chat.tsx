@@ -46,6 +46,8 @@ import { Composer, type NewChatSetup } from '../src/components/Composer';
 import { FirstRunIntro } from '../src/components/FirstRunIntro';
 import { useExperimentalFeatures, useSettingsStore } from '../src/stores/settingsStore';
 import { useChatStore } from '../src/stores/chatStore';
+import { adoptNewChatDictation } from '../src/stores/dictationSessionStore';
+import { deriveChatTitle } from '../src/lib/labels';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { defaultHostId, hostDefaultModel, usePresenceStore } from '../src/stores/presenceStore';
@@ -290,6 +292,7 @@ export default function NewChat(): React.ReactElement {
     try {
       const chatId = await createChat().catch(() => null);
       if (chatId === null) return;
+      adoptDictation(chatId);
       if (callMode === 'call') void startCallOnChat(chatId);
       else startVoiceCall(chatId, callMode);
       router.replace(newChatRoute(chatId) as `/chats/${string}`);
@@ -298,9 +301,17 @@ export default function NewChat(): React.ReactElement {
     }
   };
 
+  // A chat was created from this draft: a dictation still running into it now
+  // goes into that chat's input (spec/07 § When the input is off screen).
+  const adoptDictation = (chatId: string): void => {
+    const row = useChatStore.getState().chats[chatId];
+    adoptNewChatDictation(draftId, chatId, row ? deriveChatTitle(row) : 'New chat');
+  };
+
   const onSent = (chatId: string): void => {
     // The draft is now a real chat — consume it everywhere (spec/14 § New
     // chat drafts — "consumed the moment its first message is sent").
+    adoptDictation(chatId);
     useNewChatDraftStore.getState().remove(draftId);
     // Always the brand-new chat — never Manager (spec/15 item 16).
     router.replace(newChatRoute(chatId) as `/chats/${string}`);

@@ -20,3 +20,20 @@ export function parseGoalOutcome(content: string): GoalOutcomeNotice | null {
   if (!m) return null;
   return { outcome: m[1] as 'met' | 'impossible', reason: (m[2] ?? '').trim() };
 }
+
+/**
+ * The judge's answer to the agent's appeal against a ruling: a quiet row in the
+ * chat, written by the host and read by a surface.
+ */
+export interface GoalAppealNotice {
+  result: 'appealed' | 'accepted' | 'rejected';
+  reason: string;
+}
+
+const APPEAL_LINE = /^\[goal appeal: (appealed|accepted|rejected)\]\n([\s\S]*)$/;
+
+export function parseGoalAppeal(content: string): GoalAppealNotice | null {
+  const m = APPEAL_LINE.exec(content);
+  if (!m) return null;
+  return { result: m[1] as GoalAppealNotice['result'], reason: (m[2] ?? '').trim() };
+}

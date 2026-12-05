@@ -111,6 +111,34 @@ describe('server-run queue through the hub', () => {
     }
   });
 
+  it('tells only the surface that asked when a queue control is refused', async () => {
+    const t = await start();
+    try {
+      t.state('running');
+      t.client.sendInput({ chatId: 'c1', message: 'one', localId: 'L1' });
+      await wait();
+      const refused: unknown[] = [];
+      t.client.on('chat.queue_refused', (e) => refused.push(e));
+      t.client.send({ type: 'chat.promote_request', chatId: 'c1', localId: 'nope' });
+      t.client.send({ type: 'chat.unqueue_request', chatId: 'c1', localId: 'nope' });
+      t.client.send({
+        type: 'chat.edit_queued_request',
+        chatId: 'c1',
+        localId: 'nope',
+        message: 'x',
+      });
+      await wait();
+      expect(refused).toMatchObject([
+        { action: 'promote', localId: 'nope', reason: 'unknown' },
+        { action: 'unqueue', localId: 'nope', reason: 'unknown' },
+        { action: 'edit', localId: 'nope', reason: 'unknown' },
+      ]);
+    } finally {
+      await t.client.close();
+      await t.built.app.close();
+    }
+  });
+
   it('hands the waiting messages to the host when it asks at a tool boundary', async () => {
     const t = await start();
     try {

@@ -19,6 +19,7 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { clearComposerDraft, useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -60,6 +61,8 @@ function hasContent(chatId: string): boolean {
   if ((chat.timelines[chatId] ?? []).some((e) => e.kind === 'message' && e.role === 'user')) {
     return true;
   }
+  // Photos/files attached with no words typed are still the user's draft.
+  if ((useComposerAttachmentStore.getState().byKey[chatId] ?? []).length > 0) return true;
   return useComposerDraftStore.getState().get(chatId) !== '';
 }
 

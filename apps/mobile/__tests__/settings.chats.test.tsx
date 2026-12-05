@@ -154,4 +154,30 @@ describe('mobile Settings → Chats — Models for small jobs', () => {
     });
     expect(api.setPreferences).not.toHaveBeenCalled();
   });
+
+  it('cleanup: a day count writes, an invalid one is refused, Never writes 0', async () => {
+    vi.mocked(api.setPreferences).mockImplementation(async (patch) => ({
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
+    }));
+    const r = renderRN(<ChatsPage />);
+    mounted.push(r);
+    await flush();
+    const get = (id: string) => findHost(r.root, byTestId(id));
+    expect(get('cleanup-period-days').props.value).toBe('30');
+    await actAsync(async () => {
+      get('cleanup-period-days').props.onChangeText('14');
+      await flush();
+    });
+    await actAsync(async () => {
+      get('cleanup-period-days').props.onBlur();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalledWith({ cleanupPeriodDays: 14 });
+    vi.mocked(api.setPreferences).mockClear();
+    await actAsync(async () => {
+      get('cleanup-never').props.onValueChange(true);
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalledWith({ cleanupPeriodDays: 0 });
+  });
 });

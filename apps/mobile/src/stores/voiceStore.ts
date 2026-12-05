@@ -35,7 +35,7 @@ export interface IncomingCall {
 }
 
 /** Why a call paused: the button, the headphones coming out, or the silence timeout. */
-export type PauseReason = 'button' | 'headphones' | 'quiet';
+export type PauseReason = 'button' | 'headphones' | 'quiet' | 'held';
 
 /** A call live on ANOTHER surface (`voice.call` wire event), keyed by session id. */
 export interface RemoteCall {

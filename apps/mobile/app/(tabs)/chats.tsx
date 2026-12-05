@@ -8,7 +8,7 @@
 import React from 'react';
 import { withoutContinued } from '../../src/lib/chatThreads';
 import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useFrozenWhenBlurred } from '../../src/lib/useFrozenWhenBlurred';
 import {
   AlarmClock,
@@ -888,6 +888,19 @@ function SearchResults({ query }: { query: string }): React.ReactElement {
 export default function ChatsScreen(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
+  // The status-bar ready chip opens `patch://chats?view=unread` (spec/15 § Ready
+  // chip): land on the Unread view, then drop the param so it is not re-applied.
+  const { view: linkedView } = useLocalSearchParams<{ view?: string }>();
+  React.useEffect(() => {
+    if (linkedView !== 'unread') return;
+    const ui = useUiStore.getState();
+    applySidebarView('unread', {
+      setBatchMode: (on) => useBatchStore.getState().setMode(on ? 'batch' : 'regular'),
+      setAttentionOnly: ui.setAttentionOnly,
+      setStateFilter: ui.setStateFilter,
+    });
+    router.setParams({ view: undefined });
+  }, [linkedView, router]);
   const chats = useFrozenWhenBlurred(useChatStore((s) => s.chats));
   // Hidden, Snoozed and Archived are COLLAPSED by default (§§5–7) — they are
   // cold storage, and their header count says what is in them without opening.

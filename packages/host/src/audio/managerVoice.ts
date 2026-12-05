@@ -1,16 +1,11 @@
 // The Manager call (spec/07 § A call to the Manager).
 //
-// On any other chat a hosted voice (Gemini Live, OpenAI Realtime, ElevenLabs
-// Agents) is the light layer in front of the chat's own agent: whatever needs
-// real work goes to that agent through `dispatch_to_patch`. The Manager's work
-// is talking to other chats, so routing a call through it put two heavy hops
-// between the user and the chat they meant (voice → Manager agent →
-// patch_send_to → the other chat's agent). On a Manager call the voice IS the
-// manager: it is given tools to find chats, read where one stands and send it a
-// message (the same delivery patch_send_to makes), and the Manager's agent is
-// not in the loop. A chat's reply comes back into the call the same way an
-// agent's hand-off result does, and both the message and the reply are written
-// into the Manager chat.
+// A call to the Manager is an ordinary voice agent call on the Manager chat: the
+// same hand-off to the chat's agent (whose answer is spoken back), status,
+// look back, switch chat and the chat tools every call has. Only two things
+// differ: what the voice is told (the Manager's prompt and its voice prompt, in
+// place of the voice instructions) and a few extra tools the host answers at
+// once (timers, screens, cards, the TV, archiving a chat).
 //
 // This module is the shared half: the prompt text (exported constants, so they
 // can be overridden later), the tool definitions the three engines declare, and
@@ -28,27 +23,21 @@ import {
   CHAT_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
   LIST_OPEN_CHATS_TOOL_NAME,
+  PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
   refuseUnknownArgs,
   stringParamsSchema,
   type VoiceToolSpec,
 } from './voiceAgent.js';
-import {
-  ChatLookupError,
-  displayName,
-  MANAGER_CHAT_ID,
-  type ChatLookup,
-} from './chatLookup.js';
+import { ChatLookupError, displayName, MANAGER_CHAT_ID, type ChatLookup } from './chatLookup.js';
 
 /**
  * Tools the voice runs itself on the host, answered at once: the common
  * actions a user asks of a Manager that need no agent (a timer, a screen, the TV).
- * `ask_agent` is the hand-off for real work: it passes the request to the
- * Manager chat's own agent and returns straight away.
+ * Real work goes to the Manager chat's own agent through the ordinary hand-off.
  */
 export type ManagerQuickTool = VoiceToolSpec;
 
-export const ASK_AGENT_TOOL_NAME = 'ask_agent';
 export const SET_TIMER_TOOL_NAME = 'set_timer';
 export const CANCEL_TIMER_TOOL_NAME = 'cancel_timer';
 export const UPDATE_TIMER_TOOL_NAME = 'update_timer';
@@ -266,17 +255,6 @@ export const MANAGER_QUICK_TOOLS: readonly ManagerQuickTool[] = [
       'chat',
     ]),
   },
-  {
-    name: ASK_AGENT_TOOL_NAME,
-    description:
-      "Hand real work to the Manager's own agent: research, changes to code or files, anything that " +
-      'needs more than a lookup or the tools above. Returns at once to say it was passed on; the ' +
-      'result is written in the Manager chat, not read out here.',
-    schema: stringParamsSchema(
-      { request: 'What the agent should do, in plain language, with the detail it needs.' },
-      ['request'],
-    ),
-  },
 ];
 
 export const MANAGER_QUICK_TOOL_NAMES: ReadonlySet<string> = new Set(
@@ -330,7 +308,7 @@ export const MANAGER_TOOLS_RULE =
   `one is getting on call ${CHAT_STATUS_TOOL_NAME}; to tell or ask an existing chat something call ` +
   `${SEND_TO_CHAT_TOOL_NAME} with the chat and the message, phrased for that chat. Only when the ` +
   `user names a chat does it go there. Real work that none of these covers — research, changes, ` +
-  `anything needing more than a lookup — call ${ASK_AGENT_TOOL_NAME}. If a chat name could mean ` +
+  `anything needing more than a lookup — call ${PASS_TO_AGENT_TOOL_NAME}. If a chat name could mean ` +
   'more than one chat, the tool says so: ask the user which one, naming the choices. Never guess ' +
   'a chat or invent what one is doing, and never say a timer was set or a chat or ' +
   'agent told something, unless the tool returned that it was done. If a tool reports it failed ' +
@@ -378,8 +356,6 @@ export interface ManagerVoiceHostDeps {
   screens(req: ScreenRequest): Promise<string>;
   /** Archive a chat on this host or any other; rejects when it could not be archived. */
   archiveChat(chatId: string): Promise<void>;
-  /** Hand a request to the Manager chat's own agent; resolves once it has it. */
-  askAgent(request: string): Promise<void>;
   /** A quiet `[call]` line in the Manager chat. */
   recordNote(line: string): void;
   /** The account's Manager voice prompt, read at the start of each call. */
@@ -611,12 +587,6 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
         await deps.archiveChat(target.chatId);
         deps.recordNote(`chat archived: ${label}`);
         return `Archived "${label}".`;
-      }
-      if (name === ASK_AGENT_TOOL_NAME) {
-        const request = need('request');
-        await deps.askAgent(request);
-        deps.recordNote(`-> agent: ${request}`);
-        return 'Passed to the agent. Its result will be in the Manager chat, not read out here.';
       }
       throw new Error(`There is no tool called ${name} on this call.`);
     },

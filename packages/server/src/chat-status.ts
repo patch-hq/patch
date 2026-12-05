@@ -131,9 +131,17 @@ export function turnPhase(
   }
 }
 
+/**
+ * A request a person's message settles: the host says so per request
+ * (`message`); a host that states none is read by `question` alone.
+ */
+export function takesMessage(r: ChatStatusFacts['host']['requests'][number]): boolean {
+  return r.message !== undefined || (r.kind === undefined && r.question);
+}
+
 /** True while a turn is in flight or a permission is open: the host is occupied, whatever the server queues. */
 export function hostBusy(facts: ChatStatusFacts): boolean {
-  return facts.host.turns.length > 0 || facts.host.requests.some((r) => !r.question);
+  return facts.host.turns.length > 0 || facts.host.requests.some((r) => !takesMessage(r));
 }
 
 /** True when the chat has a turn in flight or a request waiting on the user. */
@@ -151,6 +159,49 @@ export function deriveStatus(
   owed = false,
   accounts: AccountStateLookup = noAccounts,
   hostAway: AwayHost | null = null,
+): StatusTarget {
+  const target = stateOf(facts, owed, accounts, hostAway);
+  const end = facts.host.lastEnd;
+  const on = target.state === 'waiting_for_user' ? waitingOn(facts.host) : null;
+  return {
+    ...target,
+    ...(end ? { lastEnd: end } : {}),
+    ...(on ? on : {}),
+  };
+}
+
+/**
+ * What the turn is parked on, from the requests the host states. An approval
+ * outranks the rest (a message does not settle it, so it decides what a message
+ * does); then a hand-off, then a question. A host that states no `kind` is read by
+ * `question` alone, as before.
+ */
+export function waitingOn(host: HostFacts): {
+  waitingOn: 'permission' | 'question' | 'handoff';
+  messageEffect?: 'answers' | 'cancels';
+  message?: string;
+} | null {
+  const kindOf = (r: HostFacts['requests'][number]) =>
+    r.kind ?? (r.question ? 'question' : 'permission');
+  const rank = { permission: 0, handoff: 1, question: 2 } as const;
+  const top = [...host.requests].sort((a, b) => rank[kindOf(a)] - rank[kindOf(b)])[0];
+  if (top) {
+    const effect = top.message ?? (top.kind === undefined && top.question ? 'answers' : undefined);
+    return {
+      waitingOn: kindOf(top),
+      ...(effect ? { messageEffect: effect } : {}),
+      ...(kindOf(top) === 'handoff' && top.label ? { message: top.label } : {}),
+    };
+  }
+  if (host.declaredQuestion) return { waitingOn: 'question', messageEffect: 'answers' };
+  return null;
+}
+
+function stateOf(
+  facts: ChatStatusFacts,
+  owed: boolean,
+  accounts: AccountStateLookup,
+  hostAway: AwayHost | null,
 ): StatusTarget {
   if (hostAway !== null) {
     const away = { away: hostAway.kind, awaySince: hostAway.since, hostName: hostAway.hostName };

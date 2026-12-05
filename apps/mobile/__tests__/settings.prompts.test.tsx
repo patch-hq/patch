@@ -161,7 +161,11 @@ describe('Settings → Meetings models and timing', () => {
     await flush();
     expect(get(r, 'meeting-analysis-model')).toBeTruthy();
     expect(get(r, 'meeting-cleanup-model')).toBeTruthy();
+    expect(get(r, 'meeting-research-model')).toBeTruthy();
     expect(get(r, 'meeting-analyse-seconds').props.value).toBe('45');
+    expect(get(r, 'meeting-research-seconds').props.value).toBe(
+      String(settingsFixture().preferences.meetingResearchSeconds),
+    );
 
     expect(r.root.findAll((n) => n.props.testID === 'meeting-transcription-model')).toHaveLength(0);
 
@@ -176,6 +180,17 @@ describe('Settings → Meetings models and timing', () => {
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ meetingAnalyseSeconds: 30 });
+
+    await actAsync(() => get(r, 'meeting-research-seconds').props.onChangeText('5'));
+    await actAsync(() => get(r, 'meeting-research-seconds').props.onBlur());
+    expect(api.setPreferences).not.toHaveBeenCalledWith({ meetingResearchSeconds: 5 });
+
+    await actAsync(() => get(r, 'meeting-research-seconds').props.onChangeText('120'));
+    await actAsync(async () => {
+      get(r, 'meeting-research-seconds').props.onBlur();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalledWith({ meetingResearchSeconds: 120 });
   });
 });
 

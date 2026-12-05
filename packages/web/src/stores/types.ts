@@ -55,8 +55,6 @@ export interface ChatRow {
    */
   continuedFrom?: string;
   continuedIn?: string;
-  /** Set when this chat is awaiting a permission decision. */
-  awaitingPermission: boolean;
   /**
    * Local-only: the highest per-chat `seq` the user had seen the last time they
    * opened this chat. Drives unread vs read. We track read state by SEQ, not by
@@ -332,19 +330,6 @@ export function statusOf(row: { chatStatus?: { state: string } } | undefined): s
 /** The server says a turn is in flight on this chat. */
 export function isRunning(row: { chatStatus?: { state: string } } | undefined): boolean {
   return statusOf(row) === 'running';
-}
-
-/**
- * Whether the Stop control belongs on the composer. A chat parked only on the
- * agent's own question is waiting for the user, not working, so there is
- * nothing to stop; an approval (a turn paused mid-work) still can be stopped.
- */
-export function isStoppable(row: Pick<ChatRow, 'chatStatus' | 'pendingPermissions'>): boolean {
-  const state = statusOf(row);
-  if (state === 'running') return true;
-  if (state !== 'waiting_for_user') return false;
-  const pending = row.pendingPermissions;
-  return pending.length > 0 && pending.some((p) => p.tool !== 'AskUserQuestion');
 }
 
 /**

@@ -297,7 +297,7 @@ describe('startDictation — live preview (best-effort, never affects the final 
 });
 
 describe('startDictation — a transcription that never answers', () => {
-  it('finish() rejects loudly after the timeout instead of hanging the composer on "Transcribing…"', async () => {
+  it('finish() reports failed with the kept clip after the timeout instead of hanging or losing the audio', async () => {
     vi.useFakeTimers();
     try {
       voiceTranscribeMock.mockReturnValueOnce(new Promise(() => undefined));
@@ -305,12 +305,14 @@ describe('startDictation — a transcription that never answers', () => {
       const handle = startDictation('c1', vi.fn(), vi.fn(), vi.fn());
       await flush();
       speak(400);
-      const settled = handle.finish(true).then(
-        () => 'resolved',
-        (e: Error) => e.message,
-      );
+      const settled = handle.finish(true);
       await vi.advanceTimersByTimeAsync(TRANSCRIBE_TIMEOUT_MS + 1);
-      expect(await settled).toMatch(/timed out/);
+      const outcome = await settled;
+      expect(outcome).toMatchObject({ kind: 'failed' });
+      if (outcome.kind === 'failed') {
+        expect(outcome.reason).toMatch(/timed out/);
+        expect(outcome.uri).toMatch(/dictation-.*\.wav$/);
+      }
     } finally {
       vi.useRealTimers();
     }
@@ -385,7 +387,6 @@ describe('startDictation — the audio plane is warmed AHEAD of the gesture', ()
     await warmDictation();
 
     const requestSpy = vi.spyOn(Audio, 'requestPermissionsAsync');
-    const modeSpy = vi.spyOn(Audio, 'setAudioModeAsync');
     const handle = startDictation('c1', vi.fn(), vi.fn());
 
     // No `await`, no `flush()` — the mic is started in the SAME tick as the
@@ -393,13 +394,12 @@ describe('startDictation — the audio plane is warmed AHEAD of the gesture', ()
     // sentence, which is why there must be none.
     expect(startMicCaptureMock).toHaveBeenCalledTimes(1);
     expect(requestSpy).not.toHaveBeenCalled();
-    expect(modeSpy).not.toHaveBeenCalled();
     await handle.finish(false);
   });
 
-  it('warmDictation resolves permission + the recording audio mode exactly once, however often it is called', async () => {
+  it('warmDictation resolves the permission exactly once, however often it is called', async () => {
     const { Audio } = await import('expo-av');
-    const modeSpy = vi.spyOn(Audio, 'setAudioModeAsync');
+    const modeSpy = vi.spyOn(Audio, 'getPermissionsAsync');
     const { warmDictation } = await import('../src/lib/dictation');
     await Promise.all([warmDictation(), warmDictation()]);
     await warmDictation();

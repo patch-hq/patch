@@ -91,4 +91,20 @@ describe('Settings → Notifications (phone)', () => {
       deviceNotifications: { 'phone-1': 'off', 'mac-1': 'off' },
     });
   });
+
+  it('offers Send to my phone after once a phone is paired, and writes the choice', async () => {
+    seedSettings({ devices: DEVICES });
+    const r = render(<NotificationsPage />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('send-to-phone-after-5m')).props.onPress();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalledWith({ sendToPhoneAfter: '5m' });
+  });
+
+  it('hides Send to my phone after when no phone is paired', () => {
+    seedSettings({ devices: [device('mac-1', 'desktop', 'Mac', true)] });
+    const r = render(<NotificationsPage />);
+    expect(() => findHost(r.root, byTestId('send-to-phone-after'))).toThrow();
+  });
 });

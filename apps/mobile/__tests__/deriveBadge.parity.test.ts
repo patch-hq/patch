@@ -33,7 +33,6 @@ const base = {
   jobId: null,
   model: null,
   permissionMode: 'auto',
-  awaitingPermission: false,
   rateLimitResumingAt: null,
   resumeKind: null,
 };

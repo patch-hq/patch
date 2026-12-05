@@ -573,17 +573,19 @@ const GoalFinishBody = z
   })
   .strict();
 
-// patch_goal_needs_you: the agent's list of things only the user can do, for the judge to validate.
-const GoalNeedsYouBody = z
+// patch_goal_appeal: the agent disputes the latest goal ruling; the judge checks the evidence and answers.
+const GoalAppealBody = z
   .object({
     chatId: z.string().min(1),
-    items: z
+    verdict: z.enum(['met', 'blocked', 'waiting', 'impossible']),
+    argument: z.string().min(1),
+    evidence: z
       .array(
         z
           .object({
-            kind: z.enum(['decision', 'action']),
-            what: z.string().min(1),
-            evidence: z.string().min(1),
+            kind: z.enum(['skill_step', 'user_message', 'file', 'tool_result']),
+            where: z.string().min(1),
+            quote: z.string().min(1).optional(),
           })
           .strict(),
       )
@@ -623,6 +625,7 @@ const BrowserOpenBody = z
 const BrowserHandoffBody = z
   .object({
     chatId: z.string().min(1),
+    branchId: z.string().min(1).optional(),
     tabId: z.string().min(1),
     reason: z.string().min(1),
     callbackPort: z.number().int().min(1).max(65535).optional(),
@@ -2644,19 +2647,19 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
   });
 
-  // patch_goal_needs_you — the agent says it is blocked on the user; the judge
-  // validates the claim and the goal moves to Needs you, or it is sent back.
-  app.post('/internal/goal/needs-you', async (req, reply) => {
+  // patch_goal_appeal — the agent disputes the latest ruling on its goal; the
+  // judge checks the evidence itself and accepts or rejects with a reason.
+  app.post('/internal/goal/appeal', async (req, reply) => {
     const start = Date.now();
     if (require503(reply)) return;
-    const parsed = GoalNeedsYouBody.safeParse(req.body);
+    const parsed = GoalAppealBody.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
-    const { chatId, items } = parsed.data;
-    const tool = 'patch_goal_needs_you';
+    const { chatId, verdict, argument, evidence } = parsed.data;
+    const tool = 'patch_goal_appeal';
     try {
-      const out = await opts.daemon!.claimGoalNeedsYou(chatId, items);
+      const out = await opts.daemon!.appealGoalRuling(chatId, { verdict, argument, evidence });
       toolLog({ tool, callerChatId: chatId, durationMs: Date.now() - start, ok: true });
       return { ok: out.accepted, ...out };
     } catch (err) {
@@ -2870,12 +2873,21 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
             message: 'share cannot be combined with callbackPort or timeoutSeconds',
           });
         }
-        const shared = await opts.daemon!.browserShare(rest);
+        const { branchId: _branch, ...sharing } = rest;
+        const shared = await opts.daemon!.browserShare(sharing);
         return { ok: true, ...shared };
       }
+      // The agent's tool call is this request: when its connection goes (the MCP
+      // child died, the turn was stopped) nobody is waiting for the answer, so
+      // the hand-off is cancelled rather than left open for the user.
+      const gone = new AbortController();
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableEnded) gone.abort();
+      });
       const result = await opts.daemon!.browserHandoff({
         ...rest,
         ...(timeoutSeconds !== undefined ? { timeoutMs: timeoutSeconds * 1000 } : {}),
+        signal: gone.signal,
       });
       return { ok: true, ...result };
     } catch (err) {

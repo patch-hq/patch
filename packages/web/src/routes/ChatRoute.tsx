@@ -41,6 +41,7 @@ import {
   todoCardItems,
   type TodoCardItem,
   parseBackgroundTaskNotice,
+  parseGoalAppeal,
   parseGoalOutcome,
   taskNotificationSummary,
   labelForRun,
@@ -48,6 +49,7 @@ import {
   type AttachmentRef,
   type BackgroundTaskNotice,
   type ChatBranch,
+  type GoalAppealNotice,
   type GoalOutcomeNotice,
   type SystemContextItem,
 } from '@patch/wire';
@@ -64,9 +66,11 @@ import {
   backRecord,
   parseAgentReturn,
   parseAskHuman,
+  parseCallReply,
   parseChatSend,
   sendToCall,
   type AgentReturn,
+  type CallReply,
   type ChatSend,
 } from '@patch/wire';
 import { AgentMessageCard, useChatName } from '../components/AgentMessageCard.js';
@@ -76,7 +80,7 @@ import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { hostOfflineSpan, isHostAway, WAITING_BUBBLE_TEXT, type WireEvent } from '@patch/wire';
 import type { Job, JobTrigger } from '@patch/wire/jobs';
 import { describeTrigger } from '../lib/jobDescribe.js';
-import { isLocalIdSettled, useChatStore } from '../stores/chatStore.js';
+import { isLocalIdSettled, useChatStore, type TurnEndMark } from '../stores/chatStore.js';
 import { loadTranscript, dropTranscript, setBranch, trimCache } from '../lib/transcriptCache.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { ChatHeader } from '../components/ChatHeader.js';
@@ -166,13 +170,16 @@ import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { stripControlTokens } from '../lib/controlTokens.js';
 import {
-  queueChipLabel,
-  queueChipTitle,
-  queueRelease,
+  QUEUE_PROMOTE_LABEL,
+  QUEUE_REMOVE_LABEL,
   creditPause,
+  queueChip,
+  queueRefusedText,
+  stopOffered,
+  turnEndLine,
+  turnEndOffersContinue,
   type CreditPause,
-  type QueueRelease,
-} from '../lib/queueLabel.js';
+} from '@patch/wire';
 import { attemptPaging, liveAttemptSelection, type AttemptSelection } from '../lib/turnAttempts.js';
 import { ASK_USER_QUESTION, isQuestionRowCoveredByCard } from '../lib/askUserQuestion.js';
 import { QuestionCard } from '../components/QuestionCard.js';
@@ -182,7 +189,6 @@ import { failureText, toolCallSummary, toolRunNarrative } from '../lib/toolSumma
 import { toolLabel } from '../lib/toolsCatalog.js';
 import { formatElapsed } from '../lib/backgroundTasks.js';
 import {
-  ArrowUp,
   CalendarClock,
   ChevronDown,
   ChevronUp,
@@ -228,7 +234,7 @@ import { ImageLightbox, imageDownloadName } from '../components/ImageLightbox.js
 import { thumbUrl } from '../lib/thumbUrl.js';
 import { failed } from '../lib/errorCopy.js';
 import { useReadAloud } from '../lib/readAloud.js';
-import { isRunning, isStoppable } from '../stores/types.js';
+import { isRunning } from '../stores/types.js';
 import { splitQuoteLines } from '../lib/quoteLines.js';
 
 // How many unresolved, sweepable permission requests this chat has right now.
@@ -519,7 +525,6 @@ export function ChatRoute({
   const setActiveChat = useChatStore((s) => s.setActiveChat);
   const setGoal = useChatStore((s) => s.setGoal);
   const setReminder = useChatStore((s) => s.setReminder);
-  const removeQueued = useChatStore((s) => s.removeQueued);
   const patchLocalMessage = useChatStore((s) => s.patchLocalMessage);
   const clearTimeline = useChatStore((s) => s.clearTimeline);
   // spec/04 § Branching — the chat's track graph (undefined until the host
@@ -527,6 +532,7 @@ export function ChatRoute({
   const branchGraph = useChatStore((s) => s.branchGraphs[chatId]);
   const resolvePermission = useChatStore((s) => s.resolvePermission);
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
+  const turnEnds = useChatStore((s) => s.turnEnds[chatId]);
   // spec/14 § Main chat panel — Hand-off rows: each hand-off's state, by its own message's seq.
   const voiceHandoffs = useChatStore((s) => s.voiceHandoffs[chatId] ?? EMPTY_HANDOFFS);
   // The chat's agent's answers, drawn inside their hand-off's row rather than again below.
@@ -1551,10 +1557,9 @@ export function ChatRoute({
 
   const handleUnqueue = useCallback(
     (localId: string): void => {
-      // spec/04 ## Message queueing: cancel a still-pending queued turn.
-      // Optimistic local removal + fire chat.unqueue_request; the host's
-      // chat.dequeued echo then no-ops.
-      removeQueued(chatId, localId);
+      // spec/04 ## Message queueing: cancel a still-pending queued turn. The
+      // message leaves the list when the server's `chat.dequeued` says it has,
+      // or stays with an error if it refuses (`chat.queue_refused`).
       if (ws) {
         try {
           ws.send({ type: 'chat.unqueue_request', chatId, localId });
@@ -1563,7 +1568,7 @@ export function ChatRoute({
         }
       }
     },
-    [ws, chatId, pushError, removeQueued],
+    [ws, chatId, pushError],
   );
 
   const handlePromote = useCallback(
@@ -1647,6 +1652,23 @@ export function ChatRoute({
     setQueuedEdit(null);
   }, [timeline, queuedEdit, pushError, chatId]);
 
+  // The text of each edit sent and not yet confirmed, so a refusal can put it
+  // back in the composer (spec/04 § Message queueing § Edit).
+  const sentEdits = useRef(new Map<string, string>());
+  const queueRefusal = useChatStore((s) => s.queueRefusal);
+  const seenRefusal = useRef(queueRefusal?.nonce ?? 0);
+  useEffect(() => {
+    if (!queueRefusal || queueRefusal.nonce === seenRefusal.current) return;
+    seenRefusal.current = queueRefusal.nonce;
+    if (queueRefusal.chatId !== chatId) return;
+    pushError(queueRefusedText(queueRefusal.action, queueRefusal.reason));
+    if (queueRefusal.action === 'edit') {
+      const text = sentEdits.current.get(queueRefusal.localId);
+      if (text !== undefined) setComposerInsert({ text, nonce: Date.now() });
+    }
+    sentEdits.current.delete(queueRefusal.localId);
+  }, [queueRefusal, chatId, pushError]);
+
   const handleEditQueued = useCallback(
     (entry: ChatEventEntry, text: string): void => {
       const localId = entry.localId!;
@@ -1661,6 +1683,7 @@ export function ChatRoute({
         return;
       }
       try {
+        sentEdits.current.set(localId, text);
         ws.send({ type: 'chat.edit_queued_request', chatId, localId, message: text });
       } catch (err) {
         pushError(failed('editing the queued message'), undefined, (err as Error).message);
@@ -2337,30 +2360,48 @@ export function ChatRoute({
             (e) => e.kind === 'message' && e.role === 'system' && e.content === INTERRUPTION_LINE,
           )?.seq
       : undefined;
-  const stopMarkerAt = new Map<number, ChatEventEntry[]>();
-  timeline.forEach((e, idx) => {
-    if (e.kind !== 'message' || e.role !== 'user' || e.queued) return;
-    if (!(e.turnStopped || e.turnInterrupted) || e.turnFailed || e.deliveryFailed) return;
-    let end = idx + 1;
-    while (end < queuedFrom) {
-      const n = timeline[end];
-      if (n && n.kind === 'message' && n.role === 'user') break;
-      end++;
+  // Where each stopped / interrupted turn ended: by its `turnId`, from the
+  // server's `chat.stopped` / `chatStatus.lastEnd` (the store notes the point
+  // of the transcript each ended at). A status that states an end the store
+  // has not seen (a reloaded chat) draws it at the end of the transcript.
+  const lastEnd = row.chatStatus?.lastEnd;
+  const endMarks: TurnEndMark[] = [...(turnEnds ?? [])];
+  if (
+    lastEnd &&
+    turnEndLine(lastEnd.cause) !== null &&
+    !endMarks.some((m) => m.turnId === lastEnd.turnId)
+  ) {
+    endMarks.push({ turnId: lastEnd.turnId, cause: lastEnd.cause, anchor: null });
+  }
+  const stopMarkerAt = new Map<number, TurnEndMark[]>();
+  for (const m of endMarks) {
+    let at = queuedFrom;
+    if (m.anchor) {
+      const { seq, localId } = m.anchor;
+      const k = timeline.findIndex(
+        (e, idx) =>
+          idx < queuedFrom && (localId !== undefined ? e.localId === localId : e.seq === seq),
+      );
+      if (k >= 0) at = k + 1;
     }
-    stopMarkerAt.set(end, [...(stopMarkerAt.get(end) ?? []), e]);
-  });
+    stopMarkerAt.set(at, [...(stopMarkerAt.get(at) ?? []), m]);
+  }
   const stopMarkersPlaced = new Set<number>();
   const stopMarkersBefore = (idx: number): JSX.Element[] => {
     const found: JSX.Element[] = [];
     stopMarkerAt.forEach((entries, at) => {
       if (at > idx || stopMarkersPlaced.has(at)) return;
       stopMarkersPlaced.add(at);
-      for (const e of entries) {
+      for (const m of entries) {
         found.push(
           <TurnStopMarker
-            key={`stop-${e.seq}-${at}`}
-            entry={e}
-            onContinueTurn={handleContinueTurn}
+            key={`stop-${m.turnId}`}
+            mark={m}
+            onContinueTurn={
+              lastEnd?.turnId === m.turnId && turnEndOffersContinue(m.cause) && !isRunning(row)
+                ? handleContinueTurn
+                : undefined
+            }
           />,
         );
       }
@@ -2557,15 +2598,6 @@ export function ChatRoute({
           // (which is the timeline tail from `queuedFrom`), so the chip renumbers
           // the moment a promote or remove reorders it.
           queuePos={entry.queued ? i - queuedFrom + 1 : undefined}
-          {...(entry.queued
-            ? {
-                release: queueRelease(
-                  timeline.slice(queuedFrom),
-                  i - queuedFrom,
-                  modelHasCapability(row.model, 'steer'),
-                ),
-              }
-            : {})}
           hostOnline={hostOnline}
           onPermission={handlePermission}
           onApproveAll={handleApproveAllPending}
@@ -2861,7 +2893,7 @@ export function ChatRoute({
               replace={composerReplace}
               checking={hookChecking}
               {...(meetingShown ? { placeholder: 'Ask about the meeting…' } : {})}
-              running={isStoppable(row)}
+              running={stopOffered(row.chatStatus)}
               {...(modelHasCapability(row.model, 'interrupt') ? { onStop: handleStop } : {})}
             />
           </>
@@ -2917,7 +2949,6 @@ const TimelineEntry = memo(function TimelineEntry({
   isJobTrigger,
   handoff,
   queuePos,
-  release,
   hostOnline,
   onPermission,
   onApproveAll,
@@ -2955,8 +2986,6 @@ const TimelineEntry = memo(function TimelineEntry({
   handoff?: VoiceHandoffView | undefined;
   /** 1-based place in the queued block; set only on a queued entry. */
   queuePos?: number;
-  /** What releases a queued entry: the next tool call or the end of the turn. */
-  release?: QueueRelease;
   hostOnline?: boolean;
   onPermission(
     requestId: string,
@@ -3049,6 +3078,8 @@ const TimelineEntry = memo(function TimelineEntry({
     }
     // spec/07 § Call cost — the one quiet line a finished call leaves.
     if ((entry.content ?? '').startsWith('[call] ')) {
+      const reply = parseCallReply((entry.content ?? '').slice('[call] '.length));
+      if (reply) return <CallReplyCard reply={reply} />;
       return (
         <div className="call-summary-line" data-testid="call-summary">
           {(entry.content ?? '').slice('[call] '.length)}
@@ -3062,6 +3093,8 @@ const TimelineEntry = memo(function TimelineEntry({
     // none to tag — see `goalTrigger` below for the `not_met` case, which IS one).
     const goalOutcome = parseGoalOutcome(entry.content ?? '');
     if (goalOutcome) return <GoalOutcomeLine outcome={goalOutcome} />;
+    const goalAppeal = parseGoalAppeal(entry.content ?? '');
+    if (goalAppeal) return <GoalAppealLine appeal={goalAppeal} />;
   }
   // spec/14 § Background task completions — the same completion, but arriving
   // still wrapped in its raw block because the host only lifts it on the live
@@ -3147,7 +3180,6 @@ const TimelineEntry = memo(function TimelineEntry({
         entry={entry}
         chatId={chatId}
         {...(queuePos !== undefined ? { queuePos } : {})}
-        {...(release !== undefined ? { release } : {})}
         {...(hostOnline !== undefined ? { hostOnline } : {})}
         {...(onUnqueue ? { onUnqueue } : {})}
         {...(onPromote ? { onPromote } : {})}
@@ -3376,7 +3408,6 @@ function MessageEntry({
   entry,
   chatId,
   queuePos,
-  release,
   hostOnline,
   onUnqueue,
   onPromote,
@@ -3399,8 +3430,6 @@ function MessageEntry({
   chatId: string;
   /** 1-based place in the queued block; set only on a queued entry. */
   queuePos?: number;
-  /** What releases a queued entry: the next tool call or the end of the turn. */
-  release?: QueueRelease;
   hostOnline?: boolean;
   onUnqueue?(localId: string): void;
   onPromote?(localId: string): void;
@@ -3440,6 +3469,7 @@ function MessageEntry({
     () => (pauseKey === undefined ? null : (JSON.parse(pauseKey) as CreditPause)),
     [pauseKey],
   );
+  const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
   // spec/14 § Side threads panel TRIGGER — hover button + right-click "Open
   // side thread" on ANY message, user or agent.
   const sideThreadMenu = useContextMenu();
@@ -3493,6 +3523,8 @@ function MessageEntry({
   // for as long as an agent was talking). Called here, above every conditional
   // return below, because it is a hook.
   const renderedText = useStreamingMarkdownText(text, entry.streaming === true);
+  // A voice reply's words not yet said (still to be spoken, or never, after a cut).
+  const unspoken = entry.voice && entry.unspoken ? entry.unspoken : undefined;
   // G2-d2: a message whose ENTIRE content was a control marker (e.g. the
   // user typed exactly `[[permission]]`) strips to empty. Rendering it would
   // produce a confusing blank labelled bubble with a role header and no body.
@@ -3539,7 +3571,14 @@ function MessageEntry({
   // A voice note appears LIVE (the user, patch/todo.md): its bubble renders the
   // instant the user finishes speaking, before any transcript exists — so an
   // empty-content `transcribing` entry must NOT be dropped by the empty guard.
-  if (text.length === 0 && !entry.streaming && !hasAttachments && !entry.transcribing) return <></>;
+  if (
+    text.length === 0 &&
+    !entry.streaming &&
+    !hasAttachments &&
+    !entry.transcribing &&
+    unspoken === undefined
+  )
+    return <></>;
   // spec/04 § Branching — only a SETTLED user turn is editable. A turn still
   // carrying a `localId` is the optimistic echo of something in flight: it has
   // no place in the transcript yet, so the host has no fork point for it and
@@ -3602,8 +3641,6 @@ function MessageEntry({
       data-waiting={entry.deliveryPending && !entry.queued && !hostOnline ? 'true' : undefined}
       data-delivery-failed={entry.deliveryFailed ? 'true' : undefined}
       data-turn-failed={entry.turnFailed ? 'true' : undefined}
-      data-turn-interrupted={entry.turnInterrupted ? 'true' : undefined}
-      data-turn-stopped={entry.turnStopped ? 'true' : undefined}
       data-transcribing={entry.transcribing ? 'true' : undefined}
     >
       {/* Live voice-note placeholder: the bubble is up while the clip is still
@@ -3637,12 +3674,12 @@ function MessageEntry({
             allowEmpty: isQueuedEdit,
           }}
         />
-      ) : text.length > 0 || entry.streaming ? (
+      ) : text.length > 0 || entry.streaming || unspoken !== undefined ? (
         <>
           <div className={entry.voice ? 'msg-voice-row' : 'msg-content-row'}>
             {entry.voice ? <CallMark /> : null}
             <div
-              className={`content md${collapsed ? ' clamped' : ''}${isQueuedEdit ? ' queued-editable' : ''}`}
+              className={`content md${collapsed ? ' clamped' : ''}${isQueuedEdit ? ' queued-editable' : ''}${unspoken !== undefined ? ' has-unspoken' : ''}`}
               data-testid="msg-content"
               // spec/04 ## Message queueing § Edit — clicking a queued message's
               // text opens it for editing in place.
@@ -3660,12 +3697,19 @@ function MessageEntry({
                   }
                 : {})}
             >
-              <MessageMarkdown
-                role={entry.role}
-                chatId={chatId}
-                content={renderedText}
-                streaming={entry.streaming === true}
-              />
+              {text.length > 0 ? (
+                <MessageMarkdown
+                  role={entry.role}
+                  chatId={chatId}
+                  content={renderedText}
+                  streaming={entry.streaming === true}
+                />
+              ) : null}
+              {unspoken !== undefined ? (
+                <span className="msg-unspoken" data-testid="msg-unspoken">
+                  {unspoken}
+                </span>
+              ) : null}
               {entry.streaming ? <span className="stream-caret" aria-hidden="true" /> : null}
             </div>
           </div>
@@ -3800,21 +3844,22 @@ function MessageEntry({
           <span
             className="queued-badge"
             data-testid="queued-badge"
-            title={queueChipTitle(queuePos!, hostOnline, release, pause)}
+            title={chip.title}
             data-paused={pause ? 'true' : undefined}
+            data-tone={chip.tone}
           >
-            {queueChipLabel(queuePos!, hostOnline, release, pause)}
+            {chip.text}
           </span>
           {entry.localId && onPromote ? (
             <button
               type="button"
               className="queued-promote"
               data-testid="queued-promote"
-              aria-label="run this queued message next"
-              title="Run next"
+              aria-label={QUEUE_PROMOTE_LABEL}
+              title={QUEUE_PROMOTE_LABEL}
               onClick={() => onPromote(entry.localId!)}
             >
-              <ArrowUp size={14} aria-hidden="true" />
+              {QUEUE_PROMOTE_LABEL}
             </button>
           ) : null}
           {entry.localId && onUnqueue ? (
@@ -3822,8 +3867,8 @@ function MessageEntry({
               type="button"
               className="queued-remove"
               data-testid="queued-remove"
-              aria-label="remove queued message"
-              title="Remove from queue"
+              aria-label={QUEUE_REMOVE_LABEL}
+              title={QUEUE_REMOVE_LABEL}
               onClick={() => onUnqueue(entry.localId!)}
             >
               <CloseIcon />
@@ -4112,26 +4157,26 @@ function MessageReadButton({ readKey, text }: { readKey: string; text: string })
 const INTERRUPTION_LINE = 'Turn interrupted by restart';
 
 function TurnStopMarker({
-  entry,
+  mark,
   onContinueTurn,
 }: {
-  entry: ChatEventEntry;
+  mark: TurnEndMark;
   onContinueTurn: (() => void) | undefined;
 }): JSX.Element {
-  if (entry.turnInterrupted) {
-    // A newer message got promoted ahead of this turn; the agent saw it, so
-    // there is nothing to retry or continue.
+  const line = turnEndLine(mark.cause);
+  // Interrupted: the next message already carried on; nothing to continue.
+  if (mark.cause === 'interrupted') {
     return (
       <div className="delivery-status interrupted turn-stop-marker" data-testid="turn-interrupted">
-        <span>Interrupted by a newer message.</span>
+        <span>{line}</span>
       </div>
     );
   }
-  // Stop / Esc with nothing queued: Continue nudges with a fresh turn rather
-  // than resubmitting text the agent already has in context.
+  // Stopped: Continue nudges with a fresh turn rather than resubmitting text
+  // the agent already has in context.
   return (
     <div className="delivery-status stopped turn-stop-marker" data-testid="turn-stopped">
-      <span>Stopped.</span>
+      <span>{line}</span>
       {onContinueTurn ? (
         <button
           type="button"
@@ -6802,6 +6847,41 @@ function SentToCard({
   );
 }
 
+// spec/07 § Send to chat — another chat's answer to what a call sent it.
+function CallReplyCard({ reply }: { reply: CallReply }): JSX.Element {
+  return reply.chatId === null ? (
+    <CallReplyCardBody reply={reply} name={reply.title} />
+  ) : (
+    <CallReplyNamed reply={reply} chatId={reply.chatId} />
+  );
+}
+
+function CallReplyNamed({ reply, chatId }: { reply: CallReply; chatId: string }): JSX.Element {
+  const name = useChatName(chatId, reply.title);
+  return <CallReplyCardBody reply={reply} name={name} chatId={chatId} />;
+}
+
+function CallReplyCardBody({
+  reply,
+  name,
+  chatId,
+}: {
+  reply: CallReply;
+  name: string;
+  chatId?: string;
+}): JSX.Element {
+  return (
+    <AgentMessageCard
+      direction="from"
+      name={name}
+      {...(chatId ? { chatId } : {})}
+      text={reply.text}
+      {...(reply.failed ? { status: 'Failed' } : {})}
+      testid="call-reply"
+    />
+  );
+}
+
 // Another chat's `patch_send_to` that landed here, tagged with its sender.
 function FromChatCard({ send }: { send: ChatSend }): JSX.Element {
   const name = useChatName(send.chatId, send.title);
@@ -6858,6 +6938,25 @@ function GoalOutcomeLine({ outcome }: { outcome: GoalOutcomeNotice }): JSX.Eleme
       variant="trigger"
       summary={label}
       detail={<code>{outcome.reason}</code>}
+    />
+  );
+}
+
+// The agent disputing a goal ruling, and the judge's answer: quiet rows that
+// expand to the argument or the judge's reason.
+function GoalAppealLine({ appeal }: { appeal: GoalAppealNotice }): JSX.Element {
+  const label =
+    appeal.result === 'appealed'
+      ? 'Goal ruling appealed'
+      : appeal.result === 'accepted'
+        ? 'Appeal accepted'
+        : 'Appeal rejected';
+  return (
+    <ToolDisclosure
+      testid="goal-appeal"
+      variant="trigger"
+      summary={label}
+      detail={<code>{appeal.reason}</code>}
     />
   );
 }

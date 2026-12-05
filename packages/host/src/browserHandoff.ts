@@ -20,6 +20,7 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import { addressToUrl, type BrowserManager, type Screencast } from './browser.js';
+import type { Blocker } from './turnControl.js';
 
 /** The live-view input this host takes: `patch.browser_view.input` and `.drive` at any time. */
 export const BROWSER_VIEW_INPUT_VERSION = 2;
@@ -70,8 +71,27 @@ export interface BrowserHandoffOptions {
   /** How often a waiting hand-off is announced again. */
   stateRepeatMs?: number;
   now?: () => number;
+  /** Where a blocking hand-off registers as something the chat's turn is parked on. */
+  blockers: { register(chatId: string, blocker: Blocker): () => void };
   /** A chat started or stopped waiting on a blocking hand-off (not a shared view). */
   onWaitingChange?: (chatId: string) => void;
+}
+
+const LABEL_MAX = 80;
+
+/**
+ * The short line a header pill carries for a hand-off: the agent's reason up to
+ * its first sentence, cut at a word boundary with an ellipsis when still long.
+ */
+export function handoffLabel(reason: string): string | undefined {
+  const text = reason.replace(/\s+/g, ' ').trim();
+  if (text === '') return undefined;
+  const first = /^(.+?[.!?])(\s|$)/.exec(text)?.[1] ?? text;
+  const line = first.replace(/[.]$/, '');
+  if (line.length <= LABEL_MAX) return line;
+  const cut = line.slice(0, LABEL_MAX - 1);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > LABEL_MAX / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:–-]+$/, '')}…`;
 }
 
 interface Active {
@@ -136,10 +156,14 @@ export class BrowserHandoff {
   /** `patch_browser_handoff`. Resolves when the user finishes, declines, or the hand-off times out. */
   async request(args: {
     chatId: string;
+    /** The side branch whose turn made the call; absent for the main track. */
+    branchId?: string;
     tabId: string;
     reason: string;
     callbackPort?: number;
     timeoutMs?: number;
+    /** Aborts when the agent's tool call is gone: the hand-off is cancelled. */
+    signal?: AbortSignal;
   }): Promise<HandoffResult> {
     const { browser } = this.opts;
     const { chatId, tabId, reason } = args;
@@ -170,6 +194,19 @@ export class BrowserHandoff {
       lastStateAt: startedAt,
       settle,
     });
+    // The turn is parked on this until it settles: a stop, a message or the
+    // turn's end releases it through the turn control; so does the tool call going.
+    const unregister = this.opts.blockers.register(chatId, {
+      id: handoffId,
+      kind: 'handoff',
+      message: 'cancels',
+      label: handoffLabel(reason),
+      ...(args.branchId !== undefined ? { branchId: args.branchId } : {}),
+      release: () => settle('cancelled'),
+    });
+    const onGone = (): void => settle('cancelled');
+    if (args.signal?.aborted) onGone();
+    else args.signal?.addEventListener('abort', onGone, { once: true });
     this.emitState({ chatId, handoffId, tabId, reason, startedAt, status: 'waiting' });
     this.opts.onWaitingChange?.(chatId);
     this.touchStream(chatId, tabId);
@@ -191,6 +228,8 @@ export class BrowserHandoff {
       outcome = await Promise.race(racers);
     } finally {
       clearTimeout(timer);
+      args.signal?.removeEventListener('abort', onGone);
+      unregister();
       this.active.delete(handoffId);
       this.inputs.delete(handoffId);
       await relay?.dispose();

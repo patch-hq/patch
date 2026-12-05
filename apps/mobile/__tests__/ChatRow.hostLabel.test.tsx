@@ -30,7 +30,6 @@ function makeRow(chatId: string, hostId: string, name = 'Fix login'): ChatRowT {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 100,
-    awaitingPermission: false,
     lastReadSeq: 200,
     preview: 'hello',
     pendingPermissions: [],

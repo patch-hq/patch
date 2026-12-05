@@ -245,10 +245,10 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     const manager = this.deps.manager !== undefined;
     const tools: DeclaredTool[] = this.call.tools({
       provider: 'openai',
-      // A Manager call has its own tools and no agent behind it.
-      handoff: manager ? 'never' : (this.deps.handoff ?? 'auto'),
+      // A Manager call is an ordinary call with the Manager's extra tools on top.
+      handoff: this.deps.handoff ?? 'auto',
       lookBack: true,
-      switchChat: !manager,
+      switchChat: true,
       ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
     });
     const instructions = this.instructions(startContext);

@@ -11,6 +11,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { problemText } from '../routes/settings/sharedWrite.js';
 import { SignInTrouble } from './SignInTrouble.js';
 import { COPY_FAILED, selectText, writeClipboard } from '../lib/useCopy.js';
+import { noteSignInStarted } from '../lib/signInConfirm.js';
 
 type Phase =
   | { kind: 'idle' }
@@ -94,6 +95,7 @@ export function ChatGPTSignIn({
       });
       // Like Claude: the person's own browser opens by itself.
       window.open(started.url, '_blank', 'noopener');
+      noteSignInStarted();
       setPhase({ kind: 'waiting', started });
     } catch (e) {
       setError(problemText(e));

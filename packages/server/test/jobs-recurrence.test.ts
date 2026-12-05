@@ -73,6 +73,13 @@ describe('nextOccurrence', () => {
     expect(afterTransition?.toISOString()).toBe('2026-03-29T08:00:00.000Z'); // now BST (UTC+1)
   });
 
+  it('fires once on the day clocks go back, never at an instant that is not after `after`', () => {
+    // 25 Oct 2026: 01:30 happens twice in London (00:30Z as BST, 01:30Z as GMT).
+    const rrule = 'FREQ=DAILY;BYHOUR=1;BYMINUTE=30';
+    const next = nextOccurrence(rrule, 'Europe/London', new Date('2026-10-25T00:45:00Z'));
+    expect(next?.toISOString()).toBe('2026-10-26T01:30:00.000Z');
+  });
+
   it('returns null when the rule has no future occurrences (UNTIL in the past)', () => {
     const rrule = 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0;UNTIL=20200201T000000Z';
     const next = nextOccurrence(rrule, 'Europe/London', new Date('2026-09-18T12:00:00Z'));

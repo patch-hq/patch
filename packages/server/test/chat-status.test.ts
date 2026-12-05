@@ -464,3 +464,92 @@ describe('ChatRegistry status', () => {
     });
   });
 });
+
+describe('deriveStatus: what the turn is parked on and how the last one ended', () => {
+  const req = (kind: 'permission' | 'question' | 'handoff', message?: 'answers' | 'cancels') => ({
+    id: kind,
+    question: kind === 'question',
+    kind,
+    ...(message ? { message } : {}),
+  });
+
+  test.each([
+    ['an approval', [req('permission')], { waitingOn: 'permission' }],
+    [
+      'a question',
+      [req('question', 'answers')],
+      { waitingOn: 'question', messageEffect: 'answers' },
+    ],
+    ['a hand-off', [req('handoff', 'cancels')], { waitingOn: 'handoff', messageEffect: 'cancels' }],
+    [
+      'an approval beside a hand-off: the approval, which a message does not settle',
+      [req('handoff', 'cancels'), req('permission')],
+      { waitingOn: 'permission' },
+    ],
+    [
+      'a host that states no kind: read by the question flag',
+      [{ id: 'q', question: true }],
+      { waitingOn: 'question', messageEffect: 'answers' },
+    ],
+    [
+      'a host that states no kind and no question',
+      [{ id: 'p', question: false }],
+      { waitingOn: 'permission' },
+    ],
+  ])('%s', (_name, requests, expected) => {
+    const status = deriveStatus(facts({ turns: [turn], requests }));
+    expect(status).toMatchObject({ state: 'waiting_for_user', ...expected });
+    if (!('messageEffect' in expected)) expect(status).not.toHaveProperty('messageEffect');
+  });
+
+  test('a hand-off states its short label as the message; an approval or question states none', () => {
+    const labelled = { ...req('handoff', 'cancels'), label: 'Sign in to Cloudflare' };
+    expect(deriveStatus(facts({ turns: [turn], requests: [labelled] }))).toMatchObject({
+      waitingOn: 'handoff',
+      message: 'Sign in to Cloudflare',
+    });
+    expect(
+      deriveStatus(facts({ turns: [turn], requests: [req('handoff', 'cancels')] })),
+    ).not.toHaveProperty('message');
+    const q = { ...req('question', 'answers'), label: 'ignored' };
+    expect(deriveStatus(facts({ turns: [turn], requests: [q] }))).not.toHaveProperty('message');
+  });
+
+  test('a declared question after the turn ended is a question a message answers', () => {
+    expect(deriveStatus(facts({ declaredQuestion: true }))).toMatchObject({
+      waitingOn: 'question',
+      messageEffect: 'answers',
+    });
+  });
+
+  test('nothing is waited on while running, idle or failed', () => {
+    expect(deriveStatus(facts({ turns: [turn] }))).not.toHaveProperty('waitingOn');
+    expect(deriveStatus(facts())).not.toHaveProperty('waitingOn');
+  });
+
+  test('the last turn end rides on whatever the status is, until the next turn ends', () => {
+    const lastEnd = { turnId: 't1', cause: 'interrupted' as const };
+    expect(deriveStatus(facts({ lastEnd }))).toMatchObject({ state: 'idle', lastEnd });
+    expect(deriveStatus(facts({ lastEnd, turns: [turn] }))).toMatchObject({
+      state: 'running',
+      lastEnd,
+    });
+    expect(deriveStatus(facts({ lastEnd: null }))).not.toHaveProperty('lastEnd');
+    expect(deriveStatus(facts())).not.toHaveProperty('lastEnd');
+  });
+
+  test('a changed end is a changed status, so surfaces are told', () => {
+    const a = nextStatus(
+      null,
+      deriveStatus(facts({ lastEnd: { turnId: 't1', cause: 'stopped' } })),
+      5,
+    );
+    const b = nextStatus(
+      a,
+      deriveStatus(facts({ lastEnd: { turnId: 't2', cause: 'completed' } })),
+      9,
+    );
+    expect(b.since).toBe(5);
+    expect(b.lastEnd).toEqual({ turnId: 't2', cause: 'completed' });
+  });
+});

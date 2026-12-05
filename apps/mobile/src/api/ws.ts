@@ -1185,6 +1185,7 @@ export class PatchWs {
       for (const inner of event.queued) this.dispatch(inner as WireEvent);
       this.flushStoreQueue();
       store.setReplaying(event.chatId, false);
+      if (event.turnEnds?.length) store.noteHistoryTurnEnds(event.chatId, event.turnEnds);
       if (ask?.kind === 'before') {
         store.setHistoryLoadingEarlier(event.chatId, false);
       }

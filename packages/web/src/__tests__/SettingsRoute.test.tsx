@@ -8,11 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
-import {
-  DEFAULT_GOAL_EVAL_PROMPT,
-  DEFAULT_LINK_SUMMARY_PROMPT,
-  DEFAULT_MANAGER_PROMPT,
-} from '@patch/wire';
+import { DEFAULT_LINK_SUMMARY_PROMPT, DEFAULT_MANAGER_PROMPT } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -1134,16 +1130,16 @@ describe('Settings → Dictation and Voice', () => {
       expect(screen.getByTestId('tts-voice-row')).toHaveTextContent('key');
     });
 
-    it('chooses an ElevenLabs model from the provider list and writes it to the account', async () => {
+    it('offers every ElevenLabs model for speech outside a call, v4 included, and writes the choice', async () => {
       usePresenceStore.getState().setHostOnline('d1', true);
       reportHost('d1', {
         voiceKeys: { gemini: false, openai: false, groq: false, elevenlabs: true },
         voiceCatalog: {
           elevenlabs: {
             at: 1,
-            speechModels: [
-              { id: 'eleven_v4_turbo', label: 'Eleven v4 Turbo' },
-              { id: 'eleven_v3_conversational', label: 'Eleven v3 Conversational' },
+            speechModels: [{ id: 'eleven_flash_v2_5', label: 'Eleven Flash v2.5' }],
+            unavailableSpeechModels: [
+              { id: 'eleven_v4', label: 'Eleven v4', reason: 'unsupported_model' },
             ],
           },
         },
@@ -1153,10 +1149,15 @@ describe('Settings → Dictation and Voice', () => {
       loadShared({ settings: { ttsBackend: 'elevenlabs' } });
       renderSettings('/settings/voice');
       fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
-      const select = await screen.findByTestId('elevenlabs-model');
-      fireEvent.change(select, { target: { value: 'eleven_v3_conversational' } });
+      const select = (await screen.findByTestId('elevenlabs-speech-model')) as HTMLSelectElement;
+      expect([...select.options].map((o) => o.value)).toEqual([
+        '',
+        'eleven_flash_v2_5',
+        'eleven_v4',
+      ]);
+      fireEvent.change(select, { target: { value: 'eleven_v4' } });
       await waitFor(() =>
-        expect(server.writes).toContainEqual({ elevenLabsModel: 'eleven_v3_conversational' }),
+        expect(server.writes).toContainEqual({ elevenLabsSpeechModel: 'eleven_v4' }),
       );
     });
 
@@ -1709,26 +1710,24 @@ describe('Settings → Agent', () => {
 });
 
 describe('Settings → Goals (account-wide)', () => {
-  it('shows the built-in judge prompt, saves an edit, edits it again, and Default restores it', async () => {
+  it('starts with no extra guidance, saves some, edits it again, and Default clears it', async () => {
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/goals');
     fireEvent.click(await screen.findByTestId('prompt-goal-judge-mode-custom'));
     const box = screen.getByTestId('prompt-goal-judge-text') as HTMLTextAreaElement;
-    expect(box.value).toBe(DEFAULT_GOAL_EVAL_PROMPT);
+    expect(box.value).toBe('');
     fireEvent.change(box, { target: { value: 'Judge harshly.' } });
     fireEvent.click(screen.getByTestId('prompt-goal-judge-save'));
-    await waitFor(() => expect(server.writes).toEqual([{ goalEvalPrompt: 'Judge harshly.' }]));
-    // A custom prompt can be opened again.
+    await waitFor(() => expect(server.writes).toEqual([{ goalGuidance: 'Judge harshly.' }]));
+    // Saved guidance can be opened again.
     fireEvent.click(await screen.findByTestId('prompt-goal-judge-edit'));
     expect((screen.getByTestId('prompt-goal-judge-text') as HTMLTextAreaElement).value).toBe(
       'Judge harshly.',
     );
     fireEvent.click(screen.getByTestId('prompt-goal-judge-cancel'));
     fireEvent.click(screen.getByTestId('prompt-goal-judge-mode-default'));
-    await waitFor(() =>
-      expect(server.writes[1]).toEqual({ goalEvalPrompt: DEFAULT_GOAL_EVAL_PROMPT }),
-    );
+    await waitFor(() => expect(server.writes[1]).toEqual({ goalGuidance: '' }));
   });
 
   it('writes the refusal limit, and ignores a value that is not a positive whole number', async () => {

@@ -10,9 +10,10 @@ import { NO_TIMELINE } from './shared';
 import { answerSeqsOf } from '../../lib/voiceHandoff';
 import { branchPointsOf } from '../../lib/branchPoints';
 import { deriveBadge } from '../../stores/types';
-import { editQueuedMessage } from '../../lib/queuedActions';
+import { editQueuedMessage, takeSentEdit } from '../../lib/queuedActions';
+import { queueRefusedText } from '@patch/wire';
 import { getComposerDraft, setComposerDraft } from '../../lib/composerDraft';
-import { groupToolRuns, insertSnoozeDividers } from '../../lib/toolSummary';
+import { groupToolRuns, insertSnoozeDividers, insertTurnEnds } from '../../lib/toolSummary';
 import { isQuestionRowCoveredByCard } from '../../lib/askUserQuestion';
 import { useUiStore } from '../../stores/uiStore';
 
@@ -65,6 +66,32 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
     },
     [chatId],
   );
+  // The server refused a queue control: say why. The message was never removed locally, so it stays;
+  // an edit that was refused goes back to the composer.
+  const queueRefusal = useChatStore((s) => s.queueRefusal);
+  const seenRefusal = React.useRef(queueRefusal?.nonce ?? 0);
+  React.useEffect(() => {
+    if (!queueRefusal || queueRefusal.nonce === seenRefusal.current) return;
+    seenRefusal.current = queueRefusal.nonce;
+    if (queueRefusal.chatId !== chatId) return;
+    useUiStore.getState().pushError(queueRefusedText(queueRefusal.action, queueRefusal.reason));
+    if (queueRefusal.action !== 'edit') return;
+    const text = takeSentEdit(queueRefusal.localId);
+    if (text === undefined) return;
+    const held = getComposerDraft(chatId);
+    setComposerDraft(chatId, held.length > 0 ? `${held}\n${text}` : text);
+  }, [queueRefusal, chatId]);
+  // Where each stopped / interrupted turn ended, by `turnId` (the server's cause). A status that states an
+  // end the store has not seen (a reloaded chat) draws it at the end of the transcript.
+  const turnEnds = useChatStore((s) => s.turnEnds[chatId]);
+  const lastEnd = row?.chatStatus?.lastEnd;
+  const endMarks = React.useMemo(() => {
+    const marks = [...(turnEnds ?? [])];
+    if (lastEnd && !marks.some((m) => m.turnId === lastEnd.turnId)) {
+      marks.push({ turnId: lastEnd.turnId, cause: lastEnd.cause, anchor: null });
+    }
+    return marks;
+  }, [turnEnds, lastEnd]);
   const snoozeRecords = row?.snoozeRecords;
   const chatModelForRows = row?.model;
   // spec/15 § Chat detail — hand-off rows: each hand-off's state, by its own message's seq.
@@ -77,17 +104,19 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
     const drawn = visibleTimeline.filter(
       (e) => !(e.kind === 'message' && e.role === 'assistant' && answers.has(e.seq)),
     );
-    return insertSnoozeDividers(groupToolRuns(drawn), snoozeRecords).map((r) => {
-      if (r.kind !== 'entry') return r;
-      const point = points.get(r.entry.seq);
-      const handoff = r.entry.voiceHandoff ? voiceHandoffs[r.entry.seq] : undefined;
-      return {
-        ...r,
-        ...(point ? { branchPoint: point } : {}),
-        ...(handoff ? { handoff } : {}),
-      };
-    });
-  }, [visibleTimeline, snoozeRecords, chatModelForRows, voiceHandoffs]);
+    return insertTurnEnds(insertSnoozeDividers(groupToolRuns(drawn), snoozeRecords), endMarks).map(
+      (r) => {
+        if (r.kind !== 'entry') return r;
+        const point = points.get(r.entry.seq);
+        const handoff = r.entry.voiceHandoff ? voiceHandoffs[r.entry.seq] : undefined;
+        return {
+          ...r,
+          ...(point ? { branchPoint: point } : {}),
+          ...(handoff ? { handoff } : {}),
+        };
+      },
+    );
+  }, [visibleTimeline, snoozeRecords, chatModelForRows, voiceHandoffs, endMarks]);
   // FlatList `inverted` wants newest-first; `rows` stays chronological for everything else.
   const invertedRows = React.useMemo(() => [...rows].reverse(), [rows]);
   // The agent is composing a reply: show the typing indicator until the turn produces its first

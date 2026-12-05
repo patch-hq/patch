@@ -28,7 +28,7 @@ import { deriveArtifacts, mergeArtifacts, type ArtifactRow } from '../../../lib/
 import { cancelWake, planOf, todoSummary, writeGoal, writeReminder } from '../../../lib/chatMeta';
 import { providerContextVerbosity } from '../../../lib/preferences';
 import { openArtifactTarget } from '../../../lib/pads';
-import { creditPause, creditPauseText } from '../../../lib/queueLabel';
+import { creditPause, creditPauseText, goalPausedByStop } from '@patch/wire';
 import { formatWakeCountdown, formatWakeTime } from '../../../lib/snooze';
 import { openArtifactViewer } from '../../ArtifactViewer';
 import { showHiddenChat, toggleArchive, unsnoozeChat } from '../../ChatLongPressSheet';
@@ -49,6 +49,8 @@ export function useGoalItem(row: ChatRow | undefined): StatusItem | null {
     tier: 'about',
     icon: Target,
     summary: follow > 0 ? `${goal} · ${follow} to follow` : goal,
+    // Held because the person stopped the chat; the sheet says so.
+    ...(goalPausedByStop(row.chatStatus) ? { warn: true } : {}),
     detail: React.createElement(GoalDetail, { row, goal }),
     actions: [
       {

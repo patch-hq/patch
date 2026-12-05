@@ -34,12 +34,14 @@ import { ConnectionDiagnosticsGate } from './components/ConnectionDiagnostics.js
 import { IncomingCallBanner } from './components/IncomingCallBanner.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { VoiceBar } from './components/VoiceBar.js';
+import { DictationPopup } from './components/DictationPopup.js';
 import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { VoicePermissionBanner } from './components/VoicePermissionBanner.js';
 import { ShortcutCheatSheet } from './components/ShortcutCheatSheet.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { TimeZoneOffer } from './components/TimeZoneOffer.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
+import { installSecureInputGuard } from './lib/secureInputGuard.js';
 import { SpeechSetupModal } from './components/SpeechSetupModal.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { PromptModal } from './components/PromptModal.js';
@@ -151,6 +153,7 @@ export function AppShell(): JSX.Element {
   }, [navigate]);
   // Optional component downloads and agent CLI installs on any host show in the bell (spec/09).
   useEffect(() => startComponentTaskSync(), []);
+  useEffect(() => installSecureInputGuard(), []);
   useEffect(() => startBackendTaskSync(), []);
   const location = useLocation();
   // A chat the new-chat screen created and the user left empty is deleted
@@ -727,6 +730,8 @@ export function AppShell(): JSX.Element {
           what the open line is doing in either mode (spec/07 § Session
           modes). */}
       <VoiceBar />
+      {/* A dictation whose input is off screen: Natter-style pill, spec/07. */}
+      <DictationPopup />
       <div className={`three-col ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
         {sidebarCollapsed || zen ? null : sidebarMini ? <MiniSidebar /> : <Sidebar />}
         <SidebarBackdrop />

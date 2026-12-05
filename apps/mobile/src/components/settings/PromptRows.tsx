@@ -93,11 +93,6 @@ export function MeetingControls({
 }: {
   preferences: AccountPreferences;
 }): React.ReactElement {
-  const [seconds, setSeconds] = React.useState(String(preferences.meetingAnalyseSeconds));
-  React.useEffect(
-    () => setSeconds(String(preferences.meetingAnalyseSeconds)),
-    [preferences.meetingAnalyseSeconds],
-  );
   return (
     <>
       <ModelChoice
@@ -112,31 +107,78 @@ export function MeetingControls({
         value={preferences.meetingCleanupModel}
         onSelect={(id) => writePreferences({ meetingCleanupModel: id })}
       />
-      <Row
+      <ModelChoice
+        label="Research"
+        testID="meeting-research-model"
+        value={preferences.meetingResearchModel}
+        onSelect={(id) => writePreferences({ meetingResearchModel: id })}
+      />
+      <SecondsRow
         title="Update notes every"
-        right={
-          <>
-            <Field
-              testID="meeting-analyse-seconds"
-              accessibilityLabel="Seconds between meeting analysis passes at Normal speed"
-              value={seconds}
-              onChangeText={setSeconds}
-              keyboardType="number-pad"
-              style={{ width: 56, textAlign: 'center' }}
-              onBlur={() => {
-                const next = Number(seconds.trim());
-                if (!Number.isInteger(next) || next < 5 || next > 300) {
-                  setSeconds(String(preferences.meetingAnalyseSeconds));
-                  return;
-                }
-                if (next !== preferences.meetingAnalyseSeconds)
-                  writePreferences({ meetingAnalyseSeconds: next });
-              }}
-            />
-            <Muted>seconds</Muted>
-          </>
-        }
+        testID="meeting-analyse-seconds"
+        accessibilityLabel="Seconds between meeting analysis passes at Normal speed"
+        value={preferences.meetingAnalyseSeconds}
+        min={5}
+        max={300}
+        onCommit={(next) => writePreferences({ meetingAnalyseSeconds: next })}
+      />
+      <SecondsRow
+        title="Research at most every"
+        testID="meeting-research-seconds"
+        accessibilityLabel="Least seconds between meeting research passes"
+        value={preferences.meetingResearchSeconds}
+        min={15}
+        max={900}
+        onCommit={(next) => writePreferences({ meetingResearchSeconds: next })}
       />
     </>
+  );
+}
+
+/** A whole-seconds field in a range; an out-of-range entry snaps back to the saved value. */
+function SecondsRow({
+  title,
+  testID,
+  accessibilityLabel,
+  value,
+  min,
+  max,
+  onCommit,
+}: {
+  title: string;
+  testID: string;
+  accessibilityLabel: string;
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (next: number) => void;
+}): React.ReactElement {
+  const [text, setText] = React.useState(String(value));
+  React.useEffect(() => setText(String(value)), [value]);
+  return (
+    <Row
+      title={title}
+      right={
+        <>
+          <Field
+            testID={testID}
+            accessibilityLabel={accessibilityLabel}
+            value={text}
+            onChangeText={setText}
+            keyboardType="number-pad"
+            style={{ width: 56, textAlign: 'center' }}
+            onBlur={() => {
+              const next = Number(text.trim());
+              if (!Number.isInteger(next) || next < min || next > max) {
+                setText(String(value));
+                return;
+              }
+              if (next !== value) onCommit(next);
+            }}
+          />
+          <Muted>seconds</Muted>
+        </>
+      }
+    />
   );
 }

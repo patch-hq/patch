@@ -43,7 +43,6 @@ function row(): ChatRow {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    awaitingPermission: false,
     lastReadSeq: -1,
     preview: null,
     goal: null,

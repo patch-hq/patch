@@ -213,6 +213,7 @@ const CALL_KT = [
   'MicCapture.kt',
   'PcmPlayer.kt',
   'PatchCallSoundsModule.kt',
+  'TelecomCall.kt',
 ].map(
   (file) => [file, fs.readFileSync(path.join(__dirname, 'native', file), 'utf8')],
 );
@@ -290,17 +291,29 @@ const DIRECT_CALL_DEPENDENCIES = [
   '    testImplementation("org.json:json:20240303")',
 ].join('\n');
 
+// Each call is a Core-Telecom VoIP call (TelecomCall.kt): Android does its audio.
+// 1.0.1 is the newest release whose Kotlin metadata this project's compiler reads.
+const TELECOM_DEPENDENCY = [
+  '    // A Patch call is a phone call to Android (spec/07 § The call is a phone call).',
+  '    implementation("androidx.core:core-telecom:1.0.1")',
+].join('\n');
+
 const withDirectCallDependencies = (config) =>
   withAppBuildGradle(config, (cfg) => {
-    const src = cfg.modResults.contents;
-    if (src.includes('onnxruntime-android')) return cfg;
+    let src = cfg.modResults.contents;
     const anchor = 'implementation("com.facebook.react:react-android")';
     if (!src.includes(anchor)) {
       throw new Error(
-        'withConnectionService: could not add the direct-call dependencies to app/build.gradle (no react-android line)',
+        'withConnectionService: could not add the call dependencies to app/build.gradle (no react-android line)',
       );
     }
-    cfg.modResults.contents = src.replace(anchor, `${anchor}\n\n${DIRECT_CALL_DEPENDENCIES}`);
+    if (!src.includes('onnxruntime-android')) {
+      src = src.replace(anchor, `${anchor}\n\n${DIRECT_CALL_DEPENDENCIES}`);
+    }
+    if (!src.includes('androidx.core:core-telecom')) {
+      src = src.replace(anchor, `${anchor}\n\n${TELECOM_DEPENDENCY}`);
+    }
+    cfg.modResults.contents = src;
     return cfg;
   });
 

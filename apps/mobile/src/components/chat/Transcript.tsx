@@ -15,8 +15,8 @@ import { TranscriptScroll } from './useTranscriptScroll';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
-import { modelHasCapability } from '@patch/wire';
-import { queueRelease } from '../../lib/queueLabel';
+import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
+import { sendMessage } from '../../lib/sendQueue';
 
 // Hoisted so the style object identity is stable: an inline literal is a new prop every render.
 const LIST_CONTENT_STYLE = { padding: space.lg, flexGrow: 1 } as const;
@@ -59,11 +59,40 @@ export function Transcript({
     goToNewest,
     goToBeginning,
   } = scroll;
+  // Continue sits on the newest end only, and not while a turn is running (as on web).
+  const lastEndId = row?.chatStatus?.lastEnd?.turnId;
+  const onContinue = React.useCallback(() => {
+    sendMessage(chatId, CONTINUE_TEXT, []);
+  }, [chatId]);
   const onReachedTop = React.useCallback(() => getWs().loadEarlier(chatId), [chatId]);
   // Stable across renders so FlatList does not re-render every mounted cell (what makes the memo on TimelineItem bite).
   const renderItem = React.useCallback(
     ({ item }: { item: TimelineRow }): React.ReactElement => {
       if (item.kind === 'snooze') return <SnoozeDivider record={item.record} />;
+      if (item.kind === 'turnEnd') {
+        const canContinue =
+          !working && item.turnId === lastEndId && turnEndOffersContinue(item.cause);
+        return (
+          <View
+            style={{
+              flexDirection: 'row',
+              gap: space.sm,
+              alignItems: 'center',
+              marginVertical: space.sm,
+              paddingHorizontal: space.lg,
+            }}
+          >
+            <Text testID="turn-end" style={{ color: colors.ink3, fontSize: textMin }}>
+              {item.text}
+            </Text>
+            {canContinue ? (
+              <Pressable testID="turn-end-continue" accessibilityRole="button" onPress={onContinue}>
+                <Text style={{ color: colors.ink, textDecorationLine: 'underline' }}>Continue</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        );
+      }
       const cell =
         item.kind === 'group' ? (
           <ToolGroupItem entries={item.entries} chatId={chatId} />
@@ -87,7 +116,16 @@ export function Transcript({
         </View>
       );
     },
-    [chatId, highlightKey, colors.accentTint],
+    [
+      chatId,
+      highlightKey,
+      colors.accentTint,
+      working,
+      lastEndId,
+      onContinue,
+      colors.ink,
+      colors.ink3,
+    ],
   );
   return (
     <>
@@ -159,7 +197,6 @@ export function Transcript({
                   entry={entry}
                   chatId={chatId}
                   queuePos={i + 1}
-                  release={queueRelease(queuedEntries, i, modelHasCapability(row?.model, 'steer'))}
                   {...(queuedEdit !== null && entry.localId === queuedEdit.localId
                     ? { queuedDraft: queuedEdit.text }
                     : {})}

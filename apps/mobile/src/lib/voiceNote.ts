@@ -103,14 +103,8 @@ export function startVoiceNote(chatId: string, mode: VoiceNoteMode = 'tap'): voi
   _prepare = (async () => {
     if (!(await ensurePermission('microphone'))) throw new Error('mic permission denied');
     if (gen !== _noteGen) return; // released/replaced during permission prompt
-    await Audio.setAudioModeAsync({
-      allowsRecordingIOS: true,
-      playsInSilentModeIOS: true,
-      staysActiveInBackground: false,
-      shouldDuckAndroid: true,
-      playThroughEarpieceAndroid: false,
-    });
-    if (gen !== _noteGen) return;
+    // No expo-av audio mode: on Android it turns the speakerphone on and leaves
+    // a communication-route client registered after the recording.
     const rec = new Audio.Recording();
     await rec.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
     await rec.startAsync();

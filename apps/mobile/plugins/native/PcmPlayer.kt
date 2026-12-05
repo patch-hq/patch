@@ -9,6 +9,7 @@ import android.media.AudioTrack
 import android.os.Build
 import android.util.Log
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * Streaming playback of 24 kHz mono PCM16 — the voice the host streams back —
@@ -19,7 +20,9 @@ import java.util.concurrent.LinkedBlockingQueue
  *
  * It holds transient-exclusive audio focus while it runs, so a podcast pauses
  * for the speech and resumes by itself afterwards. [flush] drops queued and
- * in-flight audio at once, for barge-in.
+ * in-flight audio at once, for barge-in. Audio that starts from an empty track
+ * is held for a short lead-in first ([PlaybackLeadIn]), so a chunk arriving a
+ * little late does not leave a gap.
  *
  * NO FALLBACK: a track that cannot initialise throws from [start].
  */
@@ -37,6 +40,9 @@ class PcmPlayer(private val ctx: Context) {
   private val queue = LinkedBlockingQueue<ByteArray>()
   private var focusRequest: AudioFocusRequest? = null
   private var focusGranted = false
+  /** Frames written to the track since it started or was last flushed. */
+  @Volatile private var writtenFrames = 0L
+  private var lastUnderruns = 0
 
   @Synchronized
   fun start() {
@@ -71,6 +77,8 @@ class PcmPlayer(private val ctx: Context) {
     }
     track = t
     running = true
+    writtenFrames = 0L
+    lastUnderruns = 0
     queue.clear()
     requestFocus()
     t.play()
@@ -81,24 +89,64 @@ class PcmPlayer(private val ctx: Context) {
   }
 
   private fun writeLoop(t: AudioTrack) {
+    val leadIn = PlaybackLeadIn.leadInBytes(SAMPLE_RATE)
     while (running) {
-      val chunk =
+      val first =
         try {
           queue.take()
         } catch (_: InterruptedException) {
           break
         }
-      if (chunk.isEmpty()) continue // poison; the loop re-checks running
-      var off = 0
-      while (off < chunk.size && running) {
-        val n = t.write(chunk, off, chunk.size - off)
-        if (n < 0) {
-          Log.e(TAG, "player: AudioTrack.write returned $n; playback stopped")
-          running = false
-          break
+      if (first.isEmpty()) continue // poison; the loop re-checks running
+      val chunks = mutableListOf(first)
+      // From an empty track, gather a lead-in before playing (PlaybackLeadIn).
+      if (PlaybackLeadIn.drained(t.playbackHeadPosition, writtenFrames)) {
+        logUnderruns(t)
+        var bytes = first.size
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PlaybackLeadIn.MAX_WAIT_MS)
+        while (running && bytes < leadIn) {
+          val left = deadline - System.nanoTime()
+          if (left <= 0) break
+          val next =
+            try {
+              queue.poll(left, TimeUnit.NANOSECONDS)
+            } catch (_: InterruptedException) {
+              null
+            } ?: break
+          if (next.isEmpty()) break // poison
+          chunks.add(next)
+          bytes += next.size
         }
-        off += n
       }
+      for (chunk in chunks) {
+        if (!writeAll(t, chunk)) return
+      }
+    }
+  }
+
+  /** Write one chunk in full; false when the track refused it and playback stopped. */
+  private fun writeAll(t: AudioTrack, chunk: ByteArray): Boolean {
+    var off = 0
+    while (off < chunk.size && running) {
+      val n = t.write(chunk, off, chunk.size - off)
+      if (n < 0) {
+        Log.e(TAG, "player: AudioTrack.write returned $n; playback stopped")
+        running = false
+        return false
+      }
+      off += n
+      writtenFrames += n / 2
+    }
+    return true
+  }
+
+  /** How often the track ran dry mid-audio since the last report: the gaps a listener hears. */
+  private fun logUnderruns(t: AudioTrack) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+    val count = t.underrunCount
+    if (count != lastUnderruns) {
+      Log.i(TAG, "player: track ran dry ${count - lastUnderruns} time(s) (total $count)")
+      lastUnderruns = count
     }
   }
 
@@ -116,6 +164,8 @@ class PcmPlayer(private val ctx: Context) {
     try {
       track?.pause()
       track?.flush()
+      // A flushed track's head goes back to zero: the next audio starts from empty.
+      writtenFrames = 0L
       track?.play()
     } catch (_: Throwable) {
       // Track already stopped — nothing to flush.

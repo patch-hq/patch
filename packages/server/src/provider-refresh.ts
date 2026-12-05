@@ -10,17 +10,39 @@ export function tokenExpiry(token: string): number | undefined {
   }
 }
 
-/** Only the server keeps rotating credentials. Hosts get access tokens. */
-export function hostSecrets(secrets: SharedSecrets): SharedSecrets {
+/** True when a ChatGPT account's stored auth.json parses as a JSON object. */
+export function validAuthJson(authJson: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(authJson);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Only the server keeps rotating credentials. Hosts get access tokens.
+ * A ChatGPT account whose authJson is unusable is left out and reported to
+ * `onBadAccount`, so one bad account never stops the snapshot for the rest.
+ */
+export function hostSecrets(
+  secrets: SharedSecrets,
+  onBadAccount?: (account: { id: string; label: string }) => void,
+): SharedSecrets {
   const copy = structuredClone(secrets);
   for (const a of copy.claude) if (a.credential) delete a.credential.refreshToken;
-  for (const a of copy.codex) {
-    if (a.kind !== 'chatgpt' || !a.authJson) continue;
+  copy.codex = copy.codex.filter((a) => {
+    if (a.kind !== 'chatgpt' || !a.authJson) return true;
+    if (!validAuthJson(a.authJson)) {
+      onBadAccount?.(a);
+      return false;
+    }
     const auth = JSON.parse(a.authJson);
     if (auth.tokens) delete auth.tokens.refresh_token;
     auth.auth_mode = 'chatgptAuthTokens';
     a.authJson = JSON.stringify(auth);
-  }
+    return true;
+  });
   return copy;
 }
 

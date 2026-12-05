@@ -36,8 +36,19 @@ vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
 let ChatDetailScreen: React.ComponentType;
 const apply = (e: Parameters<ReturnType<typeof useChatStore.getState>['applyEvent']>[0]): void =>
   actSync(() => useChatStore.getState().applyEvent(e));
-const queue = (localId: string, message: string): void =>
-  apply({ type: 'chat.queued', chatId: 'c1', localId, message, queueSeq: 1 });
+const queue = (
+  localId: string,
+  message: string,
+  delivery?: { when: string; reason?: string; since: number },
+): void =>
+  apply({
+    type: 'chat.queued',
+    chatId: 'c1',
+    localId,
+    message,
+    queueSeq: 1,
+    ...(delivery ? { delivery } : {}),
+  } as never);
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -65,31 +76,42 @@ beforeEach(async () => {
 
 describe('queued messages on the chat screen', () => {
   it('shows each queued turn with its place in the line', () => {
+    queue('A', 'first queued', { when: 'tool', since: 0 });
+    queue('B', 'second queued', { when: 'turn', since: 0 });
+    const r = renderRN(<ChatDetailScreen />);
+    const badges = findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children);
+    expect(badges).toEqual(['Goes in after this step', '2nd · after this turn']);
+  });
+
+  it('carries only the place from a server that states no delivery', () => {
     queue('A', 'first queued');
     queue('B', 'second queued');
     const r = renderRN(<ChatDetailScreen />);
     const badges = findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children);
-    expect(badges).toEqual(['Queued · next tool call', '2nd in queue · next tool call']);
+    expect(badges).toEqual(['Queued', '2nd in queue']);
   });
 
-  it('reads "Waiting" on the chip when the server says the chat\'s host is away', () => {
-    apply({
-      type: 'chat.state',
-      chatId: 'c1',
-      permissionMode: 'bypassPermissions',
-      lastUpdated: 9e12,
-      chatStatus: {
-        state: 'host_offline',
-        away: 'offline',
-        awaySince: 1,
-        hostName: 'Mac',
-        since: 1,
-      },
-    } as never);
-    queue('A', 'first queued');
+  it('says what a held message waits on, and a stuck one offers Send now and Remove', () => {
+    queue('A', 'held', { when: 'held', reason: 'approval', since: 0 });
+    queue('B', 'stuck', { when: 'stuck', since: Date.now() - 3 * 60_000 });
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children)).toEqual([
-      'Waiting',
+      'Waiting for your approval',
+      'Not sent yet · waiting 3 min',
+    ]);
+    expect(
+      findAllHost(r.root, byTestId('queued-promote')).map((b) => b.props.accessibilityLabel),
+    ).toEqual(['Send now', 'Send now']);
+    expect(
+      findAllHost(r.root, byTestId('queued-remove')).map((b) => b.props.accessibilityLabel),
+    ).toEqual(['Remove', 'Remove']);
+  });
+
+  it('reads as waiting for the host when the server holds the message for it', () => {
+    queue('A', 'first queued', { when: 'held', reason: 'host_away', since: 1 });
+    const r = renderRN(<ChatDetailScreen />);
+    expect(findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children)).toEqual([
+      'Waiting for the host to come back',
     ]);
   });
 
@@ -108,13 +130,16 @@ describe('queued messages on the chat screen', () => {
     ]);
   });
 
-  it('renumbers when the head is removed', () => {
+  it('asks the server to remove, and renumbers only when it dequeues', () => {
     queue('A', 'first queued');
     queue('B', 'second queued');
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findAllHost(r.root, byTestId('queued-remove'))[0]!.props.onPress());
+    // Nothing is removed locally.
+    expect(findAllHost(r.root, byTestId('queued-badge'))).toHaveLength(2);
+    apply({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'cancelled' });
     expect(findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children)).toEqual([
-      'Queued · next tool call',
+      'Queued',
     ]);
     expect(sendMock).toHaveBeenCalledWith({
       type: 'chat.unqueue_request',
@@ -217,7 +242,41 @@ describe('editing a queued message', () => {
       chatId: 'c1',
       localId: 'A',
     });
+    // It leaves when the server dequeues it.
+    expect(queryHost(r.root, byTestId('queued-tools'))).not.toBeNull();
+    apply({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'cancelled' });
     expect(queryHost(r.root, byTestId('queued-tools'))).toBeNull();
+  });
+
+  it('a refused remove says why and the message stays', () => {
+    queue('A', 'first queued');
+    const r = renderRN(<ChatDetailScreen />);
+    apply({
+      type: 'chat.queue_refused',
+      chatId: 'c1',
+      localId: 'A',
+      action: 'unqueue',
+      reason: 'delivered',
+    });
+    expect(useUiStore.getState().errors[0]?.message).toMatch(/can't be removed/);
+    expect(queryHost(r.root, byTestId('queued-tools'))).not.toBeNull();
+  });
+
+  it('a refused edit says why and puts the edited text in the composer', () => {
+    queue('A', 'first queued');
+    const r = renderRN(<ChatDetailScreen />);
+    openEditor(r);
+    actSync(() => findHost(r.root, byTestId('queued-edit-input')).props.onChangeText('my edit'));
+    actSync(() => findHost(r.root, byTestId('queued-edit-save')).props.onPress());
+    apply({
+      type: 'chat.queue_refused',
+      chatId: 'c1',
+      localId: 'A',
+      action: 'edit',
+      reason: 'delivered',
+    });
+    expect(useUiStore.getState().errors[0]?.message).toMatch(/can't be edited/);
+    expect(getComposerDraft('c1')).toBe('my edit');
   });
 
   it('an edit that loses the race goes to the composer with an error', () => {

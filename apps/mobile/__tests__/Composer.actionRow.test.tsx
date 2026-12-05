@@ -541,21 +541,18 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
     expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
   });
 
-  it('parked only on an AskUserQuestion offers no Stop', () => {
-    seed({ chatStatus: { state: 'waiting_for_user', since: 0 } });
-    useChatStore.setState((st) => ({
-      chats: {
-        ...st.chats,
-        c1: {
-          ...st.chats['c1']!,
-          pendingPermissions: [
-            { requestId: 'q1', tool: 'AskUserQuestion', description: '', args: {} },
-          ],
-        },
-      },
-    }));
+  it('parked only on a question offers no Stop', () => {
+    seed({ chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'question' } });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     expect(queryHost(r.root, byTestId('composer-stop'))).toBeNull();
+  });
+
+  it('parked on an approval or a hand-off offers Stop: a stop releases both', () => {
+    for (const waitingOn of ['permission', 'handoff'] as const) {
+      seed({ chatStatus: { state: 'waiting_for_user', since: 0, waitingOn } });
+      const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
+      expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
+    }
   });
 
   it('tapping Stop sends chat.stop_request — the frame web’s stop button sends', () => {

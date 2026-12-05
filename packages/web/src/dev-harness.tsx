@@ -49,6 +49,8 @@ import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useBatchStore } from './stores/batchStore.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { VoiceBar } from './components/VoiceBar.js';
+import { DictationPopup } from './components/DictationPopup.js';
+import { useDictationSessionStore } from './stores/dictationSessionStore.js';
 import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { startVoiceNote, cancelVoiceNote } from './lib/voiceController.js';
 import { warmCallSounds } from './lib/callSound.js';
@@ -426,7 +428,7 @@ useChatStore.getState().hydrate([
     permissionMode: 'auto' as const,
     name: 'stopped-fixture',
     folder: '/home/tom/projects/bus',
-    chatStatus: { state: 'idle', since: 0 },
+    chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't-stopped', cause: 'stopped' } },
     status: 'active',
     pinned: false,
     pinnedAt: null,
@@ -442,6 +444,45 @@ useChatStore.getState().hydrate([
     hostId: 'd1',
     permissionMode: 'auto' as const,
     name: 'interrupted-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: {
+      state: 'running',
+      since: 0,
+      lastEnd: { turnId: 't-interrupted', cause: 'interrupted' },
+    },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  // A turn parked on a browser hand-off a message cancels (spec/14 § Running-turn
+  // controls): the header pill and the send button name it.
+  {
+    chatId: 'chat_browser_handoff',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'handoff-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: {
+      state: 'waiting_for_user',
+      since: 0,
+      waitingOn: 'handoff',
+      messageEffect: 'cancels',
+      message: 'sign in',
+    },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  // A running turn with a held message and a stuck one waiting behind it.
+  {
+    chatId: 'chat_stuck',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'stuck-fixture',
     folder: '/home/tom/projects/bus',
     chatStatus: { state: 'running', since: 0 },
     status: 'active',
@@ -2190,6 +2231,7 @@ useChatStore.setState((s) => ({
         role: 'user',
         content: 'first queued turn',
         queued: true,
+        delivery: { when: 'tool', since: 0 },
         localId: 'q-first',
         at: 1,
       },
@@ -2199,7 +2241,41 @@ useChatStore.setState((s) => ({
         role: 'user',
         content: 'second queued turn',
         queued: true,
+        delivery: { when: 'tool', since: 0 },
         localId: 'q-second',
+        at: 2,
+      },
+    ],
+    chat_browser_handoff: [
+      { seq: 0, kind: 'message', role: 'user', content: 'log in to the supplier portal', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'The portal needs a sign-in. I have opened it in the browser for you.',
+        at: 1,
+      },
+    ],
+    chat_stuck: [
+      { seq: 0, kind: 'message', role: 'user', content: 'the running turn', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'user',
+        content: 'waits for an approval',
+        queued: true,
+        delivery: { when: 'held', reason: 'approval', since: 0 },
+        localId: 's-held',
+        at: 1,
+      },
+      {
+        seq: 2,
+        kind: 'message',
+        role: 'user',
+        content: 'has not gone in',
+        queued: true,
+        delivery: { when: 'stuck', since: Date.now() - 6 * 60_000 },
+        localId: 's-stuck',
         at: 2,
       },
     ],
@@ -2863,6 +2939,9 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 (window as unknown as { __viewPositionStore?: typeof useViewPositionStore }).__viewPositionStore =
   useViewPositionStore;
 
+// Exposed so the dictation pop-up spec can start a session without a microphone.
+(window as unknown as { __dictationStore?: typeof useDictationSessionStore }).__dictationStore =
+  useDictationSessionStore;
 // Exposed so the voice specs can drive a call's live transcript and chat.
 (window as unknown as { __voiceStore?: typeof useVoiceStore }).__voiceStore = useVoiceStore;
 // Exposed so the narrow-layout spec can simulate a MANUAL sidebar
@@ -3077,15 +3156,19 @@ useChatStore.getState().applyEvent({
   type: 'chat.stopped',
   chatId: 'chat_stopped',
   reason: 'user-stop',
+  turnId: 't-stopped',
+  cause: 'stopped',
 });
 // The same stop, but on `chat_interrupted` — a newer message got promoted
 // ahead of it, so its row is still `running` (see chatsSeed above), matching
-// the real sequence (a promote never goes idle in between), and the reducer
-// reads it as an interruption rather than a stop.
+// the real sequence (a promote never goes idle in between); the event
+// states that it was an interruption.
 useChatStore.getState().applyEvent({
   type: 'chat.stopped',
   chatId: 'chat_interrupted',
-  reason: 'user-stop',
+  reason: 'interrupted',
+  turnId: 't-interrupted',
+  cause: 'interrupted',
 });
 // `chat_provider_context`'s ProviderContextPanel rows (spec/02 § Provider-
 // level context) — run through the real reducer, exactly as the host's live
@@ -4497,6 +4580,8 @@ function Harness(): JSX.Element {
             (spec/12 § Principles), so e2e can see what a failure actually
             looks like instead of asserting against a stand-in. */}
         <ErrorToasts />
+        {/* Mirrors AppShell: inside the router, so a click can go back to the input. */}
+        <DictationPopup />
         <FeatureSetupModal />
         <SnoozeSheet />
         <TooltipHost />

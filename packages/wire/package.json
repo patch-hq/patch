@@ -27,6 +27,11 @@
       "import": "./dist/hooks.js",
       "default": "./dist/hooks.js"
     },
+    "./providerPickers": {
+      "types": "./dist/providerPickers.d.ts",
+      "import": "./dist/providerPickers.js",
+      "default": "./dist/providerPickers.js"
+    },
     "./audio": {
       "types": "./dist/audio.d.ts",
       "import": "./dist/audio.js",

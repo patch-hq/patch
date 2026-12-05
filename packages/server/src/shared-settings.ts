@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { realMcpOAuthOps, type McpOAuthOps } from './mcp-oauth.js';
-import { hostSecrets, tokenExpiry, refreshOpenAI, refreshClaude } from './provider-refresh.js';
+import {
+  hostSecrets,
+  validAuthJson,
+  tokenExpiry,
+  refreshOpenAI,
+  refreshClaude,
+} from './provider-refresh.js';
 // Shared settings (spec/01 § Settings).
 //
 // The server is the source of truth for every setting that is not tied to one
@@ -33,6 +39,7 @@ import {
   DEFAULT_SHARED_SETTINGS,
   DEFAULT_AUTO_JOBS,
   EMPTY_SHARED_SECRETS,
+  ANTHROPIC_WORKSPACE_ID,
   PROVIDER_KEY_MIN_LENGTH,
   MIGRATED_LOCAL_ENDPOINT_ID,
   PROVIDER_KEYS,
@@ -309,6 +316,8 @@ export class SharedSettingsService {
   private importedHosts = new Set<string>();
   /** Hosts whose provider keys (settings and environment) are in the account's store. */
   private readonly applied = new Map<string, { version?: number; error?: string }>();
+  /** Each host's latest read of the ElevenLabs speech models its calls can use (`host.host` → `voiceCatalog`). */
+  private readonly speechModelReads = new Map<string, { call: string[]; listed: string[] }>();
   private readonly pending = new Map<string, PendingAdopt>();
   /** Hosts whose import is in flight, so a reconnect burst asks once. */
   private readonly importing = new Set<string>();
@@ -484,6 +493,10 @@ export class SharedSettingsService {
     // host's own file (spec/02 § Claude Code settings), so the retired key is
     // dropped on read and gone from the file at the next write.
     delete raw['claudeSettings'];
+    // The goal judge's prompt was a saved full copy of the default. Its
+    // verdicts now live in code, and `goalGuidance` holds only extra guidance,
+    // so an old saved copy is dropped rather than read as guidance.
+    delete raw['goalEvalPrompt'];
     // Chat titles and status lines were two switches. The status line is gone,
     // and the title switch is now `autoJobs.title`, keeping what it was set to.
     delete raw['statusGenerationEnabled'];
@@ -648,7 +661,14 @@ export class SharedSettingsService {
         const value = this.secrets.providerKeys[id];
         if (!value) return { id, set: false };
         const check = this.keyChecks.get(id);
-        return { id, set: true, last4: value.slice(-4), ...(check ? { check } : {}) };
+        const workspaceId = id === 'anthropic' ? this.secrets.anthropicWorkspaceId : undefined;
+        return {
+          id,
+          set: true,
+          last4: value.slice(-4),
+          ...(workspaceId ? { workspaceId } : {}),
+          ...(check ? { check } : {}),
+        };
       }),
       ...(this.secrets.acp
         ? {
@@ -854,9 +874,18 @@ export class SharedSettingsService {
   async checkProviderKey(id: ProviderKeyId): Promise<ProviderKeyCheck | null> {
     const value = this.secrets.providerKeys[id];
     if (!value) return null;
-    const check = await checkProviderKey(id, value, this.opts.keyCheckFetch);
-    // Replaced or revoked while the request was out: the answer is for a key that is gone.
+    const workspaceId = id === 'anthropic' ? this.secrets.anthropicWorkspaceId : undefined;
+    const check = await checkProviderKey(
+      id,
+      value,
+      this.opts.keyCheckFetch,
+      undefined,
+      workspaceId,
+    );
+    // Replaced, revoked or moved to another workspace while the request was
+    // out: the answer is for a setting that is gone.
     if (this.secrets.providerKeys[id] !== value) return null;
+    if (id === 'anthropic' && this.secrets.anthropicWorkspaceId !== workspaceId) return null;
     const before = this.keyChecks.get(id);
     if (check.status === 'unreachable' && before && before.status !== 'unreachable') {
       this.opts.logger?.warn({ id }, 'Provider key check could not reach the provider');
@@ -978,7 +1007,16 @@ export class SharedSettingsService {
       hostId,
       version: this.version,
       settings: this.current(),
-      secrets: hostSecrets(forHost),
+      secrets: hostSecrets(forHost, (account) => {
+        this.renewalErrors.set(
+          account.id,
+          `${account.label}: stored sign-in is not valid JSON; sign in again`,
+        );
+        this.opts.logger?.error(
+          { accountId: account.id, hostId },
+          'shared settings: ChatGPT account has malformed authJson and was left out of the snapshot',
+        );
+      }),
       ...(elsewhere.length > 0
         ? { claudeHeldElsewhere: elsewhere.map((a) => ({ id: a.id, label: a.label })) }
         : {}),
@@ -1080,6 +1118,10 @@ export class SharedSettingsService {
     }
     for (const account of imported.secrets.codex) {
       if (!account.authJson) continue;
+      if (account.kind === 'chatgpt' && !validAuthJson(account.authJson)) {
+        skipped.push(`${account.label} (sign-in data is not valid JSON)`);
+        continue;
+      }
       const clash = this.secrets.codex.find(
         (a) => account.identity !== undefined && a.identity === account.identity,
       );
@@ -1138,9 +1180,18 @@ export class SharedSettingsService {
         this.observeBedrockSignIn(event);
         this.accountStates.observe(event);
         return;
-      case 'host.host':
+      case 'host.host': {
         this.observeAwsProfiles(event.hostId, event.awsProfiles);
+        const entry = event.voiceCatalog.elevenlabs;
+        if (entry?.speechModels) {
+          const call = entry.speechModels.map((m) => m.id);
+          this.speechModelReads.set(event.hostId, {
+            call,
+            listed: [...call, ...(entry.unavailableSpeechModels ?? []).map((m) => m.id)],
+          });
+        } else this.speechModelReads.delete(event.hostId);
         return;
+      }
       case 'patch.aws_profile_check.response': {
         const p = this.profileChecks.get(event.requestId);
         if (!p || p.hostId !== event.hostId) return;
@@ -1534,6 +1585,16 @@ export class SharedSettingsService {
     ) {
       throw new SettingsError(400, 'invalid_input', `No Claude account ${background}`);
     }
+    const callModel = parsed.data.elevenLabsModel;
+    if (callModel !== undefined && callModel !== this.settings.elevenLabsModel) {
+      const problem = this.speechModelRefusal(callModel, 'call');
+      if (problem !== null) throw new SettingsError(400, 'invalid_input', problem);
+    }
+    const speechModel = parsed.data.elevenLabsSpeechModel;
+    if (speechModel !== undefined && speechModel !== this.settings.elevenLabsSpeechModel) {
+      const problem = this.speechModelRefusal(speechModel, 'listed');
+      if (problem !== null) throw new SettingsError(400, 'invalid_input', problem);
+    }
     if (parsed.data.managerFolder !== undefined && !isManagerFolder(parsed.data.managerFolder)) {
       throw new SettingsError(
         400,
@@ -1553,6 +1614,28 @@ export class SharedSettingsService {
     if (keptKeys !== undefined) this.replaceEndpointKeys(keptKeys);
     this.commit({ secrets: keptKeys !== undefined });
     return this.current();
+  }
+
+  /**
+   * spec/07 § Speech engines for everything outside a call — an ElevenLabs model is only taken
+   * when every online host that has read ElevenLabs' models has it: for calls (`call`), one the
+   * host found opens on the live speech stream; outside a call (`listed`), any model ElevenLabs
+   * lists. With no read to check against, it is refused too: a model nobody has checked is
+   * speech that fails later.
+   */
+  private speechModelRefusal(model: string, use: 'call' | 'listed'): string | null {
+    const reads = this.opts.onlineHostIds().flatMap((id) => {
+      const read = this.speechModelReads.get(id);
+      return read ? [{ id, read }] : [];
+    });
+    if (reads.length === 0) {
+      return `No computer has read ElevenLabs' speech models yet, so ${model} cannot be checked. Add the ElevenLabs key or wait for a computer to come online.`;
+    }
+    const refusing = reads.find((r) => !r.read[use].includes(model));
+    if (refusing === undefined) return null;
+    return use === 'call'
+      ? `ElevenLabs model ${model} cannot be used for calls. The models that can: ${refusing.read.call.join(', ')}.`
+      : `ElevenLabs does not list a speech model ${model}. The models it lists: ${refusing.read.listed.join(', ')}.`;
   }
 
   /** The saved endpoint keys for these endpoint ids, or undefined when nothing would be dropped. */
@@ -2002,7 +2085,34 @@ export class SharedSettingsService {
       throw new SettingsError(404, 'not_set', `No ${id} key is set from Settings`);
     }
     delete this.secrets.providerKeys[id];
+    if (id === 'anthropic') delete this.secrets.anthropicWorkspaceId;
     this.keyChecks.delete(id);
+    this.commit({ secrets: true });
+  }
+
+  /**
+   * Set (or clear, with null) the Anthropic workspace an organisation-level
+   * key's requests are made in. A key created inside a workspace needs none.
+   */
+  setAnthropicWorkspace(workspaceId: string | null): void {
+    this.requireSecrets();
+    if (!this.secrets.providerKeys.anthropic) {
+      throw new SettingsError(404, 'not_set', 'No anthropic key is set from Settings');
+    }
+    if (workspaceId === null) {
+      delete this.secrets.anthropicWorkspaceId;
+    } else {
+      const trimmed = workspaceId.trim();
+      if (!ANTHROPIC_WORKSPACE_ID.test(trimmed)) {
+        throw new SettingsError(
+          400,
+          'invalid_value',
+          'A workspace ID starts with wrkspc_ (Claude Console → Settings → Workspaces)',
+        );
+      }
+      this.secrets.anthropicWorkspaceId = trimmed;
+    }
+    this.keyChecks.delete('anthropic');
     this.commit({ secrets: true });
   }
 }

@@ -59,7 +59,6 @@ export interface ChatRow {
    */
   continuedFrom?: string;
   continuedIn?: string;
-  awaitingPermission: boolean;
   /**
    * Highest `lastSeq` this phone has seen on a visit (the read watermark). A chat
    * is unread when `lastSeq > lastReadSeq`; -1 until first opened.
@@ -193,8 +192,7 @@ export interface ChatRow {
  * about a chat WITHOUT its transcript. This is exactly what the roster fetch
  * returns per chat, what `chatStore.hydrate()` takes, and what the on-device
  * read cache persists (spec/15 § Instant open (read cache)). The derived/local
- * fields (`preview`, `lastReadSeq`, `pendingPermissions`, `lastSeq`,
- * `awaitingPermission`) are deliberately not part of it.
+ * fields (`preview`, `lastReadSeq`, `pendingPermissions`, `lastSeq`) are deliberately not part of it.
  *
  * A field is optional-with-default only if it is BOTH named in the `Omit<...>`
  * AND re-added below as `field?: T | null` — see `pendingWake`. Miss either half
@@ -202,7 +200,6 @@ export interface ChatRow {
  */
 export type ChatListRow = Omit<
   ChatRow,
-  | 'awaitingPermission'
   | 'lastReadSeq'
   | 'preview'
   | 'pendingPermissions'

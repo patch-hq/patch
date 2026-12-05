@@ -1,7 +1,7 @@
 // `bootstrap()` opens the socket BEFORE it awaits the roster, so live frames
 // can land first. The roster answer then arrives via `hydrate` and must not
 // wipe what only the live stream knows (types.ts: preview, lastReadSeq,
-// pendingPermissions, lastSeq and awaitingPermission are "deliberately not part
+// pendingPermissions and lastSeq are "deliberately not part
 // of" the roster row) nor roll a newer `chat.state` back to an older snapshot.
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -53,7 +53,6 @@ describe('hydrate after live frames', () => {
     expect(chat().preview).toBe('typed while loading');
     expect(chat().lastReadSeq).toBe(visited);
     expect(chat().pendingPermissions).toHaveLength(1);
-    expect(chat().awaitingPermission).toBe(true);
   });
 
   it('does not roll a newer live state back to an older roster snapshot', () => {
@@ -83,14 +82,12 @@ describe('hydrate after live frames', () => {
       requestId: 'r1',
       request: { tool: 'Bash', description: 'ls', args: { command: 'ls' } },
     });
-    expect(chat().awaitingPermission).toBe(true);
 
     s.hydrate([
       toChatListRow({ ...ENTRY, chatStatus: { state: 'running', since: 0 }, lastUpdated: 40 }),
     ]);
 
     expect(chat().chatStatus?.state).toBe('running');
-    expect(chat().awaitingPermission).toBe(false);
   });
 
   it('still lets a NEWER roster answer win over the stored state', () => {

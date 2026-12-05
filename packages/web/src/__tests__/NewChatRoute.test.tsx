@@ -51,7 +51,7 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { __setAudioOpenerForTests } from '../lib/voiceController.js';
+import { __setAudioOpenerForTests, endVoiceCall } from '../lib/voiceController.js';
 import type { PatchWs } from '../api/ws.js';
 import { loadLastNewChat, saveLastNewChat } from '../lib/lastNewChat';
 import { startMeeting } from '../lib/meetingControl.js';
@@ -86,7 +86,6 @@ function makeRow(
     disabled: false,
     lastUpdated,
     lastUserActivity: lastUpdated,
-    awaitingPermission: false,
     lastReadSeq: -1,
     preview: null,
     goal: null,
@@ -599,7 +598,7 @@ describe('/chats/new', () => {
     const opened: string[] = [];
     __setAudioOpenerForTests((async (o: { chatId: string }) => {
       opened.push(o.chatId);
-      return { close: vi.fn() };
+      return { close: vi.fn(), end: vi.fn() };
     }) as never);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -621,8 +620,8 @@ describe('/chats/new', () => {
     await waitFor(() => expect(opened).toEqual(['c-call']));
     expect(useChatStore.getState().chats['c-call']?.folder).toBe('~/x');
 
+    endVoiceCall({ silent: true });
     __setAudioOpenerForTests(null);
-    useVoiceStore.getState().endCall();
     usePreferencesStore.setState({ loaded: false });
   });
 

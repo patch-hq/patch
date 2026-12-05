@@ -9,12 +9,14 @@ import type {
   ChatDelegateUpdateEvent,
   ChatVoiceHandoffEvent,
   PermissionMode,
+  QueueDelivery,
   ReminderEvery,
   SystemContextItem,
   TodoItem,
+  TurnEndCause,
   WireEvent,
 } from '@patch/wire';
-import { headCodePoints, isHostAway, isTransientChatError } from '@patch/wire';
+import { headCodePoints, isHostAway, isTransientChatError, turnEndLine } from '@patch/wire';
 import {
   deriveBadge,
   type ChatListRow,
@@ -133,6 +135,12 @@ export interface ChatEventEntry {
    * to the bubble instead of the raw bracket text (spec/15 § Chat detail).
    */
   voice?: boolean;
+  /**
+   * A voice reply's words not yet said: still to be spoken as the call plays
+   * it, or never spoken after the user cut in. `content` is what was heard;
+   * this follows it, in muted ink (spec/15 § Chat detail). Display only.
+   */
+  unspoken?: string;
   /** An assistant message still arriving, built from live `chat.message_delta` chunks ahead of its final `chat.message`. */
   streaming?: boolean;
   /**
@@ -143,6 +151,15 @@ export interface ChatEventEntry {
   voiceHandoff?: boolean;
   /** spec/04 § Send back — the row a side thread posted into this track (`ChatMessageEvent.branchSendBack`). */
   branchSendBack?: { fromBranchId: string; fromBranchName: string | null };
+  /**
+   * A user-role turn Patch itself started, not a person (spec/09 § Whose turn
+   * it was): a watch update, self-wake, todo advance, job fire, hook block or
+   * goal resubmit. Mirrors the wire flags; drawn as a quiet row, never a bubble.
+   */
+  origin?: 'machine';
+  jobTrigger?: boolean;
+  hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
+  goalTrigger?: { reason: string };
   /**
    * Idempotency key of an OUTGOING user turn (spec/03). Set on the optimistic
    * echo so the delivery state machine (below) can key its flags to it.
@@ -181,6 +198,8 @@ export interface ChatEventEntry {
   queued?: boolean;
   /** On a queued turn: it needs a run of its own, so it waits for the running turn to end rather than a tool boundary. */
   queuedOwnTurn?: boolean;
+  /** On a queued turn: when the server will put it in, as it last said (spec/04 § Message queueing). Absent from an older server. */
+  delivery?: QueueDelivery;
   /**
    * spec/15 § Composer → Attachments — the files an outgoing turn was sent
    * with, as the LOCAL copies the user picked. The bubble draws its
@@ -276,6 +295,16 @@ interface ChatState {
   chats: Record<string, ChatRow>;
   activeChatId: string | null;
   timelines: Record<string, ChatEventEntry[]>;
+  /** Where each stopped or interrupted turn ended, by `turnId` (spec/15 § Chat detail); the cause is the server's. */
+  turnEnds: Record<string, TurnEndMark[]>;
+  /** The latest queue control the server refused; the chat screen says why. `nonce` makes a repeat a new event. */
+  queueRefusal: {
+    chatId: string;
+    localId: string;
+    action: 'unqueue' | 'promote' | 'edit';
+    reason: 'delivered' | 'unknown';
+    nonce: number;
+  } | null;
   /**
    * Claude Code's own provider-level context per chat (spec/02 § Provider-level
    * context), keyed by chatId then `providerType`: one entry per category,
@@ -354,8 +383,7 @@ interface ChatState {
    * Locally resolve a pending permission once the user has answered (the WS
    * `chat.permission_response` is fired separately by the chat screen). Clears
    * the request from the row's pending list, marks the timeline card resolved,
-   * and drops `awaitingPermission` when nothing is left outstanding. Mirrors
-   * web's store action of the same name.
+   * when nothing is left outstanding. Mirrors web's store action of the same name.
    */
   resolvePermission(
     chatId: string,
@@ -451,6 +479,11 @@ interface ChatState {
   /** Older entries remain on the server above what this chat shows (spec/05 § Loading). */
   historyMore: Record<string, boolean>;
   setHistoryMore(chatId: string, more: boolean): void;
+  /** Turn ends a history page states, each drawn after the entry at its `seq`; ones already held are kept. */
+  noteHistoryTurnEnds(
+    chatId: string,
+    ends: ReadonlyArray<{ turnId: string; cause: TurnEndCause; seq: number }>,
+  ): void;
   /** The reader loaded `by` older entries: keep them (see lib/chatWindow). */
   growWindow(chatId: string, by: number): void;
   /** An older page is on its way for this chat. */
@@ -459,12 +492,6 @@ interface ChatState {
   /** Nothing in flight any more — the socket that carried the asks is gone. */
   clearReplaying(): void;
   removeLocalMessage(chatId: string, localId: string): void;
-  /**
-   * Optimistically drop a still-queued message when the user removes it (the
-   * caller also fires `chat.unqueue_request`); the host's `chat.dequeued`
-   * echo then no-ops. Only a `queued` entry is touched.
-   */
-  removeQueued(chatId: string, localId: string): void;
   /**
    * spec/12 § Guaranteed input delivery — delivery state machine for an
    * optimistic outgoing user turn, keyed by `localId`. See the web chatStore
@@ -512,7 +539,6 @@ function rowWithPermissionResolved(row: ChatRow, requestId: string): ChatRow {
   return {
     ...row,
     pendingPermissions: remaining,
-    awaitingPermission: remaining.length > 0,
   };
 }
 
@@ -542,7 +568,6 @@ function emptyRow(chatId: string, folder: string): ChatRow {
     pinnedAt: null,
     lastUpdated: 0,
     lastUserActivity: 0,
-    awaitingPermission: false,
     lastReadSeq: visited[chatId] ?? -1,
     preview: null,
     pendingPermissions: [],
@@ -683,7 +708,6 @@ function rowsToRecord(
             // leaves "waiting on you" up on a running turn.
             pendingPermissions: answered ? [] : prior.pendingPermissions,
             lastSeq: prior.lastSeq,
-            awaitingPermission: answered ? false : prior.awaitingPermission,
           }
         : undefined,
       live
@@ -764,6 +788,13 @@ export function isLocalIdSettled(chatId: string, localId: string): boolean {
   return settledLocalIds.has(`${chatId}::${localId}`);
 }
 
+/** How one turn ended and where in the transcript (`anchor`: the entry it follows; null: an empty transcript). */
+export interface TurnEndMark {
+  turnId: string;
+  cause: TurnEndCause;
+  anchor: { seq: number; localId?: string } | null;
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   // Painted from the on-device cache SYNCHRONOUSLY, at store construction —
   // before the first render, let alone the first network call (spec/15 §
@@ -772,6 +803,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   chats: rowsToRecord(loadCachedChatList()),
   activeChatId: null,
   timelines: {},
+  turnEnds: {},
+  queueRefusal: null,
   providerContext: {},
   toolRunSummaries: {},
   delegateUpdates: {},
@@ -828,6 +861,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const voiceHandoffs = { ...state.voiceHandoffs };
     const branchGraphs = { ...state.branchGraphs };
     const sideThreadPermissions = { ...state.sideThreadPermissions };
+    // Reassigned only by a turn end / queue refusal, so an ordinary batch hands zustand the same containers.
+    let turnEnds = state.turnEnds;
+    let queueRefusal = state.queueRefusal;
     // Whether anything in this batch actually changed the store. A batch of
     // purely unhandled event types must not commit — an unconditional `set()`
     // hands every subscriber fresh `chats`/`timelines` identities and re-renders
@@ -840,6 +876,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // so within a batch we may copy once and then append in place instead of
     // copying per event.
     const copied = new Set<string>();
+
+    /** Note how a turn ended, once per `turnId`, anchored to the transcript as it stands. */
+    function noteTurnEnd(chatId: string, turnId: string, cause: TurnEndCause): void {
+      if (turnEndLine(cause) === null) return;
+      if (turnEnds[chatId]?.some((m) => m.turnId === turnId)) return;
+      const tl = timelines[chatId] ?? [];
+      let anchor: TurnEndMark['anchor'] = null;
+      for (let i = tl.length - 1; i >= 0; i--) {
+        const e = tl[i]!;
+        if (e.queued) continue;
+        anchor = { seq: e.seq, ...(e.localId !== undefined ? { localId: e.localId } : {}) };
+        break;
+      }
+      turnEnds = {
+        ...turnEnds,
+        [chatId]: [...(turnEnds[chatId] ?? []), { turnId, cause, anchor }],
+      };
+    }
 
     function ensureRow(chatId: string, folder?: string): ChatRow {
       const existing = chats[chatId];
@@ -994,7 +1048,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...((event.continuedIn ?? row.continuedIn) !== undefined
               ? { continuedIn: event.continuedIn ?? row.continuedIn }
               : {}),
-            awaitingPermission: state === 'waiting_for_user',
             // Incoming value wins whenever the host sends one (including an
             // explicit `null` clearing a fired/cancelled wake); an omitted field
             // (older host, or a `chat.state` not about the wake) preserves
@@ -1073,6 +1126,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // activity, so the server's host-link-lost notice has resolved —
           // the turn carried on or was re-sent, as its message promised. Only
           // this clears it: no timer, and not `host.online` on its own.
+          if (event.chatStatus?.lastEnd) {
+            noteTurnEnd(
+              event.chatId,
+              event.chatStatus.lastEnd.turnId,
+              event.chatStatus.lastEnd.cause,
+            );
+          }
           if (!isHostAway(event.chatStatus ?? row.chatStatus)) {
             clearTransientErrors(event.chatId);
           }
@@ -1352,7 +1412,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 // A typed message keeps what was typed; a reply, and words spoken
                 // in a call, are as last written.
                 ...(event.role === 'assistant' || (voice && !handoff) ? { content: text } : {}),
-                ...(voice ? { voice: true } : {}),
+                ...(voice ? { voice: true, unspoken: event.unspoken } : {}),
                 ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
               };
               break;
@@ -1426,9 +1486,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? { attachments: event.attachments }
               : {}),
             ...(voice ? { voice: true } : {}),
+            ...(voice && event.unspoken ? { unspoken: event.unspoken } : {}),
             ...(handoff ? { voiceHandoff: true } : {}),
             ...(event.accountSwitch ? { accountSwitch: true } : {}),
             ...(event.branchSendBack ? { branchSendBack: event.branchSendBack } : {}),
+            ...(event.origin === 'machine' ? { origin: 'machine' as const } : {}),
+            ...(event.jobTrigger ? { jobTrigger: true } : {}),
+            ...(event.hookTrigger ? { hookTrigger: event.hookTrigger } : {}),
+            ...(event.goalTrigger ? { goalTrigger: event.goalTrigger } : {}),
             ...(event.systemContext && event.systemContext.length > 0
               ? { systemContext: event.systemContext }
               : {}),
@@ -1451,6 +1516,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...list[idx]!,
               content: event.message,
               ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
+              ...(event.delivery ? { delivery: event.delivery } : {}),
             };
           } else if (idx >= 0) {
             // A positive delivery signal (spec/12): clear the delivery marks so
@@ -1461,6 +1527,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...msg!,
               queued: true,
               ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
+              ...(event.delivery ? { delivery: event.delivery } : {}),
               deliveryPending: false,
               deliveryFailed: false,
             });
@@ -1476,9 +1543,41 @@ export const useChatStore = create<ChatState>((set, get) => ({
               localId: event.localId,
               queued: true,
               ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
+              ...(event.delivery ? { delivery: event.delivery } : {}),
               at: Date.now(),
             });
           }
+          break;
+        }
+        case 'chat.stopped': {
+          // spec/15 § Chat detail — the turn ended by a person's act. The host
+          // states which turn and why; it is noted by `turnId` so its line is
+          // drawn where it happened, and what was streaming is settled.
+          if (timelines[event.chatId]?.some((e) => e.kind === 'message' && e.streaming === true)) {
+            const list = ownTimeline(event.chatId);
+            for (let i = list.length - 1; i >= 0; i--) {
+              const e = list[i]!;
+              if (e.kind === 'message' && e.role === 'assistant' && e.streaming) {
+                list[i] = { ...e, streaming: false };
+                break;
+              }
+            }
+          }
+          if (event.turnId !== undefined && event.cause !== undefined) {
+            noteTurnEnd(event.chatId, event.turnId, event.cause);
+          }
+          break;
+        }
+        case 'chat.queue_refused': {
+          // The server refused a queue control; nothing changed locally, so the
+          // message stays put. The chat screen says why (and restores an edit).
+          queueRefusal = {
+            chatId: event.chatId,
+            localId: event.localId,
+            action: event.action,
+            reason: event.reason,
+            nonce: (state.queueRefusal?.nonce ?? 0) + 1,
+          };
           break;
         }
         case 'chat.dequeued': {
@@ -1684,7 +1783,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
           chats[event.chatId] = {
             ...row,
-            awaitingPermission: true,
             pendingPermissions: [...row.pendingPermissions, perm],
             lastSeq: Math.max(row.lastSeq, event.seq),
           };
@@ -1859,6 +1957,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({
       chats,
       timelines,
+      turnEnds,
+      queueRefusal,
       providerContext,
       toolRunSummaries,
       delegateUpdates,
@@ -2235,6 +2335,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
     growChatWindow(chatId, by);
   },
 
+  noteHistoryTurnEnds(chatId, ends) {
+    const held = get().turnEnds[chatId] ?? [];
+    const fresh = ends.filter(
+      (e) => turnEndLine(e.cause) !== null && !held.some((m) => m.turnId === e.turnId),
+    );
+    if (fresh.length === 0) return;
+    set((st) => ({
+      turnEnds: {
+        ...st.turnEnds,
+        [chatId]: [
+          ...held,
+          ...fresh.map((e) => ({ turnId: e.turnId, cause: e.cause, anchor: { seq: e.seq } })),
+        ],
+      },
+    }));
+  },
+
   setHistoryMore(chatId, serverMore) {
     // The server's word covers what is older than the page it just sent; the
     // window may have cut entries since, which are older than what is held.
@@ -2271,14 +2388,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   clearReplaying() {
     set((s) => (Object.keys(s.replaying).length === 0 ? s : { replaying: {} }));
-  },
-
-  removeQueued(chatId, localId) {
-    const cur = get().timelines[chatId];
-    if (!cur) return;
-    const list = cur.filter((e) => !(e.localId === localId && e.queued === true));
-    if (list.length === cur.length) return;
-    set({ timelines: { ...get().timelines, [chatId]: list } });
   },
 
   removeLocalMessage(chatId, localId) {
@@ -2329,6 +2438,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       chats: {},
       activeChatId: null,
       timelines: {},
+      turnEnds: {},
+      queueRefusal: null,
       providerContext: {},
       toolRunSummaries: {},
       delegateUpdates: {},

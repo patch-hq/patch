@@ -140,14 +140,32 @@ describe('the persisted echo of a queued turn', () => {
   });
 });
 
-describe('removeQueued', () => {
-  it('removes only a still-queued entry', () => {
+describe('delivery and refusal', () => {
+  it('keeps the server delivery on a queued entry and updates it when re-sent', () => {
     const s = useChatStore.getState();
-    s.appendLocalUserMessage('c1', 'settled-ish', 'S');
+    const queued = { type: 'chat.queued', chatId: 'c1', localId: 'A', message: 'one', queueSeq: 1 };
+    s.applyEvent({ ...queued, delivery: { when: 'tool', since: 1 } } as never);
+    expect(tl()[0]?.delivery).toEqual({ when: 'tool', since: 1 });
+    s.applyEvent({ ...queued, delivery: { when: 'stuck', since: 2 } } as never);
+    expect(tl()[0]?.delivery).toEqual({ when: 'stuck', since: 2 });
+    expect(tl()).toHaveLength(1);
+  });
+
+  it('a refused control changes nothing and is reported once per event', () => {
+    const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.queued', chatId: 'c1', localId: 'A', message: 'one', queueSeq: 1 });
-    s.removeQueued('c1', 'S'); // not queued → untouched
-    s.removeQueued('c1', 'A');
-    expect(tl().map((e) => e.localId)).toEqual(['S']);
+    const refuse = {
+      type: 'chat.queue_refused',
+      chatId: 'c1',
+      localId: 'A',
+      action: 'promote',
+      reason: 'unknown',
+    } as const;
+    s.applyEvent(refuse);
+    const first = useChatStore.getState().queueRefusal!.nonce;
+    s.applyEvent(refuse);
+    expect(useChatStore.getState().queueRefusal!.nonce).toBe(first + 1);
+    expect(tl()[0]?.queued).toBe(true);
   });
 });
 

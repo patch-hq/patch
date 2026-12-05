@@ -250,7 +250,7 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
       case 'output_audio_buffer.started':
         speaking = true;
         cb.onTtsStart();
-        cb.onReplyAudio?.();
+        cb.onReplyAudio?.(0);
         setState('speaking');
         return;
       case 'output_audio_buffer.stopped':

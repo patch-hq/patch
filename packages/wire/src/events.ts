@@ -35,6 +35,7 @@ import {
   DEFAULT_VOICE_RELAY_CHAT_REPLY,
   DEFAULT_VOICE_RELAY_FAILURE,
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  DEFAULT_VOICE_DIRECT_CALL_REPLY,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
 } from './voice-relay.js';
 import { DEFAULT_LINK_SUMMARY_PROMPT } from './link-summary-prompt.js';
@@ -54,7 +55,6 @@ import {
   DEFAULT_MEETING_NOW_PROMPT,
 } from './meeting-prompts.js';
 import {
-  DEFAULT_GOAL_EVAL_PROMPT,
   DEFAULT_GOAL_MODEL,
   DEFAULT_GOAL_REFUSAL_LIMIT,
   DEFAULT_GOAL_STRINGENCY,
@@ -83,7 +83,7 @@ import {
   DEFAULT_WATCH_CHECK_IN_MINUTES,
   DEFAULT_WATCH_CHECK_IN_PROMPT,
 } from './watch-check-in-prompt.js';
-import { ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
+import { ANTHROPIC_WORKSPACE_ID, ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
 import { HostVoiceLimit } from './providerLimit.js';
 import { HostTtsVoices, TtsBackendId } from './tts.js';
 import { AutoJobSettings, AutoJobUsageRow, DEFAULT_AUTO_JOBS } from './autoJobs.js';
@@ -218,6 +218,9 @@ const recordBranchField = { branchId: z.string().min(1).optional() };
 
 /** How a turn ended, as the host's log records it. */
 export const TurnOutcome = z.enum(['completed', 'stopped', 'failed', 'interrupted']);
+/** Why a turn ended, as the host stated it. `interrupted` is a newer message cutting it off; `cut-off` is the machine going down. */
+export const TurnEndCause = z.enum(['completed', 'stopped', 'interrupted', 'failed', 'cut-off']);
+export type TurnEndCause = z.infer<typeof TurnEndCause>;
 export type TurnOutcome = z.infer<typeof TurnOutcome>;
 
 /**
@@ -940,6 +943,16 @@ export const ChatMessageEvent = z
      * (a trigger, a replay of an older transcript).
      */
     localId: z.string().min(1).optional(),
+    /**
+     * Present ONLY on a voice agent's reply that is still being spoken or was
+     * cut off (spec/07 § Barge-in): the words of the reply that were never
+     * said. `content` is exactly what was heard; this is what follows it, for a
+     * surface to show greyed. It is for display only and is never part of the
+     * record the agent, search or the voice's own history read. Absent once a
+     * reply has been spoken in full. Additive/optional: a surface that does not
+     * know it shows `content` alone.
+     */
+    unspoken: z.string().min(1).optional(),
     /**
      * Present ONLY on the `system` message marking a context compression
      * (spec/02 § Context compression). Additive/optional for the same reason as
@@ -1745,7 +1758,11 @@ const chatStatusFields = {
   since: z.number().int().nonnegative(),
   /** Why: the limit's scope, the failure's code, `session_gone`. */
   reason: z.string().min(1).optional(),
-  /** The provider's or host's own words, for Details. */
+  /**
+   * The provider's or host's own words, for Details. While `waiting_for_user`
+   * on a browser hand-off it is the short line saying what the hand-off is
+   * (a permission or question states none).
+   */
   message: z.string().optional(),
   /** ms-epoch a pause lifts, when stated. */
   resetsAt: z.number().int().optional(),
@@ -1755,6 +1772,29 @@ const chatStatusFields = {
   accountId: z.string().min(1).optional(),
   /** On a status that comes from a limit: the limit, as the host reports it. */
   limit: OwedLimit.optional(),
+  /**
+   * How the chat's last turn ended, as the host stated it (`TurnEndCause`),
+   * kept until the next turn ends: a surface reads "stopped", "cut off by a
+   * newer message" or "failed" from here, at any time, not from the status
+   * it happens to see when `chat.stopped` arrives. Absent before any turn
+   * ended, or from a host that states none.
+   */
+  lastEnd: z
+    .object({ turnId: z.string().min(1), cause: TurnEndCause })
+    .strict()
+    .optional(),
+  /**
+   * What the turn is parked on while the chat is `waiting_for_user`:
+   * an approval, a question or a browser hand-off. `reason` keeps its older
+   * `permission`/`question` reading for surfaces that predate this.
+   */
+  waitingOn: z.enum(['permission', 'question', 'handoff']).optional(),
+  /**
+   * With `waitingOn`: what a person's message does to it. `answers` a
+   * question, `cancels` a hand-off; absent for an approval, which only its own
+   * control settles (a message then waits in the queue).
+   */
+  messageEffect: z.enum(['answers', 'cancels']).optional(),
 };
 
 /**
@@ -1793,8 +1833,31 @@ export const HostChatFacts = z
     chatId: z.string().min(1),
     /** Turns running, one per branch that has one. */
     turns: z.array(z.object({ turnId: z.string().min(1), branchId: z.string().min(1) }).strict()),
-    /** Questions and permission requests open; `question` marks the question tool. */
-    requests: z.array(z.object({ id: z.string().min(1), question: z.boolean() }).strict()),
+    /**
+     * What the running turn is parked on: approvals, questions and browser
+     * hand-offs. `question` marks the question tool (kept for hosts that state
+     * no `kind`). `message` is set when a person's message settles it: it
+     * `answers` a question or `cancels` a hand-off; absent when only its own
+     * control does. A host that states no `message` is read by `question` alone.
+     */
+    requests: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          question: z.boolean(),
+          kind: z.enum(['permission', 'question', 'handoff']).optional(),
+          message: z.enum(['answers', 'cancels']).optional(),
+          /** A short, user-facing line for what it is (a hand-off's reason); the status carries it as `message`. */
+          label: z.string().min(1).optional(),
+        })
+        .strict(),
+    ),
+    /** How the last turn ended: the cause the host stated. Absent from a host that does not state one; null before any turn ended. */
+    lastEnd: z
+      .object({ turnId: z.string().min(1), cause: TurnEndCause })
+      .strict()
+      .nullable()
+      .optional(),
     /** Turns the host has accepted and is about to start, or holds to run next. */
     pending: z.number().int().nonnegative(),
     /** The limit a turn owed on it met; null when no turn is owed. */
@@ -2241,6 +2304,9 @@ export const ChatStoppedEvent = z
     type: z.literal('chat.stopped'),
     chatId: z.string().min(1),
     reason: z.string(),
+    /** The turn that ended and why; absent from a host that does not state them. */
+    turnId: z.string().min(1).optional(),
+    cause: TurnEndCause.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -2316,6 +2382,26 @@ export type ChatDelegateUpdateEvent = z.infer<typeof ChatDelegateUpdateEvent>;
  * message to a surface that asks for the chat's replay.
  * `queueSeq` is a per-chat monotonic counter giving a stable render order.
  */
+/**
+ * When a waiting message goes in, as the server will do it. `tool`: handed to
+ * the running turn at its next tool boundary. `turn`: runs as its own turn, once
+ * the running one ends (or at once when none is running). `held`: nothing goes
+ * in until `reason` clears: `approval` (the person's answer to an approval),
+ * `host_away`, `memory` (the host is too short of memory to start work). A usage
+ * limit is not a hold here: the message goes to the host, which owns the owed turn. `stuck`: it has waited past the server's
+ * threshold with no turn running and nothing the server is waiting on; the
+ * server is retrying it and says so rather than leave it silent.
+ */
+export const QueueDelivery = z
+  .object({
+    when: z.enum(['tool', 'turn', 'held', 'stuck']),
+    reason: z.enum(['approval', 'host_away', 'memory']).optional(),
+    /** ms-epoch the message entered this delivery state. */
+    since: z.number().int().nonnegative(),
+  })
+  .strict();
+export type QueueDelivery = z.infer<typeof QueueDelivery>;
+
 export const ChatQueuedEvent = z
   .object({
     type: z.literal('chat.queued'),
@@ -2337,6 +2423,12 @@ export const ChatQueuedEvent = z
      * the agent at the next tool boundary (spec/04 § Message queueing).
      */
     ownTurn: z.boolean().optional(),
+    /**
+     * When the server will actually put this message in (spec/04 § Message
+     * queueing), re-sent with the same `localId`/`queueSeq` whenever it
+     * changes. Absent from an older server: a surface then works it out itself.
+     */
+    delivery: QueueDelivery.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -2368,6 +2460,25 @@ export const ChatDequeuedEvent = z
   })
   .strict();
 export type ChatDequeuedEvent = z.infer<typeof ChatDequeuedEvent>;
+
+/**
+ * The server refused a queue control (`chat.unqueue_request`,
+ * `chat.promote_request`, `chat.edit_queued_request`) instead of doing it. Sent
+ * only to the surface that asked. `delivered`: the message is already with the
+ * host or was taken in, so there is nothing left to cancel, move or edit.
+ * `unknown`: the server holds no such message. Live-only, no `seq`.
+ */
+export const ChatQueueRefusedEvent = z
+  .object({
+    type: z.literal('chat.queue_refused'),
+    chatId: z.string().min(1),
+    localId: z.string().min(1),
+    action: z.enum(['unqueue', 'promote', 'edit']),
+    reason: z.enum(['delivered', 'unknown']),
+    ...forSurfaceIdField,
+  })
+  .strict();
+export type ChatQueueRefusedEvent = z.infer<typeof ChatQueueRefusedEvent>;
 
 /**
  * One track of a chat's branch graph (spec/04 § Branching). A chat starts with
@@ -2868,8 +2979,8 @@ export const SharedSettings = z
     /** The least number of seconds between live research passes: each one is a model plus web search. */
     meetingResearchSeconds: z.number().int().min(15).max(900),
     // ---- goals (spec/04 § Goals), applied on every host ----
-    /** The goal judge's instructions; "Reset to default" writes `DEFAULT_GOAL_EVAL_PROMPT` back. */
-    goalEvalPrompt: z.string().min(1),
+    /** Optional extra guidance added to the goal judge's fixed instructions. Empty by default. */
+    goalGuidance: z.string(),
     /** The check-in a running background task sends its agent; "Back to default" writes `DEFAULT_WATCH_CHECK_IN_PROMPT` back. */
     watchCheckInPrompt: z.string().min(1),
     /** Minutes between check-ins for a background task that has not set its own. */
@@ -2878,7 +2989,7 @@ export const SharedSettings = z
     goalModel: z.string().min(1),
     /** Consecutive refusals after which a goal stops pushing the agent. */
     goalRefusalLimit: z.number().int().positive(),
-    /** How far the judge trusts the agent: 1 its last message, 2 the recent chat, 3 nothing (it checks the resources). */
+    /** How far the judge looks: 1 starts from the last message, 2 from the recent chat, 3 checks every resource. It verifies before ruling at every level. */
     goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     /**
      * The account's IANA time zone (spec/01 § Settings): what every time an
@@ -2925,6 +3036,8 @@ export const SharedSettings = z
     voiceInstructions: z.string().min(1),
     /** How the voice relays a hand-off's answer (spec/07 § Pushes). */
     voiceRelayHandoffAnswer: z.string().min(1),
+    /** What the chat's agent is told on each turn spoken on a direct call (spec/07 § Direct calls). */
+    voiceDirectCallReply: z.string().min(1),
     /** How the voice relays another chat's reply to a message the call sent it. */
     voiceRelayChatReply: z.string().min(1),
     /** How the voice relays a message the chat's agent sent unprompted, ending its turn. */
@@ -2974,8 +3087,10 @@ export const SharedSettings = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
-    /** The ElevenLabs speech model id, from the provider's own list. Absent: the low-latency model for conversation, the full one for announcements. */
+    /** The ElevenLabs model calls speak with, one the live speech stream accepts. Absent: the low-latency model. */
     elevenLabsModel: z.string().min(1).optional(),
+    /** The ElevenLabs model for speech outside a call (alerts, read-aloud): any model ElevenLabs lists. Absent: the full model. */
+    elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
      * The account's one voice agent setup (spec/07 § The voice agent): provider,
      * then each provider's model, voice and how it sounds.
@@ -3161,7 +3276,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   meetingAnalyseSeconds: DEFAULT_MEETING_SETTINGS.analyseSeconds,
   meetingResearchModel: DEFAULT_MEETING_MODEL,
   meetingResearchSeconds: DEFAULT_MEETING_RESEARCH_SECONDS,
-  goalEvalPrompt: DEFAULT_GOAL_EVAL_PROMPT,
+  goalGuidance: '',
   watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT,
   watchCheckInMinutes: DEFAULT_WATCH_CHECK_IN_MINUTES,
   goalModel: DEFAULT_GOAL_MODEL,
@@ -3197,6 +3312,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   managerVoicePrompt: DEFAULT_MANAGER_VOICE_PROMPT,
   voiceInstructions: DEFAULT_VOICE_INSTRUCTIONS,
   voiceRelayHandoffAnswer: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  voiceDirectCallReply: DEFAULT_VOICE_DIRECT_CALL_REPLY,
   voiceRelayChatReply: DEFAULT_VOICE_RELAY_CHAT_REPLY,
   voiceRelayUnprompted: DEFAULT_VOICE_RELAY_UNPROMPTED,
   voiceRelayFailure: DEFAULT_VOICE_RELAY_FAILURE,
@@ -3378,6 +3494,12 @@ export const SharedSecrets = z
       })
       .strict(),
     /**
+     * The Anthropic workspace that requests with an organisation-level key
+     * (one not created inside a workspace) are made in, sent as
+     * `anthropic-workspace-id`. Absent when unset, so an older host is unaffected.
+     */
+    anthropicWorkspaceId: z.string().regex(ANTHROPIC_WORKSPACE_ID).optional(),
+    /**
      * Each model endpoint's key, by endpoint id (`modelEndpoints.ts`). Absent
      * when no endpoint has one, so a snapshot without keys is unchanged.
      */
@@ -3435,6 +3557,8 @@ export const SharedSecretsSummary = z
           id: ProviderKeyId,
           set: z.boolean(),
           last4: z.string().min(1).max(4).optional(),
+          /** Anthropic only: the workspace set for an organisation-level key. Not a secret. */
+          workspaceId: z.string().regex(ANTHROPIC_WORKSPACE_ID).optional(),
           /** Latest live check of the saved key; absent until one has run. */
           check: ProviderKeyCheck.optional(),
         })
@@ -4009,6 +4133,7 @@ export const HostInfoEvent = z
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
+    elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
      * What this host read from each speech engine's own API: its voices, or why
      * the read failed. An engine the host cannot reach (no key) is absent.
@@ -11413,6 +11538,22 @@ export const ChatHistoryEvent = z
     pending: z.array(z.object({ type: z.string().min(1) }).passthrough()),
     /** The chat's waiting messages. */
     queued: z.array(z.object({ type: z.string().min(1) }).passthrough()),
+    /**
+     * Turns a person ended (stopped, or interrupted by their next message) whose
+     * end falls within this page: each is drawn after the entry at `seq`. Absent
+     * from an older server, which states only the latest end in `chatStatus.lastEnd`.
+     */
+    turnEnds: z
+      .array(
+        z
+          .object({
+            turnId: z.string().min(1),
+            cause: z.enum(['stopped', 'interrupted']),
+            seq: z.number().int().nonnegative(),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 export type ChatHistoryEvent = z.infer<typeof ChatHistoryEvent>;
@@ -11648,6 +11789,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatDelegateUpdateEvent,
   ChatQueuedEvent,
   ChatDequeuedEvent,
+  ChatQueueRefusedEvent,
   ChatBranchesEvent,
   ChatErrorEvent,
   HostOnlineEvent,
@@ -12018,6 +12160,7 @@ export const EVENT_SCHEMAS = {
   'chat.delegate_update': ChatDelegateUpdateEvent,
   'chat.queued': ChatQueuedEvent,
   'chat.dequeued': ChatDequeuedEvent,
+  'chat.queue_refused': ChatQueueRefusedEvent,
   'chat.branches': ChatBranchesEvent,
   'chat.error': ChatErrorEvent,
   'host.online': HostOnlineEvent,

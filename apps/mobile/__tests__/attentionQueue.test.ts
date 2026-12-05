@@ -17,7 +17,6 @@ function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 0,
-    awaitingPermission: false,
     lastReadSeq: 5,
     preview: null,
     pendingPermissions: [],
