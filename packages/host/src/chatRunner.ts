@@ -19,9 +19,6 @@ import { accountTimeZone } from './accountTime.js';
 import type { SleepGuard } from './sleepGuard.js';
 import type { SleepWatch } from './sleepWatch.js';
 import { expandHome } from './expandHome.js';
-import { escapesFolder } from './pathEscape.js';
-import { invalidateGitDirtyCache } from './git-dirty.js';
-import { invalidateFilesRecursiveCache } from './files-recursive.js';
 import { checkChatFolderAccess } from './folderAccess.js';
 import { SharedMcpPool } from './sharedMcp.js';
 import { mcpHttpHeaders, type SecretLookup } from './mcpClient.js';
@@ -34,26 +31,9 @@ import { mcpHttpHeaders, type SecretLookup } from './mcpClient.js';
 //
 // Per spec/02-host.md and spec/04-chats-and-folders.md.
 
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  linkSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  rmdirSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, relative, resolve as pathResolve, sep } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
 import {
@@ -78,7 +58,6 @@ import type {
   SnoozeRecord,
   WireEvent,
   AttachmentRef,
-  AttachmentKind,
   ChatActivity,
   ChatErrorEvent,
   ChatMessageEvent,
@@ -162,18 +141,7 @@ import {
   type WatchRecord,
 } from './watch.js';
 import type { WebBotAuthConfig } from './webBotAuth.js';
-import {
-  BrowserManager,
-  type ComputerUseStatus,
-  BrowserNotInstalledError,
-  type BrowserProfile,
-  type OpenResult,
-  type PointerRequest,
-  type ReadResult,
-  type StorageState,
-  type TabInfo,
-  type AppBrowserLink,
-} from './browser.js';
+import { BrowserManager, type AppBrowserLink } from './browser.js';
 import { persistPendingDecision, clearPendingDecision } from './pendingDecisions.js';
 import {
   buildGoalNote,
@@ -225,29 +193,18 @@ import type { LimitFacts } from './sdkBackend.js';
 import { isOverloadedError, limitFailureMessage, statedLimitOf } from './limitFailure.js';
 import { classifyFailure, isSessionAbort, backoffMs as overloadBackoffMs } from './errorClass.js';
 import { describeTurnFailure } from './failureCopy.js';
+import {} from './docSidecar.js';
+import type { AccountStrategy, ChatInputEvent, ChatInputSource } from '@patch/wire';
+import { BrowserService } from './browserService.js';
 import {
-  applyFindReplace,
-  countOccurrences,
-  DocConflictError,
-  readSidecar,
-  recordVersion,
-  sidecarPathFor,
-  writeSidecar,
-  type DocMode,
-  type DocSidecarData,
-  type DocSuggestion,
-  type DocThread,
-} from './docSidecar.js';
-import { importDocx, exportMarkdownToDocx, exportMarkdownToPdf } from './docConvert.js';
-import type {
-  AccountStrategy,
-  BrowserHandoffInput,
-  BrowserViewInput,
-  ChatInputEvent,
-  ChatInputSource,
-  DocExportFormat,
-} from '@patch/wire';
-import { BrowserHandoff, type HandoffResult, type ShareResult } from './browserHandoff.js';
+  ChatAttachments,
+  ATTACHMENT_BLOCK_HEADER,
+  attachmentLine,
+  parseAttachmentBlock,
+} from './chatAttachments.js';
+import { ChatFiles } from './chatFiles.js';
+import { DocEditor } from './docEditor.js';
+import { unifiedDiff } from './unifiedDiff.js';
 import { voicePrefixForSource } from './specialThreads.js';
 import {
   sweepAgentWorktrees,
@@ -806,12 +763,6 @@ export interface HostOptions {
 }
 
 /**
- * The permission card's tool label for computer use. The web card keys its
- * "Always allow" wording off this exact string (ChatRoute.tsx).
- */
-export const COMPUTER_USE_TOOL = 'Computer use';
-
-/**
  * Tools a `patch_delegate` subagent never gets, on top of whatever the user
  * has switched off for the chat (spec/02 § Native subagent dispatch —
  * "talking to the user is the parent's job"). Fully-qualified MCP ids, same
@@ -946,46 +897,6 @@ export class FolderNotFoundError extends Error {
     this.name = 'FolderNotFoundError';
   }
 }
-
-/** `storeAttachment` was asked to store a file for a chat that doesn't exist. */
-export class AttachmentChatNotFoundError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'AttachmentChatNotFoundError';
-  }
-}
-
-/**
- * On-disk filename for a stored attachment: `<id>-<sanitized name>`. The id is a
- * server-minted ULID (unique + path-safe); the original name is sanitized to a
- * basename with separators/control chars neutralised so it can never traverse
- * out of the attachments dir. Deterministic so `resolveAttachmentPath` can
- * reconstruct the same path at send time.
- */
-export function attachmentFileName(id: string, name: string): string {
-  /* v8 ignore next -- String.split() always returns >=1 element, so .pop() is never undefined; the `?? name` fallback is unreachable defensive code. */
-  const base = name.split(/[/\\]/).pop() ?? name;
-  let safe = base.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '_') || 'file';
-  // A file name is at most 255 bytes, and `safe` is ASCII by now. Only a name too
-  // long to store at all is shortened (keeping its extension), so every name that
-  // has ever been stored still resolves to the same file.
-  const room = 255 - id.length - 1;
-  if (safe.length > room) {
-    const ext = /\.[A-Za-z0-9]{1,16}$/.exec(safe)?.[0] ?? '';
-    safe = safe.slice(0, room - ext.length) + ext;
-  }
-  return `${id}-${safe}`;
-}
-
-/**
- * Header line that opens the attachment block folded into a user turn's prompt
- * (spec/14 & spec/15 § Composer). Kept human-readable so Claude reads the files
- * by path, but STABLE + host-parseable (see `parseAttachmentBlock`) so the
- * host can lift the refs back out on replay and RE-EMIT them structurally —
- * the block is never shown as literal transcript text (spec/14 § Composer —
- * attachments "render inline in the stream", never as a raw marker).
- */
-const ATTACHMENT_BLOCK_HEADER = '[Attachments]';
 
 /**
  * The inline line a restart-interrupted turn leaves in the history, before the
@@ -1165,121 +1076,6 @@ function rawUuid(raw: unknown): string | undefined {
   return typeof uuid === 'string' ? uuid : undefined;
 }
 
-function attachmentLine(kind: AttachmentKind, path: string, name: string): string {
-  return `- ${kind}: ${path} (${name})`;
-}
-
-/**
- * Per-chat manifest of every attachment ever stored for the chat, keyed by ref
- * id, persisted at `~/.patch/attachments/<folder>/manifest.json`. Written by
- * `storeAttachment` BEFORE the turn is sent, so it always predates the turn's
- * JSONL. On replay the host reads it to reconstruct the full `AttachmentRef`
- * (crucially the `mimeType`, which the prompt block doesn't carry) for each id
- * parsed out of the persisted `[Attachments]` block. NO FALLBACK: a ref with no
- * manifest entry is reconstructed from the parsed line so replay still renders
- * it (a manifest read failure never silently drops the attachment).
- */
-type AttachmentManifest = Record<string, AttachmentRef>;
-
-function manifestPathFor(attachDir: string): string {
-  return join(attachDir, 'manifest.json');
-}
-
-function readManifest(attachDir: string): AttachmentManifest {
-  const path = manifestPathFor(attachDir);
-  if (!existsSync(path)) return {};
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
-    if (typeof parsed === 'object' && parsed !== null) return parsed as AttachmentManifest;
-  } catch {
-    // A corrupt manifest is not fatal to replay — treat as empty and let the
-    // block parser reconstruct refs from the line itself.
-    return {};
-  }
-  return {};
-}
-
-/**
- * Written aside and renamed: the manifest is shared by every chat in the
- * folder, and a crash part-way through an in-place write left a torn file that
- * reads as empty, so the next write dropped every earlier attachment's entry.
- */
-function writeManifest(dir: string, manifest: AttachmentManifest): void {
-  const path = manifestPathFor(dir);
-  writeFileSync(`${path}.tmp`, JSON.stringify(manifest), 'utf8');
-  renameSync(`${path}.tmp`, path);
-}
-
-function writeManifestEntry(dir: string, ref: AttachmentRef): void {
-  mkdirSync(dir, { recursive: true });
-  const manifest = readManifest(dir);
-  manifest[ref.id] = ref;
-  writeManifest(dir, manifest);
-}
-
-/** The inverse of `writeManifestEntry` (spec/14 & spec/15 §
- *  Composer → Attachments): a draft attachment removed before it was ever
- *  sent must not leave a manifest entry a later replay could reconstruct a
- *  ref for, pointing at bytes `deleteAttachment` is about to remove. A
- *  missing entry is a harmless no-op — nothing to reconcile. */
-function removeManifestEntry(attachDir: string, id: string): void {
-  const manifest = readManifest(attachDir);
-  if (!(id in manifest)) return;
-  delete manifest[id];
-  writeManifest(attachDir, manifest);
-}
-
-/**
- * Extract the attachment ids + parsed shape out of a persisted user message's
- * appended `[Attachments]` block, and return the message text with the block
- * stripped. Returns `null` when there is no block (a plain text turn), so the
- * caller leaves the message untouched. The block is always appended as the
- * suffix `\n\n[Attachments]\n<lines>` (or the whole message when text-only), so
- * we anchor on the LAST header occurrence.
- */
-function parseAttachmentBlock(content: string): {
-  text: string;
-  parsed: { id: string; name: string; kind: AttachmentKind }[];
-} | null {
-  const idx = content.lastIndexOf(`${ATTACHMENT_BLOCK_HEADER}\n`);
-  if (idx < 0) return null;
-  const body = content.slice(idx + ATTACHMENT_BLOCK_HEADER.length + 1);
-  // The trailing `(<name>)` is the DISPLAY filename, which can itself contain
-  // parentheses — duplicate-download / screenshot naming produces `photo
-  // (1).jpg`, `Screenshot (2).png`, etc. An `[^)]*` name group rejects those,
-  // making the whole line un-parseable → the block leaked into the bubble as
-  // raw text and the image VANISHED on replay (patch/todo.md — "image being
-  // passed along properly"). `(.*)` tolerates a `)` in the name; the attachment
-  // id is taken from the sanitized path basename (never a space or paren — see
-  // `attachmentFileName`), so the path group ends at the first space after
-  // its last separator — a greedy `(.+)` would swallow `photo ` out of
-  // `(photo (1).jpg)` and leave a manifest-less chat naming it `1).jpg`.
-  const lineRe = /^- (image|file): (.+[/\\][^\s/\\]+) \((.*)\)$/;
-  const parsed: { id: string; name: string; kind: AttachmentKind }[] = [];
-  for (const raw of body.split('\n')) {
-    const line = raw.trim();
-    if (line.length === 0) continue;
-    const m = lineRe.exec(line);
-    if (!m) return null; // Not our block after all — leave the message intact.
-    const kind = m[1] as AttachmentKind;
-    /* v8 ignore next -- `m[2]` is the mandatory `(.+)` group; once the regex has matched, it is always a defined (>=1 char) string, so the `?? ''` fallback is unreachable defensive code. */
-    const path = m[2] ?? '';
-    /* v8 ignore next -- `m[3]` is the `(.*)` group; a successful match always defines it (possibly as ''), so the `?? ''` fallback is unreachable defensive code. */
-    const name = m[3] ?? '';
-    /* v8 ignore next -- `path` is non-empty (see above), so String.split() always returns >=1 element and .pop() is never undefined; the `?? ''` fallback is unreachable defensive code. */
-    const fileName = (path.split(/[/\\]/).pop() ?? '').trim();
-    /* v8 ignore next -- String.split() on any string (including '') always returns >=1 element, so `[0]` is never undefined; the `?? ''` fallback is unreachable defensive code. */
-    const id = fileName.split('-')[0] ?? '';
-    if (id.length === 0) return null;
-    parsed.push({ id, name, kind });
-  }
-  if (parsed.length === 0) return null;
-  // Strip the block (and the blank-line separator before it, if any).
-  let text = content.slice(0, idx);
-  text = text.replace(/\n+$/, '');
-  return { text, parsed };
-}
-
 /**
  * Sentinel seq for control-path `chat.error` events emitted when no chat
  * context exists (F4). Negative so a surface's replay logic — which only ever
@@ -1306,12 +1102,7 @@ import {
 import { ChatLog, HistoryWriteError } from './chatLog.js';
 import { readTrack, readTrackRecords } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
-import {
-  ChatMoveError,
-  setAsideMovedChat,
-  type ChatMovePaths,
-  attachmentsDirFor,
-} from './chatMove.js';
+import { ChatMoveError, setAsideMovedChat, type ChatMovePaths } from './chatMove.js';
 import { cutAt } from './textClean.js';
 import { endAfterResult } from './endAfterResult.js';
 import { untilAborted } from './untilAborted.js';
@@ -1350,14 +1141,6 @@ const DELEGATE_ACTIVITY_REFRESH_MS = 15_000;
 
 /** The agent's built-in question tool (spec/02 § Questions are not approvals). */
 const ASK_USER_QUESTION = 'AskUserQuestion';
-
-/**
- * Tools whose completed `tool_result` means a file changed on disk — the
- * trigger for invalidating the file-listing caches (git-dirty.ts,
- * files-recursive.ts). `computeEditInfo` below recognizes the same three for
- * the permission-card diff.
- */
-const FILE_EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit']);
 
 /**
  * What the agent is told when a question expires. NOT a refusal.
@@ -1571,7 +1354,7 @@ export interface SendInputOptions {
   voicePrefix?: string;
   /**
    * Composer attachments (spec/14 & spec/15 § Composer). Refs only — the bytes
-   * were already stored under the chat's dir by `storeAttachment` (the server
+   * were already stored under the chat's dir by `ChatAttachments.store` (the server
    * round-trips the upload over `patch.attachment.store_*` before the surface
    * sends this turn). The host resolves each ref to its on-disk path and folds
    * the paths into the prompt so Claude reads the files. NO FALLBACK: a ref with
@@ -1703,11 +1486,6 @@ export interface ForkRun {
   fromSessionId?: string;
 }
 
-/** Metadata for a stored attachment (spec § Composer). */
-export interface StoredAttachment {
-  path: string;
-}
-
 /**
  * One persisted track of a chat's branch graph (spec/04 § Branching). Same
  * shape as the wire `ChatBranch` plus the daemon-internal `sessionId` — the
@@ -1718,217 +1496,6 @@ type PersistedBranch = NonNullable<ChatMeta['branches']>[number];
 /** Whether a starting turn holds chat state that only it can release. */
 interface TurnStartGuard {
   held: boolean;
-}
-
-/**
- * Why a file-browser create / rename / delete was refused (spec/03 § Files —
- * `patch.file_op.response`). Every one of these reaches the user as itself;
- * none of them is recoverable by guessing at what was meant.
- */
-export type FileOpCode =
-  | 'chat_not_found'
-  | 'path_escape'
-  | 'not_found'
-  | 'exists'
-  | 'not_empty'
-  | 'missing_target'
-  | 'internal';
-
-export type FileOpOutcome =
-  | { ok: true; path: string }
-  | { ok: false; code: FileOpCode; message: string };
-
-class FileOpRejection extends Error {
-  constructor(
-    readonly code: FileOpCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'FileOpRejection';
-  }
-}
-
-function asFileOpRejection(err: unknown): { code: FileOpCode; message: string } {
-  if (err instanceof FileOpRejection) return { code: err.code, message: err.message };
-  // Anything else came off node:fs. Map the codes that are really the user's
-  // answer, and sanitise the rest — an errno string carries the absolute host
-  // path, which is not the surface's to know.
-  const errno = (err as NodeJS.ErrnoException).code;
-  if (errno === 'ENOENT') return { code: 'not_found', message: 'no such file or directory' };
-  if (errno === 'EEXIST') return { code: 'exists', message: 'already exists' };
-  if (errno === 'ENOTEMPTY') return { code: 'not_empty', message: 'directory is not empty' };
-  return { code: 'internal', message: 'operation failed on disk' };
-}
-
-/**
- * Does `target` (already lexically inside `root`) reach outside it through a
- * symlink? Looks at the nearest part of the path that exists — the file itself,
- * else its closest existing ancestor — and checks where that REALLY lives. A
- * symlink that dangles counts as an escape: writing through it would create its
- * target, wherever that is.
- */
-function escapesViaSymlink(root: string, target: string): boolean {
-  let probe = target;
-  while (probe !== root && probe.startsWith(root + sep)) {
-    try {
-      lstatSync(probe);
-    } catch {
-      probe = dirname(probe);
-      continue;
-    }
-    let real: string;
-    try {
-      real = realpathSync(probe);
-    } catch {
-      return true;
-    }
-    return real !== root && !real.startsWith(root + sep);
-  }
-  return false;
-}
-
-/**
- * Resolve a chat-folder-relative path to an absolute one inside `root`, or
- * refuse. The same guard `writeFile` applies, plus the one it does not need:
- * a path whose nearest EXISTING ancestor is a symlink out of the folder is an
- * escape that lexical resolution alone cannot see, and delete/rename act on
- * what is already there rather than creating it.
- *
- * `root` itself is never a legal target — deleting or renaming the chat's own
- * folder from its file browser is not an operation this offers.
- */
-function resolveInChatFolder(root: string, rel: string): string {
-  if (rel.startsWith('/')) {
-    throw new FileOpRejection('path_escape', 'path must be relative to the chat folder');
-  }
-  const target = pathResolve(join(root, rel));
-  if (target === root || !target.startsWith(root + sep)) {
-    throw new FileOpRejection('path_escape', 'path escapes chat folder');
-  }
-  let probe = dirname(target);
-  while (probe !== root && probe.startsWith(root + sep) && !existsSync(probe)) {
-    probe = dirname(probe);
-  }
-  if (!existsSync(probe)) {
-    throw new FileOpRejection('not_found', `no such directory: ${dirname(rel)}`);
-  }
-  const realProbe = realpathSync(probe);
-  if (realProbe !== root && !realProbe.startsWith(root + sep)) {
-    throw new FileOpRejection('path_escape', 'path escapes chat folder');
-  }
-  return target;
-}
-
-/**
- * spec/14 § Document editor — the doc view/action RPCs' own error shape.
- * `path_escape`/`not_found` are raised by `resolveInChatFolder` itself (a
- * `FileOpRejection`, translated below); `conflict` is `DocConflictError`
- * (`docSidecar.ts`) — a suggestion whose `find` no longer uniquely matches.
- */
-type DocErrorCode =
-  | 'chat_not_found'
-  | 'path_escape'
-  | 'not_found'
-  | 'conflict'
-  | 'internal'
-  // Word import/export (spec/14 § Document editor, step 3 of 3):
-  | 'invalid'
-  | 'browser_missing';
-class DocActionRejection extends Error {
-  constructor(
-    readonly code: DocErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'DocActionRejection';
-  }
-}
-function asDocActionRejection(err: unknown): { code: DocErrorCode; message: string } {
-  if (err instanceof DocActionRejection) return { code: err.code, message: err.message };
-  if (err instanceof FileOpRejection) {
-    const code = err.code === 'path_escape' || err.code === 'not_found' ? err.code : 'internal';
-    return { code, message: err.message };
-  }
-  if (err instanceof DocConflictError) return { code: 'conflict', message: err.message };
-  return { code: 'internal', message: err instanceof Error ? err.message : String(err) };
-}
-
-/** The directory a new path will land in must already exist — see `not_found`. */
-function requireExistingParent(target: string, rel: string): void {
-  const parent = dirname(target);
-  if (!existsSync(parent) || !statSync(parent).isDirectory()) {
-    throw new FileOpRejection(
-      'not_found',
-      `no such directory: ${dirname(rel) === '.' ? '/' : dirname(rel)}`,
-    );
-  }
-}
-
-/**
- * The four operations. Nothing here overwrites and nothing recurses: `create`
- * and `rename` refuse an occupied destination, and `delete` refuses a
- * directory with anything in it.
- */
-function runFileOp(args: {
-  op: 'create' | 'create_dir' | 'delete' | 'rename';
-  root: string;
-  target: string;
-  rel: string;
-  to?: string | undefined;
-}): string {
-  const { op, root, target, rel } = args;
-  if (op === 'create') {
-    requireExistingParent(target, rel);
-    // `wx` is the race-free form of "only if it is not already there" — an
-    // existsSync check leaves a window in which the file appears between the
-    // look and the write, and the write would then blank it.
-    writeFileSync(target, '', { encoding: 'utf8', mode: 0o644, flag: 'wx' });
-    return rel;
-  }
-  if (op === 'create_dir') {
-    requireExistingParent(target, rel);
-    // Deliberately not recursive: a mistyped intermediate directory would
-    // otherwise be created silently and the real one never made.
-    mkdirSync(target);
-    return rel;
-  }
-  if (op === 'delete') {
-    const stat = lstatSync(target);
-    if (stat.isDirectory()) {
-      if (readdirSync(target).length > 0) {
-        throw new FileOpRejection(
-          'not_empty',
-          `directory is not empty: ${rel} — delete its contents first`,
-        );
-      }
-      rmdirSync(target);
-      return rel;
-    }
-    unlinkSync(target);
-    return rel;
-  }
-  const to = args.to;
-  if (to === undefined) {
-    throw new FileOpRejection('missing_target', 'rename needs a destination');
-  }
-  const dest = resolveInChatFolder(root, to);
-  if (dest === target) return rel;
-  const stat = lstatSync(target);
-  requireExistingParent(dest, to);
-  if (existsSync(dest)) {
-    throw new FileOpRejection('exists', `already exists: ${to}`);
-  }
-  if (stat.isDirectory()) {
-    renameSync(target, dest);
-    return to;
-  }
-  // For a file, link+unlink rather than rename: POSIX `rename()` replaces an
-  // existing destination file silently, so the existsSync above would be the
-  // only thing standing between a rename and someone else's file. `link()`
-  // fails with EEXIST instead, which closes that window.
-  linkSync(target, dest);
-  unlinkSync(target);
-  return to;
 }
 
 /**
@@ -2181,17 +1748,6 @@ export class Daemon {
    * is inherently transient within one turn's tool-call sequence.
    */
   private readonly planModeRestore = new Map<string, SdkPermissionMode>();
-  /**
-   * spec/14 § File browser — live updates: a file-editing tool call
-   * (Edit/Write/NotebookEdit) recorded at `tool_use` time, so the MATCHING
-   * `tool_result` — which carries only a callId + the tool's return value,
-   * never its args — can still say WHICH path just changed when it lands
-   * without error. Keyed on `${chatId}:${callId}` (callIds are only unique
-   * within a turn); each entry is consumed (deleted) the moment its result
-   * arrives, successful or not, so this never grows past one turn's
-   * in-flight edit tool calls.
-   */
-  private readonly pendingEditToolCalls = new Map<string, string>();
   /**
    * Chats restored from disk via `hydrate()` (or lazy-hydrated in
    * `resumeChat`) — i.e. pre-existing chats from before a host restart. For
@@ -2466,26 +2022,41 @@ export class Daemon {
       limitBehaviour: () => this.limitBehaviour,
       send: (event) => this.opts.emit(event),
     });
-    // spec/02 § Browser: the agent browser, one real Chromium this host owns.
-    // Rooted beside the meta store, same trick ChatLog's blobsDir above uses
-    // to find `<home>` without a separate config field.
-    this.browser =
-      options.browser ??
-      new BrowserManager({
+    this.browser = new BrowserService(
+      {
+        events: this.events,
+        logger: options.logger,
+        requestPermission: (chatId, tool, args, description) =>
+          this.requestPermission(chatId, tool, args, description),
+        blockers: this.turnControl,
+        onWaitingChange: (chatId) => {
+          if (this.chatState.get(chatId)) this.emitState(chatId);
+        },
+      },
+      {
+        ...(options.browser ? { manager: options.browser } : {}),
         root: join(dirname(dirname(dirname(options.metaStore.pathFor('_')))), 'browser'),
-        logger: options.logger.child({ component: 'browser' }),
         ...(options.webBotAuth ? { webBotAuth: options.webBotAuth } : {}),
         ...(options.appBrowser ? { appBrowser: options.appBrowser } : {}),
-        onActivity: (chatId) => this.emitBrowserStatus(chatId),
-      });
-    this.browserHandoff_ = new BrowserHandoff({
-      browser: this.browser,
-      emit: (e) => this.events.emit(e),
-      logger: options.logger.child({ component: 'browser-handoff' }),
-      blockers: this.turnControl,
-      onWaitingChange: (chatId) => {
-        if (this.chatState.get(chatId)) this.emitState(chatId);
+        ...(options.computerUse ? { computerUse: options.computerUse } : {}),
       },
+    );
+    this.attachments = new ChatAttachments({
+      chatState: this.chatState,
+      logger: options.logger,
+      patchHome: () => this.patchHome(),
+    });
+    this.files = new ChatFiles({
+      chatState: this.chatState,
+      events: this.events,
+      logger: options.logger,
+      beforeWrite: (chatId, rel, abs) => this.docs.beforeWrite(chatId, rel, abs),
+      afterAgentEdit: (abs) => this.docs.afterAgentEdit(abs),
+    });
+    this.docs = new DocEditor({
+      files: this.files,
+      logger: options.logger,
+      now: () => this.opts.now(),
     });
     // Seed the mutable harness config from the initial opts (Task 3).
     if (options.harnessConfig) {
@@ -2514,13 +2085,10 @@ export class Daemon {
       this.goalHoldTimers.has(chatId),
   });
 
-  private readonly browser: BrowserManager;
-  private readonly browserHandoff_: BrowserHandoff;
-
-  /** Apply the shared optional identity to existing and future browser sessions. */
-  setWebBotAuth(config: WebBotAuthConfig | undefined): void {
-    this.browser.setWebBotAuth(config);
-  }
+  readonly browser: BrowserService;
+  readonly attachments: ChatAttachments;
+  readonly files: ChatFiles;
+  readonly docs: DocEditor;
 
   /**
    * Chats a permission prompt took out of Hidden (spec/04 § Hidden). If the
@@ -3109,10 +2677,7 @@ export class Daemon {
     // Stop the resident watch poll. Persisted watch records (and any process
     // they still name) are untouched — a fresh host re-attaches on hydrate.
     this.watch.dispose();
-    // Close every open browser tab/context and this manager's own Xvfb.
-    // Fire-and-forget: shutdown() is sync (tests call it to go out of scope
-    // without awaiting), and a slow Playwright teardown must never block it.
-    this.browserHandoff_.dispose();
+    // Fire-and-forget: shutdown() is sync, and a slow Playwright teardown must never block it.
     void this.browser.dispose().catch((err: unknown) => {
       this.opts.logger.error({ err }, 'shutdown: browser dispose failed');
     });
@@ -3923,327 +3488,6 @@ export class Daemon {
     // lands, not wait for the chat's next turn to settle.
     if (stopped) this.emitState(chatId);
     return stopped;
-  }
-
-  // ---- Browser (spec/02 § Browser, spec/06 § Browser tools) ---------------
-  // Thin passthroughs to BrowserManager, same shape as the watch methods
-  // above. `chatId` is carried through to the tab (BrowserManager's
-  // `ownerChatId`) for a future "Browsing <site>" status row — this step
-  // emits no new chat state itself.
-
-  /** `patch_browser_open`. */
-  async browserOpen(chatId: string, url: string, profile?: BrowserProfile): Promise<OpenResult> {
-    return this.browser.open({ url, ...(profile ? { profile } : {}), chatId });
-  }
-
-  /** `patch_browser_read`. */
-  browserRead(tabId: string, opts?: Parameters<BrowserManager['read']>[1]): Promise<ReadResult> {
-    return this.browser.read(tabId, opts);
-  }
-
-  /** The chat's browser, as its surfaces show it beside Watch and Stop (`patch.browser_view.status`). */
-  private emitBrowserStatus(chatId: string): void {
-    const st = this.browser.statusForChat(chatId);
-    this.events.emit({
-      type: 'patch.browser_view.status',
-      chatId,
-      active: st.active,
-      ...(st.action ? { action: st.action } : {}),
-      tabs: st.tabs.map(({ tabId, url, handedOff, driver, cursor, appTarget }) => ({
-        tabId,
-        url,
-        handedOff,
-        ...(driver === 'user' ? { driver } : {}),
-        ...(cursor ? { cursor } : {}),
-        ...(appTarget ? { appTarget } : {}),
-      })),
-      ...(st.openedAt !== undefined ? { since: st.openedAt } : {}),
-    });
-  }
-
-  /** `patch.browser_view.stop` from a surface: the user stops this chat's browsing. */
-  async browserViewStop(chatId: string): Promise<void> {
-    try {
-      await this.browser.stopChat(chatId);
-    } catch (err) {
-      this.opts.logger.warn({ chatId, err }, 'browser: stop for chat failed');
-    }
-  }
-
-  /** `patch_browser_navigate`. */
-  browserNavigate(tabId: string, action: 'goto' | 'back' | 'forward' | 'reload', url?: string) {
-    return this.browser.navigate(tabId, action, url);
-  }
-
-  /** `patch_browser_switch_tab`. */
-  browserSwitchTab(tabId: string) {
-    return this.browser.switchTo(tabId);
-  }
-
-  /** `patch_browser_wait`. */
-  browserWait(tabId: string, c: Parameters<BrowserManager['waitFor']>[1]) {
-    return this.browser.waitFor(tabId, c);
-  }
-
-  /** `patch_browser_interact`. */
-  browserInteract(tabId: string, req: Parameters<BrowserManager['interact']>[1]) {
-    return this.browser.interact(tabId, req);
-  }
-
-  /** `patch_browser_dialog`. */
-  browserDialog(tabId: string, req: { accept?: boolean; promptText?: string }) {
-    return this.browser.dialog(tabId, req);
-  }
-
-  /** `patch_browser_downloads`. */
-  browserDownloads(tabId: string | undefined, waitMs?: number) {
-    return this.browser.downloadsOf(tabId, waitMs);
-  }
-
-  /** `patch_browser_state`. */
-  browserState(
-    tabId: string,
-    req:
-      | { action: 'get'; domain?: string }
-      | {
-          action: 'set';
-          cookies?: Array<Record<string, unknown>>;
-          origins?: StorageState['origins'];
-          localStorage?: Record<string, string>;
-        }
-      | { action: 'save'; path: string; domain?: string }
-      | { action: 'load'; path: string }
-      | { action: 'clear'; cookies?: boolean; localStorage?: boolean },
-  ): Promise<unknown> {
-    switch (req.action) {
-      case 'get':
-        return this.browser.stateGet(tabId, req.domain);
-      case 'set': {
-        const { action: _a, ...state } = req;
-        return this.browser.stateSet(tabId, state);
-      }
-      case 'save':
-        return this.browser.stateSave(tabId, req.path, req.domain);
-      case 'load':
-        return this.browser.stateLoad(tabId, req.path);
-      case 'clear':
-        return this.browser.stateClear(tabId, req).then(() => ({}));
-    }
-  }
-
-  /** `patch_browser_eval`. */
-  browserEval(tabId: string, expression: string, frameUrl?: string) {
-    return this.browser.evaluate(tabId, expression, frameUrl ? { frameUrl } : {});
-  }
-
-  /** `patch_browser_console`. */
-  browserConsole(tabId: string, opts: Parameters<BrowserManager['consoleMessages']>[1]) {
-    return this.browser.consoleMessages(tabId, opts);
-  }
-
-  /** `patch_browser_network`. */
-  async browserNetwork(
-    tabId: string,
-    opts: Parameters<BrowserManager['networkRequests']>[1] & { bodyOf?: number },
-  ) {
-    if (opts?.bodyOf !== undefined)
-      return { body: await this.browser.responseBody(tabId, opts.bodyOf) };
-    return { requests: this.browser.networkRequests(tabId, opts) };
-  }
-
-  /** `patch_browser_viewport`. */
-  browserViewport(tabId: string, req: Parameters<BrowserManager['setViewport']>[1]) {
-    return this.browser.setViewport(tabId, req);
-  }
-
-  /** `patch_browser_click`. */
-  browserClick(tabId: string, ref: string): Promise<void> {
-    return this.browser.click(tabId, ref);
-  }
-
-  /** `patch_browser_type`. */
-  browserType(tabId: string, ref: string, text: string, submit?: boolean): Promise<void> {
-    return this.browser.type(tabId, ref, text, submit !== undefined ? { submit } : undefined);
-  }
-
-  /** `patch_browser_fill_form`. */
-  browserFillForm(tabId: string, fields: { ref: string; value: string }[]): Promise<void> {
-    return this.browser.fillForm(tabId, fields);
-  }
-
-  /** `patch_browser_select`. */
-  browserSelect(tabId: string, ref: string, value: string): Promise<void> {
-    return this.browser.select(tabId, ref, value);
-  }
-
-  /** `patch_browser_upload`. */
-  browserUpload(tabId: string, filePaths: string[], ref?: string): Promise<void> {
-    return this.browser.upload(tabId, filePaths, ref);
-  }
-
-  /** `patch_browser_screenshot`. */
-  browserScreenshot(
-    tabId: string,
-    opts?: { ref?: string; fullPage?: boolean },
-  ): Promise<{ data: string; mimeType: string }> {
-    return this.browser.screenshot(tabId, opts);
-  }
-
-  /**
-   * Computer use is off by default. A standing "Always allow" (host.json) lets
-   * every chat through; otherwise the first use in a chat asks Deny / Allow /
-   * Always allow ("Always allow" arrives as the permission card's
-   * session-allow, and is stored for the whole host rather than the session).
-   * Allow covers the rest of THIS chat. Deny throws, so the tool call fails
-   * with the reason — no fallback to acting anyway.
-   */
-  private async requireComputerUse(chatId: string): Promise<void> {
-    if (this.opts.computerUse?.alwaysAllowed()) return;
-    if (this.computerUseAllowedChats.has(chatId)) return;
-    const result = await this.requestPermission(
-      chatId,
-      COMPUTER_USE_TOOL,
-      {},
-      'Let this chat click, drag, scroll and press keys in the agent browser by screen position.',
-    );
-    if (!result.approve) {
-      throw new Error(
-        result.denyMessage ?? 'Computer use was denied by the user. Do not retry; ask them first.',
-      );
-    }
-    this.computerUseAllowedChats.add(chatId);
-    if (result.sessionAllow === true) this.opts.computerUse?.setAlwaysAllowed();
-  }
-
-  private readonly computerUseAllowedChats = new Set<string>();
-
-  /** `patch_browser_mouse` — acts, then returns a fresh screenshot plus its viewport size. */
-  async browserMouse(
-    chatId: string,
-    tabId: string,
-    req: PointerRequest,
-  ): Promise<{ data: string; mimeType: string; width: number; height: number }> {
-    await this.requireComputerUse(chatId);
-    await this.browser.pointer(tabId, req);
-    return this.browserScreenshotWithSize(tabId);
-  }
-
-  /** `patch_browser_key` — acts, then returns a fresh screenshot plus its viewport size. */
-  async browserKey(
-    chatId: string,
-    tabId: string,
-    keys: string[],
-  ): Promise<{ data: string; mimeType: string; width: number; height: number }> {
-    await this.requireComputerUse(chatId);
-    await this.browser.pressKeys(tabId, keys);
-    return this.browserScreenshotWithSize(tabId);
-  }
-
-  private async browserScreenshotWithSize(
-    tabId: string,
-  ): Promise<{ data: string; mimeType: string; width: number; height: number }> {
-    const shot = await this.browser.screenshot(tabId);
-    return { ...shot, ...(await this.browser.viewport(tabId)) };
-  }
-
-  /**
-   * `patch_browser_handoff` — the user takes the tab over. Resolves with the
-   * outcome and an address stripped of its query; nothing the user sees or
-   * types is returned.
-   */
-  browserHandoff(args: {
-    chatId: string;
-    /** The side branch whose turn made the call; absent for the main track. */
-    branchId?: string;
-    tabId: string;
-    reason: string;
-    callbackPort?: number;
-    timeoutMs?: number;
-    /** Aborts when the agent's tool call is gone: the hand-off is cancelled. */
-    signal?: AbortSignal;
-  }): Promise<HandoffResult> {
-    return this.browserHandoff_.request(args);
-  }
-
-  /** `patch_browser_handoff` with `share`: the user reviews the tab; the agent is not blocked. */
-  browserShare(args: { chatId: string; tabId: string; reason: string }): Promise<ShareResult> {
-    return this.browserHandoff_.share(args);
-  }
-
-  /** `patch.browser_view.watch` from a surface. */
-  browserViewWatch(
-    chatId: string,
-    tabId: string | undefined,
-    watch: boolean,
-    view: { viewerId?: string; viewport?: { width: number; height: number; scale: number } } = {},
-  ): void {
-    this.browserHandoff_.watch(chatId, tabId, watch, view);
-  }
-
-  /** `patch.browser_view.input` from a surface: the user's own input, never logged. */
-  browserViewInput(chatId: string, tabId: string, input: BrowserViewInput): Promise<void> {
-    return this.browserHandoff_.viewInput(chatId, tabId, input);
-  }
-
-  /** `patch.browser_view.open` from a surface: a tab the person drives, at the address they typed. */
-  async browserViewOpen(chatId: string, address: string): Promise<void> {
-    try {
-      await this.browserHandoff_.open(chatId, address);
-    } catch (err) {
-      this.opts.logger.warn({ chatId, err }, 'browser view: could not open the typed address');
-    }
-  }
-
-  /** `patch.browser_view.drive` from a surface: Take over / Hand back. */
-  browserViewDrive(chatId: string, tabId: string, driver: 'agent' | 'user'): void {
-    try {
-      this.browserHandoff_.drive(chatId, tabId, driver);
-    } catch (err) {
-      this.opts.logger.warn({ chatId, tabId, err }, 'browser view: drive failed');
-    }
-  }
-
-  /** `patch.browser_handoff.input` from a surface. */
-  browserHandoffInput(
-    chatId: string,
-    handoffId: string,
-    input: BrowserHandoffInput,
-  ): Promise<void> {
-    return this.browserHandoff_.input(chatId, handoffId, input);
-  }
-
-  /** `patch.browser_handoff.control` from a surface. */
-  browserHandoffControl(chatId: string, action: 'done' | 'cancel', handoffId: string): void {
-    this.browserHandoff_.control(chatId, action, handoffId);
-  }
-
-  /** `patch_browser_tabs`. */
-  browserTabs(): Promise<TabInfo[]> {
-    return this.browser.tabs();
-  }
-
-  /** Settings → Computer use: is the agent driving this host right now? */
-  computerUseStatus(): ComputerUseStatus {
-    return this.browser.status();
-  }
-
-  /** Settings → Computer use → Stop. Returns how many windows it closed. */
-  computerUseStop(): Promise<number> {
-    return this.browser.stop();
-  }
-
-  /** `patch_browser_close`. */
-  browserClose(tabId: string): Promise<void> {
-    return this.browser.close(tabId);
-  }
-
-  /** Release Patch-owned browser renderers once a chat has no turn left to run. */
-  private closeBrowserWork(chatId: string): void {
-    void this.browser
-      .closeOwnedByChat(chatId)
-      .catch((err: unknown) =>
-        this.events.backgroundFailure(chatId, 'browser: failed to close completed chat work', err),
-      );
   }
 
   /**
@@ -5656,7 +4900,7 @@ export class Daemon {
       this.announceArchiveStopped(chatId);
     }
     if (archived) await this.stopAllWork(chatId);
-    if (archived) this.closeBrowserWork(chatId);
+    if (archived) this.browser.closeForChat(chatId);
     this.emitState(chatId);
   }
 
@@ -6823,7 +6067,7 @@ export class Daemon {
     // Deleted means stopped, as archived does: status first, then end whatever
     // the chat has in motion so nothing it set going can fire into it later.
     if (deleted) await this.stopAllWork(chatId);
-    if (deleted) this.closeBrowserWork(chatId);
+    if (deleted) this.browser.closeForChat(chatId);
     this.emitState(chatId);
   }
 
@@ -7351,7 +6595,7 @@ export class Daemon {
       else rewrittenWhole = voiceReminder + rewrittenWhole;
     }
 
-    const documentDiffReminder = this.consumeDocumentDiffs(req.chatId);
+    const documentDiffReminder = this.docs.consumeDiffs(req.chatId);
     if (documentDiffReminder !== '') {
       if (head !== null) head = documentDiffReminder + head;
       else rewrittenWhole = documentDiffReminder + rewrittenWhole;
@@ -7376,7 +6620,7 @@ export class Daemon {
 
     // spec/14 § Document editor — comments both ways: a user comment or
     // reply left on a document since the agent last saw it.
-    const docCommentsReminder = this.consumeDocComments(req.chatId);
+    const docCommentsReminder = this.docs.consumeComments(req.chatId);
     if (docCommentsReminder !== '') {
       if (head !== null) head = docCommentsReminder + head;
       else rewrittenWhole = docCommentsReminder + rewrittenWhole;
@@ -7384,14 +6628,14 @@ export class Daemon {
 
     // spec/14 & spec/15 § Composer — fold attachment paths into the turn so the
     // agent reads the files. Each ref was stored under the chat's dir by
-    // `storeAttachment`; resolve it to its absolute on-disk path (NO FALLBACK: a
+    // `ChatAttachments.store`; resolve it to its absolute on-disk path (NO FALLBACK: a
     // ref with no file on disk throws, failing the turn rather than silently
     // dropping the attachment). The block is plain data appended to the prompt —
     // Claude's Read tool handles images and text by path.
     let block: string | undefined;
     if (req.attachments && req.attachments.length > 0) {
       const lines = req.attachments.map((att) => {
-        const path = this.resolveAttachmentPath(req.chatId, att);
+        const path = this.attachments.resolvePath(req.chatId, att);
         return attachmentLine(att.kind, path, att.name);
       });
       block = `${ATTACHMENT_BLOCK_HEADER}\n${lines.join('\n')}`;
@@ -7664,7 +6908,7 @@ export class Daemon {
       this.emitNotes(chatId, extractNotes(message));
       // Same as the turn-opening message: lift the `[Attachments]` block into
       // structured refs so the bubble shows the image, not the raw path text.
-      const [hydrated] = this.hydrateReplayAttachments(chatId, [
+      const [hydrated] = this.attachments.hydrateReplay(chatId, [
         {
           type: 'chat.message',
           chatId,
@@ -8572,34 +7816,6 @@ export class Daemon {
   >();
 
   /**
-   * Document editor (spec/14 § Document editor, step 1 of 3): a `.md` file a
-   * SURFACE saved (`writeFile`, below) since the agent last saw it, keyed
-   * chatId -> relative path -> the content that was on disk the first time
-   * this batch of edits started (every later save to the SAME path before the
-   * agent's next turn only updates the file itself, not this baseline, so the
-   * eventual diff covers the whole run of edits in one). Consumed (diffed
-   * against the CURRENT on-disk content, then cleared) by `consumeDocumentDiffs`
-   * the moment the chat's next turn is accepted — the same capture-and-disclose
-   * note mechanism `pendingBranchSendBacks` above uses.
-   */
-  private readonly pendingDocumentDiffs = new Map<string, Map<string, { before: string }>>();
-
-  /**
-   * spec/14 § Document editor — comments both ways, step 2 of 3: a user
-   * comment or reply (`docAction`'s `add_comment`/`reply_comment`) owed to
-   * this chat's agent, queued here the instant it's made and consumed (as a
-   * note, then cleared) by `consumeDocComments` the moment the
-   * chat's next turn is accepted — same capture-and-disclose mechanism as
-   * `pendingDocumentDiffs` above. The agent's OWN comments/replies
-   * (`patch_doc_comment`/`patch_doc_reply`) never land here — they're already
-   * visible as that turn's own tool call.
-   */
-  private readonly pendingDocComments = new Map<
-    string,
-    Array<{ path: string; threadId: string; anchor: string; text: string }>
-  >();
-
-  /**
    * Send input to a SPECIFIC branch (spec/04 § Branching). Mirrors
    * `sendInput`'s accept/queue shape, scoped to this one branch's own pump
    * rather than the chat's: a turn already running on a DIFFERENT branch of
@@ -8956,7 +8172,7 @@ export class Daemon {
       );
     }
     if (!this.runs.has(chatId) && !this.turnControl.sideTurnRunning(chatId)) {
-      this.closeBrowserWork(chatId);
+      this.browser.closeForChat(chatId);
     }
     if (branch && !branch.name) this.maybeGenerateBranchName(chatId, branchId, prompt);
   }
@@ -9170,68 +8386,6 @@ export class Daemon {
   }
 
   /**
-   * Document editor (spec/14 § Document editor, step 1 of 3): pull (and
-   * clear) every `.md` file this chat's surfaces have saved since the agent
-   * last saw it, rendered as one leading note per file for
-   * the turn about to run — the same mechanism `consumeBranchSendBacks` above
-   * uses, so it shows up in the transcript as its own entry (principles.md). A file
-   * saved back to EXACTLY what it already was (baseline === current) is not
-   * reported — nothing actually changed for the agent to be told about.
-   * Empty string when nothing is owed.
-   */
-  private consumeDocumentDiffs(chatId: string): string {
-    const owed = this.pendingDocumentDiffs.get(chatId);
-    if (!owed || owed.size === 0) return '';
-    this.pendingDocumentDiffs.delete(chatId);
-    const state = this.chatState.get(chatId);
-    /* v8 ignore next -- defensive only: `owed` only has entries because `writeFile` resolved this exact chatId's state to record them, and a chat's state is never removed while the chat exists. */
-    if (!state) return '';
-    const root = state.folder;
-    let out = '';
-    for (const [relPath, { before }] of owed) {
-      let after: string;
-      try {
-        after = readFileSync(join(root, relPath), 'utf8');
-      } catch {
-        // Deleted since the save that queued this diff — nothing left to show.
-        continue;
-      }
-      if (after === before) continue;
-      out += noteBlock(
-        'Document edited',
-        `The user edited ${relPath} since you last saw it. Diff:\n` +
-          '```diff\n' +
-          unifiedDiff(relPath, before, after) +
-          '```',
-      );
-    }
-    return out;
-  }
-
-  /**
-   * spec/14 § Document editor — comments both ways, step 2 of 3: pull (and
-   * clear) every comment/reply the user left on this chat's documents since
-   * the agent last saw it, one note per comment naming the file and
-   * thread so the agent can reply with `patch_doc_reply`. Same mechanism
-   * `consumeDocumentDiffs` above uses.
-   */
-  private consumeDocComments(chatId: string): string {
-    const owed = this.pendingDocComments.get(chatId);
-    if (!owed || owed.length === 0) return '';
-    this.pendingDocComments.delete(chatId);
-    return owed
-      .map((c) =>
-        noteBlock(
-          'New comment',
-          `The user left a comment on ${c.path} (thread ${c.threadId}), anchored to: "${c.anchor}"\n` +
-            `Comment: ${c.text}\n` +
-            `Reply with patch_doc_reply({ path: ${JSON.stringify(c.path)}, threadId: ${JSON.stringify(c.threadId)}, text: ... }).`,
-        ),
-      )
-      .join('');
-  }
-
-  /**
    * A side branch posts its conclusion back to its parent track (spec/04 §
    * Send back). Two halves, both from the SAME generated summary: a quiet
    * `From <branch name>:` row lands in the parent's track RIGHT NOW (visible
@@ -9366,10 +8520,6 @@ export class Daemon {
 
   private patchHome(): string {
     return dirname(dirname(dirname(this.opts.metaStore.pathFor('_'))));
-  }
-
-  private attachmentsDirFor(folder: string): string {
-    return attachmentsDirFor(join(this.patchHome(), 'attachments'), folder);
   }
 
   private movePaths(): ChatMovePaths {
@@ -10274,7 +9424,7 @@ export class Daemon {
         ...(origin === 'machine' ? { origin } : {}),
       };
       userMessageSeq = raw.seq;
-      const [hydrated] = this.hydrateReplayAttachments(chatId, [raw]);
+      const [hydrated] = this.attachments.hydrateReplay(chatId, [raw]);
       // The message is recorded under the id the provider will keep it under.
       if (turnIds) this.events.setEnvelopeRef(chatId, turnIds.ref);
       try {
@@ -11205,7 +10355,7 @@ export class Daemon {
         // Release every renderer this chat opened. The logged-in profile itself remains resident, so sessions/cookies
         // survive and a later turn can simply open a fresh page.
         if (!this.turnControl.sideTurnRunning(chatId)) {
-          this.closeBrowserWork(chatId);
+          this.browser.closeForChat(chatId);
         }
         // spec/06 § Cross-chat tools — a subagent chat delivers its result (or
         // failure) to its parent the moment ITS OWN turn truly settles. Every
@@ -12496,25 +11646,12 @@ export class Daemon {
           }
           this.recordAutomaticPermissionModeChange(chatId, 'plan');
         }
-        // spec/14 § File browser — live updates: record which path this call
-        // is about now, while its args are still in hand — `tool_result`
-        // carries only a callId + return value, never the args back. Only
-        // the matching completed result (not this call itself) means the
-        // write actually landed, so nothing is emitted yet.
-        if (
-          env.tool.name === 'Edit' ||
-          env.tool.name === 'Write' ||
-          env.tool.name === 'NotebookEdit'
-        ) {
-          const filePath = editToolFilePath(
-            env.tool.name,
-            (env.tool.args ?? {}) as Record<string, unknown>,
-          );
-          const rel = filePath ? this.relativeToChatFolder(chatId, filePath) : null;
-          if (rel !== null) {
-            this.pendingEditToolCalls.set(`${chatId}:${env.tool.callId}`, rel);
-          }
-        }
+        this.files.noteEditToolUse(
+          chatId,
+          env.tool.name,
+          env.tool.callId,
+          (env.tool.args ?? {}) as Record<string, unknown>,
+        );
         return;
       }
       case 'tool_result': {
@@ -12527,12 +11664,12 @@ export class Daemon {
         this.toolsInFlight.get(chatId)?.delete(env.toolResult.callId);
         this.hostFacts.emit(chatId);
         this.recordGoalToolActivity(chatId, env.toolResult);
-        const pendingKey = `${chatId}:${env.toolResult.callId}`;
-        const changedPath = this.pendingEditToolCalls.get(pendingKey);
-        this.pendingEditToolCalls.delete(pendingKey);
-        if (changedPath !== undefined && !env.toolResult.isError) {
-          this.events.emit({ type: 'patch.file_changed', chatId, path: changedPath });
-        }
+        this.files.noteEditToolResult(
+          chatId,
+          env.toolResult.name,
+          env.toolResult.callId,
+          env.toolResult.isError === true,
+        );
         const seq = this.events.nextSeq(chatId);
         const ev: ChatToolResultEvent = {
           type: 'chat.tool_result',
@@ -12560,40 +11697,6 @@ export class Daemon {
           env.toolResult.isError === true,
         );
         if (loop !== undefined) this.stopRepeatingChat(chatId, loop);
-        // Perf: a completed Edit/Write/NotebookEdit is the moment the
-        // agent's own tool execution (not host code — the SDK writes the
-        // file itself) landed a change on disk. The file-listing caches
-        // (git-dirty.ts, files-recursive.ts) must not keep serving a
-        // pre-edit answer for the rest of their TTL after that.
-        if (FILE_EDIT_TOOLS.has(env.toolResult.name) && env.toolResult.isError !== true) {
-          const state = this.chatState.get(chatId);
-          if (state) {
-            const root = realpathSync(pathResolve(state.folder));
-            this.invalidateFileListCaches(root);
-            // spec/14 § Document editor — history: the agent's own direct
-            // edit (only reachable in Change mode — Propose/Comment refuse
-            // Edit/Write outright, sdkBackend.ts's `denyForDocMode`) is a
-            // version too. Read fresh off disk rather than from the tool's
-            // own args — `Edit`'s `new_string` is one hunk, not the whole
-            // file `recordDocVersion` keeps.
-            // Only for a document the doc editor already tracks (sidecar
-            // exists): an agent edit of a SKILL.md/README must not litter a
-            // `.patch-doc.json` beside a file nobody opened as a document.
-            const editedAbs = changedPath !== undefined ? join(root, changedPath) : undefined;
-            if (
-              editedAbs !== undefined &&
-              editedAbs.toLowerCase().endsWith('.md') &&
-              existsSync(sidecarPathFor(editedAbs))
-            ) {
-              const abs = editedAbs;
-              try {
-                this.recordDocVersion(abs, readFileSync(abs, 'utf8'), 'agent');
-              } catch {
-                // Deleted/moved between the write and this read — nothing to version.
-              }
-            }
-          }
-        }
         // spec/02 § Permission mode — the mirror of `EnterPlanMode` above.
         // Hooked on the RESULT, not the tool_use: `ExitPlanMode` presents the
         // plan and waits on the user's approval before the SDK actually
@@ -13687,847 +12790,6 @@ export class Daemon {
       if (v.chatId === chatId && v.absPath.length > 0) out.add(v.absPath);
     }
     return out;
-  }
-
-  /**
-   * Perf (git-dirty.ts / files-recursive.ts): both the file browser's dirty-●
-   * lookup and the ⌘P recursive index cache their answer for a root briefly
-   * so rapid repeated listings don't each re-shell-out to git. Call this
-   * right after any write this host knows about landed on disk, so the
-   * cache never serves a stale answer past the write that invalidated it —
-   * see the three call sites: `writeFile` (editor save), `fileOp`
-   * (create/rename/delete), and the `tool_result` handling for an
-   * `Edit`/`Write`/`NotebookEdit` tool call.
-   */
-  private invalidateFileListCaches(root: string): void {
-    invalidateGitDirtyCache(root);
-    invalidateFilesRecursiveCache(root);
-  }
-
-  /**
-   * Apply a surface `file.write` (editor save) to disk.
-   *
-   * spec/14-design-web.md § Diff editor / File browser: both web editor
-   * surfaces save via the same `file.write` wire event, and the save is
-   * accepted whatever the chat's activity is — the editor is writable while
-   * the agent is mid-turn. What keeps the two writers apart is that the write
-   * is atomic (temp file + fsync + rename): a concurrent reader sees either
-   * the whole old file or the whole new one, never a torn one.
-   *
-   * Path traversal outside the chat folder is still refused, loudly (a
-   * `chat.error`, NO FALLBACK), as is an unknown chat.
-   */
-  /**
-   * spec/14 & spec/15 § Composer — persist a composer attachment under the
-   * chat's dir so a later `chat.input` carrying its ref can be fed into the
-   * turn by path. The server round-trips the uploaded bytes here
-   * (`patch.attachment.store_request`) BEFORE the surface sends the turn.
-   *
-   * Files land in `~/.patch/attachments/<folder>/<id>-<name>` (the host's own
-   * state dir — never the user's project folder — read by Claude by absolute path). Returns the absolute path written. Throws on an
-   * unknown chat (NO FALLBACK — the server maps it to a typed error).
-   */
-  storeAttachment(opts: {
-    chatId: string;
-    id: string;
-    name: string;
-    mimeType: string;
-    kind: AttachmentKind;
-    bytes: Buffer;
-  }): StoredAttachment {
-    const state = this.chatState.get(opts.chatId);
-    if (!state) {
-      throw new AttachmentChatNotFoundError(`chat not found: ${opts.chatId}`);
-    }
-    const dir = this.attachmentsDirFor(state.folder);
-    const target = join(dir, attachmentFileName(opts.id, opts.name));
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(target, opts.bytes);
-    // Persist the ref in the chat's manifest so a later history/replay can
-    // reconstruct the structured `AttachmentRef` for this id (spec/14 & spec/15
-    // § Composer — attachments survive replay). Written BEFORE the turn is sent,
-    // so it always predates the turn's JSONL.
-    writeManifestEntry(dir, {
-      id: opts.id,
-      name: opts.name,
-      mimeType: opts.mimeType,
-      kind: opts.kind,
-    });
-    this.opts.logger.info(
-      { chatId: opts.chatId, id: opts.id, bytes: opts.bytes.byteLength, path: target },
-      'attachment stored',
-    );
-    return { path: target };
-  }
-
-  /**
-   * spec/14 & spec/15 § Composer → Attachments (step 3 of 3) — free a
-   * composer-draft attachment removed BEFORE it was ever sent: its bytes
-   * were written at ATTACH time (`storeAttachment` above), not send time, so
-   * a chip pulled before Send leaves a stray file + manifest entry here that
-   * no turn will ever reference. Best-effort from the server's point of
-   * view (see `attachments.ts`'s `requestHostDelete`) — a missing file is
-   * already the desired end state, not an error. Throws on an unknown chat
-   * (NO FALLBACK — the server maps it to a typed error), same as
-   * `storeAttachment`.
-   */
-  deleteAttachment(opts: { chatId: string; id: string; name: string }): void {
-    const state = this.chatState.get(opts.chatId);
-    if (!state) {
-      throw new AttachmentChatNotFoundError(`chat not found: ${opts.chatId}`);
-    }
-    const dir = this.attachmentsDirFor(state.folder);
-    const target = join(dir, attachmentFileName(opts.id, opts.name));
-    try {
-      rmSync(target, { force: true });
-    } catch (err) {
-      // Best-effort cleanup only — logged, never thrown (the server doesn't
-      // fail the surface's already-completed removal over this).
-      this.opts.logger.warn(
-        { chatId: opts.chatId, id: opts.id, err: (err as Error).message },
-        'attachment delete: file removal failed',
-      );
-    }
-    removeManifestEntry(dir, opts.id);
-    this.opts.logger.info({ chatId: opts.chatId, id: opts.id, path: target }, 'attachment deleted');
-  }
-
-  /**
-   * Reconstruct structured attachment refs on replay (spec/14 & spec/15 §
-   * Composer — "attachments must persist on replay"). Claude Code's JSONL only
-   * carries the user turn's TEXT, which includes the host's appended
-   * `[Attachments]` block. For each replayed user `chat.message` that carries
-   * such a block we lift the refs back out (id + kind from the block, full ref
-   * incl. mimeType from the chat manifest), attach them structurally, and STRIP
-   * the block from the content so it never renders as literal transcript text.
-   */
-  private hydrateReplayAttachments(chatId: string, events: WireEvent[]): WireEvent[] {
-    const state = this.chatState.get(chatId);
-    /* v8 ignore next -- defensive only: its caller (readHistory) already resolved and confirmed this exact chatId's state synchronously (throwing ChatNotFoundError otherwise) immediately before calling this method, with no `await` in between — state cannot go missing here via the public API. */
-    if (!state) return events;
-    let manifest: AttachmentManifest | null = null;
-    return events.map((ev) => {
-      if (ev.type !== 'chat.message' || ev.role !== 'user') return ev;
-      const block = parseAttachmentBlock(ev.content);
-      if (!block) return ev;
-      if (manifest === null) manifest = readManifest(this.attachmentsDirFor(state.folder));
-      const attachments: AttachmentRef[] = block.parsed.map((p) => {
-        const fromManifest = manifest?.[p.id];
-        if (fromManifest) return fromManifest;
-        // NO manifest entry (legacy/pre-manifest chat): reconstruct from the
-        // parsed line so the attachment still renders. The served copy carries
-        // the authoritative mime type; the ref's mimeType is display-only.
-        return {
-          id: p.id,
-          name: p.name,
-          kind: p.kind,
-          mimeType: p.kind === 'image' ? 'image/*' : 'application/octet-stream',
-        };
-      });
-      return { ...ev, content: block.text, attachments } satisfies ChatMessageEvent;
-    });
-  }
-
-  /**
-   * Resolve an attachment ref to the absolute on-disk path `storeAttachment`
-   * wrote. Deterministic (id + name → path under the chat folder) so it survives
-   * a host restart between upload and send. NO FALLBACK: a missing file throws
-   * — the turn fails loudly rather than referencing a phantom path.
-   */
-  private resolveAttachmentPath(chatId: string, att: AttachmentRef): string {
-    const state = this.chatState.get(chatId);
-    /* v8 ignore next -- defensive only: the sole caller (sendInput) already confirmed this exact chatId's state synchronously at the top of the same call, with no `await` in between — state cannot go missing here via the public API. */
-    if (!state) throw new Error(`resolveAttachmentPath: unknown chat ${chatId}`);
-    const path = join(this.attachmentsDirFor(state.folder), attachmentFileName(att.id, att.name));
-    if (!existsSync(path)) {
-      throw new Error(`attachment not found on disk (id=${att.id}, name=${att.name}): ${path}`);
-    }
-    return path;
-  }
-
-  /**
-   * spec/14 § File browser — live updates: resolve an ABSOLUTE path (what a
-   * tool call's `file_path`/`notebook_path` arg always is) to a path relative
-   * to `chatId`'s own folder — the same contract `writeFile`'s `relPath` and
-   * the file-browser API already use, so a `patch.file_changed` broadcast is
-   * directly comparable to `openFile.path` on the receiving surface. Returns
-   * null for an unknown chat, an unresolvable path, or one that (like
-   * `writeFile`'s own escape guard) doesn't actually live inside the folder —
-   * there is nothing a surface's OWN file browser could match it against.
-   */
-  private relativeToChatFolder(chatId: string, absPath: string): string | null {
-    const state = this.chatState.get(chatId);
-    if (!state) return null;
-    try {
-      const root = realpathSync(pathResolve(state.folder));
-      const rel = relative(root, pathResolve(absPath));
-      if (rel === '' || escapesFolder(rel) || pathResolve(root, rel) !== pathResolve(absPath)) {
-        return null;
-      }
-      return rel;
-    } catch {
-      // Folder gone, or the path doesn't resolve — nothing to compare against.
-      return null;
-    }
-  }
-
-  /**
-   * A host-level save (spec/03 § Host files) landed `absPath` on disk. It went
-   * through no chat, so any chat whose folder holds that file hears about it
-   * the way it would about its own editor's save: caches dropped, and a
-   * `patch.file_changed` so a surface with the file open re-reads it.
-   */
-  noteHostFileWritten(absPath: string): void {
-    for (const state of this.chatState.list()) {
-      const rel = this.relativeToChatFolder(state.chatId, absPath);
-      if (rel === null) continue;
-      this.invalidateFileListCaches(realpathSync(pathResolve(state.folder)));
-      this.events.emit({ type: 'patch.file_changed', chatId: state.chatId, path: rel });
-    }
-  }
-
-  writeFile(chatId: string, relPath: string, content: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state) {
-      // No bumpSeq path for an unknown chat — emit an out-of-band chat.error.
-      this.events.emit({
-        type: 'chat.error',
-        chatId,
-        error: { code: 'chat_not_found', message: `chat not found: ${chatId}` },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      this.opts.logger.warn({ chatId }, 'file.write: unknown chat (NO FALLBACK)');
-      return;
-    }
-
-    const root = realpathSync(pathResolve(state.folder));
-    // `path` is RELATIVE to the chat folder (the same contract the file-browser
-    // API uses). An absolute path is a bug in the caller — reject it loudly
-    // rather than silently rebasing it onto the chat folder (which would write
-    // to the wrong nested location). NO FALLBACK.
-    if (relPath.startsWith('/')) {
-      const seq = this.events.nextSeq(chatId);
-      this.events.emit({
-        type: 'chat.error',
-        chatId,
-        error: { code: 'file_write_rejected', message: 'path must be relative to the chat folder' },
-        seq,
-      });
-      this.opts.logger.warn({ chatId, path: relPath }, 'file.write: absolute path rejected');
-      return;
-    }
-    const rel = relPath;
-    const target = pathResolve(join(root, rel));
-    if ((target !== root && !target.startsWith(root + sep)) || escapesViaSymlink(root, target)) {
-      const seq = this.events.nextSeq(chatId);
-      this.events.emit({
-        type: 'chat.error',
-        chatId,
-        error: { code: 'file_write_rejected', message: 'path escapes chat folder' },
-        seq,
-      });
-      this.opts.logger.warn({ chatId, path: rel }, 'file.write: path escape rejected');
-      return;
-    }
-
-    // Document editor (spec/14 § Document editor, step 1 of 3): capture what
-    // was on disk BEFORE this write, for the eventual agent-facing diff — but
-    // only the FIRST time since the last consume, so a run of saves between
-    // one agent turn and the next diffs start-to-latest rather than losing
-    // everything but the final keystroke. Read before the write below changes
-    // it; a brand-new file has no prior content (`''`). NO FALLBACK: only
-    // tracked for `.md` files, document-editor's own domain.
-    if (rel.toLowerCase().endsWith('.md')) {
-      let chatDiffs = this.pendingDocumentDiffs.get(chatId);
-      if (!chatDiffs) {
-        chatDiffs = new Map();
-        this.pendingDocumentDiffs.set(chatId, chatDiffs);
-      }
-      if (!chatDiffs.has(rel)) {
-        let before = '';
-        try {
-          before = readFileSync(target, 'utf8');
-        } catch {
-          // New file — no prior content to diff against.
-        }
-        chatDiffs.set(rel, { before });
-      }
-    }
-
-    // spec/14 § Document editor — history, step 2 of 3: the version this
-    // write is about to retire, read before the write below replaces it. A
-    // brand-new file has none (`''`), same convention as the diff baseline
-    // above. NO FALLBACK: only `.md` files carry version history.
-    let beforeForVersion = '';
-    if (rel.toLowerCase().endsWith('.md')) {
-      try {
-        beforeForVersion = readFileSync(target, 'utf8');
-      } catch {
-        // New file.
-      }
-    }
-
-    try {
-      mkdirSync(dirname(target), { recursive: true });
-      const tmp = `${target}.patch-tmp-${process.pid}`;
-      writeFileSync(tmp, content, { encoding: 'utf8', mode: 0o644 });
-      const fd = openSync(tmp, 'r');
-      fsyncSync(fd);
-      closeSync(fd);
-      renameSync(tmp, target);
-      this.invalidateFileListCaches(root);
-      this.opts.logger.info({ chatId, path: rel, bytes: content.length }, 'file.write: committed');
-      // spec/14 § File browser — live updates: every surface watching this
-      // chat (not just the one that made the edit) needs to know its cached
-      // copy of `rel` just went stale.
-      this.events.emit({ type: 'patch.file_changed', chatId, path: rel });
-      // spec/14 § Document editor — history: every REAL content change is a
-      // version, whoever made it. A save back to exactly what it was is not
-      // one — same "nothing actually changed" rule `consumeDocumentDiffs`
-      // applies to the agent-facing diff.
-      if (rel.toLowerCase().endsWith('.md') && content !== beforeForVersion) {
-        this.recordDocVersion(target, content, 'user');
-      }
-    } catch (err) {
-      const seq = this.events.nextSeq(chatId);
-      /* v8 ignore next -- defensive only: every throw in the try block above comes from node:fs, which always throws a proper Error (NodeJS.ErrnoException); the non-Error branch is unreachable in practice. */
-      const message = err instanceof Error ? err.message : String(err);
-      this.events.emit({
-        type: 'chat.error',
-        chatId,
-        error: { code: 'file_write_rejected', message },
-        seq,
-      });
-      this.opts.logger.error({ chatId, path: rel, err: message }, 'file.write: disk write failed');
-    }
-  }
-
-  /**
-   * The file browser's create / rename / delete (spec/14 § File browser,
-   * spec/03 § Files). One entry point for all four operations because they
-   * share the whole of their safety story: the same root, the same escape
-   * guard, and the same rule that nothing is ever overwritten or recursed
-   * into.
-   *
-   * Returns the outcome rather than emitting it — the caller answers the
-   * server's `patch.file_op.request` with it, so the user is told what
-   * happened. NO FALLBACK: every refusal is a typed code, never a no-op.
-   */
-  fileOp(args: {
-    chatId: string;
-    op: 'create' | 'create_dir' | 'delete' | 'rename';
-    path: string;
-    to?: string | undefined;
-  }): FileOpOutcome {
-    const state = this.chatState.get(args.chatId);
-    if (!state) {
-      this.opts.logger.warn({ chatId: args.chatId }, 'file_op: unknown chat (NO FALLBACK)');
-      return {
-        ok: false,
-        code: 'chat_not_found',
-        message: `chat not found: ${args.chatId}`,
-      };
-    }
-    const root = realpathSync(pathResolve(state.folder));
-    try {
-      const target = resolveInChatFolder(root, args.path);
-      const landed = runFileOp({ op: args.op, root, target, rel: args.path, to: args.to });
-      this.invalidateFileListCaches(root);
-      this.opts.logger.info(
-        { chatId: args.chatId, op: args.op, path: args.path, to: args.to },
-        'file_op: committed',
-      );
-      // spec/14 § File browser — live updates: a create/rename/delete changes
-      // the TREE, not just one file's content — every watching surface's own
-      // recursive listing is stale now too, whether or not it has `landed`
-      // open (the web client invalidates the chat's whole tree query on any
-      // `patch.file_changed`, and additionally the file-content query when the
-      // path matches — see `ws.ts`'s dispatch + `EditorRail.tsx`'s
-      // `BrowsePanel` invalidation effect).
-      this.events.emit({ type: 'patch.file_changed', chatId: args.chatId, path: landed });
-      return { ok: true, path: landed };
-    } catch (err) {
-      const rejection = asFileOpRejection(err);
-      this.opts.logger.warn(
-        {
-          chatId: args.chatId,
-          op: args.op,
-          path: args.path,
-          to: args.to,
-          code: rejection.code,
-          err: rejection.message,
-        },
-        'file_op: refused',
-      );
-      return { ok: false, code: rejection.code, message: rejection.message };
-    }
-  }
-
-  /**
-   * spec/14 § Document editor, step 2 of 3: resolve `chatId` + a chat-relative
-   * `.md` path to its absolute on-disk location, for every doc view/action
-   * method below. Same escape guard `fileOp` uses (`resolveInChatFolder`),
-   * plus requiring the target to already exist as a real file — every doc
-   * operation needs real content to read, unlike `fileOp`'s own `create`.
-   */
-  private resolveDocPath(chatId: string, relPath: string): string {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new DocActionRejection('chat_not_found', `chat not found: ${chatId}`);
-    const root = realpathSync(pathResolve(state.folder));
-    const target = resolveInChatFolder(root, relPath);
-    if (!existsSync(target) || !statSync(target).isFile()) {
-      throw new DocActionRejection('not_found', `no such file: ${relPath}`);
-    }
-    return target;
-  }
-
-  /** Shared by every surface-facing doc method below — resolve, then translate any throw to its outcome shape. */
-  private docCall<T>(
-    chatId: string,
-    relPath: string,
-    fn: (target: string) => T,
-  ): { ok: true; value: T } | { ok: false; code: DocErrorCode; message: string } {
-    try {
-      const target = this.resolveDocPath(chatId, relPath);
-      return { ok: true, value: fn(target) };
-    } catch (err) {
-      return { ok: false, ...asDocActionRejection(err) };
-    }
-  }
-
-  /** `.md` only, and only when the content actually changed — see the two call sites (`writeFile`, the agent-edit tool_result hook). */
-  private recordDocVersion(absPath: string, content: string, savedBy: 'user' | 'agent'): void {
-    let sidecar: DocSidecarData;
-    try {
-      sidecar = readSidecar(absPath);
-    } catch (err) {
-      this.opts.logger.warn(
-        { absPath, err: (err as Error).message },
-        'docSidecar: version not recorded — sidecar unreadable',
-      );
-      return;
-    }
-    recordVersion(sidecar, content, savedBy, this.opts.now());
-    writeSidecar(absPath, sidecar);
-  }
-
-  /** The doc view — mode, suggestions, threads, versions (spec/14 § Document editor). */
-  getDocView(
-    chatId: string,
-    relPath: string,
-  ): { ok: true; value: DocSidecarData } | { ok: false; code: DocErrorCode; message: string } {
-    return this.docCall(chatId, relPath, (target) => readSidecar(target));
-  }
-
-  setDocMode(chatId: string, relPath: string, mode: DocMode) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      sidecar.mode = mode;
-      writeSidecar(target, sidecar);
-      return sidecar;
-    });
-  }
-
-  acceptDocSuggestion(chatId: string, relPath: string, id: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      let sidecar = readSidecar(target);
-      const suggestion = sidecar.suggestions.find((s) => s.id === id);
-      if (!suggestion) throw new DocActionRejection('not_found', `no such suggestion: ${id}`);
-      if (suggestion.status !== 'pending') {
-        throw new DocActionRejection(
-          'conflict',
-          `suggestion ${id} is already ${suggestion.status}`,
-        );
-      }
-      const current = readFileSync(target, 'utf8');
-      const next = applyFindReplace(current, suggestion.find, suggestion.replace);
-      this.writeFile(chatId, relPath, next);
-      sidecar = readSidecar(target);
-      const landed = sidecar.suggestions.find((s) => s.id === id);
-      /* v8 ignore next -- defensive only: the suggestion this function just read above cannot vanish between the two reads — nothing else in this synchronous call rewrites the sidecar's suggestion list. */
-      if (landed) landed.status = 'accepted';
-      writeSidecar(target, sidecar);
-      return sidecar;
-    });
-  }
-
-  rejectDocSuggestion(chatId: string, relPath: string, id: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      const suggestion = sidecar.suggestions.find((s) => s.id === id);
-      if (!suggestion) throw new DocActionRejection('not_found', `no such suggestion: ${id}`);
-      if (suggestion.status !== 'pending') {
-        throw new DocActionRejection(
-          'conflict',
-          `suggestion ${id} is already ${suggestion.status}`,
-        );
-      }
-      suggestion.status = 'rejected';
-      writeSidecar(target, sidecar);
-      return sidecar;
-    });
-  }
-
-  /**
-   * Applies every pending suggestion it can, in creation order, against the
-   * document as each prior one left it — one `writeFile` (one version), not
-   * one per suggestion. A suggestion whose `find` no longer uniquely matches
-   * (edited since, or made stale by an earlier one in this same batch) is
-   * left pending rather than failing the whole batch — the caller can see
-   * which, and how many, by comparing the returned view's still-`pending`
-   * suggestions against the ones it asked to accept.
-   */
-  acceptAllDocSuggestions(chatId: string, relPath: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      let content = readFileSync(target, 'utf8');
-      let applied = 0;
-      for (const s of sidecar.suggestions) {
-        if (s.status !== 'pending') continue;
-        try {
-          content = applyFindReplace(content, s.find, s.replace);
-          s.status = 'accepted';
-          applied += 1;
-        } catch (err) {
-          /* v8 ignore next -- defensive only: applyFindReplace only ever throws DocConflictError. */
-          if (!(err instanceof DocConflictError)) throw err;
-          // Left pending — see the doc comment above.
-        }
-      }
-      if (applied > 0) this.writeFile(chatId, relPath, content);
-      writeSidecar(target, sidecar);
-      return readSidecar(target);
-    });
-  }
-
-  rejectAllDocSuggestions(chatId: string, relPath: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      for (const s of sidecar.suggestions) {
-        if (s.status === 'pending') s.status = 'rejected';
-      }
-      writeSidecar(target, sidecar);
-      return sidecar;
-    });
-  }
-
-  /**
-   * spec/14 § Document editor — comments both ways: the USER opening a new
-   * thread. Queues the comment for the agent's next turn (`pendingDocComments`
-   * / `consumeDocComments`) — the agent's own `patch_doc_comment` (mcp.ts) is
-   * a SEPARATE method (`agentDocComment`, below) that does not queue anything,
-   * since the agent already knows what it just said.
-   */
-  addDocComment(chatId: string, relPath: string, anchor: string, text: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      const thread: DocThread = {
-        id: ulid(),
-        anchor,
-        resolved: false,
-        comments: [{ id: ulid(), author: 'user', text, createdAt: this.opts.now() }],
-      };
-      sidecar.threads.push(thread);
-      writeSidecar(target, sidecar);
-      this.queueDocComment(chatId, relPath, thread.id, anchor, text);
-      return sidecar;
-    });
-  }
-
-  replyDocComment(chatId: string, relPath: string, threadId: string, text: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      const thread = sidecar.threads.find((t) => t.id === threadId);
-      if (!thread) throw new DocActionRejection('not_found', `no such thread: ${threadId}`);
-      thread.comments.push({ id: ulid(), author: 'user', text, createdAt: this.opts.now() });
-      writeSidecar(target, sidecar);
-      this.queueDocComment(chatId, relPath, thread.id, thread.anchor, text);
-      return sidecar;
-    });
-  }
-
-  resolveDocThread(chatId: string, relPath: string, threadId: string, resolved: boolean) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      const thread = sidecar.threads.find((t) => t.id === threadId);
-      if (!thread) throw new DocActionRejection('not_found', `no such thread: ${threadId}`);
-      thread.resolved = resolved;
-      writeSidecar(target, sidecar);
-      return sidecar;
-    });
-  }
-
-  restoreDocVersion(chatId: string, relPath: string, versionId: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      const version = sidecar.versions.find((v) => v.id === versionId);
-      if (!version) throw new DocActionRejection('not_found', `no such version: ${versionId}`);
-      this.writeFile(chatId, relPath, version.content);
-      const after = readSidecar(target);
-      // `writeFile`'s own hook already pushed the restored content as a new
-      // version with no `restoredFrom` (it doesn't know this write IS a
-      // restore) — stamp it on the version that hook just appended, iff one
-      // actually landed (restoring to what's already live is a no-op write).
-      const pushed = after.versions.at(-1);
-      if (pushed && pushed.content === version.content && pushed.restoredFrom === undefined) {
-        pushed.restoredFrom = versionId;
-        writeSidecar(target, after);
-        return after;
-      }
-      return after;
-    });
-  }
-
-  /**
-   * Atomic binary write — same tmp-write + fsync + rename pattern
-   * `writeFile`/`writeSidecar` use, just not text-only. Used by `exportDoc`
-   * for the .docx/.pdf bytes it produces, which `writeFile` can't carry
-   * (it's `content: string`, UTF-8 only).
-   */
-  private writeBinaryFileSync(absPath: string, data: Buffer): void {
-    mkdirSync(dirname(absPath), { recursive: true });
-    const tmp = `${absPath}.patch-tmp-${process.pid}`;
-    writeFileSync(tmp, data, { mode: 0o644 });
-    const fd = openSync(tmp, 'r');
-    fsyncSync(fd);
-    closeSync(fd);
-    renameSync(tmp, absPath);
-  }
-
-  /**
-   * spec/14 § Document editor, step 3 of 3 — opening a `.docx`: convert it
-   * to the Markdown document the editor actually opens, leaving the
-   * original untouched. Re-opening the SAME, unchanged `.docx` is a no-op
-   * (`reused: true`) rather than reconverting — the `.md` may carry edits
-   * (agent or user) made since the first open, and a `.docx` that hasn't
-   * moved gives no reason to discard them. A `.docx` that HAS changed
-   * (re-saved from Word) reconverts and overwrites the `.md`, but through
-   * `writeFile`, so the previous content is kept as a version
-   * (spec/14 § Document editor — History) rather than silently lost.
-   */
-  async convertDocx(
-    chatId: string,
-    relDocxPath: string,
-  ): Promise<
-    | { ok: true; value: { mdPath: string; warnings: string[]; reused: boolean } }
-    | { ok: false; code: DocErrorCode; message: string }
-  > {
-    if (extname(relDocxPath).toLowerCase() !== '.docx') {
-      return { ok: false, code: 'invalid', message: `not a .docx file: ${relDocxPath}` };
-    }
-    let docxAbsPath: string;
-    try {
-      docxAbsPath = this.resolveDocPath(chatId, relDocxPath);
-    } catch (err) {
-      return { ok: false, ...asDocActionRejection(err) };
-    }
-    const relMdPath = relDocxPath.slice(0, -'.docx'.length) + '.md';
-    const mdAbsPath = join(dirname(docxAbsPath), relMdPath.slice(relMdPath.lastIndexOf('/') + 1));
-    const mtimeMs = statSync(docxAbsPath).mtimeMs;
-
-    if (existsSync(mdAbsPath)) {
-      const existing = readSidecar(mdAbsPath);
-      if (existing.sourceDocx?.path === relDocxPath && existing.sourceDocx.mtimeMs === mtimeMs) {
-        return {
-          ok: true,
-          value: { mdPath: relMdPath, warnings: existing.importWarnings ?? [], reused: true },
-        };
-      }
-    }
-
-    const imagesDir = join(dirname(mdAbsPath), `${basename(relMdPath, '.md')}.files`);
-    let markdown: string;
-    let warnings: string[];
-    try {
-      ({ markdown, warnings } = await importDocx(docxAbsPath, imagesDir, dirname(mdAbsPath)));
-    } catch (err) {
-      return {
-        ok: false,
-        code: 'internal',
-        message: `docx conversion failed: ${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-    this.writeFile(chatId, relMdPath, markdown);
-    const sidecar = readSidecar(mdAbsPath);
-    sidecar.sourceDocx = { path: relDocxPath, mtimeMs };
-    sidecar.importWarnings = warnings;
-    writeSidecar(mdAbsPath, sidecar);
-    return { ok: true, value: { mdPath: relMdPath, warnings, reused: false } };
-  }
-
-  /**
-   * spec/14 § Document editor, step 3 of 3 — Download/Save as from the
-   * editor's menu, and the agent's `patch_doc_export` tool. Writes the
-   * exported file BESIDE the `.md` (same basename, new extension) through
-   * the same `patch.file_changed` path every other write takes — so it is
-   * immediately visible in the file browser and reachable by the agent too,
-   * not just whichever surface asked for the download — and returns its
-   * bytes so that surface can also hand the user a download directly.
-   * `format: 'md'` is the trivial case (the document's own current bytes,
-   * nothing written — there is nothing beside itself to write).
-   */
-  async exportDoc(
-    chatId: string,
-    relMdPath: string,
-    format: DocExportFormat,
-  ): Promise<
-    | { ok: true; value: { path: string; mimeType: string; buffer: Buffer; warnings: string[] } }
-    | { ok: false; code: DocErrorCode; message: string }
-  > {
-    if (extname(relMdPath).toLowerCase() !== '.md') {
-      return { ok: false, code: 'invalid', message: `not a .md file: ${relMdPath}` };
-    }
-    let mdAbsPath: string;
-    try {
-      mdAbsPath = this.resolveDocPath(chatId, relMdPath);
-    } catch (err) {
-      return { ok: false, ...asDocActionRejection(err) };
-    }
-    const content = readFileSync(mdAbsPath, 'utf8');
-    const baseDir = dirname(mdAbsPath);
-    const stem = relMdPath.slice(0, -'.md'.length);
-    // `resolveDocPath` above already proved this chat exists.
-    const root = realpathSync(pathResolve(this.chatState.get(chatId)!.folder));
-
-    if (format === 'md') {
-      return {
-        ok: true,
-        value: {
-          path: relMdPath,
-          mimeType: 'text/markdown',
-          buffer: Buffer.from(content, 'utf8'),
-          warnings: [],
-        },
-      };
-    }
-    if (format === 'docx') {
-      let result: { buffer: Buffer; warnings: string[] };
-      try {
-        result = await exportMarkdownToDocx(content, baseDir);
-      } catch (err) {
-        return {
-          ok: false,
-          code: 'internal',
-          message: `docx export failed: ${err instanceof Error ? err.message : String(err)}`,
-        };
-      }
-      const relOut = `${stem}.docx`;
-      this.writeBinaryFileSync(join(baseDir, basename(relOut)), result.buffer);
-      this.invalidateFileListCaches(root);
-      this.events.emit({ type: 'patch.file_changed', chatId, path: relOut });
-      return {
-        ok: true,
-        value: {
-          path: relOut,
-          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          buffer: result.buffer,
-          warnings: result.warnings,
-        },
-      };
-    }
-    // format === 'pdf'
-    let buffer: Buffer;
-    try {
-      buffer = await exportMarkdownToPdf(content, baseDir);
-    } catch (err) {
-      if (err instanceof BrowserNotInstalledError) {
-        return { ok: false, code: 'browser_missing', message: err.message };
-      }
-      return {
-        ok: false,
-        code: 'internal',
-        message: `pdf export failed: ${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-    const relOut = `${stem}.pdf`;
-    this.writeBinaryFileSync(join(baseDir, basename(relOut)), buffer);
-    this.invalidateFileListCaches(root);
-    this.events.emit({ type: 'patch.file_changed', chatId, path: relOut });
-    return {
-      ok: true,
-      value: { path: relOut, mimeType: 'application/pdf', buffer, warnings: [] },
-    };
-  }
-
-  /** Owed to the agent's next turn — see `pendingDocComments` / `consumeDocComments`. */
-  private queueDocComment(
-    chatId: string,
-    relPath: string,
-    threadId: string,
-    anchor: string,
-    text: string,
-  ): void {
-    const owed = this.pendingDocComments.get(chatId) ?? [];
-    owed.push({ path: relPath, threadId, anchor, text });
-    this.pendingDocComments.set(chatId, owed);
-  }
-
-  /**
-   * `patch_doc_suggest` (mcp.ts): the agent's own tracked edit in Propose
-   * mode. Refused outright — naming the mode — everywhere else: `change`
-   * should use `Edit`/`Write` directly, and `comment` touches no text at
-   * all. `find` must be a CURRENTLY UNIQUE match, same contract `Edit`'s
-   * `old_string` holds, checked at creation time so the agent learns about a
-   * bad `find` immediately rather than when a human eventually clicks Accept.
-   */
-  suggestDoc(chatId: string, relPath: string, find: string, replace: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      if (sidecar.mode !== 'propose') {
-        throw new DocActionRejection(
-          'conflict',
-          `this document is in ${sidecar.mode} mode, not propose — patch_doc_suggest is refused`,
-        );
-      }
-      const current = readFileSync(target, 'utf8');
-      const count = countOccurrences(current, find);
-      if (count !== 1) {
-        throw new DocActionRejection(
-          'conflict',
-          count === 0
-            ? `"${find}" is not in the document`
-            : `"${find}" matches ${count} places in the document — not unique`,
-        );
-      }
-      const suggestion: DocSuggestion = {
-        id: ulid(),
-        find,
-        replace,
-        status: 'pending',
-        createdAt: this.opts.now(),
-      };
-      sidecar.suggestions.push(suggestion);
-      writeSidecar(target, sidecar);
-      return suggestion;
-    });
-  }
-
-  /** `patch_doc_comment` (mcp.ts): the agent opening a new thread — allowed in every mode. */
-  agentDocComment(chatId: string, relPath: string, anchor: string, text: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      const thread: DocThread = {
-        id: ulid(),
-        anchor,
-        resolved: false,
-        comments: [{ id: ulid(), author: 'agent', text, createdAt: this.opts.now() }],
-      };
-      sidecar.threads.push(thread);
-      writeSidecar(target, sidecar);
-      return thread;
-    });
-  }
-
-  /** `patch_doc_reply` (mcp.ts): the agent replying in an existing thread — allowed in every mode. */
-  agentDocReply(chatId: string, relPath: string, threadId: string, text: string) {
-    return this.docCall(chatId, relPath, (target) => {
-      const sidecar = readSidecar(target);
-      const thread = sidecar.threads.find((t) => t.id === threadId);
-      if (!thread) throw new DocActionRejection('not_found', `no such thread: ${threadId}`);
-      thread.comments.push({ id: ulid(), author: 'agent', text, createdAt: this.opts.now() });
-      writeSidecar(target, sidecar);
-      return thread;
-    });
   }
 
   /**
@@ -15683,33 +13945,6 @@ function computeEditInfo(
     };
   }
   return null;
-}
-
-/**
- * spec/14 § File browser — live updates: the absolute path a file-editing
- * tool call is ABOUT, read straight off its args — no diff, no reversal, just
- * "which file". Shares `computeEditInfo`'s per-tool arg shape (Edit/Write's
- * `file_path`, NotebookEdit's `notebook_path`) but skips building a
- * `unifiedDiff` this caller has no use for. Returns null for any other tool,
- * or when the expected arg is missing/not a string.
- */
-function editToolFilePath(tool: string, args: Record<string, unknown>): string | null {
-  if (tool === 'Edit' || tool === 'Write') {
-    return typeof args['file_path'] === 'string' ? (args['file_path'] as string) : null;
-  }
-  if (tool === 'NotebookEdit') {
-    return typeof args['notebook_path'] === 'string' ? (args['notebook_path'] as string) : null;
-  }
-  return null;
-}
-
-function unifiedDiff(filePath: string, before: string, after: string): string {
-  const beforeLines = before === '' ? [] : before.split('\n');
-  const afterLines = after === '' ? [] : after.split('\n');
-  let out = `--- a/${filePath}\n+++ b/${filePath}\n@@ -1,${beforeLines.length} +1,${afterLines.length} @@\n`;
-  for (const l of beforeLines) out += `-${l}\n`;
-  for (const l of afterLines) out += `+${l}\n`;
-  return out;
 }
 
 function resolveAbsForChat(root: string, fp: string): string {

@@ -13,9 +13,9 @@ import {
   OUT_OF_BAND_SEQ,
   makePreviewSnippet,
   chatInputToSendOptions,
-  attachmentFileName,
   type HostOptions,
 } from '../src/chatRunner.js';
+import { attachmentFileName } from '../src/chatAttachments.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import { createMockSdkBackend, TurnFailedError, type SdkBackend } from '../src/sdkBackend.js';
 import { createClaudeSessionProbe, encodeFolder } from '../src/history.js';
@@ -30,6 +30,7 @@ function setup(
   opts: {
     onRateLimit?: HostOptions['onRateLimit'];
     sleepGuard?: HostOptions['sleepGuard'];
+    browser?: HostOptions['browser'];
   } = {},
 ) {
   const home = mkdtempSync(join(tmpdir(), 'patch-runner-'));
@@ -55,6 +56,7 @@ function setup(
     discoverMcpServers: () => [],
     ...(opts.onRateLimit ? { onRateLimit: opts.onRateLimit } : {}),
     ...(opts.sleepGuard ? { sleepGuard: opts.sleepGuard } : {}),
+    ...(opts.browser ? { browser: opts.browser } : {}),
   });
   return { daemon, sdk, events, home, folder, metaStore };
 }
@@ -287,23 +289,20 @@ describe('Host ChatRunner', () => {
   });
 
   it('shows a chat as awaiting-permission while a browser hand-off waits on the user', async () => {
-    const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
-    await new Promise((r) => setTimeout(r, 30));
     // No Chromium here: every browser call the hand-off makes is a no-op.
-    (daemon as unknown as { browser: unknown }).browser = new Proxy(
+    const browser = new Proxy(
       {},
       { get: (_t, prop) => (prop === 'redactedUrl' ? () => 'https://x.test/' : vi.fn()) },
-    );
-    (
-      daemon as unknown as { browserHandoff_: { opts: { browser: unknown } } }
-    ).browserHandoff_.opts.browser = (daemon as unknown as { browser: unknown }).browser;
+    ) as HostOptions['browser'];
+    const { daemon, events, folder } = setup({ browser });
+    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    await new Promise((r) => setTimeout(r, 30));
     const activities = () =>
       asServerSees(events)
         .filter((e) => e.type === 'chat.state' && (e as { chatId: string }).chatId === chatId)
         .map((e) => (e as { activity: string }).activity);
 
-    const pending = daemon.browserHandoff({
+    const pending = daemon.browser.handoff.request({
       chatId,
       tabId: 't1',
       reason: 'Sign in to Google',
@@ -3767,7 +3766,7 @@ describe('Host ChatRunner', () => {
         return 'Titled';
       });
       const chatId = await daemon.spawnChat({ folder });
-      daemon.storeAttachment({
+      daemon.attachments.store({
         chatId,
         id: '01TITLE',
         name: 'shot.png',

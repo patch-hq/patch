@@ -9,18 +9,10 @@
 // resolves `chatId` to a chat folder and an absolute path, then calls into
 // here; the daemon-internal routes mcp.ts's tools hit do the same.
 
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { ulid } from 'ulid';
+import { writeFileAtomicSync } from './atomicWrite.js';
 
 export type DocMode = 'change' | 'propose' | 'comment';
 
@@ -92,16 +84,8 @@ export function readSidecar(mdAbsPath: string): DocSidecarData {
   return JSON.parse(readFileSync(path, 'utf8')) as DocSidecarData;
 }
 
-/** Same atomic tmp-write + fsync + rename `chatRunner.ts`'s `writeFile` uses for the document itself. */
 export function writeSidecar(mdAbsPath: string, data: DocSidecarData): void {
-  const path = sidecarPathFor(mdAbsPath);
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.patch-tmp-${process.pid}`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o644 });
-  const fd = openSync(tmp, 'r');
-  fsyncSync(fd);
-  closeSync(fd);
-  renameSync(tmp, path);
+  writeFileAtomicSync(sidecarPathFor(mdAbsPath), JSON.stringify(data, null, 2));
 }
 
 /** How many places `needle` starts in `haystack`, overlapping ones included —
@@ -140,7 +124,7 @@ export function applyFindReplace(content: string, find: string, replace: string)
   return content.slice(0, at) + replace + content.slice(at + find.length);
 }
 
-/** Pushed on every real content change — see `chatRunner.ts`'s `writeFile` and its agent-edit hook. */
+/** Pushed on every real content change — see `DocEditor`. */
 export function recordVersion(
   sidecar: DocSidecarData,
   content: string,

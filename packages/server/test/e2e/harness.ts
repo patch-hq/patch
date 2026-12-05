@@ -30,12 +30,9 @@ import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent, ChatErrorCode, ChatMessageEvent, ChatErrorEvent } from '@patch/wire';
-import {
-  Daemon,
-  FolderNotFoundError,
-  AttachmentChatNotFoundError,
-} from '../../../host/src/chatRunner.js';
+import { Daemon, FolderNotFoundError } from '../../../host/src/chatRunner.js';
 import { ChatNotFoundError } from '../../../host/src/chat/errors.js';
+import { AttachmentChatNotFoundError } from '../../../host/src/chatAttachments.js';
 import { createMetaStore } from '../../../host/src/meta.js';
 import type { BrowserManager } from '../../../host/src/browser.js';
 import {
@@ -631,7 +628,7 @@ async function handleServerEvent(
         });
         return;
       case 'file.write':
-        daemon.writeFile(event.chatId, event.path, event.content);
+        daemon.files.write(event.chatId, event.path, event.content);
         return;
       case 'manager.finished_run':
         send(await daemon.deliverFinishedChats(event));
@@ -679,7 +676,7 @@ function handleAttachmentStore(
     return;
   }
   try {
-    const { path } = daemon.storeAttachment({
+    const { path } = daemon.attachments.store({
       chatId: event.chatId,
       id: event.id,
       name: event.name,

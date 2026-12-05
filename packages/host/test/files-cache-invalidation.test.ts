@@ -3,7 +3,7 @@
 // chat-folder root for a short TTL so a burst of near-simultaneous listings
 // (regular browse + ⌘P, or a re-render) doesn't each shell out to git. That
 // cache must never survive a write the host knows about — these exercise
-// the three points that call `invalidateFileListCaches`: `Daemon.writeFile`
+// the three points that call `invalidateCaches`: `ChatFiles.write`
 // (editor save), `Daemon.fileOp` (file-browser create/rename/delete), and the
 // `tool_result` handling for an agent `Edit`/`Write`/`NotebookEdit` call.
 
@@ -64,7 +64,7 @@ describe('file-listing cache invalidation on write', () => {
     // fired just before the save would have.
     expect((await gitDirtyPaths(root)).has('note.txt')).toBe(false);
 
-    daemon.writeFile(chatId, 'note.txt', 'edited via the web editor\n');
+    daemon.files.write(chatId, 'note.txt', 'edited via the web editor\n');
 
     // Same root, well within the cache's TTL — this only comes back dirty if
     // writeFile actively dropped the cached (stale) clean answer.
@@ -77,7 +77,7 @@ describe('file-listing cache invalidation on write', () => {
     const chatId = await daemon.spawnChat({ folder: root });
     expect((await gitDirtyPaths(root)).has('fresh.ts')).toBe(false);
 
-    const outcome = daemon.fileOp({ chatId, op: 'create', path: 'fresh.ts' });
+    const outcome = daemon.files.fileOp({ chatId, op: 'create', path: 'fresh.ts' });
     expect(outcome.ok).toBe(true);
 
     expect((await gitDirtyPaths(root)).has('fresh.ts')).toBe(true);

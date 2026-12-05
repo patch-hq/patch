@@ -66,10 +66,10 @@ import {
   Daemon,
   chatInputToSendOptions,
   FolderNotFoundError,
-  AttachmentChatNotFoundError,
   type OAuthCheckResult,
 } from './chatRunner.js';
 import { NoModelCatalogueError, ChatNotFoundError } from './chat/errors.js';
+import { AttachmentChatNotFoundError } from './chatAttachments.js';
 import { ChatMoveError } from './chatMove.js';
 import { expandHome } from './expandHome.js';
 import { gitDirtyPaths } from './git-dirty.js';
@@ -2642,7 +2642,7 @@ async function startHost(
     setAccountTimeZone(shared.timezone);
     if (shared.agentIdentity.enabled !== webBotAuthEnabled) {
       webBotAuthEnabled = shared.agentIdentity.enabled;
-      daemon.setWebBotAuth(webBotAuthEnabled ? webBotAuth : undefined);
+      daemon.browser.manager.setWebBotAuth(webBotAuthEnabled ? webBotAuth : undefined);
       logger.info({ enabled: webBotAuthEnabled }, 'Web Bot Auth browser signing changed');
     }
     if (shared.permissionModeDefault !== daemon.permissionModeDefault()) {
@@ -3842,7 +3842,7 @@ async function startHost(
         // spec/03 § Host files — the phone's Files screen: read / list / write
         // by absolute path on this host, with no chat in between.
         void handleHostFilesRequest(event, sender, logger, selfHostId, {
-          onWritten: (absPath) => daemon.noteHostFileWritten(absPath),
+          onWritten: (absPath) => daemon.files.noteHostFileWritten(absPath),
         });
         return;
       }
@@ -4504,8 +4504,8 @@ async function startHost(
         // is driving it, or (action 'stop') close its windows and cancel it.
         const { requestId, action } = event;
         void (async () => {
-          const closed = action === 'stop' ? await daemon.computerUseStop() : undefined;
-          const st = daemon.computerUseStatus();
+          const closed = action === 'stop' ? await daemon.browser.manager.stop() : undefined;
+          const st = daemon.browser.manager.status();
           sender({
             type: 'patch.browser_use.response',
             requestId,
@@ -8079,7 +8079,7 @@ export function handleAttachmentStore(
     return;
   }
   try {
-    const { path } = daemon.storeAttachment({
+    const { path } = daemon.attachments.store({
       chatId: event.chatId,
       id: event.id,
       name: event.name,
@@ -8118,7 +8118,7 @@ export function handleAttachmentDelete(
   logger: Logger,
 ): void {
   try {
-    daemon.deleteAttachment({ chatId: event.chatId, id: event.id, name: event.name });
+    daemon.attachments.remove({ chatId: event.chatId, id: event.id, name: event.name });
     sender({ type: 'patch.attachment.delete_response', requestId: event.requestId, ok: true });
   } catch (err) {
     const code = err instanceof AttachmentChatNotFoundError ? 'chat_not_found' : 'internal';
@@ -8599,7 +8599,7 @@ export function handleFileOpRequest(
   daemon: Daemon,
   sender: (e: WireEvent) => void,
 ): void {
-  const outcome = daemon.fileOp({
+  const outcome = daemon.files.fileOp({
     chatId: event.chatId,
     op: event.op,
     path: event.path,
@@ -8628,7 +8628,7 @@ export function handleDocRequest(
   daemon: Daemon,
   sender: (e: WireEvent) => void,
 ): void {
-  const outcome = daemon.getDocView(event.chatId, event.path);
+  const outcome = daemon.docs.view(event.chatId, event.path);
   sender(
     outcome.ok
       ? { type: 'patch.doc.response', requestId: event.requestId, ok: true, view: outcome.value }
@@ -8655,22 +8655,22 @@ export function handleDocActionRequest(
   const { chatId, path, action } = event;
   const outcome =
     action.op === 'set_mode'
-      ? daemon.setDocMode(chatId, path, action.mode)
+      ? daemon.docs.setMode(chatId, path, action.mode)
       : action.op === 'accept_suggestion'
-        ? daemon.acceptDocSuggestion(chatId, path, action.id)
+        ? daemon.docs.acceptSuggestion(chatId, path, action.id)
         : action.op === 'reject_suggestion'
-          ? daemon.rejectDocSuggestion(chatId, path, action.id)
+          ? daemon.docs.rejectSuggestion(chatId, path, action.id)
           : action.op === 'accept_all'
-            ? daemon.acceptAllDocSuggestions(chatId, path)
+            ? daemon.docs.acceptAllSuggestions(chatId, path)
             : action.op === 'reject_all'
-              ? daemon.rejectAllDocSuggestions(chatId, path)
+              ? daemon.docs.rejectAllSuggestions(chatId, path)
               : action.op === 'add_comment'
-                ? daemon.addDocComment(chatId, path, action.anchor, action.text)
+                ? daemon.docs.addComment(chatId, path, action.anchor, action.text)
                 : action.op === 'reply_comment'
-                  ? daemon.replyDocComment(chatId, path, action.threadId, action.text)
+                  ? daemon.docs.replyComment(chatId, path, action.threadId, action.text)
                   : action.op === 'resolve_comment'
-                    ? daemon.resolveDocThread(chatId, path, action.threadId, action.resolved)
-                    : daemon.restoreDocVersion(chatId, path, action.versionId);
+                    ? daemon.docs.resolveThread(chatId, path, action.threadId, action.resolved)
+                    : daemon.docs.restoreVersion(chatId, path, action.versionId);
   sender(
     outcome.ok
       ? {
@@ -8694,7 +8694,7 @@ export async function handleDocConvertRequest(
   daemon: Daemon,
   sender: (e: WireEvent) => void,
 ): Promise<void> {
-  const outcome = await daemon.convertDocx(event.chatId, event.path);
+  const outcome = await daemon.docs.convertDocx(event.chatId, event.path);
   sender(
     outcome.ok
       ? {
@@ -8720,7 +8720,7 @@ export async function handleDocExportRequest(
   daemon: Daemon,
   sender: (e: WireEvent) => void,
 ): Promise<void> {
-  const outcome = await daemon.exportDoc(event.chatId, event.path, event.format);
+  const outcome = await daemon.docs.exportDoc(event.chatId, event.path, event.format);
   sender(
     outcome.ok
       ? {
@@ -9342,7 +9342,7 @@ export async function handleServerEvent(
         return;
       }
       case 'patch.browser_view.watch': {
-        daemon.browserViewWatch(event.chatId, event.tabId, event.watch, {
+        daemon.browser.handoff.watch(event.chatId, event.tabId, event.watch, {
           ...(event.viewerId !== undefined ? { viewerId: event.viewerId } : {}),
           ...(event.viewport !== undefined ? { viewport: event.viewport } : {}),
         });
@@ -9350,28 +9350,28 @@ export async function handleServerEvent(
       }
       case 'patch.browser_view.input': {
         // The user's own input: handed straight to the page, never logged.
-        void daemon.browserViewInput(event.chatId, event.tabId, event.input);
+        void daemon.browser.handoff.viewInput(event.chatId, event.tabId, event.input);
         return;
       }
       case 'patch.browser_view.drive': {
-        daemon.browserViewDrive(event.chatId, event.tabId, event.driver);
+        void daemon.browser.viewDrive(event.chatId, event.tabId, event.driver);
         return;
       }
       case 'patch.browser_view.open': {
-        void daemon.browserViewOpen(event.chatId, event.url);
+        void daemon.browser.viewOpen(event.chatId, event.url);
         return;
       }
       case 'patch.browser_view.stop': {
-        void daemon.browserViewStop(event.chatId);
+        void daemon.browser.viewStop(event.chatId);
         return;
       }
       case 'patch.browser_handoff.input': {
         // The user's own keystrokes: handed straight to the page, never logged.
-        void daemon.browserHandoffInput(event.chatId, event.handoffId, event.input);
+        void daemon.browser.handoff.input(event.chatId, event.handoffId, event.input);
         return;
       }
       case 'patch.browser_handoff.control': {
-        daemon.browserHandoffControl(event.chatId, event.action, event.handoffId);
+        daemon.browser.handoff.control(event.chatId, event.action, event.handoffId);
         return;
       }
       case 'chat.permission_response': {
@@ -9394,10 +9394,10 @@ export async function handleServerEvent(
       }
       case 'file.write': {
         // Editor save from a surface (diff editor or file browser). Accepted
-        // whatever the chat is doing; writeFile rejects with a chat.error only
+        // whatever the chat is doing; ChatFiles.write rejects with a chat.error only
         // when the path escapes the chat folder, and commits atomically
         // otherwise. See spec/14-design-web.md § Editor.
-        daemon.writeFile(event.chatId, event.path, event.content);
+        daemon.files.write(event.chatId, event.path, event.content);
         return;
       }
       default:

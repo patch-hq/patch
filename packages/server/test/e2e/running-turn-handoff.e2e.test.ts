@@ -233,9 +233,7 @@ async function setup(opts: { goal?: string; noHandoff?: boolean } = {}): Promise
 
 const handoffOpen = (c: Ctx): boolean =>
   // the host's own answer to "is this chat parked on a hand-off"
-  (
-    c.h.daemon as unknown as { browserHandoff_: { isWaiting(id: string): boolean } }
-  ).browserHandoff_.isWaiting(c.chatId);
+  c.h.daemon.browser.handoff.isWaiting(c.chatId);
 
 const SETTLE = 4000;
 

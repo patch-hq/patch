@@ -99,7 +99,7 @@ describeRealBrowser('agent browser tools — MCP to Chromium', () => {
   afterAll(async () => {
     await client?.close();
     await app?.close();
-    await (daemon as unknown as { browser: { dispose(): Promise<void> } }).browser.dispose();
+    await daemon.browser.dispose();
     await new Promise<void>((r) => site.close(() => r()));
   });
 
@@ -249,7 +249,7 @@ describeRealBrowser('agent browser tools — MCP to Chromium', () => {
     expect(waiting()).toMatchObject({ active: true, chatId: 'caller-1' });
 
     // What the surface's Stop button sends.
-    await daemon.browserViewStop('caller-1');
+    await daemon.browser.viewStop('caller-1');
     const stopped = await pending;
     expect(stopped.isError).toBe(true);
     expect(stopped.text).toContain('Stop');

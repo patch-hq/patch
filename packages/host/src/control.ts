@@ -88,12 +88,14 @@ import {
   RefNotFoundError,
   BrowserStoppedError,
   TabNotFoundError,
+  type BrowserManager,
   type BrowserProfile,
   TabInHandoffError,
   AppBrowserUnavailableError,
   UserDrivingError,
   UserHandedBackError,
 } from './browser.js';
+import type { BrowserService } from './browserService.js';
 import { RateLimiter } from './rate-limit.js';
 import { GIT_SHA, VERSION } from './version.js';
 import { RemoteRelayError } from './remote-relay.js';
@@ -2368,7 +2370,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path, find, replace } = parsed.data;
-    const result = opts.daemon!.suggestDoc(chatId, path, find, replace);
+    const result = opts.daemon!.docs.suggest(chatId, path, find, replace);
     toolLog({
       tool: 'patch_doc_suggest',
       callerChatId: chatId,
@@ -2392,7 +2394,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path, anchor, text } = parsed.data;
-    const result = opts.daemon!.agentDocComment(chatId, path, anchor, text);
+    const result = opts.daemon!.docs.agentComment(chatId, path, anchor, text);
     toolLog({
       tool: 'patch_doc_comment',
       callerChatId: chatId,
@@ -2416,7 +2418,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path, threadId, text } = parsed.data;
-    const result = opts.daemon!.agentDocReply(chatId, path, threadId, text);
+    const result = opts.daemon!.docs.agentReply(chatId, path, threadId, text);
     toolLog({
       tool: 'patch_doc_reply',
       callerChatId: chatId,
@@ -2442,7 +2444,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path } = parsed.data;
-    const result = await opts.daemon!.convertDocx(chatId, path);
+    const result = await opts.daemon!.docs.convertDocx(chatId, path);
     toolLog({
       tool: 'patch_doc_convert',
       callerChatId: chatId,
@@ -2466,7 +2468,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
     const { chatId, path, format } = parsed.data;
-    const result = await opts.daemon!.exportDoc(chatId, path, format);
+    const result = await opts.daemon!.docs.exportDoc(chatId, path, format);
     toolLog({
       tool: 'patch_doc_export',
       callerChatId: chatId,
@@ -2800,231 +2802,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
 
   // --- Browser (spec/02 § Browser, spec/06 § Browser tools) -----------------
 
-  // patch_browser_open — navigate a new tab, in the shared 'logged-in'
-  // profile by default or a throwaway 'logged-out' one.
-  app.post('/internal/browser/open', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserOpenBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, url, profile } = parsed.data;
-    try {
-      const result = await opts.daemon!.browserOpen(
-        chatId,
-        url,
-        profile as BrowserProfile | undefined,
-      );
-      return { ok: true, ...result };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_read — accessible-ish snapshot of the tab's current page.
-  app.post('/internal/browser/read', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserReadBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      const { tabId, ...readOpts } = parsed.data;
-      const result = await opts.daemon!.browserRead(tabId, readOpts);
-      return { ok: true, ...result };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_click
-  app.post('/internal/browser/click', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserClickBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      await opts.daemon!.browserClick(parsed.data.tabId, parsed.data.ref);
-      return { ok: true };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_handoff — blocks until the user finishes with the tab.
-  app.post('/internal/browser/handoff', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserHandoffBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { timeoutSeconds, share, ...rest } = parsed.data;
-    try {
-      if (share === true) {
-        if (rest.callbackPort !== undefined || timeoutSeconds !== undefined) {
-          return reply.code(400).send({
-            error: 'invalid_input',
-            message: 'share cannot be combined with callbackPort or timeoutSeconds',
-          });
-        }
-        const { branchId: _branch, ...sharing } = rest;
-        const shared = await opts.daemon!.browserShare(sharing);
-        return { ok: true, ...shared };
-      }
-      // The agent's tool call is this request: when its connection goes (the MCP
-      // child died, the turn was stopped) nobody is waiting for the answer, so
-      // the hand-off is cancelled rather than left open for the user.
-      const gone = new AbortController();
-      reply.raw.on('close', () => {
-        if (!reply.raw.writableEnded) gone.abort();
-      });
-      const result = await opts.daemon!.browserHandoff({
-        ...rest,
-        ...(timeoutSeconds !== undefined ? { timeoutMs: timeoutSeconds * 1000 } : {}),
-        signal: gone.signal,
-      });
-      return { ok: true, ...result };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_mouse — coordinate pointer actions; returns a fresh screenshot.
-  app.post('/internal/browser/mouse', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserMouseBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      const { chatId, tabId, ...pointer } = parsed.data;
-      const result = await opts.daemon!.browserMouse(chatId, tabId, pointer);
-      return { ok: true, ...result };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_key — key presses/chords; returns a fresh screenshot.
-  app.post('/internal/browser/key', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserKeyBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      const result = await opts.daemon!.browserKey(
-        parsed.data.chatId,
-        parsed.data.tabId,
-        parsed.data.keys,
-      );
-      return { ok: true, ...result };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_type — real keystrokes, human-paced.
-  app.post('/internal/browser/type', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserTypeBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { tabId, ref, text, submit } = parsed.data;
-    try {
-      await opts.daemon!.browserType(tabId, ref, text, submit);
-      return { ok: true };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_fill_form — several fields in one call.
-  app.post('/internal/browser/fill_form', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserFillFormBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      await opts.daemon!.browserFillForm(parsed.data.tabId, parsed.data.fields);
-      return { ok: true };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_select — a <select>'s option, by value.
-  app.post('/internal/browser/select', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserSelectBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      await opts.daemon!.browserSelect(parsed.data.tabId, parsed.data.ref, parsed.data.value);
-      return { ok: true };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_upload — attach local file(s) to a file input.
-  app.post('/internal/browser/upload', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserUploadBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      await opts.daemon!.browserUpload(parsed.data.tabId, parsed.data.filePaths, parsed.data.ref);
-      return { ok: true };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_screenshot
-  app.post('/internal/browser/screenshot', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserScreenshotBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      const { tabId, ...shotOpts } = parsed.data;
-      const result = await opts.daemon!.browserScreenshot(tabId, shotOpts);
-      return { ok: true, ...result };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // patch_browser_tabs — every open tab, across every chat on this host.
-  app.get('/internal/browser/tabs', async (_req, reply) => {
-    if (require503(reply)) return;
-    const tabs = await opts.daemon!.browserTabs();
-    return { ok: true, tabs };
-  });
-
-  // patch_browser_close
-  app.post('/internal/browser/close', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserTabIdBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      await opts.daemon!.browserClose(parsed.data.tabId);
-      return { ok: true };
-    } catch (err) {
-      return sendBrowserError(reply, err);
-    }
-  });
-
-  // The rest of the agent browser (spec/06 § Browser tools): one JSON in, one JSON out.
+  // The agent browser (spec/06 § Browser tools): one JSON in, one JSON out.
   const browserRoute = <S extends z.ZodTypeAny>(
     name: string,
     schema: S,
@@ -3044,42 +2822,103 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       }
     });
   };
-  const daemon = (): NonNullable<typeof opts.daemon> => opts.daemon!;
+  const browser = (): BrowserService => opts.daemon!.browser;
+  const manager = (): BrowserManager => browser().manager;
 
+  browserRoute('open', BrowserOpenBody, ({ chatId, url, profile }) =>
+    manager().open({ url, ...(profile ? { profile: profile as BrowserProfile } : {}), chatId }),
+  );
+  browserRoute('read', BrowserReadBody, ({ tabId, ...readOpts }) =>
+    manager().read(tabId, readOpts),
+  );
+  browserRoute('click', BrowserClickBody, (b) => manager().click(b.tabId, b.ref));
+
+  // patch_browser_handoff — blocks until the user finishes with the tab.
+  app.post('/internal/browser/handoff', async (req, reply) => {
+    if (require503(reply)) return;
+    const parsed = BrowserHandoffBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
+    }
+    const { timeoutSeconds, share, ...rest } = parsed.data;
+    try {
+      if (share === true) {
+        if (rest.callbackPort !== undefined || timeoutSeconds !== undefined) {
+          return reply.code(400).send({
+            error: 'invalid_input',
+            message: 'share cannot be combined with callbackPort or timeoutSeconds',
+          });
+        }
+        const { branchId: _branch, ...sharing } = rest;
+        const shared = await browser().handoff.share(sharing);
+        return { ok: true, ...shared };
+      }
+      // The agent's tool call is this request: when its connection goes (the MCP
+      // child died, the turn was stopped) nobody is waiting for the answer, so
+      // the hand-off is cancelled rather than left open for the user.
+      const gone = new AbortController();
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableEnded) gone.abort();
+      });
+      const result = await browser().handoff.request({
+        ...rest,
+        ...(timeoutSeconds !== undefined ? { timeoutMs: timeoutSeconds * 1000 } : {}),
+        signal: gone.signal,
+      });
+      return { ok: true, ...result };
+    } catch (err) {
+      return sendBrowserError(reply, err);
+    }
+  });
+
+  browserRoute('mouse', BrowserMouseBody, ({ chatId, tabId, ...pointer }) =>
+    browser().mouse(chatId, tabId, pointer),
+  );
+  browserRoute('key', BrowserKeyBody, (b) => browser().key(b.chatId, b.tabId, b.keys));
+  browserRoute('type', BrowserTypeBody, ({ tabId, ref, text, submit }) =>
+    manager().type(tabId, ref, text, submit !== undefined ? { submit } : undefined),
+  );
+  browserRoute('fill_form', BrowserFillFormBody, (b) => manager().fillForm(b.tabId, b.fields));
+  browserRoute('select', BrowserSelectBody, (b) => manager().select(b.tabId, b.ref, b.value));
+  browserRoute('upload', BrowserUploadBody, (b) => manager().upload(b.tabId, b.filePaths, b.ref));
+  browserRoute('screenshot', BrowserScreenshotBody, ({ tabId, ...shotOpts }) =>
+    manager().screenshot(tabId, shotOpts),
+  );
+  browserRoute('close', BrowserTabIdBody, (b) => manager().close(b.tabId));
   browserRoute('navigate', BrowserNavigateBody, (b) =>
-    daemon().browserNavigate(b.tabId, b.action, b.url),
+    manager().navigate(b.tabId, b.action, b.url),
   );
-  browserRoute('switch_tab', BrowserTabIdBody, (b) => daemon().browserSwitchTab(b.tabId));
-  browserRoute('wait', BrowserWaitBody, ({ tabId, ...c }) => daemon().browserWait(tabId, c));
+  browserRoute('switch_tab', BrowserTabIdBody, (b) => manager().switchTo(b.tabId));
+  browserRoute('wait', BrowserWaitBody, ({ tabId, ...c }) => manager().waitFor(tabId, c));
   browserRoute('interact', BrowserInteractBody, ({ tabId, ...req }) =>
-    daemon().browserInteract(tabId, req),
+    manager().interact(tabId, req),
   );
-  browserRoute('dialog', BrowserDialogBody, ({ tabId, ...req }) =>
-    daemon().browserDialog(tabId, req),
-  );
+  browserRoute('dialog', BrowserDialogBody, ({ tabId, ...req }) => manager().dialog(tabId, req));
   browserRoute('downloads', BrowserDownloadsBody, async (b) => ({
-    downloads: await daemon().browserDownloads(
+    downloads: await manager().downloadsOf(
       b.tabId,
       b.waitSeconds !== undefined ? b.waitSeconds * 1000 : undefined,
     ),
   }));
   browserRoute('state', BrowserStateBody, async ({ tabId, ...req }) => {
-    const result = await daemon().browserState(tabId, req);
+    const result = await browser().state(tabId, req);
     // `get` returns the state itself; everything else a small summary.
     return req.action === 'get' ? { state: result } : result;
   });
   browserRoute('eval', BrowserEvalBody, (b) =>
-    daemon().browserEval(b.tabId, b.expression, b.frameUrl),
+    manager().evaluate(b.tabId, b.expression, b.frameUrl ? { frameUrl: b.frameUrl } : {}),
   );
   browserRoute('console', BrowserConsoleBody, async ({ tabId, ...o }) => ({
-    messages: await daemon().browserConsole(tabId, o),
+    messages: await manager().consoleMessages(tabId, o),
   }));
-  browserRoute('network', BrowserNetworkBody, ({ tabId, ...o }) =>
-    daemon().browserNetwork(tabId, o),
-  );
+  browserRoute('network', BrowserNetworkBody, ({ tabId, ...o }) => browser().network(tabId, o));
   browserRoute('viewport', BrowserViewportBody, ({ tabId, ...req }) =>
-    daemon().browserViewport(tabId, req),
+    manager().setViewport(tabId, req),
   );
+  app.get('/internal/browser/tabs', async (_req, reply) => {
+    if (require503(reply)) return;
+    return { ok: true, tabs: await manager().tabs() };
+  });
 
   // A caller blocked on a subagent (`wait: true`) whose connection dies before
   // the result arrives (the host or its tool bridge restarted under it) will

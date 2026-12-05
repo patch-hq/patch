@@ -56,7 +56,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Title\n\nOriginal line.\n');
 
-    daemon.writeFile(chatId, 'notes.md', '# Title\n\nEdited line.\n');
+    daemon.files.write(chatId, 'notes.md', '# Title\n\nEdited line.\n');
     await daemon.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
@@ -74,7 +74,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const { daemon, folder, events } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'before\n');
-    daemon.writeFile(chatId, 'notes.md', 'after\n');
+    daemon.files.write(chatId, 'notes.md', 'after\n');
     events.length = 0;
 
     await daemon.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
@@ -95,7 +95,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const { daemon, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'before\n');
-    daemon.writeFile(chatId, 'notes.md', 'after\n');
+    daemon.files.write(chatId, 'notes.md', 'after\n');
 
     await daemon.sendInput({ chatId, message: 'first', localId: randomUUID() });
     await daemon.sendInput({ chatId, message: 'second', localId: randomUUID() });
@@ -110,8 +110,8 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'start\n');
 
-    daemon.writeFile(chatId, 'notes.md', 'middle\n');
-    daemon.writeFile(chatId, 'notes.md', 'final\n');
+    daemon.files.write(chatId, 'notes.md', 'middle\n');
+    daemon.files.write(chatId, 'notes.md', 'final\n');
     await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
@@ -125,8 +125,8 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'same\n');
 
-    daemon.writeFile(chatId, 'notes.md', 'changed\n');
-    daemon.writeFile(chatId, 'notes.md', 'same\n');
+    daemon.files.write(chatId, 'notes.md', 'changed\n');
+    daemon.files.write(chatId, 'notes.md', 'same\n');
     await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('go');
@@ -137,7 +137,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.ts'), 'const x = 1;\n');
 
-    daemon.writeFile(chatId, 'notes.ts', 'const x = 2;\n');
+    daemon.files.write(chatId, 'notes.ts', 'const x = 2;\n');
     await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('go');
@@ -183,7 +183,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     });
     const chatId = await daemon.spawnChat({ folder });
     writeFileSync(join(folder, 'notes.md'), 'before\n');
-    daemon.writeFile(chatId, 'notes.md', 'after\n');
+    daemon.files.write(chatId, 'notes.md', 'after\n');
 
     await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
@@ -196,7 +196,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const { daemon, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawnChat({ folder });
 
-    daemon.writeFile(chatId, 'new.md', '# New\n');
+    daemon.files.write(chatId, 'new.md', '# New\n');
     await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
