@@ -20,6 +20,8 @@ import {
   RESTART_WINDOW_MS,
   decodeCompat,
   parseHostWasOfflineLine,
+  providerDescriptor,
+  providerForBackendId,
   restartingVersion,
   type WireEvent,
 } from '@patch/wire';
@@ -1112,7 +1114,7 @@ export class PatchWs {
       ) {
         getDesktopBridge()?.notify?.({
           title: 'Signed in',
-          body: `${event.backendId === 'codex' ? 'ChatGPT' : 'Claude'} is connected.`,
+          body: `${providerDescriptor(providerForBackendId(event.backendId)).label} is connected.`,
           kind: 'sign-in',
         });
       }
