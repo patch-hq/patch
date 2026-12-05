@@ -252,6 +252,29 @@ export class OwedTurns {
     return localId !== undefined && this.drawn.has(`${chatId}\u0000${localId}`);
   }
 
+  /**
+   * Send a parked or restart-found turn again under a fresh `localId`, as the
+   * same turn it was: its bubble, origin, fork and job trigger carry over.
+   * `extra` overrides what a restart knows better than the record.
+   */
+  resend(
+    chatId: string,
+    turn: PendingTurn,
+    localId: string,
+    extra: Partial<OwedTurnInput> = {},
+  ): Promise<void> | undefined {
+    return this.settle(chatId, {
+      prompt: turn.message,
+      localId,
+      refused: true,
+      ...(turn.retryOfSeq !== undefined ? { anchorSeq: turn.retryOfSeq } : {}),
+      ...(turn.origin ? { origin: turn.origin } : {}),
+      ...(turn.fork ? { fork: turn.fork } : {}),
+      ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
+      ...extra,
+    });
+  }
+
   // -- the one entry --------------------------------------------------------
 
   /**

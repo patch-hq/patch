@@ -656,7 +656,7 @@ describe('maybeEvaluateGoal — pauses on a usage limit and resumes', () => {
         : { verdict: 'not_met', reason: 'Keep going' };
     };
     const { daemon, folder } = setup(evaluateGoal, { backend });
-    daemon.setLimitBehaviour('other_account');
+    daemon.parks.setLimitBehaviour('other_account');
     const chatId = await daemon.spawnChat({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Finish the job');
@@ -671,7 +671,7 @@ describe('maybeEvaluateGoal — pauses on a usage limit and resumes', () => {
     expect(state?.status).not.toBe('errored');
 
     // Resume: the same resubmit goes through, settles, and this time it's met.
-    expect(daemon.resumeRateLimitedNow(chatId)).toBe(true);
+    expect(daemon.parks.resumeNow(chatId)).toBe(true);
     await tick(80);
     state = daemon.chatState.get(chatId);
     expect(state?.goal).toBeNull();

@@ -305,7 +305,7 @@ describe('the real turn path', () => {
         ]);
       },
     });
-    daemon.setLimitBehaviour('other_account');
+    daemon.parks.setLimitBehaviour('other_account');
 
     const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
     const settle = async (): Promise<void> => {
@@ -322,9 +322,9 @@ describe('the real turn path', () => {
     // Credit comes back. An out-of-credit park (no stated reset) is not re-run
     // by the host (decision 25): it is offered Continue, and the user presses it.
     rotation.clearAll();
-    expect(daemon.resumeAllRateLimited()).toBe(0);
+    expect(daemon.parks.releaseAll()).toBe(0);
     expect(runs.n).toBe(2);
-    expect(daemon.resumeRateLimitedNow(chatId)).toBe(true);
+    expect(daemon.parks.resumeNow(chatId)).toBe(true);
     await settle();
     // It tried BOTH keys again. Without clearing the tried set it ran once and
     // parked straight back.
@@ -381,7 +381,7 @@ describe('the real turn path', () => {
     let daemon!: Daemon;
     const credit = new CreditResume({
       rotation,
-      resumeParked: () => daemon.resumeAllRateLimited(),
+      resumeParked: () => daemon.parks.releaseAll(),
       refreshUsage: () => undefined,
       report: () => undefined,
       now: () => clock.t,
@@ -408,7 +408,7 @@ describe('the real turn path', () => {
         ]);
       },
     });
-    daemon.setLimitBehaviour('other_account');
+    daemon.parks.setLimitBehaviour('other_account');
 
     const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 60));
@@ -479,7 +479,7 @@ describe('the idempotency guard must not eat the resume', () => {
       // Nowhere to fail over to, so the turn parks rather than moving on.
       nextAccountAfterExhausted: () => undefined,
     });
-    daemon.setLimitBehaviour('other_account');
+    daemon.parks.setLimitBehaviour('other_account');
 
     const chatId = await daemon.spawnChat({ folder });
     // The id a surface would have generated for this message.
@@ -494,10 +494,10 @@ describe('the idempotency guard must not eat the resume', () => {
 
     // Credit is back somewhere. Out of credit stops and asks, so nothing runs
     // until Continue — which must not be eaten by the idempotency guard.
-    expect(daemon.resumeAllRateLimited()).toBe(0);
+    expect(daemon.parks.releaseAll()).toBe(0);
     await settle();
     expect(runs.n).toBe(1);
-    expect(daemon.resumeRateLimitedNow(chatId)).toBe(true);
+    expect(daemon.parks.resumeNow(chatId)).toBe(true);
     await settle();
     // It actually RAN. Under the old id this stayed at 1 for ever.
     expect(runs.n).toBe(2);
@@ -577,7 +577,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
       nextAccountAfterExhausted: () => undefined,
       hostOutOfCredit: () => true,
     });
-    daemon.setLimitBehaviour(behaviour);
+    daemon.parks.setLimitBehaviour(behaviour);
     const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
     await settle();
     const lastState = () =>
@@ -605,13 +605,13 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
     expect(c.owed()?.resumeAt).toBeUndefined();
 
     // Every credit event the host has: none of them runs the turn.
-    expect(c.daemon.resumeAllRateLimited()).toBe(0);
-    expect(c.daemon.resumeAllRateLimited()).toBe(0);
+    expect(c.daemon.parks.releaseAll()).toBe(0);
+    expect(c.daemon.parks.releaseAll()).toBe(0);
     await settle();
     expect(c.runs.n).toBe(1);
     // The chat now says so, and Continue is what runs it.
     expect(c.owed()?.creditReturned).toBe(true);
-    expect(c.daemon.resumeRateLimitedNow(c.chatId)).toBe(true);
+    expect(c.daemon.parks.resumeNow(c.chatId)).toBe(true);
     await settle();
     expect(c.runs.n).toBe(2);
     expect(c.owed()).toBeNull();
@@ -625,8 +625,8 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
     expect(c.owed()?.resetsAt).toBe(resetsAt);
     // No timer: the reset is shown, not acted on.
     expect(c.owed()?.resumeAt).toBeUndefined();
-    expect(c.daemon.resumeAllRateLimited()).toBe(0);
-    expect(c.daemon.resumeAllRateLimited()).toBe(0);
+    expect(c.daemon.parks.releaseAll()).toBe(0);
+    expect(c.daemon.parks.releaseAll()).toBe(0);
     await settle();
     expect(c.runs.n).toBe(1);
     c.daemon.shutdown();
@@ -639,7 +639,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
     expect(c.owed()?.resumeAt).toBe(resetsAt);
     expect(c.runs.n).toBe(1);
     // A reset passing, a key added, a reading finding credit (spec/10 § Limits).
-    expect(c.daemon.resumeAllRateLimited()).toBe(1);
+    expect(c.daemon.parks.releaseAll()).toBe(1);
     await settle();
     expect(c.runs.n).toBe(2);
     c.daemon.shutdown();
@@ -649,7 +649,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
     const resetsAt = Date.now() + 5 * HOUR;
     const c = await oneAccountChat('other_account', () => weeklyLimit(resetsAt));
     expect(c.owed()?.next).toBe('other_account');
-    expect(c.daemon.resumeAllRateLimited()).toBe(1);
+    expect(c.daemon.parks.releaseAll()).toBe(1);
     await settle();
     expect(c.runs.n).toBe(2);
     c.daemon.shutdown();
@@ -681,7 +681,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
         hostOutOfCredit: () => true,
       });
     const first = make();
-    first.setLimitBehaviour('other_account');
+    first.parks.setLimitBehaviour('other_account');
     const chatId = await first.spawnChat({ folder, prompt: 'go' });
     await settle();
     expect(meta.read(chatId)?.pendingTurn?.limitNext).toBe('ask');

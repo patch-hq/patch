@@ -64,7 +64,7 @@ function setup(opts: { err: () => Error; autoResume?: boolean }) {
       nextLabel: 'personal',
     }),
   });
-  daemon.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
+  daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
 }
 

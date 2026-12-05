@@ -50,7 +50,7 @@ describe('e2e: released turns after a limit', () => {
         },
       }),
     });
-    h.daemon.setLimitBehaviour('other_account');
+    h.daemon.parks.setLimitBehaviour('other_account');
     const jwt = await h.mintSurface('srf-limit-resume');
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) {
@@ -78,7 +78,7 @@ describe('e2e: released turns after a limit', () => {
     provider.limited = false;
     started.length = 0;
     const t0 = Date.now();
-    expect(h.daemon.resumeAllRateLimited()).toBe(3);
+    expect(h.daemon.parks.releaseAll()).toBe(3);
     await until(() => ids.every((id) => status(id) === 'running'), 5000, 'all three running');
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(started).toEqual(['chat-0', 'chat-1', 'chat-2']);

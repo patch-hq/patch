@@ -70,7 +70,7 @@ function host(
       ...(opts.resetsAt?.() !== undefined ? { resetsAt: opts.resetsAt()! } : {}),
     }),
   });
-  daemon.setLimitBehaviour(opts.behaviour ?? 'other_account');
+  daemon.parks.setLimitBehaviour(opts.behaviour ?? 'other_account');
   const lastState = () =>
     events
       .filter((e): e is Extract<WireEvent, { type: 'chat.state' }> => e.type === 'chat.state')
@@ -129,7 +129,7 @@ describe('a park carried across a restart', () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(p.ran).toEqual([]);
     const t0 = Date.now();
-    expect(second.daemon.releaseRestoredParks()).toEqual({ released: [chatId], armed: [] });
+    expect(second.daemon.parks.releaseRestored()).toEqual({ released: [chatId], armed: [] });
     await until(() => p.ran.length > 0);
     expect(p.ran).toEqual(['the owed turn']);
     expect(Date.now() - t0).toBeLessThan(3000);
@@ -144,7 +144,7 @@ describe('a park carried across a restart', () => {
     p.limited = false;
     const second = host(home, p, { outOfCredit: () => true });
     second.daemon.hydrate();
-    expect(second.daemon.releaseRestoredParks().released).toEqual([chatId]);
+    expect(second.daemon.parks.releaseRestored().released).toEqual([chatId]);
     await until(() => p.ran.length > 0);
     expect(p.ran).toEqual(['the owed turn']);
     second.daemon.shutdown();
@@ -156,7 +156,7 @@ describe('a park carried across a restart', () => {
     p.limited = false;
     const second = host(home, p, { outOfCredit: () => true });
     second.daemon.hydrate();
-    expect(second.daemon.releaseRestoredParks()).toEqual({ released: [], armed: [chatId] });
+    expect(second.daemon.parks.releaseRestored()).toEqual({ released: [], armed: [chatId] });
     // The re-armed reset is what the chat says it resumes at.
     expect(second.owed(chatId)?.resumeAt).toBe(resetsAt);
     await new Promise((r) => setTimeout(r, 200));
@@ -172,7 +172,7 @@ describe('a park carried across a restart', () => {
     second.daemon.hydrate();
     // Recorded as waiting for a provider switch when it parked: a restart and a
     // changed setting do not make it run on its own.
-    expect(second.daemon.releaseRestoredParks()).toEqual({ released: [], armed: [] });
+    expect(second.daemon.parks.releaseRestored()).toEqual({ released: [], armed: [] });
     await new Promise((r) => setTimeout(r, 100));
     expect(p.ran).toEqual([]);
     second.daemon.shutdown();

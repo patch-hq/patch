@@ -4273,7 +4273,7 @@ describe('Host ChatRunner', () => {
         now: () => 1_700_000_000_000,
         generateChatId: () => `chat-rl-${++id}`,
       });
-      daemon.setLimitBehaviour('switch_provider');
+      daemon.parks.setLimitBehaviour('switch_provider');
       void home;
       const chatId = await daemon.spawnChat({ folder, prompt: 'hello' });
       await new Promise((r) => setTimeout(r, 40));
@@ -4312,7 +4312,7 @@ describe('Host ChatRunner', () => {
         now: () => NOW,
         generateChatId: () => `chat-rl2-${++id2}`,
       });
-      host2.setLimitBehaviour('other_account');
+      host2.parks.setLimitBehaviour('other_account');
 
       const chatId2 = await host2.spawnChat({ folder: folder2, prompt: 'try me' });
       // Let the initial failing turn run.
@@ -4378,7 +4378,7 @@ describe('Host ChatRunner', () => {
         generateChatId: () => `chat-rl3-${++id3}`,
         onRateLimit: () => {},
       });
-      host3.setLimitBehaviour('other_account');
+      host3.parks.setLimitBehaviour('other_account');
 
       const chatId3 = await host3.spawnChat({ folder: folder3, prompt: 'test' });
       await new Promise((r) => setTimeout(r, 40));
@@ -4431,7 +4431,7 @@ describe('Host ChatRunner', () => {
         generateChatId: () => `chat-rl3b-${++id3b}`,
         onRateLimit: () => {},
       });
-      host3b.setLimitBehaviour('other_account');
+      host3b.parks.setLimitBehaviour('other_account');
 
       await host3b.spawnChat({ folder: folder3b, prompt: 'test' });
       await new Promise((r) => setTimeout(r, 40));
@@ -4502,7 +4502,7 @@ describe('Host ChatRunner', () => {
         generateChatId: () => `chat-rl3c-${++id3c}`,
         onRateLimit: () => {},
       });
-      host3c.setLimitBehaviour('other_account');
+      host3c.parks.setLimitBehaviour('other_account');
 
       await host3c.spawnChat({ folder: folder3c, prompt: 'test' });
       await new Promise((r) => setTimeout(r, 40));
@@ -4533,10 +4533,10 @@ describe('Host ChatRunner', () => {
         generateChatId: () => `chat-rl4-${++id4}`,
       });
       // Today's behaviour by default: move to another account, else wait for a reset.
-      expect(host4['limitBehaviour']).toBe('other_account');
-      host4.setLimitBehaviour('resume_at_reset');
-      expect(host4['limitBehaviour']).toBe('resume_at_reset');
-      host4.setLimitBehaviour('other_account');
+      expect(host4.parks.limitBehaviour).toBe('other_account');
+      host4.parks.setLimitBehaviour('resume_at_reset');
+      expect(host4.parks.limitBehaviour).toBe('resume_at_reset');
+      host4.parks.setLimitBehaviour('other_account');
 
       const chatId4 = await host4.spawnChat({ folder: folder4, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 40));
@@ -4580,14 +4580,14 @@ describe('Host ChatRunner', () => {
         now: () => 1_700_000_000_000,
         generateChatId: () => `chat-rl5-${++id5}`,
       });
-      host5.setLimitBehaviour('other_account');
+      host5.parks.setLimitBehaviour('other_account');
 
       await host5.spawnChat({ folder: folder5, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 40));
 
       // Timer is now pending. Shut down — should clear it.
       host5.shutdown();
-      expect(host5['rateLimitTimers'].keys()).toHaveLength(0);
+      expect(host5.parks.waitingOnCredit('chat-rl5-1')).toBe(false);
       expect(host5['owed'].creditParks()).toHaveLength(0);
       void events5;
       void secondRunFired;

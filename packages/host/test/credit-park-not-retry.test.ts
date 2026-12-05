@@ -89,7 +89,7 @@ function setup(opts: { failWith: string; hostOutOfCredit?: boolean; autoResume?:
   // "scheduling auto-resume" line comes from. The runner defaults it off, so a
   // test that left it off would exercise the no-park path instead and prove
   // nothing about the loop.
-  daemon.setLimitBehaviour((opts.autoResume ?? true) ? 'other_account' : 'switch_provider');
+  daemon.parks.setLimitBehaviour((opts.autoResume ?? true) ? 'other_account' : 'switch_provider');
   return { daemon, events, folder, metaStore, runs };
 }
 
@@ -127,8 +127,8 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
     // ...and the credit-return path finds it. This is `resumeParked` in
     // `creditResume.ts`, the thing a key being added or a usage reading calls.
     // Out of credit stops and asks, so it is offered Continue, not re-run.
-    expect(daemon.resumeAllRateLimited()).toBe(0);
-    expect(daemon.resumeRateLimitedNow(chatId)).toBe(true);
+    expect(daemon.parks.releaseAll()).toBe(0);
+    expect(daemon.parks.resumeNow(chatId)).toBe(true);
     daemon.shutdown();
   });
 
@@ -207,7 +207,7 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     // AND THE SWEEP FINDS IT. This failure says nothing about a limit, but the
     // turn is parked on credit like any other, so the sweep that offers Continue
     // sees it — this is the exact turn that sat dead for thirteen hours.
-    expect(daemon.resumeAllRateLimited()).toBe(0);
+    expect(daemon.parks.releaseAll()).toBe(0);
     expect(lastOwed(events, chatId)?.creditReturned).toBe(true);
     daemon.shutdown();
   });
@@ -246,7 +246,7 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     const meta = metaStore.read(chatId);
     expect(meta?.lastError?.outOfCredit).toBe(true);
     expect(meta?.pendingTurn?.message).toBe('go');
-    expect(daemon.resumeAllRateLimited()).toBe(0);
+    expect(daemon.parks.releaseAll()).toBe(0);
     expect(lastOwed(events, chatId)?.creditReturned).toBe(true);
     daemon.shutdown();
   });

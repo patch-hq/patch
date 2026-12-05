@@ -69,7 +69,7 @@ function setup(opts: { autoResume?: boolean } = {}) {
     generateChatId: () => 'chat-1',
     accountLimitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
   });
-  daemon.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
+  daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
 }
 
@@ -90,13 +90,13 @@ describe('Try now on a chat with nothing parked', () => {
     await daemon.sendInput({ chatId, message: 'go' });
 
     // First press runs the owed turn.
-    expect(daemon.resumeRateLimitedNow(chatId)).toBe(true);
+    expect(daemon.parks.resumeNow(chatId)).toBe(true);
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 20));
 
     // Second press: the turn is long gone, but the reader is still looking at
     // the bubble. This is the press that used to do nothing at all.
     events.length = 0;
-    expect(daemon.resumeRateLimitedNow(chatId)).toBe(false);
+    expect(daemon.parks.resumeNow(chatId)).toBe(false);
     expect(statesIn(events).at(-1), 'a press with nothing parked emitted no state').toBeDefined();
     expect(lastOwed(events)).toBeNull();
     // …and the log still says which of the two things happened.
@@ -106,7 +106,7 @@ describe('Try now on a chat with nothing parked', () => {
 
   it('still says nothing about a chat it has never heard of', () => {
     const { daemon, events } = setup();
-    expect(daemon.resumeRateLimitedNow('chat-nope')).toBe(false);
+    expect(daemon.parks.resumeNow('chat-nope')).toBe(false);
     expect(statesIn(events)).toHaveLength(0);
     daemon.shutdown();
   });

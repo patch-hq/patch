@@ -51,7 +51,7 @@ function setup(resetsAt: number | undefined) {
       ...(resetsAt !== undefined ? { resetsAt } : {}),
     }),
   });
-  daemon.setLimitBehaviour('resume_at_reset');
+  daemon.parks.setLimitBehaviour('resume_at_reset');
   return { daemon, events, folder };
 }
 

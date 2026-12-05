@@ -58,17 +58,17 @@ describe('resume-now on a chat locked to a spent account', () => {
       accountLimitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
       discoverMcpServers: () => [],
     });
-    daemon.setLimitBehaviour('resume_at_reset');
+    daemon.parks.setLimitBehaviour('resume_at_reset');
     const chatId = await daemon.spawnChat({ folder, preferredAccountId: 'default' });
     await daemon.sendInput({ chatId, message: 'work', localId: 'l1' });
     await flushUntil(() => asks.length >= 1);
     expect(asks[0]).toBeUndefined();
-    await flushUntil(() => daemon.resumeRateLimitedNow(chatId) || false);
+    await flushUntil(() => daemon.parks.resumeNow(chatId) || false);
 
     limited = false;
     await flushUntil(() => asks.length >= 2);
     expect(asks.at(-1)).toBe(true);
-    await flushUntil(() => !daemon.runsOnAnyAccount(chatId));
+    await flushUntil(() => !daemon.accounts.runsOnAnyAccount(chatId));
     daemon.shutdown();
   });
 });

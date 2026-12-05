@@ -59,7 +59,7 @@ describe.each([true, false])(
         accountLimitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
         discoverMcpServers: () => [],
       });
-      daemon.setLimitBehaviour(autoResume ? 'other_account' : 'switch_provider');
+      daemon.parks.setLimitBehaviour(autoResume ? 'other_account' : 'switch_provider');
       const parentChatId = await daemon.spawnChat({ folder });
       const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
 

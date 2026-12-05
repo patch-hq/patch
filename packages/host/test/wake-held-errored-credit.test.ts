@@ -43,16 +43,16 @@ describe('wake into a chat errored on credit', () => {
       now: () => Date.now(),
       generateChatId: () => 'chat-wake-err',
     });
-    daemon.setLimitBehaviour('switch_provider');
+    daemon.parks.setLimitBehaviour('switch_provider');
     const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
     await sleep(80);
     // The errored-only shape: failed on credit, with no park or timer left
     // (a park lost to a restart, or retries spent).
     const internals = daemon as unknown as {
-      rateLimitTimers: { clear(chatId: string): void };
+      parks: { disarm(chatId: string): void };
       owed: { unpark(chatId: string): boolean };
     };
-    internals.rateLimitTimers.clear(chatId);
+    internals.parks.disarm(chatId);
     internals.owed.unpark(chatId);
     const before = runs.n;
     expect(before).toBeGreaterThan(0);

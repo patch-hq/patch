@@ -59,7 +59,7 @@ function setup() {
     generateChatId: () => 'chat-q',
     nextAccountAfterExhausted: () => undefined,
   });
-  daemon.setLimitBehaviour('other_account');
+  daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder, metaStore, state };
 }
 
@@ -132,7 +132,7 @@ describe('queue behind a usage limit', () => {
       expect([metaStore.read(chatId)?.pendingTurn?.message]).toEqual(['one']);
 
       // The retry control (resume now) is how someone who knows better lifts it.
-      expect(daemon.resumeRateLimitedNow(chatId)).toBe(true);
+      expect(daemon.parks.resumeNow(chatId)).toBe(true);
       await vi.advanceTimersByTimeAsync(200);
       const prompts = state.ran.map((p) => ['one', 'two'].find((m) => p.includes(m)));
       expect(prompts).toEqual(['one', 'two']);

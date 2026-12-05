@@ -34,7 +34,7 @@ describe('e2e: a parked chat across a host restart', () => {
         },
       }),
     });
-    h.daemon.setLimitBehaviour('other_account');
+    h.daemon.parks.setLimitBehaviour('other_account');
     const jwt = await h.mintSurface('srf-restored-park');
     const client = await h.connectSurface('srf-restored-park-ws');
     const res = await h.built.app.inject({
@@ -70,7 +70,7 @@ describe('e2e: a parked chat across a host restart', () => {
 
     // The host self-updates: a new host on the same ~/.patch.
     await h.restartHost();
-    h.daemon.setLimitBehaviour('other_account');
+    h.daemon.parks.setLimitBehaviour('other_account');
     // The new host announces the chat with the same hold.
     await new Promise((r) => setTimeout(r, 500));
     expect(status()).toBe('paused');
@@ -83,7 +83,7 @@ describe('e2e: a parked chat across a host restart', () => {
     // The accounts are known and one has credit: the park is released.
     provider.limited = false;
     provider.ran.length = 0;
-    expect(h.daemon.releaseRestoredParks().released).toEqual([chatId]);
+    expect(h.daemon.parks.releaseRestored().released).toEqual([chatId]);
     await until(() => provider.ran.length > 0, 5000, 'the owed turn runs');
     expect(provider.ran).toEqual(['the owed turn']);
     await until(() => status() === 'idle', 5000, 'the turn finishes');

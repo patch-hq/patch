@@ -466,7 +466,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(pendingOf(second.metaStore, chatId)).toEqual([
       expect.objectContaining({ message: 'go', waitingFor: 'credit' }),
     ]);
-    expect(second.daemon.resumeAllRateLimited()).toBe(1);
+    expect(second.daemon.parks.releaseAll()).toBe(1);
     await tick();
     expect(g2.prompts).toEqual(['go']);
     await g2.drain();
