@@ -139,6 +139,31 @@ describe('chatStore reducer', () => {
     expect(by(4)?.voiceHandoff).toBe(true);
   });
 
+  it("keeps a voice reply's unspoken words beside what was heard, changes them in place, and drops them once said", () => {
+    const s = useChatStore.getState();
+    const reply = (content: string, unspoken?: string) =>
+      s.applyEvent({
+        type: 'chat.message',
+        chatId: 'c1',
+        role: 'assistant',
+        content: `[voice • web] ${content}`,
+        ...(unspoken !== undefined ? { unspoken } : {}),
+        seq: 2,
+      });
+    const entries = () =>
+      (useChatStore.getState().timelines['c1'] ?? []).filter((e) => e.seq === 2);
+    reply('', 'A cloud of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: '', unspoken: 'A cloud of gas.', voice: true });
+    reply('A cloud', ' of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: 'A cloud', unspoken: ' of gas.' });
+    reply('A cloud of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: 'A cloud of gas.' });
+    expect(entries()[0]?.unspoken).toBeUndefined();
+  });
+
   it("keeps each hand-off's latest state on its own row, and the agent's answer is not spoken words", () => {
     const s = useChatStore.getState();
     s.applyEvent({
@@ -2590,6 +2615,28 @@ describe('chatStore — noteHistoryTurnEnds (a reloaded chat)', () => {
     s.noteHistoryTurnEnds('hc1', [{ turnId: 't1', cause: 'stopped', seq: 1 }]);
     expect(useChatStore.getState().turnEnds['hc1']).toEqual([
       { turnId: 't1', cause: 'stopped', anchor: { seq: 1 } },
+    ]);
+  });
+});
+
+describe('chatStore — a stop by something other than the user', () => {
+  it('is noted for neither a reloaded page nor a live chat.stopped, and a user stop keeps its stoppedBy', () => {
+    useChatStore.getState()._reset?.();
+    const s = useChatStore.getState();
+    s.noteHistoryTurnEnds('oc1', [
+      { turnId: 't1', cause: 'stopped', stoppedBy: 'other', seq: 1 },
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', seq: 2 },
+    ]);
+    s.applyEvent({
+      type: 'chat.stopped',
+      chatId: 'oc1',
+      reason: 'user-stop',
+      turnId: 't3',
+      cause: 'stopped',
+      stoppedBy: 'other',
+    });
+    expect(useChatStore.getState().turnEnds['oc1']).toEqual([
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', anchor: { seq: 2 } },
     ]);
   });
 });

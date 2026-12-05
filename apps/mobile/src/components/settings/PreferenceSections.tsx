@@ -15,6 +15,7 @@
 // devices, who is speaking, agents calling you, the instructions, spoken alerts
 // and what voice has used.
 
+import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import React from 'react';
 import { SetupLine } from './SetupLine';
 import { Alert } from 'react-native';
@@ -25,7 +26,6 @@ import { usePresenceStore } from '../../stores/presenceStore';
 import {
   SPEECH_TO_TEXT_LABEL,
   SpeechToTextEngine,
-  dictationEnginesFor,
   backendSetupLine,
   splitByUse,
   tidyApplies,
@@ -392,24 +392,11 @@ function ContextWindowRow({ value }: { value: number }): React.ReactElement {
 
 // ── Voice ────────────────────────────────────────────────────────────────────
 
-const DICTATION_LABELS: Record<DictationEngine, string> = {
-  local: 'Parakeet on this computer',
-  device: 'Android speech',
-  deepgram: 'Deepgram',
-  elevenlabs: 'ElevenLabs Scribe',
-  groq: 'Groq',
-  host: 'Parakeet on host',
-  whisper: 'Whisper on host',
-};
+const DICTATION_LABELS = pickerLabels<DictationEngine>(pickerProviders('dictation'));
 /** Devices that dictate: phones, desktop apps and browsers. */
 const DICTATING_KINDS = new Set(['mobile', 'desktop', 'web']);
-const MEETING_ENGINES: readonly MeetingEngine[] = ['local', 'elevenlabs', 'deepgram', 'assemblyai'];
-const MEETING_LABELS: Record<MeetingEngine, string> = {
-  local: 'Parakeet (free, on device)',
-  elevenlabs: 'ElevenLabs',
-  deepgram: 'Deepgram',
-  assemblyai: 'AssemblyAI',
-};
+const MEETING_ENGINES = pickerIds<MeetingEngine>(pickerProviders('meeting'));
+const MEETING_LABELS = pickerLabels<MeetingEngine>(pickerProviders('meeting'));
 export function DictationPage(): React.ReactElement {
   return (
     <SettingsPage title="Dictation" testID="settings-page-dictation">
@@ -733,7 +720,9 @@ function DictateWith(): React.ReactElement {
               stack
             >
               <Chips
-                options={dictationEnginesFor(d.surfaceKind as AudioSurfaceKind)}
+                options={pickerIds<DictationEngine>(
+                  pickerProviders('dictation', { surfaceKind: d.surfaceKind as AudioSurfaceKind }),
+                )}
                 selected={engine}
                 labelOf={(e) => DICTATION_LABELS[e]}
                 disabled={busy}

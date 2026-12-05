@@ -4,12 +4,7 @@
 // these from the shared settings.
 
 import type { JSX } from 'react';
-import {
-  DEFAULT_GOAL_EVAL_PROMPT,
-  GOAL_STRINGENCIES,
-  GOAL_STRINGENCY_LABELS,
-  errorCopy,
-} from '@patch/wire';
+import { GOAL_STRINGENCIES, GOAL_STRINGENCY_LABELS, errorCopy } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useModelOptions } from './modelOptions.js';
@@ -82,14 +77,14 @@ export function GoalsPage(): JSX.Element {
         </Row>
         <PromptRow
           id="goal-judge"
-          title="Judge prompt"
-          sub="The judge's instructions. Patch adds the goal, the conversation and the answer format around them."
-          defaultText={DEFAULT_GOAL_EVAL_PROMPT}
-          current={preferences.goalEvalPrompt}
-          onSave={(text) => patchShared('goal judge prompt', { goalEvalPrompt: text })}
-          onDefault={() =>
-            patchShared('goal judge prompt', { goalEvalPrompt: DEFAULT_GOAL_EVAL_PROMPT })
-          }
+          title="Extra guidance"
+          sub="Added to the judge's built-in instructions, which always apply. Leave empty for none."
+          defaultText=""
+          allowEmpty
+          emptyLabel="None"
+          current={preferences.goalGuidance}
+          onSave={(text) => patchShared('goal judge guidance', { goalGuidance: text })}
+          onDefault={() => patchShared('goal judge guidance', { goalGuidance: '' })}
         />
       </Group>
     </SettingsPage>

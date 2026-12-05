@@ -219,6 +219,26 @@ describe('chat voice glue', () => {
     expect(said.at(-1)![2]).toBe('[voice • desktop] A cloud of gas.\n\nIt glows.');
   });
 
+  it('a reply carries the words not yet said beside what was said, and drops them once said', async () => {
+    const { daemon, events, folder, glue } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    events.length = 0;
+    const reply = glue.makeTimeline(init(chatId)).beginTurn(chatId, 'assistant');
+    // Nothing said yet: the whole reply waits, greyed.
+    reply.set('', ' A cloud of gas.');
+    reply.set('A cloud', ' of gas.');
+    await new Promise((r) => setTimeout(r, 400));
+    reply.set('A cloud of gas.');
+    reply.finish();
+    const mine = messages(events).filter((m) => m.role === 'assistant');
+    expect(mine.map((m) => [m.content, m.unspoken])).toEqual([
+      ['[voice • desktop] ', 'A cloud of gas.'],
+      ['[voice • desktop] A cloud', ' of gas.'],
+      ['[voice • desktop] A cloud of gas.', undefined],
+    ]);
+    expect(new Set(mine.map((m) => m.seq)).size).toBe(1);
+  });
+
   it('answer permission: a plain yes or no answers the permission the chat waits on, and nothing else does', async () => {
     const { daemon, folder, glue } = setup();
     const chatId = await daemon.spawnChat({ folder });
@@ -595,7 +615,7 @@ describe('chat voice glue', () => {
       .filter((m) => m.role === 'system')
       .map((m) => m.content);
     // The send is the call's tool box; the chat records only the reply.
-    expect(notes).toEqual(['[call] <- "Old thing": Back on it.']);
+    expect(notes).toEqual(['[call] [reply from Old thing; chat c-old] Back on it.']);
   });
 
   it('send to chat: no chat, several chats, this chat and an empty message send nothing', async () => {
@@ -826,9 +846,7 @@ describe('chat voice glue', () => {
       glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
       events.length = 0;
       endCall(glue, chatId);
-      expect(lines(events)).toEqual([
-        '[call] Call ended · 4:12 · Local · $0 · 1 job still running',
-      ]);
+      expect(lines(events)).toEqual(['[call] Call ended · 4:12 · Local · $0 · 1 answer to come']);
     });
 
     it('says how many hand-offs are still running when there are several', async () => {
@@ -840,7 +858,7 @@ describe('chat voice glue', () => {
       glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'two', source });
       events.length = 0;
       endCall(glue, chatId);
-      expect(lines(events)[0]).toMatch(/ · 2 hand-offs still running$/);
+      expect(lines(events)[0]).toMatch(/ · 2 answers to come$/);
     });
 
     it('a call that ran in two ElevenLabs conversations has both charges added in its one line', async () => {
@@ -975,7 +993,7 @@ describe('chat voice glue', () => {
       if (!sent.ok) throw new Error('not sent');
       events.length = 0;
       endCall(glue, chatId);
-      expect(lines(events)[0]).toMatch(/ · 1 job still running$/);
+      expect(lines(events)[0]).toMatch(/ · 1 answer to come$/);
       replies.get(other)!.resolve('done');
       await sent.reply;
     });

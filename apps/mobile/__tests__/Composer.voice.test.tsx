@@ -660,7 +660,7 @@ describe('Composer — dictation warms the audio plane ahead of the gesture', ()
 });
 
 describe('Composer — leaving the chat mid-dictation', () => {
-  it('unmounting discards the in-flight session so the microphone is released', async () => {
+  it('unmounting does not end the dictation: it carries on as a session for the pill (Composer.dictationLeave.test.tsx)', async () => {
     const { factory, sessions } = makeDictationFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await actAsync(() => {
@@ -669,7 +669,7 @@ describe('Composer — leaving the chat mid-dictation', () => {
     await actAsync(() => {
       r.unmount();
     });
-    expect(sessions[0]!.finish).toHaveBeenCalledWith(false);
+    expect(sessions[0]!.finish).not.toHaveBeenCalled();
   });
 });
 

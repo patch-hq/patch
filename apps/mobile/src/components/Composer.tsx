@@ -80,6 +80,7 @@ import React from 'react';
 import {
   ActivityIndicator,
   Animated,
+  Dimensions,
   Easing,
   Image,
   Keyboard,
@@ -127,7 +128,7 @@ import {
   stopOffered,
   errorCopy,
 } from '@patch/wire';
-import { useRouter, type Href } from 'expo-router';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { AnchoredMenu } from './AnchoredMenu';
 import { ImageAnnotatorModal, type AnnotatedImage } from './ImageAnnotatorModal';
 import { ModelPicker } from './ModelPicker';
@@ -160,6 +161,14 @@ import { getWs } from '../api/ws';
 import { api } from '../api/rest';
 import { activeBangToken, filterJobs, removeBangToken } from '../lib/jobToken';
 import { useChatStore } from '../stores/chatStore';
+import { useDictationSessionStore } from '../stores/dictationSessionStore';
+import {
+  appendWords,
+  landDictatedWords,
+  registerReveal,
+  registerWordSink,
+} from '../lib/dictationWords';
+import { deriveChatTitle } from '../lib/labels';
 import { useUiStore } from '../stores/uiStore';
 import {
   COMPOSER_MAX_HEIGHT,
@@ -1025,15 +1034,118 @@ export function Composer({
     void warmDictation().catch(() => undefined);
   }, []);
 
-  // Leaving the chat mid-dictation must release the microphone: a session
-  // whose gesture never ends would otherwise hold it open for the app's life.
-  React.useEffect(
-    () => () => {
+  // The dictation session this composer's recording is published as
+  // (stores/dictationSessionStore): the pill shows it, and its controls reach
+  // this recording after the composer has gone. Leaving the chat does not end a
+  // dictation — it carries on and its words land in the draft it started in
+  // (spec/07 § Dictation into the composer — When the input is off screen).
+  const sessionTokenRef = React.useRef<number | null>(null);
+  const mountedRef = React.useRef(true);
+  const screenFocusedRef = React.useRef(true);
+  const inWindowRef = React.useRef(true);
+  const rootRef = React.useRef<View>(null);
+  function publishVisibility(): void {
+    const token = sessionTokenRef.current;
+    if (token === null) return;
+    useDictationSessionStore
+      .getState()
+      .setVisible(token, mountedRef.current && screenFocusedRef.current && inWindowRef.current);
+  }
+  // Whether the composer is inside the window (not scrolled out of sight).
+  function checkInWindow(): void {
+    rootRef.current?.measureInWindow((x, y, w, h) => {
+      const win = Dimensions.get('window');
+      inWindowRef.current = y + h > 0 && y < win.height && x + w > 0 && x < win.width;
+      publishVisibility();
+    });
+  }
+  function publishBegin(): void {
+    sessionTokenRef.current = useDictationSessionStore.getState().begin(
+      {
+        key: chatId,
+        draft: isNewChatDraft,
+        label: row ? deriveChatTitle(row) : 'New chat',
+      },
+      {
+        stop: () => void commitDictation(),
+        cancel: cancelDictation,
+      },
+    );
+    publishVisibility();
+    checkInWindow();
+  }
+  function publishEnd(): void {
+    const token = sessionTokenRef.current;
+    sessionTokenRef.current = null;
+    if (token !== null) useDictationSessionStore.getState().end(token);
+  }
+  /** Where the running dictation's words belong: the session's target, which a created chat may have taken over. */
+  function dictationTarget(): { key: string; draft: boolean } {
+    const t = useDictationSessionStore.getState().session?.target;
+    return t ? { key: t.key, draft: t.draft } : { key: chatId, draft: isNewChatDraft };
+  }
+  /**
+   * Land dictated words. On screen they go in at the caret (or at the end);
+   * after the composer has gone — or when the dictation was retargeted to a
+   * chat created from the new-chat screen — into the draft they belong to.
+   */
+  function landWords(words: string, where: 'caret' | 'end' = 'caret'): void {
+    const target = dictationTarget();
+    if (mountedRef.current && !editRef.current && target.key === chatId) {
+      if (where === 'end') {
+        updateDraft((cur) => appendWords(cur, words));
+        return;
+      }
+      updateDraft((cur) => {
+        const split = splitQuotes(cur);
+        const landed = insertDictation(split.body, cursorPos, words);
+        pendingCursorRef.current = landed.caret;
+        return joinQuotes(split.quotes, landed.text);
+      });
+      return;
+    }
+    landDictatedWords(target.key, target.draft, words);
+  }
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (sessionTokenRef.current !== null && !editRef.current) {
+        // The dictation outlives this composer: the pill takes over.
+        publishVisibility();
+        return;
+      }
+      // An editor's words have nowhere to go once it is gone; release the mic.
       const handle = dictationRef.current;
       dictationRef.current = null;
       if (handle) void handle.finish(false);
-    },
-    [],
+      publishEnd();
+    };
+  }, []);
+  // Words that land while this composer is on screen for the key go in front
+  // of the user, after whatever they have typed since.
+  React.useEffect(() => {
+    if (edit) return;
+    return registerWordSink(chatId, (words) => updateDraft((cur) => appendWords(cur, words)));
+  }, [chatId, !!edit]);
+  // The screen this composer is on can be covered by another (a stack screen
+  // stays mounted underneath): the pill stands in for it. Tapping the pill
+  // brings a showing-but-scrolled-away composer back, or navigates to one that
+  // is covered.
+  useFocusEffect(
+    React.useCallback(() => {
+      screenFocusedRef.current = true;
+      publishVisibility();
+      checkInWindow();
+      const unreveal = edit
+        ? () => undefined
+        : registerReveal(chatId, () => inputRef.current?.focus());
+      return () => {
+        screenFocusedRef.current = false;
+        publishVisibility();
+        unreveal();
+      };
+    }, [chatId, !!edit]),
   );
 
   function beginDictation(): void {
@@ -1072,6 +1184,7 @@ export function Composer({
     // phone's recogniser needs no key.
     if (engine !== 'phone' && !ensureDictationReady(chatId)) return;
     discardedRef.current = false;
+    keptClipRef.current = false;
     dictationEpochRef.current += 1;
     // Dictating is talking, not typing: put the keyboard away so the listening
     // strip and the live words have the room (spec/07 § Dictation into the
@@ -1080,24 +1193,33 @@ export function Composer({
     inputRef.current?.blur();
     setLivePartial('');
     setMicState('recording');
+    if (!edit) publishBegin();
     const factory = dictationFactory ?? startDictation;
     dictationRef.current = factory(
       dictationChatId ?? chatId,
       (text: string): void => {
         if (discardedRef.current) return;
+        livePartialRef.current = text;
         setLivePartial(text);
+        const token = sessionTokenRef.current;
+        if (token !== null) {
+          useDictationSessionStore.getState().setPartial(token, text);
+          checkInWindow();
+        }
       },
       (message: string): void => {
         if (discardedRef.current) return;
         dictationRef.current = null;
-        // Words already shown are never discarded: they land in the draft.
+        // Words already shown are never discarded: they land in the draft they
+        // were dictated into, even if the composer has gone.
         const heard = livePartialRef.current.trim();
         if (heard.length > 0) {
-          updateDraft((cur) => (cur.trim().length > 0 ? `${cur.trimEnd()} ${heard}` : heard));
+          landWords(heard, 'end');
           sendAfterDictationRef.current = false;
         }
         setMicState('idle');
         setLivePartial('');
+        publishEnd();
         useUiStore.getState().pushError(errorCopy.failed('dictation'), {
           detail: `${message}${heard.length > 0 ? ' — kept what was heard' : ''}`,
         });
@@ -1115,29 +1237,41 @@ export function Composer({
     );
   }
 
-  async function retryFailedClip(): Promise<void> {
-    const uri = failedClip;
-    if (!uri || micState !== 'idle') return;
+  async function retryFailedClip(clip?: string): Promise<void> {
+    const uri = clip ?? failedClip;
+    // The chip is idle-only; the pill's Try again may run after the composer is gone.
+    if (!uri || (clip === undefined && micState !== 'idle')) return;
     setMicState('transcribing');
+    const token = sessionTokenRef.current;
+    if (token !== null) useDictationSessionStore.getState().setPhase(token, 'transcribing');
     try {
       const t = await transcribeClip(uri);
       if (t.length === 0) {
         useUiStore
           .getState()
           .pushError(errorCopy.title('nothingHeard'), { detail: 'Recording kept' });
+        if (token !== null)
+          useDictationSessionStore
+            .getState()
+            .setPhase(token, 'error', 'no speech recognised — recording kept');
         return;
       }
       setFailedClip(null);
-      updateDraft((cur) => {
-        const split = splitQuotes(cur);
-        const landed = insertDictation(split.body, cursorPos, t);
-        pendingCursorRef.current = landed.caret;
-        return joinQuotes(split.quotes, landed.text);
-      });
+      keptClipRef.current = false;
+      landWords(t);
+      publishEnd();
     } catch (e) {
       useUiStore.getState().pushError(errorCopy.failed('transcription'), {
         detail: `${(e as Error).message} — recording kept`,
       });
+      if (token !== null)
+        useDictationSessionStore
+          .getState()
+          .setPhase(
+            token,
+            'error',
+            `transcription failed: ${(e as Error).message} — recording kept`,
+          );
     } finally {
       setMicState('idle');
     }
@@ -1149,9 +1283,14 @@ export function Composer({
     if (!handle) {
       setMicState('idle');
       setLivePartial('');
+      publishEnd();
       return;
     }
     setMicState('transcribing');
+    {
+      const token = sessionTokenRef.current;
+      if (token !== null) useDictationSessionStore.getState().setPhase(token, 'transcribing');
+    }
     const epoch = dictationEpochRef.current;
     const superseded = (): boolean => discardedRef.current || epoch !== dictationEpochRef.current;
     try {
@@ -1168,14 +1307,8 @@ export function Composer({
           // never auto-sent (spec/07 § "Dictation into the composer").
           // The keyboard stays down: the words are ready to send as they
           // are, and a tap on the input brings it back to edit them.
-          const t = outcome.text;
           // At the caret, which then sits just after the words.
-          updateDraft((cur) => {
-            const split = splitQuotes(cur);
-            const landed = insertDictation(split.body, cursorPos, t);
-            pendingCursorRef.current = landed.caret;
-            return joinQuotes(split.quotes, landed.text);
-          });
+          landWords(outcome.text);
           break;
         }
         case 'no-audio':
@@ -1192,8 +1325,10 @@ export function Composer({
           useUiStore.getState().pushError(errorCopy.title('nothingHeard'));
           break;
         case 'failed':
-          // Keep the recording: the chip below the field retries it.
+          // Keep the recording: the chip below the field retries it, and so
+          // does the pill if the composer has gone.
           setFailedClip(outcome.uri);
+          keepFailedClip(outcome.uri, outcome.reason);
           sendAfterDictationRef.current = false;
           useUiStore.getState().pushError(errorCopy.failed('transcription'), {
             detail: `${outcome.reason} — recording kept`,
@@ -1202,8 +1337,7 @@ export function Composer({
         case 'partial': {
           // The recogniser died at the end: keep what it heard, editable, and
           // never auto-send a possibly truncated message.
-          const t = outcome.text;
-          updateDraft((cur) => (cur.trim().length > 0 ? `${cur.trimEnd()} ${t}` : t));
+          landWords(outcome.text, 'end');
           sendAfterDictationRef.current = false;
           useUiStore
             .getState()
@@ -1218,8 +1352,9 @@ export function Composer({
       if (sendAfterDictationRef.current) {
         sendAfterDictationRef.current = false;
         // Whatever is in the box now — typed text plus anything just heard.
-        // A no-text outcome has already said why above.
-        submitRef.current();
+        // A no-text outcome has already said why above. A composer that has
+        // gone sends nothing: its words are in the draft, unsent.
+        if (mountedRef.current) submitRef.current();
       }
     } catch (e) {
       // A dictation that was cleared (or replaced) failing late is no one's
@@ -1233,8 +1368,30 @@ export function Composer({
       if (!superseded()) {
         setMicState('idle');
         setLivePartial('');
+        // A kept recording keeps its session, for Try again.
+        if (!keptClipRef.current) publishEnd();
       }
     }
+  }
+
+  // A recording whose read failed stays as a session in the error phase until
+  // it is read again or discarded, so the pill can offer Try again.
+  const keptClipRef = React.useRef(false);
+  function keepFailedClip(uri: string, reason: string): void {
+    keptClipRef.current = true;
+    const token = sessionTokenRef.current;
+    if (token === null) return;
+    const st = useDictationSessionStore.getState();
+    st.setControls(token, {
+      stop: () => undefined,
+      cancel: () => {
+        keptClipRef.current = false;
+        setFailedClip(null);
+        publishEnd();
+      },
+      retry: () => void retryFailedClip(uri),
+    });
+    st.setPhase(token, 'error', reason);
   }
 
   // Dictation mode (spec/07 § Dictation mode): long-press the mic → Keep
@@ -1315,6 +1472,8 @@ export function Composer({
     dictationRef.current = null;
     setMicState('idle');
     setLivePartial('');
+    keptClipRef.current = false;
+    publishEnd();
     if (handle) void handle.finish(false);
   }
 
@@ -1811,6 +1970,9 @@ export function Composer({
 
   return (
     <View
+      ref={rootRef}
+      collapsable={false}
+      onLayout={checkInWindow}
       style={{
         paddingTop: space.sm,
         paddingHorizontal: 10,

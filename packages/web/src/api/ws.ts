@@ -23,6 +23,8 @@ import {
   restartingVersion,
   type WireEvent,
   errorCopy,
+  providerDescriptor,
+  providerForBackendId,
 } from '@patch/wire';
 import { loadCredential, decodeSurfaceClaims } from '../lib/credential.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -42,6 +44,7 @@ import { useDraftStore } from '../stores/draftStore.js';
 import { useSignInStore } from '../stores/signInStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
+import { takeSignInConfirm } from '../lib/signInConfirm.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { callEnds } from '../lib/callEnds.js';
@@ -1100,12 +1103,21 @@ export class PatchWs {
       // into an account-wide slot is what let a logged-out host block sending
       // in a chat pinned to a host whose credential was fine.
       usePresenceStore.getState().setHostAccount(event);
-      // A sign-in finishes in the user's browser, which is then frontmost. Bring
-      // the desktop app back so they land where they left off. Only a change
-      // from signed-out to signed-in on a host already known: the first report
-      // after connecting is not a sign-in.
-      if (previous !== undefined && previous.connected !== true && event.connected === true) {
-        getDesktopBridge()?.requestRaise?.();
+      // A sign-in this app started finishes in the user's browser. Confirm it
+      // with a toast rather than pulling the app forward over what they are
+      // doing. Only for that sign-in: a restarting host also goes from
+      // signed-out to signed-in, and that says nothing.
+      if (
+        previous !== undefined &&
+        previous.connected !== true &&
+        event.connected === true &&
+        takeSignInConfirm()
+      ) {
+        getDesktopBridge()?.notify?.({
+          title: 'Signed in',
+          body: `${providerDescriptor(providerForBackendId(event.backendId)).label} is connected.`,
+          kind: 'sign-in',
+        });
       }
       return;
     }

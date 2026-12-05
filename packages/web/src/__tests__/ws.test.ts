@@ -24,6 +24,7 @@ import { useTerminalStore } from '../stores/terminalStore.js';
 import { useHostSearchStore } from '../stores/hostSearchStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { saveCredential, clearCredential } from '../lib/credential.js';
+import { noteSignInStarted } from '../lib/signInConfirm.js';
 
 class FakeWS {
   static OPEN = 1;
@@ -1015,9 +1016,10 @@ describe('PatchWs dispatch — host presence', () => {
     expect(usePresenceStore.getState().hostOnline).toBe(false);
   });
 
-  it('brings the desktop app forward when a host account goes from signed out to signed in', async () => {
+  it('confirms a sign-in started here with a toast, without bringing the app forward', async () => {
     const requestRaise = vi.fn();
-    (window as unknown as { patch?: unknown }).patch = { requestRaise };
+    const notify = vi.fn();
+    (window as unknown as { patch?: unknown }).patch = { requestRaise, notify };
     const { fake } = await connectAndOpen();
     const account = (connected: boolean): Record<string, unknown> => ({
       type: 'host.account',
@@ -1026,11 +1028,36 @@ describe('PatchWs dispatch — host presence', () => {
       connected,
     });
     fake.receive(account(false));
+    noteSignInStarted();
+    expect(notify).not.toHaveBeenCalled();
+    fake.receive(account(true));
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({
+      title: 'Signed in',
+      body: 'Claude is connected.',
+      kind: 'sign-in',
+    });
+    fake.receive(account(true));
+    expect(notify).toHaveBeenCalledTimes(1);
     expect(requestRaise).not.toHaveBeenCalled();
+    delete (window as unknown as { patch?: unknown }).patch;
+  });
+
+  it('stays in the background when a restarting host reconnects its accounts', async () => {
+    const requestRaise = vi.fn();
+    const notify = vi.fn();
+    (window as unknown as { patch?: unknown }).patch = { requestRaise, notify };
+    const { fake } = await connectAndOpen();
+    const account = (connected: boolean): Record<string, unknown> => ({
+      type: 'host.account',
+      hostId: 'd1',
+      backendId: 'claude-code',
+      connected,
+    });
     fake.receive(account(true));
-    expect(requestRaise).toHaveBeenCalledTimes(1);
+    fake.receive(account(false));
     fake.receive(account(true));
-    expect(requestRaise).toHaveBeenCalledTimes(1);
+    expect(requestRaise).not.toHaveBeenCalled();
     delete (window as unknown as { patch?: unknown }).patch;
   });
 

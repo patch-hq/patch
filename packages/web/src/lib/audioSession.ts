@@ -65,8 +65,8 @@ export interface AudioSessionCallbacks {
   onSessionId?(sessionId: string): void;
   /** Host began streaming a TTS reply (agent is speaking). */
   onTtsStart(): void;
-  /** A chunk of the reply's audio arrived. */
-  onReplyAudio?(): void;
+  /** A chunk of the reply's audio arrived; `queuedMs` of speech is waiting to play. */
+  onReplyAudio?(queuedMs: number): void;
   /** The host's heartbeat on a call (spec/07 § A dropped call comes back). */
   onHeartbeat?(frame: AudioHeartbeatEvent): void;
   /** Host finished (or barge-in halted) the TTS reply. */
@@ -388,7 +388,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
           return;
         }
         playTts(new Int16Array(ab.slice(0, usable)));
-        callbacks.onReplyAudio?.();
+        callbacks.onReplyAudio?.(Math.max(0, (playHead - audioCtx.currentTime) * 1000));
       }
       return;
     }

@@ -117,7 +117,8 @@
       p = p.parentElement
     ) {
       var r = p.getBoundingClientRect();
-      if (r.width >= vw * 0.9 && r.height >= vh * 0.5) break; // a page-sized wrapper isn't an object
+      // A page- or pane-sized wrapper (a main area beside a sidebar) isn't an object.
+      if ((r.width >= vw * 0.9 && r.height >= vh * 0.5) || r.width * r.height >= vw * vh * 0.4) break;
       if (drawsBox(p)) return p;
     }
     return t;
@@ -1581,33 +1582,50 @@
         return;
       }
       if (dict) return;
-      dict = { ta: ta, btn: b, state: 'recording' };
+      dict = { ta: ta, btn: b, state: 'recording', watch: watchInView(ta) };
       b.className = 'mic rec';
       window.parent.postMessage({ type: 'pad:dictate', action: 'start' }, '*');
       ta.focus();
     });
     return b;
   }
+  // Tell the app whether the note box being dictated into is inside this frame's
+  // viewport: scrolled out of sight, its dictation shows in the pop-up instead.
+  function watchInView(ta) {
+    if (typeof IntersectionObserver === 'undefined') return null;
+    var io = new IntersectionObserver(function (entries) {
+      var last = entries[entries.length - 1];
+      if (last)
+        window.parent.postMessage(
+          { type: 'pad:dictate-visible', visible: last.isIntersecting },
+          '*',
+        );
+    });
+    io.observe(ta);
+    return io;
+  }
   function micOff() {
     if (!dict) return;
+    if (dict.watch) dict.watch.disconnect();
     window.parent.postMessage({ type: 'pad:dictate', action: 'cancel' }, '*');
     dict.btn.className = 'mic';
     dict = null;
   }
-  window.addEventListener('message', function (e) {
-    var d = e.data;
-    if (e.source !== window.parent || !d || d.type !== 'pad:dictation' || !dict) return;
-    var cur = dict;
-    dict = null;
-    cur.btn.className = 'mic';
-    if (d.status === 'error') {
-      cur.btn.title = 'Dictation failed: ' + d.message;
-      cur.btn.className = 'mic err';
-      return;
+  // A note that ends (Enter, a click elsewhere) while its dictation is still in
+  // flight must not throw the words away: the recording is stopped, the box
+  // waits, and the note is saved once the words are in it. Returns true when it
+  // is waiting. Only Escape discards a dictation.
+  function endWhenWordsLand(ta, end) {
+    if (!dict || dict.ta !== ta) return false;
+    if (dict.state === 'recording') {
+      dict.state = 'transcribing';
+      dict.btn.className = 'mic busy';
+      window.parent.postMessage({ type: 'pad:dictate', action: 'stop' }, '*');
     }
-    var ta = cur.ta,
-      t = d.text || '';
-    if (!t || !ta.isConnected) return;
+    dict.then = end;
+    return true;
+  }
+  function insertWords(ta, t) {
     var a = ta.selectionStart,
       z = ta.selectionEnd,
       v = ta.value;
@@ -1615,10 +1633,59 @@
     ta.value = v.slice(0, a) + lead + t + v.slice(z);
     ta.selectionStart = ta.selectionEnd = a + lead.length + t.length;
     ta.focus();
+  }
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (e.source !== window.parent || !d) return;
+    if (d.type === 'pad:chord') {
+      dictChord = { alt: !!d.alt, shift: !!d.shift, code: d.code };
+      return;
+    }
+    if (d.type === 'pad:dictate-toggle') {
+      // The dictate chord, pressed with focus in this frame: the note box that
+      // has focus (or is dictating) takes it, as if its mic had been clicked.
+      var ae = document.activeElement;
+      var btn =
+        dict && dict.state === 'recording'
+          ? dict.btn
+          : ae && ae.classList && ae.classList.contains('note-draft')
+            ? ae.parentNode.querySelector('.mic')
+            : null;
+      if (btn) btn.click();
+      return;
+    }
+    if (d.type !== 'pad:dictation') return;
+    var cur = dict;
+    dict = null;
+    if (cur && cur.watch) cur.watch.disconnect();
+    if (cur) cur.btn.className = 'mic';
+    if (d.status === 'error') {
+      if (cur) {
+        cur.btn.title = 'Dictation failed: ' + d.message;
+        cur.btn.className = 'mic err';
+      }
+      toast('Dictation failed: ' + d.message, 6000);
+      if (cur && cur.then) cur.then();
+      return;
+    }
+    var t = d.text || '';
+    if (!t) {
+      if (cur && cur.then) cur.then();
+      return;
+    }
+    if (cur && cur.ta.isConnected) {
+      insertWords(cur.ta, t);
+      if (cur.then) cur.then();
+      return;
+    }
+    // Nobody is waiting for these words (the box was closed, or the page was
+    // left and has come back): they still must not be lost, so they open as a
+    // note, editable, saved like any other.
+    startNote({ x: 40, y: 80 }, t);
   });
 
   // ---------- notes ----------
-  function startNote(pt) {
+  function startNote(pt, text) {
     var anchor = hit(pt) || doc().body;
     var ar = anchor.getBoundingClientRect();
     var n = el('div', 'note draft', notesLayer);
@@ -1626,10 +1693,12 @@
     n.style.top = pt.y + 'px';
     var ta = el('textarea', 'note-draft', n);
     ta.placeholder = 'Write a note';
+    if (text) ta.value = text;
     addMic(n, ta);
     var done = false;
     var finish = function (save) {
       if (done) return;
+      if (save && endWhenWordsLand(ta, finishSaving)) return;
       done = true;
       micOff();
       var text = ta.value.trim();
@@ -1643,6 +1712,9 @@
         });
       }
       setTool('select');
+    };
+    var finishSaving = function () {
+      finish(true);
     };
     ta.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -1721,6 +1793,7 @@
     var done = false;
     var finish = function (save) {
       if (done) return;
+      if (save && endWhenWordsLand(ta, finishSaving)) return;
       done = true;
       micOff();
       var text = ta.value.trim();
@@ -1737,6 +1810,9 @@
           .catch(fail);
       }
     };
+    var finishSaving = function () {
+      finish(true);
+    };
     ta.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -1751,7 +1827,55 @@
   }
 
   // ---------- keyboard ----------
+  // This frame is its own document, so the app around it never hears a key
+  // pressed here. ⌘/Ctrl chords are reported to it (PadPane decides whether one
+  // is the dictate chord and what it means); a standalone editor has no one to tell.
+  function reportKey(e, phase) {
+    if (window.parent === window) return;
+    var mod = e.metaKey || e.ctrlKey;
+    if (phase === 'down' && !mod) return;
+    var ae = document.activeElement;
+    window.parent.postMessage(
+      {
+        type: 'pad:key',
+        phase: phase,
+        code: e.code,
+        key: e.key,
+        meta: e.metaKey,
+        ctrl: e.ctrlKey,
+        alt: e.altKey,
+        shift: e.shiftKey,
+        note: !!(dict || (ae && ae.classList && ae.classList.contains('note-draft'))),
+      },
+      '*',
+    );
+  }
+  document.addEventListener(
+    'keyup',
+    function (e) {
+      reportKey(e, 'up');
+    },
+    true,
+  );
+  // The dictate chord, as the app around this frame has it set (`pad:chord`).
+  // It is the app's, so it never reaches the frame's own shortcuts — ⌘D here
+  // duplicates the selection, and a chord of ⌘D must not do both.
+  var dictChord = null;
+  function isDictChord(e) {
+    return (
+      !!dictChord &&
+      (e.metaKey || e.ctrlKey) &&
+      e.altKey === dictChord.alt &&
+      e.shiftKey === dictChord.shift &&
+      e.code === dictChord.code
+    );
+  }
   function onKey(e) {
+    reportKey(e, 'down');
+    if (isDictChord(e)) {
+      e.preventDefault();
+      return;
+    }
     var typing = editing || (e.target && /^(TEXTAREA|INPUT)$/.test(e.target.tagName));
     if (editing && e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -1827,12 +1951,16 @@
     var done = false;
     var finish = function (save) {
       if (done) return;
+      if (save && endWhenWordsLand(ta, finishSaving)) return;
       done = true;
       micOff();
       var text = ta.value.trim();
       n.remove();
       if (save && text) post({ kind: 'add', target: target(anchor), text: text });
       setTool('select');
+    };
+    var finishSaving = function () {
+      finish(true);
     };
     ta.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) {

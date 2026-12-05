@@ -19,6 +19,7 @@ import {
 } from '@patch/wire';
 import { MeetingModelRows, MeetingTimingRows } from './MeetingRows.js';
 import { PromptRow } from './PromptRow.js';
+import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import { patchShared } from './sharedWrite.js';
 
 export function MeetingsPage(): JSX.Element {
@@ -40,13 +41,8 @@ export function MeetingsPage(): JSX.Element {
   );
 }
 
-const MEETING_ENGINES: readonly MeetingEngine[] = ['local', 'elevenlabs', 'deepgram', 'assemblyai'];
-const MEETING_LABELS: Record<MeetingEngine, string> = {
-  local: 'Parakeet (free, on device)',
-  elevenlabs: 'ElevenLabs',
-  deepgram: 'Deepgram',
-  assemblyai: 'AssemblyAI',
-};
+const MEETING_ENGINES = pickerIds<MeetingEngine>(pickerProviders('meeting'));
+const MEETING_LABELS = pickerLabels<MeetingEngine>(pickerProviders('meeting'));
 
 /**
  * Who transcribes a meeting. On this computer is free; the others are paid and

@@ -129,7 +129,7 @@ class Timeline {
   beginTurn(
     _chatId: string,
     role: 'user' | 'assistant',
-  ): { set(text: string): void; finish(): void } {
+  ): { set(text: string, unspoken?: string): void; finish(): void } {
     let text = '';
     let done = '';
     return {
@@ -203,10 +203,13 @@ describe('CascadeSession — a turn', () => {
     await speak(s.session);
     await vi.waitFor(() => expect(s.tts.said).toEqual(['It is half past two.', 'Anything else?']));
     await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
-    expect(s.timeline.log).toEqual([
-      'user:what time is it',
-      'reply:It is half past two. Anything else?',
-    ]);
+    // Final once its audio has played out.
+    await vi.waitFor(() =>
+      expect(s.timeline.log).toEqual([
+        'user:what time is it',
+        'reply:It is half past two. Anything else?',
+      ]),
+    );
     expect(s.binary.length).toBe(4); // two chunks per sentence
     const types = s.events.map((e) => e.type);
     expect(types).toContain('audio.transcript_final');
@@ -321,7 +324,9 @@ describe('CascadeSession — a turn', () => {
     await vi.waitFor(() => expect(s.session.getState()).toBe('listening'));
     expect(log).toEqual(['open aura-2-thalia-en', 'say Hello.', 'say How can I help?', 'end']);
     expect(s.binary.length).toBe(2);
-    expect(s.timeline.log).toEqual(['user:what time is it', 'reply:Hello. **How** can I help?']);
+    await vi.waitFor(() =>
+      expect(s.timeline.log).toEqual(['user:what time is it', 'reply:Hello. **How** can I help?']),
+    );
   });
 
   test('only the speech goes to the transcriber, not the pause that ended the turn; Groq bills its 10 s minimum', async () => {

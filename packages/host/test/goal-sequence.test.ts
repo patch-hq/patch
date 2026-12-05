@@ -270,19 +270,30 @@ describe('goal judge — check-in', () => {
   };
   it('parses an on-track read, and rejects a half-formed one', () => {
     expect(
-      parseGoalVerdict(
-        '{"verdict":"not_met","reason":"r","onTrack":"off_track","onTrackReason":"stuck"}',
-      ),
+      parseGoalVerdict({
+        verdict: 'not_met',
+        reason: 'r',
+        onTrack: 'off_track',
+        onTrackReason: 'stuck',
+      }),
     ).toEqual({ verdict: 'not_met', reason: 'r', onTrack: 'off_track', onTrackReason: 'stuck' });
-    expect(parseGoalVerdict('{"verdict":"not_met","reason":"r","onTrack":"maybe"}')).toBeNull();
-    expect(parseGoalVerdict('{"verdict":"not_met","reason":"r","onTrack":"on_track"}')).toBeNull();
+    expect(parseGoalVerdict({ verdict: 'not_met', reason: 'r', onTrack: 'maybe' })).toBeNull();
+    expect(parseGoalVerdict({ verdict: 'not_met', reason: 'r', onTrack: 'on_track' })).toBeNull();
   });
   it('asks for the on-track read only on a check-in', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"met","reason":"ok"}' },
-      { type: 'result', sessionId: 's' },
-    ]);
+    const call = [
+      {
+        type: 'tool_use' as const,
+        tool: {
+          name: 'mcp__goaljudge__give_verdict',
+          args: { verdict: 'met', reason: 'ok' },
+          callId: 'v',
+        },
+      },
+      { type: 'result' as const, sessionId: 's' },
+    ];
+    sdk.enqueue(call);
     const evaluate = makeGoalEvaluator({
       sdkBackend: sdk,
       resolveOAuth: () => ({ ok: true, accessToken: 't' }),
@@ -290,12 +301,14 @@ describe('goal judge — check-in', () => {
     });
     await evaluate(input);
     expect(sdk.lastOptions()?.prompt).not.toContain('CHECK-IN');
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"met","reason":"ok"}' },
-      { type: 'result', sessionId: 's' },
-    ]);
+    expect(
+      Object.keys(sdk.lastOptions()?.answerTool?.inputSchema['properties'] as object),
+    ).not.toContain('onTrack');
+    sdk.enqueue(call);
     await evaluate({ ...input, checkIn: true });
     expect(sdk.lastOptions()?.prompt).toContain('CHECK-IN');
-    expect(sdk.lastOptions()?.prompt).toContain('onTrackReason');
+    expect(
+      Object.keys(sdk.lastOptions()?.answerTool?.inputSchema['properties'] as object),
+    ).toContain('onTrackReason');
   });
 });

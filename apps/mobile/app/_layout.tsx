@@ -4,13 +4,13 @@ import { CallStrip } from '../src/components/CallStrip';
 import { CallCamera } from '../src/components/CallCamera';
 import { RemoteCallPill } from '../src/components/RemoteCallPill';
 import React from 'react';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useRootNavigationState, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { AppErrorScreen } from '../src/components/AppErrorScreen';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
-import { Text, View, useColorScheme } from 'react-native';
+import { Platform, Text, View, useColorScheme } from 'react-native';
 import {
   useFonts as useFraunces,
   Fraunces_400Regular_Italic,
@@ -19,6 +19,8 @@ import {
 } from '@expo-google-fonts/fraunces';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
+import { startReadyChip } from '../src/lib/readyChip';
+import { useStatusBarTone } from '../src/lib/statusBarTone';
 import { installRelayTransport } from '../src/lib/relayTransport';
 import { bootstrap } from '../src/lib/bootstrap';
 import { getScreenToken } from '../src/lib/screenMode';
@@ -53,6 +55,7 @@ import {
 } from '../src/components/ViewPositionSync';
 import { HandoverChip } from '../src/components/HandoverChip';
 import { ErrorToasts } from '../src/components/ErrorToasts';
+import { DictationPill } from '../src/components/DictationPill';
 import { TimersBar } from '../src/components/TimersBar';
 import { CardsBar } from '../src/components/CardsBar';
 import { PermissionExplainerModal } from '../src/components/PermissionExplainerModal';
@@ -289,6 +292,13 @@ export default function RootLayout(): React.ReactElement | null {
   const onScreen = pathname === '/screen';
   useShakeToCapture(pathname);
 
+  // The status-bar "N ready" chip (spec/15 § Ready chip). Android only; a
+  // tablet used as a screen is a display, not the user's phone.
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || onScreen) return undefined;
+    return startReadyChip();
+  }, [onScreen]);
+
   // An answered incoming call opens its chat (spec/15 § Manager incoming-call
   // UX): the call lives inside the chat — its stream is the transcript and its
   // control bar docks there — so answering must land the user on it. Both
@@ -374,7 +384,7 @@ export default function RootLayout(): React.ReactElement | null {
             this component mounts; without this prop that native color (a
             fixed light-mode value) would stay wrong for the rest of a
             dark-mode session instead of just the first frame. */}
-          <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} backgroundColor={colors.paper} />
+          <StatusBarStrip scheme={scheme} />
           {/* Pinned above every screen while a call runs (spec/15 § Voice states). */}
           {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
             timers itself and shows no call or handover UI. */}
@@ -418,10 +428,42 @@ export default function RootLayout(): React.ReactElement | null {
           {/* Queued errors from every failing path (uploads, REST, WS). Without
             this the app pushes errors nowhere and a failure reads as a dead
             control (NO SILENT FAILURE). Mounted last so it draws on top. */}
+          {/* A dictation whose input is not on screen: the pill, spec/07. */}
+          <DictationPill />
           <ErrorToasts />
           <PermissionExplainerModal />
         </SafeAreaView>
       </View>
     </SafeAreaProvider>
+  );
+}
+
+/**
+ * The strip behind the status bar: `paper`, or white while a screen whose own top
+ * bar is white is focused (lib/statusBarTone.ts), so the two read as one block.
+ * Drawn over the root wrapper's top inset; the StatusBar's own colour follows for
+ * the case where Android does not draw the app under the bar.
+ */
+function StatusBarStrip({ scheme }: { scheme: string | null | undefined }): React.ReactElement {
+  const colors = useTheme();
+  const insets = useSafeAreaInsets();
+  const tone = useStatusBarTone((s) => s.tone);
+  const color = tone === 'raised' ? colors.paperRaised : colors.paper;
+  return (
+    <>
+      <View
+        testID="status-bar-strip"
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: insets.top,
+          backgroundColor: color,
+        }}
+      />
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} backgroundColor={color} />
+    </>
   );
 }

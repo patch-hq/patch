@@ -309,6 +309,7 @@ const SETTING_KEYS: Record<string, string> = {
   'manager-voice-prompt': 'managerVoicePrompt',
   'voice-instructions': 'voiceInstructions',
   'voice-relay-handoff-answer': 'voiceRelayHandoffAnswer',
+  'voice-direct-call-reply': 'voiceDirectCallReply',
   'voice-relay-chat-reply': 'voiceRelayChatReply',
   'voice-relay-unprompted': 'voiceRelayUnprompted',
   'voice-relay-failure': 'voiceRelayFailure',

@@ -90,7 +90,12 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   const endMarks = React.useMemo(() => {
     const marks = [...(turnEnds ?? [])];
     if (lastEnd && !marks.some((m) => m.turnId === lastEnd.turnId)) {
-      marks.push({ turnId: lastEnd.turnId, cause: lastEnd.cause, anchor: null });
+      marks.push({
+        turnId: lastEnd.turnId,
+        cause: lastEnd.cause,
+        ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
+        anchor: null,
+      });
     }
     return marks;
   }, [turnEnds, lastEnd]);

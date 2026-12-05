@@ -199,6 +199,11 @@ async function releaseAudio(): Promise<void> {
   await stopVoiceAudioService().catch(() => undefined);
 }
 
+/** Reply audio is PCM16 mono at 24 kHz: 48 bytes a millisecond. */
+const REPLY_AUDIO_BYTES_PER_MS = 48;
+/** When the reply audio received so far will have played (epoch ms). */
+let _replyPlaysUntil = 0;
+
 /**
  * Silence on a line that is still open (spec/07 § A dropped call comes back):
  * the bar shows Lost contact and the reconnecting sound plays until the host is
@@ -438,6 +443,9 @@ async function openAttempt(
         onReplyAudio: (bytes) => {
           if (replies++ === 0) console.log(`[patch-voice] call first reply audio (${bytes}B)`);
           line.turn('reply_audio');
+          const now = Date.now();
+          _replyPlaysUntil = Math.max(_replyPlaysUntil, now) + bytes / REPLY_AUDIO_BYTES_PER_MS;
+          line.replyAudio(attempt, _replyPlaysUntil - now);
         },
         onMicError: (message) => {
           // LOUD + visible in the call bar — never a live-looking call that hears nothing.
@@ -571,6 +579,8 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       break;
     case 'audio.barge_in':
       // The user spoke over the agent; the native session has already cut playback.
+      _replyPlaysUntil = 0;
+      line.replyStopped();
       useVoiceStore.getState().setCallPhase('listening');
       break;
     case 'audio.call_switched':

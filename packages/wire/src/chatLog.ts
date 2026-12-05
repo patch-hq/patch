@@ -22,6 +22,7 @@ import {
   RecordedHarnessId,
   PermissionDecision,
   PermissionMode,
+  StoppedBy,
   TurnOrigin,
   TurnOutcome,
 } from './events.js';
@@ -112,8 +113,8 @@ export const LogRecordBody = z.discriminatedUnion('k', [
     .object({
       k: z.literal('turn.end'),
       outcome: TurnOutcome,
-      /** A `stopped` outcome that was not the user's Stop button (a newer message, an agent, the CLI): no surface says the user stopped it. */
-      by: z.literal('other').optional(),
+      /** On a `stopped` outcome: who ended it (a newer message counts as `other`). Absent from an older host: `user`. */
+      stoppedBy: StoppedBy.optional(),
       error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
       usage: z.record(z.unknown()).optional(),
     })

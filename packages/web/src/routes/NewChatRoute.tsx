@@ -34,6 +34,8 @@ import { ApiError } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useDraftStore } from '../stores/draftStore.js';
+import { adoptNewChatDictation } from '../stores/dictationSessionStore.js';
+import { deriveChatTitle } from '../lib/chatTitle.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { markUnsentNewChat } from '../lib/unsentNewChat.js';
 import {
@@ -927,6 +929,14 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
     return id;
   }
 
+  // The draft became a real chat: drop it, and send a dictation still running
+  // into it to the created chat's input (spec/07 § When the input is off screen).
+  function consumeDraftInto(chatId: string): void {
+    const name = useChatStore.getState().chats[chatId]?.name;
+    adoptNewChatDictation(draftId, chatId, name === undefined ? 'New chat' : deriveChatTitle(name));
+    removeDraft(draftId);
+  }
+
   // A refused first send stays as a failed draft — the message, why it failed,
   // and a resend — rather than vanishing (spec/04 § Spawn). The toast
   // announces the failure once; the failed chat is where it stays.
@@ -1005,7 +1015,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       folder: folder.trim(),
       ...(ws ? { send: (e) => ws.send(e) } : {}),
     });
-    removeDraft(draftId); // the draft is now a real chat — consume it
+    consumeDraftInto(chatId); // the draft is now a real chat — consume it
     navigate(`/chats/${chatId}`);
 
     // Guard against a LATE spawn rejection that slips past the server's
@@ -1056,7 +1066,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
     ensureChat(chatId, folder.trim());
     const typed = useDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
-    removeDraft(draftId);
+    consumeDraftInto(chatId);
     navigate(`/chats/${chatId}`);
     void startCall(chatId);
   }
@@ -1090,7 +1100,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
     // going with the draft.
     const typed = useDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
-    removeDraft(draftId); // the draft is now a real chat — consume it
+    consumeDraftInto(chatId); // the draft is now a real chat — consume it
     navigate(`/chats/${chatId}`);
     run(chatId);
   }

@@ -576,7 +576,10 @@ async function openCallSession(
           s.setCallSpeaking(true);
           s.setCallLine(speakerFor(target), '');
         },
-        onReplyAudio: () => l.turn('reply_audio'),
+        onReplyAudio: (queuedMs) => {
+          l.turn('reply_audio');
+          l.replyAudio(attempt, queuedMs);
+        },
         onTtsEnd: () => {
           if (!current()) return;
           heardSomething();
@@ -587,6 +590,7 @@ async function openCallSession(
           // User spoke over the agent — TTS is cut host-side; reflect the
           // 'listening' state so the user never sees a hung audio session.
           if (!current()) return;
+          l.replyStopped();
           const s = useVoiceStore.getState();
           s.setCallSpeaking(false);
           s.setCallLine('YOU', '');

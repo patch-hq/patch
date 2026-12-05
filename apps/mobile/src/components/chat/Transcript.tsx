@@ -73,8 +73,7 @@ export function Transcript({
     ({ item }: { item: TimelineRow }): React.ReactElement => {
       if (item.kind === 'snooze') return <SnoozeDivider record={item.record} />;
       if (item.kind === 'turnEnd') {
-        const canContinue =
-          !working && item.turnId === lastEndId && turnEndOffersContinue(item.cause);
+        const canContinue = !working && item.turnId === lastEndId && turnEndOffersContinue(item);
         return (
           <View
             testID="turn-end-divider"

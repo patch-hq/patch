@@ -12,6 +12,13 @@ export const DEFAULT_VOICE_RELAY_UNPROMPTED =
 export const DEFAULT_VOICE_RELAY_FAILURE =
   "Tell the user briefly that it didn't work and why, in plain words.";
 
+/**
+ * Folded into every turn spoken on a direct call (Call with: Chat's agent), whose reply the
+ * device reads aloud (spec/07 § Direct calls). Without it the chat's agent answers at chat length.
+ */
+export const DEFAULT_VOICE_DIRECT_CALL_REPLY =
+  'This was said on a call and your reply is read aloud. Answer in two or three short spoken sentences, with no formatting, and offer more detail rather than giving it.';
+
 /** The four relay instructions, as the host reads them for each push. */
 export interface VoiceRelayInstructions {
   handoffAnswer: string;

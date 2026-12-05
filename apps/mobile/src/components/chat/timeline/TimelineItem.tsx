@@ -1,10 +1,11 @@
 import React from 'react';
 import { AgentMessageCard } from '../../AgentMessageCard';
-import { AgentReturnItem, FromChatCard } from './AgentCards';
+import { AgentReturnItem, CallReplyCard, FromChatCard } from './AgentCards';
 import { ArtifactCard } from './ArtifactCard';
 import type { ChatEventEntry, VoiceHandoffView } from '../../../stores/chatStore';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import {
+  AutomatedTurnItem,
   CutOffLine,
   HandoffRow,
   HostWasOfflineLine,
@@ -22,6 +23,7 @@ import { VoiceHandoffRow } from '../../VoiceHandoffRow';
 import {
   hasTaskNotification,
   parseAgentReturn,
+  parseCallReply,
   parseChatSend,
   parseHostWasOfflineLine,
 } from '@patch/wire';
@@ -74,6 +76,9 @@ export const TimelineItem = React.memo(function TimelineItem({
     // Another chat's `patch_send_to` landing here: "From <chat>", opening it.
     const send = parseChatSend(entry.content ?? '');
     if (send) return <FromChatCard send={send} />;
+    // A turn Patch started itself (watch update, wake, todo, job, hook, goal) is system furniture, not the user's words.
+    if (entry.origin === 'machine' || entry.jobTrigger || entry.hookTrigger || entry.goalTrigger)
+      return <AutomatedTurnItem entry={entry} />;
   }
   // spec/15 § Chat detail — hand-off rows: what the call's voice agent asked the
   // chat's agent, with its answer inside.
@@ -113,6 +118,8 @@ export const TimelineItem = React.memo(function TimelineItem({
     entry.role === 'system' &&
     (entry.content ?? '').startsWith('[call] ')
   ) {
+    const reply = parseCallReply((entry.content ?? '').slice('[call] '.length));
+    if (reply) return <CallReplyCard reply={reply} />;
     return (
       <Text
         testID="call-summary"

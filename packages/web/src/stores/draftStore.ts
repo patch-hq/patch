@@ -28,15 +28,19 @@ import { getActiveWs } from '../api/ws.js';
 import { hasDraftText } from '../lib/draftText.js';
 import { useUiStore } from './uiStore.js';
 import { useComposerAttachmentStore } from './composerAttachmentStore.js';
+import { useDictationSessionStore } from './dictationSessionStore.js';
 
 /**
  * A new-chat draft is kept while it has text OR an attached file: a file is
  * something the user put there on purpose, so leaving the screen must not
- * collect it. (Files live in memory only, so this holds for the session.)
+ * collect it. (Files live in memory only, so this holds for the session.) So is
+ * a draft a dictation is still speaking into: its words are on their way.
  */
 export function isKeptDraft(d: { id: string; text: string }): boolean {
   return (
-    hasDraftText(d.text) || (useComposerAttachmentStore.getState().byKey[d.id]?.length ?? 0) > 0
+    hasDraftText(d.text) ||
+    (useComposerAttachmentStore.getState().byKey[d.id]?.length ?? 0) > 0 ||
+    useDictationSessionStore.getState().session?.target.draftId === d.id
   );
 }
 

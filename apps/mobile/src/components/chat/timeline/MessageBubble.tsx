@@ -30,7 +30,7 @@ import {
   queueChip,
 } from '@patch/wire';
 import { promoteMessage, unqueueMessage } from '../../../lib/queuedActions';
-import { radii, space, textMin, useTheme } from '../../../lib/theme';
+import { fonts, radii, space, textMin, useTheme } from '../../../lib/theme';
 
 /** A queued message's control: a 38×44 touch target. */
 const QUEUED_TOOL = {
@@ -128,6 +128,8 @@ export function MessageBubble({
   const isUser = role === 'user';
   const fg = colors.ink;
   const hasText = (entry.content ?? '').length > 0;
+  // A voice reply's words not yet said: muted, after the words that were heard.
+  const unspoken = entry.voice && !isUser && entry.unspoken ? entry.unspoken : undefined;
   return (
     <View
       testID={isUser ? 'message-user' : 'message-assistant'}
@@ -212,7 +214,16 @@ export function MessageBubble({
               />
             </View>
           ) : null}
-          {hasText && queuedDraft === undefined ? (
+          {unspoken !== undefined && queuedDraft === undefined ? (
+            <Text
+              testID="message-unspoken"
+              selectable={false}
+              style={{ color: fg, fontFamily: fonts.body, fontSize: 16, lineHeight: 24 }}
+            >
+              {entry.content ?? ''}
+              <Text style={{ color: colors.inkFaint }}>{unspoken}</Text>
+            </Text>
+          ) : hasText && queuedDraft === undefined ? (
             /* v8 ignore next */
             <ChatMarkdown content={entry.content ?? ''} color={fg} selectable={false} />
           ) : null}

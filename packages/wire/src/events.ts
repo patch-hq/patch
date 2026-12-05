@@ -35,6 +35,7 @@ import {
   DEFAULT_VOICE_RELAY_CHAT_REPLY,
   DEFAULT_VOICE_RELAY_FAILURE,
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  DEFAULT_VOICE_DIRECT_CALL_REPLY,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
 } from './voice-relay.js';
 import { DEFAULT_LINK_SUMMARY_PROMPT } from './link-summary-prompt.js';
@@ -54,7 +55,6 @@ import {
   DEFAULT_MEETING_NOW_PROMPT,
 } from './meeting-prompts.js';
 import {
-  DEFAULT_GOAL_EVAL_PROMPT,
   DEFAULT_GOAL_MODEL,
   DEFAULT_GOAL_REFUSAL_LIMIT,
   DEFAULT_GOAL_STRINGENCY,
@@ -218,9 +218,16 @@ const recordBranchField = { branchId: z.string().min(1).optional() };
 
 /** How a turn ended, as the host's log records it. */
 export const TurnOutcome = z.enum(['completed', 'stopped', 'failed', 'interrupted']);
-/** Why a turn ended, as the host stated it. `stopped` is only the user's own Stop button; `interrupted` is every other way a person-or-agent ended it (a newer message, a manager/agent/CLI stop, an archive), and draws no line; `cut-off` is the machine going down. */
+/** Why a turn ended, as the host stated it. `interrupted` is a newer message cutting it off; `cut-off` is the machine going down. */
 export const TurnEndCause = z.enum(['completed', 'stopped', 'interrupted', 'failed', 'cut-off']);
 export type TurnEndCause = z.infer<typeof TurnEndCause>;
+/**
+ * Who a `stopped` end belongs to: `user` pressed Stop; `other` is a manager, agent, CLI, loop-guard
+ * or archive stop. Carried beside the cause wherever an end travels, and only on a stop. Absent on a
+ * stop from an older host, which only the user could state: read it as `user`.
+ */
+export const StoppedBy = z.enum(['user', 'other']);
+export type StoppedBy = z.infer<typeof StoppedBy>;
 export type TurnOutcome = z.infer<typeof TurnOutcome>;
 
 /**
@@ -943,6 +950,16 @@ export const ChatMessageEvent = z
      * (a trigger, a replay of an older transcript).
      */
     localId: z.string().min(1).optional(),
+    /**
+     * Present ONLY on a voice agent's reply that is still being spoken or was
+     * cut off (spec/07 § Barge-in): the words of the reply that were never
+     * said. `content` is exactly what was heard; this is what follows it, for a
+     * surface to show greyed. It is for display only and is never part of the
+     * record the agent, search or the voice's own history read. Absent once a
+     * reply has been spoken in full. Additive/optional: a surface that does not
+     * know it shows `content` alone.
+     */
+    unspoken: z.string().min(1).optional(),
     /**
      * Present ONLY on the `system` message marking a context compression
      * (spec/02 § Context compression). Additive/optional for the same reason as
@@ -1767,7 +1784,7 @@ export const ChatStatusInfo = z
      * ended, or from a host that states none.
      */
     lastEnd: z
-      .object({ turnId: z.string().min(1), cause: TurnEndCause })
+      .object({ turnId: z.string().min(1), cause: TurnEndCause, stoppedBy: StoppedBy.optional() })
       .strict()
       .optional(),
     /**
@@ -1817,7 +1834,7 @@ export const HostChatFacts = z
     ),
     /** How the last turn ended: the cause the host stated. Absent from a host that does not state one; null before any turn ended. */
     lastEnd: z
-      .object({ turnId: z.string().min(1), cause: TurnEndCause })
+      .object({ turnId: z.string().min(1), cause: TurnEndCause, stoppedBy: StoppedBy.optional() })
       .strict()
       .nullable()
       .optional(),
@@ -2270,6 +2287,8 @@ export const ChatStoppedEvent = z
     /** The turn that ended and why; absent from a host that does not state them. */
     turnId: z.string().min(1).optional(),
     cause: TurnEndCause.optional(),
+    /** With `cause: 'stopped'`: who stopped it. */
+    stoppedBy: StoppedBy.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -2942,8 +2961,8 @@ export const SharedSettings = z
     /** The least number of seconds between live research passes: each one is a model plus web search. */
     meetingResearchSeconds: z.number().int().min(15).max(900),
     // ---- goals (spec/04 § Goals), applied on every host ----
-    /** The goal judge's instructions; "Reset to default" writes `DEFAULT_GOAL_EVAL_PROMPT` back. */
-    goalEvalPrompt: z.string().min(1),
+    /** Optional extra guidance added to the goal judge's fixed instructions. Empty by default. */
+    goalGuidance: z.string(),
     /** The check-in a running background task sends its agent; "Back to default" writes `DEFAULT_WATCH_CHECK_IN_PROMPT` back. */
     watchCheckInPrompt: z.string().min(1),
     /** Minutes between check-ins for a background task that has not set its own. */
@@ -2952,7 +2971,7 @@ export const SharedSettings = z
     goalModel: z.string().min(1),
     /** Consecutive refusals after which a goal stops pushing the agent. */
     goalRefusalLimit: z.number().int().positive(),
-    /** How far the judge trusts the agent: 1 its last message, 2 the recent chat, 3 nothing (it checks the resources). */
+    /** How far the judge looks: 1 starts from the last message, 2 from the recent chat, 3 checks every resource. It verifies before ruling at every level. */
     goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     /**
      * The account's IANA time zone (spec/01 § Settings): what every time an
@@ -2999,6 +3018,8 @@ export const SharedSettings = z
     voiceInstructions: z.string().min(1),
     /** How the voice relays a hand-off's answer (spec/07 § Pushes). */
     voiceRelayHandoffAnswer: z.string().min(1),
+    /** What the chat's agent is told on each turn spoken on a direct call (spec/07 § Direct calls). */
+    voiceDirectCallReply: z.string().min(1),
     /** How the voice relays another chat's reply to a message the call sent it. */
     voiceRelayChatReply: z.string().min(1),
     /** How the voice relays a message the chat's agent sent unprompted, ending its turn. */
@@ -3237,7 +3258,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   meetingAnalyseSeconds: DEFAULT_MEETING_SETTINGS.analyseSeconds,
   meetingResearchModel: DEFAULT_MEETING_MODEL,
   meetingResearchSeconds: DEFAULT_MEETING_RESEARCH_SECONDS,
-  goalEvalPrompt: DEFAULT_GOAL_EVAL_PROMPT,
+  goalGuidance: '',
   watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT,
   watchCheckInMinutes: DEFAULT_WATCH_CHECK_IN_MINUTES,
   goalModel: DEFAULT_GOAL_MODEL,
@@ -3273,6 +3294,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   managerVoicePrompt: DEFAULT_MANAGER_VOICE_PROMPT,
   voiceInstructions: DEFAULT_VOICE_INSTRUCTIONS,
   voiceRelayHandoffAnswer: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
+  voiceDirectCallReply: DEFAULT_VOICE_DIRECT_CALL_REPLY,
   voiceRelayChatReply: DEFAULT_VOICE_RELAY_CHAT_REPLY,
   voiceRelayUnprompted: DEFAULT_VOICE_RELAY_UNPROMPTED,
   voiceRelayFailure: DEFAULT_VOICE_RELAY_FAILURE,
@@ -8521,8 +8543,8 @@ export const ChatTurnEndedEvent = z
     seq: z.number().int().min(-1),
     at: z.number().int().nonnegative(),
     outcome: TurnOutcome,
-    /** On a `stopped` outcome that was not the user's Stop button: surfaces draw no "Stopped" for it. */
-    by: z.literal('other').optional(),
+    /** On a `stopped` outcome: who ended it (a newer message counts as `other`). */
+    stoppedBy: StoppedBy.optional(),
     error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
     branchId: z.string().min(1).optional(),
   })
@@ -11511,6 +11533,7 @@ export const ChatHistoryEvent = z
           .object({
             turnId: z.string().min(1),
             cause: z.enum(['stopped', 'interrupted']),
+            stoppedBy: StoppedBy.optional(),
             seq: z.number().int().nonnegative(),
           })
           .strict(),

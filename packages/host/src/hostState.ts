@@ -97,12 +97,12 @@ const HostStateFile = z
     managerPrompt: z.string().min(1).optional(),
     managerFolder: z.string().optional(),
     /**
-     * The goal judge's settings (`shared` → `goalEvalPrompt`, `goalModel`,
+     * The goal judge's settings (`shared` → `goalGuidance`, `goalModel`,
      * `goalRefusalLimit`, spec/04 § Goals), kept so a host that restarts before the
      * server's first push still judges goals the way Settings says. Absent means
      * the built-in defaults stand.
      */
-    goalEvalPrompt: z.string().min(1).optional(),
+    goalGuidance: z.string().optional(),
     watchCheckInPrompt: z.string().min(1).optional(),
     watchCheckInMinutes: z.number().int().positive().optional(),
     goalModel: z.string().min(1).optional(),

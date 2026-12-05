@@ -178,6 +178,7 @@ export interface VersionReport {
 }
 
 export * from './agent-return.js';
+export * from './system-message-summary.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';

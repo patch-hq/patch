@@ -85,15 +85,36 @@ describe('creditPause', () => {
 });
 
 describe('turnEndLine', () => {
-  it('speaks only for the Stop button; an interrupted turn has no label', () => {
-    expect(turnEndLine('stopped')).toBe('Stopped');
-    for (const c of ['interrupted', 'completed', 'failed', 'cut-off', undefined] as const) {
-      expect(turnEndLine(c)).toBeNull();
+  it('speaks for a stop by the user and nothing else', () => {
+    expect(turnEndLine({ cause: 'stopped', stoppedBy: 'user' })).toBe('Stopped');
+    expect(turnEndLine({ cause: 'stopped', stoppedBy: 'other' })).toBeNull();
+    expect(turnEndLine({ cause: 'interrupted' })).toBeNull();
+    for (const cause of ['completed', 'failed', 'cut-off'] as const) {
+      expect(turnEndLine({ cause })).toBeNull();
     }
+    expect(turnEndLine(undefined)).toBeNull();
+    expect(turnEndLine({})).toBeNull();
   });
-  it('offers Continue only after a stop', () => {
-    expect(turnEndOffersContinue('stopped')).toBe(true);
-    expect(turnEndOffersContinue('interrupted')).toBe(false);
+  it('reads a stop with no stoppedBy as the user (an older host)', () => {
+    expect(turnEndLine({ cause: 'stopped' })).toBe('Stopped');
+    expect(turnEndOffersContinue({ cause: 'stopped' })).toBe(true);
+  });
+  it('offers Continue only after a stop by the user', () => {
+    expect(turnEndOffersContinue({ cause: 'stopped', stoppedBy: 'user' })).toBe(true);
+    expect(turnEndOffersContinue({ cause: 'stopped', stoppedBy: 'other' })).toBe(false);
+    expect(turnEndOffersContinue({ cause: 'interrupted' })).toBe(false);
+    expect(turnEndOffersContinue({ cause: 'cut-off' })).toBe(false);
+  });
+  it('holds the goal only for the stop of the user', () => {
+    const idle = (lastEnd: {
+      turnId: string;
+      cause: 'stopped' | 'interrupted';
+      stoppedBy?: 'user' | 'other';
+    }) => goalPausedByStop({ state: 'idle', lastEnd });
+    expect(idle({ turnId: 't', cause: 'stopped', stoppedBy: 'user' })).toBe(true);
+    expect(idle({ turnId: 't', cause: 'stopped' })).toBe(true);
+    expect(idle({ turnId: 't', cause: 'stopped', stoppedBy: 'other' })).toBe(false);
+    expect(idle({ turnId: 't', cause: 'interrupted' })).toBe(false);
   });
 });
 

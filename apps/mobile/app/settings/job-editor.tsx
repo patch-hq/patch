@@ -1,3 +1,4 @@
+import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
 import { defaultHostId, usePresenceStore } from '../../src/stores/presenceStore';
 // Full mobile job editor (spec/15 § Job editor). Parity with the
 // web editor (packages/web/src/routes/JobEditorRoute.tsx): name + enable,
@@ -171,6 +172,8 @@ export default function JobEditor(): React.ReactElement {
   const router = useRouter();
   const goBack = useGoBack('/(tabs)/jobs');
   const colors = useTheme();
+  // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
+  useRaisedStatusBar();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id;
   const isNew = !id || id === 'new';

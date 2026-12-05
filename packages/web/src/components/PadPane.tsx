@@ -17,7 +17,15 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { startRecording, type VoiceRecording } from '../lib/voiceRecorder.js';
+import {
+  bindPadFrame,
+  deliverWaitingPadWords,
+  padDictation,
+  setPadFrameInView,
+  setPadNoteInView,
+  type PadDictationAction,
+} from '../lib/padDictation.js';
+import { forwardFrameKey } from '../lib/padFrameKeys.js';
 import { InlineEditText } from './InlineEditText.js';
 import { PadBadge } from './PadsPage.js';
 import { usePadsStore } from '../stores/padsStore.js';
@@ -53,52 +61,74 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
   }, [padId, qc]);
 
   // Dictation for the note boxes in the frame (public/editor.js addMic). The
-  // frame asks; this page records and transcribes, as the composer's mic does,
-  // and answers with the words — or the error, never a silent nothing.
+  // frame asks; lib/padDictation records, transcribes and answers with the
+  // words — or the error, never a silent nothing. The recording is not owned by
+  // this pane: leaving the page must not lose what was said (spec/07).
+  const padName = pad?.name;
+  const padChatId = pad?.chatId;
+  const dictationLabel = padName ?? padId;
   useEffect(() => {
-    let rec: VoiceRecording | null = null;
-    let starting = false;
-    const reply = (m: { status: 'done'; text: string } | { status: 'error'; message: string }) =>
-      frameRef.current?.contentWindow?.postMessage({ type: 'pad:dictation', ...m }, '*');
-    const fail = (e: unknown) => {
-      const message = (e as Error).message;
-      pushError(errorCopy.failed('dictation'), { detail: message });
-      reply({ status: 'error', message });
-    };
+    const post = (m: unknown) => frameRef.current?.contentWindow?.postMessage(m, '*');
+    const unbind = bindPadFrame(padId, post);
     function onMessage(e: MessageEvent): void {
       if (e.source !== frameRef.current?.contentWindow) return;
-      const d = e.data as { type?: string; action?: string };
-      if (d?.type !== 'pad:dictate') return;
-      if (d.action === 'start') {
-        if (rec || starting) return;
-        starting = true;
-        startRecording()
-          .then((r) => {
-            rec = r;
-          })
-          .catch(fail)
-          .finally(() => {
-            starting = false;
-          });
-      } else if (d.action === 'stop') {
-        const r = rec;
-        rec = null;
-        if (!r) return;
-        r.stop()
-          .then((clip) => api.voiceTranscribe(clip))
-          .then((res) => reply({ status: 'done', text: res.transcript.trim() }))
-          .catch(fail);
-      } else if (d.action === 'cancel') {
-        rec?.cancel();
-        rec = null;
+      const d = e.data as {
+        type?: string;
+        action?: PadDictationAction;
+        phase?: 'down' | 'up';
+        code?: string;
+        key?: string;
+        note?: boolean;
+        visible?: boolean;
+        meta?: boolean;
+        ctrl?: boolean;
+        alt?: boolean;
+        shift?: boolean;
+      };
+      if (d?.type === 'pad:dictate-visible') {
+        setPadNoteInView(padId, d.visible === true);
+        return;
       }
+      if (d?.type === 'pad:state') {
+        const chord = useUiStore.getState().dictateChord;
+        post({ type: 'pad:chord', alt: chord.alt, shift: chord.shift, code: chord.code });
+        deliverWaitingPadWords(padId);
+        return;
+      }
+      if (d?.type === 'pad:dictate' && d.action) {
+        if (padChatId === undefined) {
+          pushError(errorCopy.failed('dictation'), { detail: 'the Pad has not loaded yet' });
+          post({ type: 'pad:dictation', status: 'error', message: 'the Pad has not loaded yet' });
+          return;
+        }
+        padDictation(padId, padChatId, dictationLabel, d.action);
+        return;
+      }
+      if (d?.type === 'pad:key') forwardFrameKey(d, post);
     }
     window.addEventListener('message', onMessage);
     return () => {
       window.removeEventListener('message', onMessage);
-      rec?.cancel();
+      unbind();
     };
-  }, [pushError]);
+  }, [padId, padChatId, dictationLabel, pushError]);
+
+  // The frame scrolled out of sight is as good as gone for a dictation: the
+  // pop-up shows (spec/14 § Dictation pop-up).
+  const hasFrame = pad !== undefined && !pad.screensError;
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!hasFrame || !frame) return;
+    const io = new IntersectionObserver((entries) => {
+      const last = entries[entries.length - 1];
+      if (last) setPadFrameInView(padId, last.isIntersecting);
+    });
+    io.observe(frame);
+    return () => {
+      io.disconnect();
+      setPadFrameInView(padId, true);
+    };
+  }, [padId, hasFrame]);
 
   const [sharing, setSharing] = useState(false);
   const share = useMutation({
