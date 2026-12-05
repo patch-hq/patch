@@ -295,6 +295,7 @@ const SETTING_KEYS: Record<string, string> = {
   'gemini-voice': 'geminiVoice',
   'deepgram-voice': 'deepgramVoice',
   'elevenlabs-model': 'elevenLabsModel',
+  'elevenlabs-speech-model': 'elevenLabsSpeechModel',
   'dictation-pause': 'dictationPauseSeconds',
   'turn-detection': 'dictationTurnDetection',
   memory: 'harnessMemoryEnabled',

@@ -1013,6 +1013,9 @@ async function startHost(
   }
   /** The ElevenLabs speech model (`host.settings` → `elevenLabsModel`); absent keeps the per-purpose defaults. */
   let elevenLabsModel: ElevenLabsTtsModel | undefined = persistedHostState.elevenLabsModel;
+  /** The ElevenLabs model for speech outside a call (`elevenLabsSpeechModel`); absent keeps the full model. */
+  let elevenLabsSpeechModel: ElevenLabsTtsModel | undefined =
+    persistedHostState.elevenLabsSpeechModel;
   /**
    * The voice agent setup and tones (spec/07 § The voice agent), and each
    * device's dictation engine — shared settings, not persisted: they arrive
@@ -1731,6 +1734,7 @@ async function startHost(
         ),
       ),
       ...(elevenLabsModel !== undefined ? { elevenLabsModel } : {}),
+      ...(elevenLabsSpeechModel !== undefined ? { elevenLabsSpeechModel } : {}),
       ttsVoices: { ...ttsVoices },
       voiceLocal: voiceLocal(),
       voiceCatalog: voiceCatalog.snapshot(),
@@ -1977,6 +1981,7 @@ async function startHost(
   const elevenlabs = createElevenLabs({
     apiKey: () => providerKeys.get('elevenlabs'),
     getModel: () => elevenLabsModel,
+    getSpeechModel: () => elevenLabsSpeechModel,
     logger: logger.child({ component: 'elevenlabs' }),
     onUsage: (usage) => {
       voiceLedger.recordSpeech(usage);
@@ -2670,6 +2675,14 @@ async function startHost(
       elevenLabsModel = shared.elevenLabsModel;
       hostStateStore.update({ elevenLabsModel });
       logger.info({ elevenLabsModel }, 'elevenlabs model changed');
+    }
+    if (
+      shared.elevenLabsSpeechModel !== undefined &&
+      shared.elevenLabsSpeechModel !== elevenLabsSpeechModel
+    ) {
+      elevenLabsSpeechModel = shared.elevenLabsSpeechModel;
+      hostStateStore.update({ elevenLabsSpeechModel });
+      logger.info({ elevenLabsSpeechModel }, 'elevenlabs speech model changed');
     }
     if (JSON.stringify(shared.voiceAgent) !== JSON.stringify(voiceAgent)) {
       voiceAgent = shared.voiceAgent;

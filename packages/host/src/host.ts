@@ -88,6 +88,7 @@ export interface HostDescriptionInput {
   geminiVoice?: string | undefined;
   deepgramVoice?: string | undefined;
   elevenLabsModel?: ElevenLabsTtsModel | undefined;
+  elevenLabsSpeechModel?: ElevenLabsTtsModel | undefined;
   /** What this host read from each speech engine's API: voices, or why not. */
   ttsVoices?: HostTtsVoices | undefined;
   /** The on-device speech engines this host has installed (`host.host.voiceLocal`). */
@@ -190,6 +191,9 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.geminiVoice !== undefined ? { geminiVoice: input.geminiVoice } : {}),
     ...(input.deepgramVoice !== undefined ? { deepgramVoice: input.deepgramVoice } : {}),
     ...(input.elevenLabsModel !== undefined ? { elevenLabsModel: input.elevenLabsModel } : {}),
+    ...(input.elevenLabsSpeechModel !== undefined
+      ? { elevenLabsSpeechModel: input.elevenLabsSpeechModel }
+      : {}),
     ...(input.ttsVoices !== undefined ? { ttsVoices: input.ttsVoices } : {}),
     voiceLocal: input.voiceLocal,
     voiceCatalog: input.voiceCatalog,

@@ -444,7 +444,7 @@ function SpokenSpeechRows(): JSX.Element {
         />
       ) : null}
       <TtsVoiceRow engine={ttsBackend} />
-      {ttsBackend === 'elevenlabs' ? <ElevenLabsModelRow /> : null}
+      {ttsBackend === 'elevenlabs' ? <ElevenLabsModelRow use="speech" /> : null}
     </Disclosure>
   );
 }

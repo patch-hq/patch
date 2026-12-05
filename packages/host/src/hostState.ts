@@ -76,6 +76,7 @@ const HostStateFile = z
     geminiVoice: z.string().min(1).optional(),
     deepgramVoice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
+    elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
      * How many user messages between auto-regen of the chat name
      * (`host.settings` → `chatNameInterval`). `0` disables periodic regen.

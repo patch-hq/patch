@@ -230,6 +230,40 @@ describe('Settings → Providers → Provider keys', () => {
     );
   });
 
+  it("offers the organisation's workspaces to choose from when Anthropic lists them", async () => {
+    loadShared({
+      secrets: {
+        providerKeys: [
+          {
+            id: 'anthropic',
+            set: true,
+            last4: '4QAA',
+            check: {
+              status: 'rejected',
+              features: [],
+              needsWorkspace: true,
+              message: 'This key belongs to your whole Anthropic organisation',
+              workspaces: [
+                { id: 'wrkspc_01a', name: 'Default' },
+                { id: 'wrkspc_01b', name: 'Voice' },
+              ],
+              checkedAt: '2026-12-04T10:00:00Z',
+            },
+          },
+        ],
+      },
+    });
+    const save = vi.spyOn(api, 'setAnthropicWorkspace').mockResolvedValue(sharedState());
+    renderSection();
+    fireEvent.click(screen.getByTestId('provider-key-anthropic-workspace-edit'));
+    expect(screen.queryByTestId('provider-key-anthropic-workspace-input')).toBeNull();
+    fireEvent.change(screen.getByTestId('provider-key-anthropic-workspace-select'), {
+      target: { value: 'wrkspc_01b' },
+    });
+    fireEvent.click(screen.getByTestId('provider-key-anthropic-workspace-save'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('wrkspc_01b'));
+  });
+
   it('offers no workspace for a key that works without one', () => {
     loadShared({ secrets: KEYS });
     renderSection();

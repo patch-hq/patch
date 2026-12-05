@@ -136,6 +136,12 @@ export const ProviderKeyCheck = z
      * works only once a workspace id is set for it.
      */
     needsWorkspace: z.literal(true).optional(),
+    /** Anthropic, organisation-level key: the organisation's workspaces, to choose one from. */
+    workspaces: z
+      .array(z.object({ id: z.string().min(1), name: z.string().min(1) }).strict())
+      .optional(),
+    /** Why the organisation's workspaces could not be listed, in the provider's words. */
+    workspacesError: z.string().min(1).optional(),
     checkedAt: z.string().min(1),
   })
   .strict();
