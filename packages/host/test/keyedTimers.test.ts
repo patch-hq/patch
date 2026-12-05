@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { KeyedTimers, MAX_TIMEOUT_MS } from '../src/chat/keyedTimers.js';
+import { KeyedTimers } from '../src/chat/keyedTimers.js';
 
 describe('KeyedTimers', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -28,14 +28,19 @@ describe('KeyedTimers', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it('clamps a delay past the 32-bit ceiling instead of firing at once', () => {
+  it('waits out a 30-day delay in chunks and fires only when the deadline arrives', () => {
     const timers = new KeyedTimers();
     const fn = vi.fn();
-    timers.set('a', MAX_TIMEOUT_MS * 3, fn);
-    vi.advanceTimersByTime(1_000);
+    const day = 24 * 3600_000;
+    timers.set('a', 30 * day, fn);
+    vi.advanceTimersByTime(25 * day);
     expect(fn).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(MAX_TIMEOUT_MS);
+    expect(timers.has('a')).toBe(true);
+    vi.advanceTimersByTime(5 * day - 1);
+    expect(fn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
     expect(fn).toHaveBeenCalledTimes(1);
+    expect(timers.has('a')).toBe(false);
   });
 
   it('dispose clears everything and refuses new timers', () => {

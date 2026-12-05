@@ -54,11 +54,7 @@ export function stoppedByField(by: StoppedBy | undefined): { stoppedBy?: Stopped
 type RecordBody = Parameters<ChatLog['append']>[1];
 type RecordOptions = { seq?: number; sync?: boolean; nativeRef?: NativeRef; dedupeKey?: string };
 
-/**
- * The one place a chat's events become history and wire traffic: it allocates
- * seqs, stamps the track each record belongs to, writes the history log before
- * anything is shown, and routes a subagent's events to its parent.
- */
+/** The one place a chat's events become history and wire traffic. */
 export class ChatEvents {
   private readonly branchIds = new Map<string, string>();
   /** The running turn keeps its track even if a fork makes another one active. */
@@ -78,15 +74,11 @@ export class ChatEvents {
     return seq;
   }
 
-  /**
-   * A seq for a `chat.error` the host sends itself, outside a running query. An
-   * unknown chat gets OUT_OF_BAND_SEQ, which a surface must not treat as replayable.
-   */
+  /** A seq for a `chat.error` sent outside a running query; an unknown chat gets OUT_OF_BAND_SEQ, which is not replayable. */
   allocErrorSeq(chatId: string): number {
     if (!this.host.chatState.has(chatId)) return OUT_OF_BAND_SEQ;
     const seq = this.nextSeq(chatId);
-    // The caller sends this error itself rather than through `emit`, so nothing
-    // else will ever put its seq in the history log.
+    // The caller sends this itself, so only this puts its seq in the log.
     this.host.chatLog.reserve(chatId, seq, this.branchIdFor(chatId));
     return seq;
   }
@@ -126,10 +118,9 @@ export class ChatEvents {
     if (cached !== undefined) return cached;
     const meta = this.host.metaStore.read(chatId);
     const currentSessionId = this.host.chatState.get(chatId)?.sessionId;
-    // The session being resumed names the track (spec/04 § Branching): it changes
-    // only once a fork's own turn completes, whereas `activeBranchId` changes the
-    // moment `forkChat` is called, possibly long before the fork runs. A branch
-    // with no session yet has nothing to match and falls to `activeBranchId`.
+    // The resumed session names the track (spec/04 § Branching): `activeBranchId`
+    // moves when `forkChat` is called, long before the fork runs. A branch with
+    // no session yet falls to `activeBranchId`.
     const bySession = currentSessionId
       ? meta?.branches?.find((b) => b.sessionId === currentSessionId)?.branchId
       : undefined;
@@ -179,10 +170,7 @@ export class ChatEvents {
     }
   }
 
-  /**
-   * End the running turn in the history log. Never throws: the turn is already
-   * over, and a log that cannot take this record has already failed it loudly.
-   */
+  /** Never throws: the turn is already over, and a log that cannot take this has failed it loudly. */
   closeTurn(
     chatId: string,
     outcome: TurnOutcome,
@@ -213,10 +201,7 @@ export class ChatEvents {
     this.turnBranches.delete(chatId);
   }
 
-  /**
-   * Show on the chat that something done in the background failed: the error
-   * lands in its transcript and as its last error, and is logged.
-   */
+  /** Show on the chat that something done in the background failed, and log it. */
   backgroundFailure(chatId: string, what: string, err: unknown): void {
     const message = `${what}: ${err instanceof Error ? err.message : String(err)}`;
     this.host.logger.warn({ chatId, err }, message);
@@ -230,18 +215,13 @@ export class ChatEvents {
     this.host.chatState.setLastError(chatId, { code: 'sdk_error', message, at: this.host.now() });
   }
 
-  /**
-   * Put a chat-scoped event with a seq into the history log BEFORE anyone sees it
-   * (spec/04 § History). Returns false when it is a harness re-send of an event
-   * this turn already logged, which is then not shown either.
-   */
+  /** Log a seq'd event BEFORE anyone sees it (spec/04 § History); false for a harness re-send, which is not shown either. */
   private logEmitted(
     chatId: string,
     event: WireEvent,
     seq: number,
   ): false | { nativeRef?: NativeRef; branchId?: string } {
     if (isLoggedEvent(event)) {
-      // A tool-run summary is Patch's own and belongs to no harness message.
       const ref =
         event.type === 'chat.tool_run_summary' ? undefined : this.envelopeRefs.get(chatId);
       const logged = this.record(
@@ -306,17 +286,12 @@ export class ChatEvents {
       branchId = logged.branchId;
     }
     const stamped = (e: WireEvent): WireEvent =>
-      nativeRef !== undefined || branchId !== undefined
-        ? ({
-            ...e,
-            ...(nativeRef !== undefined ? { nativeRef } : {}),
-            ...(branchId !== undefined ? { branchId } : {}),
-          } as WireEvent)
-        : e;
-    // spec/02 § Native subagent dispatch — a `patch_delegate` subagent is invisible
-    // to the user: its entries reach the server's record only wrapped with their
-    // parent, and nothing else about it is sent (the server creates a sidebar row
-    // only from `chat.spawned`).
+      ({
+        ...e,
+        ...(nativeRef !== undefined ? { nativeRef } : {}),
+        ...(branchId !== undefined ? { branchId } : {}),
+      }) as WireEvent;
+    // spec/02 § Native subagent dispatch: a subagent's entries reach the server only wrapped with their parent.
     const subagent =
       typeof chatId === 'string' ? this.host.chatState.get(chatId)?.subagent : undefined;
     if (subagent) {

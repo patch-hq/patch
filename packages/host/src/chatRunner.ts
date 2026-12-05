@@ -2571,7 +2571,21 @@ export class Daemon {
     watchCount: (chatId) => this.watch.count(chatId),
     peekWake: (chatId) => this.wake.peek(chatId),
     hasRunningDelegates: (chatId) => this.hasRunningDelegates(chatId),
+    owed: {
+      isOwed: (chatId) => this.owed.isOwed(chatId),
+      isInterrupted: (chatId) => this.owed.isInterrupted(chatId),
+      retrying: (chatId) => this.owed.retrying(chatId),
+    },
+    turnRunning: (chatId) => this.turnControl.isRunning(chatId),
+    activity: (chatId) => this.aggregateActivity(chatId),
+    hasGoal: (chatId) => (this.chatState.get(chatId)?.goal ?? null) !== null,
+    busy: (chatId) => this.pumping.has(chatId),
+    goalWorkArmed: (chatId) =>
+      this.goalEvalsInFlight.has(chatId) ||
+      this.goalWatchPollTimers.has(chatId) ||
+      this.goalHoldTimers.has(chatId),
   });
+
   private readonly browser: BrowserManager;
   private readonly browserHandoff_: BrowserHandoff;
 
@@ -3205,10 +3219,7 @@ export class Daemon {
     }
   }
 
-  /**
-   * The chat's state, loading it from disk when it is not in memory. A chat
-   * loaded this way resumes its session on the next query.
-   */
+  /** The chat's state, loaded from disk when not in memory; it then resumes its session on the next query. */
   private ensureLoaded(chatId: string): ChatState | undefined {
     const loaded = this.chatState.get(chatId);
     if (loaded) return loaded;
@@ -3371,10 +3382,7 @@ export class Daemon {
         'hydrate: meta.json unreadable; chat not loaded (fix or remove the file, then restart the host)',
       );
     }
-    const live = all.filter(
-      (m) =>
-        metaHasLiveWork(m) || this.wake.peek(m.chatId) !== null || this.watch.count(m.chatId) > 0,
-    );
+    const live = all.filter((m) => metaHasLiveWork(m) || this.pending.hasScheduledWork(m.chatId));
     this.liveChats.reset(live.map((m) => m.chatId));
     return live;
   }
@@ -3424,7 +3432,7 @@ export class Daemon {
     if (this.owed.isOwed(chatId)) return true;
     const meta = this.readMetaForOpen(chatId);
     if (!meta) return false;
-    return metaHasLiveWork(meta) || this.wake.peek(chatId) !== null || this.watch.count(chatId) > 0;
+    return metaHasLiveWork(meta) || this.pending.hasScheduledWork(chatId);
   }
 
   /** Drop chats from the live list that no longer have work. */
@@ -3683,10 +3691,7 @@ export class Daemon {
     for (const m of metas) {
       const state = this.chatState.get(m.chatId);
       if (!state || state.status !== 'archived') continue;
-      const live =
-        this.wake.peek(m.chatId) !== null ||
-        this.watch.count(m.chatId) > 0 ||
-        m.pendingTurn !== undefined;
+      const live = this.pending.hasScheduledWork(m.chatId) || m.pendingTurn !== undefined;
       if (!live) continue;
       state.status = 'active';
       state.archivedAt = null;
@@ -4341,9 +4346,11 @@ export class Daemon {
 
   /** Release Patch-owned browser renderers once a chat has no turn left to run. */
   private closeBrowserWork(chatId: string): void {
-    void this.browser.closeOwnedByChat(chatId).catch((err: unknown) => {
-      this.opts.logger.warn({ chatId, err }, 'browser: failed to close completed chat work');
-    });
+    void this.browser
+      .closeOwnedByChat(chatId)
+      .catch((err: unknown) =>
+        this.events.backgroundFailure(chatId, 'browser: failed to close completed chat work', err),
+      );
   }
 
   /**
@@ -5043,7 +5050,7 @@ export class Daemon {
       // (a watch running, a wake armed) is a progress note, not the result: the
       // child carries on when that fires. Settling here would hand the parent
       // the note as the final report and drop the real one.
-      if (this.delegateHasPendingWork(chatId)) {
+      if (this.pending.hasScheduledWork(chatId)) {
         this.emitDelegateUpdate(
           state.subagent.parentChatId,
           chatId,
@@ -5059,11 +5066,6 @@ export class Daemon {
       if (this.owed.parkedOnCredit(chatId)) this.announceDelegatePaused(chatId, state.subagent);
       else this.finishDelegate(chatId, 'failed');
     }
-  }
-
-  /** True while a child has a watch running or a wake armed: it will run another turn by itself. */
-  private delegateHasPendingWork(chatId: string): boolean {
-    return this.watch.count(chatId) > 0 || this.wake.peek(chatId) !== null;
   }
 
   /** Tell a delegate's parent the subagent is waiting on credit, not dead. */
@@ -5205,16 +5207,15 @@ export class Daemon {
   }
 
   /**
-   * Change one fact of a chat. `change` edits the state and returns the meta
-   * fields to persist, or null when nothing changed; either way surfaces get the
-   * stored state. Moving between sections is not activity, so it leaves
-   * `updatedAt` alone (`touch: false`).
+   * `change` edits the state and returns the meta fields to persist, or null when
+   * nothing changed; surfaces get the stored state either way. `touch: false`: not
+   * activity, so `updatedAt` stays. `emit: false`: the caller emits once it is done.
    */
   private changeChat(
     chatId: string,
     change: (state: ChatState, now: number) => Partial<ChatMeta> | null,
-    o: { touch?: boolean } = {},
-  ): void {
+    o: { touch?: boolean; emit?: boolean } = {},
+  ): boolean {
     const state = this.chatState.get(chatId);
     if (!state) throw new ChatNotFoundError(chatId);
     const now = this.opts.now();
@@ -5227,7 +5228,8 @@ export class Daemon {
         updatedAt: o.touch === false ? m.updatedAt : now,
       }));
     }
-    this.emitState(chatId);
+    if (patch === null || o.emit !== false) this.emitState(chatId);
+    return patch !== null;
   }
 
   /**
@@ -5451,43 +5453,38 @@ export class Daemon {
    * advancing to its next goal (spec/04 § Goals — sequence).
    */
   private armGoal(chatId: string, goal: string | null, plan: Required<GoalPlan>): void {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    const now = this.opts.now();
-    state.goal = goal;
-    state.goalQueue = plan.then;
-    state.goalReminderEvery = plan.remindEvery;
-    state.goalCheckInEvery = plan.checkInEvery;
-    state.goalReminderTurnsSince = 0;
-    state.goalReminderLastAt = now;
-    state.goalCheckInTurnsSince = 0;
-    state.goalCheckInLastAt = now;
-    state.goalProgress =
-      goal === null
-        ? null
-        : {
-            startedAt: now,
-            turnsEvaluated: 0,
-            tokensSpent: 0,
-            lastVerdict: null,
-            lastReason: null,
-          };
-    state.goalRefusalStreak = 0;
-    state.goalEvalAwaitingWatches = false;
-    // spec/04 § Goals — the agent is told on its next turn.
-    state.goalNotice = { goal };
-    state.lastUpdated = now;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      goal,
-      goalQueue: plan.then,
-      goalReminderEvery: plan.remindEvery,
-      goalCheckInEvery: plan.checkInEvery,
-      goalReminderLastAt: now,
-      goalCheckInLastAt: now,
-      updatedAt: now,
-    }));
-    this.emitState(chatId);
+    this.changeChat(chatId, (state, now) => {
+      state.goal = goal;
+      state.goalQueue = plan.then;
+      state.goalReminderEvery = plan.remindEvery;
+      state.goalCheckInEvery = plan.checkInEvery;
+      state.goalReminderTurnsSince = 0;
+      state.goalReminderLastAt = now;
+      state.goalCheckInTurnsSince = 0;
+      state.goalCheckInLastAt = now;
+      state.goalProgress =
+        goal === null
+          ? null
+          : {
+              startedAt: now,
+              turnsEvaluated: 0,
+              tokensSpent: 0,
+              lastVerdict: null,
+              lastReason: null,
+            };
+      state.goalRefusalStreak = 0;
+      state.goalEvalAwaitingWatches = false;
+      // spec/04 § Goals — the agent is told on its next turn.
+      state.goalNotice = { goal };
+      return {
+        goal,
+        goalQueue: plan.then,
+        goalReminderEvery: plan.remindEvery,
+        goalCheckInEvery: plan.checkInEvery,
+        goalReminderLastAt: now,
+        goalCheckInLastAt: now,
+      };
+    });
   }
 
   /**
@@ -5665,7 +5662,7 @@ export class Daemon {
     }
     if (restore === null) return;
     // An until-complete snooze only makes sense while there is work to wait for.
-    if (restore.until === SNOOZE_UNTIL_COMPLETE && !this.hasWorkToComplete(chatId)) return;
+    if (restore.until === SNOOZE_UNTIL_COMPLETE && !this.pending.hasWorkToComplete(chatId)) return;
     await this.setSnoozed(chatId, restore.until, {
       setId: restore.setId,
       ...(restore.waitForSet ? { waitForSet: true } : {}),
@@ -5683,7 +5680,7 @@ export class Daemon {
     if (this.aggregateActivity(chatId) === 'awaiting-permission') return;
     const restore = this.snoozeToRestore(chatId);
     if (restore === null) return;
-    if (restore.until === SNOOZE_UNTIL_COMPLETE && !this.hasWorkToComplete(chatId)) return;
+    if (restore.until === SNOOZE_UNTIL_COMPLETE && !this.pending.hasWorkToComplete(chatId)) return;
     void this.setSnoozed(chatId, restore.until, {
       setId: restore.setId,
       ...(restore.waitForSet ? { waitForSet: true } : {}),
@@ -5738,8 +5735,7 @@ export class Daemon {
   }
 
   async setArchived(chatId: string, archived: boolean): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    if (!this.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
     // Special threads hold fixed sidebar slots and have no "off the home
     // screen" state to hold — that concept is `setDisabled` for them instead
     // (spec/06 § Disabled). Mirrors the existing setName/setSnoozed guards.
@@ -5749,20 +5745,17 @@ export class Daemon {
     // Archiving is an interaction with the chat's snooze set.
     if (archived) this.clearSnoozeBack(chatId);
     const desired = archived ? 'archived' : 'active';
-    if (state.status === desired) {
-      this.emitState(chatId);
-      return;
-    }
-    const now = this.opts.now();
-    state.status = desired;
-    state.archivedAt = archived ? now : null;
-    state.lastUpdated = now;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      status: desired,
-      archivedAt: archived ? now : null,
-      updatedAt: now,
-    }));
+    const changed = this.changeChat(
+      chatId,
+      (state, now) => {
+        if (state.status === desired) return null;
+        state.status = desired;
+        state.archivedAt = archived ? now : null;
+        return { status: desired, archivedAt: archived ? now : null };
+      },
+      { emit: false },
+    );
+    if (!changed) return;
     // Status first, so anything racing the stop already sees a chat that is
     // archived; the stop's own settling frames then carry it too.
     if (archived) {
@@ -5879,9 +5872,7 @@ export class Daemon {
       );
     }
     this.rehideOnExpiry.delete(chatId);
-    // Like snooze, moving between sections is not activity: `updatedAt` stays as
-    // it was, and `lastUpdated` moves only so a surface can tell this state from
-    // an older roster snapshot.
+    // Like snooze, a section move is not activity.
     this.changeChat(
       chatId,
       () => {
@@ -6418,7 +6409,7 @@ export class Daemon {
       // already has a chat with work in it.
       const joinsBusySet =
         opts.waitForSet === true && this.waitingSetMembers(opts.setId!).some((id) => id !== chatId);
-      if (!this.hasWorkToComplete(chatId) && !joinsBusySet) {
+      if (!this.pending.hasWorkToComplete(chatId) && !joinsBusySet) {
         throw new Error(`setSnoozed: ${chatId} has no running work to snooze until complete`);
       }
       // "Until done" is held by a goal: one is written from the conversation
@@ -6463,9 +6454,7 @@ export class Daemon {
       this.finishSnoozeRecord(chatId, now, opts.byAgent !== true);
     }
     state.snoozedUntil = snoozedUntil;
-    // A snooze is not activity: `updatedAt` is untouched so the chat returns to
-    // the list where it left (spec/04 § Snooze). `lastUpdated` still moves so a
-    // surface can tell this state from an older roster snapshot.
+    // Not activity (spec/04 § Snooze): the chat returns to the list where it left.
     this.bumpForSectionMove(state);
     this.opts.metaStore.update(chatId, (m) => ({
       ...m,
@@ -6484,30 +6473,6 @@ export class Daemon {
    */
   private bumpForSectionMove(state: { lastUpdated: number }): void {
     state.lastUpdated = Math.max(this.opts.now(), state.lastUpdated + 1);
-  }
-
-  /**
-   * Running, idle between turns with a goal still to be judged, idle with a
-   * one-shot self-wake armed (the chat is about to wake itself), or waiting on a
-   * delegated agent that has not returned. A loop never completes, so it is not
-   * work to wait for.
-   */
-  private hasWorkToComplete(chatId: string): boolean {
-    const state = this.chatState.get(chatId);
-    return (
-      this.aggregateActivity(chatId) === 'running' ||
-      // A turn still being started (its preflight can wait seconds on a macOS
-      // folder prompt) already holds its abort handle, and is work too.
-      this.turnControl.isRunning(chatId) ||
-      this.owed.isOwed(chatId) ||
-      // Cut off and waiting for Continue: the turn is still coming back.
-      this.owed.isInterrupted(chatId) ||
-      this.owed.retrying(chatId) ||
-      (state?.goal ?? null) !== null ||
-      // A running patch_watch is the chat waiting for an outside event (an email
-      // reply, a build): the snooze lasts until it fires.
-      this.pending.awaitingOutside(chatId)
-    );
   }
 
   /**
@@ -6547,41 +6512,18 @@ export class Daemon {
     if (open?.waitForSet === true) {
       // A project snooze: the whole set comes back together, once none of it has work.
       const members = this.waitingSetMembers(open.setId);
-      if (members.some((id) => this.hasWorkToComplete(id))) return;
+      if (members.some((id) => this.pending.hasWorkToComplete(id))) return;
       for (const id of members) this.wakeFromSnooze(id);
       return;
     }
-    if (this.hasWorkToComplete(chatId)) return;
+    if (this.pending.hasWorkToComplete(chatId)) return;
     this.wakeFromSnooze(chatId);
-  }
-
-  /**
-   * Nothing is left that could bring a goal-held chat back on its own: the goal
-   * is still open but no turn is running or queued, nothing is being judged, and
-   * no watch, wake, delegate or hold is pending. Coming back must not depend on
-   * the agent remembering to do anything (spec/04 § Snooze — until done).
-   */
-  private isStrandedForSnooze(chatId: string): boolean {
-    const state = this.chatState.get(chatId);
-    if (!state || state.goal === null) return false;
-    return (
-      this.aggregateActivity(chatId) === 'idle' &&
-      !this.pumping.has(chatId) &&
-      !this.owed.isOwed(chatId) &&
-      !this.owed.isInterrupted(chatId) &&
-      !this.owed.retrying(chatId) &&
-      !this.goalEvalsInFlight.has(chatId) &&
-      !this.goalWatchPollTimers.has(chatId) &&
-      !this.goalHoldTimers.has(chatId) &&
-      this.wake.peek(chatId) === null &&
-      !this.pending.awaitingOutside(chatId)
-    );
   }
 
   /** Arm (or cancel) the grace timer that ends a stranded goal-held snooze. */
   private watchForStrandedSnooze(chatId: string): void {
     if (this.chatState.get(chatId)?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
-    const stranded = this.isStrandedForSnooze(chatId);
+    const stranded = this.pending.isStranded(chatId);
     if (!stranded) {
       this.snoozeStrandedTimers.clear(chatId);
       return;
@@ -6592,8 +6534,7 @@ export class Daemon {
       this.opts.snoozeStrandedGraceMs ?? SNOOZE_STRANDED_GRACE_MS,
       () => {
         const cur = this.chatState.get(chatId);
-        if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || !this.isStrandedForSnooze(chatId))
-          return;
+        if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || !this.pending.isStranded(chatId)) return;
         this.opts.logger.warn({ chatId }, 'snooze until done: nothing left to wake the chat');
         this.wakeFromSnooze(chatId, 'nothing is left running and the goal is not met');
       },
@@ -6612,8 +6553,7 @@ export class Daemon {
       const cur = this.chatState.get(chatId);
       if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
       if (recheckInMs === undefined && this.opts.now() < open.startedAt + limit) {
-        this.armSnoozeLimit(chatId);
-        return;
+        return this.armSnoozeLimit(chatId);
       }
       // Waiting on an outside party is not the agent running out of time: a
       // running watch, wake or delegate (or the judge saying so) holds on.
@@ -6800,11 +6740,8 @@ export class Daemon {
     this.ensureSnoozeSweep();
     const delay = Math.max(0, snoozedUntil - this.opts.now());
     this.snoozeTimers.set(chatId, delay, () => {
-      if (this.opts.now() < snoozedUntil) {
-        // Chunked long delay — keep waiting.
-        this.armSnoozeTimer(chatId, snoozedUntil);
-        return;
-      }
+      // Timers count monotonic time: one can fire ahead of the wall clock.
+      if (this.opts.now() < snoozedUntil) return this.armSnoozeTimer(chatId, snoozedUntil);
       this.wakeFromSnooze(chatId);
     });
   }
@@ -6903,7 +6840,7 @@ export class Daemon {
             continue;
           }
           if (state.activity === 'awaiting-permission') continue;
-          if (this.delegateHasPendingWork(chatId)) {
+          if (this.pending.hasScheduledWork(chatId)) {
             this.noticeIdleDelegate(chatId, state);
             continue;
           }
@@ -7012,25 +6949,20 @@ export class Daemon {
    * on-disk transcript is untouched. Persists + emits chat.state.
    */
   async setDeleted(chatId: string, deleted: boolean): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
     const desired = deleted ? 'deleted' : 'active';
-    if (state.status === desired) {
-      this.emitState(chatId);
-      return;
-    }
-    const now = this.opts.now();
-    state.status = desired;
-    // A soft-delete leaves the active list; a restore returns it fresh to
-    // active. Either way it is not archived, so clear archivedAt.
-    state.archivedAt = null;
-    state.lastUpdated = now;
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      status: desired,
-      archivedAt: null,
-      updatedAt: now,
-    }));
+    const changed = this.changeChat(
+      chatId,
+      (state) => {
+        if (state.status === desired) return null;
+        state.status = desired;
+        // A soft-delete leaves the active list; a restore returns it fresh to
+        // active. Either way it is not archived, so clear archivedAt.
+        state.archivedAt = null;
+        return { status: desired, archivedAt: null };
+      },
+      { emit: false },
+    );
+    if (!changed) return;
     // Deleted means stopped, as archived does: status first, then end whatever
     // the chat has in motion so nothing it set going can fire into it later.
     if (deleted) await this.stopAllWork(chatId);
@@ -10094,7 +10026,7 @@ export class Daemon {
     for (const state of all) {
       if (special.has(state.chatId) || state.pinned) continue;
       if (this.turnControl.isRunning(state.chatId)) continue;
-      if (this.watch.count(state.chatId) > 0 || this.hasRunningDelegates(state.chatId)) continue;
+      if (this.pending.awaitingOutside(state.chatId)) continue;
       if (state.lastUpdated > cutoff) continue;
       const metaDir = dirname(this.opts.metaStore.pathFor(state.chatId));
       this.chatLog.close(state.chatId);
@@ -10115,8 +10047,7 @@ export class Daemon {
       .filter(
         (s) =>
           this.turnControl.isRunning(s.chatId) ||
-          this.watch.count(s.chatId) > 0 ||
-          this.hasRunningDelegates(s.chatId) ||
+          this.pending.awaitingOutside(s.chatId) ||
           s.lastUpdated > wtCutoff,
       )
       .map((s) => s.folder);
@@ -12023,9 +11954,7 @@ export class Daemon {
     // judging the goal now would call an idle parent done while it is in flight.
     // Every deferral is logged at warn level once per episode (not per 15 s
     // poll) with its reason; the poll re-checks until the blocker clears.
-    const watches = this.pending.watches(chatId);
-    const delegates = this.pending.delegates(chatId);
-    const wakes = this.pending.oneShotWake(chatId);
+    const { watches, delegates, oneShotWake: wakes } = this.pending.describe(chatId);
     const pendingPermission = this.hasPendingPermission(chatId);
     // A time check-in that has come due is not held back by running watches or
     // delegates: a watcher that never ends must not stop the goal being checked
@@ -15897,12 +15826,16 @@ export class Daemon {
    * Written through to the chat's meta, so it outlives this host.
    */
   setChatPermissionMode(chatId: string, mode: SdkPermissionMode): void {
-    const s = this.chatState.get(chatId);
-    if (!s) throw new ChatNotFoundError(chatId);
-    const previous = s.permissionMode;
-    s.permissionMode = mode;
-    this.opts.metaStore.update(chatId, (m) => ({ ...m, permissionMode: mode }));
-    this.emitState(chatId);
+    let previous: SdkPermissionMode | undefined;
+    this.changeChat(
+      chatId,
+      (s) => {
+        previous = s.permissionMode;
+        s.permissionMode = mode;
+        return { permissionMode: mode };
+      },
+      { touch: false },
+    );
     // The running process keeps the mode its turn started with unless told.
     void setLiveRunPermissionMode(chatId, mode).catch((err: unknown) =>
       this.events.backgroundFailure(
@@ -16116,16 +16049,17 @@ export class Daemon {
    * this host. Whether the host holds the account is the caller's check.
    */
   setChatPreferredAccount(chatId: string, accountId: string | null): void {
-    const s = this.chatState.get(chatId);
-    if (!s) throw new ChatNotFoundError(chatId);
-    const previous = s.preferredAccountId;
-    if (accountId === null) delete s.preferredAccountId;
-    else s.preferredAccountId = accountId;
-    this.opts.metaStore.update(chatId, (m) => {
-      const { preferredAccountId: _drop, ...rest } = m;
-      return accountId === null ? rest : { ...rest, preferredAccountId: accountId };
-    });
-    this.emitState(chatId);
+    let previous: string | undefined;
+    this.changeChat(
+      chatId,
+      (s) => {
+        previous = s.preferredAccountId;
+        if (accountId === null) delete s.preferredAccountId;
+        else s.preferredAccountId = accountId;
+        return { preferredAccountId: accountId ?? undefined };
+      },
+      { touch: false },
+    );
     // Subagents inherit the parent's lock, so they follow it when it moves.
     // Only those still on the old lock: one given its own account stays there.
     if (previous !== undefined && previous !== accountId) {
@@ -16152,12 +16086,15 @@ export class Daemon {
    * must not be left thinking it switched when it did not.
    */
   async setChatEffort(chatId: string, effort: EffortLevel | null): Promise<void> {
-    const s = this.chatState.get(chatId);
-    if (!s) throw new ChatNotFoundError(chatId);
-    if (!modelSupportsEffort(s.model)) throw new EffortNotSupportedError(chatId, s.model);
-    s.effort = effort ?? undefined;
-    this.opts.metaStore.update(chatId, (m) => ({ ...m, effort: effort ?? undefined }));
-    this.emitState(chatId);
+    this.changeChat(
+      chatId,
+      (s) => {
+        if (!modelSupportsEffort(s.model)) throw new EffortNotSupportedError(chatId, s.model);
+        s.effort = effort ?? undefined;
+        return { effort: effort ?? undefined };
+      },
+      { touch: false },
+    );
   }
 
   /**
