@@ -13,17 +13,6 @@ type StatusLike = Pick<
 
 // ---------------------------------------------------------------- queue chips
 
-function ordinal(n: number): string {
-  // 11/12/13 take "th" despite ending 1/2/3 — and so do 111/112/113.
-  const teen = n % 100;
-  if (teen >= 11 && teen <= 13) return `${n}th`;
-  const last = n % 10;
-  if (last === 1) return `${n}st`;
-  if (last === 2) return `${n}nd`;
-  if (last === 3) return `${n}rd`;
-  return `${n}th`;
-}
-
 /** `10:40`, or `17 Dec 10:40` when not today. */
 export function formatResumeTime(at: number, now: number = Date.now()): string {
   const d = new Date(at);
@@ -102,8 +91,8 @@ const HELD_TEXT = {
 
 /**
  * The chip on a waiting message: when the server will put it in. `position` is
- * the 1-based place in the queued block as drawn. `delivery` is the server's
- * statement; an older server sends none, and the chip then carries the place alone.
+ * the 1-based place in the queued block as drawn (order is shown by position, not
+ * words). `delivery` is the server's statement; a message that is simply waiting is `Queued`.
  */
 export function queueChip(args: {
   position: number;
@@ -111,9 +100,8 @@ export function queueChip(args: {
   pause?: CreditPause | null | undefined;
   now?: number;
 }): QueueChip {
-  const { position, delivery, pause } = args;
+  const { delivery, pause } = args;
   const now = args.now ?? Date.now();
-  const place = position > 1 ? `${ordinal(position)} · ` : '';
   // `delivery.when: 'stuck'` is the server's own business: it sends the message again
   // itself, and only a re-send that fails is said (an error toast). The chip reads as
   // any other waiting message.
@@ -137,21 +125,21 @@ export function queueChip(args: {
   }
   if (delivery?.when === 'tool') {
     return {
-      text: position > 1 ? `${place}after this step` : 'Goes in after this step',
+      text: 'Queued',
       title: 'Goes in when the agent finishes its current tool call',
       tone: 'normal',
     };
   }
   if (delivery?.when === 'turn') {
     return {
-      text: position > 1 ? `${place}after this turn` : 'Runs after this turn',
+      text: 'Queued',
       title: 'Runs as its own turn once the current one ends',
       tone: 'normal',
     };
   }
   // Older server: no delivery statement, so only the place is known.
   return {
-    text: position > 1 ? `${ordinal(position)} in queue` : 'Queued',
+    text: 'Queued',
     title: 'Waiting to be sent',
     tone: 'normal',
   };

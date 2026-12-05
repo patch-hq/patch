@@ -3836,7 +3836,7 @@ function MessageEntry({
         <MessageAttachments chatId={chatId} attachments={entry.attachments} />
       ) : null}
       {/* spec/04 ## Message queueing: a parked turn shows a chip saying when it
-          goes in (Queued / 2nd in queue, titled with the event that releases
+          goes in (Queued, titled with the event that releases
           it), a promote (↑) affordance that interrupts the running turn so
           the queue starts draining now (it does not reorder the queue), and a
           remove (×) that cancels it. The ↑ is always visible (spec/14 §

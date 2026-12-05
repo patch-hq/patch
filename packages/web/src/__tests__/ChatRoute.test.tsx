@@ -2344,10 +2344,10 @@ describe('ChatRoute regression', () => {
     // push the first queued message to "3rd".
     expect(
       screen.getAllByTestId('queued-tools').map((el) => el.getAttribute('aria-label')),
-    ).toEqual(['Goes in after this step', '2nd · after this step', '3rd · after this turn']);
+    ).toEqual(['Queued', 'Queued', 'Queued']);
   });
 
-  it('carries only the place from a server that states no delivery', () => {
+  it('reads Queued from a server that states no delivery', () => {
     seedChat('c-queue-old', [
       { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'O1', at: 0 },
       { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'O2', at: 0 },
@@ -2355,7 +2355,7 @@ describe('ChatRoute regression', () => {
     renderChat('c-queue-old');
     expect(
       screen.getAllByTestId('queued-tools').map((el) => el.getAttribute('aria-label')),
-    ).toEqual(['Queued', '2nd in queue']);
+    ).toEqual(['Queued', 'Queued']);
   });
 
   it('says what a held message waits on, and reads a stuck one like any waiting message (no Not sent)', () => {

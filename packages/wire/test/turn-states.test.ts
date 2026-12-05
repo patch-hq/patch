@@ -18,18 +18,10 @@ const since = NOW - 5 * 60_000;
 
 describe('queueChip', () => {
   it('says when a message goes in, by the server delivery', () => {
-    expect(queueChip({ position: 1, delivery: { when: 'tool', since } }).text).toBe(
-      'Goes in after this step',
-    );
-    expect(queueChip({ position: 2, delivery: { when: 'tool', since } }).text).toBe(
-      '2nd · after this step',
-    );
-    expect(queueChip({ position: 1, delivery: { when: 'turn', since } }).text).toBe(
-      'Runs after this turn',
-    );
-    expect(queueChip({ position: 3, delivery: { when: 'turn', since } }).text).toBe(
-      '3rd · after this turn',
-    );
+    expect(queueChip({ position: 1, delivery: { when: 'tool', since } }).text).toBe('Queued');
+    expect(queueChip({ position: 2, delivery: { when: 'tool', since } }).text).toBe('Queued');
+    expect(queueChip({ position: 1, delivery: { when: 'turn', since } }).text).toBe('Queued');
+    expect(queueChip({ position: 3, delivery: { when: 'turn', since } }).text).toBe('Queued');
   });
 
   it('names what a held message waits on', () => {
@@ -47,7 +39,7 @@ describe('queueChip', () => {
     expect(c.tone).toBe('normal');
     expect(
       queueChip({ position: 2, delivery: { when: 'stuck', since: NOW - 1000 }, now: NOW }).text,
-    ).toBe('2nd in queue');
+    ).toBe('Queued');
   });
 
   it('a hold outranks a pause, a pause outranks the delivery', () => {
@@ -60,12 +52,10 @@ describe('queueChip', () => {
     ).toBe('Paused · session limit');
   });
 
-  it('carries only the place from a server that states no delivery', () => {
-    expect(queueChip({ position: 1 }).text).toBe('Queued');
-    expect(queueChip({ position: 2 }).text).toBe('2nd in queue');
-    expect(queueChip({ position: 11 }).text).toBe('11th in queue');
-    expect(queueChip({ position: 22 }).text).toBe('22nd in queue');
-    expect(queueChip({ position: 113 }).text).toBe('113th in queue');
+  it('reads Queued whatever the place, from a server that states no delivery', () => {
+    for (const position of [1, 2, 11, 22, 113]) {
+      expect(queueChip({ position }).text).toBe('Queued');
+    }
   });
 });
 

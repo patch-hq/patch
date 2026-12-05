@@ -458,16 +458,13 @@ describe('the agent’s browser', () => {
     expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
   });
 
-  it('when the agent needs the user it is a full-width line that opens the browser', () => {
+  it('when the agent needs the user there is no status line: the sign-in card in the transcript is the prompt', () => {
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(status());
       useBrowserHandoffStore.getState().applyState(waiting);
     });
     const r = renderRN(<Harness />);
-    const line = findHost(r.root, byTestId('browser-status'));
-    expect(hasText(line, 'Sign in to Example')).toBe(true);
+    expect(queryHost(r.root, byTestId('browser-status'))).toBeNull();
     expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
-    actSync(() => findHost(r.root, byTestId('browser-status-action')).props.onPress());
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('open');
   });
 });

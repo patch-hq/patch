@@ -75,24 +75,24 @@ beforeEach(async () => {
 });
 
 describe('queued messages on the chat screen', () => {
-  it('shows each queued turn with its place in the line', () => {
+  it('names each queued turn Queued; the order is the position', () => {
     queue('A', 'first queued', { when: 'tool', since: 0 });
     queue('B', 'second queued', { when: 'turn', since: 0 });
     const r = renderRN(<ChatDetailScreen />);
     const badges = findAllHost(r.root, byTestId('queued-tools')).map(
       (b) => b.props.accessibilityLabel,
     );
-    expect(badges).toEqual(['Goes in after this step', '2nd · after this turn']);
+    expect(badges).toEqual(['Queued', 'Queued']);
   });
 
-  it('carries only the place from a server that states no delivery', () => {
+  it('reads Queued from a server that states no delivery', () => {
     queue('A', 'first queued');
     queue('B', 'second queued');
     const r = renderRN(<ChatDetailScreen />);
     const badges = findAllHost(r.root, byTestId('queued-tools')).map(
       (b) => b.props.accessibilityLabel,
     );
-    expect(badges).toEqual(['Queued', '2nd in queue']);
+    expect(badges).toEqual(['Queued', 'Queued']);
   });
 
   it('says what a held message waits on; a stuck one reads like any waiting one, with Send now, Edit and Remove', () => {
@@ -101,7 +101,7 @@ describe('queued messages on the chat screen', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(
       findAllHost(r.root, byTestId('queued-tools')).map((b) => b.props.accessibilityLabel),
-    ).toEqual(['Waiting for your approval', '2nd in queue']);
+    ).toEqual(['Waiting for your approval', 'Queued']);
     expect(
       findAllHost(r.root, byTestId('queued-edit')).map((b) => b.props.accessibilityLabel),
     ).toEqual(['Edit', 'Edit']);

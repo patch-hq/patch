@@ -91,6 +91,8 @@ describe('the sign-in card on the chat screen', () => {
     expect(findAllHost(r.root, byTestId('signin-reason')).map((n) => n.props.children)).toEqual([
       handoff.reason,
     ]);
+    // The card is the only prompt: no status line repeats it.
+    expect(findAllHost(r.root, byTestId('browser-status'))).toHaveLength(0);
     const setView = vi.fn();
     actSync(() => useBrowserHandoffStore.setState({ setView }));
     actSync(() => findHost(r.root, byTestId('signin-open')).props.onPress());
