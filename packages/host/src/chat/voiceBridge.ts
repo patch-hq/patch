@@ -5,14 +5,14 @@ import type { ChatStateMap } from '../chatState.js';
 import type { MetaStore } from '../meta.js';
 import { noteBlock } from '../notes.js';
 import { readTrack } from '../readTrack.js';
-import type { ChatEvents } from './events.js';
+import type { ChatEventsPort } from './events.js';
 import { ChatNotFoundError } from './errors.js';
 
 export interface VoiceHost {
   readonly chatLog: ChatLog;
   readonly chatState: ChatStateMap;
   readonly metaStore: MetaStore;
-  readonly events: ChatEvents;
+  readonly events: ChatEventsPort;
   now(): number;
   /** The chat's permission requests still waiting on the user. */
   permissionRequests(chatId: string): ChatPermissionRequestEvent[];

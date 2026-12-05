@@ -132,6 +132,7 @@ import { AccountRoute } from './chat/accountRoute.js';
 import { ParkRegistry } from './chat/park.js';
 import { FailureHandler } from './chat/failure.js';
 import { TurnRun } from './chat/turnRun.js';
+import { AmbientEvents } from './chat/ambientEvents.js';
 import { runLoop, type RunLoopHost } from './chat/runLoop.js';
 import { buildSdkOptions, type SdkOptionsHost } from './chat/sdkOptions.js';
 import { TurnRefusals } from './chat/refusals.js';
@@ -1288,6 +1289,8 @@ export class Daemon {
   /** The chats' own history log and seq authority (spec/04 § History). */
   readonly chatLog: ChatLog;
   private readonly events: ChatEvents;
+  /** Events as the modules the turn does not drive see them. */
+  private readonly ambientEvents: AmbientEvents;
   readonly voice: VoiceBridge;
   readonly stateEvent: StateEventBuilder;
   readonly hostFacts: HostFacts;
@@ -1380,10 +1383,14 @@ export class Daemon {
         this.trackRunningBash(event);
       },
     });
+    this.ambientEvents = new AmbientEvents(
+      this.events,
+      (chatId) => this.turnControl.runOf(chatId)?.ctx,
+    );
     const core: ChatHostCore = {
       chatState: this.chatState,
       metaStore: options.metaStore,
-      events: this.events,
+      events: this.ambientEvents,
       logger: options.logger,
       now: () => this.opts.now(),
       emitState: (chatId) => this.emitState(chatId),
@@ -1495,12 +1502,12 @@ export class Daemon {
       chatLog: this.chatLog,
       chatState: this.chatState,
       metaStore: options.metaStore,
-      events: this.events,
+      events: this.ambientEvents,
       now: () => this.opts.now(),
       permissionRequests: (chatId) => this.permissions.requestsFor(chatId),
     });
     this.permissions = new ChatPermissions({
-      events: this.events,
+      events: this.ambientEvents,
       chatState: this.chatState,
       turnControl: this.turnControl,
       metaStore: options.metaStore,
@@ -1516,7 +1523,7 @@ export class Daemon {
       {
         chatState: this.chatState,
         metaStore: options.metaStore,
-        events: this.events,
+        events: this.ambientEvents,
         logger: options.logger,
         now: () => this.opts.now(),
         emitState: (chatId) => this.emitState(chatId),
@@ -1602,7 +1609,7 @@ export class Daemon {
     });
     this.browser = new BrowserService(
       {
-        events: this.events,
+        events: this.ambientEvents,
         logger: options.logger,
         requestPermission: (chatId, tool, args, description) =>
           this.permissions.request(chatId, tool, args, description),
@@ -1626,7 +1633,7 @@ export class Daemon {
     });
     this.files = new ChatFiles({
       chatState: this.chatState,
-      events: this.events,
+      events: this.ambientEvents,
       logger: options.logger,
       beforeWrite: (chatId, rel, abs) => this.docs.beforeWrite(chatId, rel, abs),
       afterAgentEdit: (abs) => this.docs.afterAgentEdit(abs),
@@ -1750,7 +1757,7 @@ export class Daemon {
         this.delegates.disabledTools(chatId, this.effectiveDisabledTools(chatOff)),
       durableTurnFor: (chatId, harness, localId) => this.durableTurnFor(chatId, harness, localId),
       appendedPromptFor: (chatId) => this.appendedPromptFor(chatId),
-      requestPermission: (chatId, ask, ctx) =>
+      requestPermission: (chatId, ask) =>
         this.permissions.request(
           chatId,
           ask.tool,
@@ -1758,7 +1765,6 @@ export class Daemon {
           ask.description,
           undefined,
           ask.decisionReason,
-          ctx,
         ),
       pullQueued: (chatId) => this.opts.pullQueued?.(chatId),
       takeQueued: (event, deliver) => this.sendInput({ ...chatInputToSendOptions(event), deliver }),
@@ -5254,7 +5260,7 @@ export class Daemon {
 
     // A `permission` envelope is recognised by its field, whatever `type` says (some callers omit the type), so the path is never skipped.
     if (env.permission) {
-      this.permissions.raise(chatId, env.permission, undefined, undefined, run.ctx);
+      this.permissions.raise(chatId, env.permission);
       return;
     }
 

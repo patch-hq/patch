@@ -15,7 +15,7 @@ import { dirname, join, relative, resolve as pathResolve, sep } from 'node:path'
 import type { Logger } from 'pino';
 import { OUT_OF_BAND_SEQ } from '@patch/wire';
 import { writeFileAtomicSync } from './atomicWrite.js';
-import type { ChatEvents } from './chat/events.js';
+import type { ChatEventsPort } from './chat/events.js';
 import type { ChatStateMap } from './chatState.js';
 import { invalidateFilesRecursiveCache } from './files-recursive.js';
 import { invalidateGitDirtyCache } from './git-dirty.js';
@@ -220,7 +220,7 @@ function editToolFilePath(tool: string, args: Record<string, unknown>): string |
 
 export interface ChatFilesHost {
   readonly chatState: ChatStateMap;
-  readonly events: ChatEvents;
+  readonly events: ChatEventsPort;
   readonly logger: Logger;
   /**
    * Called with what a write is about to retire (before it lands); the returned

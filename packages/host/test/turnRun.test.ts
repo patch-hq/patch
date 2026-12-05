@@ -208,6 +208,32 @@ describe('a turn on a Daemon', () => {
     daemon.shutdown();
   });
 
+  it('puts what other modules record during a fork’s first turn on the fork’s track', async () => {
+    const { daemon, folder } = setup({ turnDelayMs: 250 });
+    const chatId = await daemon.spawnChat({ folder });
+    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const first = readBack(daemon, chatId).find(
+      (e) => e.type === 'chat.message' && e.role === 'user',
+    ) as { seq: number };
+
+    const appended = vi.spyOn(daemon.chatLog, 'append');
+    const forked = forkAt(daemon, { chatId, seq: first.seq, message: 'rephrased', localId: 'l2' });
+    await tick(100);
+    const forkTrack = daemon.branches.graph(chatId).activeBranchId;
+    expect(forkTrack).not.toBe(`${chatId}-b0`);
+    daemon.permissionMode.automatic(chatId, 'plan');
+    daemon.permissions.inject(chatId, 'Bash', 'ls');
+    await forked;
+
+    const branchOf = (kind: string) =>
+      appended.mock.calls
+        .filter(([, body]) => (body as { k: string }).k === kind)
+        .map(([, , o]) => (o as { branchId?: string } | undefined)?.branchId);
+    expect(branchOf('permission.mode')).toEqual([forkTrack]);
+    expect(branchOf('permission.request')).toEqual([forkTrack]);
+    daemon.shutdown();
+  });
+
   it('reports no tool in flight once the turn is over', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });

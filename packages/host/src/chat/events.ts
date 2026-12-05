@@ -67,6 +67,9 @@ export interface EmitContext {
   ref?: NativeRef;
 }
 
+/** What a module needs of the chat's events. */
+export type ChatEventsPort = { [K in keyof ChatEvents]: ChatEvents[K] };
+
 /** The one place a chat's events become history and wire traffic. */
 export class ChatEvents {
   private readonly branchIds = new Map<string, string>();
@@ -218,6 +221,7 @@ export class ChatEvents {
     seq: number,
     ctx: EmitContext | undefined,
   ): false | { nativeRef?: NativeRef; branchId?: string } {
+    const track = ctx?.branchId !== undefined ? { branchId: ctx.branchId } : {};
     if (isLoggedEvent(event)) {
       const ref = event.type === 'chat.tool_run_summary' ? undefined : ctx?.ref;
       const logged = this.record(
@@ -225,7 +229,7 @@ export class ChatEvents {
         { k: 'event', event: stripSurfaceId(event) },
         {
           seq,
-          ...(ctx?.branchId !== undefined ? { branchId: ctx.branchId } : {}),
+          ...track,
           // A person's message is the one thing that cannot be regenerated.
           sync: event.type === 'chat.message' && event.role === 'user',
           ...(ref !== undefined ? { nativeRef: ref, dedupeKey: nativeDedupeKey(ref, event) } : {}),
@@ -248,11 +252,11 @@ export class ChatEvents {
             : {}),
           ...(event.expiry !== undefined ? { expiresAt: event.expiry.at } : {}),
         },
-        { seq },
+        { seq, ...track },
       );
       return {};
     }
-    this.record(chatId, { k: 'seq.reserve' }, { seq });
+    this.record(chatId, { k: 'seq.reserve' }, { seq, ...track });
     return {};
   }
 

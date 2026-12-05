@@ -1,7 +1,6 @@
 import { modelHasCapability, type ChatInputEvent, type HarnessId } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
 import { sdkCredential, type BedrockRun, type SdkRunOptions } from '../sdkBackend.js';
-import type { EmitContext } from './events.js';
 import type { ChatHostCore } from './hostCore.js';
 import type { PermissionResult } from './permissions.js';
 import type { TurnRun } from './turnRun.js';
@@ -29,11 +28,7 @@ export interface SdkOptionsHost extends ChatHostCore {
     localId: string | undefined,
   ): Pick<SdkRunOptions, 'durableTurn'>;
   appendedPromptFor(chatId: string): { toolsPrompt?: string };
-  requestPermission(
-    chatId: string,
-    ask: PermissionAsk,
-    ctx: EmitContext,
-  ): Promise<PermissionResult>;
+  requestPermission(chatId: string, ask: PermissionAsk): Promise<PermissionResult>;
   /** What the server's queue holds for the chat, if this host has one. */
   pullQueued(chatId: string): Promise<ChatInputEvent[]> | undefined;
   /** Take a queued message into the running turn; `deliver` receives its text. */
@@ -82,7 +77,7 @@ export async function buildSdkOptions(
     ...(run.policy.durable ? host.durableTurnFor(chatId, i.harness, run.localId) : {}),
     // Wired for every mode: the SDK can still escalate a safety check under `auto` or
     // `bypassPermissions`, and with nowhere to go the turn hung.
-    onPermissionRequest: (ask: PermissionAsk) => host.requestPermission(chatId, ask, run.ctx),
+    onPermissionRequest: (ask: PermissionAsk) => host.requestPermission(chatId, ask),
     onToolBoundary: async () => {
       // Only a provider that takes input mid-turn is asked; otherwise the queue waits for the turn to end.
       if (!modelHasCapability(host.chatState.get(chatId)?.model, 'steer')) return undefined;
